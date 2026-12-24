@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import release
 from .supervisor import read
-from .updates import Trouble, Updates
+from .updates import Newer, Trouble, Updates
 
 LATEST = "https://api.github.com/repos/{}/releases/latest"
 FILES = "jarvis-app.zip"
@@ -86,6 +86,14 @@ class ReleaseUpdates(Updates):
         self._fetch_release(newest, version, here["repository"])
         self.job = {**self._swap("update", here["version"], version), "says": says, "card": self.card}
         return f"Updating now, {self.user}, to version {version}. I'll be back in a minute or so.", ""
+
+    def _newer(self) -> Newer | None:
+        here = self._here()
+        newest = self._newest(here["repository"])
+        version = newest["tag_name"].lstrip("v")
+        if release.number(version) <= release.number(here["version"]):
+            return None
+        return Newer(version, f"version {version}", _changes(newest.get("body")))
 
     def _back(self, go: bool) -> tuple[str, str]:
         here = self._here()["version"]

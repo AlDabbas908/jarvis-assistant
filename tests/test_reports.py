@@ -101,8 +101,8 @@ def test_a_crash_from_offer_to_page():
     assert got["title"] == "Problem: email search failed (AttributeError)"
     assert "Code: email-search/AttributeError/actions/outlook.py/find" in got["details"] and "Jarvis 1.2.0 on" in got["details"]
     assert "AttributeError at actions/outlook.py:312 find < actions/runner.py:1380 _do" in got["details"]
-    for part in (got["title"], got["what"], got["details"]):
-        assert part in shown  # exactly what was on the display
+    for part in (got["title"], got["what"], *got["details"].split("\n\n")):
+        assert part.rstrip(":") in shown  # exactly what was on the display
     for private in ("ara", "houry", "payslip", "Users", "C:"):
         assert private not in r.opened[0] + shown
     assert len(r.opened[0]) <= LONGEST
@@ -164,15 +164,13 @@ def test_what_the_user_tells_him_to_report_loses_what_can_be_recognised(monkeypa
     assert in_public.told("It should support Deezer and Tidal, version 2.0, in 2027") == "It should support Deezer and Tidal, version 2.0, in 2027"
 
 
-def test_a_complaint_with_a_personal_request_asks_what_went_wrong():
+def test_a_complaint_with_a_personal_request_says_nothing_of_it():
     r = make()
-    offer = r.after(ex("Why didn't you tell Omar I'm sick?"))
-    assert "only send what you tell me" in offer and r.stage.card is None
-    assert r.handle("yes").endswith("in a sentence or two?") and not r.opened
-    said = r.handle("Messages never arrive when the name has two words")
-    assert "Shall I" in said and "Messages never arrive" in card(r) and "Omar" not in card(r) and "sick" not in card(r)
-    r.handle("yes")
-    assert filled(r)["title"] == "Problem: Messages never arrive when the name has two words"
+    r.after(ex("Why didn't you tell Omar I'm sick?"))
+    assert "Problem: Jarvis handled a request badly" in card(r) and "left out, as it may be personal" in card(r)
+    assert "press Create" in r.handle("yes")
+    for private in ("Omar", "sick", "Sara"):
+        assert private not in card(r) + r.opened[0]
 
 
 def test_changing_it_before_it_goes():
@@ -429,3 +427,151 @@ def test_news_is_said_at_a_good_moment(monkeypatch):
     assert said == [("Your report number 1 is fixed.", False, True)]
     monkeypatch.setattr(jmain, "_bad_moment", lambda *a, **k: True)
     assert b.reports.quiet()
+
+
+# ---------- a few rough words are enough ----------
+class Writer:
+    """The model: keeps what it was given, and says what it was told to."""
+
+    def __init__(self, **said):
+        self.asked, self.said = [], {"title": "Music does not start", "what": "The user asked for music. Jarvis said it was playing, and nothing played.", "steps": ['Say "play some music"'], "about": [2], **said}
+
+    def __call__(self, prompt, **kw):
+        self.asked.append(prompt)
+        assert kw["output_schema"]["required"] and kw["sandbox"] == "read-only"
+        return json.dumps(self.said)
+
+
+def test_rough_words_become_a_report():
+    r, waits = make(names=["Omar Nasser"]), []
+    r.write, r.holding = Writer(), lambda: waits.append(1)
+    r.after(ex("What's the capital of Peru?", "Lima, sir."))
+    r.after(ex("Play some music", "Playing music.", steps=[{"tool": "play_music", "result": "done"}]))
+    r.after(ex("Turn the volume up", "Volume up.", steps=[{"tool": "volume", "result": "done"}]))
+    assert "Roughly is fine" in r.handle("Report a problem")
+    assert "Shall I" in r.handle("idk bro the music thing Omar likes is just broken") and waits == [1]
+    shown = card(r)
+    assert "**Problem: Music does not start**" in shown and "nothing played" in shown and "1. Say" in shown
+    assert 'In their own words: "Idk bro the music thing [...] likes is just broken"' in shown
+    assert "User: Play some music" in shown and "Jarvis did: play music" in shown
+    assert "Peru" not in shown and "volume up" not in shown.lower()  # only the part it is about
+    assert "Omar" not in shown + r.write.asked[0]
+    r.handle("yes")
+    assert filled(r)["title"] == "Problem: Music does not start" and len(r.opened[0]) <= LONGEST
+
+
+def test_report_this_needs_no_more_words():
+    r = make()
+    r.write = Writer(title="Volume does not change", about=[])
+    r.after(ex("Turn the volume up", "I couldn't change the volume.", steps=[{"tool": "volume", "error": "No speaker called JBL Sara"}]))
+    assert "Shall I" in r.handle("Report this") and "Problem: Volume does not change" in card(r) and "(it did not work)" in card(r)
+    assert "JBL" not in card(r) + r.write.asked[0] and "In their own words" not in card(r)
+
+
+@pytest.mark.parametrize("said", ["I don't know", "idk", "not sure", "figure it out", "I can't explain it"])
+def test_not_knowing_what_went_wrong_is_fine(said):
+    r = make()
+    r.after(ex("Tell my dad I'm late"))
+    r.handle("Report a problem")
+    assert "Shall I" in r.handle(said) and "Something went wrong with Jarvis" in card(r) and "dad" not in card(r)
+
+
+@pytest.mark.parametrize("ask", [lambda p, **k: 1 / 0, lambda p, **k: "not json", lambda p, **k: "[1]", lambda p, **k: '{"title": 3, "what": null, "steps": 1, "about": "x"}'])
+def test_without_a_model_it_goes_in_their_own_words(ask):
+    r = make()
+    r.write = ask
+    assert "Shall I" in r.handle("Report that the timer never rings") and "**Problem: The timer never rings**" in card(r)
+
+
+def test_a_model_that_takes_too_long_is_not_waited_for():
+    import threading
+
+    from jarvis import report_writer
+
+    never = threading.Event()
+    assert report_writer.write(lambda p, **k: never.wait(5), "problem", "x", [], [], seconds=0.05) is None
+    never.set()
+
+
+def test_what_the_model_writes_is_cleaned_too():
+    r = make(names=["Sara Khoury"])
+    r.write = Writer(title="Sara Khoury cannot be reached", what="Write to omar@site.com ``` or +962 79 123 4567.", steps=["Open C:\\Users\\sam\\a.txt"])
+    r.handle("Report that messages always fail")
+    for private in ("Khoury", "omar@", "4567", "C:\\", "```"):
+        assert private not in card(r)
+
+
+def test_an_idea_has_no_conversation():
+    r = make()
+    r.write = Writer(title="Support Deezer", what="Jarvis could play from Deezer.", steps=[], about=[1])
+    r.after(ex("Turn the volume up"))
+    r.handle("I have an idea for you: do deezer")
+    assert "Suggestion: Support Deezer" in card(r) and "conversation around" not in card(r)
+
+
+def test_leaving_out_parts_of_it():
+    r = make()
+    r.write = Writer(what="Music stops when Zaid sings.", about=[1])
+    r.after(ex("Play some music", steps=[{"tool": "play_music", "result": "x"}]))
+    r.handle("Report that music stops when Zaid sings")
+    r.handle("leave out Zaid")
+    assert "Zaid" not in card(r) and "conversation around it" in card(r)
+    r.handle("leave out the conversation")
+    assert "conversation around it" not in card(r)
+    r.handle("yes")
+    assert "User:" not in filled(r)["details"]
+
+
+# ---------- the conversation around it ----------
+def log(*entries, names=()):
+    return "\n".join(make(names=names)._log([smod.Exchange(i * 20.0, e, i + 1) for i, e in enumerate(entries)], list(names)))
+
+
+def test_the_conversation_reads_like_one():
+    failed = ex("Turn the volume up", "I couldn't change the volume.", steps=[{"tool": "volume", "error": "x"}])
+    assert log(failed, {**failed, "total_s": 31.0}) == (
+        "1. User: Turn the volume up\n   Jarvis did: volume (it did not work)\n   Jarvis: I couldn't change the volume.\n"
+        "2. User (20 s later): Turn the volume up\n   Jarvis did: volume (it did not work)\n   Jarvis: (the same answer again)\n   That took 31 seconds.")
+
+
+@pytest.mark.parametrize("entry", [
+    ex("Message Omar that I'm at the hospital", "Sent to Omar.", steps=[{"tool": "whatsapp_send", "to": "Omar", "text": "I'm at the hospital"}]),
+    ex("Read me the last one", "Omar says the hospital called.", steps=[{"tool": "whatsapp_read", "result": "the hospital called"}]),
+    ex("Am I going to the hospital with Omar?", "Yes, sir, the hospital, with Omar."),
+    ex("When is it?", "Your hospital visit with Omar is at four.", local="needs"),
+    ex("What did Omar want?", "Omar is at the hospital.", local="past"),
+    ex("Open Omar hospital letter", "Omar's hospital letter is open.", steps=[{"tool": "open", "target": "C:\\Users\\sam\\Omar hospital.pdf"}]),
+    ex("Search my email", "x", error="AttributeError: Omar at the hospital"), ex("Good night", "\ue000Omar: hospital\ue001 I can't do that.")])
+def test_nothing_private_is_in_the_conversation(entry):
+    said = log(entry)
+    assert "Omar" not in said and "ospital" not in said
+
+
+def test_what_messages_and_emails_say_is_never_in_it():
+    said = log(ex("Send it to dad: can you come home", "Sent.", steps=[{"tool": "whatsapp_send"}]), ex("Draft an email saying the work is broken", "The draft is open.", steps=[{"tool": "email_draft"}]))
+    assert "come home" not in said and "broken" not in said and "whatsapp send" in said and said.count(in_public.LEFT_OUT) == 4
+
+
+def test_a_grumble_stays_as_it_says_what_was_wrong():
+    assert "User: I shouldn't have to do that" in log(ex("I shouldn't have to do that"))
+
+
+# ---------- when he offers by himself ----------
+def test_a_loop_is_offered_once_and_not_again_soon_after_a_no(clock):
+    r = make()
+    r.after(ex("Play the gym one", "I couldn't find that one."))
+    offer = r.after(ex("Play the gym one", "I couldn't find that one."))
+    assert offer.startswith("I'm sorry") and offer.count("?") == 1 and "Jarvis kept repeating himself" in card(r) and "(the same answer again)" in card(r)
+    r.handle("no")
+    clock[0] += smod.AFTER_NO - 60
+    assert r.after(ex("You're useless")) is None
+    clock[0] += 3600
+    assert r.after(ex("You're useless"))
+
+
+def test_two_loops_need_not_be_the_same_problem():
+    r = make()
+    r.hub.add("Problem: Jarvis kept repeating himself")
+    r.after(ex("Play the gym one", "I couldn't find that one."))
+    r.after(ex("Play the gym one", "I couldn't find that one."))
+    assert "press Create" in r.handle("yes")

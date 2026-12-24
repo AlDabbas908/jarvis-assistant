@@ -754,7 +754,7 @@ LEAVES = (
          ("en.wikipedia.org", "commons.wikimedia.org", "api.openverse.org", "www.youtube.com", "youtu.be", "www.youtube-nocookie.com"), _has("pictures")),
     Goes("LRCLIB", "The title and artist of the song that's on.", "When you ask for the lyrics.", ("lrclib.net",), _has("stage.lyrics")),
     Goes("Spotify", "Songs you ask for and playlists you want made. The app sends them, as when you press play.", "When you ask.", ("open.spotify.com", "www.spotify.com"), _has("actions")),
-    Goes("GitHub", "Nothing about you when I look for a new version. A problem you report goes on a public page, after I've shown it to you and you've said yes.", "When you ask.",
+    Goes("GitHub", "Nothing about you when I look for a new version. A problem you report goes on a public page with the part of our conversation around it, private things taken out, after I've shown it to you and you've said yes.", "When you ask, and once a day at most to remind you of a new version. You can turn that off in my settings.",
          ("api.github.com", "github.com", "codeload.github.com"), lambda b: bool(_at(b, "actions.updates") or _at(b, "reports"))),
     Goes("Cloudflare and Microsoft", "A test file, to see how fast your internet is.", "When you ask how your internet is.", ("speed.cloudflare.com", "www.msftconnecttest.com"), _has("actions.health")),
     Goes("NASA", "Nothing about you. I fetch the space station's path.", "When you ask about it, once a day at most.", ("nasa-public-data.s3.amazonaws.com",), _has("heavens")),

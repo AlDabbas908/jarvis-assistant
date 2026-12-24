@@ -69,7 +69,7 @@ class World:
         git(tmp, "init", "-q", "-b", "main", str(self.hub))
         for who in (("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
             git(self.hub, "config", *who)
-        for name in ("supervisor", "release", "__main__"):
+        for name in ("supervisor", "off", "release", "__main__"):
             shutil.copy(HERE / f"jarvis/{name}.py", self.hub / "jarvis")
         (self.hub / "jarvis/__init__.py").write_text("")
         (self.hub / ".gitignore").write_text("workspace/\n__pycache__/\nnotes.md\n")
@@ -293,6 +293,15 @@ def test_updates_keeps_settings_and_files_and_says_what_is_new(world, monkeypatc
     assert (world.pc / "help.txt").read_text() == "ONE of his own\ntwo\nthree\nfour\n"
     assert (world.pc / "his.txt").read_text() == "his" and (world.pc / "notes.md").read_text() == "- Ms Haddad\n"
     assert world.state["step"] is None and len(world.state["versions"]) == 1
+
+
+def test_a_setting_of_his_for_something_taken_out_does_not_stop_the_update(world, monkeypatch):
+    world.edit('playlist: ""', "playlist: tst3")
+    new = world.release("Gone", {"config.yaml": CONFIG.replace('gta:\n  playlist: ""\n', "")}, version="2")
+    world.ask("update")
+    code, ran = world.run(monkeypatch, "--mode", "text")
+    assert code == 0 and [r["version"] for r in ran] == ["1", "2"] and world.head == new
+    assert ran[1]["config"]["quiz"]["length"] == 5 and ran[1]["news"]["kind"] == "updated"
 
 
 def test_there_and_back_leaves_every_byte(world, monkeypatch):

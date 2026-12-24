@@ -391,3 +391,74 @@ def test_nothing_of_the_sign_in_is_in_what_he_keeps(tmp_path):
     r.after(ex("Search my email", steps=[CRASH]))
     r.handle("yes")
     assert TOKEN not in (tmp_path / "r.json").read_text() + json.dumps(r.stage.cards)
+
+
+# ---------- a report by someone who isn't signed in yet ----------
+def not_yet():
+    r, said = make(), []
+    r.github, hub = account()
+    r.say = said.append
+    return r, hub, said
+
+
+def test_a_yes_signs_in_and_then_posts_it():
+    r, hub, said = not_yet()
+    offer = r.after(ex("Search my email", steps=[CRASH]))
+    assert "sign in to GitHub once" in offer and "use the form" in card(r)
+    shown, go = card(r), threading.Event()
+    r.github._sleep = lambda s: go.wait(5)
+    assert "Type the code" in r.handle("yes") and not hub.posted and not r.opened
+    assert r.github.opened == [DEVICE] and r.after(ex("You're useless")) is None  # one thing at a time
+    go.set()
+    until(lambda: said)
+    [sent] = hub.posted
+    assert "signed in" in said[0] and "number 41" in said[0] and not r.opened and r._held is None
+    assert sent["title"] in shown and sent["body"] in shown  # word for word what they saw
+
+
+def test_called_off_before_they_are_in():
+    r, hub, said = not_yet()
+    go = threading.Event()
+    r.github._sleep = lambda s: go.wait(5)
+    r.after(ex("Search my email", steps=[CRASH]))
+    r.handle("yes")
+    assert "won't post" in r.handle("Actually, don't post it")
+    go.set()
+    time.sleep(0.05)
+    assert not hub.posted and not r.opened
+
+
+def test_a_new_code_still_posts_it():
+    r, hub, said = not_yet()
+    go = threading.Event()
+    r.github._sleep = lambda s: go.wait(5)
+    r.after(ex("Search my email", steps=[CRASH]))
+    r.handle("yes")
+    r.handle("sign in to GitHub")
+    go.set()
+    until(lambda: said)
+    assert len(hub.posted) == 1
+
+
+def test_a_sign_in_that_fails_leaves_the_form():
+    r, hub, said = not_yet()
+    hub.answers = [{"error": "access_denied"}]
+    r.after(ex("Search my email", steps=[CRASH]))
+    r.handle("yes")
+    until(lambda: said)
+    assert "isn't sent yet" in said[0] and said[0].count("?") == 1 and not hub.posted
+    assert "press Create" in r.handle("yes") and len(r.opened) == 1
+
+
+def test_github_out_of_reach_leaves_the_form():
+    r, hub, _ = not_yet()
+    r.after(ex("Search my email", steps=[CRASH]))
+    hub.down = True
+    assert "Shall I open it as a form" in r.handle("yes") and "press Create" in r.handle("yes")
+
+
+@pytest.mark.parametrize("said", ["use the form", "Open it in the browser instead", "No, without signing in", "I'd rather use the form"])
+def test_the_form_is_there_for_who_wants_it(said):
+    r, hub, _ = not_yet()
+    r.after(ex("Search my email", steps=[CRASH]))
+    assert "press Create" in r.handle(said) and len(r.opened) == 1 and not r.github.opened and not hub.asked

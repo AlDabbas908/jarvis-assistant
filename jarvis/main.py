@@ -146,6 +146,11 @@ def handle_command(command: str | None, text: str, brain: Brain, speaker, bus=Nu
         bus.publish("partial", text=last)  # on screen too, in case he is muted
         speaker.say(last)
         bus.publish("state", state="offline", goodbye=True)  # the HUD plays his end (core.js, fall)
+        hud = getattr(getattr(brain, "settings", None), "hud", None)
+        if hud and hud.bus.watched():
+            from .updates import rest
+
+            rest(hud.port)  # and has a button to start him again
     elif command == "stop":
         log.write("command", text=text, command="stop", local="stopped talking", source=source)
         if typed or source in AWAY:
@@ -432,7 +437,7 @@ def _give_way(brain: Brain, entry: dict):
     aloud = getattr(brain, "aloud", None)
     if not aloud or not aloud.on or entry.get("local") == "reading":
         return
-    loud = any(s.get("tool") in ("play_music", "gta", "use_screen", "shown_task") or (s.get("tool") == "media" and s.get("target") != "pause")
+    loud = any(s.get("tool") in ("play_music", "use_screen", "shown_task") or (s.get("tool") == "media" and s.get("target") != "pause")
                for s in entry.get("steps") or [] if isinstance(s, dict))
     if loud or brain.quizzing() or (brain.dictation and brain.dictation.on) or (brain.gaming and brain.gaming.playing):
         aloud.pause()
@@ -555,6 +560,9 @@ def _respond(brain: Brain, speaker, text: str, bus, entry: dict, clock, first: s
         _add(both[0], speaker, bus)
         text = entry["here_half"] = rest
 
+    reports = getattr(brain, "reports", None)
+    if reports:  # writing one up asks a model, which is the one thing here that takes a few seconds
+        reports.holding = lambda: speaker.say(in_character(f"One moment, {user}, I'll write that up."))
     quick = brain.instant(text)
     entry["instant_s"] = clock()
     if quick:
@@ -983,7 +991,18 @@ def _load_ears(brain: Brain, mode: str, notes=None):
         _unheard.append(known_as.name())
         known_as.use("Jarvis")
         first = WakeWord(float(v.get("wakeword_threshold", 0.5)))
+    home = getattr(brain, "cast", None) and brain.cast.home
+    if home in WAKE_TOO:
+        try:
+            first.listen_too(WAKE_TOO[home], brain.cfg.path(v.get("voices_dir", "./voices")))
+        except Exception as e:  # "Hey Jarvis" still wakes whoever is there
+            print(f"I can't listen for {home.capitalize()} all the time ({e.__class__.__name__}: {e}). Hey {known_as.name()} works.")
+            brain.log.error("wake word", e)
     return transcribe, [first, *(first.twin() for _ in range(sum(uses) - 1))]
+
+
+# What is listened for beside "Hey Jarvis" when one of them is there from the start, with Ultron as he comes out when said fast.
+WAKE_TOO = {"friday": ["hey friday"], "ultron": ["hey ultron", "hey ultra on", "hey altron", "hey ultran"]}
 
 
 def _hear_name(v: dict, transcribe):
@@ -1334,7 +1353,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
     def standing_by():
         """What his screen says while he waits to be called."""
         if getattr(mic, "there", True):
-            bus.publish("mic", mode="wake", named=bool(getattr(wake, "hear", None)))  # by any of their names
+            bus.publish("mic", mode="wake", named=bool(getattr(wake, "hear", None) or getattr(wake, "second", None) and brain.cast.who == brain.cast.home))  # by any of their names
         else:
             bus.publish("mic", mode="off", why="no microphone")
     canceller = make_canceller(v, IS_MAC) if getattr(speaker, "interruptible", False) else None
@@ -1413,7 +1432,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
         ready = f"I can't find a microphone, {user}, so type to me for now. I'll listen once one is plugged in." if deaf[0] else f"All systems ready, {user}."
         if _unheard and not deaf[0]:
             ready += f" I couldn't get what I need to hear the name {_unheard[0]}, so say Hey Jarvis for now."
-        speaker.say(f"Jarvis online. {ready}")
+        speaker.say(in_character(f"{brain.cast.who.capitalize()} online. {ready}"))
     finally:
         speaker.scene = False
     _back_again(brain, speaker, bus)
@@ -2547,6 +2566,38 @@ def _send_later(brain, speaker, bus, announce):
     threading.Thread(target=later.run, name="later", daemon=True).start()
 
 
+def _may_offer(brain, bus) -> bool:
+    """Whether he may offer something now that nobody asked for: he is heard here, and disturbs nothing."""
+    lock = getattr(brain.stage, "lock", None)
+    return _free(brain, bus) and not (getattr(bus, "muted", {}).get("voice", False) or (lock and lock.up) or (brain.focus and brain.focus.phase == "work")
+                                      or (brain.aloud and brain.aloud.on) or _to_phone(brain))
+
+
+def _remind_of_updates(brain, speaker, bus, announce):
+    """Let him say now and then that there is a newer version of him, and update at a yes (update_reminders.py)."""
+    reminders = getattr(brain, "update_reminders", None)
+    if reminders is None:
+        return
+    from .headsup import AWAY_AFTER, idle_seconds
+
+    def free() -> bool:
+        # A draft that waits for its "send it" would lose its place to this question.
+        return _may_offer(brain, bus) and not brain.actions.awaiting() and not _reserved(brain) and \
+            min(idle_seconds(), time.time() - _last_request[0]) < AWAY_AFTER
+
+    def say(text: str, card: dict, version: str):
+        brain.log.write("version", reminded=version)
+        if brain.stage:
+            brain.stage.put_up(**card)
+        aloud = announce(text, why="there is a newer version of him", urgent=False, here=True)
+        if aloud and not getattr(speaker, "last_interrupted", False):  # else he is being talked to already
+            brain.actions._ask(text, lambda: brain.actions.updates.answer("update")[0])
+            brain.actions.pending.refused = reminders.refused
+            _offered.set()
+    reminders.free, reminders.say = free, say
+    threading.Thread(target=reminders.run, name="updates", daemon=True).start()
+
+
 def _spot_habits(brain, speaker, bus, announce):
     """Let him notice what the user does again and again, and offer to do it (habits.py)."""
     habits = getattr(brain, "habits", None)
@@ -2554,17 +2605,12 @@ def _spot_habits(brain, speaker, bus, announce):
         return
     from .headsup import AWAY_AFTER, idle_seconds
 
-    def free() -> bool:
-        lock = getattr(brain.stage, "lock", None)
-        return _free(brain, bus) and not (getattr(bus, "muted", {}).get("voice", False) or (lock and lock.up) or (brain.focus and brain.focus.phase == "work")
-                                          or (brain.aloud and brain.aloud.on) or _to_phone(brain))
-
     def say(text: str) -> bool:
         aloud = announce(text, why="a habit of the user's he noticed", urgent=False, here=True)
         if aloud and not getattr(speaker, "last_interrupted", False):  # else he is being talked to already
             _offered.set()
         return aloud
-    habits.say, habits.free = say, free
+    habits.say, habits.free = say, lambda: _may_offer(brain, bus)
     habits.here = lambda: min(idle_seconds(), time.time() - _last_request[0]) < AWAY_AFTER
     threading.Thread(target=habits.run, name="habits", daemon=True, args=(lambda: getattr(brain, "whats_open", None),)).start()
 
@@ -2782,7 +2828,7 @@ def _gone_in(seconds: float = 8.0):
     threading.Thread(target=force, name="gone soon", daemon=True).start()
 
 
-def _told_to_close(log):
+def _told_to_close(log, bus=None):
     """Closing the Terminal window he runs in, or ending him from outside, stops him as "goodbye" would, and the log
     says that it was that. Without this he is gone at once, which looks like a crash."""
     import signal
@@ -2791,6 +2837,8 @@ def _told_to_close(log):
 
     def stop(name: str):
         log.write("closing", why="his window was closed" if name == "SIGHUP" else "something ended him")
+        if bus:
+            bus.publish("state", state="offline", goodbye=True)  # his own screen is still there, and plays his end
         _stop_main(log)
 
     def close(number, _frame):
@@ -2981,6 +3029,8 @@ def _run(args, cfg, log, welcomed=False):
     ears = None if mode == "text" else _load_ears(brain, mode, notes)
     speaker = brain.settings.speaker = voice()
     brain.settings.can_restart = lambda: supervisor.restarts
+    if brain.cast.on and hasattr(speaker, "become"):
+        speaker.become(brain.cast.voice)  # Friday or Ultron is there from the start
     _other_voices(brain, speaker)
     bus = NullBus()
     if hud_cfg.get("enabled", True) and not args.no_hud:
@@ -2988,6 +3038,7 @@ def _run(args, cfg, log, welcomed=False):
 
         hud = Hud(cfg, weather, int(hud_cfg.get("port", 7777)))
         hud.can_call = mode == "wakeword"
+        hud.bus.publish("character", who=brain.cast.who)
         hud.can_mute = {"voice": not isinstance(speaker, SilentSpeaker), "mic": mode != "text"}
         try:
             hud.start(open_window=hud_cfg.get("open_window", True), returning=supervisor.returning or welcomed)
@@ -3101,6 +3152,7 @@ def _run(args, cfg, log, welcomed=False):
     _watch_open(brain)
     _watch_copied(brain)
     _spot_habits(brain, speaker, bus, announce)
+    _remind_of_updates(brain, speaker, bus, announce)
     _work_together(brain, speaker, bus, announce)
     if brain.phone:
         _open_the_line(brain, speaker, bus, announce, ears[0] if ears else None, notes)
@@ -3113,7 +3165,11 @@ def _run(args, cfg, log, welcomed=False):
         print(f"Debug log on: {log.folder}")
     from .updates import running
 
-    _told_to_close(log)
+    _told_to_close(log, bus)
+    if IS_MAC and mode == "wakeword" and not isinstance(bus, NullBus):  # else the keyboard is how he is used
+        from .mac.terminal import hide_soon
+
+        hide_soon()
     log.write("session_start", version=running(), mode=mode, mute=args.mute, hud=not isinstance(bus, NullBus),
               routes={r.name: f"{r.model} {r.effort}{' fast' if r.fast else ''}" for r in cfg.routes.values()},
               claude={r.name: f"{r.claude_model} {r.claude_effort}, prefer {r.prefer}" for r in cfg.routes.values()
@@ -3141,7 +3197,7 @@ def _run(args, cfg, log, welcomed=False):
         own_chrome.let_go()
         if getattr(brain.actions, "mail_alerts", None):
             brain.actions.mail_alerts.close()
-        for job in (getattr(brain, k, None) for k in ("missed", "hands", "showing", "repeats", "later", "habits", "pages", "other", "shared", "orders", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "shown", "wake_up", "copied")):
+        for job in (getattr(brain, k, None) for k in ("missed", "hands", "showing", "repeats", "later", "habits", "update_reminders", "pages", "other", "shared", "orders", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "shown", "wake_up", "copied")):
             if job:
                 job.close()
         if brain.phone:

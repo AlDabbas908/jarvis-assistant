@@ -2,7 +2,7 @@
 # People see it, and their Jarvis offers it as an update, only once someone presses Publish on that draft.
 #
 # Actions, release, Run workflow, with a version like 1.0.0. Free in a public repository. In a private one it costs about 10 cents of
-# the monthly allowance, and with the Mac ticked about 50. What the page says is installer/release-notes.md: write that first.
+# the monthly allowance, and with the Mac ticked about a dollar. What the page says is installer/release-notes.md: write that first.
 name: release
 
 on:
@@ -62,11 +62,28 @@ jobs:
         uses: actions/upload-artifact@v7
         with: {name: windows-pictures, path: pictures, retention-days: 7, if-no-files-found: ignore}
 
+  update:
+    name: Update the last release to it
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@v7
+        with: {name: dist, path: dist}
+      - run: python tests/live_update.py dist
+
   mac:
     name: Try it on a Mac
     needs: build
     if: inputs.mac || !github.event.repository.private
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix: {mac: [macos-latest, macos-15-intel]}  # Apple's own chip and Intel: the packages differ, and GitHub often has none of one kind free
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -76,8 +93,8 @@ jobs:
 
   draft:
     name: Put it on the releases page, as a draft
-    needs: [build, windows, mac]
-    if: ${{ !cancelled() && inputs.draft && needs.windows.result == 'success' && needs.mac.result != 'failure' }}
+    needs: [build, windows, update, mac]
+    if: ${{ !cancelled() && inputs.draft && needs.windows.result == 'success' && needs.update.result == 'success' && needs.mac.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {contents: write}

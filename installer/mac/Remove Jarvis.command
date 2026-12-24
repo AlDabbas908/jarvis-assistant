@@ -5,7 +5,7 @@ main() {
   cd "$home" || exit 1
   # The only folder this may ever delete is his.
   if [ ! -f release.json ] || [ -e .git ] || [ "$home" = "$HOME" ]; then echo "This isn't Jarvis's folder, so nothing has been removed."; exit 1; fi
-  if lsof -a -c python -c Python -d cwd -Fn 2>/dev/null | grep -qx "n$home"; then echo "Jarvis is open. Say goodbye to him, then open this again."; exit 1; fi
+  if lsof -a -c python -c Python -d cwd -Fn 2>/dev/null | grep -qx "n$home"; then echo "Jarvis is open. Say goodbye to him and close his window, then open this again."; exit 1; fi
   ask() {  # question, the button that does it, the other one. JARVIS_REMOVE answers for the tests
     if [ -n "${JARVIS_REMOVE:-}" ]; then [[ " $JARVIS_REMOVE " == *" $4 "* ]] && echo "$2" || echo "$3"; return; fi
     osascript -e 'on run a' -e 'button returned of (display dialog (item 1 of a) buttons {"Cancel", item 3 of a, item 2 of a} default button 3 cancel button 1 with title "Remove Jarvis")' -e 'end run' "$1" "$2" "$3" 2>/dev/null || echo Cancel

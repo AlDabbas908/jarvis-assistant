@@ -53,7 +53,13 @@ class FakePC:
     def locked(self):
         return False
 
-    def volume_now(self):  # these two only look
+    def game_asked(self, text):  # these only look. No games here
+        return None
+
+    def game(self, what):
+        return None
+
+    def volume_now(self):
         return None
 
     def front_title(self):

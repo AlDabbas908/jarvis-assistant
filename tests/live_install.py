@@ -41,7 +41,7 @@ def right(true, what: str):
 def install(dist: Path) -> int:
     if WINDOWS:
         return subprocess.run([str(dist / "Jarvis-Setup.exe"), "/S"], timeout=1200).returncode
-    env = {**os.environ, "JARVIS_APP": (dist / "jarvis-app.zip").resolve().as_uri()}  # not released yet, so not on GitHub
+    env = {**os.environ, "JARVIS_ZIP": (dist / "jarvis-app.zip").resolve().as_uri()}  # not released yet, so not on GitHub
     return subprocess.run(["bash", str(dist / "install-mac.sh"), "--quiet"], env=env, timeout=1200).returncode
 
 

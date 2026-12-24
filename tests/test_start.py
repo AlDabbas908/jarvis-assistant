@@ -1,0 +1,178 @@
+"""Starting him with no window for his text (start.py), and the Terminal window on a Mac (mac/terminal.py). On real ones: tests/live_no_window.py."""
+import io
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+from jarvis import start, supervisor
+from jarvis.mac import terminal
+
+ROOT = Path(__file__).resolve().parent.parent
+CRASH = ["Loading", "Traceback (most recent call last):", '  File "x.py", line 1', "ValueError: no such voice"]
+
+
+def test_a_download_is_one_line_and_not_a_hundred():
+    t = start.Tail()
+    t.read(io.BufferedReader(io.BytesIO(b"Loading\r\n\x1b[32m 10%\r 50%\r 99" + "% é\r".encode())))
+    assert t.text() == ["Loading", " 10%", " 50%", " 99% é"] and t.last() == " 99% é"
+    t.add("\nDone\r")
+    t.add("\nReady")
+    assert t.text()[-2:] == ["Done", "Ready"]
+    t.add("\n" + "x\n" * 1000)
+    assert len(t.text()) == start.LINES
+
+
+@pytest.mark.parametrize("lines, was_up, has, hasnt", [
+    (CRASH, False, "Traceback", "Loading"), (["You said: something private", *CRASH], True, "no such voice", "private"),
+    (["Could not find 'codex'"], False, "codex", "word"), (["You said: something private"], True, "code 5", "private"), ([], False, "code 5", "x")])
+def test_what_is_kept_of_an_error(lines, was_up, has, hasnt):
+    """Never the conversation: this goes into a file."""
+    kept = start.why(lines, 5, was_up)
+    assert has in kept and hasnt not in kept
+
+
+def test_the_message_is_short():
+    assert start.short(start.why(CRASH, 1, True)) == "ValueError: no such voice"
+    assert len(start.short("x" * 5000)) == 400
+
+
+@pytest.mark.parametrize("raw, voice, typed", [({}, {}, False), ({}, {"input_mode": "text"}, True), ({}, {"input_mode": "push_to_talk"}, True), ({"hud": {"enabled": False}}, {}, True)])
+def test_where_the_keyboard_is_used_he_keeps_a_window(monkeypatch, tmp_path, raw, voice, typed):
+    from jarvis import config
+
+    monkeypatch.setattr(config, "load_config", lambda: types.SimpleNamespace(raw={"known_as": "Nova", **raw}, voice=voice, path=lambda p: tmp_path / p))
+    assert start.settings() == ("Nova", typed, tmp_path / "logs")
+
+
+def test_settings_that_cannot_be_read_are_for_him_to_tell(monkeypatch):
+    from jarvis import config
+
+    monkeypatch.setattr(config, "load_config", lambda: 1 / 0)
+    assert start.settings() == ("Jarvis", False, ROOT / "logs")
+
+
+# ---------- the whole of it, with a stand-in for him ----------
+@pytest.fixture
+def his(monkeypatch, tmp_path):
+    """run(code): start one that runs this code. What was said is in .told, and whether the small window came in .windows."""
+    did = types.SimpleNamespace(told=[], windows=0, typed=False, pc=tmp_path, press=False)
+    real = subprocess.Popen
+
+    class Window:
+        def __init__(self, name, tail, over, stop):
+            did.windows += 1
+            if did.press:
+                stop()
+
+        def run(self):
+            pass
+
+    def run(code: str, up: bool = False):
+        monkeypatch.setattr(start.subprocess, "Popen", lambda args, creationflags=0, **k: real([sys.executable, "-c", code], **k))
+        monkeypatch.setattr(supervisor, "_page", lambda root: ("", {"state": "standby"} if up else None))
+        return start.main()
+    monkeypatch.setattr(start, "ROOT", tmp_path)
+    monkeypatch.setattr(start.closed_file, "__defaults__", (tmp_path,))
+    monkeypatch.setattr(start.close, "__defaults__", (tmp_path, lambda pid: did.child.kill()))
+    monkeypatch.setattr(start.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    monkeypatch.setattr(start, "settings", lambda: ("Jarvis", did.typed, tmp_path / "logs"))
+    monkeypatch.setattr(start, "_shutting_down", lambda: False)
+    monkeypatch.setattr(start, "tell", lambda name, reason, logs: did.told.append(reason))
+    monkeypatch.setattr(start, "Starting", Window)
+    monkeypatch.setattr(start, "SLOW", 0.5)
+    did.run = run
+    return did
+
+
+def test_a_goodbye_says_nothing_and_an_error_does(his):
+    assert his.run("print('hello')") == 0 and not his.told
+    his.run("print('No plan to ask'); import sys; sys.exit(1)")
+    his.run("raise ValueError('no such voice')")
+    assert his.told[0] == "No plan to ask" and his.told[1].endswith("ValueError: no such voice") and not his.windows
+
+
+def test_a_slow_start_shows_what_he_is_doing_and_a_quick_one_nothing(his):
+    his.run("import time; print('Downloading'); time.sleep(1.5)")
+    assert his.windows == 1
+    his.run("import time; time.sleep(1.5)", up=True)
+    assert his.windows == 1
+
+
+def test_a_lot_of_text_does_not_hold_him_up(his):
+    assert his.run("for n in range(20000): print('x' * 60)", up=True) == 0 and not his.told
+
+
+def test_one_ended_with_the_button_of_another_is_no_error(his):
+    (his.pc / "workspace/updates").mkdir(parents=True)
+    his.run("from pathlib import Path; Path('workspace/updates/closed').touch(); raise SystemExit(1)")
+    assert not his.told and not start.closed_file(his.pc).exists()
+    his.run("raise SystemExit(1)")
+    assert his.told
+
+
+def test_closing_ends_the_one_that_has_hung_too(tmp_path):
+    """The icon was clicked again: the button is on the second one's window, and the first is what has to go."""
+    code = "import sys\nfrom pathlib import Path\nfrom jarvis import supervisor\nprint(supervisor._alone(Path(sys.argv[1])), flush=True)\ninput()"
+    hung = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    second = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    both = {p.pid: p for p in (hung, second)}
+    try:
+        assert hung.stdout.readline().strip() == b"True"
+        start.close(second, tmp_path, lambda pid: both.pop(pid).kill())
+        assert not both and hung.wait(10) and start.closed_file(tmp_path).exists()
+    finally:
+        for p in (hung, second):
+            p.kill()
+            p.wait()
+
+
+def test_closing_a_first_one_ends_only_that(tmp_path):
+    only, ended = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE), []
+    start.close(only, tmp_path, lambda pid: (ended.append(pid), only.kill()))
+    assert ended == [only.pid] and not start.closed_file(tmp_path).exists()
+    supervisor._held.close()
+
+
+def test_the_icon_starts_him_without_a_window_and_a_mode_keeps_it():
+    lines = (ROOT / "run_jarvis.bat").read_text(encoding="utf-8").splitlines()
+    quiet = next(n for n, x in enumerate(lines) if "jarvis.start" in x)
+    assert lines[quiet].startswith('if "%~1"==""') and lines[quiet].endswith("exit /b") and "python -m jarvis %*" in lines[-1]
+
+
+# ---------- a Mac ----------
+def test_only_the_window_his_icon_opened_is_hidden(monkeypatch):
+    ran = []
+    monkeypatch.delenv(terminal.WINDOW, raising=False)
+    assert not terminal.hide(ran.append)
+    monkeypatch.setenv(terminal.WINDOW, '25 to quit')
+    assert not terminal.hide(ran.append) and not ran
+    monkeypatch.setenv(terminal.WINDOW, "25")
+    assert terminal.hide(lambda s: ran.append(s) or "hidden") and "window id 25 to false" in ran[0]
+    assert not terminal.hide(lambda s: 1 / 0)  # he goes on
+
+
+@pytest.mark.parametrize("why", ["he is changing version", "the number is somebody else's by now"])
+def test_closing_leaves_the_other_one_alone_when(tmp_path, monkeypatch, why):
+    (tmp_path / "workspace/updates").mkdir(parents=True)
+    second = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    other = subprocess.Popen([sys.executable, "-c", "input()" + "  # jarvis" * ("version" in why)], stdin=subprocess.PIPE)
+    supervisor.pid_file(tmp_path).write_text(str(other.pid))
+    if "version" in why:
+        supervisor.write(supervisor.folder(tmp_path) / "state.json", {"step": "switching"})
+    monkeypatch.setattr(supervisor, "_alone", lambda root: False)
+    ended = []
+    try:
+        start.close(second, tmp_path, lambda pid: (ended.append(pid), second.kill()))
+        assert ended == [second.pid] and not start.closed_file(tmp_path).exists()
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_what_was_said_to_him_is_not_kept_when_only_his_page_was_missing(his):
+    (his.pc / "workspace/updates").mkdir(parents=True)
+    his.run("from pathlib import Path; Path('workspace/updates/started').write_text('started'); print('You: my secret'); raise SystemExit(1)")
+    assert his.told and "secret" not in his.told[0]

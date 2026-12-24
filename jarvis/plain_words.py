@@ -24,7 +24,7 @@ export extended extra fact failed failing fails fake far fast faster fastest fea
 files fills film find finding finds finished first fit fits five fix fixed float floating focus folder folders follow following follows
 for forecast forget forgets forgotten form formal four free freeze freezes fresh friend friends from front frozen full funnier further
 game games gaming gestures get gets give given gives giving go goes going gone good goodbye got grade grades grammar graph graphics
-graphs green greetings group groups gta guess guide habit habits had half hand handed hands hang hangs happened happening happens hard
+graphs green greetings group groups guess guide habit habits had half hand handed hands hang hangs happened happening happens hard
 has hasn't have haven't he he'll he's headphones heads headset headsup health hear heard hears held hello help her hey hibernate hidden
 hide high higher highlighted him himself his history hogging hold holds hologram home homework hot hour hours how how's however hud
 humour hybrid i i'd i'll i'm i've icon if ignores ignoring import important in inbox include included includes index ing inside install
@@ -70,6 +70,7 @@ waveform way we weak weather web webcam websites week week's weekly weeks well w
 where wherever whether which whichever while white whiteboard who whoever whole whose why wide wifi will window windows with within
 without won won't word words work worked working works workspace workspaces world would wrap write writes writing written wrong wrote
 yearly yellow yes yesterday yet yo you you'd you're you've your yours yourself youtube zoom
+annoying circles dumb frustrating hadn't idiot manage managed mustn't needn't shouldn't sorry stupid third ugh unable understand useless we're weren't wouldn't you'll
 """.split())
 
 # Written with a capital, and kept all the same.

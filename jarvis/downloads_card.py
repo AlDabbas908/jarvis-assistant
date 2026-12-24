@@ -7,7 +7,7 @@ from datetime import datetime
 
 from .conversation import unkept
 from .health import short
-from .downloads_plan import OLD
+from .downloads_plan import OLD, within
 
 
 def number(n, thing, plural=None):
@@ -29,7 +29,7 @@ def say_names(names):
 def summary(plan):
     n, copies, old = len(plan.moves), len(plan.extras()), len(plan.old)
     if not n:
-        return "There's nothing to move in Downloads."
+        return f"There's nothing to move {within(plan.called)}."
     folders = len({m.folder for m in plan.moves.values()})
     said = f"I'd move {number(n, 'file')} into {number(folders, 'folder')}."
     also = [number(copies, "extra copy", "extra copies")] if copies else []
@@ -82,7 +82,7 @@ def _details(plan, most, length):
         groups[m.folder].append(m)
     for why, n in plan.left:
         left[why].append(n)
-    lines = [f"### Move {number(len(plan.moves), 'file')} within Downloads",
+    lines = [f"### Move {number(len(plan.moves), 'file')} {within(plan.called)}",
              "Yes moves only. Try “only the pictures”, “leave the zip files” or “not the doubles”."]
     for folder, moves in sorted(groups.items()):
         where = "existing" if plan.folders[folder] else "new"
@@ -113,10 +113,14 @@ def card(plan):
         body = _details(plan, most, length)
         if len(body) < 11500:
             break
-    return _card("Downloads · proposed moves", body)
+    return _card(f"{title(plan.called)} · proposed moves", body)
 
 
-def outcome(said, left, plan=None, pairs=None, old=None):
+def title(called):
+    return called.removeprefix("your ").capitalize() if called == "your desktop" else called.removeprefix("your ")
+
+
+def outcome(said, left, plan=None, pairs=None, old=None, called="Downloads"):
     lines = [said]
     if left:
         lines.extend([f"\n### Couldn't change · {len(left):,}", _sample(left, 16, lambda n: _name(n, 200))])
@@ -134,4 +138,4 @@ def outcome(said, left, plan=None, pairs=None, old=None):
         lines.extend(f"- {_big(plan.moves[n], 180, moved=True)}" for n in old[:12])
         if len(old) > 12:
             lines.append(f"- And {len(old) - 12:,} more")
-    return _card("Downloads", "\n".join(lines))
+    return _card(title(plan.called if plan else called), "\n".join(lines))

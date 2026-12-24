@@ -452,6 +452,21 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .dying .state { opacity: 0; }
 .dying .caption { opacity: 0; transition: opacity .5s 2.2s; }
 .dead .state { opacity: 1; transition: opacity 1.2s; } .dead .state h1 { color: var(--soft); }
+/* and the button that starts him again (power.js), in place of the microphone's sign */
+#power, #power-rings { display: none; }
+.off.dead .state { position: relative; } .off.dead .state p:empty { display: none; }
+.off.dead #power { position: absolute; left: 50%; top: calc(100% + 16px); translate: -50% 0; display: grid; justify-items: center; gap: 10px; white-space: nowrap; color: var(--theme); font-weight: 600; animation: power-in 1.2s ease-out; }
+#power svg { width: 64px; height: 64px; padding: 17px; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--theme) 55%, transparent); border-radius: 50%; stroke-width: 1.8; background: radial-gradient(closest-side, color-mix(in srgb, var(--theme) 20%, transparent), transparent); animation: power-wait 4s ease-in-out infinite; transition: border-color .2s, scale .2s; }
+#power:hover svg, #power:focus-visible svg { border-color: var(--theme); scale: 1.08; } #power:active svg { scale: .94; }
+#power:focus-visible { outline: none; } .keys #power:focus-visible svg { outline: 2px solid var(--ink); outline-offset: 4px; }
+.powering.dead #power { opacity: 0; transition: opacity .5s; pointer-events: none; }
+.powering :is(#core-state, #core-hint) { transition: translate .6s ease-in-out; }
+.powering #power-rings { display: block; position: fixed; left: 0; top: 0; overflow: visible; pointer-events: none; fill: none; animation: power-in .8s .5s ease-out backwards; }
+#power-rings .tick { stroke: color-mix(in srgb, var(--theme) 22%, transparent); stroke-width: .7; transition: stroke .3s; } #power-rings .tick.on { stroke: var(--theme); }
+#power-rings .arc { stroke: color-mix(in srgb, var(--theme) 60%, transparent); stroke-width: .5; }
+.power-spark { position: fixed; width: 26px; height: 26px; margin: -13px; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; background: radial-gradient(closest-side, #fff4dc, color-mix(in srgb, var(--theme) 60%, transparent) 40%, transparent); }
+@keyframes power-in { from { opacity: 0; } }
+@keyframes power-wait { 50% { box-shadow: 0 0 26px color-mix(in srgb, var(--theme) 38%, transparent); } }
 /* he makes his entrance: the rest of the screen comes with the pulse at the end, or as soon as the mouse moves */
 .top, .home, .mic, .state { transition: opacity 1s; }
 .entering .top, .entering .foot, .entering .home, .entering .timer { opacity: 0; transition: none; }

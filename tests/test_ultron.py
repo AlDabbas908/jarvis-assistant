@@ -37,7 +37,7 @@ def awake():
 CALLS = ["wake up Ultron", "Hey Jarvis, wake up Ultron.", "Ultron, wake up!", "Wake up, Altron", "wake up ultra", "Wake up all tron", "Hey Ultron", "bring back Ultron",
          "let Ultron out", "I want to talk to Ultron", "Ultron mode", "turn into Ultron", "Can you wake up Ultron please"]
 SENDS_AWAY = ["Jarvis, come back", "come back Jarvis", "Bring Jarvis back", "I want Jarvis back", "Hey Jarvis, are you there?", "wake up Jarvis", "switch back to Jarvis", "Ultron, leave",
-              "Ultron, shut down", "shut down Ultron", "get rid of Ultron", "go back to normal", "Jarvis, help!", "Hey Jarvis. Ultron, go away.", "okay, bring Jarvis back please"]
+              "shut down Ultron", "get rid of Ultron", "go back to normal", "Jarvis, help!", "Hey Jarvis. Ultron, go away.", "okay, bring Jarvis back please"]
 
 
 @pytest.mark.parametrize("said", CALLS)
@@ -73,7 +73,20 @@ def test_his_name_is_looked_past(awake, said, left):
 def test_closing_works_as_ever(everything):  # noqa: F811
     everything.instant("wake up Ultron")
     assert everything.command("goodbye") == everything.command("Good night, Ultron") == everything.command("shut down") == "quit"
-    assert everything.command("Ultron, stop") == "stop" and everything.command("Ultron, shut down") is None
+    assert everything.command("Ultron, stop") == "stop" and everything.command("Ultron, go away") is None
+
+
+@pytest.mark.parametrize("who", ["Friday", "Ultron"])
+@pytest.mark.parametrize("said", ["{}, shut down", "Hey {}, shut down.", "{}, power off", "{} turn yourself off please", "Shut down, {}.", "Power down, {}"])
+def test_shut_down_closes_whoever_is_there(everything, who, said):  # noqa: F811
+    """Each has an end of their own on the screen (core.js, ENDS), so it is not only that Jarvis comes back."""
+    everything.cast.become(who.lower())
+    assert everything.command(said.format(who)) == "quit"
+
+
+def test_the_pc_is_still_something_else(everything):  # noqa: F811
+    everything.cast.become("ultron")
+    assert everything.command("Ultron, shut down the PC") is None and everything.command("Ultron, turn off the lights") is None
 
 
 # ---------- nothing else changes ----------

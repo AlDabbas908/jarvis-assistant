@@ -53,6 +53,7 @@ HERE_AFTER_ULTRON = [
     "And that's enough of him. Hi, {friend}. Friday here. What do you need?",
     "Bye, Ultron! Sorry about that, {friend}. You've got me now. What's up?",
 ]
+FOR_GOOD = ["And I'm staying: from now on it's me who starts up.", "I'll be the one who's here from now on, restarts and all."]
 ALREADY = ["That's me! What do you need?", "Still here, {friend}. What's up?", "You've got me already. Go ahead."]
 
 # What she says where Jarvis has a stock line (personality.py). "~" marks the jokes, as there.

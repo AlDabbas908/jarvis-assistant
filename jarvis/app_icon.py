@@ -66,7 +66,7 @@ def _write_link(path: Path, root: Path):
     link.SetWorkingDirectory(str(root))
     link.SetIconLocation(str(root / ICO), 0)
     link.SetDescription("Jarvis")
-    link.SetShowCmd(7)  # the black window he runs in starts minimised, as his own is the one to look at
+    link.SetShowCmd(7)  # minimised: run_jarvis.bat has a window for the moment it takes to start him without one (start.py)
     store = link.QueryInterface(propsys.IID_IPropertyStore)
     store.SetValue(pscon.PKEY_AppUserModel_ID, propsys.PROPVARIANTType(APP_ID))
     store.Commit()

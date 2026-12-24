@@ -3,7 +3,7 @@
 Everything happens on this PC, with no model call: an Index lists the files in the usual folders,
 parse() turns the request into a Want (name, type, date, folder), and Files opens the one clear
 match or asks which. It only ever finds, opens or shows a file. Nothing here changes, moves or
-deletes one (file_jobs.py renames them), and a program or script is shown in its folder rather than run.
+deletes one (file_jobs.py and file_moves.py do), and a program or script is shown in its folder rather than run.
 
 Apps, sites and Windows folders keep their names: "open Word" is never a file called Word.
 """

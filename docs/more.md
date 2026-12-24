@@ -16,6 +16,11 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
   four made-up voices each: Nova, Atlas, Orion, Juno, Jasper, Winston, Oliver and Edison were heard four times out of four, Aurora three, Sterling
   two and Athena one. Max, Sage and Echo were heard too, but are everyday words, so say "hey" first. The settings page says how
   well a name should do. It has not been tried with a real microphone yet. If the model can't be downloaded he goes by "Hey Jarvis" and says so.
+- **Who is there.** Jarvis, Friday or Ultron: "always be Ultron", "make Friday my default assistant", or **Who is there** in the settings.
+  They come at once, and are there again each time he starts (`starts_as` in `config.yaml`). "Hey Friday" and "Hey Ultron" then wake them
+  through a small wake word model too, and "Hey Jarvis" still wakes whoever is there. "Switch to Jarvis" brings him until the
+  next start, "switch back" returns to your choice, and "always be Jarvis" makes him the usual one again. In a try with four made-up voices
+  "Hey Friday" was heard four times and "Hey Ultron" three. Jarvis's entrance is not played when one of the others is there from the start.
 - **Voice.** Twelve, British and American; each can be heard before you take it. "Use Emma's voice", "try another voice", "use an American
   voice", "which voices do you have?", "go back to your usual voice".
 - **Pace.** "Talk a bit slower", "talk faster", "set your pace to 1.3".

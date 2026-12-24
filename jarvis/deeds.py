@@ -104,15 +104,16 @@ class Deeds:
             print(f"(the list of what I did couldn't be read: {e})")
             self.items = []
         if self.path:
+            from .downloads import tidied
             from .downloads_log import journal, outstanding
 
             # The power may have gone out after a rename but before this list was saved.
             known = {d.tag for d in self.items}
             recovered = outstanding(journal(self), (self.now() - KEEP).isoformat())
-            for ticket, at in recovered:
+            for ticket, at, called in recovered:
                 if ticket not in known:
-                    self.items.append(Deed(at, "tidied your Downloads", ticket, {"do": "downloads", "ticket": ticket}, tag=ticket))
-            if any(ticket not in known for ticket, _ in recovered):
+                    self.items.append(Deed(at, tidied(called), ticket, {"do": "downloads", "ticket": ticket, "called": called}, tag=ticket))
+            if any(ticket not in known for ticket, *_ in recovered):
                 self.items.sort(key=lambda d: d.at)
 
     def _save(self):
@@ -272,7 +273,7 @@ class Deeds:
         if _LAST.fullmatch(t):
             tidy = getattr(self.brain, "downloads", None)
             if tidy and tidy.busy:
-                return "I'm still working on Downloads. You can undo it when I'm done."
+                return f"I'm still working on {tidy.called}. You can undo it when I'm done."
             if t in ("undo", "reverse", "revert") and not self._just_did():
                 return None  # Ctrl+Z, in whatever is in front
             hands = self.brain.actions
@@ -555,7 +556,7 @@ _VERBS = {"tidied": "tidy", "set": "set", "put": "put", "sent": "send", "wrote":
 def _infinitive(did: str) -> str:
     """ "opened Spotify" -> "open Spotify"."""
     first, _, rest = did.partition(" ")
-    return f"{_VERBS.get(first) or re.sub(r'ed$', '', first)} {rest}".strip()
+    return f"{_VERBS.get(first) or re.sub(r'ed$', '', re.sub(r'ied$', 'y', first))} {rest}".strip()
 
 
 _CALLED = {"calendar_add": "event appointment calendar meeting", "calendar_delete": "event appointment calendar meeting cancellation", "calendar_change": "event appointment calendar meeting move change",

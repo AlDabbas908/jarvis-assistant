@@ -166,7 +166,8 @@ def _and(items: list[str]) -> str:
 
 def _big(n: int) -> str:
     if n < 950_000:
-        return f"{max(1, round(n / 1000))} kilobytes"
+        k = max(1, round(n / 1000))
+        return f"{k} kilobyte{'s' * (k != 1)}"
     m = n / 1e6
     return f"{m:.1f}".removesuffix(".0") + " megabytes" if m < 10 else f"{round(m)} megabytes" if m < 1000 else f"{m / 1000:.1f} gigabytes"
 
@@ -174,6 +175,10 @@ def _big(n: int) -> str:
 def _file(path) -> File:
     st = os.stat(path)
     return File(str(path), st.st_mtime, getattr(st, "st_birthtime", st.st_mtime))
+
+
+def _of_photos(paths: list[Path]) -> list[Path]:
+    return [p for p in paths if p.suffix[1:].lower() in TYPES["picture"] - {"svg"}]
 
 
 def _in_order(paths: list[Path]) -> list[Path]:

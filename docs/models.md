@@ -9,18 +9,18 @@ Which model answers what, and the bigger jobs he hands over.
 The route is how demanding a request is; then Jarvis picks which plan answers it:
 
 1. **By name.** "Ask Claude to...", "use ChatGPT for this: ..." always goes where you said.
-2. **By preference.** Each route's `prefer` in `config.yaml`: `chatgpt`, `claude` or `balanced`.
-3. **By what's left.** Once a plan is 80% used (`claude.switch_at`), its requests go to the other
+2. **By preference.** Each route's `prefer` in `config.yaml`: `chatgpt`, `claude` or `balanced` (whichever has more left).
+3. **By what's left.** Once a plan is 97% used (`claude.switch_at`), its requests go to the other
    one if that has more left. Usage is read from Codex and Claude Code every ten minutes or so,
    which uses none of your allowance.
 4. **Mostly Opus.** Sonnet takes everyday chat, where the quickest answer wins, and Opus nearly everything else. You can name
-   Fable for a route too. It has a weekly limit of its own, on the plans that include it, so without it, or once 80% of that
+   Fable for a route too. It has a weekly limit of its own, on the plans that include it, so without it, or once 97% of that
    limit is used, Sonnet (for quick answers) or Opus (for the rest) stands in for it.
 5. **If one fails.** Limit reached, signed out, not installed or not answering: the other one answers instead, and Jarvis
    mentions once that yours is used up or signed out.
 
 Ask "how much usage do I have left?" to hear both. The HUD and the debug log show the model that
-answered. Using the mouse and keyboard on your screen goes to Claude Opus even past that 80%; ChatGPT
+answered. Using the mouse and keyboard on your screen goes to Claude Opus even past that 97%; ChatGPT
 steps in only if Claude can't answer. Change it under `actions: screen:`.
 
 Claude runs through the official Claude Code with your own sign-in, which Jarvis never sees, and it
@@ -38,12 +38,12 @@ Routes map a kind of request to a model. Change a model by editing one line, no 
 | Route | ChatGPT | Claude | Goes first | Used for |
 |---|---|---|---|---|
 | chat | `gpt-6.2-sol`, low | Sonnet, low | Claude | small talk, quick facts |
-| pc | `gpt-6.2-sol`, low | Opus, low | whichever has more left | doing things on the PC and in Outlook |
+| pc | `gpt-6.2-sol`, low | Opus, low | Claude | doing things on the PC and in Outlook |
 | screen | `gpt-6.3-astra`, low | Opus, low | Claude | questions about what you can see (set under `screen_help:`) |
 | board | `gpt-6.2-sol`, low | Opus, low | Claude | explaining something with a drawing (set under `whiteboard:`) |
 | writing | `gpt-6.3-astra`, low | Opus, medium | Claude | emails, summaries, explanations |
 | coding | `gpt-6.3-astra`, medium | Opus, medium | Claude | code and scripts (can write files in `workspace/`) |
-| reasoning | `gpt-6.3-astra`, high | Opus, high | whichever has more left | maths, planning, hard decisions |
+| reasoning | `gpt-6.3-astra`, high | Opus, high | Claude | maths, planning, hard decisions |
 
 - The **router** is one quick call to Claude Sonnet (or `gpt-6-luna`) that reads the route descriptions and picks
   one. Set `router.mode: rules` to skip it and save a call.
@@ -145,8 +145,8 @@ Link Jarvis's own project (listed as `Jarvis`) and he speaks up when you get stu
 Jarvis project, sir?" Say yes and he sends it what happened, so Claude there can improve him.
 
 - **When he offers:** after an unexpected error or a complaint ("why do I have to say that to you?"), or after two
-  milder signs within five minutes: asking again, correcting him, or him saying he can't. He won't offer while
-  another question is waiting, or more than once in ten minutes. Usage limits and being signed out don't count.
+  milder signs within five minutes: asking again, correcting him, sighing at him, or him saying he can't or the same thing twice. He won't offer while
+  another question is waiting, more than once in ten minutes, or for two hours after a no. Usage limits and being signed out don't count.
 - **Answering:** "yes", "no", or "yes, and say it should learn my friends' names". "What would you send?" puts the
   report on the display first. Say anything else and he drops it.
 - **Asking yourself:** "suggest that to the project" or "report this problem", any time.

@@ -303,8 +303,10 @@ def test_a_closed_window_is_in_the_log(monkeypatch):
     wrote, stopped = [], []
     monkeypatch.setattr(jmain, "_stop_main", stopped.append)
     log = types.SimpleNamespace(write=lambda event, **kw: wrote.append((event, kw)))
+    bus = types.SimpleNamespace(publish=lambda event, **kw: said.append((event, kw)))
+    said = []
     try:
-        jmain._told_to_close(log)
+        jmain._told_to_close(log, bus)
         os.kill(os.getpid(), signal.SIGHUP)
         os.kill(os.getpid(), signal.SIGHUP)  # a closing Terminal sends more than one
         assert wait_for(lambda: stopped)
@@ -312,6 +314,7 @@ def test_a_closed_window_is_in_the_log(monkeypatch):
         for s, h in before.items():
             signal.signal(s, h)
     assert wrote == [("closing", {"why": "his window was closed"})] and stopped == [log]
+    assert said == [("state", {"state": "offline", "goodbye": True})]  # his screen plays his end
 
 
 @pytest.mark.parametrize("heard, meant", [

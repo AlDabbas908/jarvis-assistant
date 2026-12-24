@@ -113,7 +113,69 @@ def test_does_not_nag(clock):
     assert s.handle("no thanks, not now") is None or not s.waiting()
     assert s.after(ex("Why won't you send it?")) is None
     clock[0] += 601
+    assert s.after(ex("Why won't you send it?")) is None  # they said no: not again for a good while
+    clock[0] += mod.AFTER_NO
     assert s.after(ex("Why won't you send it?"))
+    s.offer = None  # neither yes nor no
+    clock[0] += 601
+    assert s.after(ex("Why won't you send it?"))
+
+
+# --- going round in circles, and patience running out -----------------------------
+def test_the_same_answer_three_times_is_a_loop():
+    s = make()
+    assert s.after(ex("Put my playlist on", "Which playlist do you mean, sir")) is None
+    assert s.after(ex("The gym one", "Which playlist do you mean, sir.")) is None
+    assert s.after(ex("Gym, the one for the gym", "Which playlist do you mean, sir."))
+
+
+def test_asking_again_and_getting_the_same_answer_is_enough():
+    s = make()
+    assert s.after(ex("Put my gym playlist on", "I didn't find that playlist.")) is None
+    assert s.after(ex("Put my gym playlist on", "I didn't find that playlist."))
+
+
+def test_a_loop_of_questions_is_offered_after_the_last_one():
+    s = make()
+    for said in ("Put my playlist on", "The gym one", "The one for the gym"):
+        assert s.after(ex(said, "Which playlist do you mean, sir?")) is None  # one question at a time
+    assert s.after(ex("Never mind then", "Very good, sir."))
+
+
+def test_one_answer_that_goes_round():
+    assert make().after(ex("Tell me about Rome", "Rome is a city in Italy. " * 5))
+
+
+def test_doing_the_same_thing_again_is_no_loop():
+    s = make()
+    for _ in range(5):
+        assert s.after(ex("volume up", "I've turned the volume up.", local="quick_command", steps=[step("volume", result="done")])) is None
+    for _ in range(2):
+        assert s.after(ex("how long is left", "There are four minutes left, sir.", local="reminder")) is None
+
+
+@pytest.mark.parametrize("said", [
+    "You're so useless", "What is wrong with you?", "For the third time, open Spotify", "Are you even listening?", "Bro you're stupid", "Stop repeating yourself", "You already said that",
+    "Ugh, you are such an idiot", "Stupid Jarvis", "How many times do I have to say it"])
+def test_out_of_patience_with_him(said):
+    assert make().after(ex(said))
+
+
+def test_letting_off_steam_takes_two():
+    s = make()
+    assert s.after(ex("Oh my god", "Quite, sir.")) is None
+    assert s.after(ex("Ugh, forget it", "Very good, sir."))
+
+
+@pytest.mark.parametrize("said", [
+    "Is he stupid?", "What does it mean when you give up?", "Tell Omar he's useless at padel", "Come on Eileen", "What is wrong with my essay?", "Are you broken up about it?",
+    "Write that you are so annoying in the message", "How many times did Brazil win the World Cup?"])
+def test_words_like_it_that_are_not_about_him(said):
+    assert make().after(ex(said)) is None
+
+
+def test_what_was_not_said_to_him_is_no_trouble():
+    assert make().after(ex("You're so useless", not_for_me=True)) is None
 
 
 # --- what is sent, and the answer ---------------------------------------------------

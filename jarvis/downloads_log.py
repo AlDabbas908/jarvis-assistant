@@ -1,4 +1,4 @@
-"""The durable side of a Downloads deed. One FULL commit can cover thousands of imminent renames.
+"""The durable side of a deed that tidied a folder. One FULL commit can cover thousands of imminent renames.
 
 The ordinary deeds list contains only a ticket. If power went out before even that was saved,
 the ticket can be reconstructed from here. The paths themselves stay in this local undo journal.
@@ -21,12 +21,14 @@ def journal(deeds) -> Path:
 
 
 def outstanding(path: Path, since: str):
+    """(ticket, when, which folder) of each tidy-up that can still be undone."""
     if not path.is_file():
         return []
     try:
         with closing(sqlite3.connect(path)) as db:
-            return db.execute("SELECT ticket, started FROM tidy WHERE started > ? ORDER BY started", (since,)).fetchall()
-    except sqlite3.Error:
+            rows = db.execute("SELECT ticket, started, data FROM tidy WHERE started > ? ORDER BY started", (since,)).fetchall()
+            return [(ticket, at, json.loads(data).get("called", "Downloads")) for ticket, at, data in rows]
+    except (sqlite3.Error, ValueError):
         return []
 
 

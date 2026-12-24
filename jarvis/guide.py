@@ -39,7 +39,7 @@ class Feature:
     topic: str
     can: str                 # finishes "I can ..."
     say: tuple[str, ...]     # examples, best first. The first is the one he says aloud
-    uses: tuple[str, ...]    # what using it looks like in an exchange's log entry: "local:quiz", "tool:gta", "route:screen".
+    uses: tuple[str, ...]    # what using it looks like in an exchange's log entry: "local:quiz", "tool:game", "route:screen".
     #                          "has:highlighted_chars" (that is in the entry). "local:gaming/song" only counts when what was said has "song" in it
     more: str = ""           # one more line for the guide
     needs: tuple[str, ...] = ()    # parts of Brain it can't do without, e.g. "actions.toddle"
@@ -104,17 +104,17 @@ FEATURES = (
     F("party", "music", "light up my display in the colours of the album cover", ("Party mode", "Party mode off", "Stop the party"), ("local:display/party",),
       "Say “go full screen” to fill the display. Click or press Escape to bring the panels back. On a Mac I make my own rhythm.", ("stage",), "hud", r"party mode"),
     # Games
-    F("gta", "games", "open GTA VI with your Spotify as the radio", ("Open GTA VI",), ("tool:gta",), "Say “without music” to leave the radio off.",
-      ("actions.gta",), "gta", r"gta(?: (?:6|vi|5|v))?|grand theft auto"),
+    F("games", "games", "open any game you have on Steam or Epic Games", ("Open Rocket League", "Let's play Stardew Valley", "Open Elden Ring on Steam"), ("tool:game",),
+      "Just its name, and the short one will do: “open Witcher 3”. Then “play my gym playlist” for music with it.", ("actions.pc.game_asked",), "", r"steam|epic(?: games)?"),
     F("chess", "games", "play you at chess", ("Play me at chess", "Ultron, play me at chess", "Let's play chess, I'll be black"), ("local:chess",),
       "Say your moves or click them. Ultron is rude about them. Jarvis and Friday are kinder, and any of us will take a move back or give you a hint.", ("chess",), "chess", r"chess|board games?"),
     F("game_mode", "games", "keep out of the way while you play", ("Game mode on", "What did I miss?"), ("local:gaming/game mode", "local:gaming/miss"),
-      "Short answers, and news kept for later. I notice games by myself.", ("gaming",), "game_mode", r"game mode", ("tool:gta",)),
+      "Short answers, and news kept for later. I notice games by myself.", ("gaming",), "game_mode", r"game mode", ("tool:game",)),
     F("captions", "games", "show my answers over your game", ("Show your answers over my game", "Move your answers to the bottom left"),
       ("local:gaming/your answers", "local:gaming/game captions"), "A small box that clicks pass through. It needs borderless or ordinary full screen, and I leave it out where there's an anti-cheat.",
       ("gaming.captions",), "game_mode", r"(?:game )?captions|answers over (?:my|the) games?", ("local:gaming/game mode",)),
     F("clip", "games", "save the last 30 seconds of your game", ("Clip that", "Clip the last minute", "Send that clip to my brother on Discord", "Show me the clip"), ("local:clip",),
-      "NVIDIA's app does the recording, only while you play. “Clips off” stops it.", ("clips.here", "gaming"), "clips", r"(?:game )?clips?|replays?", ("local:gaming", "tool:gta")),
+      "NVIDIA's app does the recording, only while you play. “Clips off” stops it.", ("clips.here", "gaming"), "clips", r"(?:game )?clips?|replays?", ("local:gaming", "tool:game")),
     F("recording", "text", "record a screen or window", ("Record my screen for a minute", "Record this window", "Record Chrome", "Record my screen with my voice", "Stop recording"),
       ("local:recording",), "Silent unless you ask for your microphone. Say “pause”, “carry on” or “stop recording”, or click the red sign. Ten minutes at most.",
       ("recordings.here",), "", r"(?:screen |window )?recordings?|record (?:my |the |this )?(?:screen|window)"),
@@ -261,7 +261,7 @@ FEATURES = (
     F("whiteboard", "text", "draw while I explain", ("Explain how a price ceiling works", "Draw the forces on a block on a slope", "Sketch the graph of y = x² - 4"), ("route:board", "local:board"),
       "Graphs, forces, economics diagrams and step-by-step processes. “What if demand is inelastic?” changes it, “draw it again” starts over.", ("whiteboard",), "whiteboard",
       r"(?:draw|sketch)(?:ing|es)?|diagrams?|(?:the |your )?(?:white ?)?board", ("route:screen",)),
-    F("pictures", "text", "show you pictures and videos on my own screen", ("Show me pictures of Petra", "What does an okapi look like?", "Show me a video about how volcanoes erupt", "Play the GTA VI trailer"),
+    F("pictures", "text", "show you pictures and videos on my own screen", ("Show me pictures of Petra", "What does an okapi look like?", "Show me a video about how volcanoes erupt", "Play the Zelda trailer"),
       ("local:pictures", "tool:pictures"), "Then “the second one”, “next”, “pause the video” or “close the pictures”. Only what is fit for school.", ("pictures", "stage"), "pictures",
       r"pictures?|photos?|images?|videos?", ("route:screen", "tool:search_youtube")),
     F("model_3d", "text", "show you things in 3D that come apart", ("Show me how a jet engine works", "Show me a human heart in 3D", "Take apart a car engine", "Show me a hologram of a bicycle"),
@@ -276,6 +276,15 @@ FEATURES = (
     F("file_job", "pc", "join, shrink and rename your files", ("Turn these photos into one PDF", "Make this PDF small enough to email", "Rename these files to Petra trip", "Join my last two PDFs"),
       ("tool:file_job", "local:file_job"), "Select them in their folder first. Yours stay as they are, and “undo that” brings old names back.", ("file_jobs",), "file_jobs",
       r"(?:join(?:ing)?|shrink(?:ing)?|renam(?:e|ing)|compress(?:ing)?) (?:my )?(?:files|pdfs|photos)|files", ("tool:open_file", "local:file")),
+    F("file_move", "pc", "move, copy, zip and delete files and make folders, without the mouse", ("Move these photos to a new folder called Petra trip", "Make a folder called Biology on my desktop", "Put all the screenshots on my desktop in my Pictures", "Unzip the file I just downloaded"),
+      ("tool:file_move", "local:file_move"), "I ask before anything goes in the bin, and nothing goes over another file. “Undo that” puts it all back.", ("file_moves",), "file_moves",
+      r"(?:mov(?:e|ing)|copy(?:ing)?|delet(?:e|ing)|zip(?:ping)?|unzip(?:ping)?) (?:my )?(?:files|folders|photos)|file explorer|(?:the )?finder|folders", ("tool:file_job", "local:file_job", "tool:open_file")),
+    F("desktop_tidy", "pc", "organise your desktop, or any folder", ("Organise my desktop", "Tidy up this folder", "Sort these photos into folders by month"),
+      tuple(f"{by}:file_move/{word}" for by in ("local", "tool") for word in ("organi", "tidy", "sort", "clean", "declutter", "into folders")), "I show the plan first. Shortcuts and folders stay where they are.", ("file_moves",), "file_moves",
+      r"(?:organi[sz]|tidy|clean|sort)(?:e|ing|ing up| up)? (?:my |a )?(?:desktop|folders?)", ("local:downloads", "tool:file_move")),
+    F("desktop_look", "pc", "switch dark mode and change your desktop picture", ("Turn on dark mode", "Switch to light mode", "Make this photo my wallpaper"),
+      ("tool:desktop_look", "local:desktop_look"), "Select the photo in its folder first. “Undo that” brings the old one back.", ("looks",), "desktop_look",
+      r"(?:dark|light) mode|(?:my )?(?:desktop )?(?:wallpaper|background|picture)"),
     F("selection", "text", "work on text you've highlighted", ("Explain this", "Fix the grammar in this", "Make this more formal"), ("local:selection", "has:highlighted_chars"),
       "“Translate this into Arabic” and “make this shorter” too.", ("selection",), "selection", r"highlight(?:ed|ing)(?: text)?|grammar|translat(?:ing|ion)",
       ("route:writing",)),
@@ -341,16 +350,16 @@ FEATURES = (
     F("undo", "jarvis", "undo what I did, and list what I did", ("Undo that", "What did you do today?", "What have you done this week?"), ("local:deeds", "tool:take_back", "tool:what_i_did"),
       "“Undo the reminder” works too. If something can't be undone, like a sent message, I say so.", (), "", r"undo(?:ing)?|(?:the )?(?:history|list of what you did)",
       ("tool:calendar_add", "local:reminder", "tool:arrange_windows", "local:windows")),
-    F("friday", "jarvis", "hand over to Friday, my colleague", ("Hey Friday", "Switch to Friday"), ("local:cast/friday",),
-      "She does all that I do, in her own voice and with no “sir”. Say “switch back” for me, or ask in your own words. Friday stays a day too: “remind me Friday” is never about her. “Hey Friday, open Spotify” does both at once.", (), "", r"friday"),
-    F("ultron", "jarvis", "let Ultron out", ("Wake up Ultron",), ("local:cast/ultron",), "He takes over my window and my voice, and does what I do with less grace. “Go Ultron mode” does it too. Say “Jarvis, come back” and I'll fight for it.",
+    F("friday", "jarvis", "hand over to Friday, my colleague", ("Hey Friday", "Switch to Friday", "Always be Friday"), ("local:cast/friday",),
+      "She does all that I do, in her own voice and with no “sir”. Say “switch back” for me, or ask in your own words. Friday stays a day too: “remind me Friday” is never about her. “Hey Friday, open Spotify” does both at once. “Always be Friday” has her here each time I start.", (), "", r"friday"),
+    F("ultron", "jarvis", "let Ultron out", ("Wake up Ultron", "Always be Ultron"), ("local:cast/ultron",), "He takes over my window and my voice, and does what I do with less grace. “Go Ultron mode” does it too. Say “Jarvis, come back” and I'll fight for it. “Always be Ultron” has him here each time I start.",
       (), "", r"ultron"),
     F("phone", "jarvis", "talk to you on your phone", ("Connect my phone", "Set up my iPhone button", "Is my phone connected?", "Disconnect my phone"), ("local:phone",),
       "From anywhere, over your own private network. Only your phone gets in. An iPhone can also call me with one press of a button.", ("phone",), "phone", r"(?:my )?(?:i ?phone|phone|mobile)"),
     F("phone_alerts", "jarvis", "send my alerts to your phone when you're away", ("Send my alerts to my phone", "Test my phone alerts", "Stop sending alerts to my phone"), ("local:phone_alerts",),
       "Reminders, timers and heads-ups, when you've left the computer. Turn them on from my page on your phone's home screen.", ("phone",), "phone", r"(?:phone )?(?:alerts?|notifications?)", ("local:phone",)),
     F("reports", "jarvis", "report a problem or pass on an idea", ("Report a problem", "I have an idea for you", "Any news on my bug reports?"), ("local:suggestion",),
-      "It goes to my public GitHub page. I show you all of it first, with private things left out, and tell you when it's answered or fixed.", ("reports",), "suggestions",
+      "Say it roughly and I'll write it up. It goes to my public GitHub page. I show you all of it first, with private things left out, and tell you when it's answered or fixed.", ("reports",), "suggestions",
       r"(?:bug |problem )?reports?|bugs|reporting(?: a)? (?:bugs?|problems?)"),
     F("github", "jarvis", "post your reports on GitHub myself", ("Sign in to GitHub", "Am I signed in to GitHub?", "Sign out of GitHub"), ("local:suggestion/github",),
       "You type a short code on GitHub's own page, once. After that your yes is enough, and I never post without one.", ("reports.github.available",), "github", r"(?:my )?github(?: account)?"),
@@ -377,7 +386,7 @@ FEATURES = (
       "You never need a microphone or a mouse: just start typing, and press ? for the keys. Captions write what I say as I say it. “Normal text size” and “captions off” put it back.", ("stage",), "hud",
       r"(?:your )?(?:text size|subtitles|contrast|accessibility|keyboard shortcuts|shortcut keys|using you without a (?:mouse|microphone))", ("tool:display",)),
     F("figure", "jarvis", "stand up and look like a person", ("Stand up", "Go back to the sphere"), ("local:display",),
-      "A figure of light, with the hologram over my hand. I turn to what I'm showing you, and think with a hand to my chin. “Sit down” works too.", ("stage",), "hud", r"(?:a |the |your )?(?:standing )?(?:figure|body|human form)",
+      "A figure of light, with the hologram over my hand. I turn to what I'm showing you, and think with a hand to my chin. Friday and Ultron each have one too. “Sit down” works too.", ("stage",), "hud", r"(?:a |the |your )?(?:standing )?(?:figure|body|human form)",
       ("tool:display",)),
     F("orb", "jarvis", "float in the corner over your other windows", ("Hide the orb", "Show the orb", "Move the orb to the top left"),
       ("local:display",), "Minimise my window and a small me stays in the corner, saying what I'm working on. Clicks go through it, and it's never over a game.", ("stage",), "hud",
@@ -394,8 +403,8 @@ FEATURES = (
     F("usage", "jarvis", "say how much of your plans is left", ("How much usage do I have left?",), ("local:usage",), "", ("services.claude",), "", r"(?:usage|limits|plans?)"),
     F("trouble", "jarvis", "say what isn't working", ("Is everything working?", "Is Claude down?", "Are you online?"), ("local:trouble",),
       "If ChatGPT or Claude fails, the other one answers. When the internet is back I tell you, and “try again” asks what failed once more.", (), "", r"(?:problems|trouble|being offline)"),
-    F("updates", "jarvis", "update myself", ("Is there an update?", "Update yourself", "Go back to the last version"), ("local:version", "tool:own_version"),
-      "Your settings stay, and if a new version doesn't start I go back by myself.", ("actions.updates",), "updates", r"updates?|updating|versions?"),
+    F("updates", "jarvis", "update myself", ("Is there an update?", "Update yourself", "Go back to the last version", "Stop reminding me about updates"), ("local:version", "tool:own_version"),
+      "I mention a new version every few days, and never update without your word. Your settings stay, and if a new version doesn't start I go back by myself.", ("actions.updates",), "updates", r"updates?|updating|versions?"),
     F("settings", "jarvis", "change how I work, on my own screen", ("Show me your settings", "Open your privacy settings", "Set your pace to 1.3", "Restart yourself"), ("local:settings",),
       "The gear at the top opens them too. Most count at once, and updates leave them alone.", ("stage",), "", r"(?:your |jarvis )?(?:settings|preferences|options)"),
     F("setup", "jarvis", "go through your setup again", ("Run your setup", "Sign in to Claude again", "How do I remove you?"), ("local:version",),
@@ -439,7 +448,7 @@ ABOUT_THAT = timedelta(minutes=3)  # how long "and games?" still follows on from
 
 
 def _in(name: str, text: str, entry: dict) -> bool:
-    """Whether a log entry (with what was said, in small letters) shows `name`: "local:quiz", "tool:gta", "local:gaming/song"."""
+    """Whether a log entry (with what was said, in small letters) shows `name`: "local:quiz", "tool:game", "local:gaming/song"."""
     name, _, word = name.partition("/")
     kind, _, value = name.partition(":")
     seen = {"local": (entry.get("local"),), "route": (entry.get("route"),),

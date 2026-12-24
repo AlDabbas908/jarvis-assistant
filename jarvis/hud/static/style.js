@@ -11,6 +11,11 @@ const Style = {
     return `${Settings.row(r)}<div class="names"><p class="${r.more.how}">Say “Hey ${esc(r.value)}”. ${esc(r.more.why)}</p>` +
       `<p>He hears these well too:</p><div>${names.map((n) => `<button type="button" data-name="${esc(n)}" data-hold="name ${esc(n)}">${esc(n)}</button>`).join("")}</div></div>`;
   },
+  /* Chosen, they come at once, with the scene and in their own voice, by being asked for. */
+  who(r) {
+    const jarvis = (Settings.find("known_as") || {}).value || "Jarvis";
+    return Settings.row({ ...r, options: r.options.map(([v, name]) => [v, v === "jarvis" ? jarvis : name]) });
+  },
   voices(r) {
     const wrong = this.wrong || (Settings.wrong && Settings.wrong.key === r.key ? Settings.wrong.why : "");
     return `<div class="setting wide"><b id="set-${esc(r.key)}">${esc(r.title)}</b><div class="voices" role="group" aria-labelledby="set-${esc(r.key)}">` +
@@ -27,8 +32,13 @@ const Style = {
       `${Settings.wrong && Settings.wrong.key === r.key ? `<p class="wrong" role="alert">${esc(Settings.wrong.why)}</p>` : ""}</div>`;
   },
   html(page) {
-    const its = { known_as: "name", "voice.kokoro_voice": "voices", "hud.colour": "colours" };
+    const its = { known_as: "name", starts_as: "who", "voice.kokoro_voice": "voices", "hud.colour": "colours" };
     return page.rows.map((r) => (its[r.key] ? this[its[r.key]](r) : Settings.row(r))).join("");
+  },
+  fetch(who) {
+    if (DEMO || who === core.host) return;
+    const jarvis = (Settings.find("known_as") || {}).value || "Jarvis";
+    say({ friday: "Hey Friday", ultron: "Wake up Ultron" }[who] || `Switch back to ${jarvis}`);
   },
   async hear(voice) {
     if (this.playing) return;
@@ -46,6 +56,7 @@ Settings.pages.style = { html: (page) => Style.html(page) };
 addEventListener("DOMContentLoaded", () => $("stage").addEventListener("click", (e) => {
   const b = e.target.closest?.('.panel[data-panel="settings"] button');
   if (!b) return;
+  if (b.dataset.set === "starts_as") Style.fetch(Settings.find("starts_as").options[+b.dataset.n][0]);
   if (b.dataset.name) Settings.set("known_as", b.dataset.name);
   if (b.dataset.hear) Style.hear(b.dataset.hear);
 }));

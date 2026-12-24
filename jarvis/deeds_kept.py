@@ -849,6 +849,91 @@ def _renamed(brain, how):
     return f"Undone. {len(there)} have their old names back, but {gone} {'is' if gone == 1 else 'are'} not there any more." if gone else None
 
 
+def _moved(brain, how):
+    """Each back where it was, out of the bin too. One whose old name has been taken since stays where it is. remake: it is being done again."""
+    from .file_moves import Across, carry
+
+    moves, made = [(Path(a), Path(b)) for a, b in how["moves"]], [Path(p) for p in how["made"]]
+    if not moves and not how.get("remake") and any(p.is_dir() and any(p.iterdir()) for p in made):
+        raise ActionError(f"There's something in {next(p.name for p in made if p.is_dir() and any(p.iterdir()))} now, so I've left it.")
+    if how.get("remake"):
+        for p in made:
+            p.mkdir(parents=True, exist_ok=True)
+    there = [(a, b) for a, b in moves if os.path.lexists(a)]
+    if moves and not there:
+        raise ActionError(f"{moves[0][1].name} isn't there any more." if len(moves) == 1 else "Those aren't there any more.")
+    left = []
+    for a, b in there:
+        try:
+            b.parent.mkdir(parents=True, exist_ok=True)
+            carry(a, b)
+        except FileExistsError:
+            left.append(f"There's another {b.name} there now")
+        except (OSError, Across):
+            left.append(f"I couldn't move {b.name}, which may be open")
+    if not how.get("remake"):
+        _empty_ones(made)
+    if brain.files:
+        brain.files.index.refresh()
+    if left and len(left) == len(there):
+        raise ActionError(f"{left[0]}, so I've left {'it' if len(there) == 1 else 'them'}.")
+    gone = len(moves) - len(there)
+    if left or gone:
+        n = len(there) - len(left)
+        return f"{n} {'is' if n == 1 else 'are'} back. " + (f"{left[0]}{f', and {len(left) - 1} more stayed too' if len(left) > 1 else ''}. " if left else "") + (f"{gone} {'is' if gone == 1 else 'are'} not there any more." if gone else "")
+
+
+def _look(brain, how):
+    if brain.looks is None:
+        raise ActionError("Changing how your desktop looks is switched off in my settings.")
+    brain.looks.back(how)
+
+
+def _empty_ones(folders):
+    """Folders he made go too, as long as nothing is in them."""
+    for p in sorted(folders, key=lambda p: -len(p.parts)):
+        try:
+            p.rmdir()
+        except OSError:
+            pass
+
+
+def _left(p: Path) -> list:
+    """What a file or folder he has just made looks like, to see whether it has been worked on since."""
+    each = [p] if not p.is_dir() else [Path(at) / f for at, _, files in os.walk(p) for f in files]
+    seen = [f.lstat() for f in each]
+    return [len(seen), sum(s.st_size for s in seen), max((int(s.st_mtime) for s in seen), default=0)]
+
+
+def _made(brain, how):
+    """Copies and unzipped folders go to `undone` in his workspace, as files he made do. None of them, if one has changed."""
+    from .file_moves import Across, carry
+
+    moves = [(Path(a), Path(b)) for a, b in how["moves"]]
+    for (a, _), left in zip(moves, how["left"]):
+        if not a.exists():
+            raise ActionError(f"{a.name} isn't there any more.")
+        if _left(a) != left:
+            raise ActionError(f"{a.name} has been changed since, so I've left it.")
+    for a, b in moves:
+        try:
+            b.parent.mkdir(parents=True, exist_ok=True)
+            carry(a, b)
+        except Across as e:
+            raise ActionError(f"{a.name} is on another drive, so delete that copy yourself.") from e
+        except OSError as e:
+            raise ActionError(f"I couldn't move {a.name}. If it's open, close it and ask me again.") from e
+    _empty_ones([Path(p) for p in how["made"]])
+    if brain.files:
+        brain.files.index.refresh()
+
+
+def made_how(brain, paths, made=()) -> dict:
+    """The `how` for files and folders he has just made. made: folders that were made to hold them."""
+    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S}"
+    return {"do": "made", "moves": [[str(p), str(folder / str(i) / Path(p).name)] for i, p in enumerate(paths)], "left": [_left(Path(p)) for p in paths], "made": list(made)}
+
+
 def files_how(brain, paths) -> dict | None:
     """The `how` for files he has just made."""
     paths = [Path(p) for p in paths]
@@ -969,7 +1054,7 @@ HOW = {
     "calendar_delete": lambda b, h: _outlook(b).undo_delete(h["was"]),
     "calendar_change": lambda b, h: _outlook(b).undo_change(h["was"], h["now"]),
     "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
-    "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "volume": _volume, "sound": _sound, "lights": _lights,
+    "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
     "selection": _selection, "copied": _copied, "memory": _memory,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
@@ -996,6 +1081,10 @@ def flipped(how: dict) -> dict | None:
         return {**how, "to": how["now"], "now": how["to"]}
     if do == "renamed":
         return {**how, "moves": [[b, a] for a, b in how["moves"]]}
+    if do == "look":
+        return {k: v[::-1] if isinstance(v, list) else v for k, v in how.items()}
+    if do == "moved" and not how.get("bin"):  # he asks before anything goes in the bin
+        return {**how, "moves": [[b, a] for a, b in how["moves"]], "remake": not how.get("remake")}
     if do == "files":
         return {**how, "moves": [[b, a] for a, b in how["moves"]], "left": [None] * len(how["moves"])}
     return None

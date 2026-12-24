@@ -4,11 +4,12 @@
 # what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
 
 known_as: Jarvis           # what you call him: one or two words in English letters. Or say "call yourself Nova". It counts from the next start
+starts_as: jarvis         # who is there each time he starts: jarvis, friday or ultron. Or say "always be Ultron"
 user_name: sir            # how Jarvis addresses you
 user_real_name: ""        # your first name, e.g. Mohammed. Jarvis uses only this, never a name from your account
 notes_file: ./notes.md    # your names and facts (teachers, friends, places). Never committed, but its text is
                           # sent to ChatGPT or Claude with each request so the model knows who you mean.
-not_used: []              # what the guide and his tips leave out, by its name in jarvis/guide.py, e.g. [play, song, dj, gta] without Spotify
+not_used: []              # what the guide and his tips leave out, by its name in jarvis/guide.py, e.g. [play, song, dj] without Spotify
 name_correction: 0.8      # fix misheard names from your notes (0.7 = eager, 0.9 = cautious, 0 = off)
 
 codex:
@@ -30,7 +31,7 @@ claude:
   enabled: true
   command: claude         # path to Claude Code if it is not found
   timeout_seconds: 300
-  switch_at: 80           # once a plan is this % used, its requests go to the other one, if that has more left
+  switch_at: 97           # once a plan is this % used, its requests go to the other one, if that has more left
 
 # Your Claude projects (claude.ai/code), by voice: "how's the Website project going?", "tell the Website project to
 # fix the login page". Give each a name and the session link of its main conversation, claude.ai/code/session_...
@@ -49,13 +50,18 @@ projects:
 # Improving himself: when something goes wrong or you're getting nowhere, Jarvis asks "Might I suggest this to the
 # Jarvis project, sir?" and on your yes sends it what happened. That needs Jarvis's own project under `projects:` above.
 # Without one, a copy installed from a release offers to report it on the public GitHub page it came from. He shows you what he
-# would send, with private things left out, and nothing is public until you press Create there yourself, or until you say yes if
-# you have signed in to GitHub with him (below).
+# would send, with private things left out, and nothing is public before your yes. A few rough words are enough: a model writes them
+# up, and gets only what may be public. He offers when something breaks, when he repeats himself and when you lose patience with him.
 suggestions:
   enabled: true
   project: ""             # the project to tell, if it isn't listed under Jarvis's name
   github: ""              # another GitHub page to report on, as owner/name. Never used while Jarvis's own project is linked
-  wait_minutes: 10        # at least this long between offers (an hour for GitHub). Say "suggest that to the project" or "report this" any time
+  wait_minutes: 10        # at least this long between offers (an hour for GitHub). Say "suggest that to the project" or "report this" any time.
+                          # After a no he leaves it for two hours
+  model: gpt-6-luna       # writes a report up, for GitHub only
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude
 
 # "Sign in to GitHub", or do it in the first-run setup: then your yes is enough to post a report, and he can offer a change to himself.
 # He shows a code, you type it on GitHub's own page. The sign-in stays in Windows Credential Manager or the Mac's keychain. "Sign out of
@@ -109,7 +115,7 @@ routes:
     model: gpt-6.2-sol    # writes the plan of actions (and any email text); Jarvis does the rest
     effort: low
     claude: {model: opus, effort: low}
-    prefer: balanced
+    prefer: claude        # not balanced: Claude's plan is shared with its other apps, so ChatGPT's would nearly always have more left
     sandbox: read-only
     fast: true
     keywords: ["in outlook", "my inbox", "on my calendar", "to my calendar"]
@@ -166,7 +172,7 @@ routes:
     model: gpt-6.3-astra
     effort: high
     claude: {model: opus, effort: high}
-    prefer: balanced      # the most demanding route, so it goes to whichever plan has more left
+    prefer: claude
     sandbox: read-only
     keywords: ["think hard", "think carefully", "reason through"]
     fast: true
@@ -219,15 +225,6 @@ sound:
   speakers: []            # e.g. [JBL Clip 5, Samsung]
   headphones: []          # e.g. [Sony WH-1000XM5]
   music_to_speaker: true  # false = only when you say so
-
-# "Open GTA VI": opens the game if this PC has it, or PS Remote Play, and plays your Spotify in place of the car radio.
-# Only Spotify's own volume changes, never the PC's. "Open GTA 6 without music" skips it.
-gta:
-  enabled: true
-  playlist: ""            # one of your Spotify playlists, by name. "" = carry on with whatever Spotify had on
-  spotify_volume: 100
-  music: true             # false = only when you mention music
-  open_with: ""           # an app's name or an address (steam://...), if he should open GTA VI some other way
 
 # "Drop my needle": your own playlist. The first time he asks which of your Spotify playlists that is, and remembers it. "Make Gym my needle"
 # changes it. A pipeline of your own for those words comes first.
@@ -302,7 +299,7 @@ whiteboard:
   prefer: claude
 
 # Your files, by voice: "find the chemistry PDF I downloaded yesterday", "open my latest English essay". He looks at
-# names, types, dates and folders, on this PC, and opens or shows files. He never moves or deletes one.
+# names, types, dates and folders, on this PC, and opens or shows files.
 files:
   enabled: true
   folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
@@ -310,6 +307,15 @@ files:
 # Jobs on your files, by voice: select some in their folder and say "turn these into one PDF", "make this small enough to email" or
 # "rename these to Petra trip". What he makes is a new file beside yours. "Undo that" gives renamed files their old names back.
 file_jobs:
+  enabled: true
+
+# Moving, copying, zipping and deleting files, making folders and organising a desktop, by voice, with no window and no mouse: "move
+# these to my Physics folder", "organise my desktop". He asks before anything goes in the Recycle Bin, and "undo that" puts it back.
+file_moves:
+  enabled: true
+
+# "Turn on dark mode" and "make this photo my wallpaper", with no settings window.
+desktop_look:
   enabled: true
 
 # What Jarvis knows about you: when you mention something lasting ("I play padel on Sundays", "I like short answers") he
@@ -379,7 +385,7 @@ pictures:
 
 # Things in 3D on his own screen, made of light: "show me how a jet engine works", "show me a human heart in 3D". They turn, come apart
 # and have every part named. Ten are drawn already. For anything else ("a hologram of a bicycle") a model describes the shapes, which
-# takes about half a minute.
+# takes about a minute. Claude Opus does that, however much of the plan is used; ChatGPT (`model`) steps in only if Claude can't answer.
 models_3d:
   enabled: true
   claude: {model: opus, effort: low}
@@ -625,10 +631,12 @@ health:
                           # failing. Not while you're away, muted or playing, nor in the quiet hours above
   disk_space_gb: 0        # warn when a drive has less than this left. 0 = under 25 GB, or under a tenth of a small drive
 
-# "Is there an update?", "update yourself", "go back to the last version", "what's new?". Only ever when you ask, and only
+# "Is there an update?", "update yourself", "go back to the last version", "what's new?". Never without your word, and only
 # from this repository's main branch. Your settings and files are kept. If a new version doesn't start, he goes back by himself.
 updates:
   enabled: true
+  remind: true            # look once a day, say when there is a new version, and ask. "Stop reminding me about updates" ends that
+  remind_days: 3          # at least this many days between reminders. Never in a game, while you're away, or in the quiet hours above
   claude_model: sonnet    # puts the changes in plain words, one short question per update
 
 # "What can you do?" and "what can you do with music?" bring up a guide on the display. Now and then, after something you ask, he
@@ -870,7 +878,7 @@ hud:
   enabled: true
   port: 7777
   colour: gold            # gold, ice, violet, rose, white, green, teal... or your own as "#4fd67a". "Always be green" sets it by voice
-  form: sphere            # or figure: he stands, with the hologram over his hand. "Stand up" changes it until he starts again
+  form: sphere            # or figure: he stands, with the hologram over his hand (Friday and Ultron have one too). "Stand up" changes it until he starts again
   show_work: true         # open panels by themselves while Jarvis works (his steps, a live view of the screen, drafts)
   home: true              # beside the core when nothing else is up: today's calendar, routines to click, plan usage
   fullscreen: true        # he opens filling the screen. Leave it with Esc, F11 or "leave full screen"; false = he opens in a window

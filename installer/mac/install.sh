@@ -23,7 +23,7 @@ main() {
     stop "There is already a folder called $home, and it isn't mine. Move or rename it first."
   fi
   local open; open="$(lsof -a -c python -c Python -d cwd -Fn 2>/dev/null || true)"  # it fails when there is no program by one of the two names
-  if grep -Fqx "n$home" <<<"$open"; then stop "Jarvis is open. Say goodbye to him, then run this again."; fi
+  if grep -Fqx "n$home" <<<"$open"; then stop "Jarvis is open. Say goodbye to him and close his window, then run this again."; fi
 
   say "Installing Jarvis $version. This downloads about 250 MB and takes some minutes."
   mkdir -p "$home/.python"
@@ -41,7 +41,7 @@ main() {
   fi
   unzip -q -j -o "$staged/uv.zip" '*/scripts/uv' -d "$home/.python"
   chmod +x "$home/.python/uv"
-  fetch "${JARVIS_APP:-https://github.com/$repository/releases/download/v$version/jarvis-app.zip}" "$app_sha" "$staged/app.zip"
+  fetch "${JARVIS_ZIP:-https://github.com/$repository/releases/download/v$version/jarvis-app.zip}" "$app_sha" "$staged/app.zip"
 
   cd "$home"
   python=.venv/bin/python

@@ -12,6 +12,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
 
+from .. import my_games
 from . import apps as names
 from .profiles import Profiles, open_in
 
@@ -197,7 +198,7 @@ class WindowsPC:
                 data = json.loads(out) if out.strip() else []
                 if not data:  # it went wrong: there is always something in there
                     raise ValueError("no apps")
-                self._apps = [data] if isinstance(data, dict) else list(data)
+                self._apps = my_games.with_games([data] if isinstance(data, dict) else list(data))
                 if self.cache_file:
                     self.cache_file.parent.mkdir(parents=True, exist_ok=True)
                     self.cache_file.write_text(json.dumps(self._apps), encoding="utf-8")
@@ -271,7 +272,7 @@ class WindowsPC:
         site_said = re.search(r"\b(website|site|dot com)\b|\.\w{2,}", what.lower())
         if site_said and (u := names.find_website(what)):
             return "website", what, u
-        if (a := names.find_app(what, self._listed())):
+        if (a := self._app(what)):
             return "app", a["Name"], a["AppID"]
         alias = names.APP_ALIASES.get(names._norm(what))
         if alias and alias in names.BUILTIN:
@@ -286,6 +287,23 @@ class WindowsPC:
             return "path", p.name or str(p), str(p)
         return None
 
+    def _app(self, what: str) -> dict | None:
+        apps = self._listed()
+        a = names.find_app(what, apps)
+        if a and names._norm(a["Name"]) == names._norm(names.APP_ALIASES.get(names._norm(what), what)):
+            return a
+        if (game := my_games.find(what, apps)):  # "GTA 5" and "Witcher 3" are nearly nobody's full names
+            return game
+        return my_games.nearly(what, apps) if a and my_games.is_game(a["AppID"]) else a  # never another part of a series
+
+    def game(self, what: str) -> dict | None:
+        """The installed game that is meant, as {"Name", "AppID"}. Only for when a game is meant for certain."""
+        return my_games.find(what, self._listed()) or my_games.nearly(what, self._listed())
+
+    def game_asked(self, text: str) -> str | None:
+        """The game's name in "open Elden Ring", if it's one that is here."""
+        return my_games.asked(text, self._listed())
+
     def _found(self, what: str) -> tuple[str, str, str] | None:
         """resolve, looking again if need be: it may have been installed since he started."""
         return self.resolve(what) or (self.refresh_apps() or None) and self.resolve(what)
@@ -295,7 +313,9 @@ class WindowsPC:
         if not found:
             raise ActionError(f"I couldn't find an app, folder or site called {what}.")
         kind, name, target = found
-        if kind == "app":
+        if kind == "app" and my_games.is_game(target):
+            self._start(target)
+        elif kind == "app":
             self._need_windows()
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"], creationflags=NO_WINDOW)
         elif kind == "folder":

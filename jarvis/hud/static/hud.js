@@ -90,7 +90,7 @@ function lessonText() {
   const l = hud.lesson, s = l.paused ? l.at : Math.floor((Date.now() - l.since) / 1000);
   return `${l.paused ? "Paused" : "Listening to your"}${l.paused ? "" : ` ${l.subject ? `${l.subject} ` : ""}lesson`}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-const here = () => core.host === "friday" ? "Friday" : hud.name;  // whoever is called by name now
+const here = () => ({ friday: "Friday", ultron: "Ultron" })[core.host] || hud.name;  // whoever is called by name now
 /* Clicking the core starts listening, or stops what he is doing. */
 function coreButton() {
   const working = hud.stage.task && hud.stage.task.state === "working";
@@ -329,11 +329,12 @@ function setStage(s) {
 }
 function handle(ev) {
   if (hud.stage.show && !(ev.event === "stage" && "show" in ev) &&
-      !["state", "mic", "level", "voice", "voice_level", "mute", "alert", "hands", "recording", "window", "wallpaper", "easy"].includes(ev.event)) return;
+      !["state", "mic", "level", "voice", "voice_level", "mute", "alert", "hands", "recording", "window", "wallpaper", "easy", "power"].includes(ev.event)) return;
   if (party.on && ["partial", "reply", "alert", "error"].includes(ev.event)) party.caption(ev);
   switch (ev.event) {
     case "wallpaper": if (WALL) Wall.told(ev); break;
     case "state": if (WALL) Wall.state(ev); setState(ev.state, ev); renderMic(); break;
+    case "power": Power.told(ev); break;
     case "window": OwnWindow.told(ev); break;
     case "level": hud.level = ev.value; if (ev.value > 0.06) hud.lastLoud = Date.now(); break;
     case "mic": setMic(ev); break;
@@ -385,6 +386,7 @@ function linked(ok) {
 }
 async function catchUp(first) {
   const info = await get("/api/info");
+  if (info.off) return;  // that is off.py, which knows nothing of him
   if (hud.page && info.page && hud.page !== info.page) return location.reload();  // he came back from an update with a new page
   hud.page = info.page;
   hud.name = info.name; hud.user = info.user; document.title = WALL ? Wall.title : "Jarvis";  // whatever he is called: it is how his own window is found

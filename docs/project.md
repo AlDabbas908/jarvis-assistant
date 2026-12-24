@@ -9,17 +9,21 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 A copy installed from a release isn't linked to that project. It reports to the GitHub page it came from instead, which
 **anyone can read**, so it works differently:
 
-1. When something really goes wrong he asks "Shall I report that on my GitHub page, sir?", and puts what he would send on
-   the display. You can also say "report this", "report a problem", "report that the timer never rings", "I have an idea
-   for you" or "suggest that you support Deezer".
-2. "Yes" makes him look whether it's there already. If it is, he adds nothing and follows that one for you. If not, he
-   opens GitHub's form in your browser with it filled in.
-3. You read it once more, change what you like, and press **Create**. Nothing is public before that.
+1. Say "report a problem" and then roughly what's wrong ("idk, the music thing is broken"), or only "report this". You don't have
+   to know GitHub or explain it well: he works out the title, what happened and how to make it happen again, and adds the part
+   of your conversation that is about it, with private things taken out. "I don't know" will do too.
+2. All of it goes on the display, word for word as it would be posted. "Yes" posts it, and he gives you its number. If it has
+   been reported already he adds nothing and follows that one for you.
+3. The first time, your yes opens GitHub's sign-in: he shows a short code, you type it on GitHub's own page and press Authorize,
+   and he posts the report as soon as you're in. An account is free. "Use the form" opens GitHub's form in your browser instead,
+   filled in, and you press **Create** there. The conversation only goes along on that if it's short.
 
-You need a free GitHub account, signed in in your browser. Jarvis never sees that sign-in, and has no key of his own.
+You can also say "report that the timer never rings", "I have an idea for you" or "suggest that you support Deezer".
 
-**Signing in with him** saves you the form. Do it in the first-run setup, or say "sign in to GitHub": he opens GitHub's page and shows a short
-code, you type it there and press Authorize. He never sees your password. From then on he shows you a report and your yes posts it. "Am I
+**He offers it himself** when something really breaks, when he keeps saying the same thing, and when you run out of patience with him
+("for the third time", "you're useless"). Once for each problem, and after a "no" he doesn't bring it up again for two hours.
+
+**Signing in beforehand**: do it in the first-run setup, or say "sign in to GitHub". He never sees your password. "Am I
 signed in to GitHub?" and "sign out of GitHub" do what they say.
 
 - GitHub will say that he may write to your public repositories. It has no smaller permission that covers a report and a pull request. He
@@ -27,16 +31,17 @@ signed in to GitHub?" and "sign out of GitHub" do what they say.
 - The sign-in is kept in Windows Credential Manager or the Mac's keychain, not in a file, and only ever sent to GitHub. Signing out deletes it and has
   GitHub cancel it. So does removing Jarvis.
 
-- **What is in it:** the kind of error and where in his code it happened, what kind of request it was, his version and
-  Windows or macOS. If you asked for something simple ("turn the volume up"), that too, in everyday words only: any name or
-  word he doesn't know becomes [...].
-- **What never is:** his answers, the words of an error, emails, messages, notes, calendars, files, folders, and requests
-  that may be personal. In what you tell him to report he takes out links, addresses, phone numbers, paths and the names in
-  your notes and contacts. He can't know every private thing, so do look at it.
-- **Changing it:** "leave out Omar", "take out what I asked", "yes, and say it only happens at night".
+- **What is in it:** what you told him, written up; the kind of error and where in his code it happened; his version and Windows
+  or macOS; and up to six things you said around it, with what he did. Those are in everyday words only: any name or word he
+  doesn't know becomes [...], and anything that may be personal is left out whole.
+- **What never is:** the words of an error, emails, messages, notes, calendars, files, folders, and his answers unless they were
+  about something harmless like the volume. In what you tell him to report he takes out links, addresses, phone numbers,
+  paths and the names in your notes and contacts. The model that writes it up is given no more than that either. He can't know
+  every private thing, so do look at it.
+- **Changing it:** "leave out Omar", "leave out the conversation", "take out what I asked", "yes, and say it only happens at night".
 - **Afterwards:** he looks every few hours, and tells you when yours is answered, fixed or closed. "Any news on my bug
   reports?" looks at once.
-- **Not too many:** at most three a day, an hour between offers, and the same error is only offered once.
+- **Not too many:** at most three a day, an hour between offers, two after a no, and the same error is only offered once.
 
 ## Changing him yourself, by asking
 
@@ -92,8 +97,8 @@ no sign-in and no microphone.
 ## Making a release
 
 Make it in the public repository, never in a private one with your own examples and names in it. First write what is new in `installer/release-notes.md`: it is the text of
-the release, and he tells people the lines of its lists after an update. Then on GitHub: Actions, release, Run workflow, with a version such as `1.0.0`. It makes the installers (`installer/build.py`), installs, starts, updates and removes
-him on a real Windows machine, and in a public repository on a Mac too, then leaves a **draft** on the releases page. People get it once you press Publish.
+the release, and he tells people the lines that begin with `-` after an update, so what isn't new begins with `+`. Then on GitHub: Actions, release, Run workflow, with a version such as `1.0.0`. It makes the installers (`installer/build.py`), installs, starts, updates and removes
+him on a real Windows machine, lets the release people have now update itself to it (`tests/live_update.py`), and in a public repository tries it on Macs too, then leaves a **draft** on the releases page. People get it once you press Publish.
 
 The packages and their exact versions are in `installer/*.txt`. After changing `requirements.txt`, run `installer/lock.sh`; a test fails until you do.
 No package, voice or speech model is in a release: each comes from its own site, under its own licence, when he is installed.

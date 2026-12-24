@@ -28,7 +28,7 @@ from jarvis import main as jmain
     ("add a mute button to your screen", "->"), ("Spotify to full volume", "quick_command volume"),
     ("switch to my headset", "quick_command sound_output"), ("switch to Discord", "quick_command switch_to"), ("put this on my other screen", "windows"),
     ("I'm going to Aqaba with Omar this weekend", "trip"), ("remind me to pack my bag tonight at 9", "reminder"), ("what's the weather on Friday?", "instant_answer"),
-    ("open GTA VI", "quick_command gta"), ("brief me", "briefing"), ("wrap up my day", "wrap_up: Wrapping up"), ("anything I should know before bed?", "wrap_up"),
+    ("open Elden Ring", "quick_command game"), ("let's play Stardew Valley", "quick_command game"), ("brief me", "briefing"), ("wrap up my day", "wrap_up: Wrapping up"), ("anything I should know before bed?", "wrap_up"),
     ("good night", "command: quit"), ("remind me to wrap up my physics IA at 8 tonight", "reminder"), ("message Abbas on WhatsApp that I'm going to bed", "a message"), ("forget that I play padel", "memory"), ("clean up my windows", "windows"),
     ("remember that Abbas's number is 079 555 0100", "note_added"), ("which note covers the binomial theorem?", "vault"),
     ("show my notes as stars", "display: Your notes, every one a star"), ("show me the stars on my screen", "display"), ("hide the star map", "display"), ("show me the lyrics", "display"), ("what are the lyrics to this song", "display"), ("message Abbas on WhatsApp show me the lyrics", "-> pc (a message"), ("remind me to learn the lyrics at 8 tonight", "reminder"), ("message Abbas on WhatsApp show my notes as stars", "-> pc (a message"), ("play some Drake", "quick_command play_music"),
@@ -424,3 +424,15 @@ def test_a_skill_taught_in_the_middle_of_everything(tmp_path, monkeypatch):
     assert not at.exists()
     owner(brain, "undo that")
     assert at.exists() and "weakest topics" in at.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("organise my desktop", "-> pc (a job on your files)"), ("tidy up this folder", "-> pc (a job on your files)"), ("make a folder called Petra on my desktop", "-> pc (a job on your files)"),
+    ("move these photos to my Physics folder", "-> pc (a job on your files)"), ("delete these photos", "-> pc (a job on your files)"), ("rename these photos to Petra", "-> pc (a job on your files)"),
+    ("turn on dark mode", "-> pc (a job on your files)"), ("make this photo my wallpaper", "-> pc (a job on your files)"),
+    ("be my wallpaper", "->"), ("clean up my Downloads", "downloads"), ("open my physics IA", "ia"), ("study mode", "setting up your windows"), ("game mode", "gaming"),
+    ("put it on the speaker", "quick_command sound_output"), ("put this song in my gym playlist", "quick_command spotify"), ("cancel that", ""), ("note this down: bring the poster", "my_note")])
+def test_who_moves_the_files(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    took = owner(brain, said)
+    assert took.startswith(whose) and (whose != "->" or "files" not in took), took

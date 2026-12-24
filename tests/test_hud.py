@@ -600,6 +600,7 @@ def test_what_is_in_3d_comes_back_after_the_graphics_card_was_reset(tmp_path, sc
         return yes
     try:
         with OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox", "--enable-unsafe-swiftshader"]).page() as page:
+            page.ws.settimeout(90)  # and it answers nothing while it is at one
             page.call("Emulation.setDeviceMetricsOverride", width=480, height=360, deviceScaleFactor=1, mobile=False)  # little to draw
             page.go(f"{url}?demo={scene}")
             up = f"solid.paint && solid.kind === '{scene}' && solid.grown === 1"

@@ -5,7 +5,7 @@ import re
 
 LEVELS = ("IB Diploma", "A levels", "GCSE", "High school", "University")
 CALLED = ("sir", "ma'am", "boss")
-SPOTIFY = ("play", "song", "dj", "needle", "gta", "make_playlist")  # what the guide says he can do with it (guide.FEATURES)
+SPOTIFY = ("play", "song", "dj", "needle", "make_playlist")  # what the guide says he can do with it (guide.FEATURES)
 
 SUNDAYS = ("1", "20", "27", "52", "55", "57", "81", "82", "91", "92", "961", "962", "964", "965", "966", "967", "968", "970", "972", "973", "974")  # where a week begins on one, by country code
 

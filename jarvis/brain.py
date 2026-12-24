@@ -267,9 +267,6 @@ class Brain:
             from .actions.sound import make_sound
 
             actions.sound = make_sound(cfg)  # the speaker or the headset
-            from .actions.gta import make_gta
-
-            actions.gta = make_gta(cfg)  # "open GTA VI with my Spotify"
             from .lights import make_lights
 
             actions.lights = make_lights(cfg)  # "turn off my lights"
@@ -279,6 +276,9 @@ class Brain:
             from .updates import make_updates
 
             actions.updates = make_updates(cfg, self.services)  # "update yourself"
+        from .update_reminders import make_update_reminders
+
+        self.update_reminders = make_update_reminders(cfg, actions.updates, keep=made_ask) if actions else None  # "there's a new version of me"
         from .dictation import make_dictation
 
         self.dictation = make_dictation(cfg, actions)  # voice typing into whatever app is in front
@@ -440,6 +440,13 @@ class Brain:
         self.file_jobs = make_file_jobs(cfg, actions.pc, files, actions.saved) if actions else None  # "turn these into one PDF", "rename these to Petra trip"
         if actions:
             actions.file_jobs = self.file_jobs
+        from .desktop_look import make_desktop_look
+        from .file_moves import make_file_moves
+
+        self.file_moves = make_file_moves(cfg, self.file_jobs, actions) if actions else None  # "move these to my Physics folder", "organise my desktop"
+        self.looks = make_desktop_look(cfg, self.file_jobs) if actions else None  # "turn on dark mode", "make this my wallpaper"
+        if actions:
+            actions.file_moves, actions.looks = self.file_moves, self.looks
             if hasattr(actions.outlook, "weekend"):
                 actions.outlook.weekend = self._weekend
         from .repeats import make_repeats
@@ -470,6 +477,10 @@ class Brain:
         self.changes = None  # a change to himself, made when asked and offered on the public GitHub page (changes.py)
         if self.reports:
             self.reports.far = lambda: bool(self.away_speaker)
+            if made_ask:
+                from .report_writer import make_writer
+
+                self.reports.write = make_writer(cfg, self.services)
             if made_ask:
                 from .changes import make_changes
 
@@ -564,6 +575,13 @@ class Brain:
             route = cfg.routes[self.actions_route]
             cfg.routes[self.actions_route] = replace(route, description=(
                 f"{route.description} Also joining the user's files or turning them into a PDF, making files smaller and renaming them."))
+        if self.file_moves and self.actions_route in cfg.routes:
+            route = cfg.routes[self.actions_route]
+            cfg.routes[self.actions_route] = replace(route, description=(
+                f"{route.description} Also moving, copying, deleting and zipping the user's files, making folders, and organising a folder or their desktop."))
+        if self.looks and self.actions_route in cfg.routes:
+            route = cfg.routes[self.actions_route]
+            cfg.routes[self.actions_route] = replace(route, description=f"{route.description} Also the computer's dark or light mode and its desktop picture.")
         if getattr(actions, "lights", None):
             actions.lights.failed = lambda tag: self.deeds.supersede(tag)
         if getattr(actions, "lights", None) and actions.lights.offered and self.actions_route in cfg.routes:
@@ -699,6 +717,10 @@ class Brain:
         self.downloads = Downloads(self)
         if self.file_jobs:
             self.file_jobs.deeds = self.deeds
+        if self.file_moves:
+            self.file_moves.tidy = self.downloads
+        if self.looks:
+            self.looks.deeds = self.deeds
         if actions:
             actions.deeds, actions.brain = self.deeds, self
         from .clips import make_clips
@@ -766,8 +788,10 @@ class Brain:
         self.helpers = Helpers(self)
         from .cast import Cast
 
-        self.cast = Cast(cfg.raw.get("assistant_name", "Jarvis"), cfg.raw.get("user_name", "sir"), str(cfg.raw.get("user_real_name", "") or ""))
+        self.cast = Cast(cfg.raw.get("assistant_name", "Jarvis"), cfg.raw.get("user_name", "sir"), str(cfg.raw.get("user_real_name", "") or ""),
+                         home=str(cfg.raw.get("starts_as") or "jarvis").lower())
         self.cast.lately = self._lately_said
+        self.cast.keep = lambda who: self.settings.change("starts_as", who)["ok"]
         self.tongues.join(self.cast)
         from .guide import make_guide
 
@@ -776,6 +800,8 @@ class Brain:
 
         from .style import Style
 
+        if self.update_reminders:
+            self.update_reminders.switch = lambda on: self.settings.change("updates.remind", on)
         self.settings = Settings(cfg, self)  # "show me your settings", and the page of them on his screen
         self.style = Style(self.settings)  # "call yourself Nova", "use Emma's voice"
 
@@ -844,6 +870,8 @@ class Brain:
             self.actions.pc.own_window = window.folder
         if self.files:
             self.files.stage = stage
+        if self.file_moves:
+            self.file_moves.stage = stage
         if self.aloud:
             self.aloud.show = stage.reading
         if self.vault:
@@ -1370,6 +1398,17 @@ class Brain:
         self.history.append((text, said))
         return Reply(text=said, spoken=clean_for_speech(said), decision=Decision("instant", "messages to send later"), model="instant", card=self.later.card, details={"local": "send_later"})
 
+    def _about_update_reminders(self, text: str) -> Reply | None:
+        """ "Remind me later" to "Shall I update?", and "stop reminding me about updates"."""
+        if not self.update_reminders or self.quizzing() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
+            return None
+        said = self.update_reminders.handle(text)
+        if not said:
+            return None
+        self.actions.moved_on()
+        self.history.append((text, said))
+        return Reply(text=said, spoken=said, decision=Decision("reminders", "reminders of updates"), model="instant", details={"local": "version"})
+
     def _about_habits(self, text: str) -> Reply | None:
         """The answer to "Shall I do it for you from now on?", and "what habits have you noticed?" """
         if not self.habits or self.quizzing() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
@@ -1486,17 +1525,25 @@ class Brain:
         return Reply(text=said, spoken=clean_for_speech(said), decision=Decision("instant", "what is on my screen"), model="instant", details={"local": "pictures"})
 
     def _on_files(self, text: str):
-        """The action if `text` wants files joined, made a PDF, made smaller or renamed, else None. A pipeline with this phrase comes first."""
-        if not self.file_jobs or self.actions_route not in self.cfg.routes or self.quizzing() or self._changing() or \
+        """The action if `text` wants something done with files or folders, or the desktop's look, else None. A pipeline with this phrase comes first."""
+        if not (self.file_jobs or self.looks) or self.actions_route not in self.cfg.routes or self.quizzing() or self._changing() or \
                 (self.actions.awaiting() and not self.actions.pending.parked) or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
             return None
-        return self.file_jobs.understand(text)
+        for part in (self.file_jobs, self.file_moves, self.looks):
+            job = part.understand(text) if part else None
+            if job:
+                return job
+        return None
 
     def _about_file_jobs(self, text: str) -> Reply | None:
         """ "Open it", straight after he made a file."""
         if not self.file_jobs or not self.history or self.history[-1] is not self._after_files or self.actions.awaiting():
             return None
-        said = self.file_jobs.handle(text)
+        said = self.file_jobs.handle(text) or (self.file_moves.handle(text) if self.file_moves else None)
+        if said and self.file_moves and self.file_moves._there():
+            reply = self._did(text, said, "the folder I made", "file_move")
+            self._after_files = self.history[-1]  # "call it Petra", then "open it"
+            return reply
         return self._did(text, said, "the file I made", "file_job") if said else None
 
     def _music_off(self):
@@ -1784,7 +1831,7 @@ class Brain:
                 self.actions.moved_on()
                 self.actions.trace, self.actions.heard = [], text
                 return None  # it takes a while, so he says something first (see _act)
-            reply = self._about_what_i_know(text) or self._about_his_style(text) or self._about_my_voice(text) or self._about_habits(text) or self._about_the_other_computer(text) or self._about_missed(text) or self._about_vault_maker(text) or self._about_lessons(text) or self._about_copied(text) or self._about_my_notes(text) or self._about_reading(text)
+            reply = self._about_what_i_know(text) or self._about_his_style(text) or self._about_my_voice(text) or self._about_update_reminders(text) or self._about_habits(text) or self._about_the_other_computer(text) or self._about_missed(text) or self._about_vault_maker(text) or self._about_lessons(text) or self._about_copied(text) or self._about_my_notes(text) or self._about_reading(text)
             if reply:
                 return reply
             reply = self._about_board(text) or self._about_projects(text) or self._about_pictures(text) or self._about_heavens(text) or self._about_3d(text)
@@ -2189,7 +2236,7 @@ class Brain:
         if self._for_chess(text):
             return None  # "stop the game", "I give up"
         if not (self.dictation and self.dictation.on) and self.cast.wants(text):
-            return None  # "Ultron, shut down" is only him
+            return None  # "Ultron, go away" is only him
         called = None if self.dictation and self.dictation.on else self.cast.with_a_job(text)
         text = self.cast.clean(text) if called is None else called[1]
         if self.shown and self.shown.takes(text) and not (self.dictation and self.dictation.on):
@@ -2825,7 +2872,7 @@ class Brain:
         p = self.actions.pending if self.actions and self.actions.awaiting() else None
         if self.other and self.other.answers(text) or self.room and self.room.answers(text):
             return True
-        return bool(self.repeats and self.repeats.answers(text) or self.habits and self.habits.answers(text) or p and not p.parked and (confirm_reply(text, p.sending, p.question) or self.actions._changes_it(text) or p.keep and self.later and sending_at(text, self.later.now())))
+        return bool(self.repeats and self.repeats.answers(text) or self.habits and self.habits.answers(text) or self.update_reminders and self.update_reminders.answers(text) or p and not p.parked and (confirm_reply(text, p.sending, p.question) or self.actions._changes_it(text) or p.keep and self.later and sending_at(text, self.later.now())))
 
     def _reads_chats(self, text: str):
         """The action for "what did Abbas say?", "tell me when he replies" and the like (see chats.py), or None."""
@@ -3212,6 +3259,8 @@ class Brain:
             also += ", and show a thing in 3D that comes apart, or a place, a distance or their trips on a globe, on your display" if (self.solids or self.globe) and self.stage else ""
             also += ", and make them a new Spotify playlist of songs picked for them, and change it" if self.playlists else ""
             also += ", and join their files or turn them into a PDF, make files smaller and rename them" if self.file_jobs else ""
+            also += ", and move, copy, zip and delete their files, make folders and organise their desktop, all out of sight" if self.file_moves else ""
+            also += ", and switch dark mode and change the desktop picture" if self.looks else ""
             also += ", and do any of these by yourself again and again at set times, such as every Sunday at 6" if self.repeats else ""
             there = self.other.about() if self.other else ""
             also += f", and do on {there} what you do here, such as open apps and pages, play music and send files across, while you are running there too" if there else ""
@@ -3572,7 +3621,7 @@ class Brain:
                                 orders=self.orders is not None, trackers=self.trackers.about() if self.trackers else None, trips=self.trips.about() if self.trips else None, reading=self.aloud is not None,
                                 research=self.research.brief() if self.research else None, vaults=self.vault_maker.about() if self.vault_maker else None,
                                 skills=self.skills.brief() if self.skills else None,
-                                repeats=self._repeats_now() if self.repeats else None, leaving=bool(self.leaving), pages=self.pages is not None, paper=self.paper is not None, pictures=self.pictures is not None and self.stage is not None, solids=self.solids is not None and self.stage is not None, globe=self.globe is not None, playlists=self.playlists is not None, file_jobs=self.file_jobs is not None, shown=self.shown.about() if self.shown else "",
+                                repeats=self._repeats_now() if self.repeats else None, leaving=bool(self.leaving), pages=self.pages is not None, paper=self.paper is not None, pictures=self.pictures is not None and self.stage is not None, solids=self.solids is not None and self.stage is not None, globe=self.globe is not None, playlists=self.playlists is not None, file_jobs=self.file_jobs is not None, file_moves=self.file_moves is not None, looks=self.looks is not None, shown=self.shown.about() if self.shown else "",
                                 plugins=self.plugins.brief() if self.plugins else None)
         if self.perhaps_not_me:
             prompt = f"{prompt}\n\n{ASIDE.format(where=', which goes in say, with no actions,')}"
@@ -3642,9 +3691,9 @@ class Brain:
             spoken = clean_for_speech(said)
             self.history.append((text, spoken))
             self._keep_steps(text)
-            if known.tool == "file_job":
+            if known.tool in ("file_job", "file_move"):
                 self._after_files = self.history[-1]
-            model, local = {"school": ("Toddle", "school"), "pc_health": ("instant", "health"), "own_version": ("instant", "version"), "watch_page": ("instant", "page_watch"), "pictures": ("instant", "pictures"), "model_3d": ("instant", "model_3d"), "globe": ("instant", "globe"), "make_playlist": ("instant", "playlist"), "file_job": ("instant", "file_job"), "shown_task": ("instant", "shown"),
+            model, local = {"school": ("Toddle", "school"), "pc_health": ("instant", "health"), "own_version": ("instant", "version"), "watch_page": ("instant", "page_watch"), "pictures": ("instant", "pictures"), "model_3d": ("instant", "model_3d"), "globe": ("instant", "globe"), "make_playlist": ("instant", "playlist"), "file_job": ("instant", "file_job"), "file_move": ("instant", "file_move"), "desktop_look": ("instant", "desktop_look"), "shown_task": ("instant", "shown"),
                             "arrange_windows": ("instant", "windows"), "message": ("instant", "message"), "whatsapp_read": ("instant", "whatsapp"),
                             "whatsapp_alerts": ("instant", "whatsapp"), "reply_owed": ("instant", "replies"), "reply_ideas": ("instant", "replies"), "find_time": ("instant", "find_time")}.get(known.tool, ("Claude", "project"))
             if known.tool == "message" and known.subject:  # when it is to go

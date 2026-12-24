@@ -177,26 +177,31 @@ Function Failed
   Abort "Not installed yet. Run the installer again to carry on."
 FunctionEnd
 
-; $0 = 1 while he is running: Windows keeps a running program's file from being written to.
-!macro Running UN
-Function ${UN}Running
-  StrCpy $0 0
-  ${If} ${FileExists} "${PYTHON}"
+; $0 = 1 while he is running: Windows keeps a running program's file from being written to. pythonw is what starts him and says why he stopped,
+; and python is there as long as he is, and after a goodbye as long as the window with his power button.
+!macro IsRunning file
+  ${If} ${FileExists} "${file}"
     ClearErrors
-    FileOpen $1 "${PYTHON}" a
+    FileOpen $1 "${file}" a
     ${If} ${Errors}
       StrCpy $0 1
     ${Else}
       FileClose $1
     ${EndIf}
   ${EndIf}
+!macroend
+!macro Running UN
+Function ${UN}Running
+  StrCpy $0 0
+  !insertmacro IsRunning "${PYTHON}"
+  !insertmacro IsRunning "$INSTDIR\.venv\Scripts\pythonw.exe"
 FunctionEnd
 Function ${UN}WaitUntilClosed
   again:
   Call ${UN}Running
   ${If} $0 = 1
     SetErrorLevel 3
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Jarvis is open. Say goodbye to him, or close his window, then choose Retry." /SD IDCANCEL IDRETRY again
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Jarvis is running. Say or type goodbye to him and close his window, then choose Retry. If you can't see him, open him from his icon first." /SD IDCANCEL IDRETRY again
     Quit
   ${EndIf}
 FunctionEnd

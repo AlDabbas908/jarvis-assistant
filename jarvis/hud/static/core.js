@@ -28,8 +28,9 @@ const core = {
   x: 0, y: 0, r: 0, turns: Holo.LAYERS.map((l, i) => i * 1.3), pace: 1, chill: 0, rim: 0, focus: 0, focused: 0, reach: 0, restless: 0, dim: 1, near: 1,
   tones: TONES.gold.map((t) => [...t]), hers: TONES.friday.map((t) => [...t]), heard: [], born: 0, fell: 0, time: 0, last: 0, box: 0,
   host: "jarvis", change: null, exit: 0, settled: 0, anger: 0, stir: 0, flow: 0, alarm: -9999,  // who has the window; the fight for it; when Ultron was shut down with him
+  charge: null,  // being powered on, until he answers (power.js)
   enter: null, held: false, sound: null,  // his entrance; nothing shown until it is known whether there is one
-  up: 0, does: { talk: 0, think: 0, hear: 0, show: 0, look: 0 },  // on his feet (figure.js): how far he has formed, and what he is doing
+  up: 0, stands: "jarvis", waits: null, does: { talk: 0, think: 0, hear: 0, show: 0, look: 0 },  // on his feet (figure.js): how far he has formed, which of them it is, and what he is doing. waits: his end, until it can be seen
   song: 0, songAt: -9999, bass: 0, treble: 0, played: null, beats: [],
 };
 let paint = Holo.mount(canvas);
@@ -53,6 +54,7 @@ function frameGap(quiet) {  // milliseconds between frames: he is never still, b
   if (hud.game) return 1900;
   if (still.matches) return 250;
   if (party.on) return party.gap;
+  if (core.charge) return 14;
   if (WALL && Wall.plain) return 700;
   if (core.fell && document.body.classList.contains("dead")) return performance.now() - core.fell > 180000 ? 1000 : 60;  // what is left of him hardly moves
   return quiet ? 30 : 14;  // about 60 a second at most, however fast the monitor is
@@ -79,7 +81,7 @@ function draw(now) {
   core.x = ease(core.x, bx, 24); core.y = ease(core.y, by, 24); core.r = ease(core.r, size, 5);
   core.moving = Math.abs(core.x - bx) + Math.abs(core.r - size) > 1;
   // The party always uses the hologram. Other characters' effects (including flicker) wait outside.
-  const end = room ? null : core.enter ? entrance(now, mic === "open" || busy || st === "error" || hud.stage.panels.length) : core.fell ? core.exit ? (core.exit === 2 ? unwind : depart)((now - core.fell) / 1000) : fall((now - core.fell) / 1000) : core.change ? fight(now) : rested(t);
+  const end = room ? null : core.enter ? entrance(now, mic === "open" || busy || st === "error" || hud.stage.panels.length) : core.charge ? Power.pose(now) : core.fell ? ENDS[core.exit].scene((now - core.fell) / 1000) : core.change ? fight(now) : rested(t);
   const reach = end ? end.reach || 4.2 : Holo.REACH, wide = size * 2 * reach, px = Math.min(1760, Math.round(wide * Math.min(devicePixelRatio || 1, 1.5) * (room ? room.detail : 1) / 20) * 20);
   if (px > 0 && px !== canvas.width && !core.moving) canvas.width = canvas.height = px;
   canvas.style.transform = `translate(${core.x - core.r * (reach + (end ? end.shift : 0))}px, ${core.y - core.r * reach}px) scale(${core.r * 2 * reach / 1000})`;
@@ -138,8 +140,9 @@ function draw(now) {
   const her = end && end.her && { at: [0, 0, 0], fray: 0, ...end.her, light: 1.15 * (end.her.light ?? 1) * (1 + 0.35 * voice + 0.4 * kick), size: (end.her.size ?? HERS) * (1 + 0.018 * breath + 0.05 * voice + 0.06 * kick), wave,
     time: t % 1000, flow: core.flow + 20, voice, hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
     tones: { low: core.hers[0], mid: core.hers[1], high: core.hers[2], cool: COOL } };
-  const figure = onFeet(t, dt, ease, { end, wave, voice, aloud, busy, listening: mic === "open", at, kick, glow: room ? room.glow : 0.3 * kick }), held = figure && figure.held;
-  const ember = held ? held[3] : end && end.ember != null ? end.ember : 1, lit = (tone) => ember === 1 ? tone : tone.map((v) => v * ember);
+  const figure = onFeet(t, dt, ease, { end, who: room ? "jarvis" : core.host, failing, wave, voice, aloud, busy, listening: mic === "open", at, kick, glow: room ? room.glow : 0.3 * kick }), held = figure && figure.held;
+  if (held) for (const [it, dimmer] of [[her, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
+  const ember = (held ? held[3] : 1) * (end && end.ember != null ? end.ember : 1), lit = (tone) => ember === 1 ? tone : tone.map((v) => v * ember);
   const sway = [0.12 * Math.sin(t * 0.3), 0.16 * Math.cos(t * 0.23)], swayed = end ? end.sway || 0 : 1;
   const became = room ? 0 : solid.became;  // a thing in 3D waits outside the party
   canvas.style.opacity = became ? 1 - became : "";
@@ -157,23 +160,28 @@ function draw(now) {
   weekFrame(dt); drawWave(now, dt);
 }
 
-/* On his feet, when he is asked to stand (figure.js). The hologram draws together and drops into the hand of a figure that forms
-   round it from the feet up; asked to go back, it is let go and opens out again. Whatever happens to the hologram itself (his end,
-   Ultron, Friday, his entrance) happens to all of him: the figure lets go of it at once, and is back afterwards. */
-const STAND = 3.4, HELD = 0.24;  // seconds it takes, and the size of the hologram in his hand
-const standing = () => !solid.globe() && hud.stage.form === "figure" && core.host === "jarvis";
+/* On their feet, when asked to stand (figure.js). The hologram draws together and drops into the hand of a figure that forms
+   round it from the feet up; asked to go back, it is let go and opens out again. Friday and Ultron do the same with what they are.
+   Whatever happens to the hologram itself (Ultron or Friday taking over, his entrance) happens to all of him: the figure lets go of it
+   at once, and whoever is there afterwards stands up in turn. Shut down on their feet, each has an end of their own (ENDS). */
+const STAND = 3.4, HELD = { jarvis: 0.24, friday: 0.21, ultron: 0.25 };  // seconds it takes, and the size of what they hold
+const COLD = [[13, 51, 217], [77, 158, 255], [230, 247, 255]];  // Ultron's own light, as in ultron.js
+const standing = () => !solid.globe() && hud.stage.form === "figure";
 const changing = () => standing() ? core.up < 1 : core.up > 0;
 function onFeet(t, dt, ease, now) {
-  const go = standing() && !now.end;
-  core.up = still.matches || hud.game ? +go : Math.min(1, Math.max(0, core.up + (go ? dt / STAND : -dt / (now.end ? 0.4 : 2.2))));
+  const last = now.end && now.end.last, busy = core.fell || core.change || core.enter;  // last: how far their own end is
+  if (core.fell && !last && core.exit > 2) core.up = 0;
+  if (!core.up) core.stands = now.who;
+  const who = core.stands, go = !!last || standing() && !busy && who === now.who;
+  if (!last) core.up = still.matches || hud.game ? +go : Math.min(1, Math.max(0, core.up + (go ? dt / STAND : -dt / (busy || who !== now.who ? 0.4 : 2.2))));
   if (document.body.classList.contains("standing") !== go) { document.body.classList.toggle("standing", go); threads(); }
   if (!core.up) return null;
-  const d = core.does, side = now.at == null ? 0 : Math.cos(now.at), look = now.listening ? 0 : side;
+  const d = core.does, side = now.at == null || last ? 0 : Math.cos(now.at), look = now.listening ? 0 : side;
   for (const [k, to] of [["think", now.busy && !(side > 0.3) ? 1 : 0], ["show", side > 0.3 ? 1 : 0], ["talk", now.aloud && !now.busy && !(side > 0.3) ? 1 : 0], ["hear", now.listening ? 1 : 0], ["look", look]]) d[k] = ease(d[k], to, 2.6);
-  const time = still.matches ? 0 : t % 5000, { bones, view, orb, at } = Figure.pose({ ...d, time, kick: now.kick });
-  const k = ramp(core.up, 0.04, 0.62), size = Math.exp(Math.log(HELD) * k), arc = Math.sin(Math.PI * k);
-  return { bones, view, orb, held: [at[0] * k, at[1] * k - 0.22 * arc, size, 1 - 0.3 * k], grow: ramp(core.up, 0.06, 1) * 0.7 + 0.3 * core.up, time, flow: core.flow, wave: now.wave, voice: now.voice, hear: core.chill, restless: core.restless,
-    light: (1 + 0.25 * now.voice + now.glow) * (now.end ? core.up : 1), tones: { low: core.tones[0], mid: core.tones[1], high: core.tones[2], cool: COOL } };
+  const time = still.matches ? 0 : t % 5000, { act = 0, bend = 0, gone = 0, rise = 0, small = 1, free = 0 } = last || {}, { bones, view, orb, at } = Figure.pose({ ...d, who, act, bend, time, kick: now.kick });
+  const k = ramp(core.up, 0.04, 0.62), size = Math.exp(Math.log(HELD[who]) * k) * small, arc = Math.sin(Math.PI * k), tones = who === "friday" ? core.hers : who === "ultron" ? COLD : core.tones;
+  return { who, bones, view, orb, gone, bend, held: free ? null : [at[0] * k, at[1] * k - 0.22 * arc - rise, size, 1 - 0.3 * k], grow: ramp(core.up, 0.06, 1) * 0.7 + 0.3 * core.up, time, flow: core.flow, wave: now.wave, voice: now.voice, hear: core.chill, restless: core.restless,
+    light: (1 + 0.25 * now.voice + now.glow) * (busy && !last ? core.up : 1) * (who === "ultron" ? (now.failing ? 0.5 : 0.85) * core.dim : 1), tones: { low: tones[0], mid: tones[1], high: tones[2], cool: COOL } };
 }
 
 /* His end, when he is shut down: something cold grows out of the dark beside him, bigger than he is, stabs him
@@ -190,16 +198,54 @@ function fall(t) {
       grow: ramp(t, 0.1, 2.3), hold: ramp(t, 6.2, 6.8), clock: t, light: 0.85 * (1 + 0.5 * over) * (1 - leave) },
   };
 }
+/* How each of them goes when shut down, by core.exit: how long it takes, what plays, and whether Jarvis's wreck is left (else nothing is). */
+const ENDS = [
+  { long: FALL, scene: fall, sound: () => doom(), wreck: true },
+  { long: 3.4, scene: depart, wreck: true },                       // Ultron
+  { long: 3.4, scene: unwind, sound: () => chimes(false) },        // Friday
+  { long: 6, scene: bow, sound: () => parting("jarvis") },         // and on their feet: Jarvis,
+  { long: 5.4, scene: farewell, sound: () => parting("friday") },      // Friday
+  { long: 6, scene: shatter, sound: () => parting("ultron"), wreck: true },  // and Ultron
+];
+const leftNothing = () => !ENDS[core.exit].wreck;
 function die() {
-  if (core.fell) return;
+  if (core.fell || core.waits) return;
   whole();
   if (!paint) return document.body.classList.add("dead");
+  if (document.hidden && !still.matches && !hud.game) {  // nobody is looking: it waits until his window is
+    core.waits = () => { if (document.hidden) return; stay(); die(); };
+    return document.addEventListener("visibilitychange", core.waits);
+  }
   const quick = calm() || still.matches;  // no scene: only what is left of him
-  core.exit = { ultron: 1, friday: 2 }[core.host] || 0; core.change = null;
-  const long = core.exit ? 3.4 : FALL;
+  core.exit = { jarvis: 0, ultron: 1, friday: 2 }[core.host] + (standing() && core.up > 0.6 && core.stands === core.host && !core.change ? { jarvis: 3, ultron: 4, friday: 2 }[core.host] : 0); core.change = null;
+  const { long, sound } = ENDS[core.exit];
+  if (core.exit > 2) core.up = 1;
   core.fell = performance.now() - (quick ? long * 1000 : 0); document.body.classList.add("dying");
-  if (quick) document.body.classList.add("dead"); else if (!core.exit) doom(); else if (core.exit === 2) chimes(false);
+  if (quick) document.body.classList.add("dead"); else if (sound) sound();
   core.gone = setTimeout(() => document.body.classList.add("dead"), quick ? 0 : long * 1000);
+}
+function stay() { document.removeEventListener("visibilitychange", core.waits); core.waits = null; }
+
+/* Shut down on his feet, Jarvis takes his leave as a butler would: a hand on his heart, a bow, and he gives his light back to the
+   hologram, which burns brighter for a moment and goes out. */
+function bow(s) {
+  if (s >= 6) return { ...alone, hidden: true };
+  const back = ramp(s, 2.3, 3.2), out = ramp(s, 5, 5.9);
+  return { ...alone, ember: (1 + 0.9 * ramp(s, 3.2, 4.9)) * (1 - out), last: { act: ramp(s, 0.1, 1.1), bend: 0.62 * ramp(s, 0.6, 1.6) * (1 - 0.8 * back), gone: Math.max(0, Math.min(1, (s - 2.8) / 2.3)), rise: 0.16 * ramp(s, 3, 5.2), small: (1 + 0.5 * ramp(s, 3.2, 4.9)) * (1 - 0.9 * out) } };
+}
+/* Friday waves, and comes undone from the hem up; her knot of light goes last, up and away. */
+function farewell(s) {
+  if (s >= 5.4) return { ...alone, hidden: true };
+  const loose = ramp(s, 3.7, 5.3);
+  return { ...alone, hidden: true, her: { grow: 1, fray: loose, light: (1 + 0.5 * ramp(s, 2.6, 3.8)) * (1 - ramp(s, 4.5, 5.4)), rise: 0.5 * ramp(s, 3.2, 5.4), size: HERS * (1 + 1.6 * loose) },
+    last: { act: ramp(s, 0.05, 0.7) * (1 - 0.5 * ramp(s, 2.4, 3.4)), gone: Math.max(0, Math.min(1, (s - 2) / 2.8)) } };
+}
+/* Ultron lifts his shell to look at the ember in it, crushes it, and breaks himself with it. What he had left of Jarvis lies there afterwards. */
+function shatter(s) {
+  const crush = ramp(s, 1.5, 1.75), last = s < 6 && { act: ramp(s, 0.1, 1.2), gone: Math.max(0, Math.min(1, (s - 1.7) / 2.9)), free: s >= 2.4 };
+  if (s >= 2.4) return { ...depart(s + 1), foe: null, ember: ramp(s, 2.9, 5.8), last };
+  return { ...lodged(s), ember: 2.4 * ramp(s, 0.3, 1.4) * (1 - crush) * (Math.random() < 0.3 ? 0.4 : 1), last,
+    foe: { at: [0, 0, 0], size: HOME * (1 - 0.35 * crush + 1.5 * ramp(s, 1.75, 2.3)), grow: 1.4 * (1 - ramp(s, 1.8, 2.35)), hold: 1, clock: 9 + core.stir * 0.45, light: 0.62 * (1 + 0.7 * crush) * (1 - ramp(s, 1.8, 2.35)) } };
 }
 
 /* Ultron awake (jarvis/ultron.py). He comes as he does at the end, but stays: he moves into the middle, with a last
@@ -268,7 +314,9 @@ function depart(s) {  // shut down while he had the place: he goes, and what he 
 }
 function revive() {  // started again with this window still open: he forms anew
   if (hud.asking) return;  // Jarvis has only just answered: whether he makes an entrance comes first (catchUp)
-  clearTimeout(core.gone); document.body.classList.remove("dying", "dead");
+  if (core.charge && !calm()) flash("shock");  // powered on with no entrance to follow, as when it is Friday or Ultron who starts
+  Power.end(); clearTimeout(core.gone); document.body.classList.remove("dying", "dead");
+  if (core.waits) stay();
   if (core.fell) Object.assign(core, { fell: 0, born: 0, exit: 0 });
 }
 /* His entrance, when he is started (hud/__init__.py says when there is one). A spark in the dark bursts into dust that fills
@@ -278,10 +326,12 @@ function revive() {  // started again with this window still open: he forms anew
 const ARRIVE = { last: 6.4, hit: 4.7 }, MEND = { last: 5.8, hit: 4.35 };
 const gathered = (s) => 0.6 * ramp(s, 1.4, 4.7) + 0.4 * Math.min(1, Math.max(0, (s - 1.4) / 3.3));  // how much of the dust has been called in
 function enter(mend) {
-  if (core.exit === 2) mend = false;  // Friday left nothing broken behind
+  if (leftNothing()) mend = false;  // nothing broken is there to mend
   if (!paint || calm()) return revive();
-  const now = performance.now();
-  core.enter = { at: mend ? MEND : ARRIVE, mend, s: 0, rate: 1, now, hit: false, streak: false, after: mend ? Math.max(0, (now - core.fell) / 1000 - 6) : 0 };
+  if (core.waits) stay();
+  const now = performance.now(), from = core.charge && core.charge.pose, s = !from ? 0 : mend ? 2.5 : 0.95;  // powered on, he is past the first of it
+  Power.end();
+  core.enter = { at: mend ? MEND : ARRIVE, mend, s, from: from && { ...from, s }, rate: 1, now, hit: false, streak: !!from, after: mend ? Math.max(0, (now - core.fell) / 1000 - 6) : 0 };
   Object.assign(core, { fell: 0, exit: 0, change: null, born: now - 1e4, song: 0 });
   clearTimeout(core.gone); document.body.classList.remove("dying", "dead"); document.body.classList.add("entering");
   herald(mend);
@@ -302,9 +352,10 @@ function entrance(now, wanted) {
   const plain = { torn: 0, wreck: 0, after: 0, fight: 0, shift: 0, sway: ramp(s, hit, last), reach: s < hit + 0.05 ? 4.2 : Holo.REACH };
   if (e.mend) {
     const back = 0.45 * ramp(s, 0.9, 1.7) - 0.33 * ramp(s, 1.8, 2.25) + 0.88 * ramp(s, 2.5, hit), strain = ramp(s, 0.7, 1.4) * (1 - ramp(s, hit, hit + 0.6));
+    const on = e.from ? ramp(s, e.from.s, e.from.s + 0.6) : 1, since = (k, v) => on < 1 ? e.from[k] + (v - e.from[k]) * on : v;  // from wherever the last surge had him
     const beat = Math.exp(-((s - 0.35) ** 2) / 0.006) + Math.exp(-((s - 0.62) ** 2) / 0.006);  // a heartbeat in what is left of him
-    return { ...plain, torn: 1.02 * (1 - back), wreck: 1 - 0.6 * ramp(s, 0.9, 1.7) + 0.35 * ramp(s, 1.8, 2.25) - 0.75 * ramp(s, 2.5, hit - 0.3), after: e.after + s,
-      pain: (0.7 + 0.3 * ramp(s, 2.5, hit) + 2.2 * beat + strain * (Math.random() < 0.25 ? 1.2 * Math.random() : 0.35) + 1.4 * blow), seize: 1 - ramp(s, 2.6, 3.4) - 5 * ramp(s, 2.9, hit) * (1 - ramp(s, hit, last)),
+    return { ...plain, torn: since("torn", 1.02 * (1 - back)), wreck: since("wreck", 1 - 0.6 * ramp(s, 0.9, 1.7) + 0.35 * ramp(s, 1.8, 2.25) - 0.75 * ramp(s, 2.5, hit - 0.3)), after: e.after + s,
+      pain: since("pain", 0.7 + 0.3 * ramp(s, 2.5, hit) + 2.2 * beat + strain * (Math.random() < 0.25 ? 1.2 * Math.random() : 0.35) + 1.4 * blow), seize: 1 - ramp(s, 2.6, 3.4) - 5 * ramp(s, 2.9, hit) * (1 - ramp(s, hit, last)),
       scale: 1 - 0.05 * ramp(s, hit - 0.5, hit) * (1 - ramp(s, hit, hit + 0.25)) };
   }
   const out = 1 - (1 - Math.min(1, Math.max(0, (s - 0.95) / 0.9))) ** 3, spark = ramp(s, 0.2, 0.45) * (s < 0.95 ? 0.35 + 0.3 * Math.random() : 0.5 + 0.8 * Math.exp(-(s - 0.95) * 4));
@@ -359,7 +410,7 @@ async function herald(mend) {
   if (!hud.sounds || hud.muted.voice) return;
   try {
     const a = audio(); await a.resume();  // waits for a click where the browser wants one first: far too late then
-    if (core.enter !== e || e.s > 0.4 || hud.muted.voice) return;
+    if (core.enter !== e || e.s > (e.from ? e.from.s : 0) + 0.4 || hud.muted.voice) return;
     const out = a.createGain(); out.gain.value = 0.3; out.connect(a.destination);
     core.sound = { a, out, loud: 1, until: a.currentTime + e.at.hit + 3 };
     score(a, out, a.currentTime + 0.02 - e.s, mend);
@@ -409,6 +460,30 @@ function chimes(up) {
       g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(loud, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + long);
       o.connect(g).connect(out); o.start(at); o.stop(at + long + 0.05);
     }));
+  } catch { /* no audio device */ }
+}
+/* The ends they have on their feet. Jarvis: a chord that comes home, and one last bell. Friday: a run of bells that climbs away. Ultron: a crack, and a shower of glass over something low. */
+function parting(who) {
+  if (!hud.sounds || hud.muted.voice) return;
+  try {
+    const a = audio(), t = a.currentTime, out = a.createGain(); out.gain.value = 0.26; out.connect(a.destination);
+    const tone = (type, from, to, at, long, loud, soft = 0.03) => {
+      const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(from, t + at); o.frequency.exponentialRampToValueAtTime(to, t + at + long);
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(loud, t + at + soft); g.gain.exponentialRampToValueAtTime(0.0001, t + at + long); o.connect(g).connect(out); o.start(t + at); o.stop(t + at + long + 0.05);
+    };
+    const bell = (f, at, loud = 0.14) => { tone("sine", f, f, at, 1.9, loud, 0.02); tone("sine", f * 2.01, f * 2.01, at, 0.8, loud * 0.25, 0.02); };
+    if (who === "jarvis") {
+      for (const f of [147, 220, 294, 370]) tone("triangle", f, f, 0.4, 2.8, 0.09, 0.9);
+      for (const f of [98, 196, 247, 294]) tone("triangle", f, f, 2.5, 3.2, 0.09, 0.8);
+      tone("sine", 220, 880, 3, 2.1, 0.05, 1.7); bell(587, 5.1, 0.2);
+    } else if (who === "friday") {
+      bell(740, 0.35); bell(988, 0.6);
+      [440, 554, 659, 740, 880, 1109, 1319, 1480, 1760].forEach((f, i) => bell(f, 2.1 + i * 0.24, 0.13 - i * 0.009));
+    } else {
+      tone("sawtooth", 40, 96, 0.1, 1.5, 0.1, 1.3); tone("sine", 160, 28, 1.62, 1.6, 0.95, 0.01); tone("square", 1900, 120, 1.62, 0.14, 0.1, 0.005);
+      for (let i = 0; i < 26; i++) { const f = 1500 + 4200 * Math.random(); tone("triangle", f, f * 0.97, 1.7 + 2.6 * Math.random() ** 1.5, 0.12 + 0.3 * Math.random(), 0.035, 0.004); }
+      tone("sawtooth", 70, 30, 1.8, 3.6, 0.07, 0.2);
+    }
   } catch { /* no audio device */ }
 }
 /* Jarvis fighting his way back: a hum that climbs, crackle, a blow, then his own chord. */

@@ -326,6 +326,7 @@ class WakeWord:
     asked = False    # they went on after it, so there is a request to record,
     greeted = False  # and it began with a greeting to answer ("good morning, Jarvis")
     call_frames = CALL_FRAMES  # how much of the sound before it had heard his name holds all of it
+    second = None    # another model beside his, for who is there in his place
     ended = False    # his name came at the end, so all of the request is in `lead`
 
     def __init__(self, threshold: float = 0.5, name: str = "Jarvis", folder=None):
@@ -345,10 +346,18 @@ class WakeWord:
         self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         self.model.preprocessor.raw_data_buffer = deque(maxlen=SAMPLE_RATE)  # it keeps ten seconds and copies them for each frame, to look at the last 0.1
 
+    def listen_too(self, phrases: list[str], folder):
+        """Wake to these as well: "hey Friday", for someone who has her there from the start (cast.py)."""
+        from .name_spotter import Spotter
+
+        self.second = Spotter(phrases, folder)
+        self.call_frames = CALL_FRAMES + 7
+
     def twin(self) -> WakeWord:
         """Another one to listen with at the same time. It shares the models, and hears for itself."""
         other = copy.copy(self)
         other.lead = None
+        other.second = self.second and self.second.twin()
         if hasattr(self.model, "twin"):
             other.model = self.model.twin()
             return other
@@ -361,7 +370,7 @@ class WakeWord:
     def wait(self, mic: Microphone, stop: threading.Event | None = None) -> bool:
         """Block until he is called (True) or `stop` is set (False)."""
         mic.flush()
-        self.model.reset()
+        self.forget()
         self.named = self.asked = self.greeted = self.ended = False
         self.lead = deque(maxlen=self.call_frames)
         before: deque = deque(maxlen=NAME_LEAD)
@@ -424,12 +433,15 @@ class WakeWord:
             return False
 
     def heard(self, frame: np.ndarray) -> bool:
-        return max(self.model.predict(frame).values()) >= self.threshold
+        second = self.second is not None and max(self.second.predict(frame).values()) > 0  # both hear every frame
+        return max(self.model.predict(frame).values()) >= self.threshold or second
 
     def forget(self):
         """Drop what was heard so far. The model scores the last second or two, so once it has heard its
         name it goes on hearing it in whatever frames come next, however much later those are."""
         self.model.reset()
+        if self.second:
+            self.second.reset()
 
 
 class BargeIn:

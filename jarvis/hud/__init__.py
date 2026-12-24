@@ -406,7 +406,7 @@ class Hud:
     def start(self, open_window: bool = True, returning: bool = False):
         """returning: only away for an update, so the page is probably still open."""
         hud = self
-        if not returning and (self.cfg.raw.get("hud") or {}).get("entrance", True):
+        if not returning and (self.cfg.raw.get("hud") or {}).get("entrance", True) and self.bus.character == "jarvis":  # it is Jarvis who is put together in it
             self._entrance, self.bus.entrance = time.time() + ENTRANCE_SECONDS, True
 
         class Handler(BaseHTTPRequestHandler):

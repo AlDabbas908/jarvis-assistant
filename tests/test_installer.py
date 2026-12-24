@@ -100,7 +100,7 @@ def mac(made, tmp_path, monkeypatch):
     packages = next(p for p in site.getsitepackages() if Path(p, "numpy").is_dir())
     with zipfile.ZipFile(box / "uv.whl", "w") as z:
         z.writestr("uv-1.data/scripts/uv", UV.format(python=sys.executable, packages=packages))
-    env = {**os.environ, "HOME": str(home), "JARVIS_APP": f"file://{made / 'jarvis-app.zip'}"}
+    env = {**os.environ, "HOME": str(home), "JARVIS_ZIP": f"file://{made / 'jarvis-app.zip'}"}
     env.pop("PYTHONPATH", None)
     monkeypatch.setattr(build, "uv_file", lambda which: {"url": f"file://{box / 'uv.whl'}", "sha256": release.hash_of(box / "uv.whl")})
     (box / "install.sh").write_text(build.mac_script(made / "jarvis-app.zip", "1.0.0", "someone/jarvis"))
@@ -184,7 +184,7 @@ def test_a_folder_that_is_not_his_is_left_alone(mac):
 
 def test_a_download_that_was_changed_on_the_way_is_not_used(mac, tmp_path):
     (tmp_path / "bad.zip").write_bytes(b"not him")
-    done = mac.install(JARVIS_APP=f"file://{tmp_path / 'bad.zip'}")
+    done = mac.install(JARVIS_ZIP=f"file://{tmp_path / 'bad.zip'}")
     assert done.returncode and "didn't arrive" in done.stdout and not (mac.jarvis / "release.json").exists()
 
 
@@ -196,3 +196,5 @@ def test_what_a_release_says():
     assert "github.com/OWNER/NAME/releases/latest/download/install-mac.sh | bash" in notes and "Jarvis-Setup.exe" in notes
     assert 's|OWNER/NAME|$GITHUB_REPOSITORY|g' in flow and "--draft" in flow and "--notes-file notes/notes.md" in flow
     assert _changes(notes) and all(len(line) < 200 and "http" not in line for line, _ in _changes(notes))
+    new = notes.split("## New in this version")[1].split("\n## ")[0]
+    assert _changes(notes) == _changes(new)  # what he could do before is listed with "+", which looks the same on the page and isn't read out as new

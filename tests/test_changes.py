@@ -260,7 +260,7 @@ def test_what_he_does_not_offer(his, files, why):
 @pytest.mark.parametrize("name, kept", [
     ("jarvis/updates.py", True), ("jarvis/github.py", True), ("jarvis/changes.py", True), ("jarvis/in_public.py", True), ("CLAUDE.md", True), ("requirements.txt", True), ("installer/build.py", True), ("run_jarvis.bat", True),
     ("tests/conftest.py", True), ("jarvis/welcome/flow.py", True), ("jarvis/hud/x.dll", True),
-    ("jarvis/phone.py", True), ("jarvis/pipeline_files.py", True), ("jarvis/github/__init__.py", True), ("jarvis/supervisor/__init__.py", True), ("jarvis/phone_alerts.py", False), ("jarvis/brain.py", False), ("tests/test_brain.py", False), ("README.md", False), ("config.yaml", False), ("jarvis/hud/static/hud.js", False)])
+    ("jarvis/phone.py", True), ("jarvis/pipeline_files.py", True), ("jarvis/github/__init__.py", True), ("jarvis/start.py", True), ("jarvis/start_up.py", False), ("jarvis/supervisor/__init__.py", True), ("jarvis/phone_alerts.py", False), ("jarvis/brain.py", False), ("tests/test_brain.py", False), ("README.md", False), ("config.yaml", False), ("jarvis/hud/static/hud.js", False)])
 def test_what_is_not_his_to_change(name, kept):
     assert kept_from_him(name) is kept
 

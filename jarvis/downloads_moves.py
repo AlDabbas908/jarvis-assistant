@@ -6,6 +6,7 @@ import sqlite3
 import time
 from contextlib import ExitStack
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import downloads_bin as bin
 from . import downloads_fs as fs
@@ -18,6 +19,11 @@ class Result:
     done: list[str] = field(default_factory=list)
     left: list[str] = field(default_factory=list)
     trouble: str = ""
+
+
+def _root(where: str) -> Path:
+    """Whose identity is checked before anything in it is touched, wherever the path came from."""
+    return Path(where) if where else fs.downloads()
 
 
 def _empty(root, data):
@@ -41,8 +47,8 @@ def _keep(log, data, result):
 
 
 def arrange(plan: dp.Plan, log: Journal, at: str, since: str) -> Result:
-    root, result = fs.downloads(), Result()
-    data = {"root": plan.root, "folders": {}, "made": [], "files": {}}
+    root, result = _root(plan.where), Result()
+    data = {"where": plan.where, "called": plan.called, "root": plan.root, "folders": {}, "made": [], "files": {}}
     files, folders = data["files"], data["folders"]
     with fs.guard(root, plan.root):
         for n, m in plan.moves.items():
@@ -102,7 +108,7 @@ def _checked(path, row):
 
 def recycle(plan, log, names, *, doubles):
     """Never offer anything in a set of doubles as a big old file as well."""
-    root, result, data = fs.downloads(), Result(), log.read()
+    root, result, data = _root(plan.where), Result(), log.read()
     files, pairs = data["files"], plan.extras()
     allowed = set(pairs if doubles else plan.old)
     if tuple(data["root"]) != plan.root or not set(names) <= allowed or not set(names) <= files.keys():
@@ -186,7 +192,8 @@ def _in_bin(root, row, found):
 
 
 def undo(log):
-    root, result, data = fs.downloads(), Result(), log.read()
+    result, data = Result(), log.read()
+    root = _root(data.get("where", ""))
     key, found = tuple(data["root"]), {}
     with fs.guard(root, key):
         for n, row in list(data["files"].items()):

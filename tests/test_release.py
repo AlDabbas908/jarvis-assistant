@@ -43,7 +43,7 @@ class World:
         if self.files:
             shutil.copytree(self.tmp / self.files["version"], at)
         (at / "jarvis").mkdir(parents=True, exist_ok=True)
-        for name in ("supervisor", "release", "__main__", "config"):
+        for name in ("supervisor", "off", "release", "__main__", "config"):
             shutil.copy(HERE / f"jarvis/{name}.py", at / "jarvis")
         (at / "jarvis/__init__.py").write_text("")
         (at / "jarvis/main.py").write_text(STAND_IN.format(version=number, at_load=at_load, at_start=at_start, once_up="pass"))

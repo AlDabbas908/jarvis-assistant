@@ -1,11 +1,11 @@
 """Jarvis updating himself: "update yourself", "is there an update?", "go back to the last version", "what's new?".
 
-He looks at this repository's main branch and nowhere else, and only when asked. (A copy put in place by the installer
-takes finished releases instead: see release_updates.py.) GitHub tries every version of it first
-(.github/workflows/check.yml: all the tests, and Jarvis really started on Windows), and he takes the newest that passed,
-never one that failed. He works out here what an update
-brings and where the user's own changes go (settings in config.yaml, mostly), then closes; supervisor.py makes the
-swap, starts him again, and puts everything back if the new version doesn't work.
+He looks at this repository's main branch and nowhere else, when asked and to remind the user (update_reminders.py),
+and changes nothing without a clear word or a yes. (A copy put in place by the installer takes finished releases
+instead: see release_updates.py.) GitHub tries every version of it first (.github/workflows/check.yml: all the tests,
+and Jarvis really started on Windows), and he takes the newest that passed, never one that failed. He works out here
+what an update brings and where the user's own changes go (settings in config.yaml, mostly), then closes;
+supervisor.py makes the swap, starts him again, and puts everything back if the new version doesn't work.
 
 What git doesn't track is never touched: notes.md, pipelines, voices, logs, and everything in workspace. If the user's
 changes and the update want different things from the same line, theirs win in config.yaml; in any other file he
@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from importlib import metadata
 from pathlib import Path
@@ -90,6 +91,14 @@ class Clash(Trouble):
         self.name = name
 
 
+@dataclass(frozen=True)
+class Newer:
+    """A version he could go to."""
+    id: str
+    name: str                       # "version 1.0.1", or how many changes
+    changes: list[tuple[str, str]]
+
+
 class Updates:
     def __init__(self, root: Path = supervisor.ROOT, ask=None, user: str = "sir", name: str = "Jarvis",
                  url: str = REPOSITORY, kept=lambda: supervisor.kept, now=datetime.now):
@@ -100,6 +109,8 @@ class Updates:
         self.job: dict | None = None    # what is to happen once this has been said
         self.card: dict | None = None   # the changes, for the display
         self._told: dict[str, str] = {}  # what a version brings, once put into words
+        self.told_at = datetime.min     # when the user last asked whether there is a newer one
+        self._lock = threading.RLock()  # one look at GitHub at a time: git can't fetch twice at once
 
     # ---------- git ----------
     def _run(self, *args: str, timeout: float = 60) -> subprocess.CompletedProcess:
@@ -175,6 +186,12 @@ class Updates:
     def answer(self, kind: str, sure: bool = True) -> tuple[str, str]:
         """(what to say, what to offer: "update", "back" or ""). sure: the user asked for this themselves, in so many
         words; otherwise it is offered, not done. self.job is set once something is going to happen."""
+        with self._lock:
+            if kind in ("check", "update"):
+                self.told_at = self.now()
+            return self._answer(kind, sure)
+
+    def _answer(self, kind: str, sure: bool) -> tuple[str, str]:
         self.card = self.job = None
         try:
             if kind == "new":
@@ -194,6 +211,32 @@ class Updates:
             return str(e), ""
         except (OSError, subprocess.SubprocessError) as e:
             return f"I couldn't work that out, {self.user}. {e.__class__.__name__}: {e}", ""
+
+    # ---------- for a reminder ----------
+    def newer(self) -> Newer | None:
+        """The version "update yourself" would go to, or None. Raises Trouble when that can't be told, or done."""
+        with self._lock:
+            found = self._newer()
+            if not found or read(self.dir / "state.json").get("bad") == found.id:
+                return None
+            self._can_restart()
+            return found
+
+    def _newer(self) -> Newer | None:
+        here, newest = self._fetch()
+        if here == newest or not self._holds(here, newest):
+            return None
+        newest, _ = self._best(here, newest)
+        if newest == here:
+            return None
+        changes = self._changes(here, newest)
+        return Newer(newest, f"{len(changes)} change{'s' if len(changes) != 1 else ''}", changes)
+
+    def in_words(self, found: Newer) -> str:
+        return self._in_words(found.id, found.changes)
+
+    def changes_card(self, found: Newer) -> dict:
+        return self._changes_card(found.changes)
 
     def _setup(self, go: bool) -> tuple[str, str]:
         """His first-run setup (welcome/), once more."""
@@ -438,6 +481,15 @@ def mark(what: str, root: Path = supervisor.ROOT):
             at = folder(root) / "started"
             at.parent.mkdir(parents=True, exist_ok=True)
             at.write_text(what, encoding="utf-8")
+        except OSError as e:
+            print(f"[updates] {e}")
+
+
+def rest(port: int, root: Path = supervisor.ROOT):
+    """Shut down with his window open: ask the supervisor to stay, for the power button in it (off.py)."""
+    if supervisor.rests and port:
+        try:
+            write(folder(root) / "request.json", {"do": "off", "port": port})
         except OSError as e:
             print(f"[updates] {e}")
 

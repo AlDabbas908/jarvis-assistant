@@ -40,12 +40,22 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
   spears of light and rips him to pieces, with sound unless he is muted. Then it leaves, and his wreck stays on the
   screen. Start him again with the window still open and he pulls himself together. During a game, or with Windows' reduced
   motion setting, only the wreck is shown. To watch it without closing him: `?demo=shutdown`.
+- **The power button** under what is left of him starts him again: click it, or press Enter. Its light runs up into him and he is turned
+  over like an engine, each surge pulling his pieces a little closer while the rings round him fill, for as long as he takes to start.
+  Then he pulls himself together. Opening him from his icon does the same. It is only there after a goodbye, and for as long as you leave
+  his window open: close the window and nothing of him is left running. To watch it: `?demo=power-on`, or `?demo=power` to press it yourself.
 - **"Stand up"** (or "show me your human form") and he does: the hologram shrinks and settles over the open hand of a tall figure in
   a long coat, drawn in the same light, that forms from the feet up. He turns to the card he is showing you, holds a hand to his chin while he
   thinks and talks with his hands, and his voice runs from the hologram through all of him. The ring he stands on turns blue when he hears you,
-  and carries the timer. **"Go back to the sphere"** or "sit down" returns him to his usual self, which is also how he always starts. Only Jarvis
-  has a figure: Friday and Ultron keep their own look, and he stands again when he comes back. The lock screen and the phone keep the sphere. See
-  `figure.js`; to watch: `?demo=stand`, `?demo=sit`, `?demo=figure-talking`, `?demo=figure-thinking`, `?demo=figure-table`.
+  and carries the timer. **"Go back to the sphere"** or "sit down" returns him to his usual self, which is also how he always starts. Friday and Ultron stand too:
+  she in a long gown of ribbons, with her knot of light beside her, he put together from broken plates, with his shell hanging from his claws. If you
+  change over while one of them is standing, the next one stands up as well. The lock screen and the phone keep the sphere. See
+  `figure.js`; to watch: `?demo=stand`, `?demo=sit`, `?demo=friday-figure`, `?demo=ultron-figure`, `?demo=figure-handover`, `?demo=figure-talking`, `?demo=figure-thinking`, `?demo=figure-table`.
+- **Each of them has an end of their own.** "Shut down" or "goodbye" closes the program whoever is there, and so does "Friday, shut down" or
+  "Ultron, shut down" (to have only them leave, say "Ultron, go away"). Friday's knot comes undone thread by thread, and Ultron leaves Jarvis's wreck
+  behind. On their feet they go differently: Jarvis bows with a hand on his heart and gives his light back, Friday waves and unravels from the hem up,
+  and Ultron crushes his shell and breaks into plates. If his window is minimised or covered at that moment, the scene waits until you next look at it.
+  To watch: `?demo=friday-shutdown`, `?demo=ultron-shutdown`, `?demo=figure-shutdown`, `?demo=friday-figure-shutdown`, `?demo=ultron-figure-shutdown`.
 - **A minute for a friend.** Say “Show Omar what you can do”, “Show my friend what you can do”, “Show off” or “Do your show”.
   He puts everything away and gives a local performance with invented drawings, figures and stars. Without the display he tells the story aloud.
   Talk over him, say “stop” or press Escape to finish. The screen stays clear for ten minutes or until your next request here.
@@ -55,7 +65,7 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
 - **"Hey Friday"** (or "switch to Friday") hands over to a second assistant: ribbons of orchid light, a voice of her own,
   quick and informal, and she calls you by your first name (`user_real_name`) rather than "sir". She does everything Jarvis
   does, with the same memory. "Hey Friday, open Spotify" does both at once. While she is there, "Hey Friday" and "Friday, ..."
-  wake her, and so does "Hey Jarvis". **"Switch back to Jarvis"** and he returns; he is always the one who starts.
+  wake her, and so does "Hey Jarvis". **"Switch back to Jarvis"** and he returns; he is the one who starts, unless you say "always be Friday".
   Friday stays a day of the week: "remind me Friday", "move it to Friday" and a plain "Friday" to "which day?" are never taken
   for her name, and right after talk of dates "switch to Friday" means the day too ("hey Friday" always gets her).
   See `jarvis/friday.py` and `jarvis/cast.py`; to watch: `?demo=handover`, `?demo=handback`, `?demo=friday-talking`.
@@ -67,7 +77,7 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
   place, in a deeper, metallic voice and with a sarcastic manner. Everything Jarvis can do works the same, he asks first
   about the same things, and emails, messages and documents are written as always. "Hey Jarvis" is still how you get his
   attention. **"Jarvis, come back"** (or "Ultron, leave") and Jarvis fights his way in again. "Goodbye" closes the program
-  whoever is there, and Jarvis always starts as himself. See `jarvis/ultron.py`; to watch: `?demo=takeover`, `?demo=comeback`.
+  whoever is there, and Jarvis is himself again at the next start, unless you say "always be Ultron". See `jarvis/ultron.py`; to watch: `?demo=takeover`, `?demo=comeback`.
 - **While you play a game** he is redrawn about every two seconds, and not at all while his window is hidden.
 - **Steps** appear as he does them, with buttons to agree or refuse when he needs your go-ahead.
 - **Live view** shows what he sees and where he clicks when he uses your screen. If the HUD is on your
@@ -212,7 +222,7 @@ drawing, "draw it again" goes through it from the start, and "wipe the board" cl
 
 ## Pictures and videos
 
-"Show me pictures of Petra", "what does an okapi look like?", "show me a video about how volcanoes erupt", "play the GTA VI trailer".
+"Show me pictures of Petra", "what does an okapi look like?", "show me a video about how volcanoes erupt", "play the Zelda trailer".
 They go up on Jarvis's own screen beside him, not in your browser, and nothing else there is covered.
 
 | Say | What happens |
@@ -244,7 +254,7 @@ It appears on his screen as golden light, turns, and has every part named. "How 
 
 - Ten are drawn already and come at once: a jet engine, a heart, a car engine, an electric motor, a rocket, the space station, DNA, a wind turbine, an eye
   and the inside of the Earth. They are drawn for Jarvis from simple shapes, clear rather than to scale.
-- For anything else a model describes the shapes, which takes up to half a minute and a little of your plan. What it says is checked for shapes that can be
+- For anything else Claude Opus describes the shapes, which takes about a minute and a little of your plan. What it says is checked for shapes that can be
   drawn and names that match, not for whether every part is true to life.
 - What is an idea or a graph, such as photosynthesis or a price ceiling, still goes on the whiteboard. Settings are under `models_3d:` in `config.yaml`.
 

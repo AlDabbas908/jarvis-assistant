@@ -334,9 +334,9 @@ def _closed(hands, a, said, was):
     hands.deeds.did(f"closed {a.target}", {"do": "open", "name": a.target}, back=f"{a.target} is open again, though anything that wasn't saved in it is gone.")
 
 
-_BRINGS_UP = {"open", "open_url", "open_file", "search_web", "search_youtube", "own_chrome", "gta", "switch_to", "arrange_windows"}
+_BRINGS_UP = {"open", "open_url", "open_file", "search_web", "search_youtube", "own_chrome", "game", "switch_to", "arrange_windows"}
 _NOTES = {
-    "open": _opened, "open_file": _opened, "volume": _volume, "sound_output": _sound, "own_sound": lambda hands, a, said, was: own_sound(hands, was.get("muted", {})), "arrange_windows": _windows, "press_keys": _keys, "type_text": _typed,
+    "open": _opened, "game": _opened, "open_file": _opened, "volume": _volume, "sound_output": _sound, "own_sound": lambda hands, a, said, was: own_sound(hands, was.get("muted", {})), "arrange_windows": _windows, "press_keys": _keys, "type_text": _typed,
     "open_url": _small(lambda a, said: f"opened {re.sub(r'^https?://(?:www[.])?', '', a.target).split('/')[0]}"),
     "search_web": _small(lambda a, said: f"searched the web for {a.target}"),
     "search_youtube": _small(lambda a, said: f"looked up {a.target} on YouTube"),
@@ -344,7 +344,6 @@ _NOTES = {
     "model_3d": _small(lambda a, said: f"showed you {a.target} in 3D"),
     "globe": _small(lambda a, said: f"showed you {a.target} on the globe" if a.target else "showed you the globe"),
     "own_chrome": _small(lambda a, said: f"opened {a.target.strip() or 'a page'} in my own Chrome"),
-    "gta": _small(lambda a, said: "put your music on for GTA" if a.target.strip().lower() == "radio" else "opened GTA"),
     "lock_pc": _small(lambda a, said: "locked the PC"),
     "keep_awake": lambda hands, a, said, was: a.target.strip().lower() != "status" and hands.deeds.did(f"turned keep awake {'off' if a.target.strip().lower() == 'off' else 'on'}", small=True),
     "close_app": _small(lambda a, said: "closed my own Chrome"),  # any other is asked about first

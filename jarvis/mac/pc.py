@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .. import my_games
 from ..actions import apps as names
 from ..actions.pc import EXE_NAMES, ActionError, WindowsPC, pick_window
 from . import TERMINAL, ask_to_allow, native, osa
@@ -136,7 +137,7 @@ class MacPC(WindowsPC):
     # ---------- apps ----------
     def refresh_apps(self) -> list[dict]:
         with self._apps_lock:
-            self._apps = installed()
+            self._apps = my_games.with_games(installed())
             if self.cache_file:
                 try:
                     self.cache_file.parent.mkdir(parents=True, exist_ok=True)

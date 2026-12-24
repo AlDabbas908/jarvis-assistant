@@ -2,14 +2,16 @@
 himself as its child.
 
 He can't swap his own files or see that he failed to start again, so this small program does. It was loaded before
-the swap, so a broken new version can't break it, and it uses nothing but Python's standard library (release.py too). In workspace/updates:
+the swap, so a broken new version can't break it, and it uses nothing but Python's standard library (release.py and off.py too). In workspace/updates:
 
-- request.json  what he asked for as he closed: which version, and the files with the user's own changes in them
+- request.json  what he asked for as he closed: which version, and the files with the user's own changes in them; or, after a goodbye,
+                that his window stays open with a power button in it (off.py)
 - state.json    what is going on, so a power cut halfway is put right at the next start; earlier versions; a bad one
 - news.json     what he should say about it when he is back
 - started       written by him: "started" once he is up, "left" when he was told to close
 - saved, next   the user's changed files, as they were and as they should be in the other version
 - running       held by this for as long as he runs, so that opening him again shows him and doesn't start a second one
+- pid           the number of the program that holds it, by which one that has hung can be ended (start.py)
 - versions      in a copy from the installer, which has no git: the other versions themselves (release_updates.py)
 
 A version counts as good once he is up and has stayed up for a bit. Otherwise everything goes back as it was.
@@ -25,16 +27,18 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import release
+from . import off, release
 
 ROOT = Path(__file__).resolve().parent.parent
 KEPT = "JARVIS_KEPT"            # tells Jarvis that he has this to start him again
 RETURNING = "JARVIS_RETURNING"  # tells him that he has only been away for an update
 kept = returning = False        # the same two, inside Jarvis (see __main__.py)
 restarts = False                # and whether this one knows how to only start him again: it is the older one until he was closed after an update
+rests = False                   # and whether it stays when he is shut down, to start him when his power button is pressed
 START_SECONDS = 300             # a new version that isn't up by then won't be
 SETTLE_SECONDS = 45             # and one that breaks this soon after isn't any good either
 CHECK_SECONDS = 120
@@ -108,14 +112,20 @@ class Supervisor:
             if job.get("do") == "restart":  # nor here: he only reads his settings again
                 self.returning = True
                 continue
-            if not job:  # told to close, he hasn't failed, however Python itself then ended: his window may go (run_jarvis.bat)
+            if job.get("do") == "off":  # shut down, with his window still open
+                print("Jarvis is off. The power button in his window starts him again. This closes with that window.")
+                if not off.Off(int(job.get("port") or 0)).wait():
+                    return 0
+                self.returning = False  # he makes his entrance
+                continue
+            if not job:  # told to close, he hasn't failed, however Python itself then ended: his window may go (start.py, run_jarvis.bat)
                 return 0 if self._marked() == "left" else code
             self.returning = True
             trying = self._change(job)
 
     def _start(self) -> subprocess.Popen:
         self.started_file.unlink(missing_ok=True)
-        env = {**os.environ, KEPT: "2", **({RETURNING: "1"} if self.returning else {})}
+        env = {**os.environ, KEPT: "3", **({RETURNING: "1"} if self.returning else {})}
         return subprocess.Popen([sys.executable, "-m", "jarvis", *self.argv], env=env)
 
     def _try(self) -> int | None:
@@ -336,6 +346,15 @@ def _plain(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
 
+def pid_file(root: Path) -> Path:
+    return folder(root) / "pid"
+
+
+def changing(root: Path) -> bool:
+    """Whether his files are being swapped for another version's."""
+    return read(folder(root) / "state.json").get("step") == "switching"
+
+
 def _alone(root: Path) -> bool:
     """Whether no other of him runs from this folder. Two would both answer, and write over each other's lists. The mark goes with the
     program that holds it, however that ends."""
@@ -352,6 +371,7 @@ def _alone(root: Path) -> bool:
             import fcntl
 
             fcntl.flock(_held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        pid_file(root).write_text(str(os.getpid()))
     except OSError as e:
         return e.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # anything else says nothing about another
     return True
@@ -366,16 +386,24 @@ def _page(root: Path) -> tuple[str, dict | None]:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + "api/info", timeout=2) as r:
             got = json.load(r)
         return url, got if isinstance(got, dict) else None
+    except urllib.error.HTTPError as e:  # shut down, and waiting for his power button (off.py)
+        try:
+            return url, json.load(e)
+        except ValueError:
+            return "", None
     except Exception:  # he may be changing version just now
         return "", None
+
+
+def _ask(url: str, body: bytes = b"{}"):
+    ask = urllib.request.Request(url, data=body, method="POST")
+    urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=5).close()
 
 
 def _show(url: str, setup: bool):
     """Have the one that is running bring up his window. The page of his setup has none to ask, so it is opened from here."""
     if not setup:
-        ask = urllib.request.Request(url + "api/window", data=b'{"do": "open"}', method="POST")
-        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=5).close()
-        return
+        return _ask(url + "api/window", b'{"do": "open"}')
     import threading
 
     from . import hud
@@ -390,14 +418,20 @@ def _open_already(root: Path) -> bool:
     """His icon was clicked while he is here, or on his way: show him, rather than start another. One that is closing is waited for."""
     if _alone(root):
         return False
-    print("Jarvis is open already, or on his way...")
+    print("Jarvis is changing version. He comes back by himself, so give him a few minutes." if changing(root) else "Jarvis is open already, or on his way...")
     began = time.monotonic()
     while True:
-        busy = read(folder(root) / "state.json").get("step") == "switching"
+        busy = changing(root)
         time.sleep(2)
         if _alone(root):
             return False
         url, info = _page(root)
+        if info and info.get("off"):
+            try:
+                _ask(url + "api/power")
+                return True
+            except OSError:  # it was closed, or pressed, just now
+                pass
         if info and info.get("state") != "offline":
             try:
                 _show(url, bool(info.get("setup")))

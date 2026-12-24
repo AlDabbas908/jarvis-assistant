@@ -59,6 +59,7 @@ def _a_light(a) -> bool:
 # What a step from a file may be: whether it is all right, and what it does in plain words.
 ALLOWED = {
     "open": (_name, lambda a: f"open {a.target}"),
+    "game": (_name, lambda a: f"open the game {a.target}"),
     "open_url": (lambda a: bool(SITE.fullmatch(a.target.strip())), lambda a: f"open the website {_site(a.target)}"),
     "search_web": (_name, lambda a: f"search Google for {a.target}"),
     "search_youtube": (_name, lambda a: f"search YouTube for {a.target}"),

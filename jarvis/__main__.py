@@ -8,7 +8,7 @@ from . import release, supervisor
 release.get_ready()
 
 if by := os.environ.pop(supervisor.KEPT, None):  # started by the supervisor, so this is Jarvis himself
-    supervisor.kept, supervisor.restarts = True, by != "1"
+    supervisor.kept, supervisor.restarts, supervisor.rests = True, by != "1", by not in ("1", "2")
     supervisor.returning = bool(os.environ.pop(supervisor.RETURNING, None))
     from .main import main
 

@@ -6,7 +6,8 @@ GitHub runs this on Windows for every change (.github/workflows/check.yml), and 
 copy of this checkout in a temporary folder, with nobody signed in to anything: stand-ins answer for Codex and Claude,
 the microphone and the speaker. All the rest is real, the wake word, speech recognition and voice included. First he is
 typed to, then "Hey Jarvis, what's the time?" is said to him in his own voice. This Jarvis isn't touched, nothing is
-said aloud and no window opens. Takes a minute or two.
+said aloud and no window opens. On Windows he is then started once more as his icon does it, with no window for his text
+(jarvis/start.py); only the small one that says he is on his way may show for a moment. Takes a minute or two.
 
 --typed     leave the voice half out (it downloads the models if they aren't there)
 --from      start the Jarvis in another folder instead, such as an installed one (then run this with that one's Python)
@@ -24,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -101,14 +103,19 @@ def settings(jarvis: Path, tmp: Path, voices: Path, whisper: str) -> tuple[Path,
 class Running:
     """`python -m jarvis`, the way the shortcut starts him, with everything he prints."""
 
-    def __init__(self, jarvis: Path, tmp: Path, config: Path, port: int, *args: str, also: list[str] = ()):
+    ICON = [str(Path(sys.executable).with_name("pythonw.exe")), "-m", "jarvis.start"]
+
+    def __init__(self, jarvis: Path, tmp: Path, config: Path, port: int, *args: str, also: list[str] = (), icon: bool = False):
         self.tmp, self.port, self.out = tmp, port, ""
         self.says = tmp / "says"
         self.says.mkdir(exist_ok=True)
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "JARVIS_CHECK_SAYS": str(self.says),
                "PYTHONPATH": os.pathsep.join([str(STAND_INS / "sound"), *also])}
         self.seen = len(self.log())
-        self.p = subprocess.Popen([sys.executable, "-m", "jarvis", "--config", str(config), *args], cwd=jarvis, env=env,
+        self.jarvis, self.env = jarvis, env
+        if icon:  # it takes no settings but those in his folder
+            shutil.copyfile(config, jarvis / "config.yaml")
+        self.p = subprocess.Popen(self.ICON if icon else [sys.executable, "-m", "jarvis", "--config", str(config), *args], cwd=jarvis, env=env,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self._got: queue.Queue = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -167,10 +174,52 @@ class Running:
             if b"<html" not in r.read().lower():
                 raise Broken("his screen's page is empty")
 
+    def post(self, path: str, **what):
+        body = json.dumps(what).encode()
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", body, {"Content-Type": "application/json"}), timeout=10).close()
+
+    def state(self) -> str:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/info", timeout=5) as r:
+                return json.load(r)["state"]
+        except urllib.error.HTTPError as e:
+            return "off" if e.code == 503 else ""
+        except (OSError, ValueError):
+            return ""
+
+    def up(self) -> bool:
+        return self.state() not in ("", "off", "offline")
+
+    def off_and_on(self, icon: bool = False):
+        """Shut down with his window open, he leaves a power button in it (jarvis/off.py), which starts him again. So does his icon."""
+        def page():  # his window: it looks for him again whenever it loses him
+            while not shut.is_set():
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/events", timeout=20) as r:
+                        while r.readline() and not shut.is_set():
+                            pass
+                except OSError:
+                    pass
+                time.sleep(0.5)
+
+        shut = threading.Event()
+        threading.Thread(target=page, daemon=True).start()
+        time.sleep(1)
+        print("\n>>> goodbye, with his window open", flush=True)
+        self.post("/api/ask", text="goodbye")
+        self.until("off, with his power button there", lambda: self.state() == "off", 40)
+        before = self.out.count("You: ")
+        if icon:
+            print(">>> his icon", flush=True)
+            subprocess.run(self.ICON, cwd=self.jarvis, env=self.env, check=True, timeout=60)
+        else:
+            self.post("/api/power")
+        self.until("on again", lambda: self.up() and (icon or self.out.count("You: ") > before), START_SECONDS)
+        shut.set()
+
     def goodbye(self):
         print("\n>>> goodbye", flush=True)
-        body = b'{"text": "goodbye"}'
-        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.port}/api/ask", body, {"Content-Type": "application/json"}), timeout=10).close()
+        self.post("/api/ask", text="goodbye")
         try:
             code = self.p.wait(40)
         except subprocess.TimeoutExpired:
@@ -215,8 +264,22 @@ def typed(run: Running):
     run.until("the reminder", lambda: re.search(r"stretch", run.out.split("in 2 seconds")[-1]), 30)
     time.sleep(8)  # what looks at things in the background has had a turn
     run.sound()
+    run.off_and_on()
+    run.ask("what's the time?", the_time)
     run.goodbye()
     run.sound()
+
+
+def by_icon(run: Running):
+    """With no window for his text, all there is to see of him is his page and his log."""
+    run.until("on his page", run.up, START_SECONDS)
+    run.ask("what's the time?", the_time)
+    run.off_and_on(icon=True)
+    run.ask("what's the time?", the_time)
+    run.goodbye()
+    run.sound()
+    if (run.tmp / "logs/why-he-stopped.txt").exists():
+        raise Broken("he said that he stopped because of an error")
 
 
 def muted(run: Running, clip: Path):
@@ -290,6 +353,8 @@ def main() -> int:
     runs = [("typed", typed, ("--mode", "text", "--mute"))]
     if not args.typed:
         runs.append(("spoken", spoken, ("--mode", "wakeword")))
+        if sys.platform == "win32":
+            runs.append(("icon", by_icon, ()))
     for name, talk, how in runs:
         tmp = Path(tempfile.mkdtemp(prefix=f"jarvis-start-{name}-"))
         jarvis = copy_of(args.source.resolve(), tmp / "jarvis")
@@ -302,7 +367,7 @@ def main() -> int:
             if talk is spoken and not clip.exists():
                 subprocess.run([sys.executable, "-c", MAKE_CLIP, str(voices), str(clip), VOICE], cwd=jarvis, check=True)
             began = time.time()
-            run = Running(jarvis, tmp, config, port, *how)
+            run = Running(jarvis, tmp, config, port, *how, icon=talk is by_icon)
             talk(run, *([clip] if talk is spoken else []))
         except (Broken, OSError, subprocess.CalledProcessError) as e:
             print(f"\n\nFAILED ({name}): {e}\n({tmp})", flush=True)

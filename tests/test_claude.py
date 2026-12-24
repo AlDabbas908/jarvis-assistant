@@ -140,14 +140,13 @@ def pair(gpt=0.0, claude=0.0, **kw):
 
 @pytest.mark.parametrize("route,gpt,claude,service", [
     ("chat", 0, 0, CLAUDE),           # preferred
-    ("pc", 0, 0, CHATGPT),            # balanced, and level
-    ("pc", 40, 20, CLAUDE),
-    ("pc", 20, 60, CHATGPT),
-    ("pc", 83, 11, CLAUDE),           # ChatGPT is running low
-    ("pc", 83, 90, CHATGPT),          # but Claude is lower still
-    ("chat", 10, 85, CHATGPT),
-    ("reasoning", 40, 20, CLAUDE),    # balanced
-    ("reasoning", 20, 40, CHATGPT),
+    ("pc", 0, 0, CLAUDE),
+    ("pc", 20, 86, CLAUDE),           # there is still some of it left to use
+    ("reasoning", 20, 86, CLAUDE),
+    ("chat", 10, 86, CLAUDE),
+    ("chat", 10, 98, CHATGPT),        # as good as gone
+    ("pc", 10, 98, CHATGPT),
+    ("pc", 99, 98, CLAUDE),           # but ChatGPT has less still
 ])
 def test_choice_follows_preference_and_usage(route, gpt, claude, service):
     cfg, s, *_ = pair(gpt, claude)
@@ -156,10 +155,16 @@ def test_choice_follows_preference_and_usage(route, gpt, claude, service):
     assert r.model.startswith("claude-" if service == CLAUDE else "gpt-")
 
 
+@pytest.mark.parametrize("gpt,claude,service", [(0, 0, CHATGPT), (40, 20, CLAUDE), (20, 60, CHATGPT), (98, 11, CLAUDE)])
+def test_a_balanced_route_goes_where_more_is_left(gpt, claude, service):
+    cfg, s, *_ = pair(gpt, claude)
+    assert s.choose(replace(cfg.routes["pc"], prefer="balanced"))[0].service == service
+
+
 def test_screen_control_stays_on_opus():
     cfg = load_config()
     gpt, cl = Fake("gpt"), Fake("claude")
-    cl.meters = {"seven_day": Meter("weekly_all", 95)}  # past switch_at, where other requests move over
+    cl.meters = {"seven_day": Meter("weekly_all", 98)}  # past switch_at, where other requests move over
     services = Services(cfg, lambda: gpt, cl)
     from jarvis.actions import make_runner
 
@@ -169,6 +174,16 @@ def test_screen_control_stays_on_opus():
     cl.error = ClaudeError("limit", "limit")  # Claude can't answer: ChatGPT gets the same picture
     ask("look", images=["s.png"], output_schema={})
     assert gpt.calls[-1]["model"] == "gpt-6.2-sol" and gpt.calls[-1]["images"] == ["s.png"]
+
+
+def test_things_in_3d_stay_on_opus():
+    from jarvis.solids import make_solids
+
+    cfg, s, codex, cl = pair(claude=98)  # past switch_at too
+    solids = make_solids(cfg, s)
+    assert solids.ask("build a bicycle", {}) == "from claude" and cl.calls[-1]["model"] == "claude-opus" and not codex.calls
+    cl.error = ClaudeError("limit", "limit")
+    assert solids.ask("build a bicycle", {}) == "from gpt"
 
 
 def test_a_reset_window_and_other_models_limits_do_not_count():
@@ -244,17 +259,17 @@ def low_on_fable(percent):
 
 @pytest.mark.parametrize("route,lighter", [("chat", "claude-sonnet"), ("writing", "claude-opus"), ("reasoning", "claude-opus")])
 def test_a_lighter_claude_stands_in_once_fables_own_limit_runs_low(route, lighter):
-    cfg, s, _, cl = pair(gpt=79)
+    cfg, s, _, cl = pair(gpt=96)
     cl.meters = low_on_fable(78)
     named = with_fable(cfg.routes[route])
     assert s.choose(named)[0].model == "claude-fable"
-    cl.meters = low_on_fable(80)  # the rest of the plan has plenty left, so it stays on Claude
+    cl.meters = low_on_fable(97)  # the rest of the plan has plenty left, so it stays on Claude
     r = s.choose(named)[0]
     assert (r.service, r.model) == (CLAUDE, lighter)
 
 
 def test_the_lighter_one_answers_when_both_plans_run_low():
-    cfg, s, *_ = pair(gpt=95, claude=85)
+    cfg, s, *_ = pair(gpt=99, claude=98)
     assert s.choose(cfg.routes["chat"])[0].model == "claude-sonnet"
 
 
@@ -284,7 +299,7 @@ def test_the_claude_kept_waiting_changes_with_the_model():
     cl.let_go = lambda model, **k: calls.append(f"let go {model}")
     s.warm([(with_fable(cfg.routes[r]), {}) for r in ("chat", "pc")])
     assert calls == ["keep claude-fable", "keep claude-fable"]
-    cl.meters = low_on_fable(90)
+    cl.meters = low_on_fable(98)
     s.refresh()
     s.refresh()
     assert calls[2:] == ["keep claude-sonnet", "keep claude-sonnet", "let go claude-fable", "let go claude-fable"]

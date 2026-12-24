@@ -1,12 +1,14 @@
 """Reporting trouble, and ideas, to the public GitHub page Jarvis came from: for a copy with no Claude project of its own to tell.
 
 He offers at the same signs of trouble as suggestions.py, and takes "report this", "report a problem" and "suggest that you ...".
-What would be sent is put on the display, a yes opens GitHub's own form in the browser with that filled in, and the user presses
-Create there. So it goes under their own GitHub name, with the sign-in their browser has. Nothing is public before that press.
-If they have signed in to GitHub with him (github.py), the yes is enough and he posts it himself, as them. Without a display he can't show it
-whole, so then it is always the form.
+Nobody has to know GitHub or what a report looks like. A few rough words are enough: he writes the title, what happened and how to
+make it happen again (report_writer.py), and adds the part of the conversation that is about it, with private things taken out.
+All of that is put on the display and a yes posts it, as them, with their sign-in (github.py). Not signed in yet? Then the yes opens
+the sign-in, once, and it is posted as soon as they are in. "Use the form" opens GitHub's own form in the browser instead, filled in,
+and so does a copy without a sign-in or a display: they press Create there. The conversation goes along only if it fits in the address.
 
-- Private things are left out by in_public.py. His own answers, the words of errors and all he read for the user are never in it.
+- Private things are left out by in_public.py. The words of errors and all he read for the user are never in it, and
+  his own answers only where they were about something harmless, like the volume.
 - Before opening the form he looks whether the page has it already. He opens MOST_A_DAY at most.
 - He looks now and then whether one was answered or closed, and says so. That needs no sign-in on a public page.
 - What others write on the page is only ever compared, or shown on the display as their words. No model is given it and nothing in it
@@ -23,22 +25,25 @@ import threading
 import time
 import urllib.request
 import webbrowser
+from collections import deque
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import quote_plus, urlencode
 
-from . import in_public
+from . import in_public, report_writer
 from .actions.runner import _LEAD, quick_actions
 from .conversation import unkept
 from .github import DEVICE, JOIN, GitHub, GitHubError, make_github
 from .in_public import GONE
-from .suggestions import _AND_SAY, _PREVIEW, OFFER_SECONDS, Suggestions, _words
+from .suggestions import _AND_SAY, _CANT, _COMPLAINT, _CORRECTION, _FED_UP, _HUFF, _PREVIEW, FED_UP, LOOPING, OFFER_SECONDS, Suggestions, _words, alike
 
 MOST_A_DAY = 3
 OFFER_GAP = 60               # minutes at least between two offers
 LONGEST = 2000               # of the address, with the whole report in it: Windows opens none much over that
 LONGEST_WHAT, LONGEST_TITLE = 700, 70
+LONGEST_LOG, MOST_SAID, REMEMBER = 4000, 6, 12  # of the conversation: letters, exchanges in a report, exchanges he can look back on
+STILL_ABOUT = 5 * 60         # seconds back that what they report is likely to be about, when no model says
 KEEP = 50                    # reports remembered
 WAIT = 8                     # seconds for GitHub to answer
 LOOK_SOON, LOOK_LATER = 5 * 60, 6 * 3600
@@ -70,11 +75,22 @@ _WHO = re.compile(rf"(?:am i|are you|are we) (?:signed|logged) ?in(?:to)? {_GITH
 _ANYWAY = re.compile(r"(?:(?:yes|no|well|but|please|just) )*(?:report|send|open|post|add) (?:it|mine|that|this) (?:anyway|anyhow|all the same|as well|too)|(?:it's|mine is|that's) (?:different|not the same|another one|something else)")
 _OUT = re.compile(r"(?:(?:yes|ok|okay|no|please|but|and|can you|could you) )*(?:(?:leave|take|cut) out (?P<a>.+)|(?:leave|take|cut) (?P<b>.+) out|(?:remove|delete|hide) (?P<c>.+?)(?: from (?:it|that|there|the report))?)")
 _MY_WORDS = re.compile(r"(?:what i (?:said|asked|asked for)|my (?:own )?(?:words|request|question)|the (?:quote|first line))")
+_THE_LOG = re.compile(r"(?:the |our |my |all of the |that )?(?:whole )?(?:conversation|chat|chat ?log|log|transcript|what we said)")
+_FORM = re.compile(r"(?:(?:yes|no|but|please|just|ok|okay) )*(?:use|open|show me|give me|i'd rather use|i'll use|with|in|on)(?: it| that)?(?: in| with| as)? (?:the |my |a |github's )?(?:(?:github )?form|browser)(?: instead| please)*|(?:no )?(?:without|don't) (?:signing|sign) in(?: please)?")
+_DUNNO = re.compile(r"(?:i )?(?:don't|do not) (?:really )?know(?: how to (?:say|explain|describe) (?:it|that))?|(?:i'm )?not (?:really )?sure|no idea|(?:i )?can't (?:explain|describe)(?: it| that)?|dunno|idk|"
+                    r"(?:just )?(?:everything|all of it|what just happened|that just now|you (?:saw|heard|know)(?: it| what)?|you tell me|figure it out|work it out(?: yourself)?|look at (?:the|our) (?:chat|conversation|log))")
+_CALL_OFF = re.compile(r"(?:(?:actually|no|ok|okay|please|jarvis) )*(?:(?:cancel|stop|drop|forget|scrap|never ?mind) (?:(?:the|my|that) )?(?:report|sign ?in)(?: that)?|(?:don't|do not) (?:send|post|report) (?:it|that|the report))")
 _LITTLE = frozenset("a an the to of for on in and or is it that you jarvis should could would i my me with when he please be can".split())
 
 OFFERS = ["Shall I report that on my GitHub page, {user}? It's public, so",
           "Might I report that, {user}, so it can be fixed? My GitHub page is public, so"]
+SORRY = ["I'm sorry, {user}, I'm not doing well here. Shall I report it, so it gets fixed? My GitHub page is public, so"]
 LATE = "Shall I report that earlier trouble on my GitHub page, {user}? It's public, so"
+# What a report is called when all there is to go by is how it went. The first that fits.
+_CALLED = ((LOOPING, "Jarvis kept repeating himself"), ("The user had to ask for the same thing again.", "Jarvis had to be asked twice"), (FED_UP, "Jarvis got something wrong and it was frustrating"),
+           ("The user complained about how I handled it.", "Jarvis handled a request badly"), ("The user had to correct me.", "Jarvis had to be corrected"),
+           ("I said I couldn't do something.", "Jarvis couldn't do something he was asked"), ("The model I asked failed to answer.", "Jarvis got no answer from the model"))
+UNSAID = "Something went wrong with Jarvis"
 
 
 @dataclass
@@ -87,7 +103,14 @@ class Draft:
     name: str = ""                 # what it was about, when `what` doesn't say
     ref: str = field(default_factory=lambda: os.urandom(4).hex())
     expires: float = 0
+    form: bool = False             # they'd rather have GitHub's form in the browser
     asking: bool = False           # he has asked what went wrong, and waits to hear
+    headline: str = ""             # a title a model wrote for it
+    words: str = ""                # what they said themselves, when a model has written `what`
+    steps: list[str] = field(default_factory=list)  # how to make it happen again
+    log: list[str] = field(default_factory=list)    # the conversation around it, one text for each exchange
+    why: set[str] = field(default_factory=set)      # the signs of trouble it was made for
+    vague: bool = False            # `name` only says how it went, so another of that name need not be the same
     same: dict | None = None       # the one like it on the page, once the user has heard of it
 
     @property
@@ -97,29 +120,52 @@ class Draft:
 
     @property
     def title(self) -> str:
-        about = self.what if self.own or not self.name else self.name
+        about = self.headline or (self.what if self.own or not self.name else self.name)
         about = re.split(r"(?<=[.!?])\s", about)[0].rstrip(".")
         if len(about) > LONGEST_TITLE:
             about = about[:LONGEST_TITLE].rsplit(" ", 1)[0].rstrip(",;:") + "..."
         return f"{self.kind.capitalize()}: {about}"
 
+    def story(self) -> str:
+        """What happened, in words."""
+        if self.headline:
+            return self.what + (f'\n\nIn their own words: "{self.words}"' if self.words else "")
+        what = self.what if self.own or not self.what else f'I asked: "{self.what}"'
+        return what or "(What I asked is left out, as it may be personal.)"
+
+    def noted(self) -> str:
+        return "\n".join(f"- {x}" for x in [*self.notes, *([f"Code: {self.code}"] if self.code else []), f"Reference: {self.ref}"])
+
+    def _parts(self) -> list[tuple[str, str]]:
+        return [*([("How to make it happen again", "\n".join(f"{n}. {s}" for n, s in enumerate(self.steps, 1)))] if self.steps else []), ("What Jarvis noted", self.noted()),
+                *([("The conversation around it", "Private things were taken out.\n\n```text\n" + "\n".join(self.log) + "\n```")] if self.log else [])]
+
     def fields(self) -> dict[str, str]:
         """What GitHub's form is filled in with. The names are those of the forms' own fields (.github/ISSUE_TEMPLATE)."""
-        what = self.what if self.own or not self.what else f'I asked: "{self.what}"'
-        lines = [*self.notes, *([f"Code: {self.code}"] if self.code else []), f"Reference: {self.ref}"]
-        return {"template": f"{self.kind}.yml", "title": self.title, "what": what or "(What I asked is left out, as it may be personal.)", "details": "\n".join(f"- {x}" for x in lines)}
+        return {"template": f"{self.kind}.yml", "title": self.title, "what": self.story(),
+                "details": "\n\n".join(text if at == "What Jarvis noted" else f"{at}:\n\n{text}" for at, text in self._parts())}
 
     def as_posted(self) -> dict[str, str]:
-        """The same, as the form lays it out."""
-        f = self.fields()
+        """The same as an issue, as the form would lay it out."""
         first = "What happened?" if self.kind == "problem" else "What's the idea?"
-        return {"title": f["title"], "body": f"### {first}\n\n{f['what']}\n\n### What Jarvis noted\n\n{f['details']}"}
+        return {"title": self.title, "body": "\n\n".join(f"### {at}\n\n{text}" for at, text in [(first, self.story()), *self._parts()])}
+
+    def trim(self):
+        self.what = self.what if len(self.what) <= LONGEST_WHAT else self.what[:LONGEST_WHAT].rstrip() + "..."
+        self.words = self.words if len(self.words) <= LONGEST_WHAT else self.words[:LONGEST_WHAT].rstrip() + "..."
+        while len("\n".join(self.log)) > LONGEST_LOG:
+            self.log.pop(0)
 
     def fit(self, page: "Page"):
-        """Make it short enough to go in an address, before it is shown."""
-        self.what = self.what if len(self.what) <= LONGEST_WHAT else self.what[:LONGEST_WHAT].rstrip() + "..."
+        """Make it short enough to go in an address."""
         while len(page.form(self)) > LONGEST:
-            if len(self.notes) > 1:
+            if self.log:
+                self.log.pop(0)
+            elif self.headline and self.words:
+                self.words = ""
+            elif self.steps:
+                self.steps.pop()
+            elif len(self.notes) > 1:
                 self.notes.pop()
             elif len(self.what) > 40:
                 self.what = self.what[:int(len(self.what) * 0.85)].rstrip(". ") + "..."
@@ -182,6 +228,9 @@ def _about(title: str) -> set[str]:
 
 def like(draft: Draft, issues: list[dict]) -> dict | None:
     """The one on the page that is about the same thing: an open one first, then the newest."""
+    if draft.vague and not draft.code:
+        return None
+
     def same(i: dict) -> bool:
         if draft.code:
             return re.search(rf"^\W*Code: {re.escape(draft.code)}\s*$", i["body"], re.M) is not None
@@ -205,6 +254,10 @@ class Reports(Suggestions):
         self.far = lambda: False       # they are talking to him from their phone
         self.quiet = lambda: False     # no moment to speak up by himself
         self.say = None                # says news
+        self.write = None              # asks a model to write a report up, set by Brain (report_writer.py)
+        self.holding = None            # says that this takes a moment, while a request is being answered
+        self._held: Draft | None = None  # approved, and posted once they have signed in
+        self._recent = deque(maxlen=REMEMBER)
         self._lock = threading.RLock()
         self.sent: list[dict] = []     # reports opened or followed, oldest first
         self._load()
@@ -234,7 +287,7 @@ class Reports(Suggestions):
 
     # --- noticing and offering ---------------------------------------------------
     def after(self, entry: dict, hold: bool = False) -> str | None:
-        offer = super().after(entry, hold=hold or self.far())
+        offer = super().after(entry, hold=hold or self.far() or self._held is not None)
         if not offer:
             return None
         if self.changes:
@@ -247,6 +300,8 @@ class Reports(Suggestions):
         if seen:
             self._offered.add(seen)
             self._save()
+        if draft.why & {FED_UP, LOOPING} and offer != self.late.format(user=self.user):
+            offer = random.choice(SORRY).format(user=self.user)
         return f"{offer} {self._shown()}"
 
     def _shown(self) -> str:
@@ -254,12 +309,12 @@ class Reports(Suggestions):
         if self.offer.empty:
             return "I'd only send what you tell me."
         if self._show():
-            return "what I'd send is on your display, with private things left out."
+            return "what I'd send is on your display, with private things left out." + ("" if self.posts or not self.can_sign_in else " You'd sign in to GitHub once first.")
         return "I'd leave private things out, and GitHub shows you all of it before it goes."
 
     def _make(self, since: int, why: list[str]):
         """A draft of what happened from exchange `since` on, with nothing in it that may be private."""
-        names, draft = self._names(), Draft("problem", expires=time.time() + OFFER_SECONDS)
+        names, draft = self._names(), Draft("problem", expires=time.time() + OFFER_SECONDS, why=set(why))
         draft.notes = [w for w in dict.fromkeys(why) if w != "The user asked me to report this."]
         for x in (x for x in self._recent if x.n >= since):
             steps = [s for s in x.entry.get("steps") or [] if isinstance(s, dict)]
@@ -274,7 +329,34 @@ class Reports(Suggestions):
             route = x.entry.get("route")
             if route and f"Handled as: {route}" not in draft.notes:
                 draft.notes.append(f"Handled as: {route}")
+        if not (draft.code or draft.name):
+            draft.name = next((called for sign, called in _CALLED if sign in why), "")
+            draft.vague = bool(draft.name)
+        recent = list(self._recent)
+        first = next((i for i, x in enumerate(recent) if x.n >= since), len(recent))
+        draft.log = self._log(recent[max(0, first - 1):][-MOST_SAID:], names)  # from just before it began
         self._finish(draft)
+
+    def _log(self, exchanges, names) -> list[str]:
+        clauses = lambda text: [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", text.lower())]
+        return in_public.conversation([(x.at, x.entry) for x in exchanges], names, same=alike, cant=lambda reply: bool(_CANT.search(reply.lower())),
+                                      grumble=lambda text: any(p.match(c) for c in clauses(text) for p in (_COMPLAINT, _CORRECTION, _FED_UP, _HUFF)))
+
+    def _write_up(self, d: Draft, said: str = ""):
+        """Have a model turn it into a report. It gets what may be public and nothing else. Without one the draft stays as it is."""
+        names, recent = self._names(), list(self._recent)
+        log = d.log or ([] if d.kind == "suggestion" else self._log(recent, names))
+        got = report_writer.write(self.write, d.kind, said, d.notes, log, names, meanwhile=self.holding)
+        if got:
+            d.headline, d.what, d.own, d.steps, d.words, d.vague = got.title, got.what, True, got.steps, said, False
+        if d.log or d.kind == "suggestion":
+            return
+        if got:  # the exchanges it says this is about, and those in between, as they were numbered for it
+            about = [n for n in got.about if 0 < n <= len(recent)]
+            chosen = recent[min(about) - 1:max(about)][-MOST_SAID:] if about else []
+        else:
+            chosen = [x for x in recent if time.time() - x.at < STILL_ABOUT][-3:]
+        d.log = self._log(chosen, names)
 
     @staticmethod
     def _failed(draft: Draft, doing: str, error: str, traceback: str):
@@ -290,7 +372,8 @@ class Reports(Suggestions):
         draft.notes = [n for n in draft.notes if not n.startswith("Jarvis ")]
         draft.notes.insert(0, f"Jarvis {self.version or '(version unknown)'} on {where}")
         draft.expires = time.time() + OFFER_SECONDS
-        if not draft.empty:
+        draft.trim()
+        if not draft.empty and not (self.posts or self.can_sign_in):  # it goes as an address, and he shows what goes
             draft.fit(self.page)
         self.offer = draft
 
@@ -302,16 +385,24 @@ class Reports(Suggestions):
             return []
 
     def _text(self) -> str:
-        f = self.offer.fields()
+        f = self.offer.as_posted()
         how = f"as {self.github.login}, where anyone can read it. It is posted when you say yes." if self.posts else \
+            (f"where anyone can read it. You aren't signed in to GitHub yet: on your yes I open that, once, and post this as soon as you're in. An account is free, at {JOIN}\n\n"
+             "Say “use the form” to send it from your browser without signing in here.") if self.can_sign_in else \
             "under your GitHub name, where anyone can read it. You can change it there before you press Create."
-        return (f"**{f['title']}**\n\n{f['what']}\n\n{f['details']}\n\n---\n\nThis would go to github.com/{self.page.repository}, {how} "
-                "Say “leave out ...” to take something out now.")
+        return (f"This would go to github.com/{self.page.repository}, {how} "
+                f"Say “leave out ...” to take something out now{', “leave out the conversation” to send it without that,' if self.offer.log else ''} or “yes, and say ...” to add to it."
+                f"\n\n---\n\n**{f['title']}**\n\n{f['body']}")
 
     @property
     def posts(self) -> bool:
         """Whether a yes posts it, rather than opening the form. Only what they have seen whole is posted."""
         return bool(self.stage and self.github and self.github.login)
+
+    @property
+    def can_sign_in(self) -> bool:
+        """Whether a yes can lead to a sign-in, and then to it being posted."""
+        return bool(self.stage and self.github and self.github.available and not self.github.login)
 
     def _show(self) -> bool:
         if self.stage:
@@ -344,6 +435,10 @@ class Reports(Suggestions):
             if said:
                 return said
         self.offer = None  # they moved on
+        if self._held and _CALL_OFF.fullmatch(_words(text)):
+            self._held = None
+            self.github.stop()
+            return f"Very good, {self.user}. I won't post it."
         said = re.sub(r"^(?:(?:hey|ok|okay) )?jarvis\b[,:]? ?|[.?!]+$", "", " ".join(text.replace("’", "'").split()), flags=re.I)
         said = said[len(said) - len(_LEAD.sub("", said.lower())):]  # "can you", "please"
         plain = _words(said)
@@ -369,27 +464,44 @@ class Reports(Suggestions):
             return self._what()
         if not self._recent:
             return f"There's nothing to report yet, {self.user}. Nothing has happened since I started."
+        return self._from_the_log()
+
+    def _from_the_log(self, unsaid: bool = False) -> str:
+        """A report of what just happened, with nothing more from them. unsaid: they can't say what it was, so it goes all the same."""
+        if not self._recent:
+            return self._what()
         self._make(self._troubles[0].n if self._troubles else self._recent[-1].n, [t.what for t in self._troubles])
         self._troubles = []
-        return self._what() if self.offer.empty else self._ready()
+        d: Draft = self.offer
+        if d.empty and unsaid:
+            d.name, d.vague = UNSAID, True
+        if d.empty:
+            return self._what()
+        if d.code or any(in_public.LEFT_OUT not in x.split("\n")[0] for x in d.log):  # else there is nothing to write from
+            self._write_up(d)
+        self._finish(d)
+        return self._ready()
 
     def _what(self) -> str:
         self.offer.expires, self.offer.asking = time.time() + OFFER_SECONDS, True
         if self.offer.kind == "suggestion":
             return f"What's the idea, {self.user}?"
-        return f"What went wrong, {self.user}, in a sentence or two?"
+        return f"What went wrong, {self.user}? Roughly is fine, I'll work out the rest."
 
     def _told(self, text: str) -> str:
         """They have said what to report, in words meant for it."""
         d: Draft = self.offer
         d.what, d.own, d.asking = in_public.told(text, self._names()), True, False
         d.what = d.what[:1].upper() + d.what[1:]
+        self._write_up(d, d.what)
         self._finish(d)
         return self._ready()
 
     def _ready(self, first: str = "") -> str:
         self.offer.expires = time.time() + OFFER_SECONDS
         where = "What I'd send is on your display" if self._show() else f"I'd send this: {self.offer.title}"
+        if self.can_sign_in:
+            return f"{first}{where}. My GitHub page is public, {self.user}, and you'd sign in to GitHub once first. Shall I open that, and post it when you're in?"
         return f"{first}{where}. My GitHub page is public, {self.user}. Shall I {f'post it there as {self.github.login}' if self.posts else 'open it there, filled in'}?"
 
     def _answer(self, text: str) -> str | None:
@@ -397,6 +509,8 @@ class Reports(Suggestions):
         said = _words(text)
         kind = self._yes_or_no(said)
         if d.asking:
+            if d.kind == "problem" and _DUNNO.fullmatch(said):
+                return self._from_the_log(unsaid=True)
             if kind == "no":
                 return self.decline()
             if kind == "yes" or len(said.split()) < 2:
@@ -404,12 +518,15 @@ class Reports(Suggestions):
             if text.rstrip().endswith("?") or len(said.split()) < 6 and quick_actions(text):
                 return None  # they went on to something else
             return self._told(text)
+        if _FORM.fullmatch(said) and not d.empty:
+            d.form = True
+            return self._go(sure=d.same is not None)
         if _ANYWAY.fullmatch(said) and d.same is not None:
             return self._go(sure=True)
         if _PREVIEW.fullmatch(said):
             if d.empty:
                 return f"Only what you tell me, {self.user}. Shall I report it?"
-            return self._ready() if self.stage else f"I'd send this: {d.title}. {d.fields()['what']} Shall I?"
+            return self._ready() if self.stage else f"I'd send this: {d.title}. {d.story()} Shall I?"
         out = _OUT.fullmatch(said)
         if out:
             return self._leave_out(next(v for v in out.groupdict().values() if v))
@@ -417,7 +534,7 @@ class Reports(Suggestions):
             return None
         more = _AND_SAY.match(" ".join(text.split()))
         if more:
-            d.what = f"{d.fields()['what'] if d.what else ''} {in_public.told(more['more'], self._names())}".strip()
+            d.what = f"{d.what if d.headline else d.story() if d.what else ''} {in_public.told(more['more'], self._names())}".strip()
             d.own = True
             self._finish(d)
             return self._ready("I've added that. ")
@@ -428,18 +545,22 @@ class Reports(Suggestions):
     def _leave_out(self, what: str) -> str:
         """ "Leave out Omar", "take out what I asked"."""
         d: Draft = self.offer
-        if _MY_WORDS.fullmatch(what):
-            if d.own or not (d.code or d.name):
+        if _THE_LOG.fullmatch(what):
+            d.log = []
+        elif _MY_WORDS.fullmatch(what):
+            if d.own and not d.words or not (d.code or d.name or d.words):
                 self._finish(Draft(d.kind))
                 return self._what()
-            d.what = ""
+            d.what, d.words, d.log = d.what if d.words else "", "", []
         else:
-            was = (d.what, *d.notes)
+            whole = lambda: (d.what, d.headline, d.words, *d.notes, *d.steps, *d.log)
+            was = whole()
             cut = lambda text: re.sub(rf"(?<!\w){re.escape(what)}(?!\w)", GONE, text.replace("’", "'"), flags=re.I)
-            d.what, d.notes = cut(d.what), [cut(n) for n in d.notes]
-            if was == (d.what, *d.notes):
+            d.what, d.headline, d.words = cut(d.what), cut(d.headline), cut(d.words)
+            d.notes, d.steps, d.log = ([cut(x) for x in part] for part in (d.notes, d.steps, d.log))
+            if was == whole():
                 d.expires = time.time() + OFFER_SECONDS
-                return f"I can't find “{what}” in it, {self.user}. {'Shall I post it as it is?' if self.posts else 'You can change anything on the GitHub page before it goes. Shall I open it?'}"
+                return f"I can't find “{what}” in it, {self.user}. {'Shall I send it as it is?' if self.posts or self.can_sign_in else 'You can change anything on the GitHub page before it goes. Shall I open it?'}"
         self._finish(d)
         return self._ready("That's out. ")
 
@@ -467,7 +588,9 @@ class Reports(Suggestions):
                 found = like(d, there)
                 if found:
                     return self._there_already(d, found)
-        if self.posts:
+        if self.can_sign_in and not d.form:
+            return first + self._sign_in_and_post(d)
+        if self.posts and not d.form:
             try:
                 got = self.github.call("POST", f"/repos/{self.page.repository}/issues", d.as_posted())
                 n = int(got["number"])
@@ -481,6 +604,7 @@ class Reports(Suggestions):
                 self._keep(d, mine=True, n=n)
                 self.offer = None
                 return f"{first}It's posted, {self.user}, as number {n}. I'll tell you when it's answered or {'fixed' if d.kind == 'problem' else 'done'}."
+        d.fit(self.page)
         try:
             self.opener(self.page.form(d))
         except Exception as e:
@@ -493,6 +617,25 @@ class Reports(Suggestions):
         return (f"{first}It's open in your browser, {self.user}, filled in. Nothing is public until you press Create."
                 + (" It goes under your own GitHub account, which is free if you don't have one." if new else "")
                 + (" Say sign in to GitHub, and next time your yes is enough." if new and self.github and self.github.available and not self.github.login else ""))
+
+    def _sign_in_and_post(self, d: Draft) -> str:
+        """They have seen it and said yes: post it as soon as they are signed in."""
+        self.offer, self._held = None, d
+        return self.sign_in()
+
+    def _post_held(self) -> str:
+        d, self._held = self._held, None
+        if d is None:
+            return ""  # called off meanwhile
+        self.offer = d
+        return self._go(sure=True)
+
+    def _form_for_held(self) -> str:
+        d, self._held = self._held, None
+        if d is None:
+            return ""
+        self.offer, d.form, d.expires = d, True, time.time() + OFFER_SECONDS
+        return "Your report isn't sent yet. Shall I open it as a form in your browser instead?"
 
     # --- their sign-in -----------------------------------------------------------
     def _about_sign_in(self, said: str) -> str | None:
@@ -514,8 +657,13 @@ class Reports(Suggestions):
         return None
 
     def sign_in(self, then=None) -> str:
-        """Show the code, open GitHub's page and wait there. then: what to do once they are in, which gives what to say."""
-        g = self.github
+        """Show the code, open GitHub's page and wait there. then: what to do once they are in, which gives what to say. Without it that is
+        posting the report that waits for this, if there is one."""
+        g, failed = self.github, lambda: ""
+        if then:
+            self._held = None
+        elif self._held:
+            then, failed = self._post_held, self._form_for_held
         if not g or not g.available:
             return f"This version of me can't sign in to GitHub yet, {self.user}. Reports still work: I fill in the form in your browser, and you press Create."
         if g.login:
@@ -526,8 +674,9 @@ class Reports(Suggestions):
             code = g.begin()
         except GitHubError as e:
             print(f"[github] {e.kind}: {e}")
-            return f"I can't reach GitHub just now, {self.user}. Try me again later." if e.kind == "offline" else \
-                f"GitHub isn't taking sign-ins for this version of me, {self.user}. Reports still work through your browser."
+            instead = failed()
+            return (f"I can't reach GitHub just now, {self.user}. {instead or 'Try me again later.'}" if e.kind == "offline" else
+                    f"GitHub isn't taking sign-ins for this version of me, {self.user}. {instead or 'Reports still work through your browser.'}")
         if self.stage:
             self.stage.put_up("Sign in to GitHub", f"# {code.shown}\n\nType this code at {DEVICE} and press **Authorize**. No account yet? A free one is at {JOIN}\n\n"
                               "GitHub will say I may write to your public repositories, as it has no smaller permission for this. I post nothing without your yes, "
@@ -541,15 +690,18 @@ class Reports(Suggestions):
             try:
                 said = f"You're signed in to GitHub, {self.user}, as {g.wait(code)}."
                 if then:
-                    said += f" {then()}"
+                    said = f"{said} {then()}".strip()
             except GitHubError as e:
                 if str(e) == "stopped":
                     return
+                instead = failed()
                 said = {"late": f"The GitHub code ran out, {self.user}. Say sign in to GitHub for a new one.",
                         "unsafe": f"This computer has nowhere safe to keep your GitHub sign-in, {self.user}, so I haven't kept it."}.get(e.kind, f"The GitHub sign-in wasn't finished, {self.user}.")
+                if instead:
+                    said = f"{said.removesuffix(' Say sign in to GitHub for a new one.')} {instead}"
             except Exception as e:
                 print(f"[github] {e.__class__.__name__}: {e}")
-                said = f"Something went wrong with the GitHub sign-in, {self.user}."
+                said = f"Something went wrong with the GitHub sign-in, {self.user}. {failed()}".strip()
             if self.stage:
                 self.stage.put_up("GitHub", said, key="github")
             if self.say:

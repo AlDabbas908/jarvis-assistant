@@ -22,7 +22,7 @@ import traceback
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from .. import keep_awake
+from .. import keep_awake, my_games
 from .. import later as times  # read when it is used: that module needs this package too
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
@@ -33,7 +33,7 @@ from ..mac import IS_MAC
 from ..own_chrome import ChromeError
 from ..own_chrome import asked as own_chrome_asked
 from ..toddle import subject_in
-from . import diary, dj, everyday, gta, noted, power, spotify_volume, steps
+from . import diary, dj, everyday, noted, power, spotify_volume, steps
 from .apps import find_website
 from .music import wanted
 from .outlook import WhichEvent
@@ -47,6 +47,8 @@ TOOLS = {
     "open": "Open an app, folder, setting page or website by name. target: what to open, e.g. Spotify, Downloads, wifi settings, YouTube.",
     "open_file": "Find a file or folder of the user's own on this PC and open it, asking which if several fit. Never for an app or site. target: what they said about it, e.g. chemistry PDF downloaded yesterday, latest English essay, budget spreadsheet.",
     "file_job": "Do a job on the user's own files: join them into one PDF, turn photos, Word documents or presentations into PDFs, make files smaller, or rename them. New files go beside the originals, which stay as they are. target: which files: these, for the ones selected in their folder, open in front or just made; or what they said about them, as for open_file, with several joined by +; or everything in this folder. text: one of these only: join; join by date; pdf (one for each); shrink; shrink to 10 MB (that is also the size for email and Discord; 16 MB for WhatsApp); name (a new name; several get numbers after it); number; by date (named after the day); start or end (put words at that end of each name); drop (take words out of the names); swap. to: the new name, or what to call the PDF if they said; for start, end and drop, the words; for swap, the old words -> the new ones. It answers by itself, so leave say empty.",
+    "file_move": "Move, copy, delete, zip or unzip the user's files and folders, make folders, rename a folder, or sort what is in one, out of sight. Always this for anything done in File Explorer or the Finder, never use_screen, and open no folder first. target: which files or folder: these, for the ones selected in their folder or just found; or in their words, with the folder they are in, e.g. all the screenshots on my desktop, everything in this folder, the physics PDFs in my Downloads, the Petra folder on my desktop, installers in my Downloads older than a month. For new folder, where to make it (my desktop; empty for the folder that is open). text: one of these only: move; copy; new folder; delete (to the Recycle Bin; it asks first); zip; unzip; tidy (sort one folder's loose files into Documents, Pictures and so on; it shows a plan first; for organising a desktop); by month, by day, by year or by kind (into a folder for each); name (rename a folder; for files use file_job); look (say what is in a folder); size. to: for move, copy and unzip, the folder: my Documents, the Petra folder on my desktop, a new folder called Petra on my desktop (which also makes it, so no new folder step), my USB stick, the D drive, there for the one just made. For new folder, zip and name, the name, with several folders joined by +. To group files by subject, use one move for each group. It answers by itself, so leave say empty.",
+    "desktop_look": "Switch the computer between dark mode and light mode, or put a picture of the user's own on their desktop as its background (wallpaper), at once and with no settings window. Not for your own display. target: dark, light, status (which it is) or background. text: for background, which picture, in their words, or this for the one selected or just found. It answers by itself, so leave say empty.",
     "saved_check": "Look on the disk and in Word, Excel and PowerPoint for whether a document is saved, where, and whether it has unsaved changes. For 'did you save it?' or 'is my essay saved?', and when the user says it was or wasn't. target: the document in their words, e.g. my TOK essay, or empty for the one just worked on. It only looks; it never saves.",
     "open_url": "Open a web address. target: the URL.",
     "search_web": "Search Google. target: the search words.",
@@ -61,7 +63,7 @@ TOOLS = {
     "play_music": "Play a song, artist, album or playlist in the Spotify app. target: just its name, e.g. Drake or gym playlist; keep the word playlist when they mean one of their playlists, also when they are correcting you. For YouTube use search_youtube.",
     "spotify": "More control of the Spotify app. target: like (save the song that is on to their Liked Songs), add (put a song in one of their playlists), queue (play a song after this one), next (say what is coming up), shuffle, similar (play more like the song that is on), or mood (play something that suits what they are doing). text: for add, the song, or empty for the one that is on; for queue, the song and its artist if said; for shuffle, on or off; for mood, what for, e.g. studying. to: for add, the playlist's name. To just play something use play_music, and to skip a song use media.",
     "make_playlist": "Make a new playlist in the user's Spotify, of songs picked for them, and start it; or change the one you made last. For 'make me an hour of calm study music' and then 'less piano'. To play something that is there already use play_music, or spotify mood; to put one song in a playlist, spotify add. target: new or change. text: for new, the music they want in their own words; for change, what to change, e.g. less piano. count: how many minutes long, or 0 if they didn't say. to: a name for it, if they gave one.",
-    "gta": "Open Grand Theft Auto with the user's Spotify playing as its radio, at Spotify's full volume; no play_music or volume needed too. target: 6, 5, or radio for just the music. text: a playlist's name if they said one, spotify if they want music but named none, none if they want no music, or empty.",
+    "game": "Open one of the user's games by name, through Steam, Epic Games or whatever it came from. For music with it, add play_music. target: just the game's name, with its number if they said one, e.g. Elden Ring or GTA 5. For an app that isn't a game use open.",
     "media": "Music and video control. target: play, pause, next or previous.",
     "other_computer": "Have something done on the user's other computer, where you run as well. For anything they want there, said outright ('close Chrome on my Mac') or carrying on with what was just done there: after 'open Chrome on my MacBook', 'pick my school profile' is for there too, and 'try now' is what couldn't be done there before. Use it alone, once, with all of it. Never do it on this computer instead. text: the whole request as they would say it to you there, complete without this conversation, and without the name of the computer: open Chrome with my school profile.",
     "own_sound": "Switch your own voice or your own microphone off or on, never the computer's sound (volume) or a microphone in another app. For 'mute yourself', 'stop listening to me', 'you can talk again'. target: mute or unmute. text: voice (your answers are then only on your display), mic (you then hear nothing at all, not even your name) or both. count: minutes until it comes back by itself, or 0 for until they say. Goes last, on its own if they only want you to stop what you are saying.",
@@ -158,7 +160,7 @@ _WHOLE = re.compile(r"\b(cancel|stop|abort|forget|never ?mind|nothing|everything
 # Apps where Enter only starts a new line. Anywhere else it may send what was typed.
 EDITORS = re.compile(r"\b(notepad|word|excel|powerpoint|onenote|code|vs code|vscode|visual studio code|wordpad|notes)\b", re.I)
 # How these went is only known once Outlook has been asked, so the plan's own line isn't spoken.
-OUTCOME_TOOLS = {"other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "send_later", "leave", "newspaper", "pictures", "model_3d", "globe", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "gta", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
+OUTCOME_TOOLS = {"other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "globe", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
 TAKE_CONTROL = re.compile(r"(?:take over|(?:take|get)(?: (?:full|complete|total))? control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:can you|are you able to|are you allowed to|do you have permission to) (?:fully )?(?:control|use|take control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:do you have|have you got) (?:full |complete )?control of (?:my |the |this )?(?:pc|computer|laptop|mac)")
@@ -492,7 +494,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
                    profiles: str = "", files: bool = True, sound: str | None = None,
                    windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, gather: bool = False, health: bool = False, memory: str = "", deeds: str = "",
                    later: str | None = None, orders: bool = False, trackers: str | None = None, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None,
-                   repeats: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, lights: bool = False, other: str = "", shown: str = "", progress: str = "") -> str:
+                   repeats: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, file_moves: bool = False, looks: bool = False, lights: bool = False, other: str = "", shown: str = "", progress: str = "") -> str:
     """recent: the email Jarvis has just written, still being talked about. gone: it has been sent.
     display: what is on the HUD now (None: there is no HUD). projects: names of the user's Claude projects.
     earlier: what the user said before `history`. signature: how their emails are signed.
@@ -515,7 +517,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
         *[f"- {k}: {v}" for k, v in TOOLS.items()
           if (screen or k != "use_screen") and (display is not None or k not in HUD_TOOLS)
           and (projects or k not in PROJECT_TOOLS) and (school or k not in SCHOOL_TOOLS)
-          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k != "file_job") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (gather or k not in GATHER_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
+          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k != "file_job") and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (gather or k not in GATHER_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
           and (health or k not in HEALTH_TOOLS) and (trips is not None or k != "trip") and (leaving or k != "leave") and (orders or k != "orders") and (trackers is not None or k != "track") and (reading or k != "read_aloud")
           and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS) and (pages or k not in PAGE_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
         *([f"The other computer, for other_computer: {other}."] if other else []),
@@ -553,6 +555,8 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
            "  filling in forms, finding something on a page), and for questions",
            "  about what is on screen. Open the app first if you know which one, then one use_screen, last,",
            "  for the rest. For email and the calendar, use their own actions instead."] if screen else []),
+        *(["- Anything done with files and folders goes by file_move, file_job or open_file, never by use_screen, type_text or",
+           "  press_keys, however many steps that takes. If none of them can do it, say so."] if file_moves else []),
         *(["- Your display is a window of your own, showing what you are doing. Use show_card when the user asks",
            "  to see something or for a list, table or plan \"on the screen\"; use display to arrange it. Your steps",
            "  are already shown there by themselves, so don't add these actions to other jobs unasked.",
@@ -747,6 +751,8 @@ class ActionRunner:
         self.globe = None  # a Globe (globe.py), likewise
         self.playlists = None  # a PlaylistMaker (playlist_maker.py), likewise
         self.file_jobs = None  # a FileJobs (file_jobs.py), set by Brain
+        self.file_moves = None  # a FileMoves (file_moves.py), the same way
+        self.looks = None  # a DesktopLook (desktop_look.py), the same way
         self.skills = None  # a Skills (skills.py), set by Brain
         self.plugins = None  # a Plugins (plugins.py), the same
         self.paper = None  # a Paper (paper.py), set by Brain
@@ -776,7 +782,6 @@ class ActionRunner:
         self.own_sound = None  # an OwnSound (own_sound.py), set by Brain
         self.other = None  # an OtherComputer (other_computer.py), set by Brain
         self.lights = None  # a Lights (lights.py), set by Brain
-        self.gta = None  # a Gta (gta.py), set by Brain
         self.health = None  # a Health (health.py), set by Brain
         self.updates = None  # an Updates (updates.py), set by Brain
         self._alone = True  # the plan being run is a single step
@@ -1062,6 +1067,20 @@ class ActionRunner:
         self.pending.answer, self.pending.needs = picked, True
         return "ask", question
 
+    def _open_game(self, a: Action) -> tuple[str, str]:
+        look = getattr(self.pc, "game", lambda name: None)
+        found = look(a.target)
+        if not found and not self.pc.resolve(a.target):
+            self.pc.refresh_apps()  # it may have been installed since he started
+            found = look(a.target)
+        if not found and (self.pc.resolve(a.target) or ("",))[0] != "app":  # Riot's, Xbox's and others are in the Start menu
+            asked = self._did_you_mean(a.target)
+            if asked:
+                return "ask", asked
+            raise ActionError(f"I couldn't find a game called {a.target} on this computer.")
+        a.target = self.pc.open(found["Name"] if found else a.target)
+        return "data", f"Opening {a.target}."
+
     def _did_you_mean(self, heard: str) -> str | None:
         near = self.pc.closest(heard)
         if not near:
@@ -1209,7 +1228,7 @@ class ActionRunner:
         return None
 
     def _quick(self, text: str) -> str | None:
-        steps = self._about_mail(text) or self._dj(text) or self._gta(text) or self._about_health(text) or self._about_lights(text) or self._where_to(text) or self._in_own_chrome(text) or self._diary(text) or \
+        steps = self._about_mail(text) or self._dj(text) or self._spotify_volume(text) or self._a_game(text) or self._about_health(text) or self._about_lights(text) or self._where_to(text) or self._in_own_chrome(text) or self._diary(text) or \
             everyday.asked(text) or quick_actions(text) or self._ready_made(text)
         if not steps and says_send(text) and self.outlook is not None:
             self.trace.append({"tool": "email_send"})
@@ -1348,10 +1367,15 @@ class ActionRunner:
         a = dj.asked(text, lambda: self.pc.spotify_playlists(), lambda: self.pc.spotify_playing())
         return [a] if a else None
 
-    def _gta(self, text: str) -> list[Action] | None:
-        """ "Open GTA VI with my Spotify", and Spotify's own volume."""
-        a = (gta.asked(text) if self.gta else None) or spotify_volume.asked(text)
+    def _spotify_volume(self, text: str) -> list[Action] | None:
+        a = spotify_volume.asked(text)
         return [a] if a else None
+
+    def _a_game(self, text: str) -> list[Action] | None:
+        """ "Open Elden Ring", "let's play GTA 5": a game that is on this computer."""
+        look = getattr(self.pc, "game_asked", None)
+        name = look(tidy(text)) if look else None
+        return [Action("game", name)] if isinstance(name, str) else None
 
     def health_question(self, text: str) -> Action | None:
         """The action for a plain question about how this PC is doing, with no model call."""
@@ -1482,7 +1506,7 @@ class ActionRunner:
         if both and not wanted(both[0]):
             return None  # "play some music on the speaker" isn't a song of that name
         found = self.pc.resolve(what) if what else None
-        if what and not (found and found[0] == "app"):  # "play Roblox" is a game
+        if what and (re.search(r"\bspotify$", tidy(text), re.I) or not (found and found[0] == "app")):  # "play Roblox" is a game
             return [Action("play_music", what)]
         return None
 
@@ -1569,7 +1593,7 @@ class ActionRunner:
                 return " ".join(x for x in (lead, _in_words(came), missed, msg) if x)
             came.append((a, kind, msg))
             plan.done.append((a, msg))
-            if a.tool == "open" and not self._alone and msg.startswith("Opening "):
+            if a.tool == "open" and not self._alone and msg.startswith("Opening ") and not my_games.is_game((self.pc.resolve(a.target) or ("",) * 3)[2]):  # a launcher takes its time
                 plan.opening.append((a, a.target, time.monotonic()))
             if a.tool in OPENERS and at + 1 < len(plan.actions) and \
                     plan.actions[at + 1].tool in ("type_text", "press_keys", *ON_SCREEN):
@@ -1796,10 +1820,8 @@ class ActionRunner:
             pc.type_text(a.text or a.target); return "done", "Typed it."
         if t == "press_keys":
             pc.press(a.target); return "done", a.subject or f"Pressed {a.target}."
-        if t == "gta":
-            if self.gta is None:
-                raise ActionError("Opening GTA with your music is switched off in my settings.")
-            return "data", self.gta.act(pc, a.target, a.text, self._to_speaker)
+        if t == "game":
+            return self._open_game(a)
         if t == "volume" and a.text.strip().lower() == "spotify":
             now = pc.spotify_volume(a.target.lower(), a.count)
             return "done", f"Spotify's volume is at {now} percent." if now is not None else f"Spotify's turned {a.target.lower()}."
@@ -1972,6 +1994,15 @@ class ActionRunner:
             if self.file_jobs is None:
                 raise ActionError("Working on your files is switched off in my settings.")
             return "data", self.file_jobs.act(a.target, a.text, a.to, a.subject == "open")
+        if t == "file_move":
+            if self.file_moves is None:
+                raise ActionError("Moving your files about is switched off in my settings.")
+            said = self.file_moves.act(a.target, a.text, a.to, a.subject == "open")
+            return "ask" if self.awaiting() and said.endswith(self.pending.question) else "data", said
+        if t == "desktop_look":
+            if self.looks is None:
+                raise ActionError("Changing how your desktop looks is switched off in my settings.")
+            return "data", self.looks.act(a.target, a.text)
         if t == "newspaper":
             if self.paper is None:
                 raise ActionError("Your newspaper is switched off in my settings.")

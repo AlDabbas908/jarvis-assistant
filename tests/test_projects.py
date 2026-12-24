@@ -202,6 +202,7 @@ def test_not_being_able_to_look_is_said_and_does_not_blame_the_link(monkeypatch)
 def brain():
     cfg = load_config()
     cfg.raw["projects"] = {"links": {"Jarvis": "https://claude.ai/code/session_1?from=cli", "Bad": "https://claude.ai/code/project/chan_1"}}
+    cfg.routes["pc"].prefer = "chatgpt"  # `ask` below is the one that plans
     planned = []
 
     def ask(prompt, **kw):

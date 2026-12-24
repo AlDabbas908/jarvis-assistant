@@ -17,7 +17,7 @@ FINDS = {"email_unread", "email_search", "email_read", "email_status", "calendar
 PRIVATE = {"whatsapp_read"}
 # These wait for a yes, or end what he can do, so with a second plan to come they go after it.
 _LAST = {"email_draft", "email_reply", "email_send", "email_delete", "message", "project_send", "calendar_change", "calendar_delete", "close_app",
-         "recycle_bin", "power", "other_computer", "own_sound", "own_version", "read_aloud", "lock_pc"}
+         "recycle_bin", "file_move", "power", "other_computer", "own_sound", "own_version", "read_aloud", "lock_pc"}
 _OPENS = {"open", "open_url", "open_file", "own_chrome", "search_web", "search_youtube", "switch_to"}
 _IN_FRONT = {"type_text", "press_keys", "close_window", "use_screen"}  # they act on whatever is in front
 _LOSES = {"close_app", "close_window", "email_delete", "recycle_bin"}  # after a step that failed, there may still be something in there

@@ -90,6 +90,10 @@ def _voice(what: str):
     return apply
 
 
+def _home(s, v):
+    s.brain.cast.home = v
+
+
 def _colour(s, v):
     if s.brain.stage:
         s.brain.stage.usual_colour = v
@@ -219,6 +223,8 @@ PAGES = (
     ), r"personal|my own|about me"),
     Page("style", "Name and style", "What he is called, how he sounds, and how he looks.", (
         S("known_as", "His name", "What you call him. One or two words.", "text", clean=style.a_name, more=style.about_name),
+        S("starts_as", "Who is there", "Each time he starts. Friday and Ultron bring a voice and a look of their own, and the rest of this page is Jarvis's.", "choice",
+          (("jarvis", "Jarvis"), ("friday", "Friday"), ("ultron", "Ultron")), default="jarvis", apply=_home),
         S("voice.kokoro_voice", "Voice", "", "choice", tuple((v, about[0]) for v, about in style.VOICES.items()),
           more=lambda s: {v: about[1] for v, about in style.VOICES.items()},
           apply=_voice("voice"), there=lambda s: s.value_of("voice.tts_engine") == "kokoro", names=r"voice"),
@@ -284,6 +290,8 @@ PAGES = (
         S("welcome_back.enabled", "Welcomes you back", "With what happened while you were away.", read=lambda b: b.welcome_back.enabled, apply=lambda s, v: s.brain.welcome_back.switch(v), there=_has("welcome_back")),
         S("habits.enabled", "Offers to do your habits", "When you do the same thing at the same time again and again.", **_kept("habits", "noticing")),
         S("guide.tips", "Tips", "One thing you haven't tried, now and then.", read=lambda b: b.guide.tips_on, apply=lambda s, v: s.brain.guide._tips(v)),
+        S("updates.remind", "New versions of him", "He looks once a day, tells you, and asks before he updates.", apply=lambda s, v: None, there=_has("update_reminders"), names=r"updates? reminders?"),
+        S("updates.remind_days", "How often he reminds you of one", "", "slider", low=1, high=14, step=1, unit="days", default=3, apply=lambda s, v: None, there=_has("update_reminders")),
         S("health.warnings", "Trouble with your computer", "A full drive, or a hot graphics card.", read=lambda b: b.actions.health.warn, apply=lambda s, v: s.brain.actions.health.answer(f"warnings {'on' if v else 'off'}"), there=_has("actions.health")),
         S("suggestions.enabled", "Offers to report his mistakes", "He shows you what he would send, and sends nothing without a yes."),
     ), r"alerts?|notifications?|heads?[- ]?ups?|speaking up"),
@@ -300,7 +308,7 @@ PAGES = (
         S("phone.alert_text", "Words in phone alerts", "Off, an alert only says that he has something for you.", there=_has("phone")),
     ), r"privacy|private|security"),
     Page("about", "About", "", (
-        S("update", "Updates", "He looks only when you ask, and your settings stay.", "action", say="Is there an update?", button="Look for one", there=_has("actions.updates")),
+        S("update", "Updates", "He never updates without your word, and your settings stay.", "action", say="Is there an update?", button="Look for one", there=_has("actions.updates")),
         S("guide", "What he can do", "Everything, with things to say.", "action", say="What can you do?", button="Show me"),
         S("phone", "Your phone", "Talk to him from anywhere.", "action", say="Connect my phone", button="Connect", there=_has("phone")),
         S("restart", "Start him again", "A few seconds. Nothing is lost.", "action", say="Restart yourself", button="Restart"),

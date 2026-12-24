@@ -145,8 +145,13 @@ def plain(text: str) -> str:
     return re.sub(r"^(?:hay|pay) (?=ultron)", "hey ", text).replace("takeover", "take over")
 
 
-def bones(t: str) -> list[str]:
-    """`t` as it is, and with the chatter taken off its front and its end, a word or two at a time."""
+def goes_back(t: str) -> bool:
+    """"Switch back", "back to normal", with nobody named. t: from plain()."""
+    return any(p.fullmatch(b) for b in bones(t) for p in _BACK_AGAIN)
+
+
+def bones(t: str, ever: bool = False) -> list[str]:
+    """`t` as it is, and with the chatter taken off its front and its end, a word or two at a time. ever: "from now on" isn't chatter."""
     out, last = [t], None
     while t != last:
         last = t
@@ -157,7 +162,7 @@ def bones(t: str) -> list[str]:
         last = None
         while t != last:
             last = t
-            t = _BACK.sub("", t)
+            t = _BACK.sub("", t) if not (ever and t.endswith(" from now on")) else t
             out.append(t)
     return list(dict.fromkeys(out))
 
@@ -224,7 +229,7 @@ def _says_nothing(part: str, names: Names, here: str) -> bool:
 _THEN = re.compile(r"\s*(?:[.,!?;:]+\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+)", re.I)
 
 _LEAVE = re.compile(r"(?:please )?(?:go away|leave|stop|shut up|be quiet|bye|goodbye|that's enough)(?: .*)?")
-_ONLY_A_NAME = re.compile(rf"(?:{_CHAT} |hey |hi )*<\w+>")  # "Ultron, shut down": friday.py and ultron.py know what to make of those
+_ONLY_A_NAME = re.compile(rf"(?:{_CHAT} |hey |hi )*<\w+>")  # "Ultron, leave": friday.py and ultron.py know what to make of those
 
 
 def with_a_job(text: str, names: Names, here: str) -> tuple[str, str] | None:

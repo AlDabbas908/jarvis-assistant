@@ -356,6 +356,6 @@ def make_solids(cfg, services) -> Solids | None:
                   claude_model=str(claude.get("model", "opus")), claude_effort=str(claude.get("effort", "low")), prefer=str(c.get("prefer", "claude")))
 
     def ask(prompt: str, schema: dict) -> str:
-        chosen, _ = services.choose(route, "")
+        chosen, _ = services.choose(route, stay=True)  # Opus is the best at this by far, so however much of its plan is used
         return services.ask(route, chosen, prompt, sandbox="read-only", output_schema=schema).text
     return Solids(user=cfg.raw.get("user_name", "sir"), ask=ask)

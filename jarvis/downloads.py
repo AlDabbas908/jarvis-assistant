@@ -1,4 +1,4 @@
-"""A local conversation about Downloads. Only a live question can act on its own snapshot."""
+"""A local conversation about tidying Downloads, or another folder (file_moves.py). Only a live question can act on its own snapshot."""
 from __future__ import annotations
 
 import re
@@ -44,6 +44,10 @@ def change(text):
     return None
 
 
+def tidied(called: str) -> str:
+    return "tidied your Downloads" if called == "Downloads" else f"tidied {called}"
+
+
 class Downloads:
     wanted = staticmethod(wanted)
 
@@ -55,12 +59,13 @@ class Downloads:
         self.brain, self.hands = brain, brain.actions
         self.ready = None  # the voice loop says the result later, once free
         self.busy = False
+        self.called = "Downloads"  # what was tidied last, or is being
         self.bin = "Trash" if IS_MAC else "Recycle Bin"
 
     def _work(self, job, finish, progress, failure, *, undo=False):
         """For a small folder one reply suffices. A slow scan, move or undo gives the voice loop back."""
         if self.busy:
-            raise ActionError("I'm still working on Downloads.")
+            raise ActionError(f"I'm still working on {self.called}.")
         self.busy = True
         group = self.brain.deeds.group
         complete, released = threading.Event(), threading.Event()
@@ -100,20 +105,22 @@ class Downloads:
         if self.brain.stage:
             self.brain.stage.put_up(**card)
 
-    def start(self):
+    def start(self, where: str = "", called: str = "Downloads"):
+        """where: another folder than Downloads, which is then called this."""
         if self.busy:
-            return "I'm still working on Downloads."
+            return f"I'm still working on {self.called}."
+        self.called = called
         self.hands.moved_on()
         if not self.brain.files:
             return "File access is switched off."
         self.brain.files.moved_on()
-        return self._work(dp.plan, lambda p, current, _: self._review(p) if current else "",
-                          "I'm checking Downloads for doubles. I'll show you the plan when I'm done.",
-                          "I couldn't look through Downloads.")
+        return self._work((lambda: dp.plan(where, called)) if where else dp.plan, lambda p, current, _: self._review(p) if current else "",
+                          f"I'm checking {called} for doubles. I'll show you the plan when I'm done.",
+                          f"I couldn't look through {called}.")
 
     def _ask(self, question, run, *, edit=None, skip=None):
         hands = self.hands
-        hands._ask(question, run, about="the Downloads plan" if edit else _FOLLOW)
+        hands._ask(question, run, about=f"the plan for {edit.called}" if edit else _FOLLOW)
 
         def adjust(text):
             # The ordinary recognizer also accepts "send it" and "shut it down" for other kinds of question.
@@ -145,7 +152,7 @@ class Downloads:
         said = show.summary(plan)
         if not plan.moves:
             return said
-        return said + " " + self._ask("Move those files into folders in Downloads?", lambda: self._move(plan), edit=plan)
+        return said + " " + self._ask(f"Move those files into folders {dp.within(plan.called)}?", lambda: self._move(plan), edit=plan)
 
     def _refresh(self):
         if self.brain.files:
@@ -158,7 +165,7 @@ class Downloads:
 
         def finished(result, current, later):
             if result.done:
-                deeds.did("tidied your Downloads", {"do": "downloads", "ticket": ticket}, tag=ticket, group=group)
+                deeds.did(tidied(plan.called), {"do": "downloads", "ticket": ticket, **({} if plan.called == "Downloads" else {"called": plan.called})}, tag=ticket, group=group)
                 self._refresh()
             said = self._report(result, f"I moved {show.number(len(result.done), 'file')}.", "I couldn't move")
             if not current:
@@ -205,13 +212,15 @@ class Downloads:
     def undo(self, how):
         deeds = self.brain.deeds
         log = Journal(journal(deeds), how["ticket"])
+        called = how.get("called", "Downloads")
+        self.called = called
 
         def finished(result, current, later):
             if result.done:
                 self._refresh()
-            said = self._report(result, f"I put {show.number(len(result.done), 'file')} back in Downloads.", "I couldn't put back")
+            said = self._report(result, f"I put {show.number(len(result.done), 'file')} back {dp.within(called)}.", "I couldn't put back")
             if current and result.left:
-                self._show(show.outcome(said, result.left))
+                self._show(show.outcome(said, result.left, called=called))
             if result.left:
                 if not later:
                     raise ActionError(said)  # the rest can be tried again
@@ -221,4 +230,4 @@ class Downloads:
             return said
 
         return self._work(lambda: moves.undo(log), finished, "I'm putting the files back.",
-                          "I couldn't safely undo the changes to Downloads.", undo=True)
+                          f"I couldn't safely undo the changes to {called}.", undo=True)

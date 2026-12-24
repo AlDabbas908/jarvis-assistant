@@ -37,7 +37,7 @@ or prints on one sheet of A4, with a sudoku. After 6 PM it is about tomorrow.
   one that is off, he says so and opens it on the screen instead. He never uses a "printer" that only makes a file.
 - **The news is printed as it was published**, with who published it and when. No model writes or shortens any of it, and a story
   with no source, link or time is left out. On the screen, click a headline to read the story.
-- **Topics:** "follow GTA VI in my paper", "take padel out of my paper", "what do I follow in my paper?". Up to six. The topic's
+- **Topics:** "follow Formula 1 in my paper", "take padel out of my paper", "what do I follow in my paper?". Up to six. The topic's
   words are looked up on Google News; nothing else about you is sent anywhere.
 - What he couldn't look up is named at the foot of the page. Late schoolwork, email and messages are never on it.
 - Printing needs Chrome or Edge on the computer. The last 30 printed copies are kept as PDFs in `workspace/newspaper`. Settings,

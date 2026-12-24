@@ -11,6 +11,7 @@ Jarvis can act, not just answer:
 | Say | What happens |
 | --- | --- |
 | "Open Spotify", "open my downloads", "open wifi settings", "go to YouTube" | Opens any app in your Start menu, a folder, a Settings page or a site |
+| "Open Rocket League", "Let's play Stardew Valley", "Open Witcher 3 on Steam" | Opens the game through Steam or Epic Games, if it's installed. The short name will do. Games from Riot, Xbox and others open too when they are in the Start menu |
 | "Open Toldun" (misheard) | Asks "Did you mean Toddle?" Say yes, or the name again, and he remembers it for next time |
 | "Play lofi on YouTube", "google best shawarma in Amman" | Opens the search |
 | "Put it on the speaker", "back to my headset", "play some Drake on the JBL" | Moves all sound there, Jarvis's voice too. Calls stay put. Asking for music moves it to the speaker by itself once your speaker is named under `sound:` in `config.yaml` |
@@ -242,6 +243,36 @@ Select files in their folder (or have one open), then tell him what to do with t
 Word documents need Word on the computer, and presentations PowerPoint (or Pages and Keynote on a Mac). iPhone photos (HEIC) need Windows' own HEIF
 extension. It all happens on your computer. Switch it off with `file_jobs: enabled: false`.
 
+### Moving, copying and sorting files
+
+He does these jobs on the files themselves, so no window opens and your mouse and keyboard stay yours:
+
+| Say | What happens |
+|---|---|
+| "Move these photos to a new folder called Petra trip" | The files selected in your folder go there. "My Physics folder", "my documents" and "my USB stick" work too |
+| "Put all the screenshots on my desktop in my Pictures", "move the PDFs in my downloads to my Physics folder" | Nothing has to be selected when you say which files, and where they are |
+| "Copy this file to my desktop", "duplicate this" | A copy. Yours stays where it is |
+| "Make a folder called Biology on my desktop" | Then "put these in that folder", "call it Chemistry" or "open it" |
+| "Rename the Petra folder to Jordan trip" | Just that |
+| "Delete these", "move the installers in my downloads older than a month to the bin" | He says what would go and **asks first**. It goes to the Recycle Bin (the Trash on a Mac), never for good |
+| "Zip these and call it Petra trip", "unzip the file I just downloaded" | One zip beside them, or a folder with what was in it |
+| "Organise my desktop", "tidy up this folder" | He shows which loose files would go into which folder and waits for a yes, as for Downloads. Shortcuts, folders and files changed in the last five minutes stay where they are |
+| "Sort these photos into folders by month" | A folder for each month, by when they were taken. By day, year or kind too |
+| "What's on my desktop?", "how big is this folder?" | He looks, and changes nothing |
+
+- **"Undo that"** puts everything back where it was, out of the bin too.
+- **Nothing goes over another file.** If the name is taken, the new one becomes "Notes (2)".
+- **He leaves alone** the folders your computer and your programs need, notes in an Obsidian vault, and your Desktop and Documents folders themselves.
+- **A folder can't be moved to another disk.** Ask him to copy it there. Files can.
+- Over 300 MB is done in the background, and he tells you when it's finished.
+
+Switch it off with `file_moves: enabled: false`.
+
+### Dark mode and your desktop picture
+
+Say **"turn on dark mode"**, "switch to light mode", or select a photo and say **"make this photo my wallpaper"**. "Undo that" brings the old
+one back. On a Mac with a different picture on each desktop, only the ones on screen change. Switch it off with `desktop_look: enabled: false`.
+
 ### Your own browser profiles
 
 If several people's accounts are in the browser, tell Jarvis which are yours, in `config.yaml` on your PC:
@@ -395,7 +426,6 @@ He comes with some ready-made ones, so these work the first time:
 | "What lessons do I have tomorrow?", "What's my next class?" | Reads your timetable from Toddle |
 | "Any tests coming up?", "When is my physics test?" | Finds *your* tests in the school's shared calendar, by subject and block |
 | "Play some Drake", "Play my gym playlist" | Plays it in the Spotify app and tells you what came on |
-| "Open GTA VI", "Open GTA 6 with my gym playlist", "Open GTA V" | Opens the game if this PC has it (or PS Remote Play for a console) and plays your Spotify playlist in place of the car radio. Set the playlist under `gta:` in config.yaml |
 | "Drop my needle", "Drop my needle on my headset", "Make Gym my needle" | Plays your own playlist. He asks which one the first time and remembers it. Settings are under `needle:` in config.yaml |
 | "Like this song", "Add this to my gym playlist", "Add Not Like Us to my gym playlist" | Saves the song that is on, or one you name, and tells you if it's already there. Only to your own playlists |
 | "Queue Not Like Us", "What's next?", "Shuffle on" | Plays a song after this one, names the next three, or turns shuffle on or off |

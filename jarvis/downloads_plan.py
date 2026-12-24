@@ -16,6 +16,7 @@ from .files import TYPES, WRITING
 from .storage import BIG_FILE
 
 DAY, OLD = 86400, 90
+JUST_NOW = 300  # seconds in which a file may still be being written
 HASH_BYTES, HASH_FILES, HASH_SECONDS = 2 * 2**30, 4096, 8
 KINDS = {
     "Documents": WRITING | {"epub", "tex", "mobi", "odg", "html", "htm", "log", "json", "xml"},
@@ -64,6 +65,8 @@ class Plan:
     left: list[tuple[str, str]]    # reason, name
     unchecked: set[str]
     held: list[str]                # also large and old, protected from the second bin question
+    where: str = ""                # another folder than Downloads
+    called: str = "Downloads"      # as it is said: "your desktop"
 
     def extras(self):
         return {name: group[0] for group in self.doubles for name in group[1:]}
@@ -84,7 +87,7 @@ class Plan:
                        left=left, unchecked=self.unchecked.intersection(moves), held=[n for n in self.held if n in moves])
 
 
-def _reason(path, st, now):
+def _reason(path, st, now, settled=DAY):
     name, ext = path.name.casefold(), path.suffix.casefold()
     reason = fs.protected(name, st)
     if reason:
@@ -99,8 +102,8 @@ def _reason(path, st, now):
         return "Existing folders"
     if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
         return "Links or special files"
-    if now - st.st_mtime < DAY:
-        return "Changed in the last 24 hours"
+    if now - st.st_mtime < settled:
+        return "Changed in the last 24 hours" if settled == DAY else "Changed just now"
     return ""
 
 
@@ -202,8 +205,13 @@ def _compare(root, moves, left):
     return groups, unchecked
 
 
-def plan() -> Plan:
-    root, now = fs.downloads(), time.time()
+def within(called: str) -> str:
+    return f"{'on' if called.endswith('desktop') else 'in'} {called}"
+
+
+def plan(where: str = "", called: str = "Downloads") -> Plan:
+    """where: another folder to tidy. There a file made today is as much in the way as the others, and nothing is still coming down."""
+    root, now, settled = Path(where) if where else fs.downloads(), time.time(), JUST_NOW if where else DAY
     key = fs.directory(root)
     entries, candidates, left = {}, [], []
     with fs.guard(root, key), os.scandir(root) as listing:
@@ -212,7 +220,7 @@ def plan() -> Plan:
             entries[_key(name)] = (name, False)
             try:
                 st = path.lstat()  # DirEntry.stat can lack file IDs on Windows
-                reason = _reason(path, st, now)
+                reason = _reason(path, st, now, settled)
                 if reason:
                     left.append((reason, name))
                     if reason == "Existing folders" and st.st_dev == key[0]:
@@ -243,4 +251,4 @@ def plan() -> Plan:
     protected = {n for g in groups for n in g} | unchecked
     large = [n for n, m in moves.items() if m.mark.size >= BIG_FILE and now - m.mark.modified / 1e9 >= OLD * DAY]
     large.sort(key=lambda n: -moves[n].mark.size)
-    return Plan(key, folders, moves, groups, [n for n in large if n not in protected], left, unchecked, [n for n in large if n in protected])
+    return Plan(key, folders, moves, groups, [n for n in large if n not in protected], left, unchecked, [n for n in large if n in protected], where, called)

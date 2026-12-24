@@ -1,6 +1,7 @@
 "use strict";
 /* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
    thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), pictures, pictures-one, video, model, model-apart, model-part, globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   power, power-on, power-friday, power-on-friday (shut down, and started again with the button, power.js),
    week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
    sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
    stars (his notes as a sky), stars-lit, stars-song (with an answer from three of them),
@@ -124,6 +125,7 @@ const DEMO_SETTINGS = () => {
       pick("quiz.level", "Quizzes set at", "", [["", "Whatever suits"], ["IB Diploma", "IB Diploma"], ["A levels", "A levels"], ["GCSE", "GCSE"], ["University", "University"]]), ask("setup", "Accounts and microphone", "Signing in, and choosing what you use, as on the first day.", "Run your setup", "Run the setup")] },
     { key: "style", title: "Name and style", about: "What he is called, how he sounds, and how he looks.", rows: [
       row("known_as", "His name", "What you call him. One or two words.", "text", "Jarvis", { more: { names: ["Jarvis", "Nova", "Atlas", "Orion", "Juno", "Jasper", "Winston", "Edison"], how: "good", why: "It has a wake word made just for it." } }),
+      pick("starts_as", "Who is there", "jarvis", [["jarvis", "Jarvis"], ["friday", "Friday"], ["ultron", "Ultron"]], "Each time he starts. Friday and Ultron bring a voice and a look of their own, and the rest of this page is Jarvis's."),
       row("voice.kokoro_voice", "Voice", "", "choice", "bm_george", { options: [["bm_george", "George"], ["bm_fable", "Fable"], ["bm_daniel", "Daniel"], ["bm_lewis", "Lewis"], ["bf_emma", "Emma"], ["bf_isabella", "Isabella"], ["bf_alice", "Alice"], ["bf_lily", "Lily"], ["am_michael", "Michael"], ["am_fenrir", "Fenrir"], ["af_bella", "Bella"], ["af_nicole", "Nicole"]],
         more: {"bm_george": "British, calm and deep", "bm_fable": "British, lighter", "bm_daniel": "British, clear and even", "bm_lewis": "British, low and slow", "bf_emma": "British, warm", "bf_isabella": "British, bright", "bf_alice": "British, crisp", "bf_lily": "British, soft", "am_michael": "American, steady", "am_fenrir": "American, strong", "af_bella": "American, lively", "af_nicole": "American, close to a whisper"} }),
       slide("voice.speech_speed", "Pace", "How fast he talks.", 1.1, 0.7, 1.6, 0.05, "x"), slide("personality.humour", "Dry remarks", "How often he allows himself one.", 0.35, 0, 1, 0.05, "%"),
@@ -199,7 +201,7 @@ const DEMO_WEEK = [
   { kind: "open", from: "Saturday 19 December", to: "Friday 25 December", say: "Your week, sir. In thirty seconds." },
   { kind: "study", seconds: 24000, days: [["Sat", 2700], ["Sun", 4500], ["Mon", 3000], ["Tue", 7500], ["Wed", 3600], ["Thu", 2700], ["Fri", 0]], best: 3, note: "1 hour and 10 minutes more than the week before", say: "You studied for 6 hours and 40 minutes. Tuesday was the big one." },
   { kind: "subjects", each: [["Physics", 10800], ["Economics", 6900], ["Maths", 4200], ["TOK", 2100]], say: "Physics came first, then Economics and Maths." },
-  { kind: "play", seconds: 14400, each: [["Rocket League", 11400], ["GTA VI", 3000]], note: "", say: "Then you played: 3 hours and 10 minutes of Rocket League, and 50 minutes of GTA VI." },
+  { kind: "play", seconds: 14400, each: [["Rocket League", 11400], ["Stardew Valley", 3000]], note: "", say: "Then you played: 3 hours and 10 minutes of Rocket League, and 50 minutes of Stardew Valley." },
   { kind: "done", count: 5, each: [["Economics commentary 2", "Handed in, Economics"], ["Plot the deflection against the load", "Step done, Physics IA"], ["Write the method", "Step done, Physics IA"], ["Eight quiz topics", "Chemistry, Physics"], ["Four notes", "In your own words"]], more: 0, say: "And you got things done: one piece of work handed in for Economics and two steps of your Physics IA." },
   { kind: "jarvis", count: 147, song: ["Not Like Us", 6], say: "As for me, I did 147 things for you, and played Not Like Us six times." },
   { kind: "end", title: "Study wins", from: "Saturday 19 December", to: "Friday 25 December", say: "Study wins, by 2 hours and 40 minutes. I'm almost proud." },
@@ -316,7 +318,7 @@ const SCENES = {
   },
   song() { SCENES.music(); setSong(DEMO_SONG()); demoWave(); },
   party() { data.lists.timers = []; tick(); SCENES.song(); demoStage({ party: true }); },
-  "party-standing"() { SCENES.party(); demoStage({ party: true, form: "figure" }); core.up = 1; },
+  "party-standing"() { SCENES.party(); demoStage({ party: true, form: "figure" }); core.up = 1; core.stands = "jarvis"; },
   "song-paused"() { SCENES.idle(); setSong({ ...DEMO_SONG(), playing: false }); hearWave({ wave: Array(32).fill(0) }); },
   "song-table"() { SCENES.table(); setSong(DEMO_SONG()); demoWave(); },
   "song-plain"() { SCENES.idle(); setSong({ title: "A Very Long Song Title That Was Never Going To Fit On One Line", artist: "Someone, Someone Else and The Others", album: "", playing: true, position: null, duration: 0, art: 0 }); },
@@ -362,7 +364,7 @@ const SCENES = {
   },
   "my-day"(week) {
     heard(week ? "Where did my week go?" : "Where did my day go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
-    handle({ event: "reply", text: week ? "31 hours and 25 minutes at the computer in the last seven days, sir." : "6 hours and 12 minutes at the computer today, sir. The most went on YouTube, 1 hour and 55 minutes, then GTA V 1 hour and 30 minutes and Word 1 hour and 5 minutes.", model: "instant", seconds: 0.1 });
+    handle({ event: "reply", text: week ? "31 hours and 25 minutes at the computer in the last seven days, sir." : "6 hours and 12 minutes at the computer today, sir. The most went on YouTube, 1 hour and 55 minutes, then Stardew Valley 1 hour and 30 minutes and Word 1 hour and 5 minutes.", model: "instant", seconds: 0.1 });
     demoStage({ panels: ["card"], card: DEMO_TIME[week ? 1 : 0], card_at: 0, card_count: 1 });
   },
   "my-week"() { SCENES["my-day"](true); },
@@ -419,7 +421,12 @@ const SCENES = {
   "chess-mate"() { SCENES.chess({ at: "RNBQKBNRPPPPP..P.....P........Pq....p...........pppp.ppprnb.kbnr", last: ["d8", "h4"], can: {}, yours: false, check: "e1", fallen: "e1", over: "mate", state: "Checkmate", moves: ["f3", "e5", "g4", "Qh4#"] }); },
   "board-done"() { SCENES.board(0); },
   ticks() { heard("Put a packing list for Petra on the screen"); SCENES.idle(); showCard(3); },
-  shutdown() { heard("Goodbye Jarvis"); handle({ event: "reply", text: "Goodbye, sir.", model: "instant", seconds: 0 }); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 3000); },
+  shutdown() { Power.off = true; setTimeout(() => Power.show(), 4000); heard("Goodbye Jarvis"); handle({ event: "reply", text: "Goodbye, sir.", model: "instant", seconds: 0 }); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 3000); },
+  /* shut down already, with the button that starts him again: from his wreck, or from nothing (after Friday). power-on presses it. */
+  power() { hud.state = "offline"; core.fell = performance.now() - 2e4; document.body.classList.add("dying", "dead"); setState("offline"); Power.told({ on: false }); },
+  "power-friday"() { SCENES.power(); core.exit = 2; },
+  "power-on"() { SCENES.power(); setTimeout(() => $("power").click(), 1500); },
+  "power-on-friday"() { SCENES["power-friday"](); setTimeout(() => $("power").click(), 1500); },
   entrance() { enter(false); handle({ event: "state", state: "booting" }); setTimeout(SCENES.idle, 2200); },
   mend() { core.fell = performance.now() - 2e4; document.body.classList.add("dying", "dead"); hud.state = "offline"; setTimeout(() => { enter(true); SCENES.idle(); }, 1500); },
   week() { SCENES.idle(); setTimeout(() => demoWeek(DEMO_WEEK), 1200); },
@@ -458,6 +465,12 @@ const SCENES = {
   "friday-back"() { demoChange("ultron", "friday", "Hey Friday"); },
   "friday-shutdown"() { character("friday", false); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); },
   figure() { demoStand(true); SCENES.idle(); },
+  "friday-figure"() { character("friday", false); SCENES.figure(); },
+  "ultron-figure"() { character("ultron", false); SCENES.figure(); },
+  "figure-shutdown"() { demoEnd("jarvis"); },
+  "friday-figure-shutdown"() { demoEnd("friday"); },
+  "ultron-figure-shutdown"() { demoEnd("ultron"); },
+  "figure-handover"() { demoStand(true); demoChange("jarvis", "friday", "Hey Friday"); },
   "figure-talking"() {
     demoStand(true); heard("What's on today?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
     handle({ event: "reply", text: "Chemistry and Economics are behind you, sir. Maths tutoring is next, and Omar expects you on court three this evening.", model: "gpt-6-luna", seconds: 1.2 });
@@ -477,7 +490,8 @@ const SCENES = {
   full() { SCENES.idle(); [["you", "You", "Good evening"], ["him", "Jarvis", "Good evening, sir. All quiet here."], ["you", "You", "Set a timer for ten minutes"], ["him", "Jarvis", "10 minutes, starting now."]].forEach(([kind, who, text]) => data.log.push({ kind, who, text, meta: "" })); demoStage({ panels: ["log", "models", "system", "weather"] }); },
 };
 
-function demoStand(at) { demoStage({ form: "figure" }); if (at) core.up = 1; }
+function demoEnd(who) { character(who, false); demoStand(true); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); }
+function demoStand(at) { demoStage({ form: "figure" }); if (at) Object.assign(core, { up: 1, stands: core.host }); }
 function demoChange(from, to, said) {
   character(from, false); heard(said); SCENES.idle(); setTimeout(() => { handle({ event: "state", state: "speaking" }); handle({ event: "character", who: to }); }, 1500);
 }

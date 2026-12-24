@@ -299,28 +299,36 @@ def test_other_things_leave_him_as_he_is(said):
     assert s.snapshot()["form"] == "sphere"
 
 
-def test_only_jarvis_has_a_figure():
-    s = stage()
-    s.bus.publish("character", who="friday")
-    assert "Jarvis" in s.command("stand up") and s.snapshot()["form"] == "sphere"
-    s.bus.publish("character", who="jarvis")
-    assert s.act("form figure") == "On my feet." and s.act("form sphere") == "Back to my usual self."
+def test_each_of_them_stands():
+    s, said = stage(), set()
+    for who in ("jarvis", "friday", "ultron"):
+        s.bus.publish("character", who=who)
+        up, again, down = s.command("stand up"), s.command("stand up"), s.command("go back to the sphere")
+        assert up != again and s.snapshot()["form"] == "sphere"
+        said |= {up, again, down}
+    assert len(said) == 9
+    s.command("stand up")
+    s.bus.publish("character", who="jarvis")  # whoever comes next stands as well
+    assert s.snapshot()["form"] == "figure" and s.act("form sphere") == "Back to my usual self."
     with pytest.raises(ValueError):
         s.act("form cube")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_figure_holds_together():
-    """Every stroke belongs to a bone he has, his limbs keep their length however he stands, and the hologram stays clear of him and of the edge."""
+    """Every stroke belongs to a bone, their limbs keep their length however they stand, and what they hold stays clear of them and of the edge."""
     code = """
-const F = require(process.argv[1]), d = F.build(), out = { strokes: d.length / 16, bad: 0, wide: 0, near: 9 };
-for (let i = 0; i < d.length; i += 16) if ([...d.slice(i, i + 16)].some((v) => !Number.isFinite(v)) || d[i + 3] < 0 || d[i + 3] >= 8 || d[i + 7] >= 8) out.bad++;
-for (const way of [{}, { talk: 1 }, { think: 1 }, { show: 1, look: 1 }, { hear: 1, look: -1 }, { talk: 0.5, show: 0.5 }]) for (let t = 0; t < 60; t += 0.7) {
-  const p = F.pose({ talk: 0, think: 0, hear: 0, show: 0, look: 0, kick: 0, time: t, ...way });
-  for (let b = 0; b < 8; b++) for (let c = 0; c < 3; c++) { const l = Math.hypot(...p.bones.slice(b * 16 + c * 4, b * 16 + c * 4 + 3)); if (!(Math.abs(l - 1) < 0.02)) out.bad++; }
-  out.wide = Math.max(out.wide, Math.hypot(...p.at)); out.near = Math.min(out.near, Math.abs(p.at[0]));
+const F = require(process.argv[1]), out = { fewest: 1e9, most: 0, bad: 0, wide: 0, near: 9 };
+for (const who of Object.keys(F.LOOKS)) {
+  const d = F.build(who); out.fewest = Math.min(out.fewest, d.length / 16); out.most = Math.max(out.most, d.length / 16);
+  for (let i = 0; i < d.length; i += 16) if ([...d.slice(i, i + 16)].some((v) => !Number.isFinite(v)) || d[i + 3] < 0 || d[i + 3] >= 8 || d[i + 7] >= 8) out.bad++;
+  for (const way of [{}, { talk: 1 }, { think: 1 }, { show: 1, look: 1 }, { hear: 1, look: -1 }, { talk: 0.5, show: 0.5 }, { act: 0.5, talk: 1 }, { act: 1, bend: 0.6 }]) for (let t = 0; t < 60; t += 0.7) {
+    const p = F.pose({ who, talk: 0, think: 0, hear: 0, show: 0, look: 0, kick: 0, time: t, ...way });
+    for (let b = 0; b < 8; b++) for (let c = 0; c < 3; c++) { const l = Math.hypot(...p.bones.slice(b * 16 + c * 4, b * 16 + c * 4 + 3)); if (!(Math.abs(l - 1) < 0.02)) out.bad++; }
+    out.wide = Math.max(out.wide, Math.hypot(...p.at)); out.near = Math.min(out.near, Math.abs(p.at[0]));
+  }
 }
 console.log(JSON.stringify(out));"""
     figure = Path(__file__).parent.parent / "jarvis/hud/static/figure.js"
     got = json.loads(subprocess.run(["node", "-e", code, str(figure)], capture_output=True, text=True, check=True).stdout)
-    assert got["bad"] == 0 and 5000 < got["strokes"] < 40000 and got["wide"] < 1.2 and got["near"] > 0.35
+    assert got["bad"] == 0 and 5000 < got["fewest"] and got["most"] < 40000 and got["wide"] < 1.35 and got["near"] > 0.35, got

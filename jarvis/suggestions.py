@@ -1,9 +1,10 @@
 """Jarvis suggesting improvements to himself: "Might I suggest this to the Jarvis project, sir?"
 
 After each exchange, after() looks for signs that he got something wrong or got in the way: an unexpected
-error, a complaint ("why do I have to say that?"), the same request again, a correction, "I can't". A
-crash or a complaint is enough by itself; the milder signs take two within a few minutes. He then offers,
-once, and a yes sends the project a report.
+error, a complaint ("why do I have to say that?"), the user losing patience, himself going round in circles,
+the same request again, a correction, "I can't". A crash, a complaint or a loop is enough by itself; the milder
+signs take two within a few minutes. He then offers, once, and a yes sends the project a report. After a no he
+leaves it for a good while, as being asked again is the last thing someone annoyed with him needs.
 
 The report is only what happened, taken from the exchanges themselves: what was heard, what he did and
 what he answered. No model writes it, so there is no guess at the cause to mislead whoever fixes it.
@@ -25,6 +26,7 @@ from .actions.runner import _LEAD, confirm_reply, quick_actions
 
 WINDOW = 300            # seconds in which signs of trouble add up
 OFFER_SECONDS = 120     # how long a "yes" still answers the offer
+AFTER_NO = 2 * 3600     # no other offer for this long once one was turned down
 ENOUGH = 2
 MAX_EXCHANGES = 6
 MAX_CHARS = 400         # of each thing said, in the report
@@ -34,6 +36,8 @@ OFFERS = ["Might I suggest this to the {project} project, {user}?",
           "Might I pass this on to the {project} project, {user}, so it can be improved?"]
 LATE = "Might I suggest a fix for that earlier trouble to the {project} project, {user}?"
 
+FED_UP, LOOPING = "The user lost patience with me.", "I kept saying the same thing."
+
 # Each is looked for at the start of a sentence or clause, so "write to Sam that you didn't come" isn't one.
 _COMPLAINT = re.compile(
     r"why (can't|cannot|won't|didn't|aren't) you|why do you (keep|always|never)|why (do|did|should) i (have|need) to|"
@@ -42,6 +46,13 @@ _COMPLAINT = re.compile(
     r"you (didn't|did not|still haven't|haven't) (do|send|hear|listen|open|answer|get|understand|finish|change|add)|"
     r"you (keep|misheard|got (it|that) wrong|always get)|"
     r"(this|that|you)('s| is|'re| are) (so |really |very )?(broken|annoying|frustrating|ridiculous|useless)")
+# Out of patience with him. Said to him, it is enough by itself; let out in general, it may be about a game or the homework.
+_FED_UP = re.compile(
+    r"(?:how (?:many times|often) (?:do|must|will|did|have|am|should) i|for the (?:second|third|fourth|fifth|tenth|hundredth|last|millionth) time)\b|what(?:'s| is| the \w+ is) wrong with you|"
+    r"are you (?:even listening|deaf|stupid|dumb|broken(?! up)|kidding me|serious(?:ly)? (?:right now|asking))|(?:god |man |bro |wow )?you(?:'re| are) (?:so |really |such |actually )*(?:a |an )?(?:stupid|dumb|useless|annoying|frustrating|idiot|broken|hopeless|terrible|no help)\b|"
+    r"(?:stupid|dumb|useless|bloody|damn|fucking) (?:jarvis|thing|assistant|robot|bot|ai)$|i give up(?: on you)?$|(?:stop|quit) (?:repeating yourself|saying that|saying the same thing|asking me that)|"
+    r"you(?:'re| are) (?:repeating yourself|going (?:round )?in circles|stuck|looping|in a loop)|you (?:just|already) said that|you(?:'ve| have) (?:just |already )?said that|(?:fuck|screw) you\b")
+_HUFF = re.compile(r"(?:oh )?(?:ugh+|argh+|my god|for (?:god|goodness|heaven|christ|fuck)'?s? ?'?s?'? sake|jesus(?: christ)?|come on|wtf|what the (?:hell|fuck|heck)|damn it|dammit|bloody hell|fuck(?:'s sake| this)?|forget it|no no no|seriously)(?: (?:jarvis|man|bro|dude))?$")
 _CORRECTION = re.compile(r"i (meant|said) |not that\b|(that's|that is|it's) (wrong|not right|not it)\b|"
                          r"(that|it|this) (didn't|doesn't|isn't|did not|does not|is not) (work|working|right)\b")
 _CANT = re.compile(r"\bi(?:'m afraid i)? (can't|cannot|couldn't)\b|\bi(?:'m| am) (unable|not able|not sure how) to\b|"
@@ -70,6 +81,17 @@ _PREVIEW = re.compile(r"(suggest |send |report )?what( exactly)?|what (exactly )
 _NOT_HIS_FAULT = {"offline", "down", "limit", "login", "missing", "timeout"}
 # What these answer with is read out of the user's mailbox or calendar, so it stays out of the report.
 _PRIVATE = {"email_unread", "email_search", "email_read", "calendar", "whatsapp_read", "reply_owed", "reply_ideas", "find_time"}
+
+
+def going_round(reply: str) -> bool:
+    """Whether he says one thing over and over inside a single answer."""
+    said = [_words(p) for p in re.split(r"(?<=[.!?])\s+|\n+", reply)]
+    return any(len(a.split()) > 3 and a == b == c for a, b, c in zip(said, said[1:], said[2:]))
+
+
+def alike(a: str, b: str) -> bool:
+    a, b = _words(a), _words(b)
+    return len(a.split()) > 3 and len(b.split()) > 3 and SequenceMatcher(None, a, b).ratio() > 0.9
 
 
 def _words(text: str) -> str:
@@ -146,6 +168,8 @@ class Suggestions:
         found: list[Trouble] = []
         if entry.get("error_kind") in _NOT_HIS_FAULT:
             return found
+        if entry.get("not_for_me"):
+            return found  # they were talking to someone else
 
         def add(weight: int, what: str, key: str = ""):
             if not key or key not in self._offered:
@@ -172,8 +196,15 @@ class Suggestions:
         clauses = [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", text.lower().replace("’", "'"))]
         if any(_COMPLAINT.match(c) for c in clauses):
             add(2, "The user complained about how I handled it.")
+        elif any(_FED_UP.match(c) for c in clauses):
+            add(2, FED_UP)
+        elif any(_HUFF.fullmatch(c) for c in clauses):
+            add(1, FED_UP)
         elif not worked and any(_CORRECTION.match(c) for c in clauses):
             add(1, "The user had to correct me.")
+        again = self._said_again(entry, worked, now)
+        if again:
+            add(again, LOOPING)
         if local:
             return found  # done or answered on the PC: asking for "volume up" twice is no sign of trouble
         said, last = _words(text), self._recent[-1] if self._recent else None
@@ -183,6 +214,18 @@ class Suggestions:
         if not steps and _CANT.search(str(entry.get("reply", "")).lower().replace("’", "'")):
             add(1, "I said I couldn't do something.")
         return found
+
+    def _said_again(self, entry: dict, worked: bool, now: float) -> int:
+        """How bad a sign it is that he has said this before. "Volume up." twice is no loop: he did it twice."""
+        reply = str(entry.get("reply", ""))
+        if going_round(reply):
+            return 2
+        before = [x.entry for x in self._recent if now - x.at < WINDOW and x.entry.get("reply")]
+        if worked or not before or not alike(reply, before[-1]["reply"]):
+            return 0
+        if len(before) > 1 and alike(reply, before[-2]["reply"]):
+            return 2
+        return 0 if entry.get("local") else 1
 
     # --- offering ------------------------------------------------------------
     def _make(self, since: int, why: list[str]):
@@ -299,6 +342,7 @@ class Suggestions:
         if not self.waiting():
             return None
         self.offer = None
+        self._quiet_until = max(self._quiet_until, time.time() + AFTER_NO)
         return f"Very good, {self.user}. I'll leave it."
 
     def _send(self, more: str = "") -> str:

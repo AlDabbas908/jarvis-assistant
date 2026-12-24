@@ -19,7 +19,6 @@ import live_tasks
 
 if _own_print is None:
     del jmain.print  # live_tasks silences it
-import test_gta
 import test_messages
 import test_photo
 import test_selection
@@ -74,7 +73,6 @@ def test_the_list_itself_is_in_order():
 @pytest.fixture
 def everything(tmp_path, monkeypatch):
     """Jarvis with all of it switched on, where nothing is real and no model answers."""
-    monkeypatch.setattr(test_gta.gta, "_shortcuts", lambda: [])
     brain, _ = together.everything(tmp_path, monkeypatch)
     brain.services.ask = lambda *a, **k: (_ for _ in ()).throw(CodexError("no model in this test", "missing"))
     brain.actions.pc.spotify_volume = lambda how, amount: amount
@@ -219,9 +217,9 @@ def test_without_a_display_he_gives_an_example():
 
 
 def test_what_is_off_is_not_offered(jarvis):
-    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.actions.gta = None
+    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.actions.pc.game_asked = None
     keys = [f.key for f in jarvis.guide.features()]
-    assert "study" in keys and not {"toddle", "quiz", "gta", "game_mode"} & set(keys)
+    assert "study" in keys and not {"toddle", "quiz", "games", "chess", "game_mode"} & set(keys)
     assert "games" not in [t["key"] for t in jarvis.guide.picture()["topics"]]
     assert "games" not in ask(jarvis, "what can you do?") and jarvis.guide.handle("what can you do in games") is None
 
@@ -299,15 +297,15 @@ def test_tips_are_turned_off_for_good_by_voice(tmp_path):
 def test_earlier_use_is_read_from_the_logs_once(tmp_path):
     logs = tmp_path / "logs"
     logs.mkdir()
-    lines = [{"event": "exchange", "text": "What song is this?", "local": "gaming", "reply": "Nights."}, {"event": "exchange", **did("gta")},
+    lines = [{"event": "exchange", "text": "What song is this?", "local": "gaming", "reply": "Nights."}, {"event": "exchange", **did("game")},
              {"event": "exchange", "local": "quiz", "error": "failed"}, {"event": "startup"}]
     (logs / "jarvis-2026-12-21.jsonl").write_text("\n".join(map(json.dumps, lines)) + "\n{half a li", encoding="utf-8")
     g, clock = guide(tmp_path, logs=logs)
-    assert g.used == {"song", "gta"}
+    assert g.used == {"song", "games"}
     kept = json.loads(g.file.read_text(encoding="utf-8"))
     assert set(kept) == {"used", "told", "last_tip", "tips"} and "Nights" not in g.file.read_text(encoding="utf-8")
     g.file.write_text("not json", encoding="utf-8")
-    assert Guide(g.brain, file=g.file, logs=logs).used == {"song", "gta"}
+    assert Guide(g.brain, file=g.file, logs=logs).used == {"song", "games"}
 
 
 def test_no_tip_in_the_first_days_after_it_arrives(tmp_path):

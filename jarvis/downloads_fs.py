@@ -37,7 +37,9 @@ def protected(name, st) -> str:
     attrs, flags = getattr(st, "st_file_attributes", 0), getattr(st, "st_flags", 0)
     if attrs & CLOUD_ONLY or flags & 0x40000000 or name.casefold().endswith(".icloud"):  # SF_DATALESS
         return "Only in the cloud"
-    if stat.S_ISLNK(st.st_mode) or attrs & 0x400 or getattr(st, "st_reparse_tag", 0):
+    tag = getattr(st, "st_reparse_tag", 0)
+    kept_here = tag & 0xFFFF0FFF == 0x9000001A  # OneDrive marks its own files and folders so, a Desktop of its included. This one is on the disk too
+    if stat.S_ISLNK(st.st_mode) or (attrs & 0x400 or tag) and not kept_here:
         return "Links or junctions"
     if name.startswith(".") or attrs & 6 or flags & 0x8000:  # hidden, system, UF_HIDDEN
         return "Hidden or system files"

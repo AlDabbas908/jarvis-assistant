@@ -67,6 +67,10 @@ STANDS = re.compile(rf"{_ASK}(?:stand(?:ing)?(?: up| tall)?(?: for me| in front 
 SITS = re.compile(rf"(?:stop standing(?: up)?|(?:be|become|(?:go|turn|change|switch)(?: back)?(?: (?:to being|into|to))) (?:a |an |the |your )?{_BALL}(?: form)?(?: again)?)")
 _SITS_THEN = re.compile(rf"(?:(?:you (?:can|may) )?(?:sit|stand) (?:back )?down(?: again| now)?|change back|(?:go|change|turn) back to normal|"
                         rf"(?:show me|give me|bring|take) (?:back )?(?:the |your )?{_BALL}(?: form)?(?: back| again)?)")  # only while he stands
+# What each of them says to it: standing, standing already, back again, and never stood.
+STANDING = {"jarvis": ("On my feet.", "I'm on my feet already.", "Back to my usual self.", "That's how I look now."),
+            "friday": ("Ta-da!", "I'm already up!", "Okay, back to my usual shape.", "This is my usual shape!"),
+            "ultron": ("Look up.", "I am standing. You're simply small.", "I never needed legs.", "This is what I am.")}
 _SPACE = re.compile(r"(?:(?P<on>show(?: me)?|bring back|turn on|switch on|put back|turn(?=.* on$))|hide|remove|get rid of|lose|turn off|switch off|take away|turn(?=.* off$)) "
                     r"(?:the |your )?(?:(?:space|starry|moving|animated|star|galaxy) background|background (?:stars|effects?|animations?|space)|stars in (?:the|your) background|space behind you)(?: (?:(?:back )?on|off|again|back))?")
 SKY_SECONDS = 90  # how long the stars stay after an answer, if nobody asked for them
@@ -74,7 +78,7 @@ MOST = 4  # panels at once; opening another closes the oldest that wasn't asked 
 
 # Which part of the ring round the core lights up for each action.
 FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "close_app": "apps", "close_window": "apps", "type_text": "apps", "press_keys": "apps",
-           "volume": "apps", "gta": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
+           "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
            "calendar_delete": "calendar", "reminder": "timers", "repeat": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "find_time": "calendar", "trip": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "globe": "web"}
@@ -122,7 +126,7 @@ def describe(a) -> str:
         "search_youtube": f"Find {t} on YouTube", "switch_to": f"Switch to {t}", "arrange_windows": f"{t[:1].upper()}{t[1:60]}", "close_app": f"Close {t}",
         "close_window": "Close the window in front", "type_text": "Type the text", "press_keys": f"Press {t}",
         "volume": f"{'Spotify' if a.text == 'spotify' else 'Set the volume'} to {a.count}%" if t == "set" else f"{'Spotify' if a.text == 'spotify' else 'Volume'} {t}",
-        "gta": "Put your music on for GTA" if t == "radio" else f"Open GTA {({'6': 'VI', '5': 'V'}).get(t, t)}".strip(),
+        "game": f"Open {t}",
         "media": {"next": "Next track", "previous": "Previous track", "pause": "Pause"}.get(t, "Play"),
         "screenshot": "Take a screenshot", "show_desktop": "Show the desktop", "lock_pc": "Lock the PC", "full_control": "Check what I may control",
         "keep_awake": {"off": "Turn keep awake off", "status": "See if keep awake is on"}.get(t, "Keep the PC awake"),
@@ -799,17 +803,15 @@ class Stage:
             return "Party mode on." + more
 
     def stand(self, up: bool) -> str:
-        """Appear as a standing figure, or as the hologram again. Only Jarvis has one; the others keep their own look."""
-        who = getattr(self.bus, "character", "jarvis")
-        if up and who != "jarvis":
-            return "That one is Jarvis's. Bring him back first, then ask him."
+        """Appear as a standing figure, or as the hologram again. Jarvis, Friday and Ultron each have a figure of their own."""
+        up_, still_up, down, still_down = STANDING.get(getattr(self.bus, "character", "jarvis"), STANDING["jarvis"])
         with self._lock:
             there = (self.form == "figure") == up
             self.form = "figure" if up else "sphere"
             self._changed()
         if there:
-            return "I'm on my feet already." if up else "That's how I look now."
-        return "On my feet." if up else "Back to my usual self."
+            return still_up if up else still_down
+        return up_ if up else down
 
     def set_colour(self, colour: str):
         with self._lock:

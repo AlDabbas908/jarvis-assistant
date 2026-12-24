@@ -14,6 +14,7 @@ import test_updates
 import test_workspaces
 from test_trips import AMMAN, TUESDAY, Sky
 
+from jarvis import my_games
 from jarvis.gaming import GameMode
 from jarvis.hud import EventBus
 from jarvis.headsup import make_headsup
@@ -21,6 +22,7 @@ from jarvis.hud.captions import Captions
 from jarvis.mail_alerts import MailAlerts
 from jarvis.messages import understand
 from jarvis.research import Research
+from jarvis.update_reminders import UpdateReminders
 from jarvis.weather import WeatherService
 
 
@@ -118,10 +120,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.other_computer import OtherComputer
 
     brain.use_other(OtherComputer(brain.shared))
-    from jarvis.actions.gta import make_gta
-
     hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
-    hands.gta = make_gta(brain.cfg)
+    games = [{"Name": n, "AppID": f"steam://rungameid/{i}"} for i, n in enumerate(("Rocket League", "Stardew Valley", "Elden Ring"))]
+    hands.pc.game_asked, hands.pc.game = lambda text: my_games.asked(text, games), lambda name: my_games.find(name, games)
+    app = hands.pc.open
+    hands.pc.open = lambda what: what if any(g["Name"] == what for g in games) else app(what)
     import test_lights
 
     import fake_open_rgb
@@ -132,6 +135,8 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     lights.other.seen = True
     hands.mail_alerts = MailAlerts(hands.outlook, now=lambda: TUESDAY)
     hands.updates = test_updates.FakeUpdates()
+    brain.update_reminders = UpdateReminders(hands.updates, brain.cfg.raw)
+    brain.update_reminders.switch = lambda on: brain.settings.change("updates.remind", on)
     import test_hands
 
     brain.hands = test_hands.gestures(folder / "hands")[0]
@@ -168,6 +173,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_file_jobs
 
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
+    import test_file_moves
+
+    test_file_moves.stand_in(brain, folder / "moves")
     brain.pages = hands.pages = test_page_watch.watching(folder / "pages.json", opener=opened.append)
     return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls)
 

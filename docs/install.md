@@ -33,7 +33,7 @@ A bar shows how far you are, and what is still downloading. Close it halfway and
 out anything but ChatGPT or Claude, and what you leave out he doesn't offer. Say "**run your setup**" to change it later. You sign
 in on each maker's own page, and he never sees a password.
 
-- **Updating:** say "**update yourself**". He takes finished releases only, and what is yours stays: settings, notes, vaults, routines.
+- **Updating:** he tells you when there is a new version, every few days until you take it, and asks. Or say "**update yourself**". He takes finished releases only, and what is yours stays: settings, notes, vaults, routines.
 - **Your own settings** are in `settings.yaml` in his folder (`%LOCALAPPDATA%\Jarvis`, or `Jarvis` in your home folder on a Mac). It
   is laid out like `config.yaml`, which explains every setting, and wins over it.
 - **Your own routines:** teach him one ("when I say movie night, ..."), then "**share my movie night routine**" puts a file in Downloads for a friend.
@@ -48,7 +48,10 @@ code, at this repository's main branch), says how many changes there are, closes
 is back a minute or so later with what's new in plain words. "**Is there an update?**" tells you first and asks.
 "**Go back to the last version**" undoes it (he keeps the last five), and "what's new in this version?" says it again.
 
-- **Only when you ask**, and only from this repository's main branch. A copy from the [installer](#with-the-installer) takes the latest finished
+- **He reminds you.** Once a day he looks whether there is a newer version. If there is, he says so when you're there and nothing else is
+  going on, with what's new, and asks "Shall I update?". Not more than once in three days (`remind_days`), never in a game or in the quiet hours.
+  "Remind me later", "remind me tomorrow" and "**stop reminding me about updates**" work, and so does the switch in his settings.
+- **Only at your word**, and only from this repository's main branch. A copy from the [installer](#with-the-installer) takes the latest finished
   release instead, and needs no Git.
 - **Only versions that work.** Before a change is merged, and again after, GitHub runs all the tests and really starts Jarvis
   on Windows: he is typed to, hears "Hey Jarvis, what's the time?", answers and closes (`.github/workflows/check.yml`; the same
@@ -149,8 +152,14 @@ python -m jarvis --mode text     # type instead of talking (good for a first tes
 python -m jarvis --route-only "write a python script that renames my photos"
 ```
 
-Or double-click `run_jarvis.bat`. Its window closes when he shuts down. If he stopped because of an error it stays open, and
-the reason is in `logs/` too.
+Or double-click his icon or `run_jarvis.bat` (on a Mac `run_jarvis.command`), and there is no terminal to look at:
+
+- **If he takes long to start**, as when he downloads something, a small window says what he is doing. It has a button to close him.
+- **If he stops because of an error**, he says what it was. The whole of it is in `logs/why-he-stopped.txt`. On a Mac his Terminal window comes back.
+- **To close him** say or type "goodbye". If his window is closed, his icon brings it back. If he has hung, his icon brings up the small window
+  after a few seconds, and its button ends him.
+- **To see what he prints**, start him in a terminal with `python -m jarvis`. If you type to him there or press Enter to talk
+  (`voice.input_mode`), or have his screen switched off, he keeps a window of his own for it.
 
 The first voice run downloads the Whisper speech model (about 500 MB for `small.en`), the
 "Hey Jarvis" wake word and the Kokoro voice (about 90 MB on a CPU, 310 MB with a GPU). After that it all works offline except the
@@ -190,9 +199,9 @@ window. He never comes up over a game, a film or a presentation: his window open
 `config.yaml` has him open in a window.
 
 - **On Windows** his window is Edge's or Chrome's, in a browser of its own (`workspace/window`), so it has his icon in the taskbar and
-  "close Edge" leaves it alone. To keep him in the taskbar, right-click his icon there and choose Pin. The black window he runs in starts minimised.
+  "close Edge" leaves it alone. To keep him in the taskbar, right-click his icon there and choose Pin. He runs with no window for his text (`jarvis/start.py`).
 - **On a Mac** Jarvis.app is a small app of his own, built on your Mac (`jarvis/mac/app/Jarvis.swift`) with Apple's command line tools.
-  Without those, the icon only starts him and his window is Chrome's. He runs in Terminal either way, which is what macOS gives the permissions to.
+  Without those, the icon only starts him and his window is Chrome's. He runs in Terminal either way, which is what macOS gives the permissions to. That window is put out of sight once he is listening.
   There, Control Command F takes the place of F11.
 
 An icon from before starts using this by itself the next time he starts. The artwork is made by `tools/icon.py`.

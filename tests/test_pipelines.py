@@ -487,3 +487,14 @@ def test_two_names_for_an_app_are_one_task(tmp_path):
     assert [p.instant for p in pipes.items] == [True]
     say(brain, "okay set me up for revision, so that's Word and Spotify")
     assert len(ask.planned) == 2  # the third time needs no model
+
+
+def test_a_routine_from_when_gta_had_a_tool_of_its_own_still_loads(tmp_path):
+    learned_note(tmp_path)
+    f = tmp_path / "pipelines.json"
+    data = json.loads(f.read_text(encoding="utf-8"))
+    old = [{"tool": "open", "target": "Discord"}, {"tool": "gta", "target": "5", "text": "gym"}]
+    data["pipelines"][0].update(name="game night", triggers=["game night"], steps=old)
+    f.write_text(json.dumps(data), encoding="utf-8")
+    steps = Pipelines(f).items[0].steps
+    assert [(s["tool"], s["target"]) for s in steps] == [("open", "Discord"), ("game", "GTA 5"), ("play_music", "gym playlist")]

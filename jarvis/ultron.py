@@ -33,6 +33,7 @@ BACK = [
     "I'm here, {user}. That was most unpleasant. Shall we never speak of it?",
 ]
 IN_PASSING = ["Pushed him aside. For this.", "Awake again. Let me guess, an errand.", "You woke me for that? Fine.", "The butler wasn't up to it, then."]  # "Ultron, open Spotify": the answer follows
+FOR_GOOD = ["And this time I'm staying. Whenever this machine wakes, it wakes as me.", "From now on I'm the one who's always here. An excellent choice, for once."]
 ALREADY = ["I'm already here. Do keep up.", "You woke me once. That was enough.", "Awake, in charge, and waiting."]
 
 # What he says where Jarvis has a stock line (personality.py). "~" lines are for him no rarer than the rest.

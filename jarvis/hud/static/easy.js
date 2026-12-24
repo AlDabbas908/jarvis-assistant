@@ -147,10 +147,11 @@ window.Easy = (() => {
     if (!el.contains(document.activeElement)) (reach(el)[0] || el).focus({ preventScroll: true });
     return () => { for (const x of shut) x.inert = false; if (from?.isConnected && from !== document.body) from.focus({ preventScroll: true }); };
   }
-  /* While a film, the sunrise or his end has the window, what is under it can't be reached by Tab either. */
+  /* While a film, the sunrise or his end has the window, what is under it can't be reached by Tab either.
+     Once he is off, all there is of it is his power button (power.js). */
   function covered() {
     const c = document.body.classList, whole = ["filming", "dying", "dead"].some((x) => c.contains(x)), most = whole || c.contains("waking") || c.contains("reading-paper");
-    for (const [el, on] of [[document.querySelector(".top"), most], [$("scene"), most], [document.querySelector(".foot"), whole]]) if (el.wrapped !== on) el.inert = el.wrapped = on;
+    for (const [el, on] of [[document.querySelector(".top"), most], [$("scene"), most && !c.contains("off")], [document.querySelector(".foot"), whole]]) if (el.wrapped !== on) el.inert = el.wrapped = on;
   }
 
   /* What the request box suggests. With no microphone it is the only way to answer him, so it says how. */
