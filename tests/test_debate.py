@@ -242,7 +242,7 @@ def test_ultron_debates_as_himself():
 def test_settings():
     cfg = load_config()
     d = make_debate(cfg)
-    assert d.route.claude_model == "fable" and d.judging.claude_model == "fable" and d.judging.effort == "medium"
+    assert d.route.claude_model == "opus" and d.judging.claude_model == "opus" and d.judging.effort == "medium"
     del cfg.raw["debate"]
     old = make_debate(cfg)
     assert vars(old.route) == vars(d.route) and vars(old.judging) == vars(d.judging)

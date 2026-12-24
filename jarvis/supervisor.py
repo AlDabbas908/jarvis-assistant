@@ -9,12 +9,14 @@ the swap, so a broken new version can't break it, and it uses nothing but Python
 - news.json     what he should say about it when he is back
 - started       written by him: "started" once he is up, "left" when he was told to close
 - saved, next   the user's changed files, as they were and as they should be in the other version
+- running       held by this for as long as he runs, so that opening him again shows him and doesn't start a second one
 - versions      in a copy from the installer, which has no git: the other versions themselves (release_updates.py)
 
 A version counts as good once he is up and has stayed up for a bit. Otherwise everything goes back as it was.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -23,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 from . import release
@@ -31,12 +34,14 @@ ROOT = Path(__file__).resolve().parent.parent
 KEPT = "JARVIS_KEPT"            # tells Jarvis that he has this to start him again
 RETURNING = "JARVIS_RETURNING"  # tells him that he has only been away for an update
 kept = returning = False        # the same two, inside Jarvis (see __main__.py)
+restarts = False                # and whether this one knows how to only start him again: it is the older one until he was closed after an update
 START_SECONDS = 300             # a new version that isn't up by then won't be
 SETTLE_SECONDS = 45             # and one that breaks this soon after isn't any good either
 CHECK_SECONDS = 120
 INSTALL_SECONDS = 900
 KEEP = 5                        # earlier versions to go back to
 SETUP = "--setup"
+_held = None                    # says that he is running, as long as it is open
 # These only look at something and close, so nothing is changed around them.
 JUST_LOOKING = ("--check", "--route-only", "--help", "-h")
 
@@ -100,6 +105,9 @@ class Supervisor:
             if job.get("do") == "setup":  # nothing changes but that he goes through the first-run setup again
                 self.argv.append(SETUP)
                 continue
+            if job.get("do") == "restart":  # nor here: he only reads his settings again
+                self.returning = True
+                continue
             if not job:  # told to close, he hasn't failed, however Python itself then ended: his window may go (run_jarvis.bat)
                 return 0 if self._marked() == "left" else code
             self.returning = True
@@ -107,7 +115,7 @@ class Supervisor:
 
     def _start(self) -> subprocess.Popen:
         self.started_file.unlink(missing_ok=True)
-        env = {**os.environ, KEPT: "1", **({RETURNING: "1"} if self.returning else {})}
+        env = {**os.environ, KEPT: "2", **({RETURNING: "1"} if self.returning else {})}
         return subprocess.Popen([sys.executable, "-m", "jarvis", *self.argv], env=env)
 
     def _try(self) -> int | None:
@@ -328,12 +336,88 @@ def _plain(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
 
+def _alone(root: Path) -> bool:
+    """Whether no other of him runs from this folder. Two would both answer, and write over each other's lists. The mark goes with the
+    program that holds it, however that ends."""
+    global _held
+    try:
+        folder(root).mkdir(parents=True, exist_ok=True)
+        _held = open(folder(root) / "running", "ab")
+        if os.name == "nt":
+            import msvcrt
+
+            _held.seek(0)
+            msvcrt.locking(_held.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(_held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        return e.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # anything else says nothing about another
+    return True
+
+
+def _page(root: Path) -> tuple[str, dict | None]:
+    """Where his page is, and what it says of him, or None if it isn't up."""
+    from .config import load_config
+
+    try:
+        url = f"http://127.0.0.1:{int((load_config(root / 'config.yaml').raw.get('hud') or {}).get('port', 7777))}/"
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url + "api/info", timeout=2) as r:
+            got = json.load(r)
+        return url, got if isinstance(got, dict) else None
+    except Exception:  # he may be changing version just now
+        return "", None
+
+
+def _show(url: str, setup: bool):
+    """Have the one that is running bring up his window. The page of his setup has none to ask, so it is opened from here."""
+    if not setup:
+        ask = urllib.request.Request(url + "api/window", data=b'{"do": "open"}', method="POST")
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=5).close()
+        return
+    import threading
+
+    from . import hud
+
+    hud.open_app_window(url)
+    for t in threading.enumerate():
+        if t.name == "own window":
+            t.join(30)
+
+
+def _open_already(root: Path) -> bool:
+    """His icon was clicked while he is here, or on his way: show him, rather than start another. One that is closing is waited for."""
+    if _alone(root):
+        return False
+    print("Jarvis is open already, or on his way...")
+    began = time.monotonic()
+    while True:
+        busy = read(folder(root) / "state.json").get("step") == "switching"
+        time.sleep(2)
+        if _alone(root):
+            return False
+        url, info = _page(root)
+        if info and info.get("state") != "offline":
+            try:
+                _show(url, bool(info.get("setup")))
+            except Exception as e:
+                print(f"His window couldn't be opened: {e.__class__.__name__}: {e}")
+            return True
+        if time.monotonic() - began > START_SECONDS + (INSTALL_SECONDS if busy else 0):
+            return False
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     signal.signal(signal.SIGINT, lambda *a: None)  # Ctrl+C is for him; this closes when he does
     if any(a.split("=")[0] in JUST_LOOKING for a in argv):
         return subprocess.run([sys.executable, "-m", "jarvis", *argv], env={**os.environ, KEPT: "1"}).returncode
+    if not any(a.split("=")[0] in ("--config", "--no-hud") for a in argv) and _open_already(ROOT):  # those are for trying things out beside him
+        return 0
     code = Supervisor(argv).run()
+    if _held:
+        _held.close()  # he is gone, though what is said below may stand there for a while
     if code and code != 0xC000013A and sys.platform == "win32" and os.environ.get("JARVIS_ICON"):  # not when Ctrl+C ended him
         import ctypes
 

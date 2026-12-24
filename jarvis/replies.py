@@ -113,9 +113,11 @@ def days_ago(at: str, now: datetime | None = None) -> int | None:
     m = re.fullmatch(r"(\d+)/(\d+)/(\d{4})", at)
     for month, day in ((m[1], m[2]), (m[2], m[1])) if m else ():
         try:
-            return (now.date() - datetime(int(m[3]), int(month), int(day)).date()).days
+            ago = (now.date() - datetime(int(m[3]), int(month), int(day)).date()).days
         except ValueError:  # the day comes first
             continue
+        if ago >= 0:  # a day still to come is one read the wrong way round
+            return ago
     return None
 
 

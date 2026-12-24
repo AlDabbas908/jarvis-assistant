@@ -355,3 +355,27 @@ def test_words_said_while_the_last_ones_are_typed_are_not_lost():
     mic.frames = lambda: iter([loud] * 5 + [quiet] * 20)
     got = record_utterance(mic, 1.2, 20, keep=True)
     assert mic.flushed == 0 and np.abs(got[:1280]).max() > 0.1
+
+
+def test_words_with_nowhere_to_go_are_kept_when_he_is_told_to_stop_in_the_same_breath():
+    d = dictation()
+    kept = []
+    d.past = types.SimpleNamespace(add=kept.append, keep=50)
+    d.hear("The first part.")
+    d.window.mine = True
+    got = d.hear("See you tomorrow, stop typing.")
+    assert not d.on and "nowhere to go" in got.say and kept == ["The first part.\nSee you tomorrow"]
+
+
+def test_he_says_once_that_he_leaves_a_window_alone():
+    now = [0.0]
+    d = Dictation({"idle_seconds": 60}, Doc(), Window(), clock=lambda: now[0])
+    d.can_hear = True
+    d.handle("start typing")
+    d.window.mine = True
+    d.hear("Dear Mr Haddad.")
+    d.window.mine, d.window.program = False, "keepass.exe"
+    said = [d.tick() for _ in range(5)]
+    assert [s for s in said if s] == ["I don't type into that one, sir."]
+    now[0] = 100.0
+    assert "nowhere to go" in d.tick() and not d.on

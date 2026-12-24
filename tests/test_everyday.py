@@ -318,3 +318,24 @@ def test_a_claude_waits_for_plans_only_while_plans_go_to_claude():
     on[0] = "ChatGPT"
     b._ready_to_plan()
     assert calls == ["keep claude-fable", "let go claude-fable", "keep claude-sonnet", "let go claude-sonnet"]
+
+
+@pytest.mark.parametrize("text,reply", [("what's 1,5 plus 2", None), ("what's 1,500 plus 2", "1,502."), ("what's 12,50 times 2", None), ("what's 1,234,567 plus 1", "1,234,568.")])
+def test_a_decimal_comma_is_not_read_as_a_bigger_number(text, reply):
+    assert reckon.answer(text, "sir", NOW) == reply
+
+
+def test_the_weekend_starts_when_it_does_there():
+    assert reckon.answer("how many days until the weekend", "sir", NOW) == "3 days, sir."  # Friday, in Amman
+    assert reckon.answer("how many days until the weekend", "sir", NOW, weekend=5) == "4 days, sir."
+
+
+def test_brain_counts_to_the_weekend_of_the_place_he_lives(monkeypatch):
+    from jarvis.brain import Brain
+    from jarvis.config import load_config
+
+    brain = Brain(load_config(), ask=None, actions=None)
+    seen = []
+    monkeypatch.setattr(brain, "_weekend", lambda: 5)
+    monkeypatch.setattr(reckon, "answer", lambda text, user, now, weekend=4: seen.append(weekend) or "Two days, sir.")
+    assert brain.instant("how many days until the weekend").text == "Two days, sir." and seen == [5]

@@ -98,7 +98,7 @@ class PhoneButton:
                 phone.speaker.gone = True
             return allowed()
         lines = phone.turn(text, None, True, may, ahead=float("inf"))
-        said, sound, rate, done = "", [], 24000, False
+        said, sound, rate, done = "", [], getattr(phone.speaker.inner, "sample_rate", 24000), False
         for raw in lines:
             e = json.loads(raw) if raw.strip() else {}
             done = bool(e.get("done"))

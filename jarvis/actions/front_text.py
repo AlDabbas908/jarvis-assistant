@@ -66,10 +66,9 @@ def name_of(stem: str) -> str:
 
 def local_file(address: str) -> str:
     """The path in an address bar showing a file on this PC, or ""."""
-    a = unquote(address.strip())
+    a = unquote(address.strip().split("#")[0].split("?")[0])  # first: one in the file's own name is written %23
     if a.lower().startswith("file:"):
         a = re.sub(r"^file:/*", "", a, flags=re.I)
-    a = a.split("#")[0].split("?")[0]
     return a.replace("/", "\\") if re.match(r"[a-zA-Z]:[\\/]", a) else ""
 
 

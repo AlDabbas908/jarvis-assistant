@@ -69,6 +69,7 @@ def test_which_days(said, days, part, at):
 
 def test_days_that_make_no_sense():
     assert read_days("after the exams", NOW) is None and read_days("whenever Mars is up", NOW) is None
+    assert read_days("next Friday", at(25, 9)).days == [date(2027, 1, 1)]  # said on a Friday
     assert read_days("2026-12-25T18:00", NOW).exact == [datetime(2026, 12, 25, 18)]
 
 

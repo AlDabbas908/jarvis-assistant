@@ -129,3 +129,10 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 - [Debug log](project.md#debug-log)
 - [Tests](project.md#tests)
 - [Making a release](project.md#making-a-release)
+
+## [More](more.md)
+
+What has no page of its own yet.
+
+- [His name, voice and colours](more.md#his-name-voice-and-colours)
+- [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)

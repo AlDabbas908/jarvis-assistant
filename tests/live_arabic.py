@@ -52,7 +52,7 @@ class Said:
 
 
 def main(folder: Path, only: str = ""):
-    from jarvis.arabic import quickly
+    from jarvis.arabic import quick
     from jarvis.arabic_ears import ArabicEars
     from jarvis.arabic_voice import ArabicVoice
     from jarvis.config import load_config
@@ -100,8 +100,8 @@ def main(folder: Path, only: str = ""):
         ears._heard_at = ears.clock()  # in the middle of a conversation in Arabic
         got, took = through(hears, audio)
         heard.append(got)
-        print(f"English model: {plain(around)!r}, sure {sure:.2f}, chance of Arabic {hears._chance_of_arabic(around)}, as Arabic: {ears._load()(around, 'ar')!r}, said first: {first!r}")
-        print(f"said {text} ({means})\n  heard {got}   voice {made:.2f} s for {len(audio) / 16000:.1f} s, hearing {took:.2f} s   {quickly(got) if quickly(got) != got else ''}")
+        print(f"English model: {plain(around)!r}, sure {sure:.2f}, chance of Arabic {(hears._chances(around) or {}).get('ar')}, as Arabic: {ears._load()(around, 'ar')!r}, said first: {first!r}")
+        print(f"said {text} ({means})\n  heard {got}   voice {made:.2f} s for {len(audio) / 16000:.1f} s, hearing {took:.2f} s   {quick(got) or ''}")
     voice.voice = "lv_female"
     audio = voice.make("أهلين، شو بدك نعمل اليوم؟ عندك meeting الساعة 5:45", 16000)
     save(folder, "lv_female", audio, 16000)
@@ -117,11 +117,11 @@ def main(folder: Path, only: str = ""):
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         brain, calls = live_tasks.make(Path(tmp), "")
-        brain.arabic.voice = voice
+        brain.tongues.by("ar").voice = voice
         try:
             for i, ((said, means), text) in enumerate(zip(ASKED, heard)):
                 speaker, before = Said(), len(brain.actions.pc.calls)
-                english, took = timed(brain.arabic.english, text)
+                english, took = timed(brain.tongues.by("ar").english, text)
                 started = time.perf_counter()
                 command = brain.command(english)
                 if not jmain.handle_command(command, english, brain, speaker):

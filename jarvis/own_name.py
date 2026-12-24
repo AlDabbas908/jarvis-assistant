@@ -25,6 +25,12 @@ def _words(people) -> set[str]:
 
 def fix_own_name(text: str, people=(), called: bool = False) -> str:
     """people: the names in the notes. called: the recording is known to begin with "Hey Jarvis"."""
+    from . import known_as
+
+    if known_as.renamed():  # he is called something else, and Whisper's ways of writing "Jarvis" say nothing about that
+        text = known_as.heard(text, called)
+        own = re.search(rf"\b{NAME}\b", text) if called else None
+        return text[own.start():] if own and len(text[:own.start()].split()) < _EARLY else text
     known = _words(people)
     text = _NEVER_A_WORD.sub(lambda m: m[0] if m[0] == NAME or _letters(m[0]) in known else NAME, text)
     text = re.sub(rf"^\W*(?:Java['’]?s(?=\W*$)|K {NAME}\b)", NAME, text)  # on its own, it isn't about Java

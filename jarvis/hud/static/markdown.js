@@ -38,7 +38,7 @@ function chart(lines) {
   const path = points.map(([, v], i) => `${i ? "L" : "M"}${X(i).toFixed(2)} ${Y(v).toFixed(2)}`).join("");
   const label = (i) => i === end || (i % step === 0 && end - i >= step);
   return `<div class="trend"><div class="scale"><span style="top:${Y(hi)}%">${fig(hi)}</span>${hi > lo ? `<span style="top:${Y(lo)}%">${fig(lo)}</span>` : ""}</div>` +
-    `<div class="plot" role="img" aria-label="${told}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M0 ${Y(hi)}H100M0 ${Y(lo)}H100"/><path class="area" d="${path}L100 100L0 100Z"/><path class="line" d="${path}"/></svg>` +
+    `<div class="plot" role="img" tabindex="0" aria-label="${told}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M0 ${Y(hi)}H100M0 ${Y(lo)}H100"/><path class="area" d="${path}L100 100L0 100Z"/><path class="line" d="${path}"/></svg>` +
     points.map(([l, v], i) => `<span class="hit" style="left:${X(i) - 50 / end}%;width:${100 / end}%"><i style="top:${Y(v)}%"></i><em style="top:${Y(v)}%"${i > end / 2 ? ' class="before"' : ""}>${esc(l)} <b>${fig(v)}</b></em></span>`).join("") +
     `</div><div class="ends">${points.map(([l], i) => label(i) ? `<span style="left:${X(i)}%">${esc(l)}</span>` : "").join("")}</div></div>`;
 }

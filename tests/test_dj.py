@@ -41,6 +41,7 @@ def test_understands(said, meant):
     "I like this song", "do you like this song", "play the next song", "next song", "play some Drake", "play my gym playlist", "what's next",
     "what's my next lesson", "put this on the left", "put Chrome on the left", "add this to Physics", "put it on the speaker",
     "what's coming up", "play that next", "queue this", "save this file", "play something", "play something for my mum",
+    "give me something to work on", "find me something for the party", "find something to work on",
     "add this to tst3 and then email Omar", "add sunscreen to the packing list", "what song is this", "save this layout as study"])
 def test_leaves_the_rest_alone(said):
     assert dj.asked(said, lambda: MINE) is None

@@ -130,8 +130,9 @@ def find_dates(t: str, today: date, weekend: int = 5) -> tuple[date | None, date
     for m in _RANGE.finditer(t):
         a, b = m["a"], m["b"]
         if m["w"]:
-            start = today + timedelta(days=(weekend - today.weekday()) % 7 + (7 if "next" in m["w"] else 0))
-            if today.weekday() == (weekend + 1) % 7 and "next" not in m["w"]:
+            ending = today.weekday() == (weekend + 1) % 7  # this one is half over
+            start = today + timedelta(days=(weekend - today.weekday()) % 7 + (7 if "next" in m["w"] and not ending else 0))
+            if ending and "next" not in m["w"]:
                 start = today
             end = start + timedelta(days=(weekend + 1 - start.weekday()) % 7)
         elif a:
@@ -258,6 +259,10 @@ class Trips:
                 if self.path and self.path.exists() else []
         except (OSError, ValueError, TypeError, KeyError) as e:
             print(f"(trips: starting afresh, {self.path.name} couldn't be read: {e})")
+            try:  # the user's own, so it is put aside, not written over
+                self.path.replace(self.path.with_suffix(".unreadable"))
+            except OSError:
+                pass
             self.trips = []
 
     def _save(self):

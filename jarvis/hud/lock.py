@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .blocks import blocks
+from ..model_names import job
 
 MODES = ("auto", "aside", "dim", "hide", "front")
 LEVELS = ("private", "everything", "status")
@@ -313,7 +314,7 @@ class LockScreen:
                     (("cpu", "Processor"), ("ram", "Memory"), ("disk", "Disk"), ("battery", "Battery")) if k in s]
             return {"kind": "card", "title": "System", "side": "", "blocks": [{"t": "bars", "rows": rows, "top": 100}]}
         if name == "models":
-            rows = [f"- **{r.name.capitalize()}**: {r.model}, {r.effort}" for r in map(self.hud.pick, self.hud.cfg.routes.values())]
+            rows = [f"- **{j['title']}**: {j['by']}" for j in map(job, map(self.hud.pick, self.hud.cfg.routes.values()))]
             return {"kind": "card", "title": "Models", "side": "", "blocks": blocks("\n".join(rows))}
         if name == "pipelines":
             rows = [f"- **{p['name']}**: “{p['triggers'][0]}”" for p in self.hud.lists()["pipelines"][:10] if p["triggers"]]

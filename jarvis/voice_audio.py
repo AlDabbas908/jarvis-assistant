@@ -5,7 +5,7 @@ import io
 
 import numpy as np
 
-from .arabic_ears import A_CHANCE, RATE, is_arabic, pieces
+from .arabic_ears import RATE, is_arabic, pieces
 from .voice_in import _CIRCLES, _unsure, not_noise
 
 MAX_SECONDS = 600
@@ -60,12 +60,12 @@ def _piece(ears, audio: np.ndarray) -> tuple[str, bool]:
     arabic = getattr(ears, "arabic", None)
     if arabic and arabic.ready:
         try:
-            chance = ears._chance_of_arabic(audio)
-            if is_arabic(text) or (chance or 0) > A_CHANCE or arabic.wanted(text, sure, lambda: chance):
-                other = arabic.transcribe(audio)
+            chances = ears._chances(audio)
+            if is_arabic(text) or arabic.likely(chances) or arabic.wanted(text, sure, lambda: chances):
+                other = arabic.transcribe(audio, chances)
                 if other:
-                    # Whisper's English score says little about the Arabic model's answer.
-                    return other, bool(_CIRCLES.search(other)) or (chance is not None and chance < A_CHANCE and poor)
+                    # Whisper's English score says little about the other model's answer.
+                    return other, bool(_CIRCLES.search(other)) or (chances is not None and not arabic.likely(chances) and poor)
         except Exception:
             poor = True
     return text, poor

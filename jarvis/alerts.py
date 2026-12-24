@@ -5,7 +5,8 @@
   and closed during a game. Nothing is opened, so nobody sees that a message was read.
 - A message is said a few seconds after it came, several in a row in one go. One read on the phone meanwhile isn't said.
   It waits while the user is away, has muted him, is in a game, a quiz or a study session, or has the PC locked.
-- What it says is marked `unkept` (conversation.py), and no model is told. After it, "reply that I'm on my way" is read
+- What someone picked wrote is summed up like any chat (chats.py), just before it is said, by a model with no tools. Nobody
+  else's messages go to one. What it says is marked `unkept` (conversation.py). After it, "reply that I'm on my way" is read
   back and sent after a yes, like any message (messages.py).
 """
 from __future__ import annotations
@@ -18,7 +19,9 @@ from pathlib import Path
 
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
+from .aloud_text import no_emoji
 from .chats import LONGEST, _dot, _quote
+from .conversation import unkept
 from .messages import _fold, _or, _spoken, named, pick
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
@@ -133,7 +136,9 @@ class Alerts:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"people": self.people, "anyone": self.anyone, "taught": self.taught}, ensure_ascii=False), encoding="utf-8")
+            new = self.path.with_suffix(".tmp")
+            new.write_text(json.dumps({"people": self.people, "anyone": self.anyone, "taught": self.taught}, ensure_ascii=False), encoding="utf-8")
+            new.replace(self.path)
         except OSError as e:
             print(f"(WhatsApp heads-ups couldn't be saved: {e})")
 
@@ -320,12 +325,28 @@ class Alerts:
                 self.people = [p for p in self.people if not (p["once"] and any(self._is(p, r) for r in rows))]
                 self._save()
 
+    def _ready(self) -> str | None:
+        """Which chat is next, if this is a moment to speak."""
+        if not (self._live and self._waiting) or self.quiet() or self.playing():
+            return None
+        return next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE and not self._in_welcome(w)), None)
+
+    def sum_up(self):
+        """Get the next one ready. It keeps waiting meanwhile: it may be read on the phone, or another may come."""
+        with self._lock:
+            w = self._waiting.get(self._ready())
+            texts = tuple(t for t in w["texts"] if t) if w else ()
+            if not texts or w.get("gist", ((), ""))[0] == texts:
+                return
+            row = w["row"]
+        gist = self.chats.gist_of(row, list(texts))
+        with self._lock:
+            w["gist"] = (texts, gist)
+
     def due(self) -> dict | None:
         """The next chat to speak up about, or None. Each is returned once."""
         with self._lock:
-            if not (self._live and self._waiting) or self.quiet() or self.playing():
-                return None
-            key = next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE and not self._in_welcome(w)), None)
+            key = self._ready()
             if key is None:
                 return None
             w = self._waiting.pop(key)
@@ -339,17 +360,24 @@ class Alerts:
 
     @staticmethod
     def words(w: dict) -> str:
-        r, texts = w["row"], [t for t in w["texts"] if t][-3:]
+        r, texts = w["row"], [t for t in w["texts"] if t]
+        of, gist = w.get("gist", ((), ""))
+        gist = gist if of == tuple(texts) else ""  # another came since
+        texts = texts if gist else texts[-3:]
         whose = f"{r['who']} in {r['name']}" if r["group"] and r["who"] and w["count"] == 1 else r["name"]
         said = " ".join(_dot(_quote(t, LONGEST)) for t in texts)
-        if not said:
+        if gist:
+            last = "" if len(texts) == w["count"] else " The last one:" if len(texts) == 1 else f" The last {len(texts)}:"
+            many = f"{w['count']} new in {whose} on WhatsApp." if r["group"] else f"{whose} sent {w['count']} on WhatsApp."
+            text = ("On WhatsApp: " if w["count"] == 1 else f"{many}{last} ") + unkept(_dot(gist))
+        elif not said:
             text = f"{whose} messaged you on WhatsApp."
         elif w["count"] == 1:
             text = f"{whose} on WhatsApp: {said}"
         else:
             last = "" if len(texts) == w["count"] else ", the last one" if len(texts) == 1 else f", the last {len(texts)}"
             text = f"{w['count']} new in {whose} on WhatsApp{last}: {said}" if r["group"] else f"{whose} sent {w['count']} on WhatsApp{last}: {said}"
-        return text + (" To answer, say reply, and what to say." if w.get("teach") else "")
+        return no_emoji(text) + (" To answer, say reply, and what to say." if w.get("teach") else "")
 
     def together(self) -> list[str]:
         """The people just told about, when it's more than one."""
@@ -396,6 +424,8 @@ class Alerts:
         """On a thread of its own, as it may have to wait for an answer that itself waits for Chrome."""
         while not self._stop.wait(1):
             try:
+                if self.say:
+                    self.sum_up()
                 w = self.due() if self.say else None
                 if w:
                     self.say(self.words(w), f"{w['row']['name']} wrote to the user on WhatsApp")

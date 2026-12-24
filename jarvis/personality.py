@@ -225,7 +225,7 @@ def _say_time(now: datetime) -> str:
 
 
 def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
-                   weather: dict | None = None, now: datetime | None = None) -> str | None:
+                   weather: dict | None = None, now: datetime | None = None, weekend: int = 4) -> str | None:
     """Answer simple things locally, in well under a second. None means ask ChatGPT."""
     now = now or datetime.now()
     t = normalize(text)
@@ -234,7 +234,7 @@ def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
         return pick(GREETINGS[:1], user=user)
     from . import reckon
 
-    said = reckon.answer(text, user, now) if words else None
+    said = reckon.answer(text, user, now, weekend) if words else None
     if said:
         return said
     if not words or len(words) > 9:
@@ -298,6 +298,9 @@ _PLACE = re.compile(r"\b(?:in|for|at) " + _NOT_PLACES +
 _LATER = re.compile(r"\b(week|weekend|month|yesterday|next few days|hour|hours|this evening|tonight|afternoon|morning)\b")
 _HOURLY = re.compile(r" (?:hour by hour|by the hour|for each hour)\b|\b(?:hourly|hour by hour) (?=weather|forecast)")
 _NOT_THE_WEATHER = re.compile(r"\b(channel|app|formed|made|work|works|cause|causes|caused|mean|means|change|changes|station)\b")
+# "what's the weather and what's on my calendar": two questions, and only the first would be answered
+_AND_ASKS = re.compile(r"\band (?:also )?(?:what|when|who|where|which|how|do|does|did|is|are|have|any)\b"
+                       r"(?!.*\b(?:weather|forecast|rain\w*|snow\w*|umbrella|jacket|coat|jumper|hoodie|sweater|wear|cold|hot|warm|sunny|windy|nice|temperature|degrees|outside)\b)")
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
@@ -315,7 +318,7 @@ def weather_place(text: str) -> str | None:
     """None: not a weather question that can be answered here. "": the weather at home.
     Otherwise the place asked about ("what's the weather in London" -> "london")."""
     t = _HOURLY.sub("", normalize(text)).strip()  # the curve on the screen is hour by hour as it is
-    if not (_ASKS_WEATHER.fullmatch(t) or _ASKS_RAIN.fullmatch(t) or _ASKS_CLOTHES.fullmatch(t)) or _LATER.search(t) or ANOTHER_STEP.search(t) or _NOT_THE_WEATHER.search(t):
+    if not (_ASKS_WEATHER.fullmatch(t) or _ASKS_RAIN.fullmatch(t) or _ASKS_CLOTHES.fullmatch(t)) or _LATER.search(t) or ANOTHER_STEP.search(t) or _NOT_THE_WEATHER.search(t) or _AND_ASKS.search(t):
         return None
     m = _PLACE.search(t)
     return m.group(1).strip() if m else ""

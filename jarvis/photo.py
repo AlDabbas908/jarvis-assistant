@@ -402,7 +402,7 @@ def make_photos(cfg: Config) -> Photos | None:
         return None
     claude = p.get("claude") or {}
     route = Route(ROUTE, "", str(p.get("model", "gpt-6.3-astra")), str(p.get("effort", "medium")), ack=ACK, fast=bool(p.get("fast", True)),
-                  claude_model=str(claude.get("model", "fable")), claude_effort=str(claude.get("effort", "medium")), prefer=str(p.get("prefer", "claude")))
+                  claude_model=str(claude.get("model", "opus")), claude_effort=str(claude.get("effort", "medium")), prefer=str(p.get("prefer", "claude")))
     return Photos(route, str(cfg.raw.get("user_name", "sir")))
 
 

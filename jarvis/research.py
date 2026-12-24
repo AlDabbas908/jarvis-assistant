@@ -291,7 +291,7 @@ class Research(Background):
             return f"I use Claude for research, {self.user}, and it isn't set up on this PC."
         with self._lock:
             open_jobs = [j for j in self.jobs if j["state"] in ("waiting", "running")]
-            if any(_words(j["topic"]) == _words(topic) for j in open_jobs):
+            if any(_words(j["topic"]) == _words(topic) and (_words(topic) or j["topic"].lower() == topic.lower()) for j in open_jobs):
                 return f"I'm already looking into that, {self.user}."
             if len(open_jobs) > QUEUE:
                 return f"I've {len(open_jobs)} things to look into already, {self.user}. Ask me again once one is done, or say cancel the research."

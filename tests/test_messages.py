@@ -413,6 +413,36 @@ def test_discord_types_it_and_leaves_enter_to_the_user(tmp_path):
     assert r.answer_pending("done") == "Good, it's gone."
 
 
+@pytest.mark.parametrize("said, phone", [
+    ("remember that Sara's number is 0791234567", "962791234567"), ("remember that Sara's new number is 0791234567", "962791234567"),
+    ("remember that Sara's mum's number is 0791234567", ""), ("remember that Sara's brother Omar's mobile is 0791234567", "")])
+def test_a_number_in_the_notes_is_only_its_owners(tmp_path, said, phone):
+    from jarvis.notes import Notes
+
+    notes = Notes(tmp_path / "notes.md")
+    notes.remember(said)
+    assert [p.phone for p in Contacts(tmp_path / "contacts.md", notes, "962").find("Sara")] == [phone]
+
+
+def test_discord_isnt_said_to_have_sent_it_when_another_chat_is_in_front(tmp_path):
+    r = make(tmp_path, ABBAS)
+    say(r, "discord", "Abbas")
+    r.pc.view.open = "general"
+    assert "can't tell whether it went" in r.answer_pending("yes") and r.pc.view.box["Abbas"] == "Padel is at six"
+    assert r.messages._typed == {"Abbas": "Padel is at six"}  # so the next one takes its place in the box
+
+
+@pytest.mark.parametrize("app, sent", [("whatsapp", "Sent to Abbas Hourani"), ("discord", "It's in your Discord chat")])
+def test_a_sent_message_is_said_to_be_sent_when_contacts_is_locked(tmp_path, monkeypatch, app, sent):
+    r = make(tmp_path, ABBAS, whatsapp=FakeWhatsApp(people=["Abbas Hourani"]), known="- Abbas Hourani: discord abbas_h\n")
+
+    def locked(*a, **k):
+        raise PermissionError(13, "It is open in another program")
+    monkeypatch.setattr(Contacts, "save", locked)
+    said = say(r, app, "Abbas")
+    assert sent in (r.answer_pending("yes") if app == "whatsapp" else said)
+
+
 def test_discord_asks_which_and_remembers(tmp_path):
     r = make(tmp_path, ("Abbas H", "abbas_h"), OTHER)
     assert "Abbas H, username abbas_h or Abbas K, username khalil9" in say(r, "discord", "Abbas")

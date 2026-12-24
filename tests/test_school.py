@@ -43,3 +43,12 @@ def test_a_real_chad_is_left_alone():
 
 def test_speech_recognition_listens_for_the_levels():
     assert _hotwords("Jarvis", None)() == "Jarvis, Toddle, padel, IB, HL, SL"
+
+
+@pytest.mark.parametrize("said", ["Cancelled.", "Muted", "Every day starts with some morning breathing.", "Vol. 2", "He held on to the handset"])
+def test_what_is_dictated_is_not_taken_for_a_command(said):
+    import types
+
+    from jarvis.main import _put_right
+
+    assert _put_right(said, None, types.SimpleNamespace(heard_names=None, tongues=types.SimpleNamespace(foreign=lambda text: False)), None, dictating=True) == said

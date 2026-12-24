@@ -113,6 +113,8 @@ say "Let my computers work together" on each.
 | "Get the TOK essay from my PC" | The other way round |
 | "Send my clipboard to my Mac" | What you last copied can be pasted there |
 | "Play some jazz on my Mac", "On my PC, close Chrome" | Anything you could ask him there |
+| "Take control of my Mac and open Toddle in my school profile" | He works that computer's screen, if there is no quicker way |
+| "Look through my Mac for my physics IA", "lock my Mac's screen", "keep my Mac awake" | He does it there |
 | "Open Spotify on my Mac and Word on my PC" | Each does its own part. What names neither goes with the one named before it |
 | "Lock both my computers" | Both do it |
 | "Is my Mac on?" | Whether it is, and whether he is running there |

@@ -584,3 +584,55 @@ def test_a_goodbye_is_no_error_and_a_crash_is(world, monkeypatch):
     world.release("Breaks", version="3", once_up="__import__('os')._exit(3)")
     git(world.pc, "pull", "-q")
     assert world.run(monkeypatch)[0] == 3
+
+
+# ---------- one of him at a time ----------
+@pytest.fixture
+def two(world, monkeypatch):
+    """start(): his icon is clicked. What it did is in .did."""
+    did = []
+    monkeypatch.setattr(supervisor, "ROOT", world.pc)
+    monkeypatch.setattr(supervisor, "START_SECONDS", 0.5)
+    monkeypatch.setattr(supervisor.time, "sleep", lambda s: None)
+    monkeypatch.setattr(supervisor.Supervisor, "run", lambda self: did.append("started") or 0)
+    monkeypatch.setattr(supervisor, "_show", lambda url, setup: did.append("shown"))
+    monkeypatch.setattr(supervisor.signal, "signal", lambda *a: None)
+    return types.SimpleNamespace(start=lambda *a: supervisor.main(list(a)), did=did, pc=world.pc)
+
+
+@pytest.fixture
+def open_already(two):
+    """Another of him, started from the same folder."""
+    code = "import sys\nfrom pathlib import Path\nfrom jarvis import supervisor\nprint(supervisor._alone(Path(sys.argv[1])), flush=True)\ninput()"
+    p = subprocess.Popen([sys.executable, "-c", code, str(two.pc)], cwd=HERE, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    assert p.stdout.readline().strip() == b"True"
+    yield lambda: p.communicate(b"\n")
+    p.kill()
+    p.wait()
+
+
+@pytest.mark.parametrize("info, does", [({"state": "standby"}, "shown"), ({"page": "setup", "setup": True}, "shown"), (None, "started"), ({"state": "offline"}, "started")])
+def test_his_icon_clicked_twice_opens_one_of_him(two, open_already, monkeypatch, info, does):
+    monkeypatch.setattr(supervisor, "_page", lambda root: ("http://127.0.0.1:1/", info))
+    assert two.start() == 0 and two.did == [does]  # one that has hung, with no page and no end, is not waited for for ever
+
+
+def test_he_brings_up_his_window_when_opened_again(monkeypatch):
+    from jarvis import config, hud
+
+    opened = []
+    monkeypatch.setattr(hud, "open_app_window", opened.append)
+    his = hud.Hud(config.load_config(), weather=None, port=0)
+    his.start(open_window=False)
+    try:
+        supervisor._show(his.url, False)
+        assert opened == [his.url]
+    finally:
+        his.stop()
+
+
+def test_one_that_has_closed_is_no_other(two, open_already, monkeypatch):
+    monkeypatch.setattr(supervisor, "_page", lambda root: ("http://127.0.0.1:1/", {"state": "standby"}))
+    open_already()
+    two.start()
+    assert two.did == ["started"]

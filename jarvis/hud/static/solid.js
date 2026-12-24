@@ -211,7 +211,8 @@ window.solid = {
     document.body.classList.toggle("in3d", !!c && !him); document.body.classList.toggle("globed", him);
     if (!c) { this.going = this.up(); return; }
     const fresh = this.going || !this.card || this.card.key !== c.key;
-    if (this.paint === undefined) { this.paint = Solid.mount(this.canvas); this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.paint = undefined; this.card = null; this.forget(false); }); }
+    if (this.paint === undefined) { this.paint = Solid.mount(this.canvas); this.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.forget(false); this.paint = undefined; this.card = null; }, { once: true });
+      this.canvas.addEventListener("webglcontextrestored", () => { this.paint = undefined; this.card = null; this.stage(hud.stage); }, { once: true }); }
     if (!this.paint) return;
     if (fresh) {
       this.forget(true); this.kind = c.kind; this.scene = this.scenes[c.kind] || null; this.grown = still.matches ? 1 : 0; this.done = (c.order || { n: 0 }).n; this.push = this.tilt = 0; this.to = null; this.spin = true; this.held = this.whirl = false;
@@ -329,7 +330,7 @@ window.solid = {
       });
     }
   },
-  html() { return '<div class="solid-hold"></div><div class="solid-names"></div>'; },
+  html() { return '<div class="solid-hold" tabindex="0" role="group" aria-label="In 3D: the arrow keys turn it, plus and minus zoom"></div><div class="solid-names"></div>'; },
   after(body) {
     const el = body.querySelector(".solid-hold");
     if (el.held) return;

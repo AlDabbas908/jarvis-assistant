@@ -84,7 +84,8 @@ def test_other_things_are_not(said):
 
 @pytest.mark.parametrize("said,n", [
     ("quiz me on chemistry", 5), ("ask me ten questions on it", 10), ("quiz me on it, one question", 1), ("ask me 3 hard questions on it", 3),
-    ("give me a quick quiz on it", 3), ("ask me 500 questions on it", 20), ("quiz me on world war one", 5)])
+    ("give me a quick quiz on it", 3), ("ask me 500 questions on it", 20), ("quiz me on world war one", 5),
+    ("give me a ten question quiz on it", 10), ("give me another 5 questions on it", 5), ("ask me a few questions on it", 5), ("ask me a hard question on it", 1)])
 def test_how_many(said, n):
     assert how_many(said) == n
 
@@ -287,7 +288,7 @@ def test_ask_claude_to_quiz_me(tmp_path):
 
 def test_on_without_a_section_and_can_be_off(tmp_path):
     brain, _ = jarvis(tmp_path, section={})
-    assert brain.quiz.route.model and brain.quiz.route.claude_model == "fable"
+    assert brain.quiz.route.model and brain.quiz.route.claude_model == "opus"
     cfg = load_config()
     del cfg.raw["quiz"]
     assert mod.make_quiz(cfg)
@@ -336,6 +337,7 @@ def notes_folder(tmp_path):
         z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r>'
                    '<w:t>A Bronsted acid is a proton donor, and a Bronsted base is a proton acceptor.</w:t></w:r></w:p></w:body></w:document>')
     (chem / "Broken.docx").write_bytes(b"not a zip")
+    (chem / "Metals.txt").write_text("Metallic bonding is a lattice of cations in a sea of delocalised electrons.", encoding="utf-16")  # as Notepad can
     return tmp_path / "Vault"
 
 
@@ -345,7 +347,7 @@ def test_finding_passages(tmp_path):
     assert "oppositely charged ions in a lattice" in found and "secret" not in found and "tags" not in found and "pic.png" not in found
     assert "Tariffs" not in found
     assert "proton donor" in notes.find("quiz me on chemistry") and "Ionic" in notes.find("quiz me on chemistry")  # by the folder's name
-    assert "proton donor" in notes.find("five questions about acids")
+    assert "proton donor" in notes.find("five questions about acids") and "sea of delocalised" in notes.find("quiz me on metallic bonding")
     assert notes.find("quiz me on the French Revolution") == notes.find("quiz me") == ""
     assert RevisionNotes([tmp_path / "missing"]).find("quiz me on chemistry") == ""
 
@@ -379,3 +381,15 @@ def test_a_quiz_started_after_which_file_still_hears_its_answers(tmp_path):
     brain.files.handle = lambda *a, **k: None
     say(brain, "Quiz me on chemistry")
     assert say(brain, "Skip this one").startswith("The answer: Answer 1.")
+
+
+def test_cancel_stops_the_quiz_when_an_email_only_waits_for_send_it(tmp_path):
+    from jarvis.actions import Action, Plan
+
+    brain, _ = jarvis(tmp_path, a_round(q(1), q(2)))
+    brain.actions.run(Plan(actions=[Action("email_draft", to="Ahmed", subject="x", text="y")]))
+    brain.actions.pending.parked = True  # he talked about something else
+    say(brain, "quiz me on chemistry")
+    assert brain.quizzing()
+    assert say(brain, "cancel") and not brain.quizzing()
+    assert brain.actions.awaiting()  # the email still waits

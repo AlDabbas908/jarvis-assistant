@@ -10,7 +10,7 @@ import pytest
 from jarvis.actions.pc import ActionError
 from jarvis.mac.calendar import MacCalendar
 from jarvis.own_chrome import OwnChrome, _chrome
-from jarvis.web_mail import WebMail, fits, goes_to
+from jarvis.web_mail import _JS, WebMail, fits, goes_to
 
 SITE = Path(__file__).with_name("outlook_site.html")
 CHROME = _chrome() or next((p for p in ["/opt/pw-browsers/chromium"] if Path(p).is_file()), None)
@@ -57,6 +57,21 @@ def test_unread_ones_further_down_are_found(mail):
 
 
 @needs_chrome
+@pytest.mark.parametrize("date", ["${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}", "${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}"])
+def test_a_mailbox_that_writes_dates_another_way(mail, monkeypatch, tmp_path, date):
+    page, iso = SITE.read_text(encoding="utf-8"), "`Mon ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} "
+    assert iso in page
+    (tmp_path / "site.html").write_text(page.replace(iso, "`${d.toDateString().slice(0, 3)} " + date + " "), encoding="utf-8")
+    monkeypatch.setattr(__import__(__name__), "SITE", tmp_path / "site.html")
+    found = mail.unread_since(datetime.now() - timedelta(days=1))
+    assert [(m["sender"], m["subject"]) for m in found] == [("Sara Haddad", "Re: Lab report"), ("Omar Khalil", "Padel")]
+    assert all(abs(datetime.now() - m["at"]) < timedelta(hours=3) for m in found)
+    with mail._page() as p:
+        read = lambda s: p.eval("(() => {" + _JS + f"return stamp({json.dumps(s)})}})()")
+        assert read("Tue 1/5/2027 5:44 PM") == read("Tue 5/1/2027 17:44") == read("Tue 2027-01-05 5:44 PM") == "2027-01-05T17:44"
+
+
+@needs_chrome
 def test_reading_one_leaves_out_the_older_ones_below_it(mail):
     said = mail.read("Sara")
     assert "subject Re: Lab report. It says: Friday works. Bring the graphs. Sara 1 file attached." in said and "older" not in said
@@ -66,6 +81,13 @@ def test_reading_one_leaves_out_the_older_ones_below_it(mail):
 def test_the_one_he_read_is_marked_as_read_and_no_other(mail):
     mail.read("Omar Khalil")  # not the one at the top
     assert [s[:3] for s in mail.sent] == [["marked", "Padel", "read"]]
+
+
+@needs_chrome
+def test_a_name_inside_another_is_not_taken_for_it(mail):
+    assert "Your reply to Lina Odeh" in mail.reply("Lina", "Yes")
+    assert "Your reply to Lin Barakat" in mail.reply("Lin", "Yes")  # further down, and Lina isn't Lin
+    assert "Your reply to Omar Khalil" in mail.reply("Khal", "Yes")  # nobody else fits
 
 
 @needs_chrome
@@ -187,6 +209,12 @@ def test_signed_out(mail, monkeypatch):
 def test_which_emails_fit():
     row = {"who": "Haddad, Sara", "address": "sara.h@school.edu", "subject": "Lab report"}
     assert fits(row, "Ms Sara") and fits(row, "sara haddad") and fits(row, "lab") and fits(row, "") and not fits(row, "sara physics")
+
+
+def test_a_name_in_arabic_letters_isnt_everyones():
+    row = {"who": "\u0633\u0627\u0631\u0629 \u062d\u062f\u0627\u062f", "address": "s.h@school.edu", "subject": "Lab"}  # Sara Haddad
+    assert fits(row, "\u0633\u0627\u0631\u0629") and not fits(row, "\u0639\u0645\u0631")  # Sara, Omar
+    assert not fits({**row, "who": "Omar Khalil"}, "\u0633\u0627\u0631\u0629")
 
 
 def test_on_a_mac_email_goes_this_way(tmp_path):

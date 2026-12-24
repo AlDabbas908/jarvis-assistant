@@ -178,19 +178,19 @@ def _file(path) -> File:
 
 def _in_order(paths: list[Path]) -> list[Path]:
     """As a folder shows them by name: page 2 before page 10."""
-    return sorted(paths, key=lambda p: [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.findall(r"\d+|\D+", p.name.lower())])
+    return sorted(paths, key=lambda p: [(0, int(x), "") if x.isdecimal() else (1, 0, x) for x in re.findall(r"\d+|\D+", p.name.lower())])
 
 
 def taken(path: Path) -> datetime:
     """When a photo was taken, or else when a file was last saved."""
     if path.suffix.lower() in (".jpg", ".jpeg", ".tif", ".tiff", ".webp"):
-        try:
-            from PIL import Image
+        from PIL import Image
 
+        try:
             with Image.open(path) as im:
                 exif = im.getexif()
                 return datetime.strptime(str(exif.get_ifd(0x8769).get(0x9003) or exif.get(0x0132))[:19], "%Y:%m:%d %H:%M:%S")
-        except (OSError, ValueError, SyntaxError, AttributeError):
+        except (OSError, ValueError, SyntaxError, AttributeError, Image.DecompressionBombError):  # the last is a phone's 200 megapixels
             pass
     return datetime.fromtimestamp(path.stat().st_mtime)
 
@@ -214,7 +214,7 @@ def move(moves: list[tuple[Path, Path]]):
     for a, b in moves:
         if not os.path.lexists(a):
             raise ActionError(f"{a.name} isn't there any more, so I've left the names as they are.")
-        if os.path.lexists(b) and not keys([b]) & own:
+        if os.path.lexists(b) and not keys([b]) & own and not os.path.samestat(os.lstat(a), os.lstat(b)):  # the same one: on a Mac, "petra" to "Petra"
             raise ActionError(f"There's already another file called {b.name} there, so I've left the names as they are.")
     done: list[tuple[Path, Path]] = []
     try:

@@ -3,23 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#04060b">
 <title>Jarvis</title>
 <link rel="preload" href="saira.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="helpers.css">
 <link rel="stylesheet" href="paper.css">
+<link rel="stylesheet" href="known.css">
 <link rel="stylesheet" href="party.css">
 <link rel="stylesheet" href="show.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="wallpaper.css">
+<link rel="stylesheet" href="easy.css">
 <link rel="icon" type="image/x-icon" href="icon/jarvis.ico">
 <link rel="icon" type="image/png" sizes="256x256" href="icon/jarvis.png">
 </head>
 <body data-state="booting" data-colour="gold">
+<canvas id="deep" width="1" height="1" aria-hidden="true" hidden></canvas>
 <div id="sky" aria-hidden="true">
   <canvas id="sky-dust" width="1" height="1"></canvas>
   <svg><defs><radialGradient id="star-glow"><stop offset="0" stop-color="var(--ink)" stop-opacity=".85"/><stop offset=".3" stop-color="var(--theme)" stop-opacity=".45"/><stop offset="1" stop-color="var(--theme)" stop-opacity="0"/></radialGradient></defs><g id="sky-lit"></g></svg>
   <div id="sky-names"></div>
 </div>
+<button id="keys-open" type="button">Keyboard shortcuts</button>
 <div id="lyrics" aria-label="Lyrics" hidden><ol id="lyric-lines"></ol></div>
 <svg id="threads" aria-hidden="true"></svg>
 <canvas id="party-light" width="1" height="1" aria-hidden="true" hidden></canvas>
@@ -71,6 +78,9 @@
     <button class="mute" id="mute-mic" type="button" data-mute="mic">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="when-muted" d="M4 4l16 16"/></svg><span>Mute mic</span>
     </button>
+    <button class="mute gear" id="gear" type="button" aria-label="Settings" aria-pressed="false" title="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+    </button>
   </div>
   <div class="frame" id="frame" role="group" aria-label="Window" hidden>
     <button class="mute" id="frame-away" type="button" aria-label="Minimise" title="Minimise">
@@ -101,14 +111,14 @@
       <h1 id="core-state">Starting up</h1>
       <p id="core-hint"></p>
     </div>
-    <div class="mic" id="mic" data-mode="off" role="status" aria-live="polite">
+    <div class="mic" id="mic" data-mode="off">
       <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="mic-slash" d="M4 4l16 16"/></svg>
       <span id="mic-text">Microphone off</span>
       <span class="mic-meter" aria-hidden="true"><i id="mic-fill"></i></span>
     </div>
     <div class="caption">
       <p class="heard" id="heard"></p>
-      <p class="answer" id="answer" aria-live="polite"></p>
+      <p class="answer" id="answer"></p>
       <p class="by" id="by"></p>
     </div>
   </section>
@@ -121,13 +131,19 @@
   <section id="helper-info" role="dialog" aria-labelledby="helper-title" hidden></section>
 </div>
 
+<p id="said" aria-hidden="true" hidden><span><b id="said-who"></b><span id="said-text"></span></span></p>
 <footer class="foot">
   <form class="ask" id="ask" autocomplete="off">
-    <input id="ask-input" aria-label="Type a request" placeholder="Type a request" maxlength="2000">
+    <input id="ask-input" aria-label="Type a request" name="request" placeholder="Type a request…" maxlength="2000">
     <button type="submit">Send</button>
   </form>
   <nav class="shelf" id="shelf" aria-label="Panels"></nav>
 </footer>
+<p id="tell" class="unseen" role="status"></p>
+<dialog id="keys" aria-labelledby="keys-title">
+  <header><h2 id="keys-title">Using me with the keyboard</h2><button type="button" class="btn" autofocus>Close</button></header>
+  <dl></dl>
+</dialog>
 
 <script src="markdown.js"></script>
 <script src="board.js"></script>
@@ -135,6 +151,9 @@
 <script src="pictures.js"></script>
 <script src="projects.js"></script>
 <script src="panels.js"></script>
+<script src="easy.js"></script>
+<script src="settings.js"></script>
+<script src="style.js"></script>
 <script src="forecast.js"></script>
 <script src="home.js"></script>
 <script src="ultron.js"></script>
@@ -145,6 +164,7 @@
 <script src="globe.js"></script>
 <script src="heavens.js"></script>
 <script src="chess.js"></script>
+<script src="deep.js"></script>
 <script src="core.js"></script>
 <script src="party_music.js"></script>
 <script src="party_light.js"></script>
@@ -154,6 +174,7 @@
 <script src="week.js"></script>
 <script src="sunrise.js"></script>
 <script src="paper.js"></script>
+<script src="known.js"></script>
 <script src="helpers.js"></script>
 <script src="window.js"></script>
 <script src="hud.js"></script>

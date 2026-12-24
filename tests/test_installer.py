@@ -139,12 +139,37 @@ def test_installing_and_removing_on_a_mac(mac):
     assert {p.name for p in mac.home.iterdir()} == {"Documents", "uv.log"}  # nothing else is left of him
 
 
+def test_a_moved_folder_is_not_deleted_with_what_is_theirs_in_it(mac):
+    """His Python has the place it was installed in written into it."""
+    assert mac.install().returncode == 0
+    (mac.jarvis / "vaults/Biology").mkdir(parents=True)
+    (mac.jarvis / "vaults/Biology/Cells.md").write_text("# Cells")
+    (mac.jarvis / ".venv/bin/python").unlink()
+    done = mac.remove("keep remove")
+    assert done.returncode and "nothing has been removed" in done.stdout and (mac.jarvis / "vaults/Biology/Cells.md").exists()
+    (mac.jarvis / "vaults/Biology/Cells.md").unlink()
+    for folder in ("vaults/Biology", "vaults"):
+        (mac.jarvis / folder).rmdir()
+    assert "Jarvis is gone" in mac.remove("keep remove").stdout and not mac.jarvis.exists()
+
+
 def test_an_install_that_was_cut_off_carries_on(mac):
     (mac.home / "offline").touch()
     done = mac.install()
     assert done.returncode and "run this again" in done.stdout
     (mac.home / "offline").unlink()
     assert mac.install().returncode == 0
+
+
+def test_it_is_not_put_over_a_jarvis_that_is_open(mac):
+    assert mac.install().returncode == 0
+    python = subprocess.Popen(["python3", "-c", "print(1, flush=True); input()"], cwd=mac.jarvis, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        python.stdout.readline()
+        done = mac.install()
+        assert done.returncode and "Jarvis is open" in done.stdout
+    finally:
+        python.communicate(b"\n")
 
 
 def test_a_folder_that_is_not_his_is_left_alone(mac):
@@ -161,3 +186,13 @@ def test_a_download_that_was_changed_on_the_way_is_not_used(mac, tmp_path):
     (tmp_path / "bad.zip").write_bytes(b"not him")
     done = mac.install(JARVIS_APP=f"file://{tmp_path / 'bad.zip'}")
     assert done.returncode and "didn't arrive" in done.stdout and not (mac.jarvis / "release.json").exists()
+
+
+def test_what_a_release_says():
+    """installer/release-notes.md: the page strangers see first. release.yml fills in the repository, and he reads its lists out after an update."""
+    from jarvis.release_updates import _changes
+
+    notes, flow = ((ROOT / n).read_text(encoding="utf-8") for n in ("installer/release-notes.md", ".github/workflows/release.yml"))
+    assert "github.com/OWNER/NAME/releases/latest/download/install-mac.sh | bash" in notes and "Jarvis-Setup.exe" in notes
+    assert 's|OWNER/NAME|$GITHUB_REPOSITORY|g' in flow and "--draft" in flow and "--notes-file notes/notes.md" in flow
+    assert _changes(notes) and all(len(line) < 200 and "http" not in line for line, _ in _changes(notes))

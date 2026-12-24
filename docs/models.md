@@ -13,9 +13,9 @@ The route is how demanding a request is; then Jarvis picks which plan answers it
 3. **By what's left.** Once a plan is 80% used (`claude.switch_at`), its requests go to the other
    one if that has more left. Usage is read from Codex and Claude Code every ten minutes or so,
    which uses none of your allowance.
-4. **Fable while there is some.** It is the strongest Claude and answers fastest of the strong ones, but it has a weekly
-   limit of its own, on the plans that include it. Without it, or once 80% of that limit or of your plan is used, Sonnet
-   (for quick answers) or Opus (for the rest) stands in for it.
+4. **Mostly Opus.** Sonnet takes everyday chat, where the quickest answer wins, and Opus nearly everything else. You can name
+   Fable for a route too. It has a weekly limit of its own, on the plans that include it, so without it, or once 80% of that
+   limit is used, Sonnet (for quick answers) or Opus (for the rest) stands in for it.
 5. **If one fails.** Limit reached, signed out, not installed or not answering: the other one answers instead, and Jarvis
    mentions once that yours is used up or signed out.
 
@@ -25,7 +25,7 @@ steps in only if Claude can't answer. Change it under `actions: screen:`.
 
 Claude runs through the official Claude Code with your own sign-in, which Jarvis never sees, and it
 counts towards your normal Claude limits. Your own Claude Code settings, plugins and connectors are
-left out. Jarvis uses Sonnet, Opus and Fable, never Haiku, including for web searches. Claude can search the web for an answer, and on the coding route can write files in
+left out. Jarvis uses Sonnet and Opus, never Haiku, including for web searches. Claude can search the web for an answer, and on the coding route can write files in
 `workspace/`, but it can't run commands. As with ChatGPT, each person needs their own account.
 If you have paid usage credits turned on for Claude, requests past your limit could use them.
 
@@ -37,13 +37,13 @@ Routes map a kind of request to a model. Change a model by editing one line, no 
 
 | Route | ChatGPT | Claude | Goes first | Used for |
 |---|---|---|---|---|
-| chat | `gpt-6.2-sol`, low | Fable, low | Claude | small talk, quick facts |
-| pc | `gpt-6.2-sol`, low | Fable, low | whichever has more left | doing things on the PC and in Outlook |
-| screen | `gpt-6.3-astra`, low | Fable, low | Claude | questions about what you can see (set under `screen_help:`) |
-| board | `gpt-6.2-sol`, low | Fable, low | Claude | explaining something with a drawing (set under `whiteboard:`) |
-| writing | `gpt-6.3-astra`, low | Fable, medium | Claude | emails, summaries, explanations |
-| coding | `gpt-6.3-astra`, medium | Fable, medium | Claude | code and scripts (can write files in `workspace/`) |
-| reasoning | `gpt-6.3-astra`, high | Fable, high | whichever has more left | maths, planning, hard decisions |
+| chat | `gpt-6.2-sol`, low | Sonnet, low | Claude | small talk, quick facts |
+| pc | `gpt-6.2-sol`, low | Opus, low | whichever has more left | doing things on the PC and in Outlook |
+| screen | `gpt-6.3-astra`, low | Opus, low | Claude | questions about what you can see (set under `screen_help:`) |
+| board | `gpt-6.2-sol`, low | Opus, low | Claude | explaining something with a drawing (set under `whiteboard:`) |
+| writing | `gpt-6.3-astra`, low | Opus, medium | Claude | emails, summaries, explanations |
+| coding | `gpt-6.3-astra`, medium | Opus, medium | Claude | code and scripts (can write files in `workspace/`) |
+| reasoning | `gpt-6.3-astra`, high | Opus, high | whichever has more left | maths, planning, hard decisions |
 
 - The **router** is one quick call to Claude Sonnet (or `gpt-6-luna`) that reads the route descriptions and picks
   one. Set `router.mode: rules` to skip it and save a call.
@@ -74,12 +74,20 @@ kept in `workspace/research`. Settings are under `research:` in `config.yaml`.
 
 | Say | What happens |
 |---|---|
-| "Use my calc cards skill on this", "Make Ms Dina slides about elasticity" | Claude runs that skill in the background while you carry on |
+| "Use my flashcards skill on this", "Run essay feedback on my history essay" | Claude runs that skill in the background while you carry on |
+| "Humanize my essay", "Humanize my physics IA and grade it" | The same, when you have skills whose names say they do that, such as humanizer and ia-grader |
+| "Let me teach you a skill", "Learn a new skill called flashcards: turn my notes into questions with short answers" | He asks what is missing, shows you the skill and keeps it on your yes |
+| "Change my flashcards skill so that there are only ten", "Forget my flashcards skill" | Changes or deletes one you taught him. "Undo that" brings it back |
+| "When I say polish my essay, use my humanizer skill and then my grader skill" | From then on "polish my essay on Othello" does that. "Forget what I mean by polish my essay" ends it |
 | "What skills can you use?" | How many there are, with the list on the display |
 | "How's the skill going?", "Cancel the skill", "Try the skill again" | How it is going, stops it, or has another go |
 | "Open it", straight after he says it's done, or "Open what the skill made" | Opens what it made |
 
-Your skills come from your Claude account through Claude Code, and run just as they are written, with your files, scripts, Chrome and connectors.
+No skill comes with Jarvis: he uses the ones you have. A skill is a set of instructions for Claude on how you like something done. Those in your
+Claude account come through Claude Code by themselves. One you teach him holds what you said, word for word, and goes in `.claude/skills` in your
+home folder, so it works in Claude Code as well. If you say "this" while teaching, the text you have highlighted goes in as an example.
+
+They run just as they are written, with your files, scripts, Chrome and connectors.
 "This" is the text you have highlighted. When a skill has a question he asks it aloud, and what you say next is the answer. Your own files are left
 as they are and copies are worked on, unless you ask for the file itself to be changed. Each job has a folder in `workspace/skills`. Claude Code's
 auto mode decides what may be done without asking, and refuses what is risky or wasn't asked for. Skills need Claude.

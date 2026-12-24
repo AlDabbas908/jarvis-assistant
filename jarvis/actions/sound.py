@@ -75,6 +75,7 @@ class Sound:
         self._chosen_at: float | None = None  # when the user last said where sound should go
         self._lock = threading.Lock()
         self._turned_down: dict[str, list[float]] = {}  # program -> [its volume, what it was turned down to]
+        self._quiet = False  # turned down now. Without it, what is left there is of programs closed since
         try:
             saved = json.loads(file.read_text(encoding="utf-8")) if file else {}
             self._turned_down = {str(k): [float(v[0]), float(v[1])] for k, v in saved.items()}
@@ -208,10 +209,12 @@ class Sound:
     def quieten(self):
         """Turn the other programs down while the user talks, if they are playing on the speaker."""
         with self._lock:
-            if self._turned_down or not self.noisy():
+            if self._quiet or not self.noisy():
                 return
             try:
-                self._turned_down = {k: [v, v * QUIET] for k, v in self.windows.volumes().items() if v > 0}
+                left = {k: v[1] for k, v in self._turned_down.items()}  # one opened again is still as low as it was left
+                self._turned_down.update({k: [v, v * QUIET] for k, v in self.windows.volumes().items() if v > 0 and abs(left.get(k, 2) - v) >= 0.02})
+                self._quiet = bool(self._turned_down)
                 self._save()  # first, so they come back even if Jarvis is closed now
                 self.windows.set_volumes({k: v[1] for k, v in self._turned_down.items()})
             except Exception as e:
@@ -226,6 +229,7 @@ class Sound:
                 now = self.windows.volumes()
                 self.windows.set_volumes({k: v[0] for k, v in self._turned_down.items() if k in now and abs(now[k] - v[1]) < 0.02})
                 self._turned_down = {k: v for k, v in self._turned_down.items() if k not in now}
+                self._quiet = False
                 self._save()
             except Exception as e:
                 print(f"[sound] couldn't turn the music back up: {e}")

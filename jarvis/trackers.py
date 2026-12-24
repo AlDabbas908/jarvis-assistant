@@ -169,8 +169,14 @@ class Trackers:
         try:
             kept = json.loads(file.read_text(encoding="utf-8")) if file else {}
             self.take_in(kept.get("kept") or {}, save=False)
-        except (OSError, ValueError, AttributeError):
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError, AttributeError) as e:
+            print(f"(trackers: {file.name} couldn't be read: {e})")
+            try:  # the user's own, so it is put aside, not written over
+                file.replace(file.with_suffix(".unreadable"))
+            except OSError:
+                pass
 
     # ---------- what is kept ----------
     def shareable(self) -> dict[str, dict]:

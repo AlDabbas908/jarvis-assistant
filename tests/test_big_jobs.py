@@ -301,3 +301,12 @@ def test_through_the_brain(tmp_path):
     assert say(brain, "Open Steam and mute the sound if it's there") == "Steam is there."
     assert [c[0] for c in brain.actions.pc.calls] == ["open", "volume"]
     assert "Opening Steam" in model.prompts[-1] and model.prompts[-1].endswith("Request: Open Steam and mute the sound if it's there")
+
+
+def test_a_step_that_rests_on_one_he_declined_isnt_done():
+    r = hands()
+    add, word = Action("volume", "mute"), Action("open", "Word")
+    draft = Action("email_draft", to="Abbas", text="Hi")
+    r.run(Plan(actions=[draft, add, word], tied=[(add, draft)]))
+    assert r.answer_pending("no") == "Understood. I've left it. So I haven't gone on to mute the sound either. Opening Word."
+    assert "volume" not in did(r)

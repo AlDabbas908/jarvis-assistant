@@ -264,7 +264,7 @@ class Show:
             close = close or cx - 20 <= mx <= cx + w + 20 and cy - 20 <= my <= cy + h + 20
         self.near = ease(self.near, 0.1 if close else 1.0, 9)
         seen = self.there * self.near
-        tones = pictures.TONES["ice" if mood == "hear" and s["tones"] != "ice" else s["tones"] if s["tones"] in pictures.TONES else "gold"]
+        tones = pictures.tones_of("ice" if mood == "hear" and s["tones"] != "ice" else s["tones"])
         strong = 1 + 0.1 * math.sin(now * 2 * math.pi / 5) + (0.7 * self.loud if mood in ("talk", "hear") else 0)
         if picture is not None:
             self.card.show(picture, cx, cy, seen)

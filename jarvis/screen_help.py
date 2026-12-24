@@ -234,7 +234,7 @@ def make_screen_help(cfg: Config) -> "ScreenHelp | None":
         return None
     claude = s.get("claude") or {}
     cfg.routes[ROUTE] = Route(ROUTE, DESCRIPTION, str(s.get("model", "gpt-6.3-astra")), str(s.get("effort", "low")),
-                              ack=ACK, fast=bool(s.get("fast", True)), claude_model=str(claude.get("model", "fable")),
+                              ack=ACK, fast=bool(s.get("fast", True)), claude_model=str(claude.get("model", "opus")),
                               claude_effort=str(claude.get("effort", "low")), prefer=str(s.get("prefer", "claude")))
     return ScreenHelp()
 

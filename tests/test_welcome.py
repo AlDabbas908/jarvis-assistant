@@ -70,6 +70,12 @@ def test_answers_from_the_page_are_tidied():
     assert choices.clean(None)["name"] == "" and choices.clean({"extras": [], "vaults": 3})["vaults"] == []
 
 
+@pytest.mark.parametrize("typed", ["00962", "+962", "962", "0 962"])
+def test_a_country_code_however_it_is_written(typed):
+    raw = set_up(country=typed, extras={"whatsapp": True}).raw
+    assert raw["messages"]["country_code"] == 962 and "home" in raw["paper"]["sections"]
+
+
 def test_what_is_left_for_later():
     left = choices.left_to_do({"name": "Sam", "extras": {"toddle": True, "whatsapp": True}, "vaults": [{"subject": "Art", "folder": "C:/Art"}, {"subject": "Maths"}]}, False, True)
     assert "Sign in to Toddle" in left["card"]["text"] and "Any new WhatsApps?" in left["card"]["text"]
@@ -598,3 +604,48 @@ def test_when_it_opens(tmp_path, monkeypatch):
     assert welcome.needed(cfg)
     welcome.finish(cfg, {}, {})
     assert not welcome.needed(cfg) and welcome.needed(cfg, asked=True)
+
+
+def test_on_windows_it_opens_in_the_window_he_will_have(world, monkeypatch):
+    from jarvis.hud import window
+
+    did = []
+
+    class Window:
+        def __init__(self, bus, folder, **how):
+            did.append((folder.name, how["fullscreen"]))
+
+        def open(self, url):
+            did.append(url)
+            return True
+
+        def fill(self, on):
+            did.append(on)
+    monkeypatch.setattr(window, "AppWindow", Window)
+    monkeypatch.setattr(flow.sys, "platform", "win32")
+    world.setup._in_his_own("http://x/")
+    assert did == [("window", False), "http://x/"]
+    world.do("connect", which="claude")
+    world.do("finish", answers={"name": "Sam"})
+    until(lambda: did[-1] is True)  # and it fills the screen as his display takes its place
+
+
+def test_a_sign_in_page_opens_in_their_own_browser(world, monkeypatch):
+    opened = []
+    monkeypatch.setattr(flow.webbrowser, "open", opened.append)
+    a = world.setup.accounts[0]
+    a.link, a.join = "https://auth.openai.com/x", "file:///etc/passwd"
+    world.do("browse", which="chatgpt", page="link")
+    world.do("browse", which="chatgpt", page="join")
+    world.do("browse", which="nobody", page="link")
+    assert opened == ["https://auth.openai.com/x"]
+
+
+def test_languages_are_kept_and_shown_again():
+    from jarvis.welcome.flow import _as_set
+
+    cfg = set_up(country="52", extras={"spanish": True, "german": True})
+    assert cfg.raw["languages"]["speak"] == ["spanish", "german"] and cfg.raw["arabic"]["enabled"] is False and cfg.raw["messages"]["country_code"] == 52
+    again = _as_set(cfg)["extras"]
+    assert again["spanish"] and again["german"] and not again["arabic"] and "french" not in again
+    assert set_up().raw["languages"]["speak"] == []

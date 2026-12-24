@@ -81,6 +81,8 @@ def minutes(said: str) -> int:
     number = lambda s: _NUMBERS.get(s) or _plain_number(s)
     hours = re.search(rf"(?:({_N}) )?(?:and a half )?hours?", t)
     mins = re.search(rf"({_N}) min", t)
+    if hours and hours[1] and (part := re.fullmatch(r"(\d+) (\d+)", hours[1])):  # normalize() makes "1.5" "1 5", and "1:30" "1 30"
+        return 60 * int(part[1]) + (round(60 * float(f"0.{part[2]}")) if len(part[2]) == 1 or part[2] in ("25", "75") else int(part[2]))
     return (60 * (number(hours[1]) if hours and hours[1] else 1) if hours else 0) + half + (number(mins[1]) if mins else 0)
 
 
@@ -518,7 +520,7 @@ def make_playlist_maker(cfg, services, path: Path | None = None) -> PlaylistMake
     if not c.get("enabled", True):
         return None
     claude = getattr(services, "claude", None)
-    model, effort = str(c.get("model") or "fable").lower(), str(c.get("effort") or "low")
+    model, effort = str(c.get("model") or "opus").lower(), str(c.get("effort") or "low")
     model = "claude-sonnet" if "haiku" in model else model if model.startswith("claude-") else f"claude-{model}"
 
     def ask(prompt: str, schema: dict, may, see):

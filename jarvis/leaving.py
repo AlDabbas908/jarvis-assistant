@@ -236,6 +236,10 @@ class Leaving:
             self.auto, self.used = bool(d.get("auto", True)), list(d.get("used", ["", 0]))
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             print(f"(when to leave: starting afresh, {self.file.name} couldn't be read: {e.__class__.__name__})")
+            try:  # the user's own, so it is put aside, not written over
+                self.file.replace(self.file.with_suffix(".unreadable"))
+            except OSError:
+                pass
 
     def _save(self):
         with self._lock:

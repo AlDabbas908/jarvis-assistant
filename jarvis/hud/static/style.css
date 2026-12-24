@@ -1,0 +1,29 @@
+/* "Name and style" in his settings (style.js). */
+.names { display: grid; gap: 6px; padding: 8px 2px 14px; border-bottom: 1px solid var(--rule); }
+.names p { font-size: 15px; color: var(--soft); }
+.names .fair, .names .poor { color: var(--work); }
+.names div { display: flex; flex-wrap: wrap; gap: 6px; }
+.names button { min-height: 34px; padding: 3px 13px; border: 1px solid var(--rule); border-radius: 3px; }
+.names button:hover { border-color: var(--ink); }
+.setting.wide { grid-template-columns: 1fr; gap: 10px; }
+.voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.voices > div { display: flex; align-items: stretch; border: 1px solid var(--rule); border-radius: 3px; }
+.voices > div:hover { border-color: var(--soft); }
+.voices > .on { border-color: var(--theme); background: var(--wash); }
+.voices .voice-take { flex: 1; min-width: 0; padding: 7px 12px; text-align: left; }
+.voices .voice-take b, .voices .voice-take span { display: block; line-height: 1.3; }
+.voices .voice-take span { font-size: 15px; color: var(--soft); }
+.voices .on .voice-take b { color: var(--theme); }
+.voices .voice-play { width: 44px; color: var(--soft); display: grid; place-items: center; }
+.voices .voice-play:hover, .voices .voice-play[data-on] { color: var(--theme); }
+.voices .voice-play svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.colours { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.colours > button { width: 34px; height: 34px; border-radius: 50%; background: var(--c); border: 3px solid var(--bg); outline: 1px solid var(--rule); }
+.colours > button:hover { outline-color: var(--ink); }
+.colours > button[aria-pressed="true"] { outline: 2px solid var(--ink); }
+.colours > button:focus-visible { outline: 2px solid var(--hear); outline-offset: 2px; }
+.colours label { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 4px; min-height: 36px; border: 1px solid var(--rule); border-radius: 18px; cursor: pointer; font-size: 15px; }
+.colours label:hover { border-color: var(--ink); }
+.colours .on { border: 2px solid var(--ink); }
+.setting .colours input[type="color"] { width: 28px; min-height: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.setting:has(+ .names) { border-bottom: 0; padding-bottom: 2px; }

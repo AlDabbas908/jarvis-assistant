@@ -166,10 +166,10 @@ def when_said(e: dict, now: datetime) -> str:
     return f"{day_said(e['start'].date(), now)}{', all day' if e['all_day'] else ' at ' + clock(e['start'])}"
 
 
-def moved(name: str, start: datetime, now: datetime, new: datetime | None = None, minutes: int = 0, subject: str = "") -> str:
-    """The question before an event is changed. `name` says which it is and when it is now: "Padel, at 7 PM,"."""
+def moved(name: str, start: datetime, now: datetime, new: datetime | None = None, minutes: int = 0, subject: str = "", all_day: bool = False) -> str:
+    """The question before an event is changed. `name` says which it is and when it is now: "Padel, at 7 PM,". all_day: it still is."""
     if new:
-        where = clock(new) if new.date() == start.date() else f"{day_said(new.date(), now).removeprefix('on ')} at {clock(new)}"
+        where = day_said(new.date(), now).removeprefix("on ") if all_day else clock(new) if new.date() == start.date() else f"{day_said(new.date(), now).removeprefix('on ')} at {clock(new)}"
         asks = f"Move {name} to {where}"
         extra = [f"make it {say_length(timedelta(minutes=minutes))} long"] if minutes else []
         extra += [f"call it {subject}"] if subject else []

@@ -33,10 +33,36 @@ NOW = datetime(2026, 12, 22, 14, 20)  # a Tuesday
     ("remind me to put Word on my Mac at 5", "reminder", "22 17:00", "put Word on your Mac"), ("remind me at 5 about the photos on my phone", "reminder", "22 17:00", "about the photos on your phone"),
     ("wake me up at 7", "alarm", "23 07:00", ""), ("set an alarm for 6:30 tomorrow", "alarm", "23 06:30", ""),
     ("wake me up in two hours", "alarm", "22 16:20", ""),
+    ("remind me at five to six to call mum", "reminder", "22 17:55", "call mum"), ("remind me to call mum at ten past seven", "reminder", "22 19:10", "call mum"),
+    ("wake me up at twenty five to 1", "alarm", "23 00:35", ""), ("remind me at 10 to 7 in the evening to eat", "reminder", "22 18:50", "eat"),
+    ("remind me at five to call six people", "reminder", "22 17:00", "call six people"),
+    ("remind me tonight at 12 to sleep", "reminder", "23 00:00", "sleep"), ("wake me up tomorrow night at 1", "alarm", "24 01:00", ""),
+    ("set an alarm for friday night at half past 12", "alarm", "26 00:30", ""), ("remind me at 12 at night to sleep", "reminder", "23 00:00", "sleep"),
+    ("remind me at two at night to sleep", "reminder", "23 02:00", "sleep"), ("remind me at 11 at night to sleep", "reminder", "22 23:00", "sleep"),
+    ("remind me at quarter to 12 at night to sleep", "reminder", "22 23:45", "sleep"), ("remind me at five to 12 at night to sleep", "reminder", "22 23:55", "sleep"),
 ])
 def test_parse(said, kind, due, what):
     r = parse(said, NOW)
     assert (r.kind, r.at.strftime("%d %H:%M"), r.what) == (kind, due, what)
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows takes its time zone from its settings")
+def test_in_eight_hours_in_the_night_the_clocks_change(monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/London")
+    time.tzset()
+    try:
+        assert parse("wake me up in 8 hours", datetime(2027, 3, 27, 23, 0)).at == datetime(2027, 3, 28, 8, 0)
+        assert parse("wake me up in 8 hours", datetime(2027, 10, 30, 23, 0)).at == datetime(2027, 10, 31, 6, 0)
+        assert parse("remind me in 20 minutes to sleep", datetime(2027, 10, 31, 1, 50)).at == datetime(2027, 10, 31, 2, 10)  # 1:10 comes again, but has gone by
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_tonight_said_after_midnight():
+    late = datetime(2026, 12, 23, 0, 30)
+    assert parse("remind me tonight at 1 to sleep", late).at == datetime(2026, 12, 23, 1)
+    assert parse("remind me tonight at 12 to sleep", late).at == datetime(2026, 12, 24)
 
 
 @pytest.mark.parametrize("said", [
@@ -72,6 +98,12 @@ def test_saved_and_mentioned_if_missed(tmp_path):
     [due] = r.take_due()
     assert r.announcement(due) == "While I was away, sir, I was to remind you: eat, at 2:30 PM."
     assert json.loads((tmp_path / "r.json").read_text()) == []
+
+
+def test_a_broken_file_is_put_aside(tmp_path):
+    (tmp_path / "r.json").write_text('[{"due": "2026-12-23T07:00:00", "kind": "alarm"', encoding="utf-8")
+    Reminders(tmp_path / "r.json", now=lambda: NOW).handle("set a timer for ten minutes")
+    assert "2026-12-23T07:00:00" in (tmp_path / "r.unreadable").read_text(encoding="utf-8")
 
 
 def test_spoken_when_due_and_alarm_stops_once_answered(monkeypatch):

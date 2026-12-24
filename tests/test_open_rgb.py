@@ -269,3 +269,14 @@ def test_two_of_the_same_name_are_told_apart():
         t.devices()
     assert [d.leds[0][0] for d in two] == [1, 2] and not server.trouble
     server.close()
+
+
+def test_lights_dimmed_to_nothing_come_on_when_he_says_so(tmp_path):
+    server = FakeOpenRGB([Device("Keyboard", [mode("Direct", 1, open_rgb.PER_LED | open_rgb.BRIGHTNESS, bright=(0, 100, 0), source=1)], leds=3)])
+    try:
+        lights = Open(tmp_path / "lights.json", port=server.port)
+        assert lights.state() == "off"
+        lights.on()
+        assert lights.state() == "on"
+    finally:
+        server.close()

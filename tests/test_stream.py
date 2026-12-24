@@ -4,11 +4,13 @@ import sys
 import threading
 import time
 
+import psutil
 import pytest
 from conftest import on_a_busy_computer
 
 from jarvis import main as jmain
 from jarvis.brain import Brain
+from jarvis.codex_backend import CodexError, run_codex
 from jarvis.codex_server import CodexServer
 from jarvis.config import load_config
 from jarvis.router import Decision
@@ -99,6 +101,35 @@ def test_app_server_retries_without_fast_mode_when_refused(tmp_path):
         ask.close()
     tiers = [c["params"].get("serviceTier") for c in sent(exe) if c["method"] == "thread/start"]
     assert tiers == ["fast", None]
+
+
+@posix_only
+def test_an_app_server_that_would_not_start_is_not_left_running(tmp_path):
+    exe = tmp_path / "codex"
+    exe.write_text(FAKE_SERVER.replace('"result": {"userAgent": "fake"}', '"error": {"message": "not now"}').replace("threads = {}", "log.write(str(__import__('os').getpid())); log.flush()"))
+    exe.chmod(0o755)
+    ask = CodexServer(workdir=tmp_path / "ws", command=str(exe), fallback=lambda prompt, **kw: "From exec.")
+    assert ask("hi", model="m") == "From exec."
+    pid = int((tmp_path / "codex.log").read_text().split("{")[0])
+    assert not psutil.pid_exists(pid)
+
+
+@posix_only
+@pytest.mark.parametrize("ending", ["sys.exit()", """send({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": "turn-1", "status": "failed", "error": {"message": "it broke"}}}}); continue"""],
+                         ids=["it stopped", "it failed"])
+def test_a_job_on_files_that_had_begun_is_not_done_over(tmp_path, ending):
+    exe, again = tmp_path / "codex", []
+    work = """send({"method": "item/started", "params": {"threadId": tid, "item": {"type": "commandExecution", "id": "x1"}}}); """
+    exe.write_text(FAKE_SERVER.replace('text = p["input"]', work + ending + '\n        text = p["input"]'))
+    exe.chmod(0o755)
+    ask = CodexServer(workdir=tmp_path / "ws", command=str(exe), timeout=20, fallback=lambda prompt, **kw: again.append(prompt) or "Done.")
+    try:
+        with pytest.raises(CodexError) as e:
+            ask("add a line to the list", model="m", effort="high", sandbox="workspace-write", service_tier="fast")
+    finally:
+        ask.close()
+    assert e.value.begun  # so it doesn't go to the other service either
+    assert not again and [c["method"] for c in sent(exe)].count("turn/start") == 1
 
 
 def test_falls_back_to_codex_exec_when_the_app_server_is_missing(tmp_path):
@@ -303,3 +334,16 @@ def test_images_reach_the_exec_fallback(tmp_path):
     ask("look", model="m", images=["a.png"])
     ask("no picture", model="m")
     assert calls[0]["images"] == ["a.png"] and "images" not in calls[1]
+
+
+@posix_only
+def test_codex_that_took_too_long_does_not_work_on(tmp_path):
+    exe = tmp_path / "codex"  # what npm installs is a script that starts the real one
+    exe.write_text("#!/bin/sh\nsh -c 'sleep 2; echo changed > \"$0\"' " + str(tmp_path / "file.txt") + "\n")
+    exe.chmod(0o755)
+    t = time.monotonic()
+    with pytest.raises(CodexError) as e:
+        run_codex("change the file", model="m", sandbox="workspace-write", workdir=tmp_path / "ws", command=str(exe), timeout=1)
+    assert e.value.kind == "timeout" and time.monotonic() - t < 1.9
+    time.sleep(1.5)
+    assert not (tmp_path / "file.txt").exists()

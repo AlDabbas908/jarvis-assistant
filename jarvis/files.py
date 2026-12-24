@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -83,14 +84,14 @@ _PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_]+")
 
 def _plainest(word: str) -> str:
     w = _SHORT.get(word.lower(), word.lower())
-    if w.isdigit():
+    if w.isdecimal():  # not "₂", which int() won't take
         return str(int(w))
     return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
 
 
 def words_in(name: str) -> list[str]:
     """ "chem_unit4Notes" -> ["chemistry", "unit", "4", "note"]"""
-    return [_plainest(p) for p in _PARTS.findall(name)]
+    return [_plainest(p) for p in _PARTS.findall(unicodedata.normalize("NFC", name))]  # a Mac can write "é" as an e and an accent
 
 
 @dataclass
@@ -289,7 +290,8 @@ _LIST = re.compile(r"(?:show me |tell me |list )?(?:what|which files?|everything
 _ELSEWHERE = re.compile(
     r"\be-?mails?\b|\b(inbox|calendar|tabs?|timers?|reminders?|settings?|pipelines?|playlists?|songs?|albums?|website|web ?page)\b|"
     r"\b(?:on|in|from|off|at) (?:my |the |our )?(?:toddle|google|classroom|drive|web|internet|youtube|online|spotify|netflix|"
-    r"amazon|outlook|teams|whatsapp|instagram|github|screen|display|wikipedia)\b|\bonline\b")
+    r"amazon|outlook|teams|whatsapp|instagram|github|screen|display|wikipedia)\b|\bonline\b|"
+    r"\band (?:print|save|delete|copy|move|rename|convert|share|send|summari[sz]e|translate|zip) (?:it|them|that)\b")  # a second step
 _DID = re.compile(r"\b(?:that |which )?i(?:'ve| have| was| had| am|'m)?(?: been)?(?P<just> just| last| recently)? ?"
                   r"(?P<did>downloaded|saved|made|created|wrote|written|edited|changed|worked on|working on|writing|editing|got)\b(?: last)?")
 _LATEST = re.compile(r"\b(?:latest|newest|most recent|last|recent)\b")
@@ -358,6 +360,7 @@ def parse(text: str, now: datetime, known=lambda what: None, told: bool = False)
     told: it is a description of a file ("latest English essay"), not something said out of the blue."""
     t = re.sub(r"\s+", " ", plain(text).lower().replace("’", "'"))
     t = re.sub(r"^(?:find|get|locate|look for) and (?:open|show me) ", "open ", t)
+    t = re.sub(r"^(?:look|search|dig|go) (?:through|in|around|around in) (?:all )?(?:my |the )?(?:stuff|things|files|computer|pc|laptop|mac) (?:for|and find|to find) ", "find ", t)
     if told:
         want, what, verb = Want(), t, "open"
     else:

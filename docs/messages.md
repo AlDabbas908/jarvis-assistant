@@ -50,7 +50,9 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 
 ## Reading your WhatsApp
 
-- "Any new WhatsApps?" says who wrote and what, busy groups in a few words. "What did Abbas say?" reads one person or group.
+- "Any new WhatsApps?" says who wrote and what, busy groups in a few words. "What did Abbas say?" is about one person or group.
+  He sums up what they wrote, and the messages themselves are on the display. Only a few words, like "yes, two left", are said as they
+  are. For the rest say "read it out word for word". Emoji and links are never said: a link is just "a link".
   "Did my message to Abbas arrive?" or "has Abbas read it?" checks the ticks. New ones are also in your daily briefing.
 - After that, ask about it in your own words ("did he say which IA is left?") or say "any earlier messages?" to go further
   back, a few at a time. He can only name photos.
@@ -60,11 +62,11 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   if getting the sound could mark it as played. Jarvis saves no audio. Only the transcript goes to a model with no tools
   for the summary or your question. He clears the words and card after two minutes or when you move to another chat.
 - **Read ticks:** what is new comes from WhatsApp's list of chats, so nobody sees that you've read it. That list only has the
-  last message of each chat. If someone sent several, he reads you the last and asks before opening the chat for the rest,
+  last message of each chat. If someone sent several, he tells you the last and asks before opening the chat for the rest,
   because then they can see you've read them.
 - **Privacy:** he looks only when you ask, when you ask for a briefing, or for people you picked (below), with no window. The messages are said and shown on
-  the HUD, and don't go into the logs, his memory or the lock screen. Only when you ask a question about a text chat is that
-  chat sent to Claude or ChatGPT, to answer it. Nothing written in a message is ever taken as an instruction. Switch it off with `messages: read: false`.
+  the HUD, and don't go into the logs, his memory or the lock screen. To sum messages up, also for the briefing and heads-ups, or to answer a
+  question about a chat, they are sent to Claude or ChatGPT. Asking for them word for word sends nothing. Nothing written in a message is ever taken as an instruction. Switch it off with `messages: read: false`.
 
 ## Who needs a reply, and what to say back
 
@@ -96,7 +98,7 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 
 ## WhatsApp heads-ups
 
-- "Tell me when Abbas messages me" and Jarvis speaks up a few seconds after he writes, with what he wrote. It works for a
+- "Tell me when Abbas messages me" and Jarvis speaks up a few seconds after he writes, with the point of it. It works for a
   few people at once, a group, or "anyone" (everyone but groups and muted chats). "Tell me when Abbas replies" is for one message.
 - Then just answer, with no "Hey Jarvis": "reply that I'm on my way" or only "reply". He reads it back and sends it after your
   yes. He listens for about seven seconds and ignores anything else he hears. With music playing, say "Hey Jarvis" first.
@@ -105,4 +107,4 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 - "Who are you watching for on WhatsApp?", "stop telling me when Abbas messages me", "stop the WhatsApp heads-ups".
 - While someone is picked, WhatsApp's list of chats stays open in his own Chrome with no window. It takes about 650 MB of
   memory, closes during games, doesn't show you as online and doesn't mark anything as read. The names are kept in his workspace folder,
-  the messages nowhere, and no model sees them. Switch it off with `messages: alerts: false`.
+  the messages nowhere. What the people you picked write goes to ChatGPT or Claude to be summed up, nobody else's. Switch it off with `messages: alerts: false`.

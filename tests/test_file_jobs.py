@@ -425,6 +425,36 @@ def test_names_that_change_places_and_a_failure_half_way(here, monkeypatch):
     assert names(here) == ["1.txt", "2.txt"] and a.read_text() == "b"
 
 
+def test_only_the_capitals_of_a_name_change_on_a_mac(here, monkeypatch):
+    """Its disk takes "petra.txt" and "Petra.txt" for the same file, which this one doesn't."""
+    a, b, there, stat = here / "petra.txt", here / "Petra.txt", os.path.lexists, os.lstat
+    a.write_text("a")
+    here_now = lambda p: next((q for q in here.iterdir() if q.name.lower() == Path(p).name.lower()), Path(p))
+    monkeypatch.setattr(os.path, "lexists", lambda p: there(here_now(p)))
+    monkeypatch.setattr(os, "lstat", lambda p, **kw: stat(here_now(p), **kw))
+    move([(a, b)])
+    assert [p.name for p in here.iterdir()] == ["Petra.txt"] and b.read_text() == "a"
+
+
+def test_a_photo_with_more_pixels_than_pillow_likes(jarvis, here, monkeypatch):
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # a phone's 200 megapixels are over the real one
+    pick(jarvis, photo(here / "a.jpg"), photo(here / "b.jpg"))
+    assert "2 files renamed" in say(jarvis, "rename these to Petra trip")
+    assert names(here) == ["Petra trip 1.jpg", "Petra trip 2.jpg"]
+
+
+def test_two_of_the_same_name_are_undone_and_brought_back(jarvis, here):
+    for n, size in (("Rome", (40, 30)), ("Petra", (30, 40))):
+        (here / n).mkdir()
+        photo(here / n / "1.jpg", size)
+    pick(jarvis, here / "Rome" / "1.jpg", here / "Petra" / "1.jpg")
+    say(jarvis, "turn each of these into a PDF")
+    was = [(here / n / "1.pdf").read_bytes() for n in ("Rome", "Petra")]
+    assert say(jarvis, "undo that").startswith("Undone") and not (here / "Rome" / "1.pdf").exists()
+    say(jarvis, "put it back")
+    assert [(here / n / "1.pdf").read_bytes() for n in ("Rome", "Petra")] == was
+
+
 def test_undo_leaves_out_what_has_gone_and_never_goes_over_a_file(jarvis, here):
     for n in "ab":
         (here / f"{n}.txt").write_text(n)

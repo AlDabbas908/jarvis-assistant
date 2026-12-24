@@ -5,9 +5,9 @@ const $ = (id) => document.getElementById(id);
 
 const PANEL_NAMES = {
   task: "Steps", view: "Live view", card: "Card", weather: "Weather", system: "System",
-  models: "Models", log: "Conversation", timers: "Reminders", pipelines: "Routines", guide: "What I can do", needs: "Needs you",
+  models: "Models", log: "Conversation", timers: "Reminders", pipelines: "Routines", guide: "What I can do", needs: "Needs you", settings: "Settings",
 };
-const data = { weather: null, away: null, wxDay: "", system: null, routes: [], router: null, lists: { timers: [], pipelines: [], events: null, usage: [], needs: { items: [], sure: false } }, log: [], guide: null };
+const data = { weather: null, away: null, wxDay: "", system: null, routes: [], router: null, lists: { timers: [], pipelines: [], events: null, usage: [], needs: { items: [], sure: false } }, log: [], guide: null, settings: null };
 
 const WX = {
   clear: '<circle cx="32" cy="32" r="11"/><path d="M32 8v7M32 49v7M8 32h7M49 32h7M15 15l5 5M44 44l5 5M15 49l5-5M44 20l5-5"/>',
@@ -23,7 +23,7 @@ const wxIcon = (key, day = true) => WX[key === "clear" && !day ? "moon" : key] |
 const pct = (v) => Math.max(0, Math.min(100, v));
 function left(due) {
   const s = Math.max(0, Math.round((new Date(due) - Date.now()) / 1000));
-  if (s >= 86400) return new Date(due).toLocaleDateString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  if (s >= 86400) return new Date(due).toLocaleDateString(undefined, { weekday: "short", ...(s >= 6 * 86400 && { day: "numeric", month: "short" }), hour: "2-digit", minute: "2-digit" });
   if (s >= 3600) return new Date(due).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
@@ -46,14 +46,14 @@ const PANEL = {
   },
   view(stage) {
     const v = stage.view;
-    if (!v) return { title: "Live view", html: '<p class="empty">Jarvis isn\'t using the screen.</p>' };
+    if (!v) return { title: "Live view", html: '<p class="empty">I\'m not using the screen.</p>' };
     const at = v.marks.filter((m) => m.x != null);
     const spots = at.map((m, i) => `<i class="spot${i < at.length - 1 ? " old" : ""}" style="left:${m.x * 100}%;top:${m.y * 100}%"></i>`).join("");
     const last = v.marks[v.marks.length - 1];
     const busy = stage.task && stage.task.state === "working";
     return {
       title: v.window || "Your screen", side: `Look ${v.n}`,
-      html: (v.picture ? `<div class="shot"><img src="${DEMO ? demoShot() : `/api/view.jpg?n=${v.n}`}" alt="What Jarvis sees">${spots}</div>` : "") +
+      html: (v.picture ? `<div class="shot"><img src="${DEMO ? demoShot() : `/api/view.jpg?n=${v.n}`}" alt="What ${esc(hud.name)} sees">${spots}</div>` : "") +
         `<div class="under"><p>${esc(last ? last.label : v.say || "Looking")}</p>${busy ? '<button class="btn" data-say="stop">Stop</button>' : ""}</div>`,
     };
   },
@@ -118,8 +118,8 @@ const PANEL = {
   models() {
     return {
       title: "Which model does what",
-      html: `${usageRows()}<div class="rows">${data.routes.map((r) => `<div class="row${hud.route === r.name ? " on" : ""}"><b>${esc(r.name === "pc" ? "PC" : r.name[0].toUpperCase() + r.name.slice(1))}</b>` +
-        `<span class="fig">${esc(r.model)}</span><span class="soft">${esc(r.description.split(". ")[0].slice(0, 80))}</span><span class="soft">${esc(r.effort)}${r.fast ? ", fast" : ""}</span></div>`).join("")}</div>`,
+      html: `${usageRows()}<div class="rows jobs">${data.routes.map((r) => `<div class="row${hud.route === r.name ? " on" : ""}"><b>${esc(r.title)}</b><span>${esc(r.by)}</span>` +
+        `<span class="soft">${esc(r.about)}</span><span class="soft">${esc(r.how)}</span></div>`).join("")}</div>`,
     };
   },
   log() {
@@ -174,8 +174,10 @@ PANEL.guide = (stage) => {
 /* ---------------- drawing them ---------------- */
 const drawn = {};  // panel -> what is on screen now, so unchanged ones are left alone (scroll, selection)
 function renderStage() {
+  const byKeys = $("stage").contains(document.activeElement) && Easy.byKeys(document.activeElement);  // whoever is in a panel that goes is put in the next
   const s = hud.stage, box = $("stage"), open = s.panels, self = document.querySelector(".self"), was = self.getBoundingClientRect();
-  document.body.dataset.colour = s.colour;
+  tint(s.colour); document.body.dataset.colour = s.colour;
+  if (s.colour[0] === "#") document.body.style.setProperty("--own", `rgb(${TONES[s.colour][1]})`);
   solid.stage(s);
   $("scene").classList.toggle("showing", open.length > 0);
   box.dataset.count = open.length;
@@ -183,17 +185,17 @@ function renderStage() {
   const reading = s.card && (s.card.key || s.card.title), turned = were.has("card") && open.includes("card") && box.reading !== reading;
   box.reading = reading;
   if (turned) { absorb(box.querySelector('[data-panel="card"]')); fresh.push(box.querySelector('[data-panel="card"]')); }
-  const lead = s.focus || (s.guide && s.guide.newest && !open.includes("view") ? "guide" : null) || ["view", "card", "guide", "task", "log"].find((p) => open.includes(p)) || open[0];
+  const lead = s.focus || (s.guide && s.guide.newest && !open.includes("view") ? "guide" : null) || ["view", "card", "settings", "guide", "task", "log"].find((p) => open.includes(p)) || open[0];
   const order = [...open].sort((a, b) => (b === lead) - (a === lead));
   for (const el of [...box.children]) if (!open.includes(el.dataset.panel)) { absorb(el); delete drawn[el.dataset.panel]; el.remove(); }
   // One big thing stands beside him. Several small ones stand either side, with him between them.
-  const big = ["view", "card", "guide"].includes(lead) || !!s.focus, flanked = order.length > 1 && order.length < 5 && !big;
+  const big = ["view", "card", "guide", "settings"].includes(lead) || !!s.focus, flanked = order.length > 1 && order.length < 5 && !big;
   $("scene").classList.toggle("flanked", flanked);
   order.forEach((name, i) => {
     let el = box.querySelector(`[data-panel="${name}"]`);
     if (!el) {
       el = document.createElement("article");
-      el.className = "panel"; el.dataset.panel = name;
+      el.className = "panel"; el.dataset.panel = name; el.tabIndex = -1; el.setAttribute("role", "region");
       el.innerHTML = `<header><h2></h2><small></small><span class="tool"></span><button class="x" type="button" aria-label="Close">${svg(STEP_ICON.failed)}</button></header><div class="body"></div>`;
       fresh.push(el);
     }
@@ -212,19 +214,22 @@ function renderStage() {
   clearTimeout(box.flow); box.flow = setTimeout(() => box.classList.remove("flowing"), 900);
   for (const el of box.children) if (!fresh.includes(el) && were.has(el.dataset.panel)) glide(el, were.get(el.dataset.panel));
   fresh.forEach((el, i) => emerge(el, i * 90));
-  $("shelf").innerHTML = Object.entries(PANEL_NAMES).filter(([p]) => !["task", "view", "card", "guide"].includes(p) || s[p])
-    .map(([p, n]) => `<button type="button" data-panel="${p}" aria-pressed="${open.includes(p)}">${n}</button>`).join("");
+  Easy.keep($("shelf"), () => { $("shelf").innerHTML = Object.entries(PANEL_NAMES).filter(([p]) => p !== "settings" && (!["task", "view", "card", "guide"].includes(p) || s[p]))
+    .map(([p, n]) => `<button type="button" data-panel="${p}" aria-pressed="${open.includes(p)}">${n}</button>`).join(""); });
+  if (byKeys && !box.contains(document.activeElement)) (box.firstElementChild || $("ask-input")).focus({ preventScroll: true });
 }
 function drawPanel(name, el = document.querySelector(`.panel[data-panel="${name}"]`)) {
   if (!el) return;
   const p = PANEL[name](hud.stage), key = JSON.stringify(p);
   if (drawn[name] === key) return p.after?.(el.querySelector(".body"));  // the same drawing, further on
   drawn[name] = key;
-  el.querySelector("h2").textContent = p.title;
+  el.querySelector("h2").textContent = p.title; el.setAttribute("aria-label", p.title);
   el.querySelector("small").textContent = p.side || "";
-  el.querySelector(".tool").innerHTML = p.tool || "";
-  const body = el.querySelector(".body");
-  body.innerHTML = p.html;
+  const body = el.querySelector(".body"), held = body.contains(document.activeElement) && document.activeElement.dataset.hold;
+  Easy.keep(el, () => {
+    el.querySelector(".tool").innerHTML = p.tool || ""; body.innerHTML = p.html;
+    if (held) body.querySelector(`[data-hold="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });  // whoever goes by keyboard stays where they were
+  });
   p.after?.(body);
   if (p.bottom) body.scrollTop = body.scrollHeight;
   if (el.isConnected) threads();

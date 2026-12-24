@@ -6,19 +6,23 @@ How to install, update and remove Jarvis, and what to do when something doesn't 
 
 ## With the installer
 
-This needs no Git, no Python and no administrator. You need a computer with a microphone and speakers, about 5 GB of space, and
+This needs no Git, no Python and no administrator. You need about 5 GB of space, a microphone and speakers (without them you type, and read his answers), and
 **your own ChatGPT or Claude account**: one is enough. Claude needs a paid plan. With a free ChatGPT account he works, with simpler answers.
 
 **Windows 10 or 11**
 
 1. Download `Jarvis-Setup.exe` from the [releases page](../../../releases/latest) and open it.
 2. Windows doesn't know who made it, so it may say **"Windows protected your PC"**. Press **More info**, then **Run anyway**.
-3. Press Install. It fetches what he is made of, about 250 MB, and his voice and hearing (600 MB) follow while he shows you round. With an NVIDIA graphics card it asks whether to use it (2 GB more).
+3. Press Next. It fetches what he is made of, about 250 MB, and his voice and hearing (600 MB) follow while he shows you round. With an NVIDIA graphics card it asks whether to use it (2 GB more).
 
 **Mac (macOS 13 or newer)**
 
 1. Open Terminal: press Command Space, type Terminal, press Return.
-2. Copy the one line for Macs from the [releases page](../../../releases/latest), paste it there and press Return.
+2. Paste this line there and press Return:
+
+   ```sh
+   curl -fsSL https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/install-mac.sh | bash
+   ```
 
 Or download `Jarvis-Mac.zip`, open it, and open `Install Jarvis`. macOS blocks that the first time: choose Done, then press
 **Open Anyway** in System Settings, Privacy & Security, and open it again. The line in Terminal avoids this.
@@ -34,8 +38,8 @@ in on each maker's own page, and he never sees a password.
   is laid out like `config.yaml`, which explains every setting, and wins over it.
 - **Your own routines:** teach him one ("when I say movie night, ..."), then "**share my movie night routine**" puts a file in Downloads for a friend.
   They say "**add the routine in my Downloads**". He says what it does, step by step, and asks before he adds it.
-- **Removing him:** Windows Settings, Apps, Installed apps, Jarvis, Uninstall. On a Mac, open `Remove Jarvis` in his folder. Your vaults, notes and
-  routines move to "From Jarvis" in your Documents, unless you say to delete them.
+- **Removing him:** Windows Settings, Apps, Installed apps, Jarvis, Uninstall. On a Mac, open `Remove Jarvis` in his folder. Your vaults, notes,
+  routines, reminders and lists move to "From Jarvis" in your Documents, unless you say to delete them.
 
 ## Updating himself
 
@@ -65,8 +69,12 @@ one short question to Claude (or ChatGPT) per update. Turn it off under `updates
 
 ## Troubleshooting
 
+If you installed him with the installer, say or type "**run your setup**" first: it signs you in again and puts back what is missing. The lines
+about `codex` and `claude` below are for running him from the code.
+
 | Problem | Fix |
 |---|---|
+| Your microphone isn't found | Type to him at the bottom of his window. He listens as soon as one is plugged in |
 | `Could not find 'codex'` | Run `npm install -g @openai/codex`, open a new terminal |
 | "Run `codex login`" | Run `codex login`, choose Sign in with ChatGPT |
 | Model not available | Your plan may not include it. `codex debug models`, then edit `config.yaml` |
@@ -100,18 +108,18 @@ Ask "is everything working?", "is Claude down?" or "are you online?" and he says
 
 ## Running him from the code
 
-- Windows 10 or 11, or a Mac (see [On a Mac](#on-a-mac)), with a microphone and speakers
-- A ChatGPT plan. **Plus or higher is strongly recommended**: Free and Go only get the small
-  GPT-6 Luna model with light limits, so every `model:` in `config.yaml` would have to be `gpt-6-luna`.
+- Windows 10 or 11, or a Mac (see [On a Mac](#on-a-mac))
+- A ChatGPT account or a paid Claude plan. With ChatGPT, **Plus or higher is strongly recommended**: Free and Go only get the small
+  GPT-6 Luna model with light limits.
 - [Python 3.12 or newer](https://www.python.org/downloads/) (tick "Add Python to PATH")
-- [Node.js LTS](https://nodejs.org/) (needed to install the Codex CLI)
+- [Node.js LTS](https://nodejs.org/) (needed to install the Codex CLI, so not with Claude alone)
 
 ## Setup (about 10 minutes)
 
 Open **PowerShell** and run:
 
 ```powershell
-# 1. Install the Codex CLI and sign in with your ChatGPT account
+# 1. Install the Codex CLI and sign in with your ChatGPT account (skip 1 and 2 if you only use Claude)
 npm install -g @openai/codex
 codex login          # choose "Sign in with ChatGPT"; a browser window opens
 
@@ -129,7 +137,7 @@ pip install -r requirements.txt
 If PowerShell refuses to run `Activate.ps1`, run
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again.
 
-Optional, to add Claude: [install Claude Code](https://code.claude.com/docs/en/setup), run `claude`
+To add Claude, or use only Claude: [install Claude Code](https://code.claude.com/docs/en/setup), run `claude`
 once and sign in with your own Claude plan. Jarvis finds it the next time he starts.
 
 ## Run it

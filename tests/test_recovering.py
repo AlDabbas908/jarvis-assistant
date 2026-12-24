@@ -138,7 +138,7 @@ def test_cutting_in_leaves_no_thread_behind(monkeypatch):
     deadline = time.time() + 2
     while threading.active_count() > before and time.time() < deadline:
         time.sleep(0.02)
-    assert threading.active_count() == before
+    assert threading.active_count() <= before  # one of an earlier test may have ended meanwhile
 
 
 # ---------- the microphone ----------
@@ -324,3 +324,22 @@ def test_mute_falls_back_to_the_key_when_windows_wont():
     p.tap, p.set_mute = lambda *a: tapped.append(a[0]), no
     p.volume("mute")
     assert tapped == ["volume_mute"]
+
+
+def test_a_computer_without_a_microphone_is_one_where_it_has_yet_to_be_plugged_in(monkeypatch, capsys):
+    sd, news = Inputs(), []
+    sd.plugged = False
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(voice_in, "MIC_RETRY", 0.0)
+    with pytest.raises(OSError):
+        voice_in.Microphone()  # the setup asks, to say so
+    mic = voice_in.Microphone(on_change=news.append, wait=True)
+    assert not mic.there and mic.silent_for() == 0
+    frames = mic.frames()
+    for _ in range(3):
+        assert not next(frames).any()
+    assert not news and capsys.readouterr().out.count("no microphone") == 1  # not said again at every try
+    mic.close()
+    sd.plugged = True
+    next(frames)
+    assert mic.there and news == [True]

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..actions import apps as names
 from ..actions.pc import EXE_NAMES, ActionError, WindowsPC, pick_window
-from . import ask_to_allow, native, osa
+from . import TERMINAL, ask_to_allow, native, osa
 
 FOLDERS = (Path("/Applications"), Path.home() / "Applications", Path("/System/Applications"), Path("/System/Library/CoreServices/Applications"))
 FINDER = Path("/System/Library/CoreServices/Finder.app")
@@ -179,7 +179,7 @@ class MacPC(WindowsPC):
         self._open(target)
 
     def open(self, what: str) -> str:
-        found = self.resolve(what)
+        found = self._found(what)
         if found and found[0] in ("app", "folder"):
             self._start(found[2])
             return found[1]
@@ -216,8 +216,10 @@ class MacPC(WindowsPC):
         native.raise_window(window, w["pid"])
 
     def close_front(self) -> str:
+        from ..actions.windows import BROWSERS, HIS_APP, is_display
+
         w = next(iter(native.on_screen()), None)
-        if not w or own_window(w):
+        if not w or own_window(w) or native.exe_of(w["app"]) in BROWSERS | {HIS_APP} and is_display(w["title"]):
             return ""
         window = native.ax_windows(w["pid"]).get(w["id"])
         if window is None or not native.press_close(window):
@@ -234,7 +236,7 @@ class MacPC(WindowsPC):
         apps = [a for a in native.running_apps() if not _hosting(a[0])]
         for fits in (lambda n: names._norm(n) == want, lambda n: native.exe_of(n) == exe, lambda n: len(want) >= 4 and names._norm(n).startswith(want + " "),
                      lambda n: names._norm(n) == f"microsoft {want}"):
-            if (found := [a for a in apps if fits(a[1])]):
+            if (found := [a for a in apps if fits(a[1]) or a[2] and fits(Path(a[2]).stem)]):  # a[1] is in the Mac's own language
                 return found
         return []
 
@@ -322,6 +324,35 @@ class MacPC(WindowsPC):
             native.lock()
         except (OSError, AttributeError):
             subprocess.run(["pmset", "displaysleepnow"], capture_output=True, timeout=10)
+
+    def locked(self) -> bool:
+        try:
+            return native.session_state()[0]
+        except Exception:
+            return False
+
+    def _awake_with(self):
+        from ..keep_awake import KeepAwake
+
+        return KeepAwake(native.press, lambda app: self._open("-g", "-a", app), lambda: any(a["Name"] == "Vorssaint" for a in self.apps()))
+
+    def ask_for_control(self) -> str:
+        from . import setup
+
+        missing = []
+        for allowed, pane, page, ask in ((native.may_control, "Accessibility", "Privacy_Accessibility", setup._keys),
+                                         (native.may_see, "Screen Recording", "Privacy_ScreenCapture", setup._screen)):
+            if not allowed():
+                missing.append((pane, page))
+                try:
+                    ask()  # this puts Terminal on the list
+                except Exception as e:
+                    print(f"[mac] {e}")
+        if not missing:
+            return ""
+        self._open(f"x-apple.systempreferences:{_PRIVACY}?{missing[0][1]}")
+        return (f"Not yet. macOS wants you to allow it at the Mac itself. In System Settings, Privacy and Security, switch on {TERMINAL} under "
+                f"{' and under '.join(pane for pane, _ in missing)}. I've opened the page there. Then quit {TERMINAL} and start me again.")
 
     def power(self, what: str, after: float = 10):
         """macOS asks each app to quit first, so one with unsaved work can stop it."""

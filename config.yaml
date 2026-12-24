@@ -1,8 +1,9 @@
-# Jarvis configuration. Edit this file to change models, voice or behaviour.
+# Jarvis configuration. Edit this file to change models, voice or behaviour. Most of what people change is on his own screen too:
+# press the gear, or say "show me your settings". What is changed there is kept in settings.yaml, and wins over this file.
 # Model slugs come from `codex debug models` (run it after `codex login` to see
 # what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
 
-assistant_name: Jarvis
+known_as: Jarvis           # what you call him: one or two words in English letters. Or say "call yourself Nova". It counts from the next start
 user_name: sir            # how Jarvis addresses you
 user_real_name: ""        # your first name, e.g. Mohammed. Jarvis uses only this, never a name from your account
 notes_file: ./notes.md    # your names and facts (teachers, friends, places). Never committed, but its text is
@@ -23,8 +24,8 @@ codex:
 # `claude` once and sign in). If it isn't installed or signed in, ChatGPT answers everything.
 # Each route below names a model on both: `model` on ChatGPT, `claude` on Claude. `prefer` says which goes first:
 # chatgpt, claude, or balanced (whichever plan has more left). Name one yourself with "ask Claude to ...".
-# Fable is the strongest Claude and has a weekly limit of its own, on the plans that include it. If yours doesn't, or once
-# switch_at percent of that limit or of your plan is used, Sonnet (effort low) or Opus (anything higher) stands in for it.
+# Opus does most of the work and Sonnet the quick, small things. Fable can be named too. It has a weekly limit of its own, on the
+# plans that include it: without it, or past switch_at percent of it, Sonnet (effort low) or Opus (anything higher) stands in.
 claude:
   enabled: true
   command: claude         # path to Claude Code if it is not found
@@ -90,7 +91,7 @@ router:
 # ack: what Jarvis says while a slow model works (one is picked at random, not one he said lately;
 #   those starting with "~" are jokes and follow personality.humour below). Routes
 #   without one get a stock "One moment, sir" if the answer takes more than a second or two.
-# claude: the Claude model for the same work: sonnet, opus or fable (always the newest), or a full model name.
+# claude: the Claude model for the same work: sonnet, opus or fable, or a full model name such as claude-opus-5-6.
 #   Leave it out to keep a route on ChatGPT. fast has no effect on Claude.
 # fast: use Codex Fast mode (works with GPT-6.3 Astra and GPT-6.2 Sol). Answers come
 #   quicker but use more of your ChatGPT allowance. Set to false to save allowance.
@@ -99,7 +100,7 @@ routes:
     description: Small talk, quick facts, simple questions, short everyday help.
     model: gpt-6.2-sol
     effort: low
-    claude: {model: fable, effort: low}  # begins to answer in under a second, where Opus took nearly four
+    claude: {model: sonnet, effort: low}  # plenty for small talk, and the quickest
     prefer: claude
     sandbox: read-only
     fast: true
@@ -107,7 +108,7 @@ routes:
     description: Doing something on this PC or in Outlook rather than just answering. Opening, closing or switching apps, folders, settings and websites, typing, keys, volume, music, screenshots, locking. Using the mouse and keyboard inside any app or website, and questions about what is on the screen. Reading, searching, writing, replying to or sending email, and checking or adding calendar events.
     model: gpt-6.2-sol    # writes the plan of actions (and any email text); Jarvis does the rest
     effort: low
-    claude: {model: fable, effort: low}
+    claude: {model: opus, effort: low}
     prefer: balanced
     sandbox: read-only
     fast: true
@@ -128,7 +129,7 @@ routes:
     description: Drafting or rewriting emails, messages, summaries, explanations or anything longer than a few sentences.
     model: gpt-6.3-astra
     effort: low
-    claude: {model: fable, effort: medium}
+    claude: {model: opus, effort: medium}
     prefer: claude
     sandbox: read-only
     fast: true
@@ -146,7 +147,7 @@ routes:
     description: Writing, fixing or explaining code, scripts, spreadsheet formulas or terminal commands.
     model: gpt-6.3-astra
     effort: medium
-    claude: {model: fable, effort: medium}
+    claude: {model: opus, effort: medium}
     prefer: claude
     sandbox: workspace-write
     keywords: ["write a script", "write code", "in python", "debug"]
@@ -164,7 +165,7 @@ routes:
     description: Hard problems that need careful step-by-step thinking, maths, planning, tricky decisions, analysis.
     model: gpt-6.3-astra
     effort: high
-    claude: {model: fable, effort: high}
+    claude: {model: opus, effort: high}
     prefer: balanced      # the most demanding route, so it goes to whichever plan has more left
     sandbox: read-only
     keywords: ["think hard", "think carefully", "reason through"]
@@ -265,7 +266,7 @@ reading:
 screen_help:
   enabled: true
   circle: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   model: gpt-6.3-astra
   effort: low
   prefer: claude
@@ -275,7 +276,7 @@ screen_help:
 # is never saved on this computer, and is dropped ten minutes after you last asked about it.
 photos:
   enabled: true
-  claude: {model: fable, effort: medium}
+  claude: {model: opus, effort: medium}
   model: gpt-6.3-astra
   effort: medium
   prefer: claude
@@ -295,7 +296,7 @@ show_how:
 # goes and checks what is said against it. If that doesn't add up he explains in words, as a wrong diagram is worse than none.
 whiteboard:
   enabled: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   model: gpt-6.2-sol      # draws right more often than Astra, and sooner
   effort: low
   prefer: claude
@@ -381,7 +382,7 @@ pictures:
 # takes about half a minute.
 models_3d:
   enabled: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   model: gpt-6.2-sol
   effort: low
   prefer: claude
@@ -402,7 +403,7 @@ heavens:
 # playlists and change the ones he made: your own playlists and Liked Songs can't be touched this way.
 playlists:
   enabled: true
-  model: fable            # works Spotify's connector, and knows which songs are the piano ones
+  model: opus             # works Spotify's connector, and knows which songs are the piano ones
   effort: low
 
 # Talking to him from your own phone: "connect my phone", then point its camera at the code on his display. It needs Tailscale
@@ -473,7 +474,7 @@ quiz:
   model: gpt-6.2-sol
   effort: low
   fast: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   prefer: claude
 
 # Debates: "argue with me about zoos", "homework should be banned, prove me wrong". He takes the other side in short answers,
@@ -484,11 +485,11 @@ debate:
   model: gpt-6.2-sol
   effort: low
   fast: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   prefer: claude          # starts answering soonest
   verdict:                # who judges your arguments at the end
     effort: medium
-    claude: {model: fable, effort: medium}
+    claude: {model: opus, effort: medium}
 
 # Chess: "Ultron, play me at chess". Moves are said ("knight to f3") or clicked on the board. No model calls.
 chess:
@@ -507,7 +508,7 @@ vaults:
   model: gpt-6.2-sol
   effort: low
   fast: true
-  claude: {model: fable, effort: low}
+  claude: {model: opus, effort: low}
   prefer: claude
   # Vaults he makes for you: "build me a vault for biology from my Bio notes folder", then "add these files to my biology vault". Linked
   # notes in which every point names the file it came from. What is in the files goes to ChatGPT or Claude; the files stay as they are.
@@ -656,7 +657,7 @@ focus:
 ia:
   enabled: true
   names: []               # other names you go by in file names, besides user_real_name, e.g. [Moe]. "Mhd" for Mohammed is understood
-  claude: {model: fable, effort: medium}
+  claude: {model: opus, effort: medium}
   prefer: claude
   model: gpt-6.3-astra
   effort: medium
@@ -743,7 +744,9 @@ research:
   minutes: 20             # the longest one may take
   per_day: 8              # after this many he asks before starting another. He also asks once 90% of the plan is used
 
-# Your own Claude skills: "use my calc cards skill on this", "make Ms Dina slides about elasticity", "what skills can you use?".
+# Your own Claude skills: "use my humanizer skill on this", "humanize my essay", "what skills can you use?". None comes with Jarvis. Teach
+# him one with "let me teach you a skill" (it goes in .claude/skills in your home folder, where Claude Code keeps yours), or give a skill a
+# phrase of your own: "when I say polish my essay, use my humanizer skill and then my grader skill".
 # They run in your own Claude Code on this PC, just as they are written, with your files, Chrome and connectors, so they can do
 # what they do in Claude. Claude's own safety check holds back what is risky or that you didn't ask for.
 skills:
@@ -778,7 +781,7 @@ whats_open:
   enabled: true
   days: 7                 # how long he remembers
 
-# Talk to him in Arabic (Jordanian or standard), or mix it with English, and he answers the same way.
+# Talk to him in Arabic (as people speak where you live, see `languages: country`, or standard), or mix it with English, and he answers the same way.
 # The first start downloads about 400 MB into voices/arabic. Putting what you said into English takes one short call,
 # except for common requests ("شو الساعة؟", "وقف"), which are looked up. "Speak to me in Arabic" makes him answer in Arabic
 # even when you speak English, "speak to me in English" the reverse, "speak both" goes back to following you.
@@ -789,6 +792,17 @@ arabic:
   voice: lv_male          # lv_male or lv_female
   speed: 1.0
   model: gpt-6-luna       # for putting it into English and his own lines into Arabic
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude          # chatgpt, claude or balanced
+
+# The same for other languages. Each one's voice, up to 77 MB, is downloaded once, and what hears them is shared with Arabic (280 MB).
+# Heard and spoken well: spanish, french, german, italian. Partly: portuguese, which he speaks as in Brazil and mishears more often.
+# "Learn Spanish" and "stop speaking Spanish" change this too. He is still woken by "Hey Jarvis" in English.
+languages:
+  speak: []               # [spanish, french, german, italian, portuguese]
+  country: ""             # where you live, as its calling code (34, 52, 962): the Spanish of Mexico, the Arabic of Jordan. Empty = messages.country_code
+  model: gpt-6-luna       # for putting it into English and his own lines into that language
   effort: low
   claude: {model: sonnet, effort: low}
   prefer: claude          # chatgpt, claude or balanced
@@ -818,6 +832,7 @@ voice:
   # piper = quickest on a weak CPU, more robotic. system = Windows built-in voice.
   tts_engine: kokoro
   kokoro_voice: bm_george # British: bm_george, bm_fable, bm_lewis, bm_daniel (male), bf_emma, bf_isabella (female)
+                          # American: am_michael, am_fenrir (male), af_bella, af_nicole (female). "Use Emma's voice" changes it by voice
                           # Hear them all: .venv\Scripts\python -m jarvis.voice_out --compare
   kokoro_model: auto      # auto = full model on a GPU, the smaller int8 one on a CPU
   tts_device: auto        # auto, cuda, directml or cpu
@@ -854,11 +869,14 @@ debug_log:
 hud:
   enabled: true
   port: 7777
+  colour: gold            # gold, ice, violet, rose, white, green, teal... or your own as "#4fd67a". "Always be green" sets it by voice
+  form: sphere            # or figure: he stands, with the hologram over his hand. "Stand up" changes it until he starts again
   show_work: true         # open panels by themselves while Jarvis works (his steps, a live view of the screen, drafts)
   home: true              # beside the core when nothing else is up: today's calendar, routines to click, plan usage
   fullscreen: true        # he opens filling the screen. Leave it with Esc, F11 or "leave full screen"; false = he opens in a window
   entrance: true          # he makes an entrance when he starts; it holds nothing up, and he hears you all the while
   stars: true             # your notes as stars round him while he answers from them; false = only when you say "show my notes as stars"
+  space: true             # stars and drifting dust behind him, which move with his voice, music and thinking; false = plain black
   music: true             # the hologram moves to the beat of what Spotify plays (it hears Spotify only, and keeps nothing)
   now_playing: true       # a panel with the song, the artist, the cover and a waveform while music plays, and "show me the lyrics"; false = never
   lock_screen: private    # on a lock screen of your own that shows him (jarvis/hud/lock.py): private = cards and answers, but nothing about email,
@@ -870,6 +888,11 @@ hud:
   wallpaper_screen: main  # or other, or all. "Be my wallpaper on both screens" changes it too
   wallpaper_next: true    # with what is next today at the top right; false = only him
   panels: []              # panels open from the start, e.g. [weather, log]. Any of: weather, system, models, log, timers, pipelines, guide, needs
+  easy:                   # easier to see and use. He changes these himself: "captions on", "bigger text", "more contrast", "move less"
+    captions: false       # what he says, written along the bottom of his screen as he says it
+    text_size: 100        # percent: 100, 125, 150 or 200
+    contrast: auto        # auto = as this computer is set; or normal, more
+    movement: auto        # auto = as this computer is set; or less, full
   sounds: true            # short tones when the microphone opens and closes
   open_window: true       # open the HUD window on start (otherwise visit http://127.0.0.1:7777)
   weather: true           # live weather from Open-Meteo (free, no key)

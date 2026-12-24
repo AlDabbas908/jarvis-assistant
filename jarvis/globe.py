@@ -85,7 +85,9 @@ def find(said: str, home: str = "") -> dict | None:
         if s and in_country in ("", s[2]):
             return {"name": s[0], "country": s[1], "code": s[2], "lat": s[3], "lon": s[4], "zone": "Asia/Amman", "people": 0, "kind": "sight"}
         return None
-    t = _town(next((t for t in towns if t[1] == home.upper()), towns[0]))
+    near = next((t for t in towns if t[1] == home.upper()), towns[0])
+    known = towns[0][5] > 20 * near[5] and _plain(w["countries"].get(near[1], ["", ""])[1]) != name  # "London" is England's also in Canada, which has a small one
+    t = _town(towns[0] if known else near)
     return {**t, "name": name.title()} if name in _SPELT or re.search(r"[^\x00-\xff]", t["name"]) else t  # "Madaba", as it is said, rather than "Mādabā"
 
 

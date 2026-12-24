@@ -16,6 +16,8 @@ from pathlib import Path
 
 CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000   # attributes of a file that is in OneDrive and not on this disk
 LINKS = {0xA0000003, 0xA000000C}           # a junction or a link: what it points to is counted where it really is
+MOUNTED = {"/System/Volumes", "/Volumes"}   # on a Mac: this disk a second time, and the other ones
+SF_DATALESS = 0x40000000                   # and what is only in iCloud
 WORKERS = 6
 BIG_FILE = 2 ** 30
 STORES = {"epic games", "xboxgames", "riot games", "gog games", "ea games", "origin games", "ubisoft games", "rockstar games", "battlestate games"}
@@ -115,7 +117,7 @@ def add_up(root: str, *, home: str = "", temp: str = "", stop=lambda: False, pro
                             except OSError:
                                 continue
                             attributes = getattr(s, "st_file_attributes", 0)
-                            if getattr(s, "st_reparse_tag", 0) in LINKS or e.is_symlink():
+                            if getattr(s, "st_reparse_tag", 0) in LINKS or e.is_symlink() or e.path in MOUNTED or getattr(s, "st_flags", 0) & SF_DATALESS:
                                 continue
                             if inside:
                                 if owner:

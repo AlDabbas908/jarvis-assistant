@@ -266,7 +266,7 @@ class IAs:
         s = section or {}
         self.files, self.focus, self.courses, self.dates = files, focus, courses or (lambda: []), dates or (lambda: [])
         self.path, self.names, self.user, self.now = path, [n for n in names if len(n) > 2], user, now
-        c = s.get("claude", {"model": "fable", "effort": "medium"}) or {}
+        c = s.get("claude", {"model": "opus", "effort": "medium"}) or {}
         self.route = Route(ROUTE, "", str(s.get("model", "gpt-6.3-astra")), str(s.get("effort", "medium")), fast=bool(s.get("fast", True)),
                            claude_model=str(c.get("model", "")), claude_effort=str(c.get("effort", "low")), prefer=str(s.get("prefer", "claude")),
                            ack=["Let me read where you've got to, {user}.", "I'll have a look through the draft.", "Reading it now, {user}."])

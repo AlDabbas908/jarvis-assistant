@@ -139,7 +139,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .needs { list-style: none; margin: 0; padding: 0; }
 .needs li { position: relative; padding: 13px 0 13px 14px; border-bottom: 1px solid var(--rule); }
 .needs li:last-child { border-bottom: 0; }
-.needs .hot { padding-right: 12px; border-bottom: 0; border-left: 3px solid var(--work); padding-left: 11px; background: color-mix(in srgb, var(--work) 13%, transparent); }
+.needs .hot { padding-right: 14px; border-bottom: 0; background: color-mix(in srgb, var(--work) 13%, transparent); }
 .need-top { padding-right: 32px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .need-top b { flex: 1 1 7.5em; min-width: 0; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .need-when { flex: none; color: var(--soft); font-variant-numeric: tabular-nums; } .hot .need-when { color: var(--work); }

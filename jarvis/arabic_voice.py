@@ -78,6 +78,7 @@ class ArabicVoice:
     def __init__(self, folder: Path, voice: str = "lv_male", speed: float = 1.0):
         self.folder = Path(folder) / "voice"
         self.voice, self.speed = voice if voice in VOICES else VOICES[0], max(0.5, min(2.0, float(speed)))
+        self.in_words = time_in_words  # how a time is said, which isn't the same everywhere (arabic.Arabic.in_words)
         self.ready = False  # it is on this computer, so it can be used: it loads in under a second
         self._model = None
         self._lock = threading.Lock()
@@ -145,11 +146,15 @@ class ArabicVoice:
         """The sound of `text`, at `rate` samples a second. voice: another of VOICES."""
         model = self._loaded()
         spoken(self.folder.parent)
-        audio = self._speak(model, speakable(text), voice or self.voice, speed=max(0.5, min(2.0, self.speed * pace)))
-        own = model.meta["sample_rate"]
-        if own != rate and len(audio):
-            audio = np.interp(np.arange(0, len(audio), own / rate), np.arange(len(audio)), audio)
-        return np.asarray(audio, dtype=np.float32)
+        audio = self._speak(model, speakable(text, self.in_words), voice or self.voice, speed=max(0.5, min(2.0, self.speed * pace)))
+        return same_rate(audio, model.meta["sample_rate"], rate)
+
+
+def same_rate(audio: np.ndarray, own: int, rate: int) -> np.ndarray:
+    """`audio`, made at `own` samples a second, at `rate`."""
+    if own != rate and len(audio):
+        audio = np.interp(np.arange(0, len(audio), own / rate), np.arange(len(audio)), audio)
+    return np.asarray(audio, dtype=np.float32)
 
 
 _TIME = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?![\d:])\s*(am|pm|a\.m\.|p\.m\.|[\u0635\u0645](?![\u0621-\u064a]))?", re.I)
@@ -165,11 +170,23 @@ def time_in_words(hour: int, minute: int) -> str:
     return _HOURS[hour % 12] + _MINUTES.get(minute, f" و{minute} دقيقة")
 
 
-def speakable(text: str) -> str:
+_PLAIN_HOURS = "الثانية عشرة|الواحدة|الثانية|الثالثة|الرابعة|الخامسة|السادسة|السابعة|الثامنة|التاسعة|العاشرة|الحادية عشرة".split("|")
+_PLAIN_MINUTES = {0: "", 5: " وخمس دقائق", 10: " وعشر دقائق", 15: " والربع", 20: " والثلث", 30: " والنصف"}
+_PLAIN_TO = {40: "إلا ثلثاً", 45: "إلا ربعاً", 50: "إلا عشر دقائق", 55: "إلا خمس دقائق"}
+
+
+def plain_time(hour: int, minute: int) -> str:
+    """The same in standard Arabic, which is understood everywhere: السادسة إلا ربعاً."""
+    if minute in _PLAIN_TO:
+        return f"{_PLAIN_HOURS[(hour + 1) % 12]} {_PLAIN_TO[minute]}"
+    return _PLAIN_HOURS[hour % 12] + _PLAIN_MINUTES.get(minute, f" و{minute} دقيقة")
+
+
+def speakable(text: str, in_words=time_in_words) -> str:
     """Text as the voice reads it best."""
     def said(m):
         hour, minute = int(m[1]), int(m[2])
-        return time_in_words(hour, minute) if hour < 24 and minute < 60 else m[0]
+        return in_words(hour, minute) if hour < 24 and minute < 60 else m[0]
     text = _TIME.sub(said, text)
     return re.sub(r"\s*%", " بالمية", text)
 

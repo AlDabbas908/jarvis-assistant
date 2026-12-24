@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<meta name="claude:search" content="The website of Jarvis, a free voice assistant for Windows and Mac. Visitors watch short clips of his real screen, hear his voice, read what he does and what leaves the computer, and find how to install him. A dark page with a live golden hologram, and one section set as a newspaper. Also: landing page, product page, homepage.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A free voice assistant for Windows and Mac. Say “Hey Jarvis”, ask, and he does it: emails, messages, your calendar, your files and more, through the ChatGPT or Claude account you already have.">
+<meta name="theme-color" content="#04060b">
+<meta property="og:title" content="Jarvis, a voice assistant for your own computer">
+<meta property="og:description" content="Say “Hey Jarvis”, ask, and he does it. Free, for Windows and Mac, on the ChatGPT or Claude account you already have.">
+<meta property="og:image" content="https://raw.githubusercontent.com/AlDabbas908/jarvis-assistant/main/site/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#ask">Skip to what he does</a>
+
+<header>
+  <a class="name" href="#top">Jarvis</a>
+  <nav aria-label="On this page">
+    <a href="#ask">See him work</a>
+    <a href="#can">What he does</a>
+    <a href="#private">Privacy</a>
+    <a href="#paper">The catch</a>
+    <a class="get" href="#install">Install</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero" id="top">
+  <div class="words">
+    <h1>Say “Hey Jarvis” and your computer gets to work.</h1>
+    <p class="lead">Jarvis is a voice assistant that lives on your own computer. He writes the email, finds the file, messages your friend and plans your day, and he asks before anything is sent.</p>
+    <p class="do"><a class="button" href="#install">Install Jarvis</a> <button type="button" class="quiet" data-speak><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>Hear his voice</button></p>
+    <p class="terms">Free and open source, for Windows and Mac. He runs on the ChatGPT or Claude account you already have.</p>
+  </div>
+  <div class="him" data-home>
+    <button type="button" class="touch" data-speak aria-label="Hear Jarvis speak"></button>
+    <p class="says" role="status"></p>
+  </div>
+</section>
+
+<section class="ask" id="ask">
+  <div class="top">
+    <h2>Ask him something</h2>
+    <p>This is his real screen, filmed with made-up names. Pick a request.</p>
+  </div>
+  <div class="stage">
+    <div class="requests" role="group" aria-label="Requests"></div>
+    <figure>
+      <video muted playsinline preload="none" width="1280" height="720"></video>
+      <figcaption></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="can" id="can">
+  <h2>Things to ask him</h2>
+  <dl></dl>
+  <p class="more">Ask him “what can you do?” and he shows you the rest. It is all written down in <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/docs/README.md">the guide</a>.</p>
+</section>
+
+<section class="private" id="private">
+  <div class="top">
+    <h2>There is no Jarvis server</h2>
+    <p>No account with us and no tracking. What he knows about you is kept in files on your computer. Here is what happens when you ask him something.</p>
+  </div>
+  <ol class="way">
+    <li><b>He hears you</b>“Hey Jarvis” and your words are turned into text by programs on your computer. They work offline.</li>
+    <li><b>He sees if he needs a model</b>The time, timers, music and many other things need none, so nothing goes to one.</li>
+    <li class="out"><b>ChatGPT or Claude thinks</b>The text goes there under your own account, with your notes about people and places, what he remembers about you, and whatever you asked about, such as an email.</li>
+    <li><b>He does it and answers</b>The model picks from a fixed list of actions. Jarvis carries them out, and his voice is made on your computer.</li>
+  </ol>
+  <div class="rules">
+    <p><b>He asks first.</b> He waits for your yes before he sends, deletes or buys something. “Undo that” takes back most of the rest.</p>
+    <p><b>He looks when you ask.</b> A picture of your screen is sent only when you ask about what you see, or have him use the screen or learn something on it.</p>
+    <p><b>He never sees a password.</b> You sign in on each maker’s own page.</p>
+  </div>
+  <p class="else">Some answers come from elsewhere, such as the weather, web pages and song lyrics. For those he asks the service itself.</p>
+</section>
+
+<section class="paper" id="paper">
+  <article>
+    <div class="mast"><span>Read before installing</span><h2>The Daily Jarvis</h2><span>Price: nothing</span></div>
+    <div class="columns">
+      <div class="first">
+        <h3>He is new, and he makes mistakes</h3>
+        <p>Jarvis is a hobby project. He can mishear you, and the models behind him get facts wrong. Listen to what he reads back before you say yes.</p>
+        <p>He has been used most on Windows. The Mac version does less and has been tried less.</p>
+        <p>Everyone needs their own account and their own Jarvis. He is made for one person.</p>
+      </div>
+      <div>
+        <h3>Your plan pays for it</h3>
+        <p>Every request that goes to ChatGPT or Claude counts towards your own limits. Claude needs a paid plan. A free ChatGPT account works, with simpler answers.</p>
+        <h3>English first</h3>
+        <p>He also speaks Spanish, French, German, Italian, Portuguese and Arabic once you switch them on, and mishears the last two more.</p>
+      </div>
+      <div>
+        <h3>Watch him at the mouse</h3>
+        <p>He can use the mouse and keyboard himself. There, asking before he sends or buys relies partly on the model noticing. Move the mouse or press Esc to stop him.</p>
+        <h3>Old Outlook only</h3>
+        <p>On Windows, email and the calendar need the classic Outlook, not the new one.</p>
+      </div>
+    </div>
+    <p class="foot">He prints a paper like this one, about your own day. Say “show my paper”.</p>
+  </article>
+</section>
+
+<section class="install" id="install">
+  <div class="him small" data-home></div>
+  <h2>Install Jarvis</h2>
+  <p class="need">You need a microphone and speakers, about 5 GB of space, and your own ChatGPT or Claude account. One of the two is enough.</p>
+  <div class="ways">
+    <div>
+      <h3>Windows 10 or 11</h3>
+      <p><a class="button" href="https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/Jarvis-Setup.exe">Download for Windows</a></p>
+      <ol>
+        <li>Open the file. Windows may say “Windows protected your PC”, because the installer isn’t signed. Press <b>More info</b>, then <b>Run anyway</b>.</li>
+        <li>Press <b>Install</b>.</li>
+        <li>He opens and leads you through the rest by voice.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>macOS 13 or newer</h3>
+      <p class="line"><code id="mac">curl -fsSL https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/install-mac.sh | bash</code><button type="button" id="copy">Copy</button></p>
+      <ol>
+        <li>Copy the line above.</li>
+        <li>Open Terminal: press Command Space, type Terminal and press Return.</li>
+        <li>Paste the line and press Return. He opens and leads you through the rest.</li>
+      </ol>
+    </div>
+  </div>
+  <p class="need">He opens each sign-in page for you, and you leave out what you don’t use. To update him, say “update yourself”. <a href="https://github.com/AlDabbas908/jarvis-assistant/releases">All releases</a> · <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/docs/install.md">Removing him, and when something doesn’t work</a></p>
+</section>
+</main>
+
+<footer>
+  <p class="links">
+    <a href="https://github.com/AlDabbas908/jarvis-assistant">Source code</a>
+    <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/docs/README.md">Guide</a>
+    <a href="https://github.com/AlDabbas908/jarvis-assistant/issues/new/choose">Report a problem</a>
+    <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/SECURITY.md">Security</a>
+    <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/LICENSE">Licence</a>
+  </p>
+  <p>Jarvis is free software under the GNU General Public License, version 3 or later. The fonts, voices, models and data he uses have <a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/NOTICE.md">licences of their own</a>. The “hey jarvis” wake word model may not be used commercially.</p>
+  <p>This is a hobby project by a fan. It isn’t made by, approved by or connected with Marvel, Disney, OpenAI, Anthropic, Microsoft, Apple, Spotify, WhatsApp or anyone else named here. Their names and trademarks are theirs. This page has no cookies and counts nothing.</p>
+</footer>
+<script src="holo.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

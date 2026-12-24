@@ -9,11 +9,19 @@ const TONES = {  // dim, body, bright
   white: [[120, 132, 142], [206, 216, 222], [255, 255, 255]], work: [[255, 62, 8], [255, 138, 28], [255, 224, 160]], fail: [[190, 20, 20], [255, 84, 70], [255, 206, 196]],
   friday: [[112, 34, 196], [240, 108, 186], [255, 234, 224]],
 };
+/* A colour of the user's own, "#rrggbb": its three lights, made as jarvis/style.py makes them (tones). */
+function tint(colour) {
+  if (!/^#[0-9a-f]{6}$/.test(colour)) return;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0, h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const rgb = (sat, light) => [0, 8, 4].map((n) => { const k = (n + h * 2) % 12; return Math.round(255 * (light - sat * Math.min(light, 1 - light) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); });
+  const body = Math.max(l, 0.55);
+  TONES[colour] ||= [rgb(Math.min(1, s * 1.15), body * 0.55), rgb(s, body), rgb(s, body + (1 - body) * 0.8)];
+}
 const COOL = [124, 200, 255];
 // Where round him each thing he can use lies, clockwise from the top.
 const RING = [["speak", "Voice"], ["screen", "Screen"], ["web", "Web"], ["apps", "Apps"], ["mail", "Mail"], ["calendar", "Calendar"],
   ["timers", "Reminders"], ["memory", "Memory"], ["models", "Models"], ["hear", "Hearing"]];
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const canvas = $("holo");
 const MAC = navigator.platform.startsWith("Mac");  // macOS shows nothing of a canvas whose light has no alpha
 const core = {
@@ -142,6 +150,7 @@ function draw(now) {
     grown: room || still.matches || end ? 1 : Math.min(1, (now - core.born) / 2400), rim: core.rim, chill: end && end.only === 0 ? 0 : core.chill, restless: core.restless, focus: core.focus, focused: core.focused,
     tones: { low: lit(core.tones[0]), mid: lit(core.tones[1]), high: lit(core.tones[ember !== 1 && end && end.only === 0 ? 1 : 2]), cool: COOL },
   });
+  Deep.step(now, dt, { loud: Math.max(voice, ear), inward, busy, kick, moving: core.moving });
   if (Helpers.active) Helpers.frame(now, dt, held);
   if (room) return party.draw(room);
   solid.frame(now, dt, { voice: Math.max(voice, 0.5 * ear), hears: core.chill, breath, kick });

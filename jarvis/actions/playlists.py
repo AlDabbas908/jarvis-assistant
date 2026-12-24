@@ -38,8 +38,8 @@ def bare(what: str) -> str:
 
 
 def _words(name: str) -> list[str]:
-    plain = unicodedata.normalize("NFKD", bare(name)).encode("ascii", "ignore").decode().lower().replace("'", "")
-    return [_NUMBERS.get(w, w) for w in re.findall(r"[a-z]+|\d+", plain)]
+    plain = "".join(c for c in unicodedata.normalize("NFKD", bare(name)) if not unicodedata.combining(c)).lower().replace("'", "")
+    return [_NUMBERS.get(w, w) for w in re.findall(r"[^\W\d_]+|\d+", plain)]
 
 
 def likeness(heard: str, name: str) -> float:

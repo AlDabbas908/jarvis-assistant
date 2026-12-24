@@ -15,7 +15,9 @@ NEVER = {"today", "tonight", "now", "current", "currently", "latest", "news", "r
          "joke", "remind", "file", "files", "folder", "workspace",
          # Words that point back at the conversation: "is he still alive", "the same again".
          "him", "her", "his", "hers", "their", "theirs", "same", "previous", "earlier", "said", "meant",
-         "instead"}
+         "instead",
+         # What changes within the day.
+         "score", "scores", "winning", "losing", "price", "prices", "worth", "rate", "rates", "open", "closed", "traffic"}
 # Short follow-ups only make sense after what came before: "why?", "what about France?", "and the
 # second one?". Their answer belongs to that conversation, so a short request with one of these
 # words, or one that opens with a follow-up word, is never cached.

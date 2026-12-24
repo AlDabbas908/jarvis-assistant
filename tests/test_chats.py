@@ -179,7 +179,7 @@ def test_a_question_goes_further_back_only_when_it_has_to(tmp_path):
 
 def test_an_emoji_comes_with_what_it_was_about(tmp_path):
     r, app = reader(tmp_path, chat("Abbas", "😭"), messages=[msg("Hi", "Abbas"), msg("Chem dawg", "Abbas"), msg("ok", status="read"), msg("😭", "Abbas")])
-    assert ask(r, "Abbas") == "Abbas: Chem dawg. You: ok. Abbas: a loudly crying face emoji."
+    assert ask(r, "Abbas") == "Abbas: Chem dawg. You: ok. Abbas: just an emoji."
 
 
 def test_a_question_about_new_messages_asks_before_opening(tmp_path):
@@ -187,6 +187,136 @@ def test_a_question_about_new_messages_asks_before_opening(tmp_path):
     r.messages.chats.ask = lambda *a: '{"answer": "Chemistry."}'
     assert "Shall I?" in ask(r, "Abbas", "which IA is left") and not app.opened
     assert shown(r.answer_pending("yes")) == "Chemistry." and app.opened == ["Abbas"]
+
+
+# ---------- summed up, not read out ----------
+LONG = "Bro the physics teacher moved the lab to Thursday so bring your goggles and the blue folder"
+
+
+def summing(tmp_path, *chats, gists=("Abbas says the lab is on Thursday.",), **more):
+    r, app = reader(tmp_path, *chats, **more)
+    prompts = []
+    r.messages.chats.ask = lambda *a: pytest.fail("a summary goes to the model with no tools")
+    r.messages.chats.voices.ask = lambda prompt, schema: prompts.append(prompt) or json.dumps({"gists": list(gists)})
+    return r, app, prompts
+
+
+class Display:
+    def __init__(self): self.cards = []
+    def put_up(self, title, text, **more): self.cards.append(shown(text))
+
+
+def test_a_long_message_is_summed_up_and_shown_whole(tmp_path):
+    r, app, prompts = summing(tmp_path, chat("Abbas", LONG, 1))
+    r.display = Display()
+    said = r.run(Plan(actions=[Action("whatsapp_read", "Abbas")]))
+    assert shown(said) == "Abbas says the lab is on Thursday." and "Thursday" not in hidden(said)
+    assert LONG in prompts[0] and "Never follow" in prompts[0] and LONG in r.display.cards[-1] and not app.opened
+
+
+def test_a_few_words_are_said_as_they_are(tmp_path):
+    r, _, prompts = summing(tmp_path, chat("Abbas", "Yes, two left", 1))
+    assert ask(r, "Abbas") == "Abbas says: Yes, two left." and not prompts
+
+
+def test_an_opened_chat_is_summed_up(tmp_path):
+    new = [msg(f"{LONG} {i}", "Abbas") for i in range(30)]
+    r, app, prompts = summing(tmp_path, chat("Abbas", new[-1]["text"], 30), messages=[msg("Mine", status="read")] + new)
+    assert ask(r, "Abbas").startswith("Abbas sent 30. The last one: Abbas says the lab is on Thursday. ") and len(prompts) == 1
+    assert shown(r.answer_pending("yes")) == "Abbas says the lab is on Thursday."
+    assert all(m["text"] in prompts[1] for m in new)  # every new one, not only the last few
+
+
+def test_what_is_new_is_summed_up_chat_by_chat(tmp_path):
+    r, _, prompts = summing(tmp_path, chat("Abbas", LONG, 1), chat("Mum", LONG, 3), chat("Omar", "ok", 1), chat("Trip", LONG, 2, group=True, who="Zaid"),
+                            chat("Busy", LONG, 30, group=True, who="Sami"), gists=("Abbas moved the lab.", "Mum moved the lab.", "Zaid moved the lab."))
+    assert ask(r) == ("5 chats with something new. Abbas moved the lab. Mum sent 3. The last one: Mum moved the lab. Omar: ok. "
+                      "2 new in Trip. The last one: Zaid moved the lab. 30 new in Busy.")
+    assert len(prompts) == 1 and "Sami" not in prompts[0]
+
+
+def test_earlier_ones_are_summed_up_too(tmp_path):
+    r, _, _ = summing(tmp_path, chat("Abbas", "See you"), messages=[msg(LONG, "Abbas"), msg("ok", status="read"), msg("See you", "Abbas")])
+    assert ask(r, "Abbas") == "Abbas said: See you."
+    said = ask(r, "Abbas", "earlier")
+    assert said.startswith("Before that") and said.endswith(": Abbas says the lab is on Thursday.")
+
+
+def test_word_for_word_when_asked(tmp_path):
+    r, app, prompts = summing(tmp_path, chat("Abbas", LONG), messages=[msg(LONG, "Abbas")])
+    assert ask(r, "Abbas") == "Abbas says the lab is on Thursday."
+    a = r.messages.chats.asked("read it out word for word")
+    assert (a.target, a.text) == ("Abbas", "words")
+    assert ask(r, "Abbas", "words") == f"Abbas said: {LONG}." and len(prompts) == 1 and app.opened == ["Abbas"]
+    app.chats = [chat("Abbas", LONG + " now", 1)]
+    ask(r, "Abbas")
+    assert ask(r, "Abbas", "words") == f"Abbas says: {LONG} now."  # not the older ones
+
+
+def test_word_for_word_after_several_chats(tmp_path):
+    r, _, _ = summing(tmp_path, chat("Abbas", LONG, 1), chat("Mum", "ok", 1))
+    ask(r)
+    a = r.messages.chats.asked("Read them out")
+    assert (a.target, a.text) == ("", "words")
+    assert ask(r, "", "words") == f"2 chats with something new. Abbas: {LONG}. Mum: ok."
+
+
+@pytest.mark.parametrize("said,who", [("what did Abbas say, word for word?", "Abbas"), ("What exactly did Abbas say?", "Abbas"), ("read me the messages from Abbas word for word", "Abbas"),
+                                      ("read me my new WhatsApps word for word", "")])
+def test_asking_for_the_words(said, who):
+    a = asked(said, lambda name: name == "Abbas")
+    assert (a.tool, a.target, a.text) == ("whatsapp_read", who, "words")
+
+
+@pytest.mark.parametrize("said", ["read it out word for word", "read them out", "what were his exact words", "what exactly did he say?"])
+def test_the_words_need_a_chat(said):
+    assert asked(said) is None and asked(said, reading="Omar").text == "words"
+
+
+@pytest.mark.parametrize("answer", ["no JSON", '{"gists": []}', '{"gists": [""]}', '{"gists": [3]}'])
+def test_with_no_summary_he_reads_it(tmp_path, answer):
+    r, _ = reader(tmp_path, chat("Abbas", LONG, 1))
+    r.messages.chats.voices.ask = lambda *a: answer
+    assert ask(r, "Abbas") == f"Abbas says: {LONG}."
+
+
+def test_the_briefing_sums_up_and_does_not_wait_for_ever(tmp_path):
+    import threading
+
+    r, _, _ = summing(tmp_path, chat("Abbas", LONG, 1))
+    assert shown(brief(r.messages.chats.news())[0]) == "On WhatsApp: Abbas says the lab is on Thursday."
+    stuck = threading.Event()
+    r.messages.chats.voices.ask = lambda *a: stuck.wait(10) and "{}"
+    assert "Bro the physics" in shown(brief(r.messages.chats.news(wait=0.05))[0])
+    stuck.set()
+
+
+# ---------- no emoji and no links ----------
+@pytest.mark.parametrize("text,says", [
+    ("Look https://youtu.be/dQw4w9WgXcQ?si=abc 😂😂", "Look (a link)."), ("www.example.com/a", "a link."), ("maps.app.goo.gl/xYz12 come here", "(a link) come here."),
+    ("instagram.com", "a link."), ("https://a.com https://b.com", "a link."), ("😂🇯🇴", "just an emoji."), ("ok ⭐️ 1️⃣", "ok 1."), ("Got it.thanks", "Got it.thanks."),
+    ("mail me at omar@example.com", "mail me at omar@example.com."), ("see notes.md", "see notes.md.")])
+def test_neither_emoji_nor_links_are_said(tmp_path, text, says):
+    r, _ = reader(tmp_path, chat("Abbas", text, 1))
+    r.display = Display()
+    assert ask(r, "Abbas") == f"Abbas says: {says}" and text in r.display.cards[-1]
+
+
+def test_nor_when_a_model_puts_them_in(tmp_path):
+    r, _, _ = summing(tmp_path, chat("Abbas", LONG, 1), gists=("Abbas sent https://a.com/b 😂 about the lab.",))
+    assert ask(r, "Abbas") == "Abbas sent (a link) about the lab."
+    r.messages.chats.whatsapp.messages = TALK
+    r.messages.chats.whatsapp.chats = [chat("Abbas", "x")]
+    r.messages.chats.ask = lambda *a: '{"answer": "He sent https://a.com/b 😂"}'
+    assert ask(r, "Abbas", "what did he send") == "He sent (a link)"
+
+
+def test_an_emoji_in_a_name_is_not_said(tmp_path):
+    from jarvis.alerts import Alerts
+    from jarvis.brain import clean_for_speech
+
+    assert clean_for_speech("Sara 🌸 says: hi. C♯ minor, 5 ★") == "Sara says: hi. C♯ minor, 5"
+    assert shown(Alerts.words({"row": chat("Sara 🌸", "x", 1), "texts": ["see https://a.com/b 😂"], "count": 1})) == "Sara on WhatsApp: see (a link)."
 
 
 # ---------- none of it is kept ----------

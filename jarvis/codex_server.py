@@ -50,6 +50,8 @@ RETRY_AFTER = 300  # seconds before a server that kept failing is tried again
 class ServerDown(RuntimeError):
     """The app server is gone or broke the protocol (as opposed to the model failing)."""
 
+    begun = False  # True once the model had its question, so that work on files may be half done
+
 
 class AppServer:
     """One `codex app-server` process and its JSON-RPC plumbing."""
@@ -72,8 +74,12 @@ class AppServer:
         self._job_config: dict | None = None  # JUST_THE_JOB for this PC, {} if this Codex won't have it
         self._checked_servers = False
         threading.Thread(target=self._read, name="codex-app-server", daemon=True).start()
-        self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=START)
-        self.notify("initialized")
+        try:
+            self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=START)
+            self.notify("initialized")
+        except Exception:
+            self.close()  # nobody else has hold of it, so it would run on, and one more with each new try
+            raise
 
     # --- plumbing ------------------------------------------------------------
     def _send(self, msg: dict):
@@ -107,7 +113,9 @@ class AppServer:
         if msg is None:
             raise ServerDown("Codex app server stopped")
         if "error" in msg:
-            raise CodexError(f"Codex refused {method}: {(msg['error'] or {}).get('message', msg['error'])}")
+            refused = CodexError(f"Codex refused {method}: {(msg['error'] or {}).get('message', msg['error'])}")
+            refused.begun = False
+            raise refused
         return msg.get("result") or {}
 
     def _read(self):
@@ -227,6 +235,9 @@ class AppServer:
             })
             turn_id = (turn.get("turn") or {}).get("id")
             return self._collect(box, tid, turn_id, model, timeout, on_text, Patience(CodexError, "ChatGPT", effort))
+        except ServerDown as e:
+            e.begun = True
+            raise
         finally:
             self.unsubscribe(tid)
 
@@ -280,7 +291,9 @@ class AppServer:
                 if status == "completed" and answer:
                     return answer
                 why = ((t.get("error") or {}).get("message")) or error or f"turn {status}, no answer"
-                raise CodexError(*_explain(why, model))
+                e = CodexError(*_explain(why, model))
+                e.begun = patience.begun
+                raise e
 
 
     def _interrupt(self, tid: str, turn_id: str | None):
@@ -386,7 +399,7 @@ class CodexServer:
                 self._failed()
                 print(f"[codex] {e}; answering through codex exec instead.")
                 server.close()  # it may be hung rather than gone: the next request starts a new one
-                if sent:  # part of the answer was already spoken: don't start it again
+                if sent or e.begun and sandbox == "workspace-write":  # part of the answer was already spoken, or of the work done: don't start it again
                     raise CodexError(f"Codex stopped mid-answer: {e}") from e
         self.last_path = "exec"
         if not online.reachable():  # it would try for as long as it is given, without a word
@@ -418,7 +431,7 @@ class CodexServer:
             return server.ask(prompt, service_tier=service_tier, **kw)
         except CodexError as e:
             # Fast mode refused (model or plan): ask again at standard speed, like run_codex.
-            if not service_tier or sent or e.kind in NO_USE:
+            if not service_tier or sent or e.kind in NO_USE or e.begun and sandbox == "workspace-write":
                 raise
             return server.ask(prompt, **kw)
 

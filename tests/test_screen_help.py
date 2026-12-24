@@ -134,12 +134,12 @@ def test_failure_deletes_the_picture_and_try_again_works():
     assert said[-1] == "A missing file." and brain.screen_help.eyes.looks == 2
 
 
-def test_on_by_default_and_uses_fable():
+def test_on_by_default_and_uses_opus():
     cfg = load_config()
     cfg.raw.pop("screen_help", None)
     make_screen_help(cfg)
     r = cfg.routes[ROUTE]
-    assert (r.claude_model, r.prefer, r.sandbox) == ("fable", "claude", "read-only") and r.ack
+    assert (r.claude_model, r.prefer, r.sandbox) == ("opus", "claude", "read-only") and r.ack
 
 
 def test_switched_off_by_its_own_setting_or_with_screen_control():

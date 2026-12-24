@@ -32,6 +32,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         menus()
         let settings = WKWebViewConfiguration()
         settings.mediaTypesRequiringUserActionForPlayback = []  // his entrance has a sound
+        if #available(macOS 12.3, *) { settings.preferences.tabFocusesLinks = true }  // else Tab only goes to boxes to type in
         settings.userContentController.add(self, name: "jarvis")
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         before = NSRect(x: screen.midX - min(1600, screen.width * 0.9) / 2, y: screen.midY - min(900, screen.height * 0.9) / 2,

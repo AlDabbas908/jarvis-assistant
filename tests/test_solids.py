@@ -52,6 +52,7 @@ def test_the_library(thing):
     assert len(set(names)) == len(names) and all(part in names for _, part in thing["how"])
     assert model["loose"]["size"] > model["size"] > 0
     assert 3 <= len(thing["how"]) <= 6 and sum(len(s.split()) for s, _ in thing["how"]) < 130
+    assert "Amman" not in json.dumps(thing)  # the listener may live anywhere
     assert len(json.dumps(model)) < 80_000  # it goes to the page each time something on the display changes
 
 

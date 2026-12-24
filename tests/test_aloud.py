@@ -496,3 +496,25 @@ def test_in_the_voice_loop(monkeypatch, tmp_path):
 
 def test_how_long():
     assert 50 < seconds(lines_of([("", "word " * 180)], "text")) < 80
+
+
+def test_a_speaker_that_goes_away_keeps_the_place(tmp_path):
+    a, v, n = narrator(tmp_path)
+
+    def unplugged():
+        raise OSError("the headset is gone")
+    v.after["Mitochondria"] = unplugged
+    play, v._new_devices = v._play, lambda: False
+
+    def gone(q, left, began=None):
+        if any(s.startswith("Mito") for s in v.said):
+            raise OSError("no output device")
+        play(q, left, began)
+    v._play = gone
+    n.run()
+    assert v.lost and not a.on and not a.book.done and now(a).startswith("Mitochondria")
+
+
+def test_a_file_with_a_hash_in_its_name_is_found_in_the_address_bar():
+    assert local_file("file:///C:/Users/me/Essay%20%232.pdf#page=3") == "C:\\Users\\me\\Essay #2.pdf"
+    assert local_file("C:/Users/me/Essay %232.pdf") == "C:\\Users\\me\\Essay #2.pdf"

@@ -65,7 +65,7 @@ _SAYS_YES = re.compile(rf"\b(?:{_SURE}|{_GO}|{_AS_ASKED})\b")
 _SAYS_SEND = re.compile(rf"\b(?:{_SURE}|{_GO}|{_SEND}|{_FINE})\b")
 _A_NO = re.compile(
     rf"(?:(?:{_SURE}|{_FILL}|actually|but|sorry|no|nope|nah|naw|on second thoughts?|(?:let me|i) think) )*(?:"
-    r"no way|not (?:now|yet|today|right now|really|that one|just yet|this time)|hang on|hold (?:on|off)(?: on (?:it|that))?|"
+    r"no way|not (?:now|yet|today|right now|really|that one|just yet|this time)|(?:(?:wait|hang on|hold on|give me) )?(?:a|one) (?:second|sec|minute|min|moment|bit)|hang on|hold (?:on|off)(?: on (?:it|that))?|"
     r"(?:definitely|certainly|absolutely|of course|obviously|maybe|probably|better|please|let's) not|(?:please )?(?:don't|do not)(?: you dare| bother)?(?: (?:send|do) (?:it|that|this|them|anything))?|"
     r"never(?: send (?:it|that))?|(?:i|you) (?:don't|do not|can't|cannot|shouldn't|must not) (?:(?:want|need) (?:you )?to )?(?:send|do) (?:it|that|this|them)|i (?:don't|do not) want (?:to|you to|it|that)|"
     r"(?:maybe |perhaps )?later|i'll (?:do|send) (?:it|that)(?: (?:myself|later))+|leave it|no|nope|nah|naw"

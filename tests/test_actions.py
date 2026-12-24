@@ -50,6 +50,9 @@ class FakePC:
     def running(self, name):
         return self.running_apps.get(name.lower(), [])
 
+    def locked(self):
+        return False
+
     def volume_now(self):  # these two only look
         return None
 
@@ -149,6 +152,8 @@ def test_parse_keys():
     ("take a screenshot", "screenshot", ""),
     ("lock my pc", "lock_pc", ""),
     ("close chrome", "close_app", "chrome"),
+    ("Now open Chrome on this computer.", "open", "chrome"),
+    ("pause the music on this PC", "media", "pause"),
     ("check my email", "email_unread", ""),
     ("do I have any new emails?", "email_unread", ""),
     ("what's on my calendar tomorrow", "calendar", "tomorrow"),
@@ -167,11 +172,31 @@ def test_not_quick(said):
     assert quick_actions(said) is None
 
 
+@pytest.mark.parametrize("said", ["google it", "Google that for me", "search it up", "search that up please", "play it on YouTube", "search that on YouTube",
+                                  "search for a file called essay", "search for the folder named taxes"])
+def test_what_it_is_isnt_searched_for_as_a_word(said):
+    assert quick_actions(said) is None
+
+
+def test_searching_something_up():
+    assert quick_actions("search up padel rules") == [Action("search_web", "padel rules")]
+    assert quick_actions("google how to set up a tent") == [Action("search_web", "how to set up a tent")]
+
+
 def test_quick_open_runs_and_unknown_app_goes_to_model():
     r = runner()
     assert r.quick("open spotify") == "Opening Spotify."
     assert r.pc.calls == [("open", START_APPS[0]["AppID"])]
     assert r.quick("open the thing I had yesterday") is None
+
+
+@pytest.mark.parametrize("said", ["switch to dark mode", "go back to the last song", "close the curtains", "exit the game"])
+def test_what_is_no_window_or_app_is_left_to_the_model(said):
+    r = runner()
+    r.pc.switch_to = lambda what: False
+    assert r.quick(said) is None
+    assert not r.trace and not r.undone() and not r.awaiting()
+    assert r.quick("switch to spotify") == "I couldn't find a spotify window. Is it open?"  # an app he knows
 
 
 def test_closing_an_app_waits_for_yes():
@@ -390,6 +415,39 @@ def test_close_it_does_not_send_an_email():
     assert confirm_reply("close it", sending=True) == "no" and confirm_reply("close it") == "yes"
 
 
+@pytest.mark.parametrize("said", ["make a new email to Sara saying I can't come", "Yes, and write another email to Sara saying I can't come"])
+def test_one_more_email_isnt_written_over_the_one_that_waits(said):
+    def ask(prompt, **kw):
+        return json.dumps({"say": "", "actions": [{"tool": "email_draft", "target": "", "text": "Hi Sara,", "to": "Sara", "subject": "Padel", "count": 0}]})
+    brain, over = Brain(CFG, ask=ask, actions=runner()), []
+    draft = brain.actions.outlook.draft
+    brain.actions.outlook.draft = lambda to, subject, body, again=False: (over.append(again), draft(to, subject, body))[1]
+    brain.actions.run(Plan(actions=[Action("email_draft", to="Ahmed", subject="Late", text="Hi Ahmed, running late.")]))
+    assert brain.instant(said) is None
+    brain.answer(said, brain.route(said))
+    assert over == [False, False]
+
+
+def test_of_two_emails_in_a_changed_request_only_the_first_is_the_old_one():
+    r, over = runner(), []
+    draft = r.outlook.draft
+    r.outlook.draft = lambda to, subject, body, again=False: (over.append(again), draft(to, subject, body))[1]
+    r.redoing = True
+    r.run(Plan(actions=[Action("email_draft", to="Ahmed", subject="Late", text="Hi Ahmed"), Action("email_draft", to="Sara", subject="Late", text="Hi Sara")]))
+    r.answer_pending("no")
+    assert over == [True, False]
+
+
+def test_send_it_isnt_a_yes_to_closing_an_app():
+    r = runner()
+    r.run(Plan(actions=[Action("email_draft", to="Ahmed", subject="x", text="y")]))
+    assert r.quick("close spotify").startswith("Close spotify?")
+    r.outlook.open_draft = lambda: setattr(r.outlook, "has_draft", True) or {"to": "Ahmed", "subject": "x", "body": "y"}
+    assert r.answer_pending("send it") is None and not any(c[0] == "close" for c in r.pc.calls)
+    assert r.quick("send it") == "The email to Ahmed, subject x is open and not sent. Shall I send it?"
+    assert r.answer_pending("yes") == "Sent to Ahmed."
+
+
 def test_other_talk_parks_a_draft_until_send_it():
     r = runner()
     r.run(Plan(actions=[Action("email_draft", to="Ahmed", subject="x", text="y")]))
@@ -571,3 +629,74 @@ def test_a_computer_somewhere_else_is_not_even_asked(monkeypatch, where):
     with pytest.raises(ActionError):
         pc.open(where)
     assert started == [] and not any("example.com" in str(p) for p in looked)
+
+
+def test_closing_an_app_never_reaches_another_whose_name_begins_the_same():
+    from jarvis.actions.pc import match_processes
+    running = ["Microsoft.Photos.exe", "Photoshop.exe", "notepad++.exe", "WhatsApp.Root.exe"]
+    assert match_processes("photos", running) == ["Microsoft.Photos.exe"]
+    assert match_processes("photos", ["Photoshop.exe"]) == [] == match_processes("notepad", running)
+    assert match_processes("photoshop", running) == ["Photoshop.exe"] and match_processes("notepad++", running) == ["notepad++.exe"]
+    assert match_processes("whatsapp", running) == ["WhatsApp.Root.exe"]
+
+
+@pytest.mark.parametrize("said, program", [("Paint", "mspaint.exe"), ("Task Manager", "Taskmgr.exe"), ("Outlook", "olk.exe"), ("Outlook", "OUTLOOK.EXE")])
+def test_apps_that_run_under_another_name_are_seen_running(monkeypatch, said, program):
+    import types
+
+    import psutil
+
+    pc, _ = _pc_that_starts(monkeypatch)
+    monkeypatch.setattr(psutil, "process_iter", lambda *a: [types.SimpleNamespace(info={"name": n}) for n in ("svchost.exe", program)])
+    assert pc.running(said) == [program]
+
+
+def test_an_empty_answer_from_windows_does_not_wipe_the_list_of_apps(tmp_path, monkeypatch):
+    from jarvis.actions import pc as pc_py
+
+    kept = tmp_path / "apps.json"
+    kept.write_text('[{"Name": "Zoom Workplace", "AppID": "zoom"}]')
+    pc = pc_py.WindowsPC(kept)
+    pc._load_cached_apps()
+    monkeypatch.setattr(pc_py, "IS_WINDOWS", True)
+    monkeypatch.setattr(pc, "_powershell", lambda script, timeout=15: "")
+    pc.refresh_apps()
+    assert pc.resolve("zoom")[0] == "app" and "Zoom" in kept.read_text()
+
+
+def test_an_app_installed_since_he_started_is_found(monkeypatch):
+    from jarvis.actions import pc as pc_py
+
+    pc, ran = pc_py.WindowsPC(), []
+    pc._apps = [{"Name": "Paint", "AppID": "paint"}]
+    monkeypatch.setattr(pc_py, "IS_WINDOWS", True)
+    monkeypatch.setattr(pc, "_powershell", lambda script, timeout=15: '[{"Name": "Zoom Workplace", "AppID": "zoom"}]')
+    monkeypatch.setattr(pc_py.subprocess, "Popen", lambda args, **k: ran.append(args[-1]))
+    assert pc.open("zoom") == "Zoom Workplace" and ran == ["shell:AppsFolder\\zoom"]
+
+
+def test_closing_the_window_in_front_never_closes_his_own_display(monkeypatch):
+    """ "Close this window", typed on the display itself."""
+    import ctypes
+    import types
+
+    pc, _ = _pc_that_starts(monkeypatch)
+    front, closed = {}, []
+
+    class Function:
+        def __init__(self, does):
+            self.does = does
+
+        def __call__(self, *a):
+            return self.does(*a)
+    user32 = types.SimpleNamespace(
+        GetForegroundWindow=Function(lambda: 7), PostMessageW=Function(lambda w, *a: closed.append(w)),
+        GetWindowTextW=Function(lambda w, into, n: setattr(into, "value", front["title"])), GetClassNameW=Function(lambda w, into, n: setattr(into, "value", front["kind"])),
+        GetWindowThreadProcessId=Function(lambda w, pid: 0))
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **k: user32, raising=False)
+    monkeypatch.setattr(pc, "_need_windows", lambda: None)
+    for title in ("Jarvis", "Jarvis - Google Chrome"):
+        front.update(title=title, kind="Chrome_WidgetWin_1")
+        assert pc.close_front() == "" and not closed
+    front.update(title="Jarvis", kind="CabinetWClass")  # a folder of that name
+    assert pc.close_front() == "Jarvis" and closed == [7]

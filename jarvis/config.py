@@ -37,6 +37,7 @@ class Route:
 class Config:
     raw: dict
     routes: dict[str, Route]
+    folder: Path = ROOT  # where its config.yaml and settings.yaml are
 
     def __getitem__(self, key):
         return self.raw[key]
@@ -92,9 +93,26 @@ def read_settings(folder: Path = ROOT) -> dict:
 
 def save_settings(more: dict, folder: Path = ROOT):
     """Put these over what settings.yaml holds: save_settings({"voice": {"speech_speed": 1.3}}). They count from the next start."""
+    _write_settings(on_top(read_settings(folder), more), folder)
+
+
+def drop_settings(keys, folder: Path = ROOT):
+    """Take these out of settings.yaml ("voice.speech_speed"), so that what config.yaml says counts again."""
+    kept = read_settings(folder)
+    for key in keys:
+        *into, last = key.split(".")
+        at = kept
+        for part in into:
+            at = at.get(part) if isinstance(at, dict) else None
+        if isinstance(at, dict):
+            at.pop(last, None)
+    _write_settings({k: v for k, v in kept.items() if v != {}}, folder)
+
+
+def _write_settings(settings: dict, folder: Path):
     at = Path(folder) / SETTINGS
     text = ("# Your own settings, over those in config.yaml. Anything there can be set here, laid out the same way.\n"
-            "# Updates leave this file alone.\n" + yaml.safe_dump(on_top(read_settings(folder), more), allow_unicode=True, sort_keys=False))
+            "# Updates leave this file alone.\n" + yaml.safe_dump(settings, allow_unicode=True, sort_keys=False))
     part = at.with_name(at.name + ".part")
     part.write_text(text, encoding="utf-8")
     os.replace(part, at)
@@ -105,6 +123,8 @@ def load_config(path: str | Path | None = None) -> Config:
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}
     raw = on_top(raw, read_settings(path.parent))
+    # Inside he is always Jarvis; what the user calls him goes on at the doors (known_as.py).
+    raw["known_as"], raw["assistant_name"] = str(raw.get("known_as") or raw.get("assistant_name") or "Jarvis"), "Jarvis"
 
     routes: dict[str, Route] = {}
     for name, spec in (raw.get("routes") or {}).items():
@@ -136,4 +156,4 @@ def load_config(path: str | Path | None = None) -> Config:
     fallback = (raw.get("router") or {}).get("fallback_route", next(iter(routes)))
     if fallback not in routes:
         raise ValueError(f"router.fallback_route '{fallback}' is not a route.")
-    return Config(raw=raw, routes=routes)
+    return Config(raw=raw, routes=routes, folder=path.parent)

@@ -1,0 +1,975 @@
+"""One page of everything Jarvis keeps about the user, what leaves the computer and who gets it, with a way to delete any of it:
+"show me what you know about me", "what data do you keep about me?", "what leaves my computer?".
+
+KINDS is the one list of what is kept and LEAVES the one list of where anything goes. tests/test_known.py keeps both honest: it fails when
+a file in the workspace, or an address on the internet, is named anywhere in the code and in neither (nor in PLAIN or OTHER_HOSTS, with why).
+
+- Deleting goes through whatever holds the thing, never behind its back to the file, or it would be written again a minute later. Each
+  kind is read again afterwards, and only what is really gone is said to be.
+- What two computers share (shared.py) is deleted on both. It is noted at once, so that closing him straight after can't bring it back.
+- Nothing here calls a model, and nothing on the page is written to the debug log.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import shutil
+import threading
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+from .personality import normalize
+
+MOST = 400        # rows of one kind sent to the page at a time
+LONG = 280        # characters of one row
+GROUPS = (("you", "About you"), ("did", "What you do and say"), ("asked", "What you asked me to keep"), ("found", "What I looked up or made"), ("in", "Sign-ins and your phone"))
+
+
+class CannotDelete(Exception):
+    """Why, as it is shown."""
+
+
+def _id(*words) -> str:
+    return hashlib.sha1("|".join(map(str, words)).encode()).hexdigest()[:16]
+
+
+def _row(id: str, text, when: str = "") -> dict:
+    text = " ".join(str(text).split())
+    return {"id": id, "text": text if len(text) <= LONG else text[:LONG - 1].rstrip() + "…", "when": when}
+
+
+def _day(stamp) -> str:
+    """ISO text or seconds, as "24 Dec"."""
+    try:
+        at = datetime.fromisoformat(str(stamp)) if isinstance(stamp, str) else datetime.fromtimestamp(float(stamp))
+    except (ValueError, TypeError, OSError, OverflowError):
+        return ""
+    return f"{at.day} {at:%b}" + (f" {at.year}" if at.year != date.today().year else "")
+
+
+def _time(stamp) -> str:
+    day = _day(stamp)
+    return f"{day}, {datetime.fromisoformat(stamp):%H:%M}" if day else ""
+
+
+def _at(b, path: str):
+    """b.actions.gather and the like, or None where a step of it isn't there."""
+    for name in path.split("."):
+        b = getattr(b, name, None)
+    return b
+
+
+@dataclass(frozen=True)
+class Kind:
+    """Something he keeps. rows(it) lists it and drop(it, ids) deletes some. What has no rows can only be deleted whole, by wipe(it)."""
+    key: str
+    group: str
+    title: str
+    what: str                      # what it is and where it came from
+    it: str                        # what holds it, as a part of Brain. "" is Brain itself
+    files: tuple[str, ...] = ()    # in the workspace, unless `at` says otherwise
+    rows: object = None
+    drop: object = None
+    wipe: object = None            # all of it. None: every row is dropped
+    count: object = None           # how many, where listing them all takes a while
+    at: object = None              # at(b): its files, where they aren't in the workspace
+    part: str = ""                 # its name in shared.py, if both computers have it
+    unit: str = "item"
+    note: str = ""                 # what deleting it means, if that isn't plain
+    ask: str = ""                  # instead of "Delete?"
+    every: bool = True             # part of "Delete everything"
+
+
+# ---------- about you ----------
+def _forgotten(b, texts: list[str]):
+    """What was said about these goes as well: from the conversation, remembered answers and the debug log."""
+    from .memory import Memory
+
+    concerns = Memory._concerning(texts)
+    if b.memory:
+        m = b.memory
+        with m._lock:
+            m.waiting = [w for w in m.waiting if not concerns(w["text"])]
+            m._undo, m._said, m._rest = None, None, []  # gone for good: "put that back" has nothing left to put back
+            m._save()
+    b._forget(concerns)
+
+
+def _drop_facts(b, ids):
+    m = b.memory
+    with m._lock:
+        gone = [(k, v["text"]) for k, v in m.shareable().items() if k in ids and "text" in v]
+        m.facts = [f for f in m.facts if f.text not in {t for _, t in gone}]
+        m._save()
+    _forgotten(b, [t for _, t in gone])
+
+
+def _wipe_facts(b):
+    waiting = [w["text"] for w in b.memory.waiting]
+    _drop_facts(b, set(b.memory.shareable()))
+    b.memory.learn_none_of_it()
+    if waiting:
+        _forgotten(b, waiting)
+
+
+def _fact_rows(b):
+    m = b.memory
+    m._expire()
+    kept = sorted(((k, v) for k, v in m.shareable().items() if "text" in v), key=lambda kv: -kv[1]["at"])
+    return [_row(k, v["text"], _day(v["at"])) for k, v in kept] + [_row(f"w{w['id']}", w["text"], "Not looked at yet") for w in reversed(m.waiting)]
+
+
+def _drop_facts_or_waiting(b, ids):
+    m = b.memory
+    with m._lock:
+        waiting = [w["text"] for w in m.waiting if f"w{w['id']}" in ids]
+        m.waiting = [w for w in m.waiting if f"w{w['id']}" not in ids]
+        m._save()
+    _drop_facts(b, ids)
+    if waiting:
+        _forgotten(b, waiting)
+
+
+def _note_part(b):
+    from .shared import NoteLines
+
+    return NoteLines(b.notes)
+
+
+def _note_rows(b):
+    there = _note_part(b).read()
+    if there is None:
+        raise OSError("notes.md can't be read")
+    return [_row(k, v["line"].lstrip("-* "), v["under"]) for k, v in there.items()]
+
+
+def _drop_notes(b, ids):
+    part = _note_part(b)
+    gone = {k: v for k, v in (part.read() or {}).items() if k in ids}
+    if gone:
+        part.write(dict.fromkeys(gone))
+        _forgotten(b, [v["line"].lstrip("-* ") for v in gone.values()])
+
+
+def _people_lines(contacts):
+    from .shared import NoteLines
+
+    try:
+        raw = contacts.path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "", []
+    return raw, [(i, line) for i, _, line in NoteLines.lines(raw) if re.match(r"[-*]\s+[^:]+:", line)]
+
+
+def _drop_people(contacts, ids):
+    raw, lines = _people_lines(contacts)
+    gone = {i for i, line in lines if _id(line) in ids}
+    contacts.path.write_text("\n".join(x for i, x in enumerate(raw.splitlines()) if i not in gone) + "\n", encoding="utf-8")
+
+
+def _drop_heard(b, ids):
+    if b.heard_names:
+        b.heard_names.learned = {k: v for k, v in b.heard_names.learned.items() if _id("name", k) not in ids}
+        b.heard_names._save()
+    pc = _at(b, "actions.pc")
+    if getattr(pc, "_heard_as", None):
+        pc._heard_as = {k: v for k, v in pc._heard_as.items() if _id("app", k) not in ids}
+        if pc.heard_file and pc.heard_file.exists():
+            pc.heard_file.write_text(json.dumps(pc._heard_as, indent=1), encoding="utf-8")
+
+
+def _heard_rows(b):
+    learned = b.heard_names.learned if b.heard_names else {}
+    return [_row(_id("name", k), f"“{k}” is {v}") for k, v in learned.items()] + \
+           [_row(_id("app", k), f"“{k}” is {v}") for k, v in (getattr(_at(b, "actions.pc"), "_heard_as", None) or {}).items()]
+
+
+def _wipe_voice(v):
+    with v._lock:
+        v.prints, v.likes, v.also, v.first, v.news = [], [], [], [], ""
+        v._save()
+
+
+def _drop_places(leaving, ids):
+    gone = {name for name in leaving.places if _id(name) in ids}
+    leaving.take_in(dict.fromkeys(gone))
+    with leaving._lock:
+        leaving.plans = {k: p for k, p in leaving.plans.items() if p["place"] not in gone}
+        leaving.found = {}  # drives already looked up, some of them from there
+        leaving._save()
+
+
+# ---------- what you do and say ----------
+def _talk_rows(b):
+    """What was said, newest first, as far back as fits on the page."""
+    from .convlog import _worded
+
+    rows, files = [], b.log._files()
+    for _, _, path in reversed(files):
+        for line in reversed(path.read_text(encoding="utf-8", errors="replace").splitlines()):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or not _worded(e):
+                continue
+            said, answer = (" ".join(str(e.get(k) or "").split()) for k in ("text", "reply"))
+            text = " → ".join(x for x in (said[:130], answer[:130]) if x) or str(e.get("misheard") or e.get("said") or "")
+            rows.append(_row(_id(e.get("ts"), e.get("session"), e.get("event")), text, _time(str(e.get("ts", "")))))
+            if len(rows) >= MOST:
+                return rows
+    return rows
+
+
+def _drop_talk(b, ids):
+    b.log.scrub(lambda e: _id(e.get("ts"), e.get("session"), e.get("event")) in ids)
+    _drop_talking(b)
+
+
+def _drop_talking(b):
+    """The conversation as he has it in mind. It holds the same words, without the times, so all of it goes."""
+    b.history.drop(lambda text: True)
+    if b.cache:
+        b.cache.clear()
+    if b.memory:
+        b.memory.learn_none_of_it()
+    if b.phone:
+        b.phone.said = []
+    if b.known.show:
+        b.known.show("forget", "")
+
+
+def _wipe_talk(b):
+    if b.log.enabled:
+        with b.log._lock:
+            for _, _, path in b.log._files():
+                path.unlink(missing_ok=True)
+    _drop_talking(b)
+
+
+def _hours(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+
+
+def _time_rows(d):
+    rows = []
+    for day, each in sorted(d.days.items(), reverse=True):
+        top = sorted(each.items(), key=lambda kv: -kv[1])
+        rows.append(_row(day, f"{_hours(sum(each.values()))}: " + ", ".join(f"{k.partition(':')[2] or k} {_hours(s)}" for k, s in top[:6]) + (" and more" if len(top) > 6 else ""), _day(day)))
+    return rows
+
+
+def _drop_days(d, ids):
+    with d._lock:
+        d.days = {day: each for day, each in d.days.items() if day not in ids}
+        d._film = d.card = None
+    d.save()
+
+
+def _week_rows(week):
+    kept = week.diary.kept
+    return [_row(_id("game", g["start"]), f"Played {g['game']}, {_hours(g['seconds'])}", _day(g["start"])) for g in reversed(kept["games"])] + \
+           [_row(_id("work", h["at"], h["title"]), f"Handed in {h['title']}", _day(h["at"])) for h in reversed(kept["handed"])]
+
+
+def _drop_week(week, ids):
+    d = week.diary
+    with d._lock:
+        d.kept["games"] = [g for g in d.kept["games"] if _id("game", g["start"]) not in ids]
+        d.kept["handed"] = [h for h in d.kept["handed"] if _id("work", h["at"], h["title"]) not in ids]
+        d.save()
+
+
+def _drop_habits(h, ids):
+    with h._lock:
+        for key in [k for k in h.things if _id(k) in ids]:
+            for kept in (h.things, h._seen):
+                kept.pop(key, None)
+        h._ripe = h._open = h._front = None
+        h._save()
+
+
+def _open_rows(w):
+    return [_row(_id(s["start"]), ", ".join(dict.fromkeys(str(t.get("name", "")) for t in s["things"])) or "Nothing by name", _time(datetime.fromtimestamp(s["start"]).isoformat()))
+            for s in reversed(w.sessions)]
+
+
+def _drop_open(w, ids):
+    with w._lock:
+        w.sessions, w._told = [s for s in w.sessions if _id(s["start"]) not in ids], ()
+        w._write()
+
+
+def _drop_study(f, ids):
+    with f._lock:
+        f.log = [e for e in f.log if _id(e["start"]) not in ids]
+        f._save()
+
+
+def _drop_deeds(d, ids):
+    with d._lock:
+        d.items = [i for i in d.items if _id(i.at, i.did) not in ids]
+        d._last_undone = None
+        d._save()
+
+
+def _wipe_deeds(d):
+    from .downloads_log import journal
+
+    _drop_deeds(d, {_id(i.at, i.did) for i in d.items})
+    if d.path:
+        journal(d).unlink(missing_ok=True)  # which files were moved in Downloads, for taking it back
+
+
+def _drop_dictations(p, ids):
+    with p._lock:
+        p.items = [i for i in p.items if _id(i["at"]) not in ids]
+        p._save()
+
+
+def _drop_copied(c, ids):
+    with c._lock:
+        c.items = [i for i in c.items if _id(id(i)) not in ids]
+
+
+# ---------- what you asked me to keep ----------
+def _wipe_shown(s):
+    s.items = []
+    s._save()
+    s.learned()
+
+
+def _drop_shown(s, ids):
+    s.items = [t for t in s.items if t.id not in ids]
+    s._save()
+    s.learned()
+
+
+def _routine_rows(p):
+    with p._lock:
+        p._load()
+        return [_row(_id(x.name), x.name + (f": “{x.triggers[0]}”" if x.triggers else ""), _day(x.last_used) if x.last_used else "") for x in p.active()] + \
+               [_row(_id("seen", k), f"Seen, not learned yet: “{v[-1]['request']}”") for k, v in p.watching.items() if v]
+
+
+def _drop_routines(p, ids):
+    with p._lock:
+        p.items = [x for x in p.items if _id(x.name) not in ids]
+        p.watching = {k: v for k, v in p.watching.items() if _id("seen", k) not in ids}
+        p.last = p._email = None
+        p._save()
+
+
+def _wipe_routines(p):
+    with p._lock:
+        p.items, p.watching, p.last, p._email = [], {}, None, None
+        p._save()
+
+
+def _drop_layouts(w, ids):
+    w.layouts = {k: v for k, v in w.layouts.items() if _id(k) not in ids}
+    w._write()
+
+
+def _watch_rows(b):
+    mail, chats, pages = _at(b, "actions.mail_alerts"), _at(b, "actions.messages.chats.alerts"), b.pages
+    return [_row(_id("mail", p["name"]), f"Emails from {p['name']}", _day(p["since"].isoformat())) for p in (mail.people if mail else [])] + \
+           [_row(_id("chat", p["name"]), f"WhatsApp messages from {p['name']}") for p in (chats.people if chats else [])] + \
+           [_row(_id("page", w["id"]), f"{w.get('what') or w.get('title') or 'A web page'} ({w['url']})") for w in (pages.items if pages else [])]
+
+
+def _drop_watches(b, ids):
+    mail, chats, pages = _at(b, "actions.mail_alerts"), _at(b, "actions.messages.chats.alerts"), b.pages
+    for it, kind in ((mail, "mail"), (chats, "chat")):
+        if it and any(_id(kind, p["name"]) in ids for p in it.people):
+            with it._lock:
+                it.people = [p for p in it.people if _id(kind, p["name"]) not in ids]
+                it._save()
+            it._wake.set()
+    if pages and any(_id("page", w["id"]) in ids for w in pages.items):
+        with pages._lock:
+            gone = {w["id"] for w in pages.items if _id("page", w["id"]) in ids}
+            pages.items, pages._last = [w for w in pages.items if w["id"] not in gone], None
+            pages.news = [n for n in pages.news if n.get("about") not in gone]
+            pages._save()
+        pages._wake.set()
+
+
+def _drop_topics(p, ids):
+    with p._lock:
+        p.kept["topics"] = [t for t in p.kept["topics"] if _id(t) not in ids]
+        p._save()
+
+
+def _drop_trips(t, ids):
+    with t._lock:
+        gone = [x for x in t.trips if x["id"] in ids]
+        t.trips, t._last, t._forecasts = [x for x in t.trips if x["id"] not in ids], ("", 0.0), {}
+        t._save()
+    if gone and t.reminders:
+        said = {x["id"] for x in gone}
+        t.reminders.take_in([], lambda r: r.kind == "trip" and r.what in said)
+
+
+def _drop_gatherings(g, ids):
+    with g._lock:
+        g.items = [x for x in g.items if _id(x.what, x.asked_at, x.words) not in ids]
+        g._save()
+
+
+def _drop_playlists(m, ids):
+    for p in [p for p in m.made if _id(p.uri) in ids]:
+        m.made.remove(p)
+    if m.path:
+        m.path.write_text(json.dumps([vars(p) for p in m.made], ensure_ascii=False), encoding="utf-8")
+
+
+def _drop_later(later, ids):
+    said = later._cancel([i for i in later.items if i.id in ids])
+    if any(i.id in ids for i in later.items):
+        raise CannotDelete(said)
+
+
+# ---------- what I looked up or made ----------
+def _order_rows(o):
+    return [_row(_id("parcel", p["id"]), f"{p['item'] or 'A parcel'} from {p['shop']}, {p['status']}", _day(p["at"])) for p in o.parcels] + \
+           [_row(_id("sub", s["id"]), f"{s['name']} subscription", _day(s["at"])) for s in o.subs]
+
+
+def _drop_orders(o, ids):
+    with o._lock:
+        for p in [*(p for p in o.parcels if _id("parcel", p["id"]) in ids), *(s for s in o.subs if _id("sub", s["id"]) in ids)]:
+            o.closed[p["id"]] = "forgotten"  # or the next look at the mailbox brings it back
+        o.parcels = [p for p in o.parcels if _id("parcel", p["id"]) not in ids]
+        o.subs = [s for s in o.subs if _id("sub", s["id"]) not in ids]
+        o.card = None
+        o._save()
+
+
+def _wipe_orders(o):
+    with o._lock:
+        o.parcels, o.subs, o.closed, o.fakes, o.said, o.looked, o.card = [], [], {}, [], {}, None, None
+        o._save()
+
+
+def _wipe_ias(b):
+    ias = b.ias
+    ias.kept = {k: {} for k in ias.kept}
+    ias._save()
+
+
+def _wipe_quiz(q):
+    q.record.topics, q.record.recent, q.record._before = {}, {}, {}
+    q.record._save()
+
+
+def _toddles(b):
+    near = _at(b, "actions.toddle")
+    return [t for t in (near, getattr(near, "far", None)) if t]
+
+
+def _wipe_school(b):
+    for t in _toddles(b):
+        t._data = None
+        t.file.unlink(missing_ok=True)
+
+
+JOBS = (("research", "Looked into", "topic"), ("reviser", "Worked on", "name"), ("lessons", "Lesson notes:", "subject"), ("skills", "Ran a skill:", "request"),
+        ("plugins", "Used a plugin:", "request"), ("vault_maker", "Made a vault:", "subject"))
+
+
+def _job_rows(b):
+    rows = []
+    for name, did, about in JOBS:
+        for j in getattr(_at(b, name), "jobs", []):
+            going = j["state"] not in ("done", "failed")
+            rows.append((j["asked"], _row(_id(name, j["asked"], j.get(about)), f"{did} {j.get(about) or 'something'}" + (" (still going)" if going else ""), _day(j["asked"]))))
+    return [r for _, r in sorted(rows, key=lambda x: x[0], reverse=True)]
+
+
+def _drop_jobs(b, ids):
+    going = False
+    for name, _, about in JOBS:
+        it = _at(b, name)
+        if not getattr(it, "jobs", None):
+            continue
+        with it._lock:
+            for j in [j for j in it.jobs if _id(name, j["asked"], j.get(about)) in ids]:
+                if j["state"] not in ("done", "failed"):
+                    going = True
+                    continue
+                it.jobs.remove(j)
+                if name == "lessons":
+                    it._delete_words(j)
+            it._save()
+    if going:
+        raise CannotDelete("One of these is still going. Stop it first, or wait until it's done.")
+
+
+def _wipe_index(vault):
+    path = vault.library.path
+    for f in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        f.unlink(missing_ok=True)
+
+
+def _wipe_computer(b):
+    storage, pc = _at(b, "actions.health.storage") or _at(b, "health.storage"), _at(b, "actions.pc")
+    if storage:
+        with storage._lock:
+            storage.drives = {}
+    if getattr(pc, "cache_file", None):
+        pc._apps = None
+    for name in COMPUTER:
+        (_workspace(b) / name).unlink(missing_ok=True)
+
+
+COMPUTER = (".jarvis_storage.json", ".jarvis_apps.json", ".jarvis_playlists.json")
+
+
+def _wipe_projects(b):
+    r = b.room
+    with r._lock:
+        r.shots, r.previews = {}, []
+        for f in r.folder.glob("*.html") if r.folder.is_dir() else ():
+            f.unlink(missing_ok=True)
+    r._save()
+
+
+def _copies(b) -> list[Path]:
+    """Older copies of the same things: from before the two computers were linked, and files that were put aside as he couldn't read them."""
+    w = _workspace(b)
+    return sorted([*w.glob("before-linking-*"), *w.glob(".jarvis_*.bad"), *w.glob(".jarvis_*.unreadable")]) if w.is_dir() else []
+
+
+def _drop_copies(b, ids):
+    for p in _copies(b):
+        if _id(p.name) in ids:
+            shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
+
+
+# ---------- ways in ----------
+def _wipe_chrome(chrome):
+    chrome.close()
+    if not chrome._lock.acquire(timeout=10):
+        raise CannotDelete("My own Chrome is busy just now. Try again in a minute.")
+    try:
+        chrome._drop()
+        if chrome.folder.is_dir():
+            shutil.rmtree(chrome.folder)
+    except OSError:
+        raise CannotDelete("Some of it is still in use. Close the Chrome window I opened, then try again.") from None
+    finally:
+        chrome._lock.release()
+
+
+def _taught_rows(m):
+    return [_row(_id("skill", k), f"{k.replace('-', ' ').capitalize()}, a skill") for k in m.taught] + \
+           [_row(_id("phrase", p), f"“{p}” means {' and then '.join(s.replace('-', ' ') for s in skills)}") for p, skills in m.phrases.items()]
+
+
+def _drop_taught(m, ids):
+    for folder in [k for k in m.taught if _id("skill", k) in ids]:
+        if m._now(folder) in (None, m.taught[folder]):
+            m.put(folder, None)
+        else:  # the user has changed it since: that file is theirs, so I only forget that I wrote it
+            del m.taught[folder]
+            m._save()
+    for phrase in [p for p in m.phrases if _id("phrase", p) in ids]:
+        m.set_phrase(phrase, None)
+
+
+def _drop_needle(n, ids=None):
+    if n.file:
+        n.file.unlink(missing_ok=True)
+    n.playlist = ""
+
+
+def _profiles(b) -> list[dict]:
+    path = _workspace(b) / ".jarvis_profiles.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def _drop_profiles(b, ids):
+    gone = [p for p in _profiles(b) if _id(p["name"], p["account"]) in ids]
+    left = [p for p in _profiles(b) if p not in gone]
+    (_workspace(b) / ".jarvis_profiles.json").write_text(json.dumps(left, indent=1), encoding="utf-8")
+    those = _at(b, "actions.profiles")
+    if those:  # one with sites is from config.yaml, which is the user's to change
+        those.all = [p for p in those.all if p.sites or not any((p.name, p.account) == (g["name"], g["account"]) for g in gone)]
+
+
+def _phone_rows(phone):
+    return [_row(_id(p["key"]), p.get("name") or "A phone", p.get("since", "")) for p in phone.phones]
+
+
+def _workspace(b) -> Path:
+    return b.cfg.path(b.cfg.codex.get("workspace", "./workspace"))
+
+
+K = Kind
+KINDS = (
+    K("facts", "you", "What I've picked up about you", "Lasting things you mentioned while talking to me, in your own words.", "", (".jarvis_memory.json",),
+      _fact_rows, _drop_facts_or_waiting, _wipe_facts, part="facts", unit="thing"),
+    K("notes", "you", "What you told me to remember", "Your notes.md: names, places and whatever you said “remember” about.", "", (),
+      _note_rows, _drop_notes, at=lambda b: [b.notes.path], part="notes", unit="line"),
+    K("people", "you", "People you message", "Numbers and usernames I found or you gave me, in contacts.md.", "actions.messages.contacts", (),
+      lambda c: [_row(_id(line), line.lstrip("-* ")) for _, line in _people_lines(c)[1]], _drop_people, at=lambda b: [b.actions.messages.contacts.path], unit="person"),
+    K("my_notes", "you", "Notes you spoke", "“Note this down.” They are in My notes.txt, in your Documents.", "my_notes", (),
+      lambda n: [_row(_id(at), text, _time(at)) for at, text in reversed(n.snapshot().items())],
+      lambda n, ids: [n.put(at, None) for at in n.snapshot() if _id(at) in ids], at=lambda b: [b.my_notes.path], part="my_notes", unit="note"),
+    K("places", "you", "Your places", "Where home and the other places are that I work out drives to.", "leaving", (".jarvis_leaving.json",),
+      lambda x: [_row(_id(name), f"{name[:1].upper()}{name[1:]}: {v['label'] or 'saved'}") for name, v in x.places.items()], _drop_places, part="places", unit="place"),
+    K("voice", "you", "How your voice sounds", "A row of numbers that tells your voice from others. No recording is kept.", "my_voice", (".jarvis_my_voice.json",),
+      wipe=_wipe_voice, count=lambda v: len(v.prints) + len(v.first) + len(v.also), note="I learn it again as you talk to me, unless you switch that off."),
+    K("heard", "you", "Names I misheard", "What I heard, and who or what you meant.", "", (".jarvis_heard_names.json", ".jarvis_heard_as.json"), _heard_rows, _drop_heard, unit="name"),
+
+    K("talk", "did", "Our conversations", "What you asked and what I answered, for two weeks. Passwords, and what others wrote to you, are left out.", "", (".jarvis_cache.json",),
+      _talk_rows, _drop_talk, _wipe_talk, count=lambda b: len({d for d, _, _ in b.log._files()}), at=lambda b: [p for _, _, p in b.log._files()], unit="day",
+      note="What you deleted elsewhere on this page may still be in here, in the words you used at the time."),
+    K("habits", "did", "Your habits", "What you open and ask for, and when, over four weeks.", "habits", (".jarvis_habits.json",),
+      lambda h: [_row(_id(k), f"{v['name']}, {len(v['at'])} time{'s' * (len(v['at']) != 1)}", _day(v["at"][-1])) for k, v in sorted(h.things.items(), key=lambda kv: -len(kv[1]["at"]))],
+      _drop_habits, lambda h: h.forget(), unit="thing"),
+    K("time", "did", "Where your time went", "Minutes in each app, website and game, for two weeks.", "my_day", (".jarvis_my_day.json",), _time_rows, _drop_days, unit="day"),
+    K("open", "did", "What you had open", "Files, notes and pages, for a week, to bring them back.", "whats_open", (".jarvis_open.json",), _open_rows, _drop_open, unit="sitting"),
+    K("week", "did", "Your week", "Games played and schoolwork handed in, for your Friday film.", "week", (".jarvis_week.json",), _week_rows, _drop_week, unit="thing"),
+    K("study", "did", "Study sessions", "What you studied and for how long.", "focus", (".jarvis_study.json",),
+      lambda f: [_row(_id(e["start"]), f"{e['subject'] or 'Studying'}, {_hours(e['seconds'])}", _day(e["start"])) for e in reversed(f.log)], _drop_study, unit="session"),
+    K("deeds", "did", "What I did for you", "For “undo that” and “what did you do today?”, for two weeks.", "deeds", (".jarvis_deeds.json",),
+      lambda d: [_row(_id(i.at, i.did), i.did[:1].upper() + i.did[1:], _time(i.at)) for i in reversed(d.items)], _drop_deeds, _wipe_deeds, unit="thing",
+      note="Nothing is undone. I only forget that I did it, so I can't take it back any more."),
+    K("dictations", "did", "What you dictated", "The last 50 things you had me type.", "dictation.past", (".jarvis_dictations.json",),
+      lambda p: [_row(_id(i["at"]), i["text"], _time(i["at"])) for i in reversed(p.items)], _drop_dictations, unit="dictation"),
+    K("copied", "did", "What you copied today", "Only in memory. It goes at 4 AM, or when I'm closed.", "copied", (),
+      lambda c: [_row(_id(id(i)), i.text or ", ".join(map(str, getattr(i, "files", None) or ())) or "A picture") for i in reversed(c.items)], _drop_copied, unit="thing"),
+
+    K("reminders", "asked", "Reminders, timers and alarms", "Those still to come.", "reminders", (".jarvis_reminders.json",),
+      lambda r: [_row(_id(x.kind, x.due, x.what), x.what or x.kind.capitalize(), _time(x.due)) for x in r.items],
+      lambda r, ids: r.take_in([], lambda x: _id(x.kind, x.due, x.what) in ids), part="reminders", unit="reminder", note="These won't go off."),
+    K("repeats", "asked", "Jobs that repeat", "What I do or say by myself at set times.", "repeats", (".jarvis_repeats.json",),
+      lambda r: [_row(j.id, j.what, f"Next {_time(j.due)}" if j.due else "") for j in r.items], lambda r, ids: r.take_in(dict.fromkeys(ids)), part="jobs", unit="job",
+      note="I stop doing these."),
+    K("later", "asked", "Messages waiting to go", "Set to be sent at a later time.", "later", (".jarvis_later.json",),
+      lambda x: [_row(i.id, f"{i.called[:1].upper()}{i.called[1:]}: {i.text}", _time(i.due)) for i in x.items], _drop_later, part="later", unit="message", note="These won't be sent."),
+    K("trackers", "asked", "What I track for you", "Lists such as your applications, with their dates and steps.", "trackers", (".jarvis_trackers.json",),
+      lambda t: [_row(k, f"{t.kept.get(k.partition('|')[0], {}).get('name', '')}: {v['name']}".lstrip(": ") if "|" in k else f"{v['name']} (the list)", v.get("due", "")) for k, v in t.kept.items()],
+      lambda t, ids: t.take_in({k: None for k in t.shareable() if k in ids or k.partition("|")[0] in ids}), part="trackers", unit="thing"),
+    K("bag", "asked", "Your school bag", "What goes with which lesson or day.", "bag", (".jarvis_bag.json",),
+      lambda s: [_row(k, v["what"], v["subject"] or v["on"]) for k, v in s.items.items()], lambda s, ids: s.take_in(dict.fromkeys(ids)), part="bag", unit="thing"),
+    K("trips", "asked", "Trips", "Where you're going, when, and your packing list.", "trips", (".jarvis_trips.json",),
+      lambda t: [_row(x["id"], x["place"], _day(x["start"]) if x.get("start") else "") for x in t.trips], _drop_trips, unit="trip"),
+    K("gatherings", "asked", "Times you're arranging", "Who you asked, and what they answered.", "actions.gather", (".jarvis_find_time.json",),
+      lambda g: [_row(_id(x.what, x.asked_at, x.words), f"{x.name[:1].upper()}{x.name[1:]} with {', '.join(p.name for p in x.guests)}", _day(x.asked_at)) for x in g.items], _drop_gatherings, unit="plan"),
+    K("routines", "asked", "Routines", "Jobs I learned from you, or saw you ask for more than once.", "pipelines", (), _routine_rows, _drop_routines, _wipe_routines,
+      at=lambda b: [b.pipelines.path], unit="routine"),
+    K("shown", "asked", "Jobs you showed me", "The steps of what I watched you do.", "shown", (".jarvis_shown.json",),
+      lambda s: [_row(t.id, t.name, _day(t.made)) for t in s.items], _drop_shown, _wipe_shown, unit="job"),
+    K("layouts", "asked", "Window layouts", "Which windows went where, and the pages in them.", "workspaces", (".jarvis_layouts.json",),
+      lambda w: [_row(_id(k), k) for k in w.layouts], _drop_layouts, unit="layout"),
+    K("watches", "asked", "Who and what I watch for", "People whose messages I speak up about, and web pages.", "", (".jarvis_mail_watch.json", ".jarvis_whatsapp.json", ".jarvis_page_watch.json"),
+      _watch_rows, _drop_watches, unit="watch"),
+    K("topics", "asked", "What your newspaper follows", "Topics you asked for.", "paper", (".jarvis_paper.json",), lambda p: [_row(_id(t), t) for t in p.kept["topics"]], _drop_topics, unit="topic"),
+    K("needle", "asked", "Your needle", "The playlist for “drop my needle”.", "needle", (".jarvis_needle.json",), lambda n: [_row(_id(n.playlist), n.playlist)] if n.playlist else [], _drop_needle, unit="playlist",
+      note="I ask again which one it is."),
+    K("taught", "asked", "Skills you taught me", "What you want done, in your own words, and what you say for it.", "skill_maker", (".jarvis_taught_skills.json",), _taught_rows, _drop_taught, unit="thing",
+      note="A skill whose file you changed yourself stays in your skills folder."),
+    K("playlists", "asked", "Playlists I made you", "What you asked for, and the songs.", "playlists", (".jarvis_made_playlists.json",),
+      lambda m: [_row(_id(p.uri), f"{p.name}: {p.what}" if p.what else p.name, _day(p.at)) for p in reversed(m.made)], _drop_playlists, unit="playlist",
+      note="They stay in your Spotify."),
+
+    K("orders", "found", "Parcels and subscriptions", "From the order emails in your mailbox.", "orders", (".jarvis_orders.json",), _order_rows, _drop_orders, _wipe_orders, unit="order",
+      note="Ask about a parcel again and I read your order emails again."),
+    K("school", "found", "Your schoolwork", "The last I read from Toddle: homework, lessons and tests.", "", (".jarvis_toddle.json", ".jarvis_ia_dates.json"), wipe=_wipe_school,
+      note="I read it again when you next ask. Sign out below to stop that."),
+    K("ias", "found", "Your IAs", "Topics, drafts, dates and steps.", "", (".jarvis_ias.json",), wipe=lambda b: _wipe_ias(b), count=lambda b: sum(map(len, b.ias.kept.values())) if b.ias else 0,
+      note="Your documents stay where they are."),
+    K("quiz", "found", "Quiz results", "How you did in each topic.", "quiz", (".jarvis_quiz.json",), wipe=_wipe_quiz, count=lambda q: sum(map(len, q.record.topics.values()))),
+    K("jobs", "found", "Longer jobs", "What you had me research, write or run.", "",
+      (".jarvis_research.json", ".jarvis_revisions.json", ".jarvis_lessons.json", ".jarvis_skills.json", ".jarvis_plugins.json", ".jarvis_vault_jobs.json"), _job_rows, _drop_jobs, unit="job",
+      note="The documents I made stay where they are."),
+    K("projects", "found", "Your Claude projects", "The last I read of each, and the ideas I drew.", "", (".jarvis_projects.json",), wipe=_wipe_projects,
+      count=lambda b: len(b.room.shots) + len(b.room.previews) if b.room else 0),
+    K("index", "found", "The index of your notes", "The words of your vaults, so that I can find things in them.", "vault", (".jarvis_vaults.db",), wipe=_wipe_index,
+      note="Your notes stay. I make the index again unless you switch vaults off."),
+    K("computer", "found", "This computer", "Which programs, Spotify playlists and big folders are on it.", "", COMPUTER, wipe=_wipe_computer, note="I look again when I need it."),
+    K("copies", "found", "Older copies", "From before you linked two computers, and files I couldn't read.", "", (), lambda b: [_row(_id(p.name), p.name) for p in _copies(b)], _drop_copies, unit="copy"),
+
+    K("chrome", "in", "My own Chrome", "Where you signed in to WhatsApp, Outlook or Toddle for me.", "actions.chrome", (), wipe=_wipe_chrome,
+      at=lambda b: [b.actions.chrome.folder], note="This signs me out of all of them. WhatsApp on your phone may list me under Linked devices until you remove me there.", ask="Sign me out?", every=False),
+    K("profiles", "in", "Browser profiles you said are yours", "The name of each, and the account it is signed in to.", "", (".jarvis_profiles.json",),
+      lambda b: [_row(_id(p["name"], p["account"]), f"{p['name']}: {p['account'] or 'no account'}") for p in _profiles(b)], _drop_profiles, unit="profile",
+      note="I ask again before I open one. The profile itself stays."),
+    K("phones", "in", "Your phone", "Which phones may talk to me.", "phone", (".jarvis_phone.json",), _phone_rows, None, lambda p: p.disconnect(), unit="phone",
+      note="No phone can reach me until you connect one again.", ask="Disconnect?", every=False),
+)
+BY_KEY = {k.key: k for k in KINDS}
+
+# Files in the workspace that say nothing about the user, or only how he is set.
+PLAIN = {
+    ".jarvis_app_icon.json": "where his icon was put", ".jarvis_carried.json": "that earlier settings were kept", ".jarvis_briefed": "the day of the last good morning", ".jarvis_captions.json": "a setting", ".jarvis_changes.json": "changes to himself",
+    ".jarvis_chess.json": "the game on the board", ".jarvis_citations.json": "which style", ".jarvis_clips.json": "a setting", ".jarvis_gestures.json": "a setting",
+    ".jarvis_guide.json": "which features were used, by name", ".jarvis_headsup.json": "settings, and which heads-ups were given: read again from the calendar",
+    ".jarvis_health.json": "which trouble was mentioned", ".jarvis_lights.json": "how the lights were", ".jarvis_mapbox": "the key for the traffic",
+    ".jarvis_microphone.json": "how loud the room is", ".jarvis_needs.json": "what was waved away today", ".jarvis_needle.json": "which playlist the record player starts", ".jarvis_project_messages.json": "whether to ask before a message",
+    ".jarvis_reports.json": "reports opened on the public page", ".jarvis_shared.json": "the same things again, for the other computer: they go from it too",
+    ".jarvis_station.txt": "the space station's path", ".jarvis_toddle_queries.json": "how the school's site is asked", ".jarvis_volumes.json": "volumes",
+    ".jarvis_wake_volume.json": "a volume", ".jarvis_wallpaper.json": "a setting", ".jarvis_welcome_back.json": "a setting", ".jarvis_work.new": "on its way to the other computer",
+    ".jarvis_lessons": "a lesson's words while its notes are written", ".jarvis_storage.json": "in COMPUTER", ".jarvis_apps.json": "in COMPUTER", ".jarvis_playlists.json": "in COMPUTER",
+}
+
+
+# ---------- what leaves the computer ----------
+@dataclass(frozen=True)
+class Goes:
+    to: str
+    what: str
+    when: str
+    hosts: tuple[str, ...] = ()
+    on: object = lambda b: True
+
+
+def _has(path: str):
+    return lambda b: bool(_at(b, path))
+
+
+LEAVES = (
+    Goes("ChatGPT (OpenAI)", "What you asked, the last few things we said, your notes, what I've picked up about you, and what the question is about: an email, a chat, a note or a picture of your screen.",
+         "When a request needs a model. It goes through your own ChatGPT account.", ("chatgpt.com",), lambda b: (b.cfg.raw.get("codex") or {}).get("enabled", True)),
+    Goes("Claude (Anthropic)", "The same, when Claude is the one answering. Photos from your phone usually go here.", "When a request needs a model. It goes through your own Claude account.",
+         ("claude.ai", "code.claude.com"), _has("services.claude")),
+    Goes("WhatsApp, Discord and Outlook", "Messages and emails you send, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "discord.com"),
+         lambda b: bool(_at(b, "actions.messages") or _at(b, "actions.outlook"))),
+    Goes("Toddle", "Your sign-in there, as if you opened it yourself. I only read.", "When you ask about school, and to warn you before something is due.", ("web.toddleapp.com",), _has("actions.toddle")),
+    Goes("Your other computer", "What the page marks as shared. It goes there through Syncthing, encrypted.", "While your memory is shared.", (), _has("shared.link")),
+    Goes("Your phone", "What we say to each other there, through Tailscale. Alerts pass through Apple or Google, who can't read them.", "While a phone is connected.", ("login.tailscale.com",), _has("phone.phones")),
+    Goes("Open-Meteo", "Where you want the weather for, as a town or a point on the map.", "For the weather, a few times an hour.", ("api.open-meteo.com", "geocoding-api.open-meteo.com"), _has("weather")),
+    Goes("ipinfo.io or ipapi.co", "Your internet address, which tells them roughly where you are.", "When I start, because no city is set. Set yours and I stop asking them.", ("ipinfo.io", "ipapi.co"),
+         lambda b: bool(b.weather) and not str((b.cfg.raw.get("hud") or {}).get("city") or "").strip()),
+    Goes("OpenStreetMap and Mapbox", "Addresses you save, and where a drive starts and ends.", "When you ask when to leave.", ("nominatim.openstreetmap.org", "api.mapbox.com", "account.mapbox.com"), _has("leaving")),
+    Goes("Google News and newspapers", "Topics your paper follows and countries you ask about.", "When you ask for your paper or the news.", ("news.google.com", "feeds.bbci.co.uk", "www.jordannews.jo"),
+         lambda b: bool(_at(b, "paper") or _at(b, "globe"))),
+    Goes("Wikipedia, Openverse and YouTube", "What you want pictures or a video of.", "When you ask to see something.",
+         ("en.wikipedia.org", "commons.wikimedia.org", "api.openverse.org", "www.youtube.com", "youtu.be", "www.youtube-nocookie.com"), _has("pictures")),
+    Goes("LRCLIB", "The title and artist of the song that's on.", "When you ask for the lyrics.", ("lrclib.net",), _has("stage.lyrics")),
+    Goes("Spotify", "Songs you ask for and playlists you want made. The app sends them, as when you press play.", "When you ask.", ("open.spotify.com", "www.spotify.com"), _has("actions")),
+    Goes("GitHub", "Nothing about you when I look for a new version. A problem you report goes on a public page, after I've shown it to you and you've said yes.", "When you ask.",
+         ("api.github.com", "github.com", "codeload.github.com"), lambda b: bool(_at(b, "actions.updates") or _at(b, "reports"))),
+    Goes("Cloudflare and Microsoft", "A test file, to see how fast your internet is.", "When you ask how your internet is.", ("speed.cloudflare.com", "www.msftconnecttest.com"), _has("actions.health")),
+    Goes("NASA", "Nothing about you. I fetch the space station's path.", "When you ask about it, once a day at most.", ("nasa-public-data.s3.amazonaws.com",), _has("heavens")),
+    Goes("Web pages you point me at", "What any visit tells a site: your internet address.", "When you ask me to watch, cite or research a page.", ("doi.org",), lambda b: bool(b.pages or b.citer or b.research)),
+)
+# Named in the code, and nothing goes there from him unasked.
+OTHER_HOSTS = {
+    **dict.fromkeys(("schemas.microsoft.com", "schemas.openxmlformats.org", "www.w3.org"), "a name inside a file format"),
+    **dict.fromkeys(("learn.microsoft.com", "support.microsoft.com", "openrgb.org", "example.com"), "mentioned, or opened in the browser as help"),
+    **dict.fromkeys(("files.pythonhosted.org", "media.githubusercontent.com"), "where his voices and models are fetched from, once"),
+    **dict.fromkeys(("classroom.google.com", "drive.google.com", "mail.google.com", "maps.google.com", "translate.google.com", "www.amazon.com", "www.facebook.com", "www.google.com", "www.instagram.com",
+                     "www.linkedin.com", "www.netflix.com", "www.reddit.com", "www.tiktok.com", "www.twitch.tv", "www.wikipedia.org", "x.com"), "opened in the user's browser, when they say so"),
+}
+STAYS = ("Sound from the microphone. It becomes words on this computer, and I don't keep or send the sound.",
+         "Your voiceprint, your habits, where your time went and what you had open, unless you talk to me about them.",
+         "The debug log. A model only sees old conversations if you ask me about them.")
+
+
+# ---------- asking for it ----------
+_LEAD = r"(?:(?:so|and|ok|okay|please|can you|could you|jarvis|just) )*"
+_ME = r"(?:about|on|of) me"
+_PAGE = re.compile(
+    rf"{_LEAD}(?:(?:show me|open|bring up|pull up|let me see|list) (?:the page (?:of|with|about) )?(?:everything|all|what|whatever)(?: that)? you(?:'ve| have)? (?:know|kept?|stored?|saved?|remember|got|have|hold|learn(?:ed|t))(?: {_ME})|"
+    r"(?:show me|open|bring up) (?:all )?my (?:data|personal data|information)(?: page)?|"
+    rf"(?:what|which)(?: kind of| sort of)?(?: personal)? (?:data|info|information) (?:do|have) you (?:keep|kept|have|got|store|stored|save|saved|hold|collect|collected)(?: {_ME})?|"
+    rf"what (?:all )?do you (?:keep|store|save|collect|hold|record) {_ME})(?: please| exactly)?")
+_OUT = re.compile(
+    rf"{_LEAD}(?:what|which of my (?:data|information))(?: data| information)? (?:leaves|goes out of|is sent from|gets sent from) (?:my|this|the) (?:computer|pc|mac|laptop)|"
+    rf"{_LEAD}(?:what|which)(?: data| information)? (?:do|are) you (?:send|sending|share|sharing) (?:about me )?(?:to|with) (?:chat ?gpt|openai|claude|anthropic|(?:the )?(?:internet|cloud)|other people|anyone|companies|others)(?: about me)?|"
+    rf"{_LEAD}who (?:do you (?:send|share|give) my (?:data|information|stuff) (?:to|with)|(?:sees|gets|can see|has) my (?:data|information))|"
+    rf"{_LEAD}(?:is|does) my (?:data|information) (?:private|safe|leave (?:my|this) (?:computer|pc|mac|laptop))(?: with you)?")
+_AWAY = re.compile(rf"{_LEAD}(?:close|hide|put away|get rid of)(?: (?:it|that|this|the page|that page|this page|my data))?|{_LEAD}(?:go back|clear the screen|i'm done|that's all)")
+
+
+class Known:
+    def __init__(self, brain, user: str = "sir"):
+        self.brain, self.user = brain, user
+        self.show = None   # show(do, about): puts the page up or away on the display. None without one
+        self.up = False    # the page is on the display
+        self._lock = threading.Lock()
+
+    # ---------- by voice ----------
+    def handle(self, text: str) -> str | None:
+        t = normalize(text)
+        away = bool(self.brain.away_speaker)
+        if self.up and self.show and not away and _AWAY.fullmatch(t):
+            self.close()
+            return f"Very good, {self.user}."
+        out = bool(_OUT.fullmatch(t))
+        if not out and not _PAGE.fullmatch(t):
+            return None
+        if out:
+            told = self._told_out()
+        else:
+            kept = [k["title"] for k in self.kinds() if k["there"]]
+            told = f"I keep {len(kept)} kinds of things about you, {self.user}, all on {'your computers' if self._other() else 'this computer'}."
+        if self.show is None:
+            return f"{told} With my display on, I can show you all of it, and you can delete any."
+        if away:
+            return f"{told} The whole list is on my screen at the computer: ask me there and you can delete any of it."
+        self.up = True
+        self.show("open", "leaves" if out else "")
+        return f"{told} {'It is all on the screen.' if out else 'Here they are. You can delete any of it.'}"
+
+    def _told_out(self) -> str:
+        models = [g.to.partition(" (")[0] for g in LEAVES[:2] if self._on(g)]
+        to = " or ".join(models)
+        first = f"What you ask goes to {to}, {self.user}, with your notes and what I know about you, whenever a request needs a model." if to else f"No model is set up, {self.user}, so nothing you say goes to one."
+        return f"{first} The sound of your voice stays on this computer."
+
+    def close(self):
+        self.up = False
+        if self.show:
+            self.show("close", "")
+
+    # ---------- the page ----------
+    def from_page(self, sent: dict) -> tuple[dict, int]:
+        """What the page sent: {do: "opened"/"closed"}, {kind, ids}, {kind, all: true} or {everything: "delete"}. (the answer, its HTTP status)."""
+        ids, kind = sent.get("ids"), sent.get("kind")
+        if set(sent) == {"do"} and sent["do"] in ("opened", "closed"):
+            self.up = sent["do"] == "opened"
+            return {"ok": True}, 200
+        if set(sent) == {"everything"} and sent["everything"] == "delete":
+            return self.delete_everything(), 200
+        if set(sent) == {"kind", "all"} and kind in BY_KEY and sent["all"] is True:
+            return self.delete(kind), 200
+        if set(sent) == {"kind", "ids"} and kind in BY_KEY and isinstance(ids, list) and ids and all(isinstance(i, str) for i in ids):
+            return self.delete(kind, ids), 200
+        return {"ok": False}, 400
+
+    def _it(self, k: Kind):
+        """What holds this kind, or None if that part of him is off."""
+        it = _at(self.brain, k.it) if k.it else self.brain
+        needs = {"facts": "memory", "notes": "notes", "projects": "room", "ias": "ias"}.get(k.key)
+        return None if needs and not getattr(self.brain, needs, None) else it
+
+    def _files(self, k: Kind) -> list[Path]:
+        return [*(_workspace(self.brain) / f for f in k.files), *(map(Path, k.at(self.brain)) if k.at else ())]
+
+    def _other(self) -> str:
+        """What the user's other computer is called, if the two share their memory."""
+        shared = self.brain.shared
+        return (shared.link or {}).get("name", "") if shared else ""
+
+    def _summary(self, k: Kind) -> dict:
+        d = {"key": k.key, "group": k.group, "title": k.title, "what": k.what, "note": k.note, "ask": k.ask, "list": k.rows is not None, "each": k.drop is not None, "unit": k.unit, "count": None,
+             "there": False, "shared": bool(k.part and self._other()), "trouble": False, "off": False}
+        try:
+            it = self._it(k)
+            if it is None:  # switched off: what it kept before may still be there
+                d["off"] = True
+                d["there"] = any(f.exists() for f in ([_workspace(self.brain) / f for f in k.files]))
+                d["list"] = d["each"] = False
+                return d
+            n = k.count(it) if k.count else len(k.rows(it)) if k.rows else None
+            d["count"] = n if k.rows else None
+            d["there"] = bool(n) if n is not None else any(f.exists() and (f.is_file() or any(f.iterdir())) for f in self._files(k))
+        except Exception as e:  # said on the page: an empty list would look as if there were nothing
+            print(f"(what I know about you: {k.key} couldn't be read: {e.__class__.__name__})")
+            d["trouble"] = d["there"] = True
+        return d
+
+    def kinds(self) -> list[dict]:
+        return [self._summary(k) for k in KINDS]
+
+    @staticmethod
+    def _safely(goes: Goes, b) -> bool:
+        try:
+            return bool(goes.on(b))
+        except Exception:
+            return True  # better one too many than one that isn't told
+
+    def _on(self, goes: Goes) -> bool:
+        return self._safely(goes, self.brain)
+
+    def page(self) -> dict:
+        return {"groups": [{"key": k, "title": t} for k, t in GROUPS], "kinds": self.kinds(), "other": self._other(), "folder": str(_workspace(self.brain).parent),
+                "leaves": [{"to": g.to, "what": g.what, "when": g.when} for g in LEAVES if self._on(g)], "stays": list(STAYS)}
+
+    def rows(self, key: str) -> dict | None:
+        k = BY_KEY.get(key)
+        if not k or not k.rows:
+            return None
+        try:
+            it = self._it(k)
+            rows = k.rows(it) if it is not None else []
+        except Exception as e:
+            print(f"(what I know about you: {key} couldn't be read: {e.__class__.__name__})")
+            return {"rows": [], "more": 0, "trouble": True}
+        return {"rows": rows[:MOST], "more": max(0, len(rows) - MOST), "trouble": False}
+
+    # ---------- deleting ----------
+    def delete(self, key: str, ids=None) -> dict:
+        """Some of one kind, or (ids None) all of it. {"ok", "said", "kind": how that kind is now}."""
+        k = BY_KEY.get(key)
+        if not k or ids is not None and not k.drop:
+            return {"ok": False, "said": "There's no such thing to delete."}
+        with self._lock:
+            trouble = self._delete(k, None if ids is None else set(ids))
+        return {"ok": not trouble, "said": trouble or "Deleted.", "kind": self._summary(k)}
+
+    def _delete(self, k: Kind, ids: set | None) -> str:
+        """Why it couldn't be deleted, or ""."""
+        cannot = "I couldn't delete that. It's still there."
+        try:
+            it = self._it(k)
+            if it is None:  # nothing holds it, so the file is all there is
+                for f in k.files:
+                    (_workspace(self.brain) / f).unlink(missing_ok=True)
+                return ""
+            before = {f: self._stamp(f) for f in self._files(k)}
+            before = {f: s for f, s in before.items() if s}
+            had = bool(k.rows(it)) if k.rows else True
+            if ids is not None:
+                k.drop(it, ids)
+            elif k.wipe:
+                k.wipe(it)
+            else:
+                k.drop(it, {r["id"] for r in k.rows(it)})
+            self._pass_on(k)
+            left = {r["id"] for r in k.rows(it)} if k.rows else set()
+            if left & ids if ids is not None else left:
+                return cannot
+            if had and before and all(self._stamp(f) == s for f, s in before.items()) and k.key != "copied":
+                return "It's gone for now, but I couldn't change the file it is kept in, so it may come back. Check that the disk isn't full."
+            return ""
+        except CannotDelete as e:
+            self._pass_on(k)
+            return str(e)
+        except Exception as e:
+            print(f"(what I know about you: {k.key} couldn't be deleted: {e.__class__.__name__}: {e})")
+            return cannot
+
+    @staticmethod
+    def _stamp(f: Path):
+        try:
+            s = f.stat()
+            return s.st_mtime_ns, s.st_size, s.st_ino
+        except OSError:
+            return None
+
+    def _pass_on(self, k: Kind):
+        if k.part and self.brain.shared:
+            self.brain.shared.forgot(k.part)
+
+    def delete_everything(self) -> dict:
+        """All of it but the ways in, which are signed out of one by one."""
+        trouble = []
+        with self._lock:
+            for k in KINDS:
+                if k.every and self._delete(k, None):
+                    trouble.append(k.title)
+        said = f"Deleted, except: {', '.join(trouble)}. Try those again." if trouble else "Deleted. What is left is where you're signed in."
+        return {"ok": not trouble, "said": said}
+
+
+def make_known(cfg, brain) -> Known:
+    return Known(brain, str(cfg.raw.get("user_name", "sir")))

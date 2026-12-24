@@ -254,6 +254,16 @@ def test_a_lost_file_is_not_the_user_forgetting_everything(linked):
     assert facts(linked.pc) == facts(linked.mac) == ["I play padel on Sundays"]
 
 
+def test_notes_that_go_missing_while_he_runs_are_put_back(linked):
+    pc, mac = linked.pc, linked.mac
+    pc.notes.remember("remember that Mr Haddad is my physics teacher")
+    linked.go(10)
+    assert "Haddad" in mac.notes.text()
+    pc.notes.path.unlink()
+    linked.go(10)
+    assert "Haddad" in pc.notes.text() and "Haddad" in mac.notes.text()
+
+
 def test_nothing_is_put_in_during_a_request(linked):
     linked.pc.shared.lock = threading.Lock()
     linked.mac.mine._save("Milk")
@@ -351,6 +361,19 @@ def test_missed_with_both_off_is_said_by_one(linked):
     linked.pc.on()
     linked.go(SETTLE + GRACE + 60)
     assert len(linked.said) == 1 and "While I was away" in linked.said[0][1]
+
+
+def test_nothing_is_written_over_and_over_while_the_other_is_off_for_weeks(linked):
+    linked.pc.repeats.handle("remind me every day at 3:10 PM to stretch")
+    linked.go(11 * 60)
+    linked.mac.off()
+    linked.sync()
+    linked.t += 20 * 86400
+    linked.go(5)
+    saved, save = [], linked.pc.shared._save
+    linked.pc.shared._save = lambda: (saved.append(1), save())
+    linked.go(30)
+    assert not saved
 
 
 def test_waking_up_waits_for_the_others_news(linked):

@@ -112,3 +112,80 @@ def test_built_from_config():
     r = make_runner(cfg)
     assert r.profiles is r.pc.profiles and r.screen.about.startswith("The user is Sam. ") and "Smith" not in r.screen.user
     assert "sam.smith@school.edu" in r.screen.about
+
+
+# ---------- one nobody has said is the user's ----------
+@pytest.fixture
+def several(browser, tmp_path):
+    """Chrome with named profiles, two of them with the same name. Returns (what was opened, a runner)."""
+    state = tmp_path / "local" / "Google/Chrome/User Data/Local State"
+    people = {"Default": ("Home", "sam@home.com"), "Profile 1": ("Uni", "sam.s@uni.edu"), "Profile 2": ("Club", "ali@club.org"), "Profile 3": ("Club", "sam@club.org"), "Profile 5": ("Guests", "")}
+    state.write_text(json.dumps({"profile": {"info_cache": {k: {"name": n, "user_name": a} for k, (n, a) in people.items()}}}))
+
+    def new():
+        mine = Profiles([], tmp_path / "kept.json")
+        return ActionRunner(WindowsPC(profiles=mine), None, profiles=mine)
+    return browser, new
+
+
+def test_it_is_asked_about_once_and_then_remembered(several):
+    did, new = several
+    r = new()
+    said = r.quick("open YouTube in my home profile")
+    assert "signed in as sam@home.com. Is that yours?" in said and did == []
+    r.answer_pending("yes")
+    assert did == [["--profile-directory=Default", "https://www.youtube.com"]]
+    new().quick("open my home profile")  # after a restart
+    assert did[1:] == [["--profile-directory=Default"]]
+
+
+def test_a_no_opens_and_remembers_nothing(several):
+    did, new = several
+    r = new()
+    r.quick("open my club profile"), r.answer_pending("no")
+    r.quick("open my uni profile"), r.answer_pending("no")
+    assert did == [] and r.profiles.all == [] and not r.profiles.kept.exists()
+
+
+def test_two_with_the_same_name(several):
+    did, new = several
+    r = new()
+    said = r.quick("open my club profile")
+    assert "2 club profiles" in said and "ali@club.org" in said and "sam@club.org" in said
+    r.answer_pending("yes")
+    assert did == []  # which?
+    r.quick("open my club profile")
+    r.answer_pending("the second one")
+    assert did == [["--profile-directory=Profile 3"]]
+
+
+@pytest.mark.parametrize("said, folder", [("uni", "Profile 1"), ("the home one", "Default"), ("the guests profile", "Profile 5"), ("the first one", "Default")])
+def test_picking_any(several, said, folder):
+    did, new = several
+    r = new()
+    assert r.quick("open Chrome and pick a profile").startswith("Which profile")
+    r.answer_pending(said)
+    assert did == [[f"--profile-directory={folder}"]]
+
+
+def test_no_such_profile_opens_nobodys(several):
+    did, new = several
+    assert "no gym profile" in new().quick("open my gym profile") and did == []
+
+
+def test_a_step_of_a_plan_asks_too(several):
+    did, new = several
+    r = new()
+    assert "Is that yours?" in r.run(Plan(actions=[Action("open", "Toddle in my home profile")]))
+    r.answer_pending("yes")
+    assert did == [["--profile-directory=Default", TODDLE]]
+
+
+def test_a_long_list_is_not_read_out(several, tmp_path):
+    did, new = several
+    (tmp_path / "local" / "Google/Chrome/User Data/Local State").write_text(json.dumps({"profile": {"info_cache": {
+        f"Profile {n}": {"name": f"p{n}", "user_name": ""} for n in range(9)}}}))
+    r = new()
+    assert r.quick("pick a profile") == "Which profile? There are 9 in Chrome, such as p0, p1 and p2."
+    r.answer_pending("p7")
+    assert did == [["--profile-directory=Profile 7"]]

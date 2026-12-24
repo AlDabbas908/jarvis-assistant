@@ -308,6 +308,14 @@ def test_a_message_that_does_not_go_can_be_tried_again(up):
     assert len(up.claude.sent) == 1
 
 
+def test_a_message_that_may_have_arrived_is_not_offered_again(up):
+    drawn(up)
+    up.claude.fail = ClaudeError("Sending took longer than 60 seconds. It may still have arrived.", "timeout")
+    up.handle("build it")
+    settle()
+    assert "may have arrived" in up.said[-1] and "try again" not in up.said[-1] and not up.offer
+
+
 def test_a_change_and_another_go_draw_it_again(up):
     drawn(up)
     drawn(up, "make it blue")

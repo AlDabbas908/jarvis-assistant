@@ -10,7 +10,7 @@ import pytest
 
 from jarvis import claude_backend, main as jmain
 from jarvis.brain import Brain
-from jarvis.claude_backend import _Process, ClaudeCode, ClaudeError
+from jarvis.claude_backend import _model, _Process, ClaudeCode, ClaudeError
 from jarvis.codex_backend import CodexError, no_chatgpt
 from jarvis.config import load_config
 from jarvis.main import NullBus
@@ -100,7 +100,7 @@ def test_kept_ready_process_is_used_and_replaced(claude):
 def test_only_a_file_making_route_gets_file_tools(claude):
     def tools(sandbox):
         args = claude._args("claude-opus", "low", sandbox, None)
-        assert args[args.index("--model") + 1] == "opus"
+        assert args[args.index("--model") + 1] == "claude-opus-5-6"  # its own "opus" may be an older one
         return args[args.index("--tools") + 1]
     assert tools("read-only") == "WebSearch"
     assert "Write" in tools("workspace-write") and "Bash" not in tools("workspace-write")
@@ -233,6 +233,11 @@ def test_limit_moves_to_the_other_service_and_stays_there():
     assert s.choose(route, CLAUDE)[0].service == CLAUDE  # still tried when asked for by name
 
 
+def with_fable(route):
+    """A route that names Fable, as none does by default."""
+    return replace(route, claude_model="fable")
+
+
 def low_on_fable(percent):
     return {"seven_day": Meter("weekly_all", 30), "f": Meter("weekly_scoped", percent, None, "Fable")}
 
@@ -241,9 +246,10 @@ def low_on_fable(percent):
 def test_a_lighter_claude_stands_in_once_fables_own_limit_runs_low(route, lighter):
     cfg, s, _, cl = pair(gpt=79)
     cl.meters = low_on_fable(78)
-    assert s.choose(cfg.routes[route])[0].model == "claude-fable"
+    named = with_fable(cfg.routes[route])
+    assert s.choose(named)[0].model == "claude-fable"
     cl.meters = low_on_fable(80)  # the rest of the plan has plenty left, so it stays on Claude
-    r = s.choose(cfg.routes[route])[0]
+    r = s.choose(named)[0]
     assert (r.service, r.model) == (CLAUDE, lighter)
 
 
@@ -264,7 +270,7 @@ def test_without_fable_the_same_plan_answers_and_goes_on_answering(kind):
         return "from claude"
     answer.meters = cl.meters
     s.claude = answer
-    route = cfg.routes["chat"]
+    route = with_fable(cfg.routes["chat"])
     got = s.ask(route, s.choose(route, CLAUDE)[0], "hi", asked=CLAUDE)
     assert (got.text, got.route.model) == ("from claude", "claude-sonnet")  # and no "Claude isn't available"
     s.ask(route, s.choose(route)[0], "hi")
@@ -276,7 +282,7 @@ def test_the_claude_kept_waiting_changes_with_the_model():
     calls = []
     cl.keep_ready = lambda model, **k: calls.append(f"keep {model}")
     cl.let_go = lambda model, **k: calls.append(f"let go {model}")
-    s.warm([(cfg.routes["chat"], {}), (cfg.routes["pc"], {})])
+    s.warm([(with_fable(cfg.routes[r]), {}) for r in ("chat", "pc")])
     assert calls == ["keep claude-fable", "keep claude-fable"]
     cl.meters = low_on_fable(90)
     s.refresh()
@@ -315,7 +321,7 @@ def test_without_claude_nothing_changes():
     b = Brain(cfg, ask=codex, actions=None)
     assert b.services.claude is None
     assert b.answer("write a poem").text == "from gpt"
-    assert b.instant("how much claude usage do i have left") is None
+    assert b.instant("how much claude usage do i have left").text == "Claude isn't set up here."
 
 
 @pytest.mark.parametrize("said,service,rest", [
@@ -408,6 +414,21 @@ def test_bad_preference_is_refused(tmp_path):
         load_config(p)
 
 
+def test_mostly_opus_and_never_fable_by_default():
+    """Sonnet and Opus only for now, mostly Opus. A setting that is missing comes to the same."""
+    cfg = load_config()
+    assert cfg.routes["chat"].claude_model == "sonnet" and {r.claude_model for n, r in cfg.routes.items() if n != "chat"} == {"opus"}
+    root = Path(__file__).parent.parent
+    assert not re.search(r"model: fable", (root / "config.yaml").read_text(encoding="utf-8"))
+    assert not [p.name for p in (root / "jarvis").rglob("*.py") if '"fable"' in p.read_text(encoding="utf-8")]
+
+
+@pytest.mark.parametrize("name,given", [("claude-opus", "claude-opus-5-6"), ("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("claude-fable", "fable"),
+                                        ("claude-opus-5-5", "claude-opus-5-5")])
+def test_the_short_names_are_the_newest(name, given):
+    assert _model(name) == given
+
+
 def test_only_sonnet_and_up_by_default():
     root = Path(__file__).parent.parent
     models = re.findall(r"model: (haiku|sonnet|opus|fable)\b", (root / "config.yaml").read_text(encoding="utf-8"))
@@ -419,6 +440,19 @@ def test_web_searches_do_not_run_on_haiku(tmp_path, monkeypatch):
     show = "import json, os; print(json.dumps(os.environ.get('ANTHROPIC_DEFAULT_HAIKU_MODEL')))"
     p = _Process([sys.executable, "-c", show], tmp_path)
     try:
-        assert p.lines.get(timeout=20) == "claude-sonnet-5-5"
+        assert p.lines.get(timeout=20) == "claude-sonnet-5-6"
     finally:
         p.close()
+
+
+def test_a_cancelled_skill_takes_what_it_started_with_it(claude, tmp_path, monkeypatch):
+    made = tmp_path / "made.txt"
+    script = f"import time; time.sleep(3); open({str(made)!r}, 'w').write('x')"
+    show = f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {script!r}]); print('{{}}', flush=True); p.wait()"
+    real = _Process
+    monkeypatch.setattr(claude_backend, "_Process", lambda args, cwd, **kw: real([sys.executable, "-c", show], cwd, **kw))
+    stop = []
+    with pytest.raises(ClaudeError):
+        claude.work("x", folder=tmp_path, model="claude-opus", effort="medium", timeout=20, on_start=stop.append, on_message=lambda msg: stop[0]())
+    time.sleep(3.5)
+    assert not made.exists()

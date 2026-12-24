@@ -66,6 +66,8 @@ def number(said: str) -> float | None:
     sign = -1 if said.startswith("minus ") else 1
     said = said.removeprefix("minus ")
     if said[:1].isdigit():
+        if "," in said and not re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", said):
+            return None  # "1,5" is one and a half where he may be from, never 15
         return sign * float(said.replace(",", ""))
     total = part = 0
     words = re.split(r"[ -]", said)
@@ -134,18 +136,18 @@ def _next(today: date, day: int, month: int | None) -> date | None:
     return None
 
 
-def _named(said: str, today: date) -> date | None:
+def _named(said: str, today: date, weekend: int) -> date | None:
     said = said.removeprefix("the ")
-    if said == "weekend":  # Friday and Saturday
-        return today + timedelta(days=(4 - today.weekday()) % 7)
+    if said == "weekend":
+        return today + timedelta(days=(weekend - today.weekday()) % 7)
     month, day = (12, 24 if "eve" in said else 25) if "christmas" in said else (12, 31) if said.endswith("eve") else (1, 1)
     return _next(today, day, month)
 
 
-def _date_in(m: re.Match, today: date) -> date | None:
+def _date_in(m: re.Match, today: date, weekend: int = 4) -> date | None:
     g = m.groupdict()
     if g.get("named"):
-        return _named(g["named"], today)
+        return _named(g["named"], today, weekend)
     if g.get("w"):
         return today + timedelta(days=(_WEEKDAYS.index(g["w"]) - today.weekday()) % 7 or 7)
     day, month = g.get("d") or g.get("d2"), g.get("m") or g.get("m2")
@@ -157,7 +159,8 @@ def _full(d: date) -> str:
     return f"{d:%A} the {d.day}{th} of {d:%B}"
 
 
-def answer(text: str, user: str = "sir", now: datetime | None = None) -> str | None:
+def answer(text: str, user: str = "sir", now: datetime | None = None, weekend: int = 4) -> str | None:
+    """weekend: the day it starts, 0 being Monday."""
     now = now or datetime.now()
     today, t = now.date(), _tidy(text)
     if not t or len(t.split()) > 14:
@@ -186,7 +189,7 @@ def answer(text: str, user: str = "sir", now: datetime | None = None) -> str | N
         return f"{say_length(at - now).capitalize()}, {user}."
     m = _DAYS_TO.fullmatch(t)
     if m:
-        d = _date_in(m, today)
+        d = _date_in(m, today, weekend)
         if not d or (m["unit"] == "long" and m["d"] and not m["m"] and not re.search(r"\d(?:st|nd|rd|th)", t)):
             return None
         days = (d - today).days

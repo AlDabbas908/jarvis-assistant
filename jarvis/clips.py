@@ -137,8 +137,8 @@ class Clips:
 
     def _let_go(self):
         if self._mine:
-            self._mine = False
             self.app.replay(False)
+            self._mine = False  # not before: one that didn't answer is asked again, at the end of the next game or as he closes
 
     def close(self):
         """Jarvis is shutting down: nothing he started goes on recording."""

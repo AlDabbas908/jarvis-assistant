@@ -206,6 +206,7 @@ class Dictation:
         self._before: list[str] = []  # what went in before the cursor moved, since typing began
         self._where = None    # the window it went into
         self._held = ""       # said while Jarvis's own window was in front
+        self._told = ""       # why that still can't be typed, already said
         self._last = self.clock()
 
     def is_set(self) -> bool:
@@ -255,8 +256,10 @@ class Dictation:
         """Call now and then while nobody speaks. Returns what to say if it has stopped by itself."""
         if self._held:
             said = self._put("").say
-            if said:
-                return said
+            if said != self._told:
+                self._told = said
+                if said:
+                    return said
         if self.idle_seconds and self.clock() - self._last > self.idle_seconds:
             return self.stop("I've stopped typing, as you'd gone quiet.")
         return None
@@ -320,8 +323,9 @@ class Dictation:
             end = cut.end("before") if cut else len(text)
         got = self._sentences(text[:end])
         if cut:
-            got.say = got.say or self.stop()
-            self.on = False
+            lost = bool(self._held)
+            said = self.stop()
+            got.say = said if lost else got.say or said
         return got
 
     def _sentences(self, text: str) -> Heard:

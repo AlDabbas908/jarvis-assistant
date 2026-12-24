@@ -26,6 +26,16 @@ TONES = {  # dim, body and bright, as in core.js
 }
 
 
+@functools.lru_cache(8)
+def tones_of(colour: str) -> tuple:
+    """The same for whatever the stage's colour is: one of those above, or "#rrggbb"."""
+    if colour.startswith("#"):
+        from ..style import tones
+
+        return tones(colour)
+    return TONES.get(colour, TONES["gold"])
+
+
 @functools.lru_cache(4)
 def film(size: int) -> np.ndarray:
     """Every picture of him at this size, one after another."""

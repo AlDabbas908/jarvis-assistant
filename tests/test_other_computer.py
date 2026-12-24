@@ -144,6 +144,16 @@ def until(true, seconds=5):
     ("is my Mac on?", "state: "),
     ("is my Mac still awake", "state: "),
     ("can you reach my Mac?", "state: "),
+    ("take control of my Mac", "ask: take control of the computer"),
+    ("can you control my Mac?", "ask: take control of the computer"),
+    ("take control of my Mac and open Toddle in Chrome", "ask: open Toddle in Chrome"),
+    ("go on my Mac and play some jazz", "ask: play some jazz"),
+    ("keep my Mac awake", "ask: keep the computer awake"),
+    ("keep my Mac awake for two hours", "ask: keep the computer awake for two hours"),
+    ("turn off keep awake on my Mac", "ask: turn off keep awake"),
+    ("turn on keep awake with Vorssaint", "ask: turn on keep awake with Vorssaint"),
+    ("look through my Mac for my physics IA", "ask: find my physics IA"),
+    ("open Chrome on my Mac and pick a profile", "ask: open Chrome and pick a profile"),
 ])
 def test_what_is_asked_of_the_mac(said, want):
     assert repr(parse(said)) == want
@@ -596,6 +606,19 @@ def test_both_have_to_have_said_yes(tmp_path, monkeypatch):
     w.pc.other.close(), w.mac.other.close()
 
 
+def test_they_can_work_together_again_after_one_was_told_to_stop(world):
+    world.mac.say("stop letting my computers work together")
+    until(lambda: not (world.folder / f"{world.mac.other.me}.work.json").exists())
+    world.mac.say("let my computers work together")
+    until((world.folder / f"{world.mac.other.me}.work.json").exists)
+    time.sleep(0.1)
+    assert not world.mac.shared.link.get("key")  # not before it is said on both
+    assert "Done here" in world.pc.say("let my computers work together")
+    until(lambda: world.mac.shared.link.get("key") and world.mac.shared.link["key"] == world.pc.shared.link.get("key"))
+    assert world.pc.say("open Spotify on my Mac") == "On your Mac: Doing open Spotify."
+    assert "They already do" in world.pc.say("let my computers work together")
+
+
 def test_not_linked_at_all(tmp_path):
     w = World(tmp_path)
     assert "aren't linked yet" in w.pc.say("open Spotify on my Mac")
@@ -720,3 +743,74 @@ def test_words_in_front_dont_hide_what_it_is(said):
 def test_words_in_front_are_left_out(said, there):
     want = parse(said)
     assert want.kind == "ask" and want.text == there
+
+
+def told(side, text):
+    """Said, and answered: what he says next is about this."""
+    said = side.say(text)
+    if said:
+        side.last = (text, said)
+    return said
+
+
+@pytest.mark.parametrize("again", ["Try now.,", "try again", "Okay, I started you on the Mac, try now", "it's on now", "I've opened Jarvis on my MacBook", "how about now?", "you're running there now, so do it", "again"])
+def test_try_now_repeats_what_could_not_be_asked(world, again):
+    world.on["mac"] = False
+    assert "is off" in told(world.pc, "Open chrome on my macbook")
+    assert "is off" in told(world.pc, "try now")  # still off, and still remembered
+    world.on["mac"] = True
+    assert told(world.pc, again) == "On your Mac: Doing Open chrome."
+    assert world.mac.asked == ["Open chrome"] and told(world.pc, "try now") is None  # done, so not twice
+
+
+def test_try_now_after_asking_whether_it_is_on(world):
+    world.on["mac"] = False
+    told(world.pc, "open Spotify on my Mac")
+    world.on["mac"] = True
+    assert "running there" in told(world.pc, "is my Mac on?")
+    assert "Doing open Spotify" in told(world.pc, "try now")
+
+
+def test_try_now_about_something_else_is_left_alone(world):
+    assert world.pc.say("try now") is None
+    world.on["mac"] = False
+    told(world.pc, "open Spotify on my Mac")
+    world.on["mac"] = True
+    assert world.pc.say("try the new Italian place") is None and world.pc.say("what's on now?") is None
+    world.pc.last = ("open Toddle", "I couldn't open Toddle, sir.")
+    assert world.pc.say("try again") is None
+    told(world.pc, "is my Mac on?")
+    assert world.pc.say("try again") is None and world.mac.asked == []
+
+
+def test_a_plan_can_have_it_done_there(world):
+    from jarvis.actions import Action, Plan, planner_prompt
+    from test_actions import runner
+
+    hands = runner()
+    assert "aren't linked" in hands.run(Plan(actions=[Action("other_computer", text="open Chrome")]))
+    hands.other = world.pc.other
+    assert hands.run(Plan(say="On it.", actions=[Action("other_computer", text="open Chrome with my school profile")])) == "On your Mac: Doing open Chrome with my school profile."
+    hands.run(Plan(actions=[Action("other_computer", text="close Chrome on my Mac")]))
+    assert world.mac.asked == ["open Chrome with my school profile", "close Chrome"]
+    world.mac.replies["write to Omar"] = {"said": "To Omar: hello. Shall I send it?", "asking": True}
+    assert "Shall I send it?" in hands.run(Plan(actions=[Action("other_computer", text="write to Omar")]))
+    assert world.pc.say("yes") and world.mac.asked[-1] == "yes"
+    world.on["mac"] = False  # a plan can't have it done there now, says why, and "try now" is for that too
+    said = hands.run(Plan(say="On it.", actions=[Action("other_computer", text="open Notes")]))
+    assert "is off" in said
+    world.pc.last = ("open Notes there", said)
+    world.on["mac"] = True
+    assert told(world.pc, "try now") == "On your Mac: Doing open Notes."
+    on = planner_prompt("x", user="sir", name="Jarvis", other=world.pc.other.about())
+    assert "- other_computer:" in on and "the user's Mac" in on and "- other_computer:" not in planner_prompt("x", user="sir", name="Jarvis")
+
+
+def test_what_came_from_there_is_not_passed_back_by_a_plan(world):
+    world.pc.other.from_there.on = True
+    assert world.pc.other.about() == ""
+    with pytest.raises(oc.CantDo):
+        world.pc.other.pass_on("open Chrome")
+    world.pc.other.from_there.on = False
+    world.pc.other.refuse()
+    assert world.pc.other.about() == ""

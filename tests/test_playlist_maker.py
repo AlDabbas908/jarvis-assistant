@@ -19,7 +19,8 @@ URI, OTHER = "spotify:playlist:" + "A" * 22, "spotify:playlist:" + "B" * 22
     ("make me a playlist of Frank Ocean and SZA songs", "of Frank Ocean and SZA songs", 0, ""), ("can you put together a chill playlist", "chill", 0, ""),
     ("make me some study music", "study music", 0, ""), ("make a playlist for driving that's an hour and a half long", "for driving", 90, ""),
     ("make me a gym playlist called Leg Day", "gym", 0, "Leg Day"), ("make me a playlist called Road Trip", "Road Trip", 0, "Road Trip"),
-    ("make me 45 minutes of lofi beats", "lofi beats", 45, ""), ("make me half an hour of jazz", "jazz", 30, ""), ("make me a playlist", "", 0, "")])
+    ("make me 45 minutes of lofi beats", "lofi beats", 45, ""), ("make me half an hour of jazz", "jazz", 30, ""), ("make me a playlist", "", 0, ""),
+    ("make me a 2.5 hour jazz playlist", "jazz", 150, ""), ("make me 1.5 hours of calm music", "calm music", 90, ""), ("make me a 1:30 hour gym playlist", "gym", 90, "")])
 def test_understands_a_new_one(said, what, long, name):
     a = understand(said)
     assert a and (a.tool, a.target, a.text.removeprefix("of ") , a.count, a.to) == ("make_playlist", "new", what.removeprefix("of "), long, name)

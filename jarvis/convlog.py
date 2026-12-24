@@ -45,7 +45,7 @@ class NullLog:
 
 
 class ConversationLog:
-    enabled = True
+    enabled = True  # False on one of them: switched off in his settings while he runs
 
     def __init__(self, folder: Path, max_file_mb: float = 5, keep_days: int = 14, max_total_mb: float = 50,
                  today=date.today):
@@ -63,6 +63,8 @@ class ConversationLog:
     # ---------- writing ----------
     def write(self, event: str, **data):
         """Append one event. Never raises: a full disk mustn't stop Jarvis talking."""
+        if not self.enabled:
+            return
         record = {"ts": datetime.now().isoformat(timespec="milliseconds"), "session": self.session,
                   "event": event, **_clean({k: v for k, v in data.items() if v is not None})}
         line = json.dumps(record, ensure_ascii=False, default=str) + "\n"

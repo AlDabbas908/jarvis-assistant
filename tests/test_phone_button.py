@@ -146,6 +146,18 @@ def test_what_takes_long_is_finished_and_follows(jarvis, monkeypatch, alerts):  
     assert len(sent) == alerts and "secret" not in str(sent)
 
 
+def test_still_on_it_is_said_at_the_pace_of_his_own_voice(jarvis, monkeypatch):  # noqa: F811
+    p, go_on = jarvis.brain.phone, threading.Event()
+    key = button(p, jarvis.key)
+    p.speaker.inner.sample_rate = 22050  # as most of his voices are
+    monkeypatch.setattr(pb, "PATIENCE", 0.3)
+    p.answer = lambda text, sound: go_on.wait(20)
+    assert press(p, key, "a long one")[1]["voice"]
+    go_on.set()
+    with wave.open(io.BytesIO(ask(p, "GET", "/api/voice", **key)[1])) as w:
+        assert w.getframerate() == 22050
+
+
 def test_the_shortcut_holds_together():
     got = plistlib.loads(plistlib.dumps(make_shortcut.build()))
     made, depth = set(), []

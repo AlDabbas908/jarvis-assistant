@@ -173,6 +173,11 @@ def _markdown(text: str) -> str:
     return re.sub(r"^\*\*Related:\*\*.*$", "", text, flags=re.MULTILINE)
 
 
+def plain(path: Path) -> str:
+    raw = path.read_bytes()  # Notepad can save as UTF-16 too
+    return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+
+
 def read(path: Path) -> tuple[str, list[tuple[str, str]]]:
     """(author, [(place, text)]) of a file. Raises whatever goes wrong."""
     ext = path.suffix.lower()
@@ -187,7 +192,7 @@ def read(path: Path) -> tuple[str, list[tuple[str, str]]]:
             return "", [(f"slide {i}", _xml_text(z, n, f"{a}p", f"{a}t")) for i, n in slides]
     if ext == PDF:
         return "", _pdf(path)
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").lstrip("\ufeff")
+    text = plain(path)
     if ext == ".txt":
         return "", [("", text)]
     author, front = "", re.match(r"---\n(.*?)\n---(?:\n|\Z)", text, re.DOTALL)

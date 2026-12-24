@@ -7,7 +7,8 @@ const inWords = (ms) => {
   const m = Math.max(1, Math.round(ms / 60000));
   return m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 };
-const TRY = ["what's on my calendar tomorrow", "check my email", "show me the weather", "set a timer for ten minutes"];
+const TRY = [  // when he doesn't say himself (guide.py)
+  "what's on my calendar tomorrow", "check my email", "show me the weather", "set a timer for ten minutes"];
 
 function usageRows() {
   const u = data.lists.usage || [];
@@ -50,11 +51,11 @@ function needsHtml() {
 }
 function quickHtml() {
   const ready = data.lists.pipelines.filter((p) => p.run).slice(0, data.lists.needs.items.length ? 3 : 6);
-  const rows = ready.length ? ready.map((p) => [capital(p.name), p.run]) : TRY.slice(0, data.lists.needs.items.length ? 2 : 4).map((t) => [capital(t), t]);
+  const rows = ready.length ? ready.map((p) => [capital(p.name), p.run]) : (data.lists.try || TRY).slice(0, data.lists.needs.items.length ? 2 : 4).map((t) => [capital(t), t]);
   return `${needsHtml()}<h2>${ready.length ? "Routines" : "Try asking"}</h2><ul class="runs">${rows.map(([name, run]) => `<li><button type="button" data-say="${esc(run)}">${esc(name)}</button></li>`).join("")}</ul>${usageRows()}`;
 }
 const homeWas = {};
 function drawHome() {
   const now = new Date(), html = hud.home ? { today: todayHtml(now), quick: quickHtml() } : { today: "", quick: "" };
-  for (const id in html) if (homeWas[id] !== html[id]) $(id).innerHTML = homeWas[id] = html[id];
+  for (const id in html) if (homeWas[id] !== html[id]) Easy.keep($(id), () => { $(id).innerHTML = homeWas[id] = html[id]; });
 }

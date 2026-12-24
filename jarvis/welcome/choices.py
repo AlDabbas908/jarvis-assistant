@@ -5,7 +5,7 @@ import re
 
 LEVELS = ("IB Diploma", "A levels", "GCSE", "High school", "University")
 CALLED = ("sir", "ma'am", "boss")
-SPOTIFY = ("play", "song", "dj", "needle", "gta")  # what the guide says he can do with it (guide.FEATURES)
+SPOTIFY = ("play", "song", "dj", "needle", "gta", "make_playlist")  # what the guide says he can do with it (guide.FEATURES)
 
 SUNDAYS = ("1", "20", "27", "52", "55", "57", "81", "82", "91", "92", "961", "962", "964", "965", "966", "967", "968", "970", "972", "973", "974")  # where a week begins on one, by country code
 
@@ -16,8 +16,14 @@ EXTRAS = (
     ("discord", "Discord", "With the Discord app. I type the message and you press Enter.", ""),
     ("spotify", "Spotify", "With the Spotify app.", ""),
     ("toddle", "Toddle", "Your school site. I can only read it.", "Sign in to Toddle"),
-    ("arabic", "Arabic", "Talk to me in Arabic too. It downloads about 400 MB.", ""),
+    ("arabic", "Arabic", "I mishear this one more, and my voice is Levantine.", ""),
+    ("spanish", "Spanish", "", ""),
+    ("french", "French", "", ""),
+    ("german", "German", "", ""),
+    ("italian", "Italian", "", ""),
+    ("portuguese", "Portuguese", "I mishear this one more, and speak it as in Brazil.", ""),
 )
+LANGUAGES = ("arabic", "spanish", "french", "german", "italian", "portuguese")
 ON_A_MAC = {"email": ("Email", "Your calendar works without this. For email I use Outlook on the web.", "Open my email")}
 
 
@@ -26,7 +32,7 @@ def extras(mac: bool) -> list[dict]:
     for key, title, needs, say in EXTRAS:
         if mac and key in ON_A_MAC:
             title, needs, say = ON_A_MAC[key]
-        out.append({"key": key, "title": title, "needs": needs, "say": say})
+        out.append({"key": key, "title": title, "needs": needs, "say": say, "language": key in LANGUAGES})
     return out
 
 
@@ -39,7 +45,7 @@ def clean(answers: dict) -> dict:
         "name": _line(a.get("name"), 40),
         "called": _line(a.get("called"), 40),
         "level": a.get("level") if a.get("level") in LEVELS else "",
-        "country": re.sub(r"\D", "", str(a.get("country") or ""))[:4],
+        "country": re.sub(r"\D", "", str(a.get("country") or ""))[:5],
         "extras": {e[0]: bool(asked.get(e[0])) for e in EXTRAS},
         "vaults": [{"subject": _line(v.get("subject"), 60), "folder": _line(v.get("folder"), 400)} for v in vaults[:8] if _line(v.get("subject"), 60)],
         "typed": bool(a.get("typed")),
@@ -72,8 +78,9 @@ def settings(answers: dict, chatgpt: bool, claude: bool, voice: dict | None = No
         "quiz": {"level": a["level"]},
         "debate": {"level": a["level"]},
         "arabic": {"enabled": on["arabic"]},
+        "languages": {"speak": [name for name in LANGUAGES[1:] if on[name]]},
         "headsup": {"events": on["email"], "schoolwork": on["toddle"]},
-        "paper": {"sections": ["home", "world", "technology"] if a["country"] == "962" else ["world", "technology"]},  # "home" is Jordan
+        "paper": {"sections": ["home", "world", "technology"] if a["country"].lstrip("0") == "962" else ["world", "technology"]},  # "home" is Jordan
         "workspaces": {"modes": {"study": {"open": [*(["Toddle"] if on["toddle"] else []), "vault"], "music": "lofi beats" if on["spotify"] else ""}}},
         "focus": {"week_starts": "sunday" if a["country"] in SUNDAYS or not a["country"] else "monday"},
         "not_used": [] if on["spotify"] else list(SPOTIFY),

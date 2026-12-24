@@ -11,7 +11,14 @@ main() {
     osascript -e 'on run a' -e 'button returned of (display dialog (item 1 of a) buttons {"Cancel", item 3 of a, item 2 of a} default button 3 cancel button 1 with title "Remove Jarvis")' -e 'end run' "$1" "$2" "$3" 2>/dev/null || echo Cancel
   }
   what=()
-  there="$(.venv/bin/python -m jarvis.removal --look 2>/dev/null)"
+  if ! there="$(.venv/bin/python -m jarvis.removal --look 2>/dev/null)"; then  # his folder was moved, or he was never fully installed
+    for mine in vaults workspace notes.md contacts.md pipelines.json settings.yaml; do
+      if [ -e "$mine" ]; then
+        echo "I can't tell what in here is yours, so nothing has been removed. Copy what you want to keep from $home, and delete the folder yourself."
+        exit 1
+      fi
+    done
+  fi
   if grep -q '^theirs ' <<<"$there"; then
     case "$(ask "Keep your vaults, notes and routines? They move to a folder called From Jarvis in your Documents, with anything he made for you." "Keep them" "Delete them" keep)" in
       "Keep them") what+=(--keep);;

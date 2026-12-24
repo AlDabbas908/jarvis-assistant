@@ -699,8 +699,8 @@ class Narrator:
         self.speaker.say(feed(), began=began, pace=a.pace)
         if a.book is not b or getattr(self.speaker, "last_interrupted", False):
             return False
-        if not a.voice():
-            a.pause()  # muted: he'd otherwise read on to nobody
+        if not a.voice() or getattr(self.speaker, "lost", False):
+            a.pause()  # muted, or nothing to say it on: he'd otherwise read on to nobody
             return False
         if a.on:  # all that was given has been said. (After a pause, a voice that can't be cut off may have said more.)
             b.at = given[0] + 1

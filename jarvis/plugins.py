@@ -117,7 +117,7 @@ class Plugins(Skills):
         service, rest = asked_for(text)
         if service != CHATGPT:
             return None
-        kind, name = self.wants(re.sub(r"\bskill(s?)\b", r"plugin\1", rest, flags=re.I)) or ("", "")  # "ask ChatGPT to use my calc cards skill"
+        kind, name = self.wants(re.sub(r"\bskill(s?)\b", r"plugin\1", rest, flags=re.I)) or ("", "")  # "ask ChatGPT to use my humanizer skill"
         name = name if kind == "start" else self._app_in(rest)
         return self.start(rest, about, name) if name else None
 

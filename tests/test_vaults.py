@@ -377,3 +377,11 @@ def test_a_note_opens_on_his_display_when_obsidian_cannot(tmp_path, monkeypatch)
     monkeypatch.setattr("jarvis.vault_answers.obsidian_has", lambda folder: folder == at)
     answers.handle("open my notes on the glimmer membrane")
     assert opened[0].startswith("obsidian://open?path=") and answers.card is None
+
+
+def test_a_text_file_saved_as_utf_16(tmp_path):
+    from jarvis.vault_index import read
+
+    (tmp_path / "a.txt").write_text("Café notes\non bonding", encoding="utf-16")
+    (tmp_path / "b.txt").write_text("Café notes\r\non bonding", encoding="utf-8-sig", newline="")
+    assert read(tmp_path / "a.txt") == read(tmp_path / "b.txt") == ("", [("", "Café notes\non bonding")])

@@ -239,3 +239,18 @@ def test_in_the_middle_of_everything(tmp_path, monkeypatch):
     assert brain.command("stop") == "stop" and brain.command("I resign") is None
     brain.debate.turns, brain.debate._last = [("Zoos are cruel", "Then who would save the oryx?")], 1e12
     assert not brain._for_chess("e4")
+
+
+def test_one_piece_with_two_things_to_take_goes_where_he_is_told():
+    c = game(fen="4k3/8/8/2p1p3/3P4/3N4/8/4K3 w - - 0 1")
+    assert c.handle("knight takes pawn") == "Which one? Your knight can go to e5 or c5."
+    c.handle("e5")  # and not the pawn, which could take there as well
+    assert code(c.played[0]) == "d3e5"
+
+
+def test_the_same_position_counts_from_a_pawns_two_squares_that_nothing_could_take():
+    b = Board()
+    for m in "e2e4 g8f6 g1f3 f6g8 f3g1 g8f6 g1f3 f6g8 f3g1".split():
+        assert b.over() == ""
+        b.push((square(m[:2]), square(m[2:]), ""))
+    assert b.over() == "thrice"  # the board after 1. e4, three times

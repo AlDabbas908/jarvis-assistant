@@ -119,6 +119,13 @@ def test_errors_are_spoken_plainly(error, said):
         make(claude).ask("Jarvis")
 
 
+def test_a_message_that_may_have_arrived_is_not_called_lost():
+    claude = FakeClaude()
+    claude.fail = ClaudeError("Sending took longer than 60 seconds. It may still have arrived.", "timeout")
+    with pytest.raises(ActionError, match="may have arrived"):
+        make(claude).send("Jarvis", "Add a button")
+
+
 def test_reply_is_announced_once_it_comes(monkeypatch):
     monkeypatch.setattr(mod, "CHECKS", (0, 0, 0))
     p, said, done = make(FakeClaude([NOT_YET, "The button is in."])), [], threading.Event()

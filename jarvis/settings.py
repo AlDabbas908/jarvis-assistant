@@ -1,0 +1,569 @@
+"""His settings, on his own screen: what can be changed there, how it is checked, and what happens when it is.
+
+config.yaml has far more than anyone wants to read. PAGES below is the part of it people do want to change, in plain words.
+A change goes into settings.yaml (config.py), which updates leave alone. Most count at once: the running Jarvis reads them
+from his config each time, or `apply` tells the part of him that keeps its own copy. The others wait for his next start, and
+the screen says so and offers it.
+
+To add one: a Setting on one of the PAGES, named by its place in config.yaml. If he reads it from cfg.raw whenever he needs
+it, give `apply=AT_ONCE`; if something was made with it at the start, a function that tells that thing, or nothing at all
+(it counts from the next start). If the user can also change it by voice and that is kept elsewhere, `read` gives what holds now.
+A whole page of another kind: a Page here, and its drawing in window.Settings.pages (hud/static/settings.js).
+"""
+from __future__ import annotations
+
+import copy
+import re
+import sys
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime
+
+import yaml
+
+from . import style
+from .config import ROOT, drop_settings, on_top, save_settings  # noqa: F401  (ROOT: tests/conftest.py)
+from .personality import normalize
+from .welcome.choices import CALLED
+
+AT_ONCE = lambda s, v: None  # noqa: E731  he looks it up each time
+WHEN_HE_OPENS = lambda s, v: None  # noqa: E731  about how he starts, so there is nothing to start again for
+
+
+class Refused(ValueError):
+    """Not that value. The text is for the user to read."""
+
+
+@dataclass(frozen=True)
+class Setting:
+    key: str                      # its place in config.yaml: "voice.speech_speed"
+    title: str
+    help: str = ""                # one line under it
+    kind: str = "switch"          # switch, choice, slider, text or time; "colour" is a choice, or one of the user's own; "action" is a button that says `say` to him, "open" one that opens window[`say`]
+    options: tuple = ()           # choice: ((value, label), ...)
+    low: float = 0                # slider
+    high: float = 1
+    step: float = 1
+    unit: str = ""                # "seconds", "%" or "x"
+    default: object = None        # where config.yaml has none
+    apply: object = None          # apply(settings, value), once it is saved. None: from the next start
+    read: object = None           # read(brain): what holds now, if it can be changed elsewhere too
+    there: object = None          # there(settings): whether this copy of him has it at all
+    check: object = None          # check(settings, value): raises Refused
+    clean: object = None          # clean(settings, value): the value as it is kept, for what no list or slider can hold. Raises Refused
+    more: object = None           # more(settings): what its own drawing needs besides, as "more" in the row (style.js)
+    names: str = ""               # what someone might call it, for "turn off ..." and "set your ... to ...". A regex
+    say: str = ""                 # action: what the button asks him. open: what it opens in the page
+    button: str = ""              # action and open: what it says on the button
+
+
+@dataclass(frozen=True)
+class Page:
+    key: str
+    title: str
+    about: str = ""
+    settings: tuple = ()
+    names: str = ""               # "show me your ... settings". A regex
+
+
+# ---------- telling the parts of him that keep their own copy ----------
+def _on_stage(name: str):
+    def apply(s, v):
+        stage = s.brain.stage
+        if stage:
+            setattr(stage, name, v)
+            stage._changed()
+    return apply
+
+
+def _humour(s, v):
+    from . import personality
+
+    s.brain.humour = personality.HUMOUR_RATE = v
+
+
+def _voice(what: str):
+    def apply(s, v):
+        can = getattr(getattr(s.speaker, "inner", s.speaker), "take_voice", None)
+        if can and not can(**{what: v}) and what == "voice":
+            raise Refused("That voice isn't here. He is speaking with another engine, which has only one.")
+    return apply
+
+
+def _colour(s, v):
+    if s.brain.stage:
+        s.brain.stage.usual_colour = v
+        s.brain.stage.set_colour(v)
+
+
+def _wake(name: str):
+    def apply(s, v):
+        if s.wake is not None and name == "hear":
+            s.wake.hear = s.wake.by_name if v else None
+        elif s.wake is not None:
+            setattr(s.wake, name, v)
+    return apply
+
+
+def _kept(part: str, name: str, off: bool = False):
+    """A switch he keeps in a file of his own, as it can be changed by voice. off: it is kept the other way round. (read, apply)"""
+    def read(brain):
+        return bool(getattr(getattr(brain, part), name)) != off
+
+    def apply(s, v):
+        it = getattr(s.brain, part)
+        setattr(it, name, v != off)
+        it._save()
+    return {"read": read, "apply": apply, "there": lambda s: getattr(s.brain, part, None) is not None}
+
+
+def _headsup(name: str):
+    return {"read": lambda brain: brain.headsup.settings[name], "apply": lambda s, v: s.brain.headsup._set(**{name: v}),
+            "there": lambda s: getattr(s.brain, "headsup", None) is not None}
+
+
+def _quiet(name: str):
+    """The hours in which nothing is brought up, for everything that goes by them."""
+    def apply(s, v):
+        at = datetime.strptime(v, "%H:%M").time()
+        for it in (getattr(s.brain, "headsup", None), getattr(s.brain, "welcome_back", None)):
+            if hasattr(it, name):
+                setattr(it, name, at)
+    return apply
+
+
+def _weather(name: str):
+    def apply(s, v):
+        w = s.brain.weather
+        if w:
+            setattr(w, name, v)
+            w._place, w._latest, w._elsewhere, w._last_try, w.error = None, None, {}, 0.0, ""
+    return apply
+
+
+def _level(part: str):
+    return lambda s, v: setattr(getattr(s.brain, part), "level", v)
+
+
+def _easy(name: str):
+    """hud/easy.py checks, keeps and shows these itself."""
+    return {"read": lambda brain: brain.settings.hud.easy.now()[name], "apply": lambda s, v: s.hud.easy.set(**{name: v}), "there": lambda s: getattr(s.hud, "easy", None) is not None}
+
+
+def _whats_open(s, v):
+    s.brain.whats_open._settings("on" if v else "off")
+
+
+def _my_voice(s, v):
+    s.brain.my_voice.handle("only listen to me" if v else "listen to everyone")
+
+
+def _wallpaper(s, v):
+    said = s.brain.stage.wallpaper.turn(v)
+    if v and not s.brain.stage.wallpaper.on:
+        raise Refused(said)
+
+
+def _corner(s, v):
+    s.brain.stage.floating.corner = v
+
+
+def _orb(s, v):
+    s.brain.stage.floating.on = v
+
+
+def _log(s, v):
+    s.brain.log.enabled = v
+
+
+def _last_moment(s, v):
+    s.brain.actions.last_moment.seconds = float(v)
+
+
+# ---------- what may not be ----------
+def _one_mind_left(which: str):
+    other, name = ("claude", "ChatGPT") if which == "chatgpt" else ("chatgpt", "Claude")
+
+    def check(s, v):
+        there = getattr(s.brain.services, other, None)
+        if not v and not (there and (s.value_of("claude.enabled") if other == "claude" else s.value_of("codex.enabled"))):
+            raise Refused(f"{name} has to stay on: there would be nobody left to ask.")
+    return check
+
+
+def _has(part: str):
+    def there(s):
+        at = s.brain
+        for name in part.split("."):
+            at = getattr(at, name, None)
+        return bool(at)
+    return there
+
+
+WINDOWS = lambda s: sys.platform == "win32"  # noqa: E731
+LEVELS = (("", "Whatever suits"), ("IB Diploma", "IB Diploma"), ("A levels", "A levels"), ("GCSE", "GCSE"), ("High school", "High school"), ("University", "University"))
+CORNERS = (("bottom-right", "Bottom right"), ("bottom-left", "Bottom left"), ("top-right", "Top right"), ("top-left", "Top left"))
+S = Setting
+
+PAGES = (
+    Page("you", "You", "What he calls you, and where you are.", (
+        S("user_name", "What he calls you", "Sir, boss, or your name.", "text", names=r"(?:what|how) you (?:call|address) me"),
+        S("user_real_name", "Your name", "For signing emails, and finding your own work among your files.", "text", names=r"my (?:first |own |real |full )?name"),
+        S("hud.city", "Your town", "For the weather. Empty, he guesses from your internet connection.", "text", apply=_weather("city"), there=_has("weather"),
+          names=r"(?:my |the |your )?(?:home ?)?(?:town|city|weather (?:town|city|place|location))"),
+        S("hud.units", "Temperatures in", "", "choice", (("celsius", "Celsius"), ("fahrenheit", "Fahrenheit")), apply=_weather("units"), there=_has("weather"),
+          names=r"(?:the |your )?(?:temperatures?|temperature units?|weather units?|units)"),
+        S("quiz.level", "Quizzes set at", "", "choice", LEVELS, apply=_level("quiz"), there=_has("quiz"), names=r"(?:the |my |your )?quiz(?:zes)? level"),
+        S("debate.level", "Debates set at", "", "choice", LEVELS, apply=_level("debate"), there=_has("debate"), names=r"(?:the |my |your )?debates? level"),
+        S("setup", "Accounts and microphone", "Signing in, and choosing what you use, as on the first day.", "action", say="Run your setup", button="Run the setup"),
+    ), r"personal|my own|about me"),
+    Page("style", "Name and style", "What he is called, how he sounds, and how he looks.", (
+        S("known_as", "His name", "What you call him. One or two words.", "text", clean=style.a_name, more=style.about_name),
+        S("voice.kokoro_voice", "Voice", "", "choice", tuple((v, about[0]) for v, about in style.VOICES.items()),
+          more=lambda s: {v: about[1] for v, about in style.VOICES.items()},
+          apply=_voice("voice"), there=lambda s: s.value_of("voice.tts_engine") == "kokoro", names=r"voice"),
+        S("voice.speech_speed", "Pace", "How fast he talks.", "slider", low=style.SLOWEST, high=style.FASTEST, step=0.05, unit="x", apply=_voice("speed"), names=r"(?:talking |speaking |speech |voice )?(?:pace|speed)"),
+        S("personality.humour", "Dry remarks", "How often he allows himself one.", "slider", low=0, high=1, step=0.05, unit="%", apply=_humour, names=r"humou?r(?: level)?|dry remarks|jokes|sarcasm"),
+        S("hud.colour", "Colour", "What he is made of. “Go violet” changes it until he starts again.", "colour",
+          tuple((c, n.capitalize()) for c, n in style.COLOURS.items()) + tuple((c, n.capitalize()) for n, c in style.MORE_COLOURS.items()),
+          default="gold", clean=style.a_colour, apply=_colour, names=r"usual colou?r"),
+        S("hud.form", "Shape", "", "choice", (("sphere", "Sphere"), ("figure", "Standing figure")), default="sphere", apply=_on_stage("form"), names=r"usual (?:shape|form)"),
+    ), r"name and style|style|voice and look|look"),
+    Page("voice", "Listening", "When he listens, and how long he waits for you.", (
+        S("voice.input_mode", "Talk to him by", "", "choice", (("wakeword", "Saying his name"), ("push_to_talk", "Pressing Enter"), ("text", "Typing only")), names=r"input mode"),
+        S("voice.wake_on_name", "His name without “hey”", "“Jarvis, what's the time?” The first moment of what is said near him becomes text on this computer, and is forgotten.", apply=_wake("hear"),
+          names=r"(?:waking (?:up )?(?:to|on) )?your name (?:alone|without hey|on its own)"),
+        S("voice.wake_on_name_last", "His name at the end", "“What do you think, Jarvis?” Up to 8 seconds are looked at the same way.", apply=_wake("last"), names=r"your name (?:at the end|last)"),
+        S("voice.conversation_seconds", "Goes on listening after an answer", "So a follow-up needs no name. 0 is never.", "slider", low=0, high=60, step=5, unit="seconds", apply=AT_ONCE,
+          names=r"(?:follow[- ]?up|conversation) (?:time|seconds|window)"),
+        S("voice.silence_seconds", "Waits when you pause", "Longer if he cuts you off, shorter if he is slow to start.", "slider", low=0.6, high=3, step=0.1, unit="seconds", apply=AT_ONCE,
+          names=r"(?:pause|silence)(?: (?:time|length|seconds))?"),
+        S("voice.barge_in", "Talk over him to stop him", "", names=r"(?:barge[- ]?in|interrupting(?: you)?|talking over you)"),
+        S("voice.barge_in_mode", "What stops him", "Loud speakers can make him hear himself. His name alone is safer there.", "choice", (("voice", "Anything you say"), ("wakeword", "Only his name"))),
+        S("voice.whisper_model", "Hearing", "The first start with another one downloads it.", "choice", (("tiny.en", "Quickest"), ("base.en", "Quick"), ("small.en", "Balanced"), ("medium.en", "Careful"), ("large-v3", "Most careful"))),
+        S("arabic.enabled", "Arabic", "Talk to him in Arabic too. About 400 MB, downloaded once.", names=r"arabic"),
+        S("languages", "More languages", "Spanish, French, German, Italian and Portuguese. Tick them in the setup, or say “learn Spanish”.", "action", say="Run your setup", button="Open the setup"),
+        S("hud.sounds", "Tones when the microphone opens", "", apply=AT_ONCE, names=r"(?:the |your )?(?:microphone |mic |listening )?(?:tones|beeps|chimes)"),
+    ), r"listening|microphone|mic|hearing|voice"),
+    Page("screen", "Screen", "What is on it, and what comes up by itself.", (
+        S("hud.fullscreen", "Opens filling the screen", "", apply=WHEN_HE_OPENS, names=r"opening (?:in )?full ?screen"),
+        S("hud.entrance", "Makes an entrance", "When he starts.", apply=WHEN_HE_OPENS, names=r"(?:your |the )?entrance"),
+        S("hud.show_work", "Shows what he is doing", "His steps, and a live view while he uses your screen.", apply=_on_stage("show_work")),
+        S("hud.home", "Your day beside him", "Today's calendar, routines and plan usage, while nothing else is up.", apply=lambda s, v: s.hud and setattr(s.hud, "home", v), names=r"(?:the |your )?home (?:screen|panels)"),
+        S("hud.music", "Moves to your music", "", read=lambda b: b.stage.dance, apply=_on_stage("dance"), there=_has("stage")),
+        S("hud.now_playing", "Shows the song that's on", "", read=lambda b: b.stage.song, apply=_on_stage("song"), there=_has("stage")),
+        S("hud.stars", "Your notes as stars", "While he answers from them.", apply=_on_stage("star_answers"), there=_has("stage.stars")),
+        S("hud.orb", "Small Jarvis in the corner", "While his window is minimised. Never over a game.", read=lambda b: b.stage.floating.on, apply=_orb, there=_has("stage.floating.available")),
+        S("hud.orb_corner", "Which corner", "", "choice", CORNERS, read=lambda b: b.stage.floating.corner, apply=_corner, there=_has("stage.floating.available")),
+        S("hud.wallpaper", "Live wallpaper", "Behind your desktop icons. He stops drawing in games.", read=lambda b: b.stage.wallpaper.on, apply=_wallpaper, there=_has("stage.wallpaper.available")),
+    ), r"screen|display|hud|window"),
+    Page("easy", "Easier to see", "Larger, clearer, calmer.", (
+        S("hud.easy.captions", "Captions", "What he says, in words on his screen.", default=False, **_easy("captions")),
+        S("hud.easy.text_size", "Text size", "", "choice", ((100, "Normal"), (125, "Large"), (150, "Larger"), (200, "Largest")), default=100, **_easy("text_size")),
+        S("hud.easy.contrast", "Contrast", "", "choice", (("auto", "As on this computer"), ("normal", "Normal"), ("more", "Stronger")), default="auto", **_easy("contrast")),
+        S("hud.easy.movement", "Movement", "", "choice", (("auto", "As on this computer"), ("less", "Less"), ("full", "All of it")), default="auto", **_easy("movement")),
+    ), r"accessibility|easier to see(?: and use)?|reading|text size"),
+    Page("apps", "Apps and models", "Who answers, and what he works with.", (
+        S("codex.enabled", "ChatGPT", "Answers through your own ChatGPT plan.", check=_one_mind_left("chatgpt")),
+        S("claude.enabled", "Claude", "Answers through your own Claude plan.", check=_one_mind_left("claude")),
+        S("messages.whatsapp", "WhatsApp", "Through WhatsApp Web, once you have scanned its code.", there=lambda s: s.value_of("messages.enabled")),
+        S("messages.discord", "Discord", "He types the message, you press Enter.", there=lambda s: s.value_of("messages.enabled")),
+        S("messages.undo_seconds", "Time to undo a message", "After your yes, before it goes. 0 sends at once.", "slider", low=0, high=30, step=1, unit="seconds", apply=_last_moment, there=_has("actions.last_moment"),
+          names=r"(?:the )?undo (?:time|seconds)"),
+        S("toddle.enabled", "Toddle", "Your school site. He can only read it."),
+        S("sound.music_to_speaker", "Music goes to the speaker", "Even when your headset is on.", apply=lambda s, v: setattr(s.brain.actions.sound, "music_to_speaker", v),
+          there=lambda s: hasattr(getattr(s.brain.actions, "sound", None), "music_to_speaker")),
+        S("game_mode.enabled", "Game mode", "Short answers and less work for your computer while you play."),
+    ), r"apps?(?: and models)?|models?|messages|chat ?gpt|claude"),
+    Page("alerts", "Speaking up", "What he brings up by himself.", (
+        S("headsup.events", "Before calendar events", "", **_headsup("events")),
+        S("headsup.event_minutes", "How long before", "", "slider", low=1, high=60, step=1, unit="minutes", **_headsup("minutes")),
+        S("headsup.schoolwork", "Schoolwork nearly due", "Once in the evening, and once more two hours before.", **{**_headsup("school"), "there": lambda s: getattr(s.brain, "headsup", None) and s.value_of("toddle.enabled")}),
+        S("headsup.quiet_from", "Quiet from", "Nothing about schoolwork, news or your PC between these.", "time", apply=_quiet("quiet_from"), names=r"quiet (?:hours )?(?:from|start)"),
+        S("headsup.quiet_until", "Quiet until", "", "time", apply=_quiet("quiet_until"), names=r"quiet (?:hours )?(?:until|end)"),
+        S("welcome_back.enabled", "Welcomes you back", "With what happened while you were away.", read=lambda b: b.welcome_back.enabled, apply=lambda s, v: s.brain.welcome_back.switch(v), there=_has("welcome_back")),
+        S("habits.enabled", "Offers to do your habits", "When you do the same thing at the same time again and again.", **_kept("habits", "noticing")),
+        S("guide.tips", "Tips", "One thing you haven't tried, now and then.", read=lambda b: b.guide.tips_on, apply=lambda s, v: s.brain.guide._tips(v)),
+        S("health.warnings", "Trouble with your computer", "A full drive, or a hot graphics card.", read=lambda b: b.actions.health.warn, apply=lambda s, v: s.brain.actions.health.answer(f"warnings {'on' if v else 'off'}"), there=_has("actions.health")),
+        S("suggestions.enabled", "Offers to report his mistakes", "He shows you what he would send, and sends nothing without a yes."),
+    ), r"alerts?|notifications?|heads?[- ]?ups?|speaking up"),
+    Page("privacy", "Privacy", "What he keeps, on this computer. What an answer needs goes to ChatGPT or Claude with your question.", (
+        S("known", "What Jarvis knows about you", "Everything he keeps, and what leaves this computer.", "open", say="Known", button="Show me"),
+        S("memory.learn", "Learns about you", "From what you say. Never passwords, health, money or religion.", read=lambda b: b.memory.learning, apply=lambda s, v: (setattr(s.brain.memory, "may_learn", v or s.brain.memory.may_learn), setattr(s.brain.memory, "paused", not v), s.brain.memory._save()),
+          there=_has("memory")),
+        S("my_voice.enabled", "Only listens to you", "Once he knows your voice, he leaves other people and the TV alone.", read=lambda b: not b.my_voice.now() < b.my_voice.anyone_until, apply=_my_voice, there=_has("my_voice")),
+        S("past_conversations.enabled", "Remembers past conversations", "“What did we talk about yesterday?”", names=r"(?:remembering )?past conversations"),
+        S("whats_open.enabled", "Remembers what you had open", "For “where was I?” and “where did my day go?”. Never private windows. Turning it off clears it.",
+          read=lambda b: not b.whats_open.off, apply=_whats_open, there=_has("whats_open")),
+        S("copied.enabled", "Remembers what you copied", "Until the end of the day, in memory only."),
+        S("debug_log.enabled", "Keeps a log", "What you asked and what he answered, for two weeks. Past conversations need it.", apply=_log, there=_has("log.enabled"), names=r"(?:the |your )?(?:debug )?log(?:s|ging)?"),
+        S("phone.alert_text", "Words in phone alerts", "Off, an alert only says that he has something for you.", there=_has("phone")),
+    ), r"privacy|private|security"),
+    Page("about", "About", "", (
+        S("update", "Updates", "He looks only when you ask, and your settings stay.", "action", say="Is there an update?", button="Look for one", there=_has("actions.updates")),
+        S("guide", "What he can do", "Everything, with things to say.", "action", say="What can you do?", button="Show me"),
+        S("phone", "Your phone", "Talk to him from anywhere.", "action", say="Connect my phone", button="Connect", there=_has("phone")),
+        S("restart", "Start him again", "A few seconds. Nothing is lost.", "action", say="Restart yourself", button="Restart"),
+    ), r"about|version"),
+)
+_BUTTONS = ("action", "open")
+
+_HIS = r"(?:your|jarvis(?:'s)?|jarvis's own|the jarvis)"
+_OPENS = r"(?:show(?: me)?|open(?: up)?|bring up|pull up|go to|take me to|let me (?:see|change)|i want to (?:see|change)|change)"
+_WHOLE = re.compile(rf"{_OPENS} (?:{_HIS} (?:own )?(?P<page>[\w ]+? )?(?:settings|preferences|options)(?: (?:page|screen|panel))?|(?:the )?settings (?:page|screen|panel))|(?:where are )?{_HIS} settings")
+_CLOSE = re.compile(rf"(?:close|hide|put away|dismiss|leave) (?:(?:{_HIS} |the )?settings(?: (?:page|screen|panel))|{_HIS} settings)")
+_RESTART = re.compile(r"(?:restart|reboot) (?:yourself|jarvis)|(?:start|turn) yourself (?:off and on )?again|turn yourself off and on")
+_TIDY = re.compile(r"^(?:(?:please|can you|could you|would you|will you|ok|okay|and|now|jarvis) )+|(?: (?:please|now|for me|thanks|jarvis))+$")
+
+
+class Settings:
+    def __init__(self, cfg, brain, pages=PAGES):
+        self.cfg, self.brain, self.pages, self.user = cfg, brain, list(pages), str(cfg.raw.get("user_name", "sir"))
+        self.stage = self.hud = None      # set once there is a screen
+        self.speaker = self.wake = None   # and a voice, and ears
+        self.changed = lambda: None       # the page is told
+        self.can_restart = lambda: False
+        self._lock = threading.RLock()
+        self.started = {s.key: self._in_file(s) for s in self._all()}
+        for s in ("voice.tts_engine", "messages.enabled"):
+            self.started[s] = self._look(cfg.raw, s)
+
+    def _all(self):
+        return [s for p in self.pages for s in p.settings if s.kind not in _BUTTONS]
+
+    # ---------- what holds ----------
+    @staticmethod
+    def _look(raw, key: str):
+        for part in key.split("."):
+            raw = raw.get(part) if isinstance(raw, dict) else None
+        return raw
+
+    def _in_file(self, s: Setting):
+        """What config.yaml and settings.yaml say, in the shape it should have."""
+        got = self._look(self.cfg.raw, s.key)
+        if got is None:
+            got = s.default if s.default is not None else {"switch": True, "text": "", "slider": s.low, "time": "00:00", "choice": s.options[0][0] if s.options else "", "colour": "gold"}[s.kind]
+        return bool(got) if s.kind == "switch" else str(got) if s.kind in ("text", "time") else got
+
+    def value(self, s: Setting):
+        if s.read:
+            try:
+                return s.read(self.brain)
+            except (AttributeError, KeyError, TypeError):  # that part of him isn't there
+                pass
+        return self._in_file(s)
+
+    def value_of(self, key: str):
+        return self._look(self.cfg.raw, key)
+
+    def _there(self, s: Setting) -> bool:
+        try:
+            return s.there is None or bool(s.there(self))
+        except (AttributeError, KeyError, TypeError):
+            return False
+
+    def find(self, key: str) -> Setting | None:
+        return next((s for s in self._all() if s.key == key and self._there(s)), None)
+
+    def waiting(self) -> list[str]:
+        """What counts only from the next start, and isn't as it was at this one."""
+        return [s.key for s in self._all() if s.apply is None and self._in_file(s) != self.started[s.key]]
+
+    def picture(self) -> dict:
+        """All of it, for the page to draw."""
+        waiting, pages = self.waiting(), []
+        for p in self.pages:
+            rows = [self._row(s, waiting) for s in p.settings if self._there(s)]
+            if rows:
+                pages.append({"key": p.key, "title": p.title, "about": p.about, "rows": rows})
+        return {"pages": pages, "waiting": len(waiting), "can_restart": bool(self.can_restart())}
+
+    def _row(self, s: Setting, waiting) -> dict:
+        row = {"key": s.key, "title": s.title, "help": s.help, "kind": s.kind}
+        if s.kind in _BUTTONS:
+            return {**row, "say": s.say, "button": s.button}
+        value = self.value(s)
+        row.update(value=value, waits=s.key in waiting)
+        if s.more:
+            row["more"] = s.more(self)
+        if s.kind == "colour":
+            row["options"] = [list(o) for o in s.options]
+        if s.kind == "choice":  # something else that was set by hand is kept, and shown
+            row["options"] = [list(o) for o in s.options] + ([] if value in [o[0] for o in s.options] else [[value, str(value) or "Something else"]])
+        if s.kind == "slider":
+            row.update(low=min(s.low, value), high=max(s.high, value), step=s.step, unit=s.unit)
+        return row
+
+    # ---------- changing it ----------
+    def _checked(self, s: Setting, value):
+        if s.kind == "colour":
+            pass  # clean() knows
+        elif s.kind == "switch":
+            if type(value) is not bool:
+                raise Refused("That is either on or off.")
+        elif s.kind == "choice":
+            if value not in [o[0] for o in s.options]:
+                raise Refused("That isn't one of the choices.")
+        elif s.kind == "slider":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not s.low <= value <= s.high:
+                raise Refused(f"Anything from {s.low:g} to {s.high:g}.")
+            steps = round((value - s.low) / s.step)
+            value = round(s.low + steps * s.step, 4)
+            value = int(value) if float(s.step).is_integer() and float(value).is_integer() else value
+        elif s.kind == "time":
+            try:
+                value = datetime.strptime(str(value), "%H:%M").strftime("%H:%M")
+            except ValueError:
+                raise Refused("A time, like 22:30.") from None
+        else:
+            value = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f{}<>]", " ", str(value))).strip()[:60]
+            if s.key == "user_name" and not value:
+                raise Refused("He has to call you something.")
+        if s.clean:
+            value = s.clean(self, value)
+        if s.check:
+            s.check(self, value)
+        return value
+
+    def change(self, key: str, value) -> dict:
+        """Check it, tell him, and keep it. {"ok", "waits"} or {"ok": False, "why"}."""
+        with self._lock:
+            s = self.find(key)
+            if s is None:
+                return {"ok": False, "why": "There is no such setting."}
+            try:
+                value = self._checked(s, value)
+                was = self._in_file(s)
+                self._put(s.key, value)
+                try:
+                    if s.apply:
+                        s.apply(self, value)
+                    *into, last = s.key.split(".")
+                    more = {last: value}
+                    for part in reversed(into):
+                        more = {part: more}
+                    save_settings(more, self.cfg.folder)
+                except Exception:
+                    self._put(s.key, was)
+                    raise
+            except Refused as e:
+                return {"ok": False, "why": str(e)}
+            except (OSError, ValueError) as e:  # a settings.yaml that can't be read, or written
+                print(f"[settings] {e}")
+                return {"ok": False, "why": "That couldn't be saved. Is settings.yaml open in another program?"}
+        self.changed()
+        return {"ok": True, "waits": s.apply is None and value != self.started[key]}
+
+    def _put(self, key: str, value):
+        """Into the config he is running with. The same dictionaries, as parts of him hold on to theirs."""
+        at = self.cfg.raw
+        *into, last = key.split(".")
+        for part in into:
+            if not isinstance(at.get(part), dict):
+                at[part] = {}
+            at = at[part]
+        at[last] = value
+
+    def reset(self, page: str) -> dict:
+        """One page as it came."""
+        with self._lock:
+            p = next((p for p in self.pages if p.key == page), None)
+            rows = [s for s in p.settings if s.kind not in _BUTTONS and self._there(s)] if p else []
+            if not rows:
+                return {"ok": False, "why": "There is nothing to put back."}
+            try:
+                base = yaml.safe_load((self.cfg.folder / "config.yaml").read_text(encoding="utf-8")) or {}
+                mine, was = Settings.__new__(Settings), {s.key: self.value(s) for s in rows}
+                mine.cfg = copy.copy(self.cfg)
+                mine.cfg.raw = on_top({}, base)
+                drop_settings([s.key for s in rows], self.cfg.folder)
+                for s in rows:
+                    new = mine._in_file(s)
+                    self._put(s.key, new)
+                    if s.apply and new != was[s.key]:
+                        s.apply(self, new)
+            except Refused as e:
+                return {"ok": False, "why": str(e)}
+            except (OSError, ValueError, yaml.YAMLError) as e:
+                print(f"[settings] {e}")
+                return {"ok": False, "why": "They couldn't be put back. Is settings.yaml open in another program?"}
+        self.changed()
+        return {"ok": True}
+
+    # ---------- by voice ----------
+    def handle(self, text: str) -> str | None:
+        """ "Show me your settings", "set your pace to 1.3", "restart yourself". None if it is about something else."""
+        t = normalize(re.sub(r"(?<=\d)\.(?=\d)", "_", text.replace("’", "'"))).replace("_", ".")
+        while (less := _TIDY.sub("", t)) != t:
+            t = less
+        if _RESTART.fullmatch(t):
+            return self._restart()
+        if self.stage and _CLOSE.fullmatch(t):
+            self.stage.hide("settings")
+            return "Gone."
+        m = _WHOLE.fullmatch(t)
+        if m:
+            wanted = (m["page"] or "").strip()
+            page = next((p for p in self.pages if wanted and (wanted == p.title.lower() or p.names and re.fullmatch(p.names, wanted))), None)
+            if wanted and not page:
+                return None
+            return self._show(page.key if page else "")
+        return self._by_name(t)
+
+    def _show(self, page: str) -> str:
+        if not self.stage:
+            return f"My screen is off, {self.user}. My settings are in settings.yaml, in my folder."
+        self.stage.show_settings(page)
+        return f"Here are my settings, {self.user}. Change them there, or tell me."
+
+    def _restart(self) -> str:
+        updates = getattr(self.brain.actions, "updates", None)
+        if not updates or not self.can_restart():
+            return f"I can't start myself again the way I was opened this time, {self.user}. Close me and open me once more."
+        updates.job = {"do": "restart"}  # main.py acts on it once this has been said, as it does for an update
+        return f"Back in a moment, {self.user}."
+
+    def _named(self, name: str) -> Setting | None:
+        name = re.sub(r"^(?:your|the|jarvis's) ", "", name)
+        return next((s for s in self._all() if s.names and self._there(s) and re.fullmatch(rf"(?:your |the )?(?:{s.names})", name)), None)
+
+    def _by_name(self, t: str) -> str | None:
+        m = re.fullmatch(r"(?:turn|switch) (?P<on>on|off) (?P<name>.+)|(?:turn|switch) (?P<name2>.+) (?P<on2>on|off)", t)
+        if m:
+            s = self._named(m["name"] or m["name2"])
+            return self._say_changed(s, (m["on"] or m["on2"]) == "on") if s and s.kind == "switch" else None
+        m = re.fullmatch(r"(?:set|change|switch|put|turn|make) (?P<name>.+?)(?: (?:up|down))? to (?P<to>.+)", t)
+        s = self._named(m["name"]) if m else None
+        if not s or s.kind == "switch":
+            return None
+        to = m["to"]
+        if s.kind in ("choice", "colour"):
+            value = next((v for v, label in s.options if to in (str(v).lower(), label.lower())), None)
+            return None if value is None else self._say_changed(s, value)
+        if s.kind == "slider":
+            n = re.fullmatch(r"(\d+(?:\.\d+)?) ?(%|percent)?(?: ?(?:seconds?|minutes?|times|x))?", to)
+            if not n:
+                return None
+            value = float(n[1]) / (100 if s.unit == "%" and (n[2] or float(n[1]) > 1) else 1)
+            return self._say_changed(s, value)
+        if s.kind == "time":
+            at = _clock_time(to)
+            return self._say_changed(s, at) if at else None
+        if s.key == "user_name" and to in CALLED:
+            return self._say_changed(s, to)
+        return self._say_changed(s, " ".join(w[:1].upper() + w[1:] for w in to.split()))
+
+    def _say_changed(self, s: Setting, value) -> str:
+        done = self.change(s.key, value)
+        if not done["ok"]:
+            return done["why"]
+        return f"Done, {self.user}. That counts once I've been started again. Say “restart yourself” whenever it suits." if done["waits"] else f"Done, {self.user}."
+
+
+def _clock_time(said: str) -> str:
+    """ "10 pm", "22:30", "half past ten" is asking too much. "" if it isn't a time."""
+    m = re.fullmatch(r"(\d{1,2})(?:[: .](\d\d))? ?(am|pm|a m|p m)?", said)
+    if not m or int(m[1]) > 23 or int(m[2] or 0) > 59 or (m[3] and not 1 <= int(m[1]) <= 12) or not (m[2] or m[3]):
+        return ""
+    hour = int(m[1]) % 12 + 12 * m[3].startswith("p") if m[3] else int(m[1])
+    return f"{hour:02d}:{m[2] or '00'}"

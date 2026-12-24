@@ -90,12 +90,13 @@ def test_stopping(said, what):
 
 
 # ---------- reading a page ----------
-@pytest.mark.parametrize("written, value", [("1,299.00", 1299), ("1.299,00", 1299), ("49,99", 49.99), ("0.500", 0.5), ("1.500", 1.5), ("12 499", 12499), ("JOD 49.990", 49.99), ("0", None), ("free", None), (0, None), (45, 45)])
+@pytest.mark.parametrize("written, value", [("1,299.00", 1299), ("1.299,00", 1299), ("49,99", 49.99), ("1,29,999", 129999), ("12,34,999.50", 1234999.5), ("0.500", 0.5), ("1.500", 1.5), ("12 499", 12499), ("JOD 49.990", 49.99), ("0", None), ("free", None), (0, None), (45, 45)])
 def test_amounts(written, value):
     assert amount(written) == value
 
 
 def test_money():
+    assert price_in("₹1,29,999.00") == (129999, "INR")
     assert price_in("JOD 49.990") == (49.99, "JOD") and price_in("1,299 dirhams") == (1299, "AED") and price_in("size 42") is None
     assert [money(49.99, "JOD"), money(1299, "AED"), money(49.9, "USD")] == ["49.99 dinars", "1,299 dirhams", "49.90 dollars"]
 

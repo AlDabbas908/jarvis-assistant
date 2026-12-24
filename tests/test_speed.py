@@ -154,6 +154,12 @@ def test_follow_ups_are_never_cached(said):
     assert not cacheable(said)
 
 
+@pytest.mark.parametrize("said", ["who is winning the match", "what's the score in the final", "what's the price of gold", "how much is bitcoin worth",
+                                  "what's the exchange rate for the dollar", "is the big library open on sundays", "is the pharmacy closed"])
+def test_what_changes_within_the_day_is_never_cached(said):
+    assert not cacheable(said)
+
+
 @pytest.mark.parametrize("said", [
     "explain why canberra was chosen as the capital of australia",
     "who was the first president of the united states", "how tall is mount everest",
@@ -190,12 +196,14 @@ WX3 = {"place": "Amman", "temp": 14, "text": "Partly cloudy", "icon": "partly", 
     ("will it rain today", "No, sir. 10 percent"), ("do I need an umbrella tomorrow", "Very likely, sir. 80 percent"),
     ("will it rain on Thursday", "No, sir. 0 percent chance of rain in Amman on Thursday"),
     ("what's the weather on Thursday", "Thursday in Amman: clear"), ("what's the weather", "It's 14 degrees in Amman"),
+    ("what's the weather and do I need a jacket", "It's 14 degrees in Amman"), ("what's the weather and is it going to rain", "It's 14 degrees in Amman"),
 ])
 def test_weather_answers_what_was_asked(said, starts):
     assert instant_answer(said, weather=WX3).startswith(starts)
 
 
 @pytest.mark.parametrize("said", ["what causes bad weather", "how is the weather formed", "what's the weather this weekend",
+                                  "what's the weather and what's on my calendar", "what's the weather today and do I have homework",
                                   "will it rain on Sunday"])
 def test_weather_it_cannot_answer_goes_to_chatgpt(said):
     assert instant_answer(said, weather=WX3) is None

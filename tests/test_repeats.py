@@ -44,6 +44,12 @@ def one(text, now=WEDNESDAY):
     return said, r.items[0] if r.items else None
 
 
+def test_minutes_to_and_past_the_hour():
+    _, job = one("remind me every day at five to six to call mum")
+    assert (job.rule.at, job.what) == (["17:55"], "call mum")
+    assert one("every Sunday at ten past seven, check my Gmail")[1].rule.at == ["07:10"]
+
+
 @pytest.mark.parametrize("said, words, first", [
     ("every Sunday at 6", "every Sunday at 6 PM", "2026-12-27 18:00"),
     ("every morning", "every day at 8 AM", "2026-12-24 08:00"),
@@ -53,6 +59,9 @@ def one(text, now=WEDNESDAY):
     ("every Monday and Wednesday at 4:30 PM", "every Monday and Wednesday at 4:30 PM", "2026-12-23 16:30"),
     ("on the 1st of every month at 9 AM", "on the 1st of every month at 9 AM", "2027-01-01 09:00"),
     ("every 2 hours", "every 2 hours, between 7 AM and 11 PM", "2026-12-23 17:00"),
+    ("every Friday night at 12", "every Friday at midnight", "2026-12-25 23:59"),
+    ("every Friday night at 1", "every Saturday at 1 AM", "2026-12-26 01:00"),
+    ("every Saturday night at half past 12", "every Sunday at 12:30 AM", "2026-12-27 00:30"),
     ("every day at 21:15", "every day at 9:15 PM", "2026-12-23 21:15"),
 ])
 def test_when(said, words, first):

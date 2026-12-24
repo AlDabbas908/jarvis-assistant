@@ -23,6 +23,7 @@ from ..conversation import hidden, shown
 from ..mac import IS_MAC
 from ..lyrics import EARLY, HIDE as HIDE_LYRICS, LATE, SHIFT, SHOW as SHOW_LYRICS
 from ..personality import normalize
+from ..style import MORE_COLOURS, colour_of
 from ..star_map import HIDE as HIDE_STARS, SHOW as SHOW_STARS, star_id
 
 PANELS = {
@@ -31,16 +32,17 @@ PANELS = {
     "card": "the last list, table, draft or code put up with show_card",
     "weather": "weather and forecast",
     "system": "processor, memory, disk and battery",
-    "models": "which ChatGPT model handles what",
+    "models": "which model does what",
     "log": "the conversation so far",
     "timers": "timers, alarms and reminders",
     "pipelines": "routines you have learned",
     "guide": "what you can do, with things to say",
     "needs": "what needs the user today",
+    "settings": "your own settings, to change by hand",
 }
 SAY = {"task": "what I'm doing", "view": "the live view", "card": "the last thing I put up", "weather": "the weather",
        "system": "the system vitals", "models": "the models", "log": "our conversation", "timers": "your reminders",
-       "pipelines": "my routines", "guide": "what I can do", "needs": "what needs you"}
+       "pipelines": "my routines", "guide": "what I can do", "needs": "what needs you", "settings": "my settings"}
 NAMES = {
     "task": r"task|steps|progress|plan|job", "view": r"live view|screen view|live picture",
     "card": r"card|list|table|draft|code|answer|note", "weather": r"weather|forecast",
@@ -49,7 +51,7 @@ NAMES = {
     "timers": r"timers?|reminders?|alarms?", "pipelines": r"pipelines?|routines?|workflows?", "guide": r"guide|help", "needs": r"(?:what |things? that )?needs? me(?: list)?|needs",
 }
 COLOURS = ("gold", "ice", "violet", "rose", "white")
-_COLOUR = r"(?P<colour>ice|blue|default|normal|gold|golden|yellow|orange|violet|purple|rose|pink|red|white|silver)"
+_COLOUR = rf"(?P<colour>{'|'.join(MORE_COLOURS)}|ice|blue|default|normal|gold|golden|yellow|orange|violet|purple|rose|pink|red|white|silver)"
 _ALIAS = {"blue": "ice", "default": "gold", "normal": "gold", "golden": "gold", "yellow": "gold", "orange": "gold",
           "purple": "violet", "pink": "rose", "red": "rose", "silver": "white"}
 _HUD = r"(?:hud|display|interface|ui|theme|colou?rs?|panels?)"
@@ -65,12 +67,14 @@ STANDS = re.compile(rf"{_ASK}(?:stand(?:ing)?(?: up| tall)?(?: for me| in front 
 SITS = re.compile(rf"(?:stop standing(?: up)?|(?:be|become|(?:go|turn|change|switch)(?: back)?(?: (?:to being|into|to))) (?:a |an |the |your )?{_BALL}(?: form)?(?: again)?)")
 _SITS_THEN = re.compile(rf"(?:(?:you (?:can|may) )?(?:sit|stand) (?:back )?down(?: again| now)?|change back|(?:go|change|turn) back to normal|"
                         rf"(?:show me|give me|bring|take) (?:back )?(?:the |your )?{_BALL}(?: form)?(?: back| again)?)")  # only while he stands
+_SPACE = re.compile(r"(?:(?P<on>show(?: me)?|bring back|turn on|switch on|put back|turn(?=.* on$))|hide|remove|get rid of|lose|turn off|switch off|take away|turn(?=.* off$)) "
+                    r"(?:the |your )?(?:(?:space|starry|moving|animated|star|galaxy) background|background (?:stars|effects?|animations?|space)|stars in (?:the|your) background|space behind you)(?: (?:(?:back )?on|off|again|back))?")
 SKY_SECONDS = 90  # how long the stars stay after an answer, if nobody asked for them
 MOST = 4  # panels at once; opening another closes the oldest that wasn't asked for
 
 # Which part of the ring round the core lights up for each action.
 FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "close_app": "apps", "close_window": "apps", "type_text": "apps", "press_keys": "apps",
-           "volume": "apps", "gta": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps",
+           "volume": "apps", "gta": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
            "calendar_delete": "calendar", "reminder": "timers", "repeat": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "find_time": "calendar", "trip": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "globe": "web"}
@@ -79,7 +83,7 @@ _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
 MAX_CARD = 12_000
 KEEP_CARDS = 12
-_TICK = re.compile(r"^(\s*[-*•]\s+\[)([ xX])(\]\s)")
+_TICK = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+\[)([ xX])(\]\s)")
 
 DISPLAY_RULES = """You also have a display the user can see. Use it when something is better read than heard:
 a list of more than three things, a table, steps to follow, figures to compare, code, or any draft
@@ -120,7 +124,8 @@ def describe(a) -> str:
         "volume": f"{'Spotify' if a.text == 'spotify' else 'Set the volume'} to {a.count}%" if t == "set" else f"{'Spotify' if a.text == 'spotify' else 'Volume'} {t}",
         "gta": "Put your music on for GTA" if t == "radio" else f"Open GTA {({'6': 'VI', '5': 'V'}).get(t, t)}".strip(),
         "media": {"next": "Next track", "previous": "Previous track", "pause": "Pause"}.get(t, "Play"),
-        "screenshot": "Take a screenshot", "show_desktop": "Show the desktop", "lock_pc": "Lock the PC",
+        "screenshot": "Take a screenshot", "show_desktop": "Show the desktop", "lock_pc": "Lock the PC", "full_control": "Check what I may control",
+        "keep_awake": {"off": "Turn keep awake off", "status": "See if keep awake is on"}.get(t, "Keep the PC awake"),
         "power": {"cancel": "Call off the shutdown", "when": "See what is set"}.get(t) or DOES.get(t, "Shut down the PC"), "email_unread": "Check unread email",
         "email_search": f"Look for emails about {t}", "email_read": f"Read the email from {t}" if t else "Read the newest email",
         "email_draft": f"Write an email to {who}" if who else "Write an email", "email_reply": f"Reply to {t}" if t else "Write a reply",
@@ -152,6 +157,7 @@ def describe(a) -> str:
         "whatsapp_read": f"Look at your WhatsApp with {t}" if t else "Look at your WhatsApp",
         "send_later": {"cancel": "Cancel a message set for later", "change": "Change a message set for later", "now": "Send it now"}.get(t, "Look at what is waiting to go"),
         "saved_check": f"Check that {t or 'it'} is saved", "use_screen": "Use the screen", "shown_task": {"done": "Write down what you showed me", "do": f"{a.text[:1].upper()}{a.text[1:]}", "forget": f"Forget how to {a.text}"}.get(t, "Look at what you've shown me"), "reminder": "Set a reminder", "repeat": {"list": "Look at your repeating jobs", "add": "Set a repeating job"}.get(t, "See to a repeating job"), "study": f"{t.capitalize()} the study session",
+        "other_computer": f"Ask your other computer to {a.text[:1].lower()}{a.text[1:]}",
         "display": "Arrange the display", "own_sound": f"{t.capitalize()} my {({'mic': 'microphone', 'both': 'voice and microphone'}).get(a.text, 'voice')}",
         "project_ask": "Look at your projects" if t in ("", "all", "list") else f"Look at the {t} project",
         "project_send": f"Message the {t} project",
@@ -188,10 +194,11 @@ class Stage:
         self.window = window or hud_window
         self.open: dict[str, dict] = {p: {"by": "user"} for p in start if p in PANELS}  # in order of opening
         self.focus: str | None = None
-        self.colour = "gold"
+        self.colour = self.usual_colour = "gold"  # one of COLOURS, or "#rrggbb"
         self.form = "sphere"  # or "figure": he stands, with the hologram over his hand (figure.js)
         self.dance = True  # whether the hologram moves to the music (music_pulse.py)
         self.helpers = None  # background queues, independent of the current request and the open panels
+        self.space = True  # the stars and dust behind him (deep.js); False: plain black
         self.song = True   # whether the Now Playing panel is up while music is on (song_panel.py)
         self.party = self._told_party = False
         self.lyrics = None  # a Lyrics (lyrics.py), when there is a Now Playing panel to follow
@@ -208,6 +215,8 @@ class Stage:
         self.source = ""         # who planned it
         self.on_tick = lambda card: None  # told when a line is ticked by hand (trips.py)
         self.guide = None        # gives the whole guide (guide.py), for the page to draw
+        self.settings = None     # gives his settings (settings.py), for the page to draw
+        self.page = ""           # which page of them is up, "" for the first
         self.topic = ""          # the part of it that is up, "" for all of it
         self.paper: dict | None = None  # the newspaper that is open over everything (paper.py): "id", the page, and what a model is told of it
         self.stars = None        # gives the user's notes as a map of stars (star_map.py), for the page to draw
@@ -218,6 +227,7 @@ class Stage:
         self.own_window = None   # his window as an app (window.py), when there is a HUD
         self.floating = None     # the small Jarvis over other windows (floating.py), when there is a HUD
         self.wallpaper = None    # himself behind the desktop icons (wallpaper.py), when there is a HUD
+        self.easy = None         # captions, larger text, contrast and less movement (easy.py), when there is a HUD
         self.lock = None         # a LockScreen (lock.py), when the HUD has one
         self._lock = threading.RLock()
         self._timers: dict[str, threading.Timer] = {}
@@ -256,7 +266,7 @@ class Stage:
             colour = self.colour if cue in (None, "end") else "violet" if cue in ("violet", "joke") else "gold"
             self.bus.project({"panels": [], "focus": None, "colour": colour, "form": self.form, "faculty": None,
                               "card": None, "card_count": 0, "card_at": 0, "task": None, "view": None, "sky": None,
-                              "paper": None, "guide": None, "forecast": {"place": "", "day": ""},
+                              "paper": None, "guide": None, "settings": None, "forecast": {"place": "", "day": ""},
                               "show": {"cue": cue, "line": line, "who": self.bus.character if cue == "end" else "jarvis"} if cue else None})
         if cue == "ready" and self.overlay:
             self.overlay.hide()
@@ -268,10 +278,11 @@ class Stage:
                 return picture
             return {"panels": list(self.open), "focus": self.focus if self.focus in self.open else None,
                     "party": self.party, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
-                    "colour": self.colour, "form": self.form, "faculty": self.faculty, "task": self.task, "card": self.card,
+                    "colour": self.colour, "space": self.space, "form": self.form, "faculty": self.faculty, "task": self.task, "card": self.card,
                     "view": self.view, "card_at": self._card_at(), "card_count": len(self.cards), "forecast": self.forecast,
                     "paper": self.paper["id"] if self.paper else None,
                     "guide": {"topic": self.topic, "newest": self._newer("guide", "card")} if self.guide else None,
+                    "settings": {"page": self.page} if self.settings else None,
                     "sky": self.sky and {"used": self.sky["used"]}}
 
     def _changed(self):
@@ -344,6 +355,15 @@ class Stage:
                 self.card = self.cards[-1] if self.cards else None
             self._changed()
 
+    def forget_cards(self):
+        """Every card: they hold what was answered."""
+        with self._lock:
+            self.cards = []
+            if self.card:
+                self._close("card")
+                self.card = None
+            self._changed()
+
     def show_paper(self, page: str, about: str):
         """Open the newspaper over the whole window."""
         with self._lock:
@@ -366,6 +386,12 @@ class Stage:
             self.show("guide", by="jarvis", seconds=300)
 
     # ---------- the user's notes as stars ----------
+    def show_settings(self, page: str = ""):
+        with self._lock:
+            if self.settings and not self.presenting:
+                self.page = page
+                self.show("settings", focus=True)
+
     def _sky(self, sky: dict | None, seconds: float = 0):
         """Put the stars up, change what is lit, or (None) take them down: after `seconds`, if given."""
         t = self._timers.pop("sky", None)
@@ -384,6 +410,12 @@ class Stage:
         t.daemon = True
         self._timers["sky"] = t
         t.start()
+
+    def show_space(self, on: bool) -> str:
+        with self._lock:
+            self.space = on
+            self._changed()
+        return "The stars are out." if on else "Plain black it is."
 
     def show_stars(self) -> str:
         if self.presenting:
@@ -591,7 +623,7 @@ class Stage:
         m = re.fullmatch(rf"(?:make|turn|change|set|switch) (?:yourself|{_MINE}{_HUD}(?: colou?r)?)(?: to)? {_COLOUR}|go {_COLOUR.replace('colour', 'c2')}", t)
         if m:
             c = m.group("colour") or m.group("c2")
-            self.set_colour(_ALIAS.get(c, c))
+            self.set_colour(self.usual_colour if c in ("default", "normal") else _ALIAS.get(c, c))
             return "Done." if c in ("default", "normal") else f"{c.capitalize()} it is."
         bare = re.sub(r"(?: (?:please|now|for me|jarvis))+$", "", t)
         if STANDS.fullmatch(bare):
@@ -618,13 +650,16 @@ class Stage:
             if self.lyrics and not self.song:
                 self.lyrics.hide()  # they follow what the panel knows
             return "It's up whenever music is on." if self.song else "Gone."
-        said = self._small_one(t) or self._words(t) or (self.wallpaper.command(bare) if self.wallpaper else None)
+        said = (self.easy.command(t) if self.easy else None) or self._small_one(t) or self._words(t) or (self.wallpaper.command(bare) if self.wallpaper else None)
         if said:
             return said
         if re.fullmatch(r"show me what you(?:'re| are) (?:doing|working on|up to)", t):
             panel = "task" if self.task else "log"
             self.show(panel, focus=True)
             return "Here's where I am." if self.task else "Nothing in hand just now. Here's our conversation."
+        m = _SPACE.fullmatch(bare)
+        if m:
+            return self.show_space(bool(m["on"]))
         if self.stars and SHOW_STARS.fullmatch(t):
             return self.show_stars()
         if self.stars and HIDE_STARS.fullmatch(t):
@@ -632,7 +667,7 @@ class Stage:
                 was = self.sky
                 self._sky(None)
                 self._changed()
-            return "Gone." if was else "They aren't up."
+            return "Gone." if was else self.show_space(False) if self.space else "They aren't up."  # else the ones behind him are meant
         for panel, names in NAMES.items():
             names = f"(?:{names})"
             if re.fullmatch(rf"(?:show(?: me)?|bring up|pull up|put up|display) {_MINE}{names}(?: panel)?{_ON}|"
@@ -709,7 +744,7 @@ class Stage:
 
     def act(self, what: str) -> str:
         """The model's `display` action: "show weather", "hide log", "focus card", "clear", "colour gold",
-        "form figure", "form sphere", "wallpaper on", "wallpaper off", "fullscreen on", "fullscreen off", "minimise", "restore", "maximise", "vaults aside". Raises ValueError if it is none of these."""
+        "form figure", "form sphere", "wallpaper on", "wallpaper off", "fullscreen on", "fullscreen off", "minimise", "restore", "maximise", "vaults aside", "text bigger", "captions on", "contrast more", "movement less". Raises ValueError if it is none of these."""
         verb, _, arg = what.strip().lower().partition(" ")
         arg = arg.strip()
         if verb in ("vaults", "vault") and self.lock:
@@ -720,6 +755,8 @@ class Stage:
             return self._words(f"{verb} the lyrics") or "They aren't up."
         if verb == "wallpaper" and self.wallpaper and arg in ("on", "off"):
             return self.wallpaper.turn(arg == "on")
+        if self.easy and (said := self.easy.act(verb, arg)):
+            return said
         if verb == "clear":
             self.hide()
             return "Cleared the display."
@@ -731,7 +768,7 @@ class Stage:
             if not self.window(verb):
                 raise ValueError("no window")
             return "Done."
-        if verb == "colour" and arg in COLOURS:
+        if verb == "colour" and colour_of(arg):
             self.set_colour(arg)
             return f"The display is {arg}."
         if verb == "form" and arg in ("figure", "sphere"):
@@ -776,11 +813,11 @@ class Stage:
 
     def set_colour(self, colour: str):
         with self._lock:
-            self.colour = colour if colour in COLOURS else "gold"
+            self.colour = colour_of(colour) or "gold"
             self._changed()
 
     def _has(self, panel: str) -> bool:
-        return {"task": self.task, "card": self.card, "view": self.view, "guide": self.guide}.get(panel, True) is not None
+        return {"task": self.task, "card": self.card, "view": self.view, "guide": self.guide, "settings": self.settings}.get(panel, True) is not None
 
     def about(self) -> str:
         """What is on the display, for the model's prompt."""

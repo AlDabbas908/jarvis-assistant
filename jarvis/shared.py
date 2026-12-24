@@ -338,6 +338,7 @@ class Shared:
             if re.fullmatch(r"[0-9a-f]{12}", str(d.get("me", ""))):
                 self.me = d["me"]
             self.link, self.records = d.get("link") or None, dict(d.get("records") or {})
+            self._unsent = True  # he may have been closed before the last change was passed on
         except (OSError, ValueError, TypeError, AttributeError) as e:
             print(f"(shared memory: {self.path.name} couldn't be read, so it's off until you set it up again: {e})")
             self.link, self.records = None, {}
@@ -420,15 +421,29 @@ class Shared:
                 (self.folder / name).unlink(missing_ok=True)
             self._unsent, self._mine = True, []
 
-    def _look_here(self, now: float) -> bool:
+    def forgot(self, name: str):
+        """The user has just deleted some of this on the page of what he knows (known.py). Noted now, not at the next look: closing him
+        straight after, or sharing that has stopped for the moment, mustn't bring it back from the records."""
+        with self._guard:
+            if not self.link:
+                return
+            if self._look_here(self.clock(), name):
+                self._unsent = True
+                self._save()
+        self.soon()
+
+    def _look_here(self, now: float, deleted: str = "") -> bool:
+        """deleted: look at this part only, where what is missing is what the user deleted."""
         changed = False
         for part in self.parts:
+            if deleted and part.name != deleted:
+                continue
             there = part.read()
             if there is None:
                 continue
             kept = self.records.setdefault(part.name, {})
             live = {k: r["v"] for k, r in kept.items() if r["v"] is not None}
-            if live and not there and (self._first or part.name == "my_notes" and not part.it.path.exists()):
+            if live and not there and not deleted and (self._first or part.name in ("notes", "my_notes") and not part.it.path.exists()):
                 part.write(live)  # a file that was lost isn't the user forgetting it all, on both computers
                 continue
             for k, v in there.items():
@@ -471,14 +486,21 @@ class Shared:
     def _newer(a: dict, b: dict | None) -> bool:
         return b is None or (a["t"], a["by"]) > (b["t"], b["by"])
 
+    @staticmethod
+    def _over(part: str, r: dict, now: float) -> bool:
+        return now - r["t"] > (KEEP_SAID if part in FOR_GOOD else KEEP_GONE) and (part in FOR_GOOD or r["v"] is None)
+
     def _news(self) -> list[tuple]:
         """What is newer there: (part, key, record)."""
-        limit = self.clock() + 86400  # a clock that is far ahead over there mustn't win for ever
+        now = self.clock()
+        limit = now + 86400  # a clock that is far ahead over there mustn't win for ever
         best: dict = {}
         for theirs in self.theirs.values():
             for part in self.parts:
                 kept = self.records.get(part.name, {})
                 for k, r in theirs.get(part.name, {}).items():
+                    if k not in kept and self._over(part.name, r, now):
+                        continue  # dropped here in time, by a computer that has been off since
                     if r["t"] < limit and self._newer(r, best.get((part.name, k)) or kept.get(k)):
                         best[part.name, k] = r
         return [(p, k, r) for (p, k), r in best.items()]
@@ -507,7 +529,7 @@ class Shared:
     def _tidy(self, now: float) -> bool:
         changed = False
         for name, kept in self.records.items():
-            old = [k for k, r in kept.items() if now - r["t"] > (KEEP_SAID if name in FOR_GOOD else KEEP_GONE) and (name in FOR_GOOD or r["v"] is None)]
+            old = [k for k, r in kept.items() if self._over(name, r, now)]
             for k in old:
                 del kept[k]
                 if name == "rang":

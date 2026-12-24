@@ -436,3 +436,16 @@ def test_a_shush_stops_him_while_he_talks():
         time.sleep(0.005)
     time.sleep(0.1)
     assert barge.shushed and barge.triggered.is_set() and spk.interrupted
+
+
+def test_a_graphics_card_that_fails_does_not_make_him_deaf_to_his_name(monkeypatch):
+    """Without NVIDIA's libraries it only fails once something is heard, and the first thing heard is his name."""
+    t = voice_in.Transcriber.__new__(voice_in.Transcriber)
+    t.device, t.model = "auto", "card"
+
+    def hear(audio, hot, before=""):
+        if t.model == "card":
+            raise RuntimeError("Library cublas64_12.dll is not found")
+        return "Jarvis"
+    t._hear, t._load = hear, lambda device: "processor"
+    assert t.plain(np.zeros(10)) == "Jarvis" and t.device == "cpu"

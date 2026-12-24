@@ -65,7 +65,7 @@ CURRENCIES = {  # code: (how it is said, what people and pages write)
 }
 _CODES = [(code, re.compile(rx, re.I)) for code, (_, rx) in CURRENCIES.items()]
 MONEY = "|".join(sorted((alt for _, rx in CURRENCIES.values() for alt in [rx]), key=len, reverse=True))
-_NUMBER = r"\d{1,3}(?:[ ,.'\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,3})?"
+_NUMBER = r"\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?|\d{1,3}(?:[ ,.'\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,3})?"  # the first is how India writes a lakh and more: 1,29,999
 _PRICED = re.compile(rf"(?P<a>{MONEY})\s*(?P<n>{_NUMBER})|(?P<n2>{_NUMBER})\s*(?P<b>{MONEY})(?![a-z])", re.I)
 
 

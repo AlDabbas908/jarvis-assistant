@@ -130,7 +130,9 @@ def read(said: str, now: datetime, weekend: int = FRIDAY, waking: bool = False) 
         rule.days = _days(every, weekend) if re.search(rf"{_WD}|weekend|(?:week|school|work) ?days?\b", re.sub(r"\bweeks?\b", "", every)) else [now.weekday()]
     else:
         rule.days = _days(every, weekend)
-    if "midnight" in rest and len(rule.days) < 7 and not rule.every:
+    if len(rule.days) < 7 and not rule.every and part == "night" and "00:00" < rule.at[0] and rule.at[-1] < "05:00":
+        rule.days = sorted((d + 1) % 7 for d in rule.days)  # "Friday night at 1" is after midnight
+    elif ("midnight" in rest or part == "night") and len(rule.days) < 7 and not rule.every:
         rule.at = [("23:59" if a == "00:00" else a) for a in rule.at]  # "Friday at midnight" is the end of Friday
     if rule.every or rule.weeks > 1:
         rule.start = rule.start or now.date().isoformat()

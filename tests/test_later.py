@@ -10,6 +10,7 @@ from jarvis.actions import outlook as ol
 from jarvis.brain import Brain
 from jarvis.config import load_config
 from jarvis.later import Later, make_later, read_when, say, sending_at, split_when
+from jarvis.mac.calendar import MacCalendar
 from jarvis.own_chrome import ChromeError
 from jarvis.whatsapp import NotLinked
 from test_messages import FakeWhatsApp, make
@@ -578,7 +579,7 @@ def test_other_words_for_an_email_take_a_model(post):
 
 @needs_chrome
 def test_on_a_mac_through_outlook_on_the_web(tmp_path, mail):  # noqa: F811
-    d = Desk(tmp_path, outlook=mail)
+    d = Desk(tmp_path, outlook=MacCalendar(store=object(), mail=mail))
     d.runner.run(Plan(actions=[Action("email_draft", to="Sara", subject="Friday", text="Friday works.")]))
     assert "Sara Haddad at 6 PM" in d.tell("send it at 6") and not mail.has_draft
     mail.draft("omar.n@school.edu", "Notes", "Thanks.")  # another one meanwhile

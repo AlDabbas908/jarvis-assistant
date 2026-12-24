@@ -57,23 +57,34 @@ or kind of answer is listed there, and checks that every example in the guide is
   On a Mac, where the speaker sits right beside the microphone, he also takes his own voice out of
   what the microphone hears (`voice.echo_cancel`), so you can talk over him without a headset.
 
-### Arabic
+### Other languages
 
-Talk to him in Arabic, or mix it with English in one sentence, and he answers the same way: in Jordanian Arabic, in a voice of its own.
-"شو الساعة؟", "ذكرني الساعة خمسة أحكي مع عمر", "شغل Spotify". It works by voice, typed, and from your phone.
+Talk to him in another language, or mix it with English in one sentence, and he answers the same way. It works by voice, typed, and from your phone.
+Tick them in the setup, say "learn Spanish" (and "stop speaking Spanish"), or list them under `languages:` in `config.yaml`. They are there from his next start.
 
-- **English is as before.** The English model always listens first. Only when it is unsure of what it heard does a second one check whether that was Arabic. For a minute and
-  a half after you spoke Arabic the second one listens to everything, which takes about 0.2 seconds more.
-- A very short "آه" sounds like an English "Oh" to him, and he won't take that for a yes. Say "أيوه" or "تمام".
-- What you said is put into English first, with one short call to a model (`arabic:` in `config.yaml`), and then done like any other request. Common ones
+| | Hears it | Speaks it |
+|---|---|---|
+| Spanish, Italian, German | Well | Well |
+| French | Well | Well. His voice is another one than in English |
+| Portuguese | **Partly**: he mishears about twice as much, more so the Portuguese of Portugal | As in Brazil |
+| Arabic | **Partly**: about seven words in ten exactly right | In words like yours, with a voice that sounds like the Levant (Jordan, Lebanon, Syria, Palestine) |
+
+He was tried on 40 people a language, speaking over the phone, and on 250 clips of Jordanian television. He knew Spanish, French, German and Italian for what they were every time, and Portuguese 37 times.
+In a longer request the model usually makes up for a misheard word.
+
+- **English is as before.** The English model always listens first. Only when it is unsure of what it heard does a second one check whether that was another language. For a minute and
+  a half after you spoke one, the second one listens to everything, which takes about 0.2 seconds more. None of 110 clips in English, some with a strong accent, was taken for another language.
+- **He speaks it as people do where you live**, by your country's calling code (`messages.country_code`, or `languages.country`): the Spanish of Mexico or of Spain, the Arabic of Egypt, the Gulf or Jordan. Without one it is plain Arabic
+  and a Spanish that is at home anywhere.
+- What you said is put into English first, with one short call to a model, and then done like any other request. Common ones
   (the time, stop, yes, no, volume, next song, timers) are looked up instead, with no call.
-- **What you want sent, noted or searched for stays in your own Arabic words.** Messages other people sent you are read as they were written, and are not given to the model that translates.
-- "Speak to me in Arabic" makes him answer in Arabic whatever you speak, "speak to me in English" the reverse, and "speak both" goes back to following you.
-- Still in English: "Hey Jarvis", what he says by himself (reminders, heads-ups), voice typing commands other than "وقف الكتابة", and Ultron's Arabic is Jarvis's voice made darker.
-- The first start downloads about 400 MB into `voices/arabic`. Until that is there he answers in English. It all runs on your computer and is free:
-  [Cohere Transcribe 2.0 Nano](https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx) hears it and
-  [tiny-voca](https://huggingface.co/oddadmix/tiny-voca-neural-levantine-code-switching) speaks it.
-- On 250 clips of Jordanian television he got about seven words in ten exactly right, so expect him to mishear more than in English. In a longer request the model usually makes up for that.
+- **What you want sent, noted or searched for stays in your own words.** Messages other people sent you are read as they were written, and are not given to the model that translates.
+- "Speak to me in Spanish" makes him answer in Spanish whatever you speak, "speak to me in English" the reverse, and "speak both" goes back to following you.
+- Still in English: "Hey Jarvis", and what he says by himself (reminders, heads-ups). Voice typing writes down what it hears, but its commands are English, apart from "stop typing". Ultron is Jarvis's voice made darker.
+- A very short "آه" sounds like an English "Oh" to him, and he won't take that for a yes. Say "أيوه" or "تمام".
+- What hears them is 280 MB and is shared by all of them. The voice for Arabic is 120 MB, for French and German up to 77 MB each, and the other three have one already. All of it is downloaded once, into `voices`,
+  and until it is there he answers in English. It runs on your computer and is free: [Cohere Transcribe 2.0 Nano](https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx) hears them, and
+  Kokoro, [Piper](https://huggingface.co/rhasspy/piper-voices) and, for Arabic, [tiny-voca](https://huggingface.co/oddadmix/tiny-voca-neural-levantine-code-switching) speak them.
 
 ### NVIDIA GPU (much faster)
 
@@ -161,6 +172,22 @@ answer) picks out what will still matter in a few weeks. Requests that say nothi
 - Forgetting also clears it from the current conversation and saved answers. The debug log keeps what you said until it's
   deleted after `keep_days` (14).
 - Settings are under `memory:` in `config.yaml`.
+
+### All of it on one page
+
+Say "show me what you know about me" (or "show me my data"). A page opens on his screen with everything he keeps about you:
+what he picked up, your notes, contacts and places, your conversations, habits and time, reminders and routines, what he looked
+up for you, and where he is signed in. Open a line to see what is in it, and delete one thing or all of that kind. What your two
+computers share is deleted on both. "Delete everything" is at the bottom, and asks you to type the word first.
+
+"What leaves my computer?" opens the same page at the list of who gets what: ChatGPT, Claude, the weather and so on, with only
+those that are switched on.
+
+- Deleting is for good. "Put that back" doesn't work for it.
+- He says so if something couldn't be deleted, for example because a file was in use.
+- What has already gone to ChatGPT, Claude or anyone else is deleted there, not here.
+- Documents he made for you, your settings and your sign-ins stay when you delete everything. Sign-ins have a button of their own.
+- The page doesn't open while a visitor is being shown him, and from your phone he only tells you about it.
 
 ## What you talked about
 

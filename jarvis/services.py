@@ -193,7 +193,7 @@ class Services:
             return f"{one} it is, for everything it can do, until you say choose for yourself."
         if _WHICH.match(t):
             if not self.claude:
-                return "ChatGPT. Claude isn't set up on this PC."
+                return "ChatGPT. Claude isn't set up here."
             if not self.chatgpt:
                 return "Claude. ChatGPT isn't set up on this PC."
             last = f"The last answer was from {self.answered}. " if self.answered else ""
@@ -321,7 +321,7 @@ class Services:
         if self.claude:
             self._kinds = [(route, kw) for route, kw in keep_ready if route.claude_model and route.prefer != "chatgpt"]
             self._keep_waiting()
-            self._refresh_if_old()
+        self._refresh_if_old()
 
     def _keep_waiting(self):
         """Have a Claude waiting for each of those kinds of request, on the model that would take it now."""
@@ -335,7 +335,7 @@ class Services:
                 self.claude.let_go(**kind)
 
     def _refresh_if_old(self):
-        if not self.claude or time.time() - self._read_at < REFRESH_SECONDS:
+        if time.time() - self._read_at < REFRESH_SECONDS:
             return
         self._read_at = time.time()
         threading.Thread(target=self.refresh, name="usage", daemon=True).start()
@@ -359,11 +359,15 @@ class Services:
 
     def usage_reply(self, normalized: str) -> str | None:
         """The answer to "how much usage do I have left?", or None if that isn't the question."""
-        m = _USAGE.fullmatch(normalized) if self.claude else None
+        m = _USAGE.fullmatch(normalized)
         if not m:
             return None
         name = next((g for g in m.groups() if g), "")
         wanted = [CLAUDE] if name.startswith("claude") or not self.chatgpt else [CHATGPT] if name else [CHATGPT, CLAUDE]
+        if not self.claude:
+            if name.startswith("claude"):
+                return "Claude isn't set up here."
+            wanted = [CHATGPT]
         self.refresh()
         return " ".join(self._spoken_usage(s) for s in wanted)
 

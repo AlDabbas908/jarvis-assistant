@@ -50,6 +50,8 @@ from jarvis import main as jmain
     ("read this to me", "reading: Cell biology"), ("read this page to me", "reading: Cell biology"), ("read me my physics IA", "reading: Mhd - Physics IA"),
     ("read me my notes on gas exchange", "-> vault"), ("read me my reminders", "reminder"), ("read me my emails", "quick_command email_unread"),
     ("pause", "quick_command media"), ("skip", "quick_command media"),
+    ("turn on captions", "display: Captions are on"), ("captions off", "display: Captions are off"), ("make your text bigger", "display: Bigger"), ("high contrast", "display"), ("move less", "display"), ("show me your keyboard shortcuts", "display"),
+    ("make the text bigger", "-> "), ("turn on subtitles", "-> "), ("turn on game captions", "gaming"), ("message Abbas on WhatsApp move less", "-> pc (a message"), ("remind me to turn on captions at 8 tonight", "reminder"), ("note this down: bigger text", "my_note"), ("make the text bigger in my essay", "-> "),
     ("party mode", "display"), ("party mode on", "display"), ("party mode off", "display"), ("stop the party", "display"),
     ("message Abbas on WhatsApp stop the party", "-> pc (a message"), ("remind me to turn on party mode at 8 tonight", "reminder"),
     ("help me get ready for my physics test", "-> quiz"), ("I have a chemistry test on Thursday, can you help me revise?", "-> quiz"),
@@ -77,7 +79,7 @@ from jarvis import main as jmain
     ("what can you do?", "guide"), ("what can you do with music?", "guide"), ("what can you do with my IAs?", "guide"), ("what haven't I tried yet?", "guide"),
     ("show me what you can do", "guide"), ("show Omar what you can do", "show"), ("show my friend what you can do", "show"),
     ("show off", "show"), ("do your show", "show"), ("what did I miss during the show?", "show"), ("message Abbas on WhatsApp show off", "-> pc (a message"),
-    ("speak to me in Arabic", "arabic"), ("answer in English from now on", "arabic"), ("how do you say good morning in Arabic?", "->"), ("message Abbas on WhatsApp to speak to me in Arabic", "->"),
+    ("speak to me in Arabic", "language"), ("answer in English from now on", "language"), ("how do you say good morning in Arabic?", "->"), ("message Abbas on WhatsApp to speak to me in Arabic", "->"),
     ("connect my phone", "phone"), ("I lost my phone", "phone"), ("is my phone connected?", "phone"), ("remind me to connect my phone at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp that I lost my phone", "a message"), ("disconnect my headset", "->"),
     ("watch me", "shown"), ("watch me submit my CAS reflection", "shown"), ("what have I shown you?", "shown"), ("watch my hands", "gestures"), ("remind me to watch me do it at 8 tonight", "reminder"),
@@ -171,7 +173,7 @@ def test_after_a_voice_message(tmp_path, monkeypatch, said):
 
 @pytest.mark.parametrize("said, whose", [
     ("explain supply and demand with a diagram", "-> debate"), ("I think that prices drop when supply goes up", "-> debate"), ("because parcels arrive late anyway", "-> debate"), ("clip that", "clip"),
-    ("remind me to call Omar at 8 tonight", "reminder"), ("speak Arabic", "arabic"), ("wake up Friday", "cast"), ("let me think", "debate"), ("stop", "command: stop"),
+    ("remind me to call Omar at 8 tonight", "reminder"), ("speak Arabic", "language"), ("wake up Friday", "cast"), ("let me think", "debate"), ("stop", "command: stop"),
 ])
 def test_in_the_middle_of_a_debate(tmp_path, monkeypatch, said, whose):
     brain, _ = everything(tmp_path, monkeypatch)
@@ -295,6 +297,9 @@ def test_mix_ups_of_the_third_batch(tmp_path, monkeypatch, talk):
 
 @pytest.mark.parametrize("said, whose", [
     ("use my humanizer skill on this", "skill"), ("make Ms Dina slides about elasticity", "skill"), ("run IA grader on my economics essay", "skill"), ("what skills can you use?", "skill"),
+    ("humanize my history essay", "skill"), ("humanize my physics IA and grade it", "skill: Using your humanizer ultra and IA grader"), ("grade my economics IA", "skill"),
+    ("let me teach you a skill", "teach_skill"), ("learn a new skill called flashcards: turn my notes into questions", "teach_skill"),
+    ("when I say polish my essay, use my humanizer skill", "teach_skill"), ("build me a vault for Biology from my bio notes folder", "make_vault"),
     ("how's the skill going?", "skill"), ("ask Claude to use my fable mode skill to plan my week", "skill"), ("what can you do?", "guide"), ("what are your skills", "guide"),
     ("remind me to use my flashcards skill at 6", "reminder"), ("message Abbas on WhatsApp to use his skills", "-> pc (a message"), ("explain this", "->"), ("fix this", "->"),
     ("ask Claude to look into electric scooters", "research: Looking into electric scooters"), ("look into electric scooters with ChatGPT", "research: Research runs on Claude"),
@@ -404,3 +409,18 @@ def test_making_a_vault_among_the_rest(tmp_path, monkeypatch, talk):
     brain, _ = everything(tmp_path, monkeypatch)
     for said, whose in talk:
         assert owner(brain, said).startswith(whose), (said, owner(brain, said))
+
+
+def test_a_skill_taught_in_the_middle_of_everything(tmp_path, monkeypatch):
+    """What the skill does may sound like any other request, and is still the answer."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, "teach you a skill").startswith("teach_skill") and brain.noting()
+    assert "What shall I call it" in owner(brain, "Open my notes and remind me of the three weakest topics, then quiz me")
+    assert "Shall I keep it" in owner(brain, "weak spots") and not brain.noting()
+    assert "remember that" in owner(brain, "yes")
+    assert owner(brain, "use my weak spots skill on chemistry").startswith("skill: Using your weak spots skill")
+    assert "forgotten" in owner(brain, "forget my weak spots skill")
+    at = brain.skill_maker.folder / "weak-spots" / "SKILL.md"
+    assert not at.exists()
+    owner(brain, "undo that")
+    assert at.exists() and "weakest topics" in at.read_text(encoding="utf-8")

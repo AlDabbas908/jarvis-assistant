@@ -22,7 +22,8 @@ main() {
   if [ -d "$home" ] && [ -n "$(ls -A "$home")" ] && [ ! -f "$home/release.json" ] && [ ! -f "$home/.installing" ]; then
     stop "There is already a folder called $home, and it isn't mine. Move or rename it first."
   fi
-  if lsof -a -c python -c Python -d cwd -Fn 2>/dev/null | grep -qx "n$home"; then stop "Jarvis is open. Say goodbye to him, then run this again."; fi
+  local open; open="$(lsof -a -c python -c Python -d cwd -Fn 2>/dev/null || true)"  # it fails when there is no program by one of the two names
+  if grep -Fqx "n$home" <<<"$open"; then stop "Jarvis is open. Say goodbye to him, then run this again."; fi
 
   say "Installing Jarvis $version. This downloads about 250 MB and takes some minutes."
   mkdir -p "$home/.python"

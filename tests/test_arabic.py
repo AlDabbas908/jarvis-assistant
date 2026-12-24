@@ -11,16 +11,18 @@ from test_actions import runner
 
 from jarvis import main as jmain
 from jarvis import voice_in
-from jarvis.arabic import PHRASES, STOCK, Arabic, Said, for_him, needs, original, quick, quickly
+from jarvis.arabic import PHRASES, STOCK, Arabic, for_him, needs, quick
 from jarvis.arabic_ears import ArabicEars, is_arabic
 from jarvis.arabic_voice import speakable, time_in_words
 from jarvis.brain import Brain, clean_for_speech
 from jarvis.config import load_config
 from jarvis.conversation import unkept
+from jarvis.interpreter import Tongues, original
 from jarvis.voice_in import Transcriber, is_echo
 from jarvis.voice_out import StreamingSpeaker, split_sentences
 
 CFG = load_config()
+CFG.raw["languages"] = {"country": "962"}  # so that what follows is Jordanian in any copy of him
 
 
 class Model:
@@ -38,7 +40,11 @@ class Model:
 
 
 def arabic(**knows):
-    return Arabic({}, Model(**knows), names=lambda: ("Abbas Hourani", "Ms Dina"), acks=["Right away, {user}."])
+    return Arabic({}, Model(**knows), country="962", names=lambda: ("Abbas Hourani", "Ms Dina"), acks=["Right away, {user}."])
+
+
+def quickly(text):
+    return arabic().quickly(text)
 
 
 # ---------- hearing it ----------
@@ -55,19 +61,19 @@ def ears(tmp_path, says="شو الساعة", at=None):
     ("", -9, 0.1, False), ("", -9, 0.8, True), ("", -9, None, False)])
 def test_when_he_listens_for_arabic(tmp_path, text, sure, chance, wanted):
     asked = []
-    assert ears(tmp_path).wanted(text, sure, lambda: asked.append(1) or chance) == wanted
+    assert ears(tmp_path).wanted(text, sure, lambda: asked.append(1) or (None if chance is None else {"ar": chance, "fr": 0.9})) == wanted
     assert bool(asked) == (sure < -0.35)
 
 
 def test_after_arabic_he_checks_the_next_one_even_when_sure(tmp_path):
     at = [1000.0]
     e = ears(tmp_path, at=at)
-    assert not e.wanted("Yes.", -0.1, lambda: 0.9)
+    assert not e.wanted("Yes.", -0.1, lambda: {"ar": 0.9})
     assert e(np.zeros(16000, dtype=np.float32)) == "شو الساعة"
-    assert e.wanted("What if...", -0.1, lambda: 0.01)  # "وقف", as the real ones heard it
-    assert not e.wanted("", -9, lambda: 0.01)  # no one spoke
+    assert e.wanted("What if...", -0.1, lambda: {"ar": 0.01})  # "وقف", as the real ones heard it
+    assert not e.wanted("", -9, lambda: {"ar": 0.01})  # no one spoke
     at[0] += 500
-    assert not e.wanted("Ah.", -0.1, lambda: 0.9)
+    assert not e.wanted("Ah.", -0.1, lambda: {"ar": 0.9})
 
 
 def whisper(monkeypatch, segments, ear, vad=1.0):
@@ -151,8 +157,8 @@ def test_the_arabic_voice_loads_when_an_answer_in_arabic_is_coming(monkeypatch, 
     (tmp_path / "voice" / "done").write_text("")
     v = arabic_voice.ArabicVoice(tmp_path)
     v.get_ready()
-    a = arabic()
-    a.voice = v
+    a = Tongues([arabic()])
+    a.on[0].voice = v
     assert v.ready and v._model is None
     a.dress("what's the time?", None, None)
     assert v._model is None
@@ -168,11 +174,11 @@ def test_an_arabic_voice_that_will_not_load_leaves_him_english(monkeypatch, tmp_
 
     monkeypatch.setattr(arabic_voice.ArabicVoice, "_load", lambda self: 1 / 0)
     v = arabic_voice.ArabicVoice(tmp_path)
-    v.ready, a = True, arabic()
-    a.voice = v
+    v.ready, a = True, Tongues([arabic()])
+    a.on[0].voice = v
     with pytest.raises(ZeroDivisionError):
         v.make("مرحبا", 24000)
-    assert not v.ready and not a.wants(quickly("شو الساعة"))
+    assert not v.ready and not a.answers_in(quickly("شو الساعة"))
 
 
 def test_his_own_arabic_is_an_echo():
@@ -218,15 +224,15 @@ def test_what_is_for_him_when_others_talk():
 
 # ---------- answering ----------
 def test_which_language_he_answers_in():
-    a = arabic()
+    a = Tongues([arabic()])
     ar, en = quickly("شو الساعة"), "what's the time?"
-    assert a.wants(ar) and not a.wants(en)
-    assert a.handle("Speak to me in Arabic, please") and a.wants(en)
-    assert a.handle("answer in English from now on") and not a.wants(ar)
-    assert a.handle("speak both") and a.wants(ar) and not a.wants(en)
+    assert a.answers_in(ar) and not a.answers_in(en)
+    assert a.handle("Speak to me in Arabic, please") and a.answers_in(en)
+    assert a.handle("answer in English from now on") and not a.answers_in(ar)
+    assert a.handle("speak both") and a.answers_in(ar) and not a.answers_in(en)
     assert a.handle("How do you say good morning in Arabic?") is None
-    a.voice = types.SimpleNamespace(ready=False)  # still being downloaded
-    assert not a.wants(ar)
+    a.on[0].voice = types.SimpleNamespace(ready=False)  # still being downloaded
+    assert not a.answers_in(ar)
 
 
 def test_his_ready_made_lines_need_no_model():
@@ -348,8 +354,9 @@ def talk(monkeypatch, heard, knows=None, **kw):
 
     def made(self, *a, **k):
         real(self, *a, **k)
-        self.arabic.ask = model
+        self.tongues.by("ar").ask = model
     monkeypatch.setattr(Brain, "__init__", made)
+    monkeypatch.setitem(loop.CFG.raw, "languages", {"country": "962"})
     bus = Bus()
     said, _, brain = loop.talk(monkeypatch, heard, one_breath=[True], bus=bus, **kw)
     return said, bus, brain, model
@@ -359,7 +366,7 @@ def test_asked_in_arabic_answered_in_arabic(monkeypatch):
     said, bus, brain, model = talk(monkeypatch, ["شو الساعة؟", "what's the time?"])
     assert re.fullmatch(r"الساعة .+ سيدي\.", said[0]) and said[1].startswith("It's ") and not model.prompts
     assert bus.all("heard")[:2] == ["شو الساعة؟", "what's the time?"] and bus.all("reply")[0] == said[0]
-    assert brain.arabic.now is None
+    assert brain.tongues.now is None
 
 
 def test_a_question_for_the_models(monkeypatch):
@@ -390,12 +397,21 @@ def test_goodbye_in_arabic(monkeypatch):
     assert said == [] and bus.all("heard") == ["مع السلامة"]
 
 
+def test_salam_greets_him_and_a_clear_goodbye_closes_him():
+    from jarvis.commands import classify
+
+    for said in ("سلام", "سلام جارفيس", "سلام عليكم", "السلام عليكم"):
+        assert quickly(said) == "hello" and classify(quickly(said)) != "quit", said
+    for said in ("مع السلامة", "باي", "يلا سلام", "الله معك"):
+        assert classify(quickly(said)) == "quit", said
+
+
 def test_a_brain_without_it_is_as_before(monkeypatch):
     real = Brain.__init__
 
     def made(self, *a, **k):
         real(self, *a, **k)
-        self.arabic = None
+        self.tongues = Tongues([])
     monkeypatch.setattr(Brain, "__init__", made)
     said, _, _ = loop.talk(monkeypatch, [loop.Q], one_breath=[True])
     assert said == [loop.ANSWER]
@@ -403,9 +419,17 @@ def test_a_brain_without_it_is_as_before(monkeypatch):
 
 def test_typed_in_arabic(monkeypatch):
     brain, sp, bus = Brain(CFG, ask=loop.Ask("x")), loop.Voice(), Bus()
-    brain.arabic.ask = Model(**{"كم يوم لعيد الميلاد": "How many days until Christmas?"})
+    brain.tongues.by("ar").ask = Model(**{"كم يوم لعيد الميلاد": "How many days until Christmas?"})
     lines = iter(["كم يوم لعيد الميلاد", "quit"])
     monkeypatch.setattr("builtins.input", lambda *a: next(lines))
     monkeypatch.setattr(Arabic, "line", lambda self, t: t if is_arabic(t) else "بالعربي")
     jmain.run_text(brain, sp, bus)
     assert bus.all("heard")[0] == "كم يوم لعيد الميلاد" and sp.said[0] == "بالعربي"
+
+
+def test_the_name_ali_is_not_the_volume():
+    assert quick("علي") is None and quick("علي الصوت") == "turn the volume up"  # to "who should I send it to?"
+
+
+def test_half_a_minute_is_not_half_an_hour():
+    assert quick("حط تايمر نص دقيقة") == "set a timer for 30 seconds" and quick("حط تايمر نص ساعة") == "set a timer for 30 minutes"

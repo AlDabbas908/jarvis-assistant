@@ -113,7 +113,8 @@ def read_days(said: str, now: datetime, weekend: int = 4) -> When | None:
             return None
         add(today, today + timedelta(days=min(n, 30)))
     for m in take(rf"(?:(?:this|next|on) )*({_D})"):
-        days.append(next_(m[1]))
+        day = next_(m[1])
+        days.append(day + timedelta(days=7 * (day == today and "next" in m[0])))
     if take("after school"):
         w.after = max(w.after, 15)
     for m in take(r"(?:today|tonight|tomorrow)"):

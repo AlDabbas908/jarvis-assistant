@@ -47,7 +47,7 @@ FORK_SECONDS = 120
 TOLD = "OFFER.json"              # where the model says what it did
 ALWAYS = ("tests/test_guide.py", "tests/test_together.py")
 _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURITY|LICENSE|NOTICE|CODEOWNERS)(?:\.\w+)?$|(?:requirements[\w.-]*\.txt|release\.json|project_links\.yaml|\.git\w+)$|[^/]+\.(?:bat|command|sh|ps1|toml|cfg|ini)$|"
-                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|removal|github|changes|reports|suggestions|in_public|plain_words|secrets_out|phone|pipeline_files)(?:\.py$|/)|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
+                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|removal|github|changes|reports|suggestions|in_public|plain_words|secrets_out|phone|known|pipeline_files)(?:\.py$|/)|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
 _TEXT = {".py", ".js", ".css", ".html", ".yaml", ".yml", ".md", ".json", ".txt", ".svg"}
 
 _SELF = r"(?:yourself|you|jarvis|your(?: own)? (?:code|program(?:ming)?|source(?: code)?))"

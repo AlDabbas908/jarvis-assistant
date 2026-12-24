@@ -1,0 +1,76 @@
+/* Easier to see and use (easy.js). Sizes of text aren't here: easy.js makes every one of them grow. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* what he says, as he says it: a row of its own above the request box, so that it covers nothing and nothing moves when it fills */
+.captioned body:has(#said:not([hidden])) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+#said { position: relative; z-index: 62; display: grid; place-items: center; min-height: 3.3em; margin: 0; padding: 8px var(--gap) 0; font-size: clamp(22px, 1.65vw, 34px); line-height: 1.35; text-align: center; pointer-events: none; }
+#said > span { max-width: 46em; padding: .28em .8em; border-radius: 4px; background: rgba(3, 5, 10, .92); text-wrap: balance; unicode-bidi: plaintext; }
+#said:not(:has(#said-text:not(:empty))) > span { visibility: hidden; }
+#said-who { color: var(--theme); font-weight: 600; } #said-who:not(:empty)::after { content: ": "; }
+:is(.party, .filming, .waking, .dying, .dead) #said, body[data-show] #said { visibility: hidden; }  /* these write out what he says themselves */
+
+/* the keyboard: where it is, and the request box in sight for as long as it is needed */
+.panel:focus-visible, .solid-hold:focus-visible, .plot:focus-visible { outline: 2px solid var(--theme); outline-offset: 2px; }
+.core-spot:focus-visible { outline: 2px solid var(--theme); outline-offset: 12px; }
+.ask:has(input:focus-visible) { border-color: var(--theme); }
+.keys .ask:has(input:focus-visible) { outline: 2px solid var(--theme); outline-offset: 2px; }
+.keys .foot:focus-within, .typed body:not(.entering) .foot { opacity: 1; }
+.keys .stage .panel:focus-within :is(.x, .tool), .keys .mutes:focus-within .mute, .frame :focus-visible { opacity: 1 !important; }
+.hit.at { background: linear-gradient(var(--soft), var(--soft)) center / 1px 100% no-repeat; } .hit.at i, .hit.at em { opacity: 1; }
+.reading-paper .foot:focus-within { z-index: 61; background: var(--bg); }  /* what is typed is never out of sight */
+:is(.waking .foot:focus-within, .typed .waking .foot) { opacity: 1 !important; pointer-events: auto; z-index: 6; }
+.waking .foot .shelf { visibility: hidden; } .waking .ask { margin: 0 auto; }
+.waking:has(.foot:focus-within) .wake-hint, .typed .waking .wake-hint { visibility: hidden; }
+#keys-open { position: fixed; z-index: 70; left: var(--gap); top: 12px; padding: 8px 18px; border: 1px solid var(--theme); border-radius: 3px; background: var(--bg); }
+#keys-open:not(:focus-visible) { opacity: 0; pointer-events: none; }
+#keys { width: min(92vw, 44em); max-height: 88vh; overflow-y: auto; padding: 22px 28px 24px; color: var(--ink); background: linear-gradient(100deg, var(--wash), transparent 60%), #0b0a0c; border: 1px solid var(--theme); border-radius: 4px; }
+#keys::backdrop { background: rgba(3, 4, 8, .78); }
+#keys header { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 14px; } #keys h2 { font-size: 24px; font-weight: 500; }
+#keys dl { margin: 0; } #keys dl > div { display: grid; grid-template-columns: 13em 1fr; gap: 4px 22px; padding: 9px 0; border-top: 1px solid var(--rule); }
+#keys dt { color: var(--soft); } #keys dd { margin: 0; }
+#keys kbd { display: inline-block; padding: 0 .5em; border: 1px solid var(--soft); border-radius: 4px; font: inherit; color: var(--ink); }
+@media (max-width: 640px) { #keys dl > div { grid-template-columns: 1fr; } }
+
+/* larger text needs room: longer lists beside him, more of a panel, and buttons as large as their words */
+:is([data-text="125"], [data-text="150"], [data-text="200"]) :is(.mute, .camera) { min-width: 0; }
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .answer { max-height: 7em; }
+[data-text="125"] :is(.quick, .quick:has(.needs), .today) { width: min(100%, 460px); }
+:is([data-text="150"], [data-text="200"]) :is(.x, .turn, .skip) { width: 40px; height: 40px; } :is([data-text="150"], [data-text="200"]) :is(.x, .turn, .skip) svg { width: 22px; height: 22px; }
+:is([data-text="150"], [data-text="200"]) :is(.quick, .quick:has(.needs), .today) { width: min(100%, 620px); }
+:is([data-text="150"], [data-text="200"]) .top { flex-wrap: wrap; gap: 8px var(--gap); }
+:is([data-text="150"], [data-text="200"]) .panel h2 { white-space: normal; }
+:is([data-text="150"], [data-text="200"]) .panel > header { flex-wrap: wrap; } :is([data-text="150"], [data-text="200"]) .panel h2 { flex-basis: 6em; }
+:is([data-text="150"], [data-text="200"]) .core-spot { flex: none; width: min(64%, 34vh); } :is([data-text="150"], [data-text="200"]) .showing .core-spot { width: min(60%, 24vh); }
+:is([data-text="150"], [data-text="200"]).captioned .core-spot { width: min(60%, 28vh); } :is([data-text="150"], [data-text="200"]).captioned .showing .core-spot { width: min(56%, 17vh); }
+:is([data-text="150"], [data-text="200"]) .state { margin-top: clamp(30px, 6vh, 66px); } :is([data-text="150"], [data-text="200"]) .showing .state { margin-top: clamp(24px, 4.5vh, 50px); }
+:is([data-text="150"], [data-text="200"]) .self .caption { min-height: 0; } :is([data-text="150"], [data-text="200"]) .answer { max-height: 5.6em; }
+:is([data-text="150"], [data-text="200"]) .setting:not([data-kind="switch"]) { grid-template-columns: minmax(0, 1fr); justify-items: start; } :is([data-text="150"], [data-text="200"]) .pick { flex-wrap: wrap; } :is([data-text="150"], [data-text="200"]) .setting :is(select, input:not([type="range"]), .slide) { width: min(100%, 420px); }
+:is([data-text="150"], [data-text="200"]) .set-nav button { padding: 5px 8px; } [data-text="200"] .set { grid-template-columns: minmax(130px, 230px) minmax(0, 1fr); gap: 20px; }
+@media (max-height: 850px) { [data-text="200"] .core-spot { width: min(60%, 24vh); } :is([data-text="150"], [data-text="200"]) .showing .core-spot { width: min(56%, 17vh); } :is([data-text="150"], [data-text="200"]).captioned .showing .core-spot { width: min(50%, 11vh); }
+  :is([data-text="150"], [data-text="200"]) .showing .self .answer { max-height: 4.2em; } :is([data-text="150"], [data-text="200"]) .showing .state { margin-top: 18px; }
+  [data-text="150"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .pics, .proj, .preview)) { min-height: 0; max-height: 46vh; } [data-text="200"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .pics, .proj, .preview)) { min-height: 0; max-height: 34vh; }
+  [data-text="200"] #said { min-height: 2.4em; } [data-text="200"] .shelf { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: thin; } [data-text="200"] .shelf button { flex: none; } }
+[data-text="200"] .scene.showing.flanked { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr); column-gap: 28px; }
+
+/* stronger contrast: words nearly white, lines that can be seen, nothing faint and nothing see-through behind text */
+.contrast body { --ink: #fff; --soft: #e6e0d6; --rule: rgba(255, 255, 255, .62); --plate: #0a0a0c; --wash: rgba(255, 255, 255, .1); --bg: #000; }
+.contrast body:is([data-colour="ice"], [data-colour="violet"], [data-colour="rose"], [data-colour="white"], [data-character="ultron"], [data-character="friday"]) { --ink: #fff; --soft: #e2e2e6; --rule: rgba(255, 255, 255, .62); --plate: #0a0a0c; --wash: rgba(255, 255, 255, .1); --bg: #000; }
+.contrast body { --fail: #ff9a8e; --work: #ffa066; --hear: #a5d9ff; }
+.contrast body[data-character="ultron"] { --theme: #a3c3ff; }
+.contrast body:not(.resting):not(.starry):not(.filming):not(.waking):not(.dying):not(.dead) .home { opacity: 1; }
+.contrast .agenda .gone { opacity: 1; } .contrast .agenda .gone b { color: var(--soft); }
+.contrast :is(.mute:not(.on), .mic:not([data-mode="open"]), .camera:not(.done), .ask, .runs button) { background: #000; }
+.contrast :is(.state, .caption) { text-shadow: 0 0 6px #000, 0 0 2px #000; }
+.contrast .panel { border: 1px solid var(--rule); border-image: none; border-top-color: var(--theme); }
+.contrast .needs li .skip { opacity: 1; } .contrast .turn:disabled { opacity: .55; }
+.contrast [aria-pressed="true"] { box-shadow: inset 0 -2px var(--theme); }
+.contrast :focus-visible { outline: 3px solid #fff; }
+.contrast #deep { display: none; }  /* no stars behind words */
+.contrast #said > span { background: #000; border: 1px solid var(--rule); }
+/* Windows' own contrast themes take backgrounds away, and with them what told a pressed button from the rest */
+@media (forced-colors: active) {
+  [aria-pressed="true"], .mute.on, .mic[data-mode="open"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .panel, .ask, #said > span, #keys { border: 1px solid CanvasText; border-image: none; }
+  .track i, .span i { forced-color-adjust: none; }
+}
+.typed .confirm span { display: none; }  /* "or say it" */

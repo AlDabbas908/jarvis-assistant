@@ -29,7 +29,7 @@ from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply
 from .codex_backend import CodexError
 from .personality import normalize
-from .projects import _SESSION, _ago, _lead, _tidy, _when, _why
+from .projects import _SESSION, MaybeSent, _ago, _lead, _tidy, _when, _why
 
 FRESH = 5 * 60              # seconds a reading is shown without another one
 REFRESH_HOURS = 6           # how old a kept screen may get while the computer is in use
@@ -737,6 +737,9 @@ class Room:
                 self.projects.send(o["project"], message)
                 self.on_sent(o["project"], message)
                 self.stage and self.stage.renew(f"preview:{o['key']}", state="sent")
+            except MaybeSent as e:
+                if self.announce:
+                    self.announce(str(e), why="a message to a Claude project may not have gone", urgent=False)
             except ActionError as e:
                 self._offer(o)
                 if self.announce:

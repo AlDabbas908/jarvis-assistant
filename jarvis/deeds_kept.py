@@ -117,7 +117,7 @@ class ReminderList(Kept):
             raise ActionError("That one has gone off or been cancelled already.")
         back = [Reminder(**x) for x in how["on"]]
         late = [x for x in back if x.at <= now]
-        if back and len(late) == len(back) and not off:
+        if back and len(late) == len(back):  # a moved one stays where it is, sooner than being gone
             raise ActionError("Its time has passed already, so there's nothing to put back.")
         with r._lock:
             r.items = sorted([*(x for x in r.items if (x.kind, x.due, x.what) not in off), *(x for x in back if x not in late)], key=lambda x: x.due)
@@ -455,6 +455,45 @@ class TrackerList(Kept):
         brain.trackers.take_in(copy.deepcopy(how["was"]))
 
 
+class TaughtSkills(Keyed):
+    """The skills he was taught aloud (skill_maker.py), as the text of each."""
+    name = "taught_skill"
+
+    def read(self, brain):
+        maker = getattr(brain, "skill_maker", None)
+        return dict(maker.taught) if maker else None
+
+    def words(self, key, was, now):
+        said = spoken(key)
+        return (f"learned a skill, {said}", f"I've forgotten your {said} skill.") if was is None else \
+            (f"forgot your {said} skill", f"Your {said} skill is back.") if now is None else (f"changed your {said} skill", f"Your {said} skill is as it was.")
+
+    def write(self, brain, key, value):
+        maker = brain.skill_maker
+        try:
+            if maker._now(key) != maker.taught.get(key):
+                raise ActionError(CHANGED)
+            maker.put(key, value)
+        except OSError as e:
+            raise ActionError("I couldn't write to the folder of your skills.") from e
+
+
+class SkillPhrases(Keyed):
+    """ "When I say polish my essay, use my humanizer skill"."""
+    name = "skill_phrase"
+
+    def read(self, brain):
+        maker = getattr(brain, "skill_maker", None)
+        return {k: list(v) for k, v in maker.phrases.items()} if maker else None
+
+    def words(self, key, was, now):
+        return (f"learned what you mean by \"{key}\"", f"\"{key}\" means nothing special again.") if was is None else \
+            (f"forgot what you mean by \"{key}\"", f"\"{key}\" works again.") if now is None else (f"changed what you mean by \"{key}\"", f"\"{key}\" means what it did.")
+
+    def write(self, brain, key, value):
+        brain.skill_maker.set_phrase(key, value)
+
+
 class HeadsUpSettings(Keyed):
     name = "headsup"
 
@@ -497,7 +536,7 @@ class RepeatList(Keyed):
     def read(self, brain):
         if not brain.repeats:
             return None
-        return {j.id: {k: copy.deepcopy(v) for k, v in asdict(j).items() if k in ("id", "what", "rule", "kind", "paused", "made", "home")} for j in list(brain.repeats.items)}
+        return {j.id: {k: copy.deepcopy(v) for k, v in asdict(j).items() if k in ("id", "what", "rule", "kind", "paused", "skip", "made", "home")} for j in list(brain.repeats.items)}
 
     def told(self, before, after, now):
         over = {k for k in before if k not in after and before[k]["rule"]["until"] and before[k]["rule"]["until"] <= now.date().isoformat()}  # by itself
@@ -515,7 +554,13 @@ class RepeatList(Keyed):
             return f"cancelled a repeating job: {called}", "That repeating job is set again."
         if was["paused"] != now["paused"]:
             return f"{'paused' if now['paused'] else 'resumed'} a repeating job: {called}", f"That repeating job is {'on again' if now['paused'] else 'paused again'}."
+        if was["rule"] == now["rule"] and was["what"] == now["what"] and was["skip"] != now["skip"]:
+            return f"skipped a time of a repeating job: {called}", "That repeating job isn't skipped any more."
         return f"changed a repeating job: {called}", "That repeating job is how it was."
+
+    @staticmethod
+    def same(now, left):
+        return now == left if not now or not left else all(now[k] == v for k, v in left.items())  # one kept from before has no "skip"
 
     def write(self, brain, key, value):
         brain.repeats.put(key, value)
@@ -719,7 +764,7 @@ KEPT = [
     ReminderList(), RepeatList(), LaterList(), TripList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(),
+    PageWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
     Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
@@ -810,7 +855,7 @@ def files_how(brain, paths) -> dict | None:
     if not paths or not all(p.is_file() for p in paths):
         return None
     folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S}"
-    return {"do": "files", "moves": [[os.path.abspath(p), str(folder / p.name)] for p in paths],
+    return {"do": "files", "moves": [[os.path.abspath(p), str(folder / (str(i) if i else "") / p.name)] for i, p in enumerate(paths)],  # two can have the same name
             "left": [[p.stat().st_size, int(p.stat().st_mtime)] for p in paths]}
 
 

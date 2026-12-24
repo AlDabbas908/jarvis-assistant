@@ -33,21 +33,25 @@ _SHUT_DOWN = re.compile(r"^(?P<lead>(?:\W*(?:al+ ?right|ok(?:ay)?|right|yeah|yes
 _APPS = r"(?:Chrome|Spotify|Word|Excel|PowerPoint|Outlook|Notepad|YouTube|WhatsApp|Discord|Edge|Steam|Teams)"
 
 
+def _school_words(text: str) -> str:
+    text = re.sub(r"\btod{1,2}[aeiu]?l\b", "Toddle", text, flags=re.I)
+    text = re.sub(r"\b(TOK) ?SA\b", r"\1 essay", text)  # "TOK essay", run together
+    return re.sub(r"\bTOK ?(?:SA|S-A|S\.A\.?|say|essay)\b", "TOK essay", text)  # "the TOKSA"
+
+
 def fix_commands(text: str) -> str:
     """Short commands heard as something else: "OpenToddle", "Claude's Chrome", "Vol. 30"."""
     text = re.sub(r"^(Open|Close|Play|Start|Launch)([A-Z][a-z]\w*)", r"\1 \2", text)
+    text = _school_words(text)
     text = re.sub(rf"^(?:Claude['’]?s|Clothes) (?={_APPS}\b\W*$)", "Close ", text)
     # Toddle, the school site: "Todel" and "Todl" aren't words. Taldun is a town, so only when opening it.
     text = re.sub(r"\b(?:cz|ch)e(?:ch|ck|k) ?t[ao]d{1,2}(?:le?|el)\b", "Check Toddle", text, flags=re.I)  # "Czechtoddle"
-    text = re.sub(r"\btod{1,2}[aeiu]?l\b", "Toddle", text, flags=re.I)
     text = re.sub(r"\b((?:open|launch|go to|check|pull up|bring up)(?: up| my)?) Tald[aeiou]n\b", r"\1 Toddle", text, flags=re.I)
-    text = re.sub(r"\b(TOK) ?SA\b", r"\1 essay", text)  # "TOK essay", run together
     text = re.sub(r"\b((?:to|on|onto|into|through) (?:my|the)) handset\b", r"\1 headset", text, flags=re.I)
     text = re.sub(r"\bmorning (?:breathing|breeding|grieving|briefings?|beefing|breathe|reefing|briefly)(?=\W*$)", "morning briefing", text, flags=re.I)
     text = re.sub(r"\b(?:i|e)a[sz]ar\b", "IAs", text, flags=re.I)  # "what IAs are..."
     text = re.sub(r"\b(all |of )?my A(?:'s|’s|s)(?= (?:are |is )?(?:going|doing|coming)\b)", r"\1my IAs", text)
     text = re.sub(r"\b((?:progress|update|status|state) (?:of|on|with|for)(?: all)?(?: of)? my) (?:eye(?:'s|’s| is| as)?|eyes|ice)\b(?! (?:test|exam|doctor|appointment))", r"\1 IAs", text, flags=re.I)
-    text = re.sub(r"\bTOK ?(?:SA|S-A|S\.A\.?|say|essay)\b", "TOK essay", text)  # "the TOKSA"
     text = re.sub(r"\b(?:backs?|mac?ks?|maxed|max'?s|wax|mask|packs?) (?:it )?out (the volume|the sound|spotify)\b", r"max out \1", text, flags=re.I)
     text = re.sub(r"^((?:\W*(?:jarvis|yeah|ok(?:ay)?|al+ ?right|now)\b)*\W*)go ?f\w{1,6} ?scr?ee(?:d|n|m|t)s?(?=\W*$)", r"\1go full screen", text, flags=re.I)  # "GoFundScreed"
     text = re.sub(r"^my music(?=\W*$)", "Play my music", text, flags=re.I)  # "play" was said while "Hey Jarvis" was still being noticed
@@ -59,10 +63,10 @@ def fix_commands(text: str) -> str:
     return re.sub(r"^(Un)?[Mm]uted\W*$", lambda m: "Unmute" if m.group(1) else "Mute", text)
 
 
-def fix_levels(text: str, names=()) -> str:
+def fix_levels(text: str, names=(), dictating: bool = False) -> str:
     """'a 7 in Chemistry at Shell' -> 'a 7 in Chemistry HL'. names: people from the notes,
-    so a real Chad is left alone."""
-    text = fix_commands(text)
+    so a real Chad is left alone. dictating: it is to be written down, so no command is looked for in it."""
+    text = _school_words(text) if dictating else fix_commands(text)
     text = re.sub(r"\b([HS])-L\b", r"\1L", text)  # "Just H-L, you misheard"
     text = re.sub(r"\b(AA|AI)(HL|SL)\b", r"\1 \2", text)  # "Math AASL"
     for level, said in _LETTERS.items():

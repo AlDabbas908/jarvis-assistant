@@ -182,6 +182,13 @@ def finish(root: Path = ROOT):
         for dll in (Path(sys.prefix) / "Scripts").glob("*140*.dll"):
             if not (base / dll.name).exists():
                 shutil.copyfile(dll, base / dll.name)
+    from . import supervisor
+
+    updates = supervisor.folder(root)
+    state = supervisor.read(updates / "state.json")
+    if state.get("step"):  # an update was cut off. Going on with it, or undoing it, would take the place of what was just installed
+        supervisor.write(updates / "state.json", {**state, "step": None, "job": None})
+        (updates / "news.json").unlink(missing_ok=True)
     before = root / ".release" / "before.json"  # what an older version had, if this was put over one
     try:
         was = json.loads(before.read_text(encoding="utf-8")).get("files") or {}
@@ -195,8 +202,13 @@ def main(argv=None) -> int:
     what = (argv or sys.argv[1:] or [""])[0]
     if what == "keep-edits":  # the installer is about to put a newer version over this one
         keep_edits()
-        if (ROOT / NAME).is_file():
-            shutil.copyfile(ROOT / NAME, ROOT / ".release" / "before.json")
+        before = ROOT / ".release" / "before.json"
+        try:  # one that is there is from an install that was cut off, over a version whose files are still to be cleared away
+            was = json.loads(before.read_text(encoding="utf-8")).get("files") or {}
+        except (OSError, ValueError, AttributeError):
+            was = {}
+        if got := read(ROOT):
+            before.write_text(json.dumps({"files": {**was, **got["files"]}}), encoding="utf-8")
     elif what == "finish":
         finish()
     else:

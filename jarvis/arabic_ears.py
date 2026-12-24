@@ -1,4 +1,4 @@
-"""Hearing Arabic, and Arabic with English mixed in, on this computer.
+"""Hearing other languages than English, on this computer: Arabic, also with English mixed in, and those in tongues/.
 
 The speech recognition that hears English (voice_in.py) stays exactly as it is and always goes first. Only when it is
 unsure of what it heard does this come in: a small check of which language it was, and then a second model, made for
@@ -7,6 +7,10 @@ needs only the processor: about 0.2 s for a sentence.
 
 Measured on 250 clips of Jordanian TV: 7 words in 10 exactly right and 92% of the letters, where Whisper of the same size
 is far behind. None of 200 clips of English with a foreign accent was taken for Arabic.
+
+The others, on 40 recordings over the phone each: every one in Spanish, French, German and Italian was known for what it is, and 85
+to 94 words in 100 came out as they were noted down. Portuguese: 37 of 40, and 78 in 100. None of 110 in English, a third of those with
+a foreign accent, was taken for another language.
 """
 from __future__ import annotations
 
@@ -21,6 +25,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .interpreter import Heard
+from .tongues import sounds_like, told
+
 REPO, REVISION = "whisperian/cohere-transcribe-2.0-nano-onnx", "0f160e8363f4febc59b4d8524a12239995f25b5f"
 FILES = ["config.json", "tokenizer.json", "frontend.f32", "encoder/model.onnx", "encoder/model.onnx.data.bsgz",
          "cache_init/*", "decoder/*", "LICENSE", "NOTICE.md"]
@@ -29,7 +36,8 @@ LETTER = re.compile("[\u0621-\u064a\u0671-\u06d3]")
 UNSURE = -0.35      # Whisper's average log probability. Arabic comes out below this 98 times in 100, clear English above it
 LOST = -0.9         # so unsure that no English gets there, whatever the language check says
 A_CHANCE = 0.01     # how likely it has to be Arabic for the second model to listen (3 of 200 clips of accented English get there)
-LATELY = 90.0       # after Arabic, the second model listens to everything for this many seconds: "yes" or "stop" alone fools the others
+ANOTHER = 0.03      # the same for the languages in tongues/, which are easier to take for English (one of 110 clips of English gets there)
+LATELY = 90.0       # after Arabic, or another, the second model listens to everything for this many seconds: "yes" or "stop" alone fools the others
 CHUNK = 28          # seconds the model takes at once
 KEEP = 14 * 86400   # someone who spoke Arabic this lately has it all loaded as he starts. For anyone else it waits until it is wanted,
 LET_GO = 600.0      # and goes again when it was wanted, but there was no Arabic, for this many seconds
@@ -168,13 +176,15 @@ def spoken_lately(folder: Path) -> bool:
 
 
 class ArabicEars:
-    def __init__(self, folder: Path, light: bool | None = None, clock=time.monotonic):
-        """folder: where the model is kept. light: load it only once Arabic is spoken (None: unless it was lately, on a computer with memory for it)."""
+    def __init__(self, folder: Path, light: bool | None = None, clock=time.monotonic, on=None):
+        """folder: where the model is kept. on: the languages there are (tongues.Tongue, arabic.Arabic), or None: Arabic. light: load it only once Arabic is spoken (None: unless it was lately, on a computer with memory for it)."""
         self.home, self.folder, self.clock = Path(folder), Path(folder) / "ears", clock
         self._leaving: threading.Timer | None = None
         self.light = light
         self._model, self._lock = None, threading.Lock()
-        self._heard_at = -LATELY
+        self._heard_at, self._last = -LATELY, ""  # when it last was another language than English, and which
+        self.tongues = [t for t in on or () if t.code != "ar"]
+        self.arabic = on is None or len(self.tongues) < len(on)
 
     @property
     def ready(self) -> bool:
@@ -186,7 +196,7 @@ class ArabicEars:
         if not self.ready:
             from huggingface_hub import snapshot_download
 
-            print("Downloading what Jarvis needs to hear Arabic (one time, about 280 MB)...")
+            print("Downloading what Jarvis needs to hear other languages (one time, about 280 MB)...")
             packed, out = self.folder.with_name("ears.packed"), self.folder.with_name("ears.part")
             snapshot_download(REPO, revision=REVISION, allow_patterns=FILES, local_dir=packed)
             shutil.rmtree(out, ignore_errors=True)
@@ -194,7 +204,7 @@ class ArabicEars:
             shutil.rmtree(self.folder, ignore_errors=True)
             out.replace(self.folder)
             shutil.rmtree(packed, ignore_errors=True)
-            print("Jarvis can hear Arabic now.")
+            print("Jarvis can hear other languages than English now.")
         light = self.light
         if light is None:
             import psutil
@@ -227,33 +237,52 @@ class ArabicEars:
     def lately(self) -> bool:
         return self.clock() - self._heard_at < LATELY
 
-    def wanted(self, text: str, sure: float, chance) -> bool:
-        """Whether to listen again as Arabic. text and sure: what Whisper made of it and its average log probability.
-        chance(): how likely it is to be Arabic, 0 to 1, or None if that can't be told. Asked only when it matters."""
+    def wanted(self, text: str, sure: float, chances) -> bool:
+        """Whether to listen again, as another language. text and sure: what Whisper made of it and its average log probability.
+        chances(): how likely it is to be each language, 0 to 1, or None if that can't be told. Asked only when it matters."""
         if not self.ready:
             return False
         if self.lately() and text:
             return True
         if sure >= UNSURE:
             return False
-        arabic = chance()
+        got = chances()
         if not text:  # it may be no one at all, and a model that is asked for words will find some
-            return arabic is not None and arabic > 0.3
-        return sure < LOST or (sure < UNSURE if arabic is None else arabic > A_CHANCE)
+            return got is not None and any(got.get(code, 0.0) > 0.3 for code in self._codes())
+        return sure < LOST or got is None or self.likely(got)
 
-    def __call__(self, audio: np.ndarray) -> str:
-        """What was said if it was Arabic, or partly, else ""."""
-        text = self.transcribe(audio)
+    def _codes(self) -> list[str]:
+        return [*(["ar"] if self.arabic else []), *(t.code for t in self.tongues)]
+
+    def likely(self, chances: dict[str, float] | None) -> bool:
+        return any((chances or {}).get(code, 0.0) > (A_CHANCE if code == "ar" else ANOTHER) for code in self._codes())
+
+    def __call__(self, audio: np.ndarray, chances: dict[str, float] | None = None) -> str:
+        """What was said if it was in one of the languages, or partly, as a Heard, else ""."""
+        text = self.transcribe(audio, chances, self._last if self.lately() else "")
         if text:
-            self._heard_at = self.clock()
+            self._heard_at, self._last = self.clock(), text.tongue
             spoken(self.home)
         return text
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        """Someone else's recording mustn't change which language we expect from the user."""
+    def transcribe(self, audio: np.ndarray, chances: dict[str, float] | None = None, last: str = "") -> str:
+        """The same for someone else's recording, which mustn't change which language we expect from the user."""
         model = self._load()
         self._let_go_later()
-        text = " ".join(filter(None, (model(p) for p in pieces(audio))))
-        if is_arabic(text) and re.search("[\u00c0-\u024f]", text):  # "شو ça": a short one, begun as Arabic and ended as French
-            text = " ".join(filter(None, (model(p, "ar") for p in pieces(audio))))
-        return text if is_arabic(text) else ""
+
+        def heard(*language) -> str:
+            return " ".join(filter(None, (model(p, *language) for p in pieces(audio))))
+        text = heard()
+        if self.arabic and is_arabic(text):
+            if re.search("[\u00c0-\u024f]", text):  # "شو ça": a short one, begun as Arabic and ended as French
+                text = heard("ar")
+            if is_arabic(text):
+                return Heard(text, "ar")
+        if not self.tongues or not text:
+            return ""
+        code, by_sound = told(text, self.tongues, chances, last), sounds_like(self.tongues, chances)
+        if by_sound and code != by_sound:  # it sounded like Italian, and came out as Spanish or English: ask for Italian
+            again = heard(by_sound)
+            if told(again, self.tongues, chances, last) == by_sound:
+                text, code = again, by_sound
+        return Heard(text, code) if code else ""

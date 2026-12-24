@@ -20,7 +20,7 @@ function clearForShow() {
   $("stage").replaceChildren(); $("stage").reading = null;
   asked.length = back = 0; $("ask-input").value = "";
   Object.assign(hud, { home: false, user: "", name: "Jarvis", fromMemory: 0, route: "", model: "", lesson: { on: false }, watching: { on: false } });
-  Object.assign(data, { log: [], routes: [], guide: null, router: null, system: null, weather: null, away: null, wxDay: "",
+  Object.assign(data, { log: [], routes: [], guide: null, settings: null, router: null, system: null, weather: null, away: null, wxDay: "",
     lists: { timers: [], pipelines: [], events: null, usage: [], needs: { items: [], sure: false } } });
   document.title = "Jarvis";
   setGame(""); setSong(null); setLeaving({ on: false });

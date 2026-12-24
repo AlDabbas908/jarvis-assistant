@@ -211,7 +211,7 @@ class Board:
                 score -= VALUE[at[gone]][gone]
                 key ^= _KEYS[at[gone]][gone]
                 at[gone] = "."
-            elif abs(t - s) == 16:
+            elif abs(t - s) == 16 and any(at[q] == ("p" if white else "P") for q in PAWN_HITS[white][(s + t) // 2]):  # only where one stands ready to take it: it is part of what makes a position the same
                 passing = (s + t) // 2
                 key ^= _PASSING[passing]
         elif k == "K":

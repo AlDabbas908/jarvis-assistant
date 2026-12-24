@@ -11,6 +11,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -27,6 +28,7 @@ DARK = -5             # how far below the horizon the Sun is once the bright sta
 CLEAR = 8             # degrees above the horizon to be over the roofs
 WAITS = 90            # seconds "which way are you facing?" can be answered with a bare "south"
 
+LOST = "I can't tell where you are just now, so I don't know what's in the sky above you. Ask me again when I'm back online."
 WAYS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 FACTS = {
     "Venus": "It's a planet, and the brightest thing up there after the Moon", "Jupiter": "It's the biggest planet, and it shines steadily where stars twinkle",
@@ -116,6 +118,10 @@ def _catalogue() -> dict[str, Thing]:
     return known
 
 
+def _fold(name: str) -> str:
+    return normalize("".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)))
+
+
 def _plain(name: str) -> str:
     return " ".join(re.findall(r"[a-z']+", name.lower().replace("ö", "o")))
 
@@ -141,6 +147,11 @@ class Heavens:
         p = self.weather.home() if self.weather else None
         return p if p and p.get("lat") is not None else AMMAN
 
+    def _lost(self) -> bool:
+        """Where the user is should be known, and can't be found out: another town's sky would be told as theirs."""
+        p = self.weather.home() if self.weather else AMMAN
+        return not p or p.get("lat") is None
+
     def _spot(self) -> Spot:
         p = self._place()
         return Spot(float(p["lat"]), float(p["lon"]))
@@ -160,10 +171,12 @@ class Heavens:
         return out
 
     def _evening(self, spot: Spot, now: float) -> float | None:
-        """None if it is dark now, else when it next is."""
+        """None if it is dark now, or doesn't get dark there at all these days, else when it next is."""
         if spot.dark(now) <= DARK:
             return None
-        return next((t for t in range(int(now), int(now) + 86400, 300) if spot.dark(t) <= DARK - 5), None)
+        times = range(int(now), int(now) + 86400, 300)
+        t = next((t for t in times if spot.dark(t) <= DARK - 5), None) or min(times, key=spot.dark)  # far north in summer: the darkest it gets
+        return t if spot.dark(t) <= DARK else None
 
     def _next_seen(self, thing: Thing, spot: Spot, start: float, hours: float = 24) -> float | None:
         """When it is next above the roofs in the dark."""
@@ -189,6 +202,8 @@ class Heavens:
     def handle(self, text: str) -> str | None:
         """Show it, and what to say. None: it is about something else."""
         t = _POLITE.sub("", normalize(text))
+        if _IN_THE_SKY.search(t) and (here := _fold(self._place()["name"] or "")):  # "the sky over Leeds", for who lives there
+            t = re.sub(rf"\b(?:from|over|above|in) {re.escape(here)}\b", "from here", _fold(t))
         if not t or len(t.split()) > 22 or re.search(r"\b(?:3 ?d|holograms?|models?)\b", t):  # the station as a thing is one of solids.py's
             return None
         waiting, up = self.now() - self._asked < WAITS and self._why is not None, self.showing()
@@ -287,6 +302,8 @@ class Heavens:
 
     # ---------- answering ----------
     def _open(self, way: float | None, at: float | None, planets: bool = False) -> str:
+        if self._lost():
+            return LOST
         spot, now = self._spot(), self.now()
         evening = None if at else self._evening(spot, now)
         t = at or evening or now
@@ -297,7 +314,7 @@ class Heavens:
             way = best[1] if best else self._brightest(spot, t)[0][1]
         named = [f"{_the(w.name)} is {_where(a, h)}" for w, a, h in up[:3]] or [f"{x.name} is {_where(a, h)}" for x, a, h in self._brightest(spot, t)[:1]]
         head = f"Here's the sky over {self._place()['name'] or 'you'}"
-        head += f" at {_clock(t)}, once it's dark" if evening else f" at {_clock(t)}" if at else ""
+        head += f" at {_clock(t)}, once it's dark" if evening else f" at {_clock(t)}" if at else ", where it doesn't get dark these days" if spot.dark(t) > DARK else ""
         later = ""
         if planets:
             named = [f"{w.name} is {_where(a, h)}" for w, a, h in up if w.kind == "planet"] or ["no planets are up yet"]
@@ -318,6 +335,8 @@ class Heavens:
 
     def _that(self, way: float | None, look: str = "", what: str = "star", by_moon: bool = False, height: str = "") -> str:
         """ "What's that bright star?" The likeliest one, going by which way they face, how high it is and its colour."""
+        if self._lost():
+            return LOST
         spot, t = self._spot(), self.now()
         self._why = None
         day = spot.dark(t) > 0
@@ -329,7 +348,9 @@ class Heavens:
         if spot.dark(t) > DARK:  # still light: only the brightest show
             shown = [x for x in lights if x[0].mag < 0.5 and not day]
             if not shown:
-                evening = self._evening(spot, t) or t
+                evening = self._evening(spot, t)
+                if evening is None:
+                    return "It's too light for stars, so that's probably a plane. It doesn't get dark here these days."
                 return self._show(180.0 if way is None else way, evening, said=f"It's too light for stars, so that's probably a plane. This is how the sky will look at {_clock(evening)}.")
             lights = shown
         if by_moon:
@@ -365,6 +386,8 @@ class Heavens:
 
     def _where(self, thing: Thing) -> str:
         """Where to look for it, now or when it next can be seen."""
+        if self._lost():
+            return LOST
         spot, t = self._spot(), self.now()
         self._why = None
         way, high = spot.look(thing.v, t)
@@ -376,7 +399,7 @@ class Heavens:
         when = self._next_seen(thing, spot, t)
         if when is None:
             lowest = 90 - abs(spot.lat - thing.dec)
-            why = f"never climbs over the roofs in {self._place()['name']}" if thing.kind != "moon" and lowest < CLEAR else "can't be seen these nights, as it's up only in daylight" if be == "is" else "can't be seen these nights, as they're up only in daylight"
+            why = f"never climbs over the roofs in {self._place()['name']}" if thing.kind != "moon" and lowest < CLEAR else "stays too low to see here just now" if thing.kind == "moon" else "can't be seen these nights, as it's up only in daylight" if be == "is" else "can't be seen these nights, as they're up only in daylight"
             return f"{name} {why}."
         if thing.kind == "moon":
             thing = next(w for w in self._wanderers(spot, when) if w.kind == "moon")
@@ -386,12 +409,16 @@ class Heavens:
 
     def _edge(self, thing: Thing, sets: bool) -> str:
         """When it next rises or sets."""
+        if self._lost():
+            return LOST
         spot, now, before = self._spot(), self.now(), None
         for t in range(int(now), int(now) + 90000, 120):
             way, high = spot.look(spot.near(moon(t), t) if thing.kind == "moon" else thing.v, t)
             if before is not None and (before > 0 >= high if sets else before <= 0 < high):
                 return f"{_capital(_the(thing.name))} {'sets' if sets else 'rises'} at {_clock(t)}{' tomorrow' if _day(t, now) else ''}, in the {_way(way)}."
             before = high
+        if thing.kind != "star" and abs(spot.lat) > 60:  # close to a pole the Moon and planets stay up, or down, for days or weeks
+            return f"{_capital(_the(thing.name))} {'stays up' if before > 0 else 'stays below the horizon'} all day and night in {self._place()['name']} just now."
         return f"{_capital(_the(thing.name))} {'never sets' if before > 0 else 'never rises'} in {self._place()['name']}."
 
     def _phase(self, which: str) -> str:
@@ -405,7 +432,7 @@ class Heavens:
         lit, growing = moon_lit(t)
         shape = "full" if lit > 0.985 else "new, so you can't see it" if lit < 0.02 else \
             ("half lit and " + ("growing" if growing else "shrinking")) if 0.45 < lit < 0.55 else f"{'a crescent' if lit < 0.5 else 'more than half lit'}, {round(lit * 100)} percent, and {'growing' if growing else 'shrinking'}"
-        way, high = spot.look(spot.near(moon(t), t), t)
+        way, high = spot.look(spot.near(moon(t), t), t) if not self._lost() else (0, -90)
         said = f"The Moon is {shape}." + (f" It's {_where(way, high)} now." if high > 3 and lit >= 0.02 else "") + ("" if lit > 0.985 else f" {coming}")
         return self._show(way, None, self._wanderers(spot, t)[0], said) if high > 3 and lit >= 0.02 else said
 
@@ -433,6 +460,8 @@ class Heavens:
         return self._track if self._track and self._track.times[0] <= now <= self._track.times[-1] - 3600 else None
 
     def _station(self) -> str:
+        if self._lost():
+            return LOST
         self._why = None
         track, spot, now = self._path(), self._spot(), self.now()
         if track is None:
@@ -570,6 +599,8 @@ def _clock24(t: float) -> str:
 def _day(when: float, now: float, date: bool = False) -> str:
     """Which day, before a time: nothing for today unless it is worth saying ("tonight ", "tomorrow ", "on Monday ")."""
     a, b = datetime.fromtimestamp(when), datetime.fromtimestamp(now)
+    if _clock(when) == "midnight" and when > now + 60:
+        a -= timedelta(minutes=1)  # tonight's midnight, not tomorrow's
     days = (a.date() - b.date()).days
     if days == 0:
         return ("tonight " if a.hour >= 17 else "today ") if date else ""

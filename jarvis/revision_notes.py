@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-from .vault_index import word_part
+from .vault_index import plain, word_part
 
 KINDS = {".md", ".txt", ".docx"}
 MAX_FILES, MAX_BYTES, MAX_SECONDS = 5000, 3_000_000, 8.0
@@ -41,7 +41,7 @@ def _read(path: Path) -> str:
             root = ElementTree.fromstring(z.read(info))
         w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
         return "\n".join("".join(t.text or "" for t in p.iter(f"{w}t")) for p in root.iter(f"{w}p"))
-    text = path.read_text(encoding="utf-8", errors="replace")
+    text = plain(path)
     text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.DOTALL)      # Obsidian's properties
     text = re.sub(r"!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)", "", text)     # pictures
     return re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", text)        # links

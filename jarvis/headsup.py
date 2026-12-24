@@ -90,7 +90,9 @@ class HeadsUp:
              "events_at": self.events_at, "watching": self.watching}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(d, default=lambda x: x.isoformat()), encoding="utf-8")
+            new = self.path.with_suffix(".tmp")
+            new.write_text(json.dumps(d, default=lambda x: x.isoformat()), encoding="utf-8")
+            new.replace(self.path)
         except OSError as e:
             print(f"(heads-ups couldn't be saved: {e})")
 

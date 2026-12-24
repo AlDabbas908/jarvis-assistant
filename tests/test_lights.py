@@ -116,6 +116,18 @@ def test_them_only_means_the_lights_for_a_while(brain):
     assert lights.asked("turn them back on") is None
 
 
+def test_they_are_no_change_to_an_email_just_written(brain):
+    from test_actions import FakeOutlook
+
+    from jarvis.actions import Action, Plan
+
+    brain.actions.outlook = FakeOutlook()
+    brain.actions.run(Plan(actions=[Action("email_draft", to="Omar", subject="Padel", text="Padel is at six.")]))
+    assert say(brain, "turn off my lights").startswith("Your lights are off")
+    assert brain.actions.awaiting() and brain.actions.changing is None  # the email still waits for its yes
+    assert "Sent" in say(brain, "send it")
+
+
 def test_a_change_of_mind_halfway(brain):
     s = Switch(slow=True)
     lights = use(brain, s)

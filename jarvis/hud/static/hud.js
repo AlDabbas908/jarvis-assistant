@@ -7,7 +7,7 @@ const STATES = {
   booting: ["Starting up", "Bringing everything online"], standby: ["Ready", ""], idle: ["Ready", ""],
   listening: ["Listening", "Go ahead"], transcribing: ["Got it", "Working out what you said"],
   routing: ["Thinking", "Choosing who should answer"], thinking: ["Thinking", ""], speaking: ["Speaking", ""],
-  error: ["Something went wrong", "The details are in the conversation"], offline: ["Offline", "Jarvis has shut down"],
+  error: ["Something went wrong", "The details are in the conversation"], offline: ["Offline", "Shut down"],
 };
 const hud = {
   state: "booting", level: 0, name: "Jarvis", user: "sir", thinkingSince: 0, lastLoud: 0, fromMemory: 0, route: "",
@@ -29,8 +29,8 @@ function setState(state, extra = {}) {
   if (state === "listening" && extra.follow_up) hint = "Ask a follow-up, or stay quiet";
   if (state === "listening" && extra.typing) { label = "Typing what you say"; hint = "Say “stop typing” to finish"; }
   if (state === "speaking" && hud.muted.voice) label = "Answering";
-  if (inLesson()) [label, hint] = hud.lesson.paused ? ["Paused", "Say “Hey Jarvis, carry on”, or “stop”"] : ["Taking notes", "Say “Hey Jarvis, stop” when the lesson is over"];
-  if (watchingYou()) [label, hint] = ["Watching you", "Say “Hey Jarvis, done” when you've finished"];
+  if (inLesson()) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”, or “stop”`] : ["Taking notes", `Say “Hey ${hud.name}, stop” when the lesson is over`];
+  if (watchingYou()) [label, hint] = ["Watching you", `Say “Hey ${hud.name}, done” when you've finished`];
   $("core-state").textContent = label;
   $("core-hint").textContent = hint;
   if (state === "offline") { endWeek(true); endDawn(); }
@@ -38,7 +38,7 @@ function setState(state, extra = {}) {
   else if (extra.goodbye) { setStage({ ...hud.stage, party: false, panels: [], task: null, faculty: null }); die(); }  // shut down, not just off to update himself
   drawPanel("models"); coreButton(); stir();
 }
-/* He runs the screen: the buttons are only there while the mouse is, and the sides of the screen fade
+/* He runs the screen: the buttons are only there while the mouse is (the typing box always, for one who can only type), and the sides of the screen fade
    into him once nothing has happened for a while. They stay while anything is due within 15 minutes. */
 const lively = { mouse: Date.now(), any: Date.now() };
 function stir(mouse) { lively.any = Date.now(); if (mouse) lively.mouse = lively.any; settle(); }
@@ -46,7 +46,8 @@ function settle() {
   const now = Date.now(), idle = ["standby", "idle", "offline"].includes(hud.state) && !hud.lesson.on && !hud.watching.on, typing = !!$("ask-input").value;
   const soon = [...data.lists.timers.map((t) => t.due), ...(data.lists.events || []).filter((e) => !e.all_day).map((e) => e.start), ...data.lists.needs.items.map((i) => i.due).filter(Boolean)].some((d) => { const s = (new Date(d) - now) / 1000; return s > 0 && s < 900; });
   document.body.classList.toggle("bare", now - lively.mouse > 7000 && !typing);
-  document.body.classList.toggle("resting", idle && !soon && !typing && now - lively.any > 60000);
+  document.body.classList.toggle("by-hand", hud.mic.mode === "off" && ["no microphone", "typing mode"].includes(hud.mic.why));
+  document.body.classList.toggle("resting", idle && !soon && !typing && now - lively.any > 60000 && !document.querySelector(".home :focus-visible"));
 }
 for (const e of ["pointermove", "pointerdown", "keydown"]) addEventListener(e, (ev) => { stir(true); if (e !== "pointermove" || ev.movementX || ev.movementY) document.body.classList.remove("entering"); }, { passive: true });  // whoever wants the buttons doesn't wait for his entrance
 /* What he is using, named beside him, and the minutes left on a timer as an arc round him. */
@@ -93,9 +94,9 @@ const here = () => core.host === "friday" ? "Friday" : hud.name;  // whoever is 
 /* Clicking the core starts listening, or stops what he is doing. */
 function coreButton() {
   const working = hud.stage.task && hud.stage.task.state === "working";
-  hud.click = talking() || working ? "stop" : ["standby", "idle"].includes(hud.state) && hud.canCall && !hud.muted.mic && !hud.lesson.on ? "talk" : "";
+  hud.click = talking() || working ? "stop" : ["standby", "idle"].includes(hud.state) && hud.canCall && !hud.muted.mic && !hud.lesson.on && hud.mic.why !== "no microphone" ? "talk" : "";
   const b = $("core-spot"), text = { stop: `Stop ${here()}`, talk: `Talk to ${here()}` }[hud.click] || here();
-  b.disabled = !hud.click;
+  b.disabled = !hud.click && !solid.globe() && document.activeElement !== b;  // a button that goes dead under the keyboard takes the keys with it
   if (b.title !== text) { b.title = text; b.setAttribute("aria-label", text); }
 }
 
@@ -114,12 +115,13 @@ function renderMic() {
   let text = { off: "Microphone off", wake: `Say “Hey ${m.named ? here() : hud.name}”`, interrupt: "Talk to interrupt" }[m.mode] || "Microphone off";
   if (m.mode === "off" && m.why === "press Enter") text = "Press Enter to talk";
   if (m.mode === "off" && m.why === "typing mode") text = "Typing only";
+  if (m.mode === "off" && m.why === "no microphone") text = "No microphone. Type to me";
   if (m.mode === "open") text = Date.now() - hud.lastLoud < 700 ? "Hearing you" : m.why === "follow-up" ? "Still listening" : "Listening";
   if (hud.lesson.on) text = lessonText();
   else if (hud.watching.on && m.mode !== "open") text = watchingText();
   if (hud.muted.mic || hud.muted.voice) text = mutedText(text);
   $("mic").dataset.mode = hud.lesson.on && !hud.lesson.paused && !hud.muted.mic ? "open" : micMode();
-  const title = WALL ? Wall.title : hud.lesson.on ? `● ${text}` : hud.name;  // not while he watches: he knows his own window by its title, and leaves out what is done in it
+  const title = WALL ? Wall.title : hud.lesson.on ? `● ${text}` : "Jarvis";  // whatever he is called, and not while he watches: he knows his own window by its title, and leaves out what is done in it
   if (document.title !== title) document.title = title;
   if ($("mic-text").textContent !== text) $("mic-text").textContent = text;
   coreButton();
@@ -315,18 +317,19 @@ function setStage(s) {
   hud.stage = s;
   party.sync(s);
   if (at.place && at.place !== was.place && !DEMO) loadAway(at.place);
-  renderStage(); renderSky(); renderLyrics(); around(); stir(); setPaper(s.paper);
+  renderStage(); renderSky(); renderLyrics(); around(); stir(); setPaper(s.paper); Easy.suggest();
   if (guide && !DEMO) {
     loadGuide();
     document.querySelector('.panel[data-panel="guide"] .body').scrollTop = 0;
   }
+  Settings.shown(s);
   if (asked) earcon("ask");
   if (opened && !DEMO) loadSystem();
   if (!DEMO && (s.panels.includes("timers") || s.panels.includes("pipelines") || s.panels.includes("needs"))) loadLists();
 }
 function handle(ev) {
   if (hud.stage.show && !(ev.event === "stage" && "show" in ev) &&
-      !["state", "mic", "level", "voice", "voice_level", "mute", "alert", "hands", "recording", "window", "wallpaper"].includes(ev.event)) return;
+      !["state", "mic", "level", "voice", "voice_level", "mute", "alert", "hands", "recording", "window", "wallpaper", "easy"].includes(ev.event)) return;
   if (party.on && ["partial", "reply", "alert", "error"].includes(ev.event)) party.caption(ev);
   switch (ev.event) {
     case "wallpaper": if (WALL) Wall.told(ev); break;
@@ -342,6 +345,7 @@ function handle(ev) {
     case "game": setGame(ev.on ? ev.name || "a game" : ""); break;
     case "alert": earcon("alert"); break;
     case "stage": setStage(ev); break;
+    case "settings": Settings.load(); break;
     case "helpers": Helpers.set(ev.jobs); break;
     case "mute": setMuted(ev); break;
     case "hands": setHands(ev); break;
@@ -350,6 +354,7 @@ function handle(ev) {
     case "song": setSong(ev); break;
     case "lyrics": setLyrics(ev); break;
     case "week": weekEvent(ev); break;
+    case "known": if (!WALL) { if (ev.do === "forget") { data.log = []; drawPanel("log"); } else if (ev.do === "close") Known.close(true); else Known.open(ev.about); } break;
     case "wake": wakeEvent(ev); break;
     case "character": character(ev.who, true); break;
     case "voice_level": hud.loud = ev.value; break;
@@ -357,7 +362,7 @@ function handle(ev) {
     case "route": {
       hud.route = ev.route; hud.model = ev.model;
       const row = data.routes.find((r) => r.name === ev.route);  // ChatGPT or Claude: show the one in use
-      if (row && ev.effort) Object.assign(row, { model: ev.model, effort: ev.effort, fast: row.fast && !ev.model.startsWith("claude") });
+      if (row && ev.by) Object.assign(row, { by: ev.by, how: ev.how });
       drawPanel("models"); break;
     }
     case "partial": clearInterval(typer); $("answer").textContent = ev.text; $("answer").scrollTop = $("answer").scrollHeight; break;
@@ -366,9 +371,12 @@ function handle(ev) {
       $("by").textContent = ev.model === "instant" ? "" : `${by(ev.model)}, ${ev.seconds} s`;
       if (ev.model === "cache") hud.fromMemory = Date.now();
       if (!DEMO) loadLists();
+      Settings.load();
       break;
     case "error": addLog(ev); $("answer").textContent = ev.message; setState("error"); break;
+    case "easy": Easy.wear(ev); Settings.load(); break;
   }
+  Easy.told(ev);
 }
 function linked(ok) {
   ok = ok || hud.state === "offline";  // he said goodbye: nothing is lost
@@ -379,31 +387,34 @@ async function catchUp(first) {
   const info = await get("/api/info");
   if (hud.page && info.page && hud.page !== info.page) return location.reload();  // he came back from an update with a new page
   hud.page = info.page;
-  hud.name = info.name; hud.user = info.user; document.title = WALL ? Wall.title : info.name;
+  hud.name = info.name; hud.user = info.user; document.title = WALL ? Wall.title : "Jarvis";  // whatever he is called: it is how his own window is found
   data.routes = info.routes; data.router = info.router;
   hud.home = info.home !== false; hud.canCall = !!info.can_call;
   OwnWindow.told(info.window || {});
+  Easy.wear(info.easy || {});
   setGame(info.game || ""); if (!WALL) { setSong(info.song); setLyrics(info.lyrics); }
   hud.sounds = info.sounds !== false && !WALL; hud.voice = !!info.voice; hud.mic = info.mic || { mode: "off" };
   data.log = []; (info.log || []).forEach(addLog);
   hud.until = info.muted_until || {}; hud.noVoice = info.can_mute.voice === false;
   hud.muted = { voice: !!info.muted.voice || info.can_mute.voice === false, mic: !!info.muted.mic };
   if (info.entrance && !WALL && (await (await post("/api/entrance", {})).json()).ok && (first || core.fell)) enter(!!core.fell);  // he has just been started
+  if (info.known != null && !WALL && !Known.up) Known.open(info.known);  // asked for while his window was closed
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
   setLesson(info.lesson || {}); setWatching(info.watching || {}); if (!WALL) setRecording(info.recording || {});
   setState(info.state); character(info.character || "jarvis", false); setMuted(info.muted); setHands(info.hands); setMissed(info.missed);
   if (info.stage) setStage(info.stage);
+  Easy.typed(info.can_mute.mic === false);
   if (!WALL) Helpers.set(info.helpers || []);
   wakeEvent(info.wake || { do: "end" }, true);
   if (first) { loadLists(); setTimeout(loadLists, 4000); }  // by then Outlook has answered
 }
 async function connect() {
   core.held = true;
-  try { await catchUp(true); } catch { /* onopen tries again */ }
+  let opened = false;
+  try { await catchUp(true); } catch { opened = true; /* onopen tries again */ }
   core.held = false;
   const es = new EventSource(`/events${location.search}`);
-  let opened = false;
   es.onopen = async () => {
     if (opened) {  // Jarvis was restarted
       hud.asking = true;
@@ -466,7 +477,7 @@ function setLeaving(ev) {
   $("leaving-words").textContent = ev.words ? `“${ev.words}”` : ev.app;
   $("leaving-undo").disabled = false;
   $("leaving-left").getAnimations().forEach((a) => a.cancel());
-  $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" });
+  $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" }).onfinish = () => setLeaving({ on: false });  // even if he is gone by then
 }
 function undoLeaving() {
   $("leaving-undo").disabled = true;
@@ -514,11 +525,14 @@ $("stage").addEventListener("click", async (e) => {
   }
 });
 addEventListener("keydown", (e) => {  // Esc stops him; anything else starts typing
+  if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+  const at = document.activeElement || document.body, idle = !at.closest("input, textarea, select, [contenteditable], [role=dialog], iframe");
   if (e.key === "Escape" && hud.stage.show && hud.stage.show.cue !== "end") return say("stop");
   if (e.key === "Escape" && !$("leaving").hidden) return undoLeaving();
   if (e.key === "Escape" && hud.click === "stop") say("stop");
+  else if (e.key === "Escape" && at.closest(".stage .panel") && Easy.byKeys(at)) panel(at.closest(".panel").dataset.panel, "hide");
   else if (e.key === "Escape") OwnWindow.escape();
-  if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement === document.body) $("ask-input").focus();
+  if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey && idle) $("ask-input").focus();
 });
 
 /* ---------------- start ---------------- */

@@ -120,8 +120,8 @@ function account(key, more = {}) {
       parts.push(el("p", {}, "Type this code on the page I opened:"), el("div", { class: "row" }, el("output", { class: "code" }, a.show_code),
         button("plain", "Copy", (e) => { navigator.clipboard.writeText(a.show_code); e.target.textContent = "Copied"; })));
     }
-    if (a.link) parts.push(el("p", {}, "Nothing opened? ", el("a", { href: a.link, target: "_blank", rel: "noreferrer" }, "Open the sign-in page")));
-    if (a.join) parts.push(el("p", {}, "No account yet? ", el("a", { href: a.join, target: "_blank", rel: "noreferrer" }, "Make a free one")));
+    if (a.link) parts.push(el("p", {}, "Nothing opened? ", button("link", "Open the sign-in page", () => call("browse", { which: key, page: "link" }))));
+    if (a.join) parts.push(el("p", {}, "No account yet? ", button("link", "Make a free one", () => call("browse", { which: key, page: "join" }))));
     if (a.wants_code) {
       const code = el("input", { type: "text", placeholder: "Only if the page shows you a code", "aria-label": `Code from ${a.name}` });
       parts.push(el("div", { class: "row" }, code, button("plain", "Use this code", () => call("code", { which: key, code: code.value }))));
@@ -168,14 +168,19 @@ function connecting() {
 }
 
 function uses() {
+  const picks = (label, some) => el("fieldset", { class: "picks", "aria-label": label }, ...some.map((x) => el("label", { class: "pick" },
+    el("input", { type: "checkbox", checked: !!answers.extras[x.key], onchange: (e) => { answers.extras[x.key] = e.target.checked; draw(true); } }),
+    el("b", {}, x.title), x.needs && el("span", {}, x.needs))));
+  const languages = first.extras.filter((x) => x.language), speaks = languages.some((x) => answers.extras[x.key]);
   const parts = [
     ...head("What do you use?", "Tick only what you want help with. I won't mention the rest."),
-    el("fieldset", { class: "picks", "aria-label": "What you use" }, ...first.extras.map((x) => el("label", { class: "pick" },
-      el("input", { type: "checkbox", checked: !!answers.extras[x.key], onchange: (e) => { answers.extras[x.key] = e.target.checked; draw(true); } }),
-      el("b", {}, x.title), el("span", {}, x.needs)))),
+    picks("What you use", first.extras.filter((x) => !x.language)),
+    el("section", { class: "block" }, el("h2", {}, "Do you speak anything besides English?"),
+      el("p", { class: "soft" }, "I'll answer in whichever you use. It downloads up to 400 MB, once. I am still woken in English, by “Hey Jarvis”."), picks("Languages", languages)),
   ];
-  if (answers.extras.whatsapp) {
-    parts.push(text("country", "Your phone number's country code", { type: "tel", placeholder: "44", maxLength: 5 }, "So I understand numbers said without it. 44 is the UK, 1 is the US."));
+  if (answers.extras.whatsapp || speaks) {
+    parts.push(text("country", "Your phone number's country code", { type: "tel", placeholder: "44", maxLength: 5 },
+      `${answers.extras.whatsapp ? "So I understand numbers said without it" : "So I speak the way people do where you live"}. 44 is the UK, 1 is the US.`));
   }
   parts.push(el("label", { class: "field" }, el("span", {}, "Are you studying?"),
     el("select", { onchange: (e) => { answers.level = e.target.value; } }, el("option", { value: "" }, "No, or something else"),
@@ -248,7 +253,7 @@ function permissions() {
 
 function ready() {
   if (now.finished) return [...head("One moment.", "I'm putting everything in place. My display opens here by itself."), el("p", { class: "soft" }, "The first time can take a minute.")];
-  const say = answers.typed ? "" : "Say “Hey Jarvis”, then what you want. ";
+  const say = answers.typed ? "Type to me at the bottom of my window. " : now.sound.mic === "none" ? "Type to me at the bottom of my window. Once a microphone is plugged in, you can say “Hey Jarvis” too. " : "Say “Hey Jarvis”, then what you want. ";
   const loading = [now.sound.voice, now.sound.ears].includes("loading"), later = ticked().filter((k) => !mindReady(k)).map((k) => now.accounts[k].name);
   return [
     ...head(answers.name.trim() ? `That's all, ${answers.name.trim()}.` : "That's all.", say + "“What can you do?” shows you around, and “Run your setup” brings you back here."),
@@ -348,11 +353,19 @@ function lost() {
   form.replaceChildren(...head("I've closed.", "Open Jarvis again, and we carry on where you stopped.").filter(Boolean));
   drawn = "";
 }
+let gone = 0;  // since when nothing has answered here
 async function waitForHim() {
   try {
     const info = await (await fetch("/api/info")).json();
     if (!info.setup) return location.replace("/");
-  } catch { /* still loading */ }
+    gone = 0;
+  } catch {  // still loading, or he stopped
+    gone = gone || Date.now();
+    if (Date.now() - gone > 120000 && !form.querySelector(".bad")) {
+      form.replaceChildren(...head("I should have been here by now."), el("p", { class: "bad" }, `Something stopped me. ${first.mac ? "The Terminal window" : "The black window called Jarvis in your taskbar"} says what it was.`),
+        el("p", {}, "Close it and open Jarvis again. What you told me here is kept."));
+    }
+  }
   setTimeout(waitForHim, 700);
 }
 (async () => {

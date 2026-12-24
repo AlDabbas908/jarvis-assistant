@@ -30,7 +30,8 @@ def number(v: float, places: int = 3) -> str:
         return f"{v:,.0f}"
     if abs(v) < 0.001:
         return f"{v:.2e}"
-    return f"{v:.{max(0, places - 1 - math.floor(math.log10(abs(v))))}f}".rstrip("0").rstrip(".") if v != int(v) else str(int(v))
+    said = f"{v:.{max(0, places - 1 - math.floor(math.log10(abs(v))))}f}"
+    return said.rstrip("0").rstrip(".") if "." in said else said
 
 
 def wide(text: str, size: float = SIZE) -> float:

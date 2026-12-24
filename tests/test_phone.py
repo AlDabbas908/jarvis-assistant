@@ -2,6 +2,9 @@
 import base64
 import http.client
 import json
+import socket
+import struct
+import sys
 import threading
 import time
 import types
@@ -415,6 +418,38 @@ def test_a_new_request_cuts_him_off_and_is_answered(jarvis):
     go_on.set()
     t.join(5), u.join(5)
     assert not [e for e in first if "sound" in e] and "36" in words(second)[0] and [e for e in second if "sound" in e]
+
+
+def test_a_page_opened_again_still_hears_him(jarvis):
+    p, begun, go_on = jarvis.brain.phone, threading.Event(), threading.Event()
+
+    def answer(text, sound):
+        if text == "the first":
+            begun.set()
+            go_on.wait(20)
+        else:
+            time.sleep(0.3)  # by now it is known that the page of the first has gone
+            p.speaker.say("Here I am.")
+    p.answer, turn = answer, p.turn
+
+    def slow(*a, **k):
+        inner = turn(*a, **k)
+        try:
+            for line in inner:
+                time.sleep(0.1 * (b"done" in line))  # the second has begun when this line can't be written
+                yield line
+        finally:
+            inner.close()
+    p.turn = slow
+    old = socket.create_connection(("127.0.0.1", p.local))
+    body, at = b'{"text": "the first"}', f"{NAME}:{p.port}"
+    old.sendall("\r\n".join(["POST /api/say HTTP/1.1", f"Host: {at}", f"Origin: https://{at}", f"Tailscale-User-Login: {ME}", "Content-Type: application/json",
+                             f"Authorization: {jarvis.key['Authorization']}", f"Content-Length: {len(body)}", "", ""]).encode() + body)
+    assert begun.wait(5)
+    old.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if sys.platform == "win32" else "ii", 1, 0))
+    old.close()
+    threading.Timer(0.2, go_on.set).start()
+    assert any("sound" in e for e in jarvis.say("the second"))
 
 
 def test_a_phone_that_hung_up_stops_his_voice_not_the_job(jarvis):

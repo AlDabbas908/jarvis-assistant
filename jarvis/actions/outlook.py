@@ -47,6 +47,7 @@ CANT_TELL = "Outlook isn't answering, so I can't tell whether that was done. I'l
 STUCK_SECONDS = 3  # what an Outlook that didn't answer last time is given to have come round
 PLACES = {"inbox": (INBOX, "your inbox"), "sent": (SENT, "Sent Items"), "outbox": (OUTBOX, "the Outbox"),
           "drafts": (DRAFTS, "Drafts")}
+SKIPPED = 30  # meeting requests and other things that aren't emails, gone past to find one that is
 FAR_BACK = 150  # emails gone through for those not answered
 SENT_CHECK_SECONDS = 6  # how long to watch for an email to leave before saying it hasn't yet
 
@@ -66,6 +67,11 @@ def _when(dt) -> str:
     if days < -1:  # still to come, so the time matters
         return f"on {dt.strftime('%A')}{'' if days > -7 else f' {dt.day} ' + dt.strftime('%B')} at {clock}"
     return f"on {dt.day} {dt.strftime('%B')}"
+
+
+def _when_on(event) -> str:
+    """The same of an event; one that is all day has no time."""
+    return re.sub(r" ?\bat [\d:]+ [AP]M$", "", _when(event.Start)) or "today" if event.AllDayEvent else _when(event.Start)
 
 
 def _clean_body(text: str, limit: int = 700) -> str:
@@ -182,6 +188,7 @@ class Outlook:
         self._drafted: Sending | None = None  # that email as it was when it was opened
         self._last: Sending | None = None  # the last email Jarvis told Outlook to send
         self.sent_check_seconds = SENT_CHECK_SECONDS
+        self.weekend = lambda: 4  # the day it starts, 0 being Monday
         self.last_change: dict | None = None  # the last event or email added, changed or deleted, and how it was (deeds.py)
 
     # ---------- plumbing ----------
@@ -468,11 +475,18 @@ class Outlook:
             items = items.Restrict("@SQL=(" + " OR ".join(
                 f"\"urn:schemas:httpmail:{f}\" LIKE '%{q}%'" for f in fields) + ")")
         items.Sort({INBOX: "[ReceivedTime]", SENT: "[SentOn]"}.get(which, "[LastModificationTime]"), True)
-        found = []
-        for i in range(1, min(items.Count, count) + 1):
+        found, whole = [], re.compile(rf"\b{re.escape(q.replace("''", "'"))}\b", re.I)
+        who = _sender if which == INBOX else lambda m: m.To or ""
+        for i in range(1, min(items.Count, count + SKIPPED) + 1):
             m = items.Item(i)
-            if getattr(m, "Class", 43) == 43:  # olMail: skip meeting requests and receipts
+            if getattr(m, "Class", 43) != 43:  # olMail: skip meeting requests and receipts
+                continue
+            if len(found) < count:
                 found.append(m)
+            elif whole.search(who(m)):
+                return [m]
+            if len(found) == count and (count > 1 or not q or "@" in q or whole.search(f"{who(found[0])} {found[0].Subject}")):
+                break  # the one that is wanted, unless it only has the name inside another: Ali in Khalil
         return found
 
     def _outbox(self, query: str, count: int) -> list[str]:
@@ -650,9 +664,10 @@ class Outlook:
             raise ActionError(f"I couldn't find an email matching {query} to reply to.")
         m = found[0]
         r = self._still_open() if again and self._reply_of[0] == m.EntryID else None
-        if r is None:
+        other = r if r is not None and self._reply_of[2:] == (not everyone,) else None  # it was to everyone and now is to one of them, or the other way round
+        if r is None or other is not None:
             r = m.ReplyAll() if everyone else m.Reply()
-            self._reply_of, self._files = (m.EntryID, r.HTMLBody if r.BodyFormat == 2 else r.Body), []
+            self._reply_of, self._files = (m.EntryID, r.HTMLBody if r.BodyFormat == 2 else r.Body, bool(everyone)), self._carry(other, r) if other is not None else []
         quoted = self._reply_of[1]
         if r.BodyFormat == 2:  # HTML: put the reply above the quoted email
             text = html.escape(body).replace("\n", "<br>")
@@ -660,10 +675,23 @@ class Outlook:
                 if re.search(r"(?i)<body", quoted) else f"<div>{text}</div><br>" + quoted
         else:
             r.Body = body + "\n\n" + quoted
-        self._put(r, show)
+        self._put(r, show or (other is not None and self._kept is None))
+        if other is not None:
+            self._acting()
+            other.Delete() if other.EntryID else other.Close(1)  # 1: without saving it
         if self._kept is None:
             return f"Your reply to {_sender(m)} is open on screen. Shall I send it?"
         return f"Your reply{' to everyone' if everyone else ''} to {_sender(m)}{f', about {m.Subject}' if m.Subject else ''}. {_gist(body)} Shall I send it?"
+
+    def _carry(self, old, new) -> list[str]:
+        """Put the files Jarvis attached to one email on another. Returns their names."""
+        with tempfile.TemporaryDirectory(prefix="jarvis-") as folder:
+            for i in range(1, old.Attachments.Count + 1) if self._files else ():
+                a = old.Attachments.Item(i)
+                if a.FileName in self._files:
+                    a.SaveAsFile(str(Path(folder, a.FileName)))
+                    new.Attachments.Add(str(Path(folder, a.FileName)))
+        return self._files
 
     def _put(self, mail, show: bool = False):
         """The email is written: keep it in Drafts, or in its window if it has one or should."""
@@ -1097,9 +1125,10 @@ class Outlook:
         items.IncludeRecurrences = True
         items.Sort("[Start]")
         events = []
-        # Outlook reads dates in the PC's own date format, so try the usual ones and
-        # check each result's real times here.
-        for fmt in ("%m/%d/%Y %I:%M %p", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M"):
+        # Outlook reads dates in the PC's own date format, and takes 05/01 for the 5th of January or the 1st of May without
+        # a word. So try the PC's own order first, then the others, and check each result's real times here.
+        first, formats = _day_order(), ["%m/%d/%Y %I:%M %p", "%d/%m/%Y %H:%M", "%Y-%m-%d %H:%M"]
+        for fmt in formats[first:first + 1] + formats[:first] + formats[first + 1:]:
             try:
                 found = items.Restrict(f"[Start] < '{end.strftime(fmt)}' AND [End] > '{start.strftime(fmt)}'")
             except Exception:
@@ -1158,7 +1187,7 @@ class Outlook:
     def _calendar(self, day: str) -> str:
         d = (day or "").strip().lower()
         if d in _SPANS:
-            return self._several(*_SPANS[d](_day("today")), d)
+            return self._several(*_SPANS[d](_day("today"), (self.weekend() + 1) % 7), d)
         start = _day(day)
         events = self._events(start + timedelta(hours=17 if d == "tonight" else 0), start + timedelta(days=1))
         label = "tonight" if d == "tonight" else "today" if start.date() == datetime.now().date() else \
@@ -1254,14 +1283,14 @@ class Outlook:
         """ "Dentist tomorrow at 4 PM", kept for delete_event."""
         def find():
             self._found = self._event(query, day)
-            return f"{self._found.Subject} {_when(self._found.Start)}"
+            return f"{self._found.Subject} {_when_on(self._found)}"
         return self._call(find)
 
     def choose_event(self, which: WhichEvent, n: int) -> str:
         """The nth of the events asked about, kept like find_event's."""
         def choose():
             self._found = self._ours(which.items[n])
-            return f"{self._found.Subject} {_when(self._found.Start)}"
+            return f"{self._found.Subject} {_when_on(self._found)}"
         return self._call(choose)
 
     def found_event(self) -> dict:
@@ -1281,7 +1310,7 @@ class Outlook:
             event, self._found = self._found, None
             if event is None:
                 raise ActionError("I've lost track of which event that was.")
-            said = f"{event.Subject} {_when(event.Start)} is cancelled."
+            said = f"{event.Subject} {_when_on(event)} is cancelled."
             self._note("calendar_delete", lambda: {"was": self._as_it_is(event)})
             self._acting()
             event.Delete()
@@ -1309,14 +1338,14 @@ class Outlook:
     def _apply(event, when, minutes, subject) -> str:
         length = int(minutes or event.Duration)
         if when:
-            if event.AllDayEvent:
+            if event.AllDayEvent and (minutes or when.hour or when.minute):  # with no time given it is still all day
                 event.AllDayEvent, length = False, int(minutes or 60)
             event.Start = _for_outlook(when)
         event.Duration = length  # setting the start alone can keep the old end
         if (subject or "").strip():
             event.Subject = subject.strip()
         event.Save()
-        return f"{event.Subject} is now {_when(event.Start)}" + (f", for {length} minutes." if minutes else ".")
+        return f"{event.Subject} is now {_when_on(event)}" + (f", for {length} minutes." if minutes else ".")
 
 
     # ---------- taking back ----------
@@ -1413,11 +1442,21 @@ def _event_words(query: str) -> list[str]:
 
 # The week starts on Sunday, and the weekend is Friday and Saturday, as in Amman.
 _SPANS = {
-    "this week": lambda t: (t, t + timedelta(days=(5 - t.weekday()) % 7 + 1)),
-    "next week": lambda t: (t + timedelta(days=(5 - t.weekday()) % 7 + 1), t + timedelta(days=(5 - t.weekday()) % 7 + 8)),
-    "this weekend": lambda t: (max(t, t + timedelta(days=(5 - t.weekday()) % 7 - 1)), t + timedelta(days=(5 - t.weekday()) % 7 + 1)),
-    "next weekend": lambda t: (t + timedelta(days=(5 - t.weekday()) % 7 + 6), t + timedelta(days=(5 - t.weekday()) % 7 + 8)),
+    "this week": lambda t, last: (t, t + timedelta(days=(last - t.weekday()) % 7 + 1)),
+    "next week": lambda t, last: (t + timedelta(days=(last - t.weekday()) % 7 + 1), t + timedelta(days=(last - t.weekday()) % 7 + 8)),
+    "this weekend": lambda t, last: (max(t, t + timedelta(days=(last - t.weekday()) % 7 - 1)), t + timedelta(days=(last - t.weekday()) % 7 + 1)),
+    "next weekend": lambda t, last: (t + timedelta(days=(last - t.weekday()) % 7 + 6), t + timedelta(days=(last - t.weekday()) % 7 + 8)),
 }
+
+
+def _day_order() -> int:
+    """How this PC writes a date: 0 month first, 1 day first, 2 year first."""
+    try:
+        import win32api
+
+        return min(int(win32api.GetLocaleInfo(0x400, 0x21)), 2)  # the user's own, LOCALE_IDATE
+    except Exception:
+        return 0
 
 
 def _naive(dt) -> datetime:

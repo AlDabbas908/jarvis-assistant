@@ -156,7 +156,7 @@ LIBRARY = [
     },
     {
         "title": "Wind turbine", "says": r"(?:wind )?turbines?|wind ?mills?",
-        "about": "A wind turbine. The big ones are taller than most buildings in Amman.",
+        "about": "A wind turbine. The big ones are taller than the Statue of Liberty.",
         "how": [("The blades are shaped like wings, so wind going past them pulls them round.", "Blades"),
                 ("That turns slowly, so the gearbox trades strength for speed.", "Gearbox"),
                 ("The generator spins magnets past coils of wire, and that makes the electricity.", "Generator"),

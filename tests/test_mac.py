@@ -1,5 +1,6 @@
 """Jarvis on a Mac, with stand-ins for macOS itself, so these run anywhere. tests/live_mac.py tries the real thing."""
 import os
+import sys
 import types
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -171,6 +172,11 @@ def test_finder_and_his_own_terminal_stay(world, pc):
     assert pc.close_front() == "" and not world.did
 
 
+def test_his_own_display_is_not_closed_as_the_window_in_front(world, pc):
+    world.window(3, "Jarvis", "Jarvis", 30)
+    assert pc.close_front() == "" and not world.did
+
+
 def test_only_the_users_chrome_is_closed(world, pc):
     world.apps = [(70, "Google Chrome", ""), (71, "Google Chrome", "")]
     pc.own_chrome = types.SimpleNamespace(chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", others=lambda: [types.SimpleNamespace(pid=70)])
@@ -325,6 +331,23 @@ def test_terminals_and_passwords_are_off_limits():
     assert native.exe_of("Google Chrome") == "chrome.exe"
 
 
+@pytest.mark.parametrize("shown,file,off", [("Passwörter", "/System/Applications/Passwords.app", True), ("Trousseaux d’accès", "/System/Library/CoreServices/Applications/Keychain Access.app", True),
+                                            ("الطرفية", "/System/Applications/Utilities/Terminal.app", True), ("Kalender", "/System/Applications/Calendar.app", False)])
+def test_they_are_off_limits_on_a_mac_in_another_language(monkeypatch, shown, file, off):
+    """macOS gives the names of its own apps in the user's language."""
+    from jarvis.actions.screen import OFF_LIMITS
+
+    row = {"kCGWindowNumber": 4, "kCGWindowOwnerPID": 50, "kCGWindowOwnerName": shown, "kCGWindowBounds": {"X": 0, "Y": 0, "Width": 800, "Height": 600}}
+    monkeypatch.setattr(native, "_filed", {})
+    monkeypatch.setattr(native, "quartz", lambda: types.SimpleNamespace(kCGWindowListOptionOnScreenOnly=1, kCGWindowListExcludeDesktopElements=16, kCGNullWindowID=0,
+                                                                        CGWindowListCopyWindowInfo=lambda *a: [row]))
+    app = types.SimpleNamespace(bundleURL=lambda: types.SimpleNamespace(path=lambda: file))
+    running = types.SimpleNamespace(runningApplicationWithProcessIdentifier_=lambda pid: app if pid == 50 else None)
+    monkeypatch.setitem(sys.modules, "AppKit", types.SimpleNamespace(NSRunningApplication=running))
+    for name in (native.on_screen()[0]["app"], native.at_point(5, 5)):
+        assert (native.exe_of(name).removesuffix(".exe") in OFF_LIMITS) == off and (off or name == shown)
+
+
 def test_clicks_land_in_points_not_pixels(world, monkeypatch, tmp_path):
     Image = pytest.importorskip("PIL.Image")
     monkeypatch.setattr("jarvis.mac.screen._picture", lambda path, *how: Image.new("RGB", (2880, 1800)))
@@ -393,7 +416,7 @@ class Event:
         self._e = types.SimpleNamespace(setStartDate_=lambda d: setattr(self, "_start", d))
 
     EntryID = property(lambda s: s.Subject)
-    End = property(lambda s: s._start + timedelta(minutes=s.Duration))
+    End = property(lambda s: s._start + timedelta(minutes=s.Duration - s.AllDayEvent))
     Start = property(lambda s: s._start, lambda s, when: setattr(s, "_start", when.replace(tzinfo=None)))
 
     def Save(self):
@@ -446,6 +469,46 @@ def test_calendar_changes_can_be_undone():
     assert "is back on your calendar" in c.undo_delete(c.last_change["was"]) and store.events[0].Start == at
     c.undo_add(added["now"])
     assert not store.events
+
+
+class EKEvent:
+    """macOS's own, as far as its dates go."""
+    def __init__(self, title="", start=None, end=None, whole=False):
+        self.title_, self.start, self.end, self.whole = title, start, end, whole
+
+    title, startDate, endDate, isAllDay = (lambda s: s.title_), (lambda s: s._at(s.start)), (lambda s: s._at(s.end)), (lambda s: s.whole)
+    eventIdentifier, location, notes, hasRecurrenceRules, hasAttendees = lambda s: "e", lambda s: "", lambda s: "", lambda s: False, lambda s: False
+    _at = staticmethod(lambda d: types.SimpleNamespace(timeIntervalSince1970=d.timestamp))
+
+    def setTitle_(self, t): self.title_ = t
+    def setStartDate_(self, d): self.start = d
+    def setEndDate_(self, d): self.end = d
+    def setAllDay_(self, whole): self.whole = whole
+
+
+@pytest.mark.parametrize("change", [{"subject": "Beach"}, {"start": "2027-01-15T00:00"}])
+def test_an_all_day_event_stays_one_day_long_when_changed(change):
+    from jarvis.mac.calendar import _Event
+
+    day, saved = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=2), []
+    store = types.SimpleNamespace(date=lambda when: when, save=saved.append)
+    ek = EKEvent("School trip", day, day + timedelta(hours=23, minutes=59, seconds=59), True)
+    store.between = lambda start, end: [_Event(store, ek)]
+    c = MacCalendar(store=store)
+    c._events = lambda *a, **k: [_Event(store, ek)]
+    c.change_event("school trip", **change)
+    assert saved and ek.whole and ek.end.date() == ek.start.date()
+    c.undo_change(c.last_change["was"], c.last_change["now"])
+    assert (ek.title_, ek.start, ek.whole) == ("School trip", day, True) and ek.end.date() == day.date()
+
+
+def test_an_email_with_a_file_isnt_written_as_it_cant_go_on():
+    from jarvis.actions import Action, ActionRunner, Plan
+
+    written = []
+    mail = types.SimpleNamespace(chrome=types.SimpleNamespace(chrome="chrome"), has_draft=False, draft=lambda *a: written.append(a) or "Shall I send it?", open_draft=lambda: None, last_sent=lambda: None)
+    said = ActionRunner(object(), MacCalendar(store=Store(), mail=mail)).run(Plan(actions=[Action("email_draft", to="Sara Haddad", subject="Lab", text="Hi", files=__file__)]))
+    assert "can't attach files to an email on this computer, so I haven't written it" in said and not written
 
 
 def test_undoing_a_screenshot(world, tmp_path, monkeypatch):
@@ -505,3 +568,35 @@ def test_what_is_imported_from_the_macs_own_code_is_there():
                 wrong += [f"{file.name}: {name}.{a.name}" for a in node.names
                           if not hasattr(module, a.name) and not (hasattr(module, "__path__") and importlib.util.find_spec(f"{name}.{a.name}"))]
     assert not wrong
+
+
+# ---------- full control ----------
+def test_what_macos_still_has_to_allow(world, pc, monkeypatch):
+    from jarvis.mac import setup
+
+    asked = []
+    monkeypatch.setattr(setup, "_keys", lambda: asked.append("keys"))
+    monkeypatch.setattr(setup, "_screen", lambda: asked.append("screen"))
+    assert pc.ask_for_control() == "" and not asked
+    monkeypatch.setattr(native, "may_see", lambda: False)
+    said = pc.ask_for_control()
+    assert "Screen Recording" in said and "Accessibility" not in said and asked == ["screen"] and world.did[-1][1].endswith("Privacy_ScreenCapture")
+    monkeypatch.setattr(native, "may_control", lambda: False)
+    said = pc.ask_for_control()
+    assert "under Accessibility and under Screen Recording" in said and world.did[-1][1].endswith("Privacy_Accessibility")
+
+
+def test_the_macs_own_lock_screen_counts(pc, monkeypatch):
+    from jarvis.actions import ActionRunner
+
+    monkeypatch.setattr(native, "session_state", lambda: (True, False))
+    assert pc.locked() and ActionRunner(pc, None)._locked()
+    monkeypatch.setattr(native, "session_state", lambda: (False, False))
+    assert not pc.locked() and not ActionRunner(pc, None)._locked()
+
+
+def test_an_app_is_known_by_its_own_name_on_a_mac_in_another_language(world, pc):
+    """macOS says "Kalender" for Calendar.app there, and the list of apps says Calendar."""
+    world.apps = [(80, "Kalender", "/System/Applications/Calendar.app")]
+    assert pc.running("calendar") == ["Kalender"] and pc.close("calendar") == ["Kalender"] and world.did == [("quit", 80)]
+    assert pc.running("music") == []

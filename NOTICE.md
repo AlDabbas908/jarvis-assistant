@@ -25,7 +25,10 @@ other people's.
 | openWakeWord's "hey jarvis" model | **CC BY-NC-SA 4.0: not for commercial use** |
 | Whisper, by way of faster-whisper | MIT |
 | Hand tracking models, from OpenCV's model zoo | Apache 2.0 |
-| Cohere Transcribe 2 Nano and tiny-voca-neural, for Arabic | Apache 2.0 |
+| Cohere Transcribe 2 Nano, which hears languages other than English | Apache 2.0 |
+| tiny-voca-neural, his voice in Arabic | Apache 2.0 |
+| Piper's French voice "upmc" (Pierre and Jessica), made from recordings of UPMC, by way of MaryTTS | CC BY-SA 4.0 |
+| Piper's German voices "thorsten" and "kerstin", and "davefx", "paola" and "faber" for Spanish, Italian and Portuguese | CC0 |
 | CATT, which adds the vowels in Arabic | Apache 2.0 |
 | The other Python packages in requirements.txt | Each its own: see its page on pypi.org |
 

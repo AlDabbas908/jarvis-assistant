@@ -1,5 +1,6 @@
 """Finding and opening files by voice (jarvis/files.py), on a folder of made-up files."""
 import os
+import unicodedata
 from datetime import datetime, timedelta
 
 import pytest
@@ -434,3 +435,33 @@ def test_a_folder_of_app_pictures_is_not_my_screenshots(home):
     files = Files_(home)
     files.handle("open the last screenshot")
     assert files.opened == ["Screenshot 2026-12-22.png"]
+
+
+@pytest.mark.parametrize("said", ["look through my stuff for my physics IA", "search through my files for my physics IA", "go through my computer and find my physics IA"])
+def test_looking_through_his_things(said):
+    assert parse(said, datetime.now()).asked == "physics ia"
+
+
+@pytest.mark.parametrize("said", ["open the latest chemistry PDF and print it", "open my latest English essay and save it as a PDF", "find the chemistry PDF and delete it"])
+def test_what_is_to_be_done_with_the_file_next_isnt_part_of_its_name(files, said):
+    assert files.handle(said) is None and not files.opened
+
+
+def test_a_name_with_a_small_digit_in_it(tmp_path):
+    for name in ("CO₂ lab.docx", "Room 12 m².txt", "Macbeth.docx"):
+        (tmp_path / name).write_text("x")
+    opened = []
+    files = Files(Index([tmp_path]), opened.append, None)
+    assert [f.name for f in files.index.files() if "lab" in f.words] == ["CO₂ lab.docx"]
+    files.handle("open my macbeth document")
+    assert [os.path.basename(p) for p in opened] == ["Macbeth.docx"]
+
+
+def test_a_name_with_its_accents_written_apart(tmp_path):
+    for name in ("Müller essay.docx", "Café menu.pdf"):
+        (tmp_path / unicodedata.normalize("NFD", name)).write_text("x")
+    opened = []
+    files = Files(Index([tmp_path]), opened.append, None)
+    for said in ("open my Müller essay", "open the café menu"):
+        files.handle(said)
+    assert [unicodedata.normalize("NFC", os.path.basename(p)) for p in opened] == ["Müller essay.docx", "Café menu.pdf"]

@@ -94,6 +94,25 @@ def exe_of(app: str) -> str:
     return _EXE.get(n, f"{n}.exe" if n else "")
 
 
+_filed: dict[tuple[int, str], str] = {}
+
+
+def _own_name(app: str, pid: int) -> str:
+    """macOS gives Apple's apps in its own language: "Passwörter". The app's file keeps the name the lists above know."""
+    if not app or exe_of(app) != f"{app.lower().strip()}.exe":
+        return app
+    if (pid, app) not in _filed:
+        try:
+            from AppKit import NSRunningApplication
+
+            a = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+            file = str(a.bundleURL().path()).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        except (ImportError, AttributeError):  # no such app, or not one with a file of its own
+            file = app
+        _filed[pid, app] = file if exe_of(file) != f"{file.lower()}.exe" else app
+    return _filed[pid, app]
+
+
 def on_screen() -> list[dict]:
     """The ordinary windows showing on this desktop, front to back: id, pid, app, title, rect (left, top, right, bottom)."""
     Q = quartz()
@@ -104,7 +123,7 @@ def on_screen() -> list[dict]:
         x, y, w, h = (int(b.get(k, 0)) for k in ("X", "Y", "Width", "Height"))
         if r.get("kCGWindowLayer", 0) != 0 or r.get("kCGWindowAlpha", 1) == 0 or w < 40 or h < 40:
             continue
-        out.append({"id": int(r["kCGWindowNumber"]), "pid": int(r["kCGWindowOwnerPID"]), "app": str(r.get("kCGWindowOwnerName") or ""),
+        out.append({"id": int(r["kCGWindowNumber"]), "pid": int(r["kCGWindowOwnerPID"]), "app": _own_name(str(r.get("kCGWindowOwnerName") or ""), int(r["kCGWindowOwnerPID"])),
                     "title": str(r.get("kCGWindowName") or ""), "rect": (x, y, x + w, y + h)})
     return out
 
@@ -118,7 +137,7 @@ def at_point(x: float, y: float) -> str:
         if r.get("kCGWindowAlpha", 1) == 0 or app in ("Window Server", "Dock"):  # they cover the whole screen, unseen
             continue
         if b and b["X"] <= x < b["X"] + b["Width"] and b["Y"] <= y < b["Y"] + b["Height"]:
-            return app
+            return _own_name(app, int(r.get("kCGWindowOwnerPID") or 0))
     return "Finder"  # the desktop
 
 

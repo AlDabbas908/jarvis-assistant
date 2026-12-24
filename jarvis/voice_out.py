@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import known_as
 from .mac import IS_MAC
 
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
@@ -42,8 +43,26 @@ class PrivateLine(str):
     pause = 0  # already split into sentences
 
 
+class Sample(str):
+    """A line to be said in another of his voices, so that the user can hear it (style.py)."""
+    pause = 0  # in one piece
+
+    def __new__(cls, text: str, voice: str, speed: float):
+        line = super().__new__(cls, text)
+        line.voice, line.speed = voice, max(0.5, min(2.0, speed))
+        return line
+
+
+def language(voice: str) -> str:
+    """What a Kokoro voice speaks: am_ and af_ are American."""
+    return "en-us" if voice.startswith("a") else "en-gb"
+
+
 def split_sentences(text: str) -> list[str]:
-    """Break text into speakable pieces: sentences, and long sentences at commas."""
+    """Break text into speakable pieces: sentences, and long sentences at commas. Each still knows its language (interpreter.Line)."""
+    by = getattr(text, "by", None)
+    if by is not None:
+        return [type(text)(s, by) for s in split_sentences(str(text))]
     parts = re.split(r"(?<=[.!?;:؟؛])\s+", text.strip())
     out: list[str] = []
     for p in parts:
@@ -100,6 +119,7 @@ class StreamingSpeaker:
         self._stop = threading.Event()
         self._hear_too = None  # given what is played and when, to take it out of the microphone (echo.py)
         self.on_level = None  # called with the loudness of each block as it plays, for the HUD
+        self.on_sentence = None  # called with each sentence as it starts to play, for the HUD's captions
         self._levels: list[tuple[float, float]] = []  # (time, rms) of recent output blocks
         self.last_interrupted = False
         self.recent: deque[str] = deque(maxlen=3)  # the last sentences played, to recognise an echo of them
@@ -116,6 +136,23 @@ class StreamingSpeaker:
         """Speak in another voice from the next say() on. None: his own again."""
         self.guise = guise if guise is None or self.has(guise.kokoro) else getattr(guise, "stand_in", guise)
 
+    def take_voice(self, voice: str = "", speed: float = 0) -> bool:
+        """His own voice and pace from the next sentence on. False if it isn't one this speaker has."""
+        if voice and not self.has(voice):
+            return False
+        if speed and not hasattr(self, "speed"):
+            return False
+        if voice:
+            self.voice, self.lang = voice, language(voice)
+        if speed:
+            self.speed = max(0.5, min(2.0, speed))
+        return True
+
+    def sample(self, voice: str, speed: float, text: str):
+        """A line in another voice of his, without taking it."""
+        if self.has(voice):
+            self.say([Sample(text, voice, speed)])
+
     def has(self, voice: str) -> bool:
         """Whether there is a voice by that name to speak with."""
         return False
@@ -123,6 +160,10 @@ class StreamingSpeaker:
     def _made(self, sentence: str, pace: float) -> np.ndarray:
         if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)
             return sentence.sound(self.sample_rate)
+        if type(sentence) is str:  # his own words. What he reads out, or passes on, is left as it was written
+            sentence = known_as.said(sentence)
+        elif getattr(sentence, "by", None) is not None:  # the same in another language, which it still has to know
+            sentence = type(sentence)(known_as.said(str(sentence)), sentence.by)
         guise = self.guise
         with self._making:
             if ARABIC.search(sentence):
@@ -133,7 +174,14 @@ class StreamingSpeaker:
                     return self.arabic.make(sentence, self.sample_rate, pace, own)
                 audio = self.arabic.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
                 return guise.shape(audio, self.sample_rate) if guise else audio
-            if guise is None:
+            by = getattr(sentence, "by", None)
+            voice = getattr(by, "voice", None)
+            if voice is not None and voice.ready and not by.left_in_english(sentence):
+                if getattr(guise, "woman", False):
+                    return voice.make(sentence, self.sample_rate, pace, woman=True)
+                audio = voice.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
+                return guise.shape(audio, self.sample_rate) if guise else audio
+            if guise is None or isinstance(sentence, Sample):
                 return self.synth(sentence) if pace == 1.0 else self.synth(sentence, pace)
             return guise.shape(self.synth(sentence, pace * guise.speed), self.sample_rate)
 
@@ -282,6 +330,8 @@ class StreamingSpeaker:
                         continue
                     self.now_saying, chunk = chunk
                     self.recent.append(self.now_saying)
+                    if self.on_sentence:
+                        self.on_sentence(self.now_saying)
                     if began:
                         began(self.now_saying)
                     left.append(np.ascontiguousarray(chunk, dtype=np.float32).reshape(-1, 1))
@@ -391,8 +441,15 @@ class KokoroSpeaker(StreamingSpeaker):
         self.synth("Ready.")  # warm up so the first real sentence is quick
 
     def synth(self, sentence: str, pace: float = 1.0) -> np.ndarray:
+        if isinstance(sentence, Sample):
+            audio, _ = self.tts.create(str(sentence), voice=sentence.voice, speed=sentence.speed, lang=language(sentence.voice))
+            return audio
         guise = self.guise
         voice, lang = (guise.kokoro, getattr(guise, "lang", self.lang)) if guise and self.has(guise.kokoro) else (self.voice, self.lang)
+        return self.synth_as(sentence, voice, lang, pace)
+
+    def synth_as(self, sentence: str, voice: str, lang: str, pace: float = 1.0) -> np.ndarray:
+        """In another of the voices there are. lang: as eSpeak calls the language it is read in."""
         audio, _ = self.tts.create(sentence, voice=voice, speed=max(0.5, min(2.0, self.speed * pace)), lang=lang)
         return audio
 
@@ -431,6 +488,7 @@ class SystemSpeaker:
     """Windows/macOS/Linux built-in voice through pyttsx3. Not interruptible."""
 
     interruptible = False
+    on_sentence = None  # see StreamingSpeaker
 
     def __init__(self, speed: float = 1.15):
         import pyttsx3
@@ -443,10 +501,12 @@ class SystemSpeaker:
         for piece in ([text] if isinstance(text, str) else text):
             for sentence in ([piece] if hasattr(piece, "pause") else split_sentences(piece)):  # one at a time, so muting takes effect at the next
                 if not self.muted():
+                    if self.on_sentence:
+                        self.on_sentence(sentence)
                     if began:
                         began(sentence)
                     try:
-                        self.engine.say(sentence)
+                        self.engine.say(known_as.said(sentence) if type(sentence) is str else sentence)
                         self.engine.runAndWait()
                     except Exception as e:  # no sound device: the answer is still shown
                         print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
@@ -476,7 +536,8 @@ def make_speaker(voice_cfg: dict, resolve_path) -> object:
                 if model == "auto":
                     on_gpu = onnx_providers(device)[0] != "CPUExecutionProvider"
                     model = "kokoro-v1.0.onnx" if on_gpu else "kokoro-v1.0.int8.onnx"
-                how = (voice_cfg.get("kokoro_voice", "bm_george"), speed, voice_cfg.get("kokoro_lang", "en-gb"))
+                own = str(voice_cfg.get("kokoro_voice", "bm_george"))
+                how = (own, speed, voice_cfg.get("kokoro_lang") or language(own))
                 try:
                     s = KokoroSpeaker(*how, model, voices_dir, device)
                 except ValueError as e:

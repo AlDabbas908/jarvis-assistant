@@ -110,6 +110,10 @@ _SESSION = re.compile(r"\b((?:session|cse)_\w+)")
 SOON = 0.4  # seconds a message is given to arrive before he says that he is sending it
 
 
+class MaybeSent(ActionError):
+    """Nobody can say whether a message arrived, so it isn't offered again as if it hadn't."""
+
+
 @dataclass
 class Project:
     name: str
@@ -327,6 +331,8 @@ class Projects:
                 self._hold(p, message.strip())
                 raise ActionError(f"The {p.name} project has moved to a new conversation, and my link to it is still the old one. "
                                   "I've kept your message, and I'll send it as soon as the new link is in.") from e
+            if e.kind == "timeout":
+                raise MaybeSent(f"Sending that to the {p.name} project took too long. It may have arrived all the same, so ask how it's going before you send it again.") from e
             raise ActionError(_why(e, p)) from e
         self._last = (p, time.time())
         self._sent[p.name] = message.strip()
@@ -401,6 +407,9 @@ class Projects:
                 said.append(f"The {p.name} project's new link is in. Your message: {self.send(p.name, h['text'])}")
             except ActionError as e:
                 if any(x["text"] == h["text"] and x["name"] == h["name"] for x in self._held):  # that link is old too
+                    continue
+                if isinstance(e, MaybeSent):
+                    said.append(f"{e} It was: {h['text']}")
                     continue
                 said.append(f"The message I kept for the {p.name} project didn't go: {h['text']} {e}")
         return said

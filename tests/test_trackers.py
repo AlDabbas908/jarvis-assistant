@@ -109,6 +109,7 @@ def test_kept_and_a_broken_file(tmp_path):
     assert set(Trackers(file).kept) == {"a", "a|d"}
     file.write_text("{")
     assert Trackers(file).kept == {}
+    assert file.with_suffix(".unreadable").read_text() == "{"  # not written over
 
 
 def test_a_list_has_an_end():

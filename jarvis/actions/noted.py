@@ -346,6 +346,7 @@ _NOTES = {
     "own_chrome": _small(lambda a, said: f"opened {a.target.strip() or 'a page'} in my own Chrome"),
     "gta": _small(lambda a, said: "put your music on for GTA" if a.target.strip().lower() == "radio" else "opened GTA"),
     "lock_pc": _small(lambda a, said: "locked the PC"),
+    "keep_awake": lambda hands, a, said, was: a.target.strip().lower() != "status" and hands.deeds.did(f"turned keep awake {'off' if a.target.strip().lower() == 'off' else 'on'}", small=True),
     "close_app": _small(lambda a, said: "closed my own Chrome"),  # any other is asked about first
     "close_window": lambda hands, a, said, was: hands.deeds.did(f"closed {said.removeprefix('Closed ').rstrip('.')}" if said != "Closed it." else "closed a window",
                                                                 why="I can't bring back a window once it's closed. Ask me to open it again"),

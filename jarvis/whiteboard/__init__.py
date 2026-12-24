@@ -113,7 +113,7 @@ def aloud(v: float, unit: str = "") -> str:
     said = number(v).replace("-", "minus ")
     if m := re.fullmatch(r"(.+)e(minus |\+)?0*(\d+)", said):
         said = f"{m[1]} times ten to the {'minus ' if m[2] == 'minus ' else ''}{m[3]}"
-    word = _SPOKEN.get(unit, unit)
+    word = _SPOKEN.get(unit) or (f"square {_SPOKEN[unit[:-1]]}" if unit[:-1] in _SPOKEN and unit[-1] == "²" else unit)
     if word in ("metres", "seconds", "newtons", "joules", "watts", "volts", "kilograms", "hours", "minutes", "dollars") and said == "1":
         word = word[:-1]
     return f"{said} {word}".strip()
@@ -443,5 +443,5 @@ def make_whiteboard(cfg: Config) -> Whiteboard | None:
         return None
     claude = s.get("claude") or {}
     cfg.routes[ROUTE] = Route(ROUTE, DESCRIPTION, str(s.get("model", "gpt-6.2-sol")), str(s.get("effort", "low")), ack=ACK, fast=bool(s.get("fast", True)),
-                              claude_model=str(claude.get("model", "fable")), claude_effort=str(claude.get("effort", "low")), prefer=str(s.get("prefer", "claude")))
+                              claude_model=str(claude.get("model", "opus")), claude_effort=str(claude.get("effort", "low")), prefer=str(s.get("prefer", "claude")))
     return Whiteboard()

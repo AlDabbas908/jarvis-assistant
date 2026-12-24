@@ -94,6 +94,7 @@ def test_not_dates(said):
 
 def test_the_weekend_is_the_countrys():
     assert find_dates("this weekend", TUESDAY.date(), weekend=5)[:2] == (date(2026, 12, 26), date(2026, 12, 27))
+    assert find_dates("next weekend", date(2026, 12, 27), weekend=5)[:2] == (date(2027, 1, 2), date(2027, 1, 3))  # said on a Sunday
 
 
 # ---------- where ----------
@@ -322,6 +323,7 @@ def test_over_and_gone(sky):
 def test_a_broken_file_starts_afresh(tmp_path):
     (tmp_path / "trips.json").write_text("{nonsense", encoding="utf-8")
     assert helper(tmp_path)[0].trips == []
+    assert (tmp_path / "trips.unreadable").read_text(encoding="utf-8") == "{nonsense"  # not written over
 
 
 # ---------- the rest of Jarvis ----------

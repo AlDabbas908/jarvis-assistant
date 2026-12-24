@@ -18,7 +18,7 @@ def make_runner(cfg, codex=None, services=None) -> ActionRunner | None:
     if not a.get("enabled", True):
         return None
     workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
-    profiles = Profiles.from_config(a.get("profiles"))
+    profiles = Profiles.from_config(a.get("profiles"), workspace / ".jarvis_profiles.json")
     if IS_MAC:
         from ..mac.pc import MacPC as PC
     else:

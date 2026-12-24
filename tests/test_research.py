@@ -417,3 +417,11 @@ def test_a_long_brief_is_called_by_its_question(topic, said):
     from jarvis.research import _named
 
     assert _named(topic) == said
+
+def test_two_short_topics_are_not_the_same(make):
+    r = make(Web(wait=True))
+    r.handle("research the best TV")
+    said = r.handle("research the best EV")
+    again = r.handle("research the best EV")
+    r.close()
+    assert "I'll look into the best EV" in said and "already looking into that" in again

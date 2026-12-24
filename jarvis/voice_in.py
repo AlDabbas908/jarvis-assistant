@@ -6,6 +6,7 @@ import queue
 import re
 import threading
 import time
+import unicodedata
 from collections import deque
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -34,16 +35,19 @@ NAME_AFTER = 8     # and was more than his name can have been alone
 
 MIC_GONE = 3.0   # seconds without a frame (one comes every 80 ms, even in silence) before it is opened again
 MIC_RETRY = 3.0  # and between tries while there isn't one
+MIC_SELDOM = 20.0  # the same once there has been none for a while: many computers have none at all
 
 
 class Microphone:
-    def __init__(self, on_level=None, muted=None, on_change=None, clean=None):
+    def __init__(self, on_level=None, muted=None, on_change=None, clean=None, wait: bool = False):
         """on_level, if given, is called with the loudness (0 to 1) of every 80 ms chunk.
         muted: a function that is True while the user has muted the microphone. Silence is passed
         on then, so nothing said is kept, and whatever waits for a frame still gets one.
         on_change: called with False when the microphone is gone (unplugged, or lost while the PC slept) and
         can't be opened again, and with True once it is back.
-        clean: takes Jarvis's own voice out of a frame, given when it began (echo.py)."""
+        clean: takes Jarvis's own voice out of a frame, given when it began (echo.py).
+        wait: with no microphone on this computer, go on without one and look for one now and then, as after
+        unplugging it. Otherwise that is an error."""
         self._q: queue.Queue[np.ndarray] = queue.Queue()
         self.on_level = on_level
         self.clean = clean
@@ -53,13 +57,24 @@ class Microphone:
         self._levels: deque[float] = deque(maxlen=75)   # loudness of the last 6 s, for the noise floor
         self._recent: deque[np.ndarray] = deque(maxlen=4)  # the last 0.3 s, so a quick start isn't cut off
         self.on_change = on_change or (lambda there: None)
-        self._there, self._try_at = True, 0.0
+        self._there, self._try_at, self._tries = True, 0.0, 0
         self.heard_anything = False  # a real microphone is never quite silent, but one macOS keeps from us is
         self._sound_at = time.monotonic()
         self.silences = 0  # how often it gave nothing for a second or more and then went on by itself (see mic_watch.py)
         self.aside = None  # while set, what is said goes to this function and nowhere else (hold_key.py)
         self._opening = threading.RLock()
-        self._stream = self._open()
+        self._stream = None
+        try:
+            self._stream = self._open()
+        except Exception as e:
+            if not wait:
+                raise
+            print(f"(no microphone: {e})")
+            self._there, self._try_at = False, time.monotonic() + MIC_RETRY
+
+    @property
+    def there(self) -> bool:
+        return self._there
 
     def _open(self):
         import sounddevice as sd
@@ -105,7 +120,8 @@ class Microphone:
             self._stream = self._open()
             return True
         except Exception as e:
-            print(f"(no microphone: {e})")
+            if self._there:  # said once, not at every try
+                print(f"(no microphone: {e})")
         # The list of devices is only read at the start. Reading it again ends all sound, so never while he talks.
         if PLAYING.acquire(blocking=False):
             try:
@@ -176,7 +192,8 @@ class Microphone:
                 continue
             if time.monotonic() >= self._try_at:
                 there = self._reopen()
-                self._try_at = time.monotonic() + (0 if there else MIC_RETRY)
+                self._tries = 0 if there else self._tries + 1
+                self._try_at = time.monotonic() + (0 if there else MIC_RETRY if self._tries < 20 else MIC_SELDOM)
                 if there != self._there:
                     self._there, self._sound_at = there, time.monotonic()
                     self.on_change(there)
@@ -207,8 +224,9 @@ class Microphone:
         return list(self._recent)
 
     def close(self):
-        self._stream.stop()
-        self._stream.close()
+        if self._stream:
+            self._stream.stop()
+            self._stream.close()
 
 
 def rms(frame: np.ndarray) -> float:
@@ -296,7 +314,7 @@ def carried_on(mic: Microphone, seconds: float = 0.8) -> list[np.ndarray] | None
 
 
 class WakeWord:
-    """Wakes to "Hey Jarvis" through a small model that knows those two words together. His name in any other way ("Jarvis",
+    """Wakes to "Hey Jarvis" through a small model that knows those two words together (or "hey" and the name he was given). His name in any other way ("Jarvis",
     "yo Jarvis", "Jarvis, what's the time?") it mostly misses, so with `hear` set, how someone begins to speak is also
     turned into text on this computer, and he wakes if that calls him. With `last` set, so is the whole of something short,
     for "what do you think, Jarvis?" That audio and text are kept nowhere."""
@@ -307,22 +325,33 @@ class WakeWord:
     named = False    # after wait(): it was by his name as speech recognition heard it,
     asked = False    # they went on after it, so there is a request to record,
     greeted = False  # and it began with a greeting to answer ("good morning, Jarvis")
+    call_frames = CALL_FRAMES  # how much of the sound before it had heard his name holds all of it
     ended = False    # his name came at the end, so all of the request is in `lead`
 
-    def __init__(self, threshold: float = 0.5):
+    def __init__(self, threshold: float = 0.5, name: str = "Jarvis", folder=None):
+        """name: what he is called (known_as.py). Any other than Jarvis is listened for by name_spotter.py, whose model goes in `folder`."""
+        self.threshold = threshold
+        self.lead: deque | None = None  # the audio that had the name in it, after wait()
+        if name != "Jarvis":
+            from .name_spotter import Spotter
+
+            self.model = Spotter([f"hey {name}"], folder)
+            self.call_frames = CALL_FRAMES + 7  # it looks at a third of a second at a time, and a little past it
+            return
         import openwakeword
         from openwakeword.model import Model
 
         openwakeword.utils.download_models(["hey_jarvis"])
         self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
         self.model.preprocessor.raw_data_buffer = deque(maxlen=SAMPLE_RATE)  # it keeps ten seconds and copies them for each frame, to look at the last 0.1
-        self.threshold = threshold
-        self.lead: deque | None = None  # the audio that had the name in it, after wait()
 
     def twin(self) -> WakeWord:
         """Another one to listen with at the same time. It shares the models, and hears for itself."""
         other = copy.copy(self)
         other.lead = None
+        if hasattr(self.model, "twin"):
+            other.model = self.model.twin()
+            return other
         other.model = copy.copy(self.model)
         sound = other.model.preprocessor = copy.copy(self.model.preprocessor)
         sound.raw_data_buffer = deque(maxlen=sound.raw_data_buffer.maxlen)  # the one thing of its own that reset() empties rather than replaces
@@ -334,7 +363,7 @@ class WakeWord:
         mic.flush()
         self.model.reset()
         self.named = self.asked = self.greeted = self.ended = False
-        self.lead = deque(maxlen=CALL_FRAMES)
+        self.lead = deque(maxlen=self.call_frames)
         before: deque = deque(maxlen=NAME_LEAD)
         said: list[np.ndarray] | None = None  # what someone is beginning to say
         whole: list[np.ndarray] | None = None  # all of it, for as long as his name could still come at the end
@@ -440,7 +469,7 @@ class BargeIn:
         self.called = False               # it was "Hey Jarvis"
         self.shushed = False              # it was a "shhh"
         self._shush = Shush()
-        self._lead = deque(maxlen=CALL_FRAMES)  # the audio before that
+        self._lead = deque(maxlen=getattr(wake, "call_frames", CALL_FRAMES))  # the audio before that
         self._heard: list[np.ndarray] = []
         self.before: list[np.ndarray] = []  # what came before that: mostly his own voice, but maybe a quiet "don't"
         self._votes = deque(maxlen=6)
@@ -590,7 +619,8 @@ def is_echo(text: str, said) -> bool:
     """True if text is a piece of the sentences Jarvis was just saying: he heard himself.
     Allows for small mishearings ("Righto" for "Right away")."""
     def words_of(t: str) -> list[str]:
-        t = re.sub("[\u064b-\u0652\u0640]", "", t.lower()).translate(_ONE_ALEF)
+        t = unicodedata.normalize("NFD", t.lower().translate(_ONE_ALEF)).replace("ß", "ss")
+        t = re.sub("[\u0300-\u036f\u064b-\u065f\u0640]", "", t)  # accents, and the vowels of Arabic
         return re.sub("[^a-z0-9' \u0621-\u064a]+", " ", t).split()
     heard = words_of(text)
     joined = "".join(heard)
@@ -637,7 +667,7 @@ class Transcriber:
 
     def __init__(self, model_name: str = "small.en", device: str = "cpu", hotwords=None, arabic=None):
         """hotwords: a function returning names to listen out for (from your notes), or None.
-        arabic: what hears Arabic (arabic_ears.ArabicEars), or None. English always goes first, and it is only asked about
+        arabic: what hears Arabic and other languages (arabic_ears.ArabicEars), or None. English always goes first, and it is only asked about
         what that was unsure of."""
         self.arabic = arabic
         self._which = None  # tells one language from another (a small Whisper model)
@@ -729,22 +759,28 @@ class Transcriber:
         return _CIRCLES.sub(lambda m: m["a"] or m["b"], text)
 
     def _in_arabic(self, audio: np.ndarray, text: str) -> str:
-        """What was said, if it was Arabic and not the English that `text` makes of it, else ""."""
+        """What was said, if it was Arabic or another of the languages and not the English that `text` makes of it, else ""."""
         sure, spoken = getattr(self._sure, "last", (0.0, False))
+        told = []  # by the sound, if that was asked
+
+        def chances():
+            told.append(self._chances(audio))
+            return told[0]
         try:
-            if spoken and self.arabic.wanted(text, sure, lambda: self._chance_of_arabic(audio)):
-                return self.arabic(audio)
+            if spoken and self.arabic.wanted(text, sure, chances):
+                return self.arabic(audio, *told)
         except Exception as e:
-            print(f"[arabic] couldn't listen for Arabic ({e.__class__.__name__}: {e}).")
+            print(f"[arabic] couldn't listen for another language ({e.__class__.__name__}: {e}).")
         return ""
 
-    def _chance_of_arabic(self, audio: np.ndarray) -> float | None:
+    def _chances(self, audio: np.ndarray) -> dict[str, float] | None:
+        """How likely it is to be each language ("ar")."""
         which = self._which
-        return None if which is None else dict(which.detect_language(audio)[2]).get("ar", 0.0)
+        return None if which is None else dict(which.detect_language(audio)[2])
 
     def plain(self, audio: np.ndarray) -> str:
         """What it sounds like without the names to listen out for."""
-        return self._hear(audio, None)
+        return self._or_on_the_cpu(lambda: self._hear(audio, None))
 
     def _hear(self, audio: np.ndarray, hot: str | None, before: str = "") -> str:
         # One try only: with unclear audio Whisper otherwise starts over up to five times, more loosely each

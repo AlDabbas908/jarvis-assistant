@@ -4,6 +4,7 @@
 
 No model is asked and no sound is made. It is no part of GitHub's check, as that has no Syncthing.
 """
+import json
 import os
 import shutil
 import subprocess
@@ -72,9 +73,15 @@ def talk(pc: Computer, mac: Computer):
     timed(pc, "goodbye on my Mac", "stay on")
     wait("nothing is left in the folder", lambda: not any(list((c.jarvis / "workspace" / "shared-memory").glob("*.blob")) for c in (pc, mac)))
     mac.run.goodbye()
+    time.sleep(4)
+    timed(pc, "what's 25 percent of 80 on my Mac", "not running there")
+    mac.start(), mac.ready()
+    there = json.loads((mac.jarvis / "workspace" / ".jarvis_shared.json").read_text(encoding="utf-8"))["me"]
+    wait("he is known to be back there", lambda: json.loads((pc.jarvis / "workspace" / "shared-memory" / f"{there}.beat.json").read_text(encoding="utf-8"))["open"], 90)
+    timed(pc, "Try now.,", "On your other computer: .*20")
+    mac.run.goodbye()
     mac.run = None
     time.sleep(4)
-    timed(pc, "open Toddle on my Mac", "not running there")
     mac.sync.terminate()
     wait("the other computer is gone", lambda: not _connected(pc, mac))
     timed(pc, "open Toddle on my Mac", "off, asleep or not on the internet")

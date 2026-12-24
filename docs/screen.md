@@ -26,6 +26,9 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
   Claude plans is used. After a minute with nothing happening they fold back into him, unless something is due
   within 15 minutes. Move the mouse to bring them back. `home: false` under `hud:` leaves the sides empty.
 - **The buttons and the box to type in** are only there while you use the mouse or keyboard.
+- **Behind him** is deep space: stars at many depths turning slowly round him, and dust that catches his light. His voice and
+  the beat of a song run out through the stars, what he hears draws in, and while he thinks they stretch into arcs. It keeps
+  clear of the words, and is out in games. "Turn off the background stars", or `space: false` under `hud:`, for plain black.
 - **Colour is his state.** Blue: he hears you. Orange: he is thinking. Red: something failed. The
   microphone badge says in words whether talking now will be heard.
 - **When he starts** he makes an entrance: a spark in the dark bursts into dust that fills the window, swirls in and falls
@@ -144,6 +147,21 @@ To see it without talking, open `http://127.0.0.1:7777/?demo=1` while Jarvis is 
 off with `hud.enabled: false` or `python -m jarvis --no-hud`. It only listens on your own PC
 (127.0.0.1), and pictures of your screen are kept in memory only while they are shown.
 
+### Changing his settings
+
+Press the button with two sliders at the top right, or say “show me your settings”. A page opens beside him with what
+people most often change: what he calls you, his voice, pace, colour and shape, how he listens, what comes up on his
+screen, which apps and models he uses, what he brings up by himself, and what he keeps. “Open your privacy settings”
+goes straight to one page, and Esc closes it.
+
+- Most changes count at once. The others say “From his next start”, with a button that starts him again. “Restart
+  yourself” does the same.
+- Some can be said: “set your pace to 1.3”, “turn off your entrance”, “set your quiet hours from to 10 pm”.
+- They are kept in `settings.yaml` in his folder, over `config.yaml`, and updates leave that file alone. “Put this page
+  back as it came” takes one page's changes out of it.
+- “Open settings” still opens the computer's own settings.
+- Everything else is in `config.yaml`. To put more on the page, add a line to `PAGES` in `jarvis/settings.py`.
+
 ## Asking about what's on the screen
 
 Ask about anything you can see: "what does this error mean?", "help me with this question", "is this answer right?",
@@ -152,7 +170,7 @@ Straight after, "and the next one?" makes him look again.
 
 - He only looks. If you want something done about it ("click OK for me"), ask, and that is the next section.
 - He sees the whole monitor your front window is on. His own window moves aside if it's in front, then comes back.
-- The picture goes to Claude Fable (or ChatGPT, without Claude) and is deleted from your PC straight after. He won't
+- The picture goes to Claude Opus (or ChatGPT, without Claude) and is deleted from your PC straight after. He won't
   look while a password manager is in front.
 - Settings are under `screen_help:` in `config.yaml`. Switching off `actions: screen:` switches
   this off too, so no picture of your screen is ever taken.

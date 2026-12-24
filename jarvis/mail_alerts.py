@@ -108,8 +108,10 @@ class MailAlerts:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps({"people": [{**p, "since": p["since"].isoformat()} for p in self.people],
-                                             "told": self.told[-KEEP_TOLD:], "taught": self.taught}, ensure_ascii=False), encoding="utf-8")
+            new = self.path.with_suffix(".tmp")
+            new.write_text(json.dumps({"people": [{**p, "since": p["since"].isoformat()} for p in self.people],
+                                      "told": self.told[-KEEP_TOLD:], "taught": self.taught}, ensure_ascii=False), encoding="utf-8")
+            new.replace(self.path)
         except OSError as e:
             print(f"(email heads-ups couldn't be saved: {e})")
 

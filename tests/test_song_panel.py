@@ -194,7 +194,7 @@ def test_the_powershell_ends_with_him():
     """It used to stay for ever, one more for each time he restarted."""
     import psutil
 
-    him = ("import os, psutil; from jarvis.song_panel import windows_songs; next(windows_songs()); "
+    him = ("import os, psutil; from jarvis.song_panel import windows_songs; songs = windows_songs(); next(songs); "  # kept, as it ends with the generator
            "print([c.pid for c in psutil.Process().children() if 'powershell' in c.name().lower()][0], flush=True); os._exit(0)")
     pid = int(subprocess.run([sys.executable, "-c", him], capture_output=True, text=True, timeout=60).stdout)
     end = time.monotonic() + 15

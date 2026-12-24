@@ -363,3 +363,21 @@ def test_settings(tmp_path):
     assert make_sound(cfg, windows=FakeWindows()).speakers == ["JBL Clip 5"]
     cfg.raw["sound"]["enabled"] = False
     assert make_sound(cfg, windows=FakeWindows()) is None
+
+
+def test_music_is_turned_down_again_after_a_program_was_closed_while_the_user_talked(tmp_path):
+    s, w = sound(on=JBL, file=tmp_path / "d.json")
+    w.programs, w.playing = {"spotify": 1.0, "chrome": 0.5}, True
+    s.quieten()
+    del w.programs["spotify"]  # "close Spotify"
+    s.restore()
+    s.quieten()
+    assert w.programs == {"chrome": pytest.approx(0.075)}
+    w.programs["spotify"] = 0.15  # opened again, as Windows kept it
+    s.restore()
+    assert w.programs == {"chrome": 0.5, "spotify": 1.0}
+    w.programs = {"chrome": 0.0}  # nothing to turn down this time
+    s.quieten(); s.restore()
+    w.programs = {"chrome": 1.0}
+    s.quieten()
+    assert w.programs == {"chrome": pytest.approx(0.15)}

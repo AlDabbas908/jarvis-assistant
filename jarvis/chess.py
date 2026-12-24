@@ -459,6 +459,8 @@ class Chess:
         w = words[0]
         if w in ("left", "right"):
             return self._on_side(moves, w)
+        if w in {name(m[1]) for m in moves} and len({m[1] for m in moves}) == len(moves):  # "Your knight can go to e5 or c5": where to
+            return [m for m in moves if w == name(m[1])]
         return [m for m in moves if w == name(m[0]) or _FILE.get(w) == name(m[0])[0] or _RANK.get(w) == name(m[0])[1] or _PIECE.get(w) == self.board.at[m[0]].upper()
                 or w in ("kingside", "short") and m[1] > m[0] or w in ("queenside", "long") and m[1] < m[0]]
 

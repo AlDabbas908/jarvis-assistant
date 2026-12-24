@@ -231,13 +231,13 @@ def test_uses_the_warm_codex_when_there_is_one():
 def test_codex_exec_gets_the_image(monkeypatch, tmp_path):
     from jarvis import codex_backend as cb
 
-    def run(args, **kw):
+    def run(args, prompt, **kw):
         assert f"--image={tmp_path / 's.png'}" in args and args[-1] == "-"
         Path(args[args.index("--output-last-message") + 1]).write_text("ok")
         return type("P", (), {"returncode": 0, "stderr": "", "stdout": ""})
 
     monkeypatch.setattr(cb, "find_codex", lambda c: "codex")
-    monkeypatch.setattr(cb.subprocess, "run", run)
+    monkeypatch.setattr(cb, "_run", run)
     assert cb.run_codex("hi", model="m", workdir=tmp_path, images=[tmp_path / "s.png"]) == "ok"
 
 

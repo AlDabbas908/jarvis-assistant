@@ -95,6 +95,12 @@ def test_no_answers_other_questions_too(said):
     assert confirm_reply(said, False, "Shut down the PC?") != "yes"
 
 
+@pytest.mark.parametrize("said", ["wait a second", "Hold on a minute.", "just a moment", "okay, one second", "give me a minute please"])
+def test_a_moment_is_a_no_and_no_change(said):
+    assert confirm_reply(said, True) == confirm_reply(said, False, "Close Word?") == "no"
+    assert confirm_reply("wait a second, change the subject", True) == "change"
+
+
 @pytest.mark.parametrize("said", ["no, 9", "no, 9 o'clock", "yes, at 5"])
 def test_a_number_is_a_change(said):
     assert confirm_reply(said, False, "Move padel to 8?") == "change"
@@ -262,12 +268,11 @@ def test_a_yes_to_a_question_about_a_message_from_before_says_which(monkeypatch)
 def test_by_name_and_in_arabic(said, sends):
     from test_voice_loop import CFG, Ask
 
-    from jarvis.arabic import quickly
     from jarvis.brain import Brain
 
     r = waiting()
     brain = Brain(CFG, ask=Ask("I can't help with that."), actions=r)
     if said.startswith("Friday"):
         brain.cast.handle("Hey Friday")
-    assert brain.instant(quickly(said))
+    assert brain.instant(brain.tongues.quickly(said))
     assert sent(r) is sends and not r.awaiting()

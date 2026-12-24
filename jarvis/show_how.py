@@ -64,7 +64,8 @@ _DOES = re.compile(r"(?:change|turn (?:on|off)|switch|enable|disable|export|impo
                    r"cut|copy|paste|move|undo|find|search|reset|cancel|unsubscribe|post|reply|attach|submit|hand in|highlight|bookmark|translate|transfer)\b")
 _NOT_HERE = re.compile(r"\b(?:equations?|integrals?|integrate|derivatives?|differentiate|fractions?|vectors?|matri(?:x|ces)|logarithms?|proof|prove|theorem|hypothesis|formula for|essay|thesis|paragraph|"
                        r"moles?|molar|experiment|circuits?|forces?|titration|reaction|electrons?|enzymes?|supply|demand|elasticity|triangles?|quadratics?|inequalit(?:y|ies)|sequence|series|probabilit(?:y|ies)|"
-                       r"tyres?|tires?|recipe|cook|tie|shoelaces?|a punch|numbers in my head|heat|energy|energies|units?)\b")
+                       r"tyres?|tires?|recipe|cook|tie|shoelaces?|a punch|numbers in my head|heat|energy|energies|units?)\b"
+                       r"|\b(?:your|jarvis(?:'s)?) (?:\w+ ){0,3}(?:settings|preferences|options)(?: (?:page|screen|panel))?$")  # his own (settings.py)
 
 _LEAD = r"(?:(?:ok|okay|right|so|and|yes|yeah|sorry|hey|jarvis|sir|um|uh|alright|well|no|wait|now|but|please) )*"
 _NEXT = re.compile(_LEAD + r"(?:done|(?:the )?next(?: (?:step|one|bit))?|what(?:'s| is)? (?:the )?next(?: step)?|now what|what now|then what|and then|(?:i(?:'ve| have)? )?(?:did|done|clicked|pressed|opened|typed) (?:it|that|on it|on that)|"

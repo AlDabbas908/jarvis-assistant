@@ -353,7 +353,7 @@ def make_solids(cfg, services) -> Solids | None:
         return None
     claude = c.get("claude") or {}
     route = Route("model_3d", "Building something in 3D", str(c.get("model", "gpt-6.2-sol")), str(c.get("effort", "low")), fast=bool(c.get("fast", True)),
-                  claude_model=str(claude.get("model", "fable")), claude_effort=str(claude.get("effort", "low")), prefer=str(c.get("prefer", "claude")))
+                  claude_model=str(claude.get("model", "opus")), claude_effort=str(claude.get("effort", "low")), prefer=str(c.get("prefer", "claude")))
 
     def ask(prompt: str, schema: dict) -> str:
         chosen, _ = services.choose(route, "")

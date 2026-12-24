@@ -42,6 +42,7 @@ from jarvis.codex_backend import CodexError
 from jarvis.config import load_config
 from jarvis.hud.stage import Stage
 from jarvis.notes import Notes
+from jarvis.other_computer import parse
 from jarvis.own_name import after_name, fix_own_name
 from jarvis.reminders import Reminders
 from jarvis.school import fix_levels
@@ -336,6 +337,31 @@ class Speaker:
 
     def say(self, text):
         self.said += [text] if isinstance(text, str) else list(text)
+
+
+class There:
+    """His other computer, on and linked, which does what it is asked and says so."""
+
+    def __init__(self, calls):
+        self.calls = calls
+
+    def about(self):
+        return "the user's Mac"
+
+    def pass_on(self, text):
+        self.calls.append(("there", text))
+        return f"On your Mac: {'Opening Google Chrome' if 'chrome' in text.lower() else 'Done'}."
+
+    def handle(self, text):
+        want = parse(text)
+        return self.pass_on(want.text) if want and want.kind == "ask" else None
+
+    card, last = None, {}
+
+    def __getattr__(self, name):  # nothing is being asked, or going on there
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *a, **k: None
 
 
 class Turn:
@@ -1075,6 +1101,8 @@ def talk(name: str, only: str = "") -> tuple[str, list[str]]:
 
     jarvis.files._created = lambda st: st.st_mtime  # the stand-in files were all really made just now
     brain, log = make(Path(tempfile.mkdtemp()), only)
+    if name == "real_mac":
+        brain.other = brain.actions.other = There(brain.actions.pc.calls)
     if name == "revision":
         brain.quiz.record.add({"subject": "Chemistry", "topic": "ionic bonding", "question": "What holds an ionic lattice together?"}, 0.0)
     hands, out, wrong = brain.actions, [f"===== {name}"], []

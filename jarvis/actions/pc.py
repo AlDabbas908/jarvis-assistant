@@ -69,7 +69,7 @@ def parse_keys(combo: str) -> list[int]:
 
 EXE_NAMES = {"word": "winword", "powerpoint": "powerpnt", "microsoft edge": "msedge", "edge": "msedge",
              "google chrome": "chrome", "microsoft teams": "ms-teams", "teams": "ms-teams", "file explorer": "explorer",
-             "visual studio code": "code"}
+             "visual studio code": "code", "paint": "mspaint", "task manager": "taskmgr"}
 
 
 def pick_window(want: str, windows: list[tuple[int, str, str]]) -> int | None:
@@ -139,10 +139,11 @@ def match_processes(want: str, running: list[str]) -> list[str]:
     ("steam" -> steamwebhelper.exe). Never helpers other programs rely on: "close code" must not
     reach codex.exe (which answers for Jarvis), nor "close edge" every app's web view."""
     names_ = {n for n in running if n and n.lower() not in PROTECTED}
-    exact = {n for n in names_ if n.lower().removesuffix(".exe") == want}
-    return sorted(exact or {n for n in names_ if len(want) >= 5 and n.lower().startswith(want)})
+    exact = {n for n in names_ if n.lower().removesuffix(".exe").removeprefix("microsoft.") == want}
+    return sorted(exact or {n for n in names_ if len(want) >= 5 and n.lower().startswith(want) and n.lower() not in OWN_APPS})
 
 
+OWN_APPS = {"photoshop.exe", "notepad++.exe"}  # not Photos, nor Notepad
 PROTECTED = {"codex.exe", "msedgewebview2.exe", "explorer.exe", "python.exe", "pythonw.exe"}
 
 
@@ -165,6 +166,7 @@ class WindowsPC:
         self._sound = None  # Windows' sound settings, once muting needs them
         self._apps: list[dict] | None = None
         self._apps_lock = threading.Lock()
+        self._awake = None    # what keeps the computer awake, once asked for
         self._leaving: threading.Timer | None = None  # a shutdown or the like about to happen
         self.heard_file = cache_file.with_name(".jarvis_heard_as.json") if cache_file else None
         self._heard_as: dict[str, str] = {}  # misheard names, once the user has said what they meant
@@ -193,6 +195,8 @@ class WindowsPC:
             try:
                 out = self._powershell("Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress", 30)
                 data = json.loads(out) if out.strip() else []
+                if not data:  # it went wrong: there is always something in there
+                    raise ValueError("no apps")
                 self._apps = [data] if isinstance(data, dict) else list(data)
                 if self.cache_file:
                     self.cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -256,6 +260,8 @@ class WindowsPC:
             return None
         if (mine := self.profiles.match(what)):
             return "profile", what.removeprefix("my ").removeprefix("the "), " ".join((mine[0].name, mine[1])).strip()
+        if self.profiles.unset(what):  # one the user hasn't said is theirs yet
+            return "which profile", what, ""
         if (s := names.find_setting(what)):
             return "setting", what, s
         if (f := names.find_folder(what)):
@@ -280,8 +286,12 @@ class WindowsPC:
             return "path", p.name or str(p), str(p)
         return None
 
+    def _found(self, what: str) -> tuple[str, str, str] | None:
+        """resolve, looking again if need be: it may have been installed since he started."""
+        return self.resolve(what) or (self.refresh_apps() or None) and self.resolve(what)
+
     def open(self, what: str) -> str:
-        found = self.resolve(what)
+        found = self._found(what)
         if not found:
             raise ActionError(f"I couldn't find an app, folder or site called {what}.")
         kind, name, target = found
@@ -293,6 +303,8 @@ class WindowsPC:
             subprocess.Popen(["explorer.exe", target], creationflags=NO_WINDOW)
         elif kind == "profile":
             open_in(*self.profiles.match(what))
+        elif kind == "which profile":
+            raise ActionError("I don't know yet which browser profile is yours. Ask me to open it by itself first.")
         elif kind == "website":
             self._browse(target)
         elif kind == "path" and _is_program(Path(target)):
@@ -305,6 +317,9 @@ class WindowsPC:
         if not re.match(r"https?://", url):
             url = names.find_website(url) or ("https://" + url.strip())
         self._browse(url)
+
+    def open_profile(self, profile, url: str = ""):
+        open_in(profile, url)
 
     def _browse(self, url: str):
         """Open an address in the browser: in the user's own profile, if it's one of that profile's sites."""
@@ -385,7 +400,9 @@ class WindowsPC:
         user32.GetWindowTextW(window, title, 300)
         user32.GetClassNameW(window, kind, 100)
         user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-        if kind.value in ("Progman", "WorkerW", "Shell_TrayWnd") or owner.value == os.getpid():
+        from .windows import is_display
+
+        if kind.value in ("Progman", "WorkerW", "Shell_TrayWnd") or owner.value == os.getpid() or kind.value.startswith("Chrome_WidgetWin") and is_display(title.value):
             return ""  # the desktop, the taskbar or Jarvis himself
         user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
         return title.value or "it"
@@ -441,7 +458,8 @@ class WindowsPC:
 
         want = names._norm(names.APP_ALIASES.get(names._norm(name), name))
         want = EXE_NAMES.get(want, want).replace(" ", "")
-        found = match_processes(want, [p.info.get("name") or "" for p in psutil.process_iter(["name"])])
+        there = [p.info.get("name") or "" for p in psutil.process_iter(["name"])]
+        found = match_processes(want, there) or (match_processes("olk", there) if want == "outlook" else [])  # the new Outlook
         if self._shared(found) and not self.own_chrome.others():
             return []  # only Jarvis's own Chrome is running
         return [p for p in found if self._but_his_window(p) != []]
@@ -570,6 +588,25 @@ class WindowsPC:
         import ctypes
 
         ctypes.windll.user32.LockWorkStation()
+
+    def locked(self) -> bool:
+        """Whether the computer's own lock screen is up. On Windows a picture of the screen can't be taken then, which says so."""
+        return False
+
+    def keep_awake(self, what: str, minutes: int = 0, vorssaint: bool = False) -> str:
+        """on, off or status. Returns what to say."""
+        if self._awake is None:
+            self._awake = self._awake_with()
+        return self._awake.act(what, minutes, vorssaint)
+
+    def _awake_with(self):
+        from ..keep_awake import KeepAwake
+
+        return KeepAwake()
+
+    def ask_for_control(self) -> str:
+        """Have the system ask the user for what he needs to work the screen. What to say if anything is missing, else ""."""
+        return ""
 
     def power(self, what: str, after: float = 10):
         """Shut down, restart, sleep, hibernate or sign out, `after` seconds from now unless cancel_power() comes first.

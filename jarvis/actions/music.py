@@ -14,6 +14,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from ..commands import without_here
 from . import playlists
 from .pc import IS_WINDOWS, ActionError, _to_front
 
@@ -22,6 +23,11 @@ IDLE = re.compile(r"spotify( (premium|free))?", re.I)  # the title when nothing 
 _PLAY = re.compile(r"(?:play|put on|stick on)(?: me)? (?P<what>.+?)(?P<where> (?:on|in|from) (?:my )?spotify)?", re.I)
 _NOT_MUSIC = re.compile(r"\b(youtube|videos?|movie|film|episode|netflix|game|games|chess|with me|again|next|previous|last|it|that|this|and|then|"
                         r"pause|on the tv|trailer|twitch|chrome)\b", re.I)
+
+# Said in full, these are something else to play or to put on, and hardly ever a song.
+_ELSE = re.compile(r"(?:(?:a|another|the|some|my) )?(?:round of .+|trivia(?: .+)?|quiz(?: .+)?|charades|(?:twenty|20) questions|voice ?mails?|recordings?|.+ recording|voice (?:notes?|messages?)|"
+                   r"(?:first|second|third|fourth|fifth|other) one|message from .+)|from (?:the )?(?:beginning|start|where .+)|against (?:me|you)|as (?:white|black)|"
+                   r"(?:the )?(?:subtitles|captions|kettle|heating|tv|telly|do not disturb|night light|airplane mode|full ?screen|other screen|(?:dark|light|focus|silent|quiet|night) mode)", re.I)
 
 _ADDRESS = re.compile(r"(?:spotify:|https://open\.spotify\.com/(?:intl-\w+/)?)(?P<kind>playlist|album|artist)[:/](?P<id>[A-Za-z0-9]{22})\b\S*")
 
@@ -118,10 +124,11 @@ _PLAYLIST = re.compile(r"(?:play|put on|stick on|start|put)(?: me)? (?P<what>(?:
 
 def wanted(text: str) -> str | None:
     """What to play for a plain "play ...", or None if it may not be music."""
+    text = without_here(text)
     if (m := _PLAYLIST.fullmatch(text.strip(" .!?"))) and not re.search(r"\b(?:and|then|youtube)\b", m["what"], re.I):
         return m["what"]
     m = _PLAY.fullmatch(text.strip())
-    if not m or len(m["what"].split()) > 10 or (not m["where"] and _NOT_MUSIC.search(m["what"])):
+    if not m or len(m["what"].split()) > 10 or (not m["where"] and (_NOT_MUSIC.search(m["what"]) or _ELSE.fullmatch(m["what"].strip(" .")))):
         return None
     what = re.sub(r"^(?:some|a bit of|a little|the song|the album|the artist|songs? by|music by|(?:some|something) by) ", "", m["what"], flags=re.I)
     what = re.sub(r"^(?:songs?|music|something) by ", "", what, flags=re.I)
@@ -288,6 +295,8 @@ def _kept(pc):
 def _own_playlist(pc, what: str, hint: bool = False) -> str | None:
     """The user's playlist called that. None: search for it instead, which is never done for "my ... playlist"."""
     asked = playlists.says_playlist(what)
+    if asked:
+        what = re.sub(r"^(?:(?:some|a few|any) )?(?:music|songs?|tunes|tracks|something) (?:from|off|on|in) (?=(?:my|the|our) )", "", what, flags=re.I)
     name, known = playlists.bare(what), playlists.load(_kept(pc))
     if asked and not name:
         raise ActionError("Which playlist?")

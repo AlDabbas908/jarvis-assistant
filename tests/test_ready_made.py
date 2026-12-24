@@ -184,10 +184,17 @@ class MusicPC(FakePC):
 
 @pytest.mark.parametrize("said,what", [
     ("play some Drake", "Drake"), ("Play Blinding Lights by The Weeknd", "Blinding Lights by The Weeknd"), ("play my gym playlist on Spotify", "my gym playlist"),
-    ("put on songs by Fairuz", "Fairuz"), ("play music", None), ("play", None), ("play the next song", None), ("play it again", None),
+    ("put on songs by Fairuz", "Fairuz"), ("Now play some Frank Ocean on this computer", "Frank Ocean"), ("play Drake on this PC.", "Drake"), ("play music", None), ("play", None), ("play the next song", None), ("play it again", None),
     ("play a video about padel", None), ("play lofi on YouTube", None), ("play chess with me", None), ("play Drake and turn it up", None)])
 def test_what_to_play(said, what):
     assert music.wanted(said) == what
+
+
+@pytest.mark.parametrize("said", ["play trivia", "play a round of trivia", "play twenty questions", "play the second one", "play my voicemail", "play the message from Omar",
+                                  "play from the beginning", "put on subtitles", "put on do not disturb", "put on dark mode", "put on the kettle"])
+def test_what_is_no_music_isnt_looked_for_in_spotify(said):
+    assert music.wanted(said) is None
+    assert music.wanted("play Twenty One Pilots") == "Twenty One Pilots" and music.wanted("play Dark Mode on Spotify") == "Dark Mode"
 
 
 def test_music_plays_at_once_but_games_are_not_music():
@@ -257,6 +264,18 @@ def test_your_own_playlist_by_name(heard, meant):
     names = playlists.names_in(LIBRARY)
     assert "Graduation" not in names and "Drake" not in names
     assert playlists.find(playlists.bare(heard), names) == ((meant, []) if isinstance(meant, str) else (None, meant))
+
+
+def test_a_playlist_named_in_another_alphabet():
+    names = ["أغاني قديمة", "Музыка", "夜の散歩", "Smørrebrød", "Gym Mix"]
+    assert [playlists.find(playlists.bare(f"my {n} playlist"), names) for n in names] == [(n, []) for n in names]
+    assert playlists.find("jazz", names) == (None, [])
+
+
+def test_songs_from_a_playlist_are_that_playlist(monkeypatch, tmp_path):
+    pc = spotify(monkeypatch, tmp_path)
+    for said in ("play some music from my gym mix playlist", "play something from the Gym Mix playlist", "play a few songs off my gym mix playlist"):
+        assert music.play(pc, music.wanted(said)).startswith("Playing Gym Mix")
 
 
 @pytest.mark.parametrize("said,what", [

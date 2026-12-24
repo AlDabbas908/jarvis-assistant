@@ -110,6 +110,7 @@ class Voice:
     pace: float = 0.97    # how fast it comes out in the end, beside Jarvis
     loud: float = 1.25    # this voice is the quieter one: as loud as Jarvis
     arabic: str = "lv_female"  # when she speaks Arabic (arabic_voice.VOICES)
+    woman: bool = True         # and any other language (tongue_voice.py)
 
     @property
     def stand_in(self) -> "Voice":

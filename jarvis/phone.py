@@ -455,6 +455,7 @@ class Phone:
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone."""
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
         out: queue.Queue = queue.Queue()
+        hung_up = threading.Event()
 
         def work():
             with self._turn:
@@ -462,6 +463,7 @@ class Phone:
                 self._board = (before or {}).get("key"), None
                 self.speaker.new_turn(wanted, ahead)
                 self.speaker.send, self._now = out.put, out
+                self.speaker.gone = hung_up.is_set()
                 try:
                     if not allowed():  # disconnected while it waited for its turn
                         return
@@ -490,16 +492,22 @@ class Phone:
                     self._now, self.speaker.send = None, lambda line: None
                     out.put(None)
         threading.Thread(target=work, name="phone", daemon=True).start()
-        while True:
-            try:
-                line = out.get(timeout=5)
-            except queue.Empty:
-                yield b"\n"
-                continue
-            if line is None:
-                yield b'{"done": true}\n'
-                return
-            yield json.dumps(line).encode("utf-8") + b"\n"
+        try:
+            while True:
+                try:
+                    line = out.get(timeout=5)
+                except queue.Empty:
+                    yield b"\n"
+                    continue
+                if line is None:
+                    yield b'{"done": true}\n'
+                    return
+                yield json.dumps(line).encode("utf-8") + b"\n"
+        except GeneratorExit:  # closed, as it hung up. His voice may be for another request by now
+            hung_up.set()
+            if self._now is out:
+                self.speaker.gone = True
+            raise
 
     # ---------- the server ----------
     def start(self):
@@ -665,7 +673,7 @@ class Phone:
                         self.wfile.write(line)
                         self.wfile.flush()
                 except OSError:  # it hung up. What was asked is still done, and the answer kept for when it is back
-                    phone.speaker.gone = True
+                    lines.close()
 
         try:
             self.server = Line(("127.0.0.1", self.local), Handler)

@@ -35,19 +35,23 @@ Ask him "**what can you do?**" and he shows you, with things to click.
 
 ## Install
 
-You need Windows 10 or 11, or a Mac with macOS 13 or newer, a microphone and speakers, about 5 GB of space, and your own **ChatGPT or
+You need Windows 10 or 11, or a Mac with macOS 13 or newer, about 5 GB of space, a microphone and speakers (without them you type, and read his answers), and your own **ChatGPT or
 Claude account**. One is enough. Claude needs a paid plan. A free ChatGPT account works, with simpler answers.
 
 **Windows**
 
 1. Download `Jarvis-Setup.exe` from the [latest release](../../releases/latest) and open it.
 2. Windows may say "Windows protected your PC", because the installer isn't signed. Press **More info**, then **Run anyway**.
-3. Press Install. He opens, and leads you through the rest by voice.
+3. Press Next and let it finish. He opens, and leads you through the rest by voice.
 
 **Mac**
 
 1. Open Terminal: press Command Space, type Terminal and press Return.
-2. Copy the one line for Macs from the [latest release](../../releases/latest), paste it there and press Return.
+2. Paste this line there and press Return:
+
+   ```sh
+   curl -fsSL https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/install-mac.sh | bash
+   ```
 
 He opens each sign-in page for you, and you sign in on the maker's own page, so he never sees a password. Leave out what you don't use.
 
@@ -74,7 +78,8 @@ Each page of the [guide](docs/README.md) says what a feature reads, keeps and se
 - **He makes mistakes.** He can mishear, and models get facts wrong. Listen to what he reads back before you say yes.
 - **Watch him when he uses the mouse and keyboard himself.** There, asking before he sends or buys relies partly on the model noticing. Move the
   mouse or press Esc to stop him.
-- **English first.** He also speaks Arabic, though he mishears it more.
+- **English first.** He also speaks Spanish, French, German, Italian, Portuguese and Arabic once you switch them on, though he mishears
+  Portuguese and Arabic more.
 - **Some things need a certain app.** On Windows, email and the calendar need the classic Outlook, not the new one. Timetables and
   homework come from Toddle, if your school uses it.
 - **Keep it personal.** Everyone needs their own account and their own Jarvis. See [Honest limits](docs/models.md#honest-limits).

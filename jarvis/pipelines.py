@@ -32,13 +32,13 @@ from .actions.runner import TOOLS, Action, plain, tidy
 FIELDS = ("target", "text", "to", "subject", "count")
 # Written or dated afresh every time, so never replayed word for word.
 WRITTEN = {"email_draft", "email_reply", "calendar_add", "calendar_change", "calendar_delete", "calendar_free", "calendar_find", "reminder", "show_card", "project_ask", "project_send",
-           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "saved_check", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "research", "use_skill", "use_plugin", "repeat", "send_later", "orders", "track", "watch_page", "make_playlist", "pictures", "model_3d", "globe", "shown_task"}
+           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "saved_check", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "research", "use_skill", "use_plugin", "repeat", "send_later", "orders", "track", "watch_page", "make_playlist", "pictures", "model_3d", "globe", "shown_task", "other_computer"}
 # Everyday jobs whose words are new each time. One pipeline each, whatever the topic: what is worth
 # learning is how the user likes them done.
 HABITS = {"email_draft": "sending an email", "email_reply": "replying to an email", "calendar_add": "adding to your calendar"}
 EMAILS = {"email_draft", "email_reply"}
 # Tools whose target says what kind of task it is ("open Toddle" isn't "open Word").
-READY_MADE = {"shown_task", "file_job", "watch_page", "make_playlist", "pictures", "model_3d", "globe", "gta", "lights", "school", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "research", "use_skill", "use_plugin", "orders", "track"}  # Jarvis comes knowing these, so one alone is nothing to learn
+READY_MADE = {"other_computer", "shown_task", "file_job", "watch_page", "make_playlist", "pictures", "model_3d", "globe", "gta", "lights", "school", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "research", "use_skill", "use_plugin", "orders", "track"}  # Jarvis comes knowing these, so one alone is nothing to learn
 TARGET_IS_KIND = {"arrange_windows", "open", "open_url", "switch_to", "close_app", "press_keys", "volume", "media", "sound_output", "own_sound", "pc_health", "own_version", "power", "display", "lights"}
 # Requests that lean on the conversation or the moment can't start a pipeline by themselves.
 CONTEXT = set("it that this them those these he she him her they again same another earlier previous one ones other second third".split())

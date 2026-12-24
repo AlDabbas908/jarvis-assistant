@@ -596,10 +596,14 @@ class Memory:
         facts, waiting = list(self.facts), list(self.waiting)
         self.facts = [f for f in facts if f.item != said["id"]]
 
-        def restore():
-            self.facts, self.waiting = facts, waiting
+        gone = [f for f in facts if f.item == said["id"]]
         self.waiting = [w for w in waiting if w["id"] != said["id"]]
-        return self._told([said["text"]], restore)
+        return self._told([said["text"]], lambda: self._restore(facts, waiting, gone))
+
+    def _restore(self, facts: list[Fact], waiting: list[dict], gone: list[Fact]):
+        """Put these facts back where they were, and keep what has been learned since."""
+        self.facts = [*(f for f in facts if f in gone or f in self.facts), *(f for f in self.facts if f not in facts)]
+        self.waiting = [*waiting, *(w for w in self.waiting if w not in waiting)]
 
     def _forget(self, what: str, about: bool) -> str | None:
         """ "Forget that I play padel" or "forget about padel". None if nothing here is about it."""
@@ -618,18 +622,20 @@ class Memory:
             lines = [n for n in noted if score(n) >= best]
             self.facts = [f for f in facts if f not in gone]
             before = self.notes.drop(lines) if lines else None
+            left = self.notes._raw() if lines else ""
 
             def restore():
-                self.facts, self.waiting = facts, waiting
+                self._restore(facts, waiting, gone)
                 if before is not None:
-                    self.notes.put(before)
+                    self.notes.put_back(before, left)
             unlearned = [] if gone or lines else [w["text"] for w in waiting if score(w["text"]) >= best]
             return self._told([*(f.text for f in gone), *lines, *unlearned], restore)
         note = parse_remember(f"remember that {what}") if self.notes and not about else None
         if note and note[1]:  # "forget that Lina is my cousin"
             before = self.notes.drop_about(note[1], note[2])
             if before is not None:
-                return self._told([f"{note[1]}, {note[2]}"], lambda: self.notes.put(before))
+                left = self.notes._raw()
+                return self._told([f"{note[1]}, {note[2]}"], lambda: self.notes.put_back(before, left))
         return None
 
     def _put_back(self) -> str | None:

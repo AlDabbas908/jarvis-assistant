@@ -11,11 +11,14 @@ import re
 import sys
 import threading
 import time
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 from .. import release
 from ..config import read_settings, save_settings
+from ..interpreter import asked_for
 from . import choices, finish, folder, keep, kept, lines, places
 from .accounts import ChatGPT, Claude
 from .sound import Sound, open_settings
@@ -43,7 +46,8 @@ class Setup:
         self.others = _others(cfg, mac) if others is None else others
         self.every = [*self.accounts, *self.others]
         self.sound = sound or Sound(cfg)
-        self._open_window = open_window
+        self._open_window = open_window or self._in_his_own
+        self.window = None              # his own window, on Windows
         self.port = int((cfg.raw.get("hud") or {}).get("port", 7777))
         self.vaults = importlib.util.find_spec("jarvis.vault_maker") is not None  # made for them once he is running
         self.permissions = _permissions(mac_steps) if mac else []
@@ -109,6 +113,10 @@ class Setup:
             self.sound.again()
         elif what == "settings":
             open_settings(str(sent.get("page")))
+        elif what == "browse":          # in their own browser, where they are signed in, and not in this window
+            page = str((account.join if sent.get("page") == "join" else account.link) or "") if account else ""
+            if page.startswith("https://"):
+                webbrowser.open(page)
         elif what == "allow":
             self._allow()
         elif what == "keep":
@@ -137,9 +145,11 @@ class Setup:
         save_settings(choices.on_a_mac(chosen) if self.mac else chosen)
         self.at, self.passed, self.skipped = "", [], set()
         self._keep()
-        finish(self.cfg, answers, choices.left_to_do(answers, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others)))
+        finish(self.cfg, answers, choices.left_to_do({**answers, "typed": answers["typed"] or self.sound.mic == "none"}, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others)))
         self.finished = True
         threading.Timer(0.8, self.over.set).start()  # once the page has been told
+        if self.window and (self.cfg.raw.get("hud") or {}).get("fullscreen", True):  # his display opens in it
+            threading.Thread(target=self.window.fill, args=(True,), daemon=True).start()
         return self.shown()
 
     def _installed(self) -> dict:
@@ -278,9 +288,20 @@ class Setup:
             if self.seen:
                 return
             time.sleep(0.2)
-        from ..hud import open_app_window
+        self._open_window(url)
 
-        (self._open_window or open_app_window)(url)
+    def _in_his_own(self, url: str):
+        """On Windows, the window he will have once he is running, but not filling the screen: sign-in pages open beside it. In the user's own
+        browser it could be hidden, as Edge covers everything with its own welcome when it is opened for the first time."""
+        from ..hud import browsers, open_app_window
+        from ..hud.window import AppWindow
+
+        if sys.platform == "win32":
+            window = AppWindow(SimpleNamespace(publish=lambda *a, **k: None), self.workspace / "window", fullscreen=False, browsers=browsers)
+            if window.open(url):
+                self.window = window
+                return
+        open_app_window(url)
 
     def serve(self):
         setup = self
@@ -372,7 +393,7 @@ def _as_set(cfg) -> dict:
     return {"name": raw.get("user_real_name"), "called": called, "level": level, "country": (raw.get("messages") or {}).get("country_code"),
             "extras": {"email": on("actions", "outlook") and on("actions", "email"), "whatsapp": on("messages") and on("messages", "whatsapp"),
                        "discord": on("messages") and on("messages", "discord"), "spotify": not raw.get("not_used"), "toddle": on("toddle"),
-                       "arabic": on("arabic")},
+                       "arabic": on("arabic"), **dict.fromkeys(asked_for(raw.get("languages") or {}), True)},
             "typed": (raw.get("voice") or {}).get("input_mode") == "text"}
 
 

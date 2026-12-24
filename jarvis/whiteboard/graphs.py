@@ -449,6 +449,8 @@ def _per(a: str, b: str) -> str:
 def _times(a: str, b: str) -> str:
     if not a or not b:
         return a or b
+    if a == b:
+        return f"{a}²"
     known = {("s", "m/s"): "m", ("s", "m/s²"): "m/s", ("m", "N"): "J", ("s", "N"): "N s", ("s", "W"): "J", ("s", "A"): "C"}
     return known.get((a, b), f"{b} {a}")
 

@@ -64,6 +64,10 @@ class MacScreen:
     def prepare(self):
         """Get Jarvis's own display out of the way if it is on the main screen."""
         native.ax()
+        try:  # the job may come from the user's other computer, with this screen gone dark
+            subprocess.Popen(["caffeinate", "-u", "-t", "5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
         main = next(s["full"] for s in native.screens() if s["main"])
         for window, _ in hud_windows():
             x, y = native.rect_of(window)[:2]

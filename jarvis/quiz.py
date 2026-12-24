@@ -109,9 +109,9 @@ def key(text: str) -> str:
 
 def how_many(text: str, default: int = QUESTIONS) -> int:
     t = normalize(text)
-    m = re.search(rf"\b(\d+|{'|'.join(_NUMBERS)}) (?:\S+ ){{0,2}}?questions?\b", t)
-    if m:
-        n = int(m[1]) if m[1].isdigit() else _NUMBERS[m[1]]
+    said = re.findall(rf"\b(\d+|{'|'.join(_NUMBERS)})\b(?! (?:few|couple)\b)(?= (?:\S+ ){{0,2}}?questions?\b)", t)
+    if said:  # the last, as it is ten in "a ten question quiz" and "another ten questions"
+        n = int(said[-1]) if said[-1].isdigit() else _NUMBERS[said[-1]]
         return max(1, min(MOST, n))
     return min(3, default) if re.search(r"\b(?:quick|short) quiz\b", t) else default
 
@@ -234,9 +234,9 @@ class Quiz:
         tests knows when the user's tests are."""
         s = section or {}
         self.user, self.student, self.recent = user, about, recent
-        self.level = str(s.get("level", "IB Diploma") or "")
+        self.level = str(s.get("level") or "")
         self.default = max(1, min(MOST, int(s.get("questions", QUESTIONS) or QUESTIONS)))
-        c = s.get("claude", {"model": "fable", "effort": "low"}) or {}
+        c = s.get("claude", {"model": "opus", "effort": "low"}) or {}
         self.route = Route(ROUTE, "", str(s.get("model", "gpt-6.2-sol")), str(s.get("effort", "low")), fast=bool(s.get("fast", True)),
                            claude_model=str(c.get("model", "")), claude_effort=str(c.get("effort", "low")),
                            prefer=str(s.get("prefer", "claude")))

@@ -261,7 +261,7 @@ def show(talk: Talk, d: Device, rgb: tuple) -> bool:
         if at is None:
             continue
         m = d.modes[at]
-        m = replace(m, brightness=m.brightest if m.flags & BRIGHTNESS and d.active != at else m.brightness)
+        m = replace(m, brightness=m.brightest if m.flags & BRIGHTNESS and (d.active != at or not m.brightness) else m.brightness)
         if m.flags & PER_LED and d.colours:
             talk.set_mode(d, at, replace(m, colours_from=BY_LED))
             talk.set_colours(d, [rgb] * len(d.colours))

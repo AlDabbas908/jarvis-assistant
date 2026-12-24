@@ -53,9 +53,13 @@ def test_other_requests_are_left_alone(said):
     assert asked(said, KNOWN) is None
 
 
-@pytest.mark.parametrize("at,days", [("5:44 PM", 0), ("17:44", 0), ("Yesterday", 1), ("Monday", 2), ("Wednesday", 7), ("12/20/2026", 3), ("", None), ("junk", None)])
+@pytest.mark.parametrize("at,days", [("5:44 PM", 0), ("17:44", 0), ("Yesterday", 1), ("Monday", 2), ("Wednesday", 7), ("12/20/2026", 3), ("20/12/2026", 3), ("12/01/2027", None), ("10/04/2026", 80), ("", None), ("junk", None)])
 def test_how_long_ago_a_chat_was(at, days):
     assert days_ago(at, datetime(2026, 12, 23, 12)) == days
+
+
+def test_an_old_chat_on_a_pc_that_puts_the_day_first_isnt_new():
+    assert days_ago("10/02/2026", datetime(2026, 6, 23, 12)) == 133  # the 10th of February, not the 2nd of October still to come
 
 
 # ---------- stand-ins ----------

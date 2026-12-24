@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .commands import classify
-from .reminders import Reminder, _was, _yours, say_when, tidy
+from .reminders import Reminder, _was, _yours, minutes_past, say_when, tidy
 from .wake_up import described, film
 from .schedule import FRIDAY, RECURS, SHORTEST, WHEN, Rule, adjust, following, in_words, read
 
@@ -263,7 +263,7 @@ class Repeats:
             plain, self._style = film(text)  # "wake me up like Tony Stark every weekday at 7" (wake_up.py)
             text = plain if self._style else text
             t = _TAIL.sub("", _LEAD.sub("", tidy(text)))
-            said = self._answer(t, text) or self._manage(t) or self._remind_inside(t, text) or self._new(t, text)
+            said = self._answer(t, text) or self._manage(t) or self._remind_inside(minutes_past(t), text) or self._new(minutes_past(t), text)
             if said is None:
                 self._about = self._open = self._heard = None
             return said
@@ -628,7 +628,7 @@ class Repeats:
             if self.on:
                 raise NotUnderstood("That's one of my repeating jobs already, so I haven't set another.")
             do, now = do.strip().lower() or "add", self.now()
-            t = tidy(when)
+            t = minutes_past(tidy(when))
             if do == "add":
                 what, style = film(what)
                 remind = _REMIND.fullmatch(tidy(what))

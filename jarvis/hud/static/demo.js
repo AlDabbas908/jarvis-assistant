@@ -7,12 +7,13 @@
    project, project-reading, preview, preview-drawing (a Claude project and an idea of it, project_room.py),
    friday (there), friday-talking, handover, handback, friday-pushed-out, friday-back, friday-shutdown,
    figure (on his feet), figure-talking, figure-thinking, figure-table, stand, sit,
+   settings, settings-style, settings-privacy, settings-waiting (settings.js),
    helpers, helpers-standing, helpers-stars, helpers-table, show (one minute for a visitor). */
 
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
-const DEMO_ROUTES = [["chat", "gpt-6-luna", "low", "Small talk, quick facts, simple questions"], ["pc", "gpt-6.2-sol", "low", "Apps, Outlook and the screen", true],
-  ["writing", "gpt-6.2-sol", "low", "Emails, summaries, explanations", true], ["coding", "gpt-6.2-sol", "medium", "Code, scripts, formulas", true],
-  ["reasoning", "gpt-6.3-astra", "high", "Maths, planning, hard decisions", true]].map(([name, model, effort, description, fast]) => ({ name, model, effort, description, fast }));
+const DEMO_ROUTES = [["chat", "Everyday chat", "Small talk, quick facts and simple questions", "Claude Sonnet", "Answers quickly"], ["pc", "Doing things for you", "Apps, windows, music, messages, email and your calendar", "Claude Opus", "Answers quickly"],
+  ["writing", "Writing", "Emails, summaries and longer explanations", "Claude Opus", "Thinks first"], ["coding", "Code", "Scripts, formulas and fixing what doesn't run", "Claude Opus", "Thinks first"],
+  ["reasoning", "Hard questions", "Maths, planning and tricky decisions", "GPT-6.3 Astra", "Thinks hard"], ["show_how", "Showing you how", "Circling what to click, one step at a time", "Claude Opus", "Answers quickly"]].map(([name, title, about, by, how]) => ({ name, title, about, by, how }));
 /* A wet winter's day. It is always ten in the morning there, so that the line about it (weather_advice.py's own) fits. */
 const DEMO_HOURS = ([warm, cool], wet, icon = "partly") => [...Array(25)].map((_, h) => {
   const rain = Math.round(wet * Math.exp(-(((h - 16) / 2.2) ** 2))), sky = rain > 40 ? "rain" : h < 14 ? "clear" : icon;
@@ -112,6 +113,48 @@ function demoCard(what, n) {
   c.text = c.text.replace(/^- \[([ x])\]/gm, (m, x) => ++i === n ? `- [${x === " " ? "x" : " "}]` : m);
   demoStage({ panels: s.panels, card: c, card_at: s.card_at, card_count: s.card_count });
 }
+/* A few pages of them, with made-up answers. What is pressed changes here and nowhere else. */
+const DEMO_SETTINGS = () => {
+  const row = (key, title, help, kind, value, more = {}) => ({ key, title, help, kind, value, waits: false, ...more }), on = (key, title, help = "", value = true) => row(key, title, help, "switch", value);
+  const pick = (key, title, value, options, help = "") => row(key, title, help, "choice", value, { options }), slide = (key, title, help, value, low, high, step, unit) => row(key, title, help, "slider", value, { low, high, step, unit });
+  const ask = (key, title, help, say, button) => ({ key, title, help, kind: "action", say, button });
+  return { waiting: 0, can_restart: true, pages: [
+    { key: "you", title: "You", about: "What he calls you, and where you are.", rows: [row("user_name", "What he calls you", "Sir, boss, or your name.", "text", "sir"), row("user_real_name", "Your name", "For signing emails, and finding your own work among your files.", "text", "Alex Haddad"),
+      row("hud.city", "Your town", "For the weather. Empty, he guesses from your internet connection.", "text", "Amman"), pick("hud.units", "Temperatures in", "celsius", [["celsius", "Celsius"], ["fahrenheit", "Fahrenheit"]]),
+      pick("quiz.level", "Quizzes set at", "", [["", "Whatever suits"], ["IB Diploma", "IB Diploma"], ["A levels", "A levels"], ["GCSE", "GCSE"], ["University", "University"]]), ask("setup", "Accounts and microphone", "Signing in, and choosing what you use, as on the first day.", "Run your setup", "Run the setup")] },
+    { key: "style", title: "Name and style", about: "What he is called, how he sounds, and how he looks.", rows: [
+      row("known_as", "His name", "What you call him. One or two words.", "text", "Jarvis", { more: { names: ["Jarvis", "Nova", "Atlas", "Orion", "Juno", "Jasper", "Winston", "Edison"], how: "good", why: "It has a wake word made just for it." } }),
+      row("voice.kokoro_voice", "Voice", "", "choice", "bm_george", { options: [["bm_george", "George"], ["bm_fable", "Fable"], ["bm_daniel", "Daniel"], ["bm_lewis", "Lewis"], ["bf_emma", "Emma"], ["bf_isabella", "Isabella"], ["bf_alice", "Alice"], ["bf_lily", "Lily"], ["am_michael", "Michael"], ["am_fenrir", "Fenrir"], ["af_bella", "Bella"], ["af_nicole", "Nicole"]],
+        more: {"bm_george": "British, calm and deep", "bm_fable": "British, lighter", "bm_daniel": "British, clear and even", "bm_lewis": "British, low and slow", "bf_emma": "British, warm", "bf_isabella": "British, bright", "bf_alice": "British, crisp", "bf_lily": "British, soft", "am_michael": "American, steady", "am_fenrir": "American, strong", "af_bella": "American, lively", "af_nicole": "American, close to a whisper"} }),
+      slide("voice.speech_speed", "Pace", "How fast he talks.", 1.1, 0.7, 1.6, 0.05, "x"), slide("personality.humour", "Dry remarks", "How often he allows himself one.", 0.35, 0, 1, 0.05, "%"),
+      row("hud.colour", "Colour", "What he is made of. “Go violet” changes it until he starts again.", "colour", "gold", { options: [["gold", "Gold"], ["ice", "Ice blue"], ["violet", "Violet"], ["rose", "Rose"], ["white", "White"], ["#4fd67a", "Green"], ["#2fc98b", "Emerald"], ["#36c9b4", "Teal"], ["#3fdccf", "Turquoise"], ["#4fe0f2", "Cyan"], ["#8df0c0", "Mint"], ["#b6e84a", "Lime"], ["#ff7f6b", "Coral"], ["#e08a4f", "Copper"], ["#ee5fd6", "Magenta"], ["#7b7cff", "Indigo"], ["#a9c4e6", "Silver blue"]] }),
+      pick("hud.form", "Shape", "sphere", [["sphere", "Sphere"], ["figure", "Standing figure"]])] },
+    { key: "voice", title: "Listening", about: "When he listens, and how long he waits for you.", rows: [pick("voice.input_mode", "Talk to him by", "wakeword", [["wakeword", "Saying his name"], ["push_to_talk", "Pressing Enter"], ["text", "Typing only"]]),
+      on("voice.wake_on_name", "His name without “hey”", "“Jarvis, what's the time?” The first moment of what is said near him becomes text on this computer, and is forgotten."), slide("voice.silence_seconds", "Waits when you pause", "Longer if he cuts you off, shorter if he is slow to start.", 1.2, 0.6, 3, 0.1, "seconds"),
+      on("voice.barge_in", "Talk over him to stop him"), on("hud.sounds", "Tones when the microphone opens")] },
+    { key: "alerts", title: "Speaking up", about: "What he brings up by himself.", rows: [on("headsup.events", "Before calendar events"), slide("headsup.event_minutes", "How long before", "", 10, 1, 60, 1, "minutes"),
+      row("headsup.quiet_from", "Quiet from", "Nothing about news or your PC between these.", "time", "23:00"), row("headsup.quiet_until", "Quiet until", "", "time", "07:00"), on("guide.tips", "Tips", "One thing you haven't tried, now and then.", false)] },
+    { key: "privacy", title: "Privacy", about: "What he keeps, on this computer. What an answer needs goes to ChatGPT or Claude with your question.", rows: [on("memory.learn", "Learns about you", "From what you say. Never passwords, health, money or religion."), on("my_voice.enabled", "Only listens to you", "Once he knows your voice, he leaves other people and the TV alone.", false),
+      on("past_conversations.enabled", "Remembers past conversations", "“What did we talk about yesterday?”"), on("copied.enabled", "Remembers what you copied", "Until the end of the day, in memory only."), on("debug_log.enabled", "Keeps a log", "What you asked and what he answered, for two weeks. Past conversations need it.")] },
+    { key: "about", title: "About", about: "", rows: [ask("update", "Updates", "He looks only when you ask, and your settings stay.", "Is there an update?", "Look for one"), ask("restart", "Start him again", "A few seconds. Nothing is lost.", "Restart yourself", "Restart")] },
+  ] };
+};
+function demoSettings(page = "") {
+  data.settings = data.settings || DEMO_SETTINGS();
+  demoStage({ panels: ["settings"], settings: { page }, focus: "settings" });
+}
+function demoSet({ key, value, reset }) {
+  if (reset) data.settings = { ...data.settings, pages: data.settings.pages.map((p) => DEMO_SETTINGS().pages.find((x) => x.key === reset && x.key === p.key) || p) };
+  else {
+    const r = Settings.find(key), late = ["known_as", "voice.input_mode", "voice.barge_in", "past_conversations.enabled", "copied.enabled"].includes(key);
+    r.value = value;
+    if (key === "known_as") r.more = { ...r.more, how: "good", why: "It was heard well when it was tried." };
+    if (late) { r.waits = !r.waits; data.settings.waiting += r.waits ? 1 : -1; }
+    if (key === "hud.colour") demoStage({ panels: ["settings"], settings: hud.stage.settings, focus: "settings", colour: value });
+    if (key === "hud.form") demoStage({ panels: ["settings"], settings: hud.stage.settings, focus: "settings", form: value });
+  }
+  drawPanel("settings");
+}
 const heard = (text) => handle({ event: "heard", text, source: "voice" });
 const thinking = (model, route) => { handle({ event: "route", route, model }); handle({ event: "state", state: "thinking", model }); };
 const TABLE = "| Way | Price | Leaves | Time |\n|---|---|---|---|\n| JETT bus | 10 JD | 07:00 | 4 h |\n| Shared taxi | 15 JD | When full | 3 h 30 |\n| Hire car | 38 JD | Any time | 3 h 30 |\n| Flight | 52 JD | 18:40 | 55 min |\n\n**Cheapest:** the 07:00 bus, booked a day ahead.";
@@ -198,7 +241,48 @@ function demoHelpers(scene) {
     setTimeout(() => demoStop(job.id), 3000);
   }, 12000);
 }
+/* The page of what he knows (known.js), with things nobody said. A delete really takes them off it, until the page is loaded again. */
+const DEMO_KNOWN = (() => {
+  const rows = {
+    facts: ["I play padel on Sundays with Omar", "I'm vegetarian", "I revise best in the evening", "My cat is called Biscuit", "I'm learning to drive this summer"],
+    notes: ["Omar, my cousin, plays padel", "Lina: my sister, in Amman", "The gym on Rainbow Street"], people: ["Omar: 079 123 4567, discord omar_p", "Lina: +962 79 555 1234"],
+    places: ["Home: 12 Garden Street", "School: 40 Hill Road"], heard: ["“home are” is Omar"], habits: ["Obsidian, 14 times", "Spotify, 11 times"], time: ["5 h 10 min: Word 1 h 50 min, YouTube 1 h 5 min, Obsidian 58 min and more", "3 h 25 min: Rocket League 1 h 20 min, Chrome 44 min"],
+    talk: ["What's due this week? → Two things, sir. The Economics draft is due on Thursday.", "Play something calm → Evening Piano, sir."], deeds: ["Added Dentist to your calendar, Friday at 4 PM", "Sent Omar a WhatsApp message"],
+    reminders: ["Ring the dentist"], repeats: ["Read me my day"], jobs: ["Looked into the best second-hand bikes"], orders: ["A desk lamp from Lamps & Co, shipped"], phones: ["iPhone"],
+  };
+  const K = (key, group, title, what, unit = "thing", more = {}) => ({ key, group, title, what, unit, note: "", ask: "", each: true, off: false, trouble: false, shared: false, list: !!rows[key], ...more });
+  const kinds = [
+    K("facts", "you", "What I've picked up about you", "Lasting things you mentioned while talking to me, in your own words.", "thing", { shared: true }),
+    K("notes", "you", "What you told me to remember", "Your notes.md: names, places and whatever you said “remember” about.", "line", { shared: true }),
+    K("people", "you", "People you message", "Numbers and usernames I found or you gave me, in contacts.md.", "person"), K("places", "you", "Your places", "Where home and the other places are that I work out drives to.", "place", { shared: true }),
+    K("voice", "you", "How your voice sounds", "A row of numbers that tells your voice from others. No recording is kept.", "item", { there: true, note: "I learn it again as you talk to me, unless you switch that off." }),
+    K("heard", "you", "Names I misheard", "What I heard, and who or what you meant.", "name"), K("my_notes", "you", "Notes you spoke", ""),
+    K("talk", "did", "Our conversations", "What you asked and what I answered, for two weeks. Passwords, and what others wrote to you, are left out.", "day", { days: 9 }), K("habits", "did", "Your habits", "What you open and ask for, and when, over four weeks."),
+    K("time", "did", "Where your time went", "Minutes in each app, website and game, for two weeks.", "day"), K("deeds", "did", "What I did for you", "For “undo that” and “what did you do today?”, for two weeks."), K("study", "did", "Study sessions", ""), K("dictations", "did", "What you dictated", ""),
+    K("reminders", "asked", "Reminders, timers and alarms", "Those still to come.", "reminder", { shared: true, note: "These won't go off." }), K("repeats", "asked", "Jobs that repeat", "What I do or say by myself at set times.", "job", { shared: true, note: "I stop doing these." }), K("trips", "asked", "Trips", ""), K("bag", "asked", "Your school bag", ""),
+    K("orders", "found", "Parcels and subscriptions", "From the order emails in your mailbox.", "order"), K("jobs", "found", "Longer jobs", "What you had me research, write or run.", "job"), K("quiz", "found", "Quiz results", ""),
+    K("chrome", "in", "My own Chrome", "Where you signed in to WhatsApp, Outlook or Toddle for me.", "item", { there: true, ask: "Sign me out?", note: "This signs me out of all of them. WhatsApp on your phone may list me under Linked devices until you remove me there." }),
+    K("phones", "in", "Your phone", "Which phones may talk to me.", "phone", { each: false, ask: "Disconnect?", note: "No phone can reach me until you connect one again." }),
+  ];
+  const leaves = [["ChatGPT (OpenAI)", "What you asked, the last few things we said, your notes, what I've picked up about you, and what the question is about: an email, a chat, a note or a picture of your screen.", "When a request needs a model. It goes through your own ChatGPT account."],
+    ["Your other computer", "What the page marks as shared. It goes there through Syncthing, encrypted.", "While your memory is shared."], ["Open-Meteo", "Where you want the weather for, as a town or a point on the map.", "For the weather, a few times an hour."]].map(([to, what, when]) => ({ to, what, when }));
+  return { rows, kinds, leaves };
+})();
+async function demoKnown(path, what) {
+  const { rows, kinds, leaves } = DEMO_KNOWN;
+  if (what) {
+    for (const k of kinds) if (what.everything ? k.group !== "in" : what.kind === k.key) { if (what.ids) rows[k.key] = rows[k.key].filter((_, i) => String(i) !== what.ids[0]); else { delete rows[k.key]; k.there = false; } }
+    return { ok: true, said: what.everything ? "Deleted. What is left is where you're signed in." : "Deleted." };
+  }
+  const kind = path.split("kind=")[1];
+  if (kind) return { rows: (rows[kind] || []).map((text, i) => ({ id: String(i), text, when: ["Today", "Yesterday", "21 Dec", "19 Dec", "12 Dec"][i] })), more: 0, trouble: false };
+  return { groups: [["you", "About you"], ["did", "What you do and say"], ["asked", "What you asked me to keep"], ["found", "What I looked up or made"], ["in", "Sign-ins and your phone"]].map(([key, title]) => ({ key, title })), other: "Studio Mac", leaves,
+    kinds: kinds.map((k) => ({ ...k, there: !!(k.there || (rows[k.key] || []).length), count: rows[k.key] ? k.days || rows[k.key].length : null })),
+    stays: ["Sound from the microphone. It becomes words on this computer, and I don't keep or send the sound.", "Your voiceprint, your habits, where your time went and what you had open, unless you talk to me about them."] };
+}
+
 const SCENES = {
+  known() { heard("Show me what you know about me"); SCENES.idle(); Known.open(); },
   helpers() { demoHelpers("idle"); },
   "helpers-standing"() { demoHelpers("figure"); },
   "helpers-figure"() { demoHelpers("figure"); },
@@ -263,6 +347,10 @@ const SCENES = {
       card: { title: "Running a little late", kind: "email", to: "Omar", text: "Hi Omar,\n\nI'm running about ten minutes behind. Please start without me and I'll catch up when I get there.\n\nBest,\nSam" },
     });
   },
+  settings() { demoSettings(); },
+  "settings-style"() { demoSettings("style"); },
+  "settings-privacy"() { demoSettings("privacy"); },
+  "settings-waiting"() { demoSettings("voice"); demoSet({ key: "voice.barge_in", value: false }); },
   table() {
     heard("What's the cheapest way to get to Aqaba this week?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
     handle({ event: "reply", text: "The seven o'clock bus, sir, at ten dinars. I've put the options on your display.", model: "gpt-6.3-astra", seconds: 6.4 });

@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from ..actions.outlook import NOT_DONE, Outlook, _when
-from ..actions.pc import ActionError
+from ..actions.pc import ActionError, NotSent
 from . import ask_to_allow
 
 NO_MAIL = "I need Google Chrome on this Mac to read or send your email."
@@ -59,11 +59,14 @@ class _Event:
 
     @property
     def Duration(self) -> int:
+        if self.AllDayEvent:  # its end is just before midnight
+            return 1440 * max(1, round((self._e.endDate().timeIntervalSince1970() - self._e.startDate().timeIntervalSince1970()) / 86400))
         return round((self._e.endDate().timeIntervalSince1970() - self._e.startDate().timeIntervalSince1970()) / 60)
 
     @Duration.setter
     def Duration(self, minutes: int):
-        self._e.setEndDate_(self._store.date(self.Start + timedelta(minutes=int(minutes))))
+        # macOS counts the day an all-day event ends on, so it mustn't be the next one.
+        self._e.setEndDate_(self._store.date(self.Start + timedelta(minutes=int(minutes) - self.AllDayEvent)))
 
     def Save(self):
         self._store.save(self._e)
@@ -193,8 +196,8 @@ class MacCalendar(Outlook):
         if location:
             e.Location = location
         if all_day:
-            e.Duration = int(minutes) - 1  # macOS counts the day an all-day event ends on, so it mustn't be the next one
             e.AllDayEvent = True
+            e.Duration = int(minutes)
         if until:
             e.weekly(until)
         self._acting()
@@ -236,6 +239,8 @@ class MacCalendar(Outlook):
 
     def delete_email(self) -> str:
         raise ActionError(NO_DELETE)
+
+    attach = detach = property()  # not there, which is how he knows to say so before he writes the email
 
     def save_attachments(self, query: str, where: str = "", only: str = "", folder=None):
         return self._mail().save_attachments(query, where, only, folder)
@@ -289,6 +294,17 @@ class MacCalendar(Outlook):
 
     def send_draft(self) -> str:
         return self._mail().send_draft()
+
+    def keep_for_later(self) -> dict:
+        return self._mail().keep_for_later()
+
+    def send_kept(self, kept: dict) -> str:
+        if self.mail is None:
+            raise NotSent(NO_MAIL, again=False)
+        return self.mail.send_kept(kept)
+
+    def take_back(self, kept: dict):
+        self._mail().take_back(kept)
 
     def discard_draft(self):
         if self.mail:

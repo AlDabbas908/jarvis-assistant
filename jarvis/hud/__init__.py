@@ -23,8 +23,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .. import known_as
 from ..song_panel import picture_type
+from .easy import Easy
 from .floating import Floating
+from ..model_names import job
+from ..style import colour_of
 from ..weather import for_screen
 from .lock import LockScreen
 from .overlay import Overlay
@@ -37,9 +41,10 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon"}
 
 
+_LEVELS = ("level", "voice_level")  # ten times a second, and only numbers
 _PUBLIC = {"state": ("state",), "voice": ("on",), "mic": ("mode",), "mute": ("mic", "voice", "until"),
            "alert": (), "level": ("value",), "voice_level": ("value",), "hands": ("on", "live"),
-           "window": ("do", "can", "full"), "wallpaper": ("screen", "draw"), "recording": ("on", "label", "paused", "countdown", "voice", "seconds")}  # that he is recording is never hidden
+           "window": ("do", "can", "full"), "easy": ("captions", "text_size", "contrast", "movement", "keys"), "wallpaper": ("screen", "draw"), "recording": ("on", "label", "paused", "countdown", "voice", "seconds")}  # that he is recording is never hidden
 
 
 class EventBus:
@@ -178,14 +183,18 @@ class EventBus:
             self._send(event, data)
 
     def _send(self, event, data):
-        msg = {"event": event, "time": time.time(), **data}
+        msg = {"event": event, "time": time.time(), **(data if event in _LEVELS else known_as.shown(data))}
         for q, without in self._clients.items():
             if event in without:
                 continue
             try:
                 q.put_nowait(msg)
-            except queue.Full:  # a stuck page; drop the event for it
-                pass
+            except queue.Full:  # a page that is asleep, or stuck: it starts over from how things are by then
+                if self.showcase:  # project() sees to it that the last clear screen gets there
+                    continue
+                with q.mutex:
+                    q.queue.clear()
+                q.put_nowait({"event": "again"})
 
 
 def system_stats() -> dict:
@@ -233,8 +242,13 @@ class Hud:
         h = cfg.raw.get("hud") or {}
         self.stage = Stage(self.bus, show_work=bool(h.get("show_work", True)), start=h.get("panels") or (),
                            overlay=Overlay() if h.get("overlay", True) else None)
+        self.stage.colour = self.stage.usual_colour = colour_of(h.get("colour")) or "gold"
         self.stage.star_answers = bool(h.get("stars", True))
+        self.stage.space = bool(h.get("space", True))
         self.stage.dance = bool(h.get("music", True))
+        self.easy = self.stage.easy = Easy(self.bus, h.get("easy"))  # captions, larger text, contrast and less movement
+        self.stage.song = bool(h.get("now_playing", True))
+        self.stage.form = "figure" if str(h.get("form", "")).lower() == "figure" else "sphere"
         self.floating = self.stage.floating = Floating(self.bus, self.stage, orb=bool(h.get("orb", True)), corner=str(h.get("orb_corner", "bottom-right")),
                                                        name=str(cfg.raw.get("assistant_name", "Jarvis")))  # the small Jarvis over other windows
         folder = cfg.path(cfg.codex.get("workspace", "./workspace")) if hasattr(cfg, "codex") else Path("workspace")
@@ -242,6 +256,7 @@ class Hud:
                                                           where=str(h.get("wallpaper_screen", "main")).lower(), show_next=bool(h.get("wallpaper_next", True)), browsers=browsers)
         self.window = self.stage.own_window = AppWindow(self.bus, folder / "window", fullscreen=bool(h.get("fullscreen", True)), browsers=browsers)
         self.stage.window = self.window.move
+        self._known = (0.0, "")  # when the page of what he knows was asked for with no window open, and which part
         look = self.floating.minimised  # his app on a Mac says so itself, which needs no permission
         self.floating.minimised = lambda: self.window.away if self.window.by_app else look()
         self.brain = None  # set once there is one, for the reminders and pipelines panels
@@ -266,13 +281,13 @@ class Hud:
             return {"name": "Jarvis", "user": "", "routes": [], "home": False, "log": [], "song": {"title": ""},
                     "state": self.bus.state, "mic": {"mode": self.bus.mic.get("mode")}, "voice": self.bus.voice,
                     "window": self.window.info(), "hands": self.bus.camera, "recording": recorder.shown() if (recorder := getattr(self.brain, "recordings", None)) else {},
-                    "muted": self.bus.muted, "can_mute": self.can_mute, "can_call": self.can_call, "stage": picture, "page": page_version()}
+                    "muted": self.bus.muted, "can_mute": self.can_mute, "can_call": self.can_call, "stage": picture, "easy": self.easy.now(), "page": page_version()}
         c = self.cfg
         return {
-            "name": c.raw.get("assistant_name", "Jarvis"),
+            "name": known_as.name(),
             "user": c.raw.get("user_name", "sir"),
             "routes": [{"name": r.name, "model": r.model, "effort": r.effort,
-                        "fast": r.fast, "description": r.description} for r in map(self.pick, c.routes.values())],
+                        "fast": r.fast, **job(r)} for r in map(self.pick, c.routes.values())],
             "router": {"mode": c.router.get("mode", "llm"), "model": c.router.get("model", "")},
             "state": self.bus.state,
             "character": self.bus.character,
@@ -294,11 +309,13 @@ class Hud:
             "sounds": bool((c.raw.get("hud") or {}).get("sounds", True)),
             "song": self.song.shown() if self.song else {"title": ""},
             "lyrics": self.stage.lyrics.shown() if self.stage.lyrics else {"on": False},
-            "log": self.bus.log,
-            "stage": self.stage.snapshot(),
+            "log": known_as.shown(self.bus.log),
+            "stage": known_as.shown(self.stage.snapshot()),
+            "easy": self.easy.now(),
             "helpers": self.stage.work(),
             "entrance": time.time() < self._entrance,
             "page": page_version(),
+            "known": self._known[1] if time.time() - self._known[0] < 30 else None,
         }
 
     def claim_entrance(self) -> bool:
@@ -310,7 +327,7 @@ class Hud:
     def status(self) -> dict:
         """What Jarvis is doing, for other programs on this PC (see lock.py). It may end up on
         a lock screen, so it never holds anything that was said."""
-        return {"app": "jarvis", "name": self.cfg.raw.get("assistant_name", "Jarvis"), "state": self.bus.state,
+        return {"app": "jarvis", "name": known_as.name(), "state": self.bus.state,
                 "mic": "open" if (lessons := getattr(self.brain, "lessons", None)) and lessons.shown()["on"] else self.bus.mic.get("mode", "off"), "speaking": self.bus.voice, "muted": self.bus.muted}
 
     def lists(self) -> dict:
@@ -324,7 +341,8 @@ class Hud:
         pipelines = [{"name": p.name, "triggers": list(p.triggers)[:3], "steps": len(p.steps),
                       # A phrase with nothing to fill in can be a button.
                       "run": next((t for t in p.triggers if "{" not in t), "") if p.steps else ""} for p in learned]
-        return {"timers": timers, "pipelines": pipelines, "events": self.today(), "usage": self.usage(), "needs": self.needs()}
+        return {"timers": timers, "pipelines": pipelines, "events": self.today(), "usage": self.usage(), "needs": self.needs(),
+                "try": guide.starters() if (guide := getattr(self.brain, "guide", None)) else None}
 
     def needs(self) -> dict:
         """What needs the user today (needs.py)."""
@@ -445,7 +463,9 @@ class Hud:
                 if path == "/api/lists":
                     return self._json(hud.lists())
                 if path == "/api/guide":
-                    return self._json(hud.stage.guide() if hud.stage.guide else {"topics": []})
+                    return self._json(known_as.shown(hud.stage.guide()) if hud.stage.guide else {"topics": []})
+                if path == "/api/settings":
+                    return self._json(known_as.shown(hud.stage.settings()) if hud.stage.settings else {"pages": []})
                 if path == "/paper":
                     paper = hud.stage.paper
                     return self._send(200, paper["page"].encode("utf-8"), "text/html; charset=utf-8") if paper else self._send(404, b"", "text/plain")
@@ -469,6 +489,10 @@ class Hud:
                     room = getattr(hud.brain, "room", None)
                     page = room.page(self.path.partition("?n=")[2]) if room else ""
                     return self._send(200 if page else 404, page.encode("utf-8"), "text/html; charset=utf-8", Content_Security_Policy=PREVIEW_POLICY)
+                if path == "/api/known":  # what he keeps about the user (known.py), or the things of one kind
+                    known, kind = getattr(hud.brain, "known", None), parse_qs(urlsplit(self.path).query).get("kind", [""])[0]
+                    told = (known.rows(kind) if kind else known.page()) if known else None
+                    return self._json(told or {"ok": False}, 200 if told else 404)
                 if path == "/api/system":
                     return self._json(system_stats())
                 name = "index.html" if path in ("/", "") else path.lstrip("/")
@@ -485,7 +509,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/undo", "/api/missed", "/api/helpers", "/api/stop-recording", "/api/window"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/undo", "/api/missed", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -494,7 +518,7 @@ class Hud:
                 except ValueError:
                     sent = {}
                 sent = sent if isinstance(sent, dict) else {}
-                if hud.bus.showcase and self.path not in ("/api/ask", "/api/talk", "/api/mute", "/api/hands", "/api/stop-recording", "/api/window"):
+                if hud.bus.showcase and self.path not in ("/api/ask", "/api/talk", "/api/mute", "/api/hands", "/api/stop-recording", "/api/window", "/api/easy"):
                     return self._json({"ok": False}, 409)
                 if self.path == "/api/helpers":
                     key, confirmed = sent.get("id"), sent.get("confirmed", False)
@@ -503,6 +527,11 @@ class Hud:
                     helpers = hud.stage.helpers
                     ok = bool(helpers and helpers.stop(key, confirmed, from_page=True))
                     return self._json({"ok": ok, "jobs": hud.stage.work()})
+                if self.path == "/api/known":  # something deleted there, or the page opened or closed by hand
+                    known = getattr(hud.brain, "known", None)
+                    if "do" in sent:
+                        hud._known = (0.0, "")
+                    return self._json(*(known.from_page(sent) if known else ({"ok": False}, 404)))
                 if self.path == "/api/stage":  # a panel opened or closed by hand
                     if sent.get("do") == "stop_party":
                         hud.stage.party_mode(False)
@@ -514,9 +543,19 @@ class Hud:
                         hud.stage.hide(panel)
                     elif panel == "guide":
                         hud.stage.show_guide(str(sent.get("topic") or ""))
+                    elif panel == "settings":
+                        hud.stage.show_settings(str(sent.get("page") or "")[:40])
                     else:
                         hud.stage.show(panel, focus=sent["do"] == "focus")
                     return self._json({"ok": True})
+                if self.path == "/api/settings":  # one of his settings, or a page of them put back
+                    settings = getattr(hud.brain, "settings", None)
+                    if settings and isinstance(sent.get("hear"), str):  # a line in one of his voices (style.py)
+                        return self._json(hud.brain.style.hear(sent["hear"]))
+                    if not settings or not isinstance(sent.get("reset", sent.get("key")), str) or "reset" not in sent and "value" not in sent:
+                        return self._json({"ok": False}, 400)
+                    done = settings.reset(sent["reset"]) if "reset" in sent else settings.change(sent["key"], sent["value"])
+                    return self._json({**done, "settings": settings.picture()})
                 if self.path == "/api/card":  # an earlier or later card, or a line ticked off
                     n = sent.get("n")
                     do = {"turn": hud.stage.turn_card, "tick": hud.stage.tick}.get(str(sent.get("do")))
@@ -554,7 +593,15 @@ class Hud:
                         return self._json({"ok": False}, 400)
                     return self._json({"ok": pictures.from_page(str(sent.get("key")), str(sent.get("do")), n)})
                 if self.path == "/api/window":  # how his own window is, or a press of one of its buttons
+                    if sent.get("do") == "open":  # he was started a second time (supervisor.py)
+                        open_app_window(hud.url)
+                        return self._json({"ok": True})
                     return self._json({"ok": hud.window.told(sent)})
+                if self.path == "/api/easy":  # captions, larger text, contrast or less movement, chosen on the page
+                    try:
+                        return self._json({"ok": hud.easy.set(**sent)})
+                    except (ValueError, TypeError):
+                        return self._json({"ok": False}, 400)
                 if self.path == "/api/undo":  # the message that is about to go
                     actions = getattr(hud.brain, "actions", None)
                     return self._json({"ok": bool(actions and actions.last_moment.undo())})
@@ -569,7 +616,7 @@ class Hud:
                 text = str(sent.get("text", "")).strip()
                 if not text:
                     return self._json({"ok": False}, 400)
-                hud.requests.put(text)
+                hud.requests.put(known_as.heard(text))
                 self._json({"ok": True})
 
             def _lock_screen(self):
@@ -626,6 +673,8 @@ class Hud:
                     while True:
                         try:
                             msg = q.get(timeout=15)
+                            if msg["event"] == "again":  # it looks for him afresh once this has ended
+                                return
                             if msg["event"] == "helpers":
                                 msg = {**msg, "jobs": hud.stage.work()}
                             self.wfile.write(f"data: {json.dumps(msg)}\n\n".encode("utf-8"))
@@ -660,6 +709,21 @@ class Hud:
         """Open his window again, if it was closed."""
         if self.url and not self.bus.watched():
             open_app_window(self.url)
+
+    def show_known(self, do: str, about: str = ""):
+        """Open or close the page of what he knows about the user (known.py). A window that has to be opened first asks for it itself."""
+        if do == "forget":  # the conversation was deleted, which his window shows too
+            self.bus.log.clear()
+            self.stage.forget_cards()
+        elif do == "open" and not self.bus.watched():
+            self._known = (time.time(), about)
+            self.reopen()
+            return
+        else:
+            self._known = (0.0, "")
+        self.bus.publish("known", do=do, about=about)
+        if do == "open":
+            self.stage.window("front")
 
     def _open_unless_back(self, url: str):
         until = time.time() + BACK_SECONDS
@@ -722,7 +786,10 @@ class HudSpeaker:
         self.inner, self.bus = inner, bus
         inner.muted = lambda: bus.muted["voice"]
         inner.on_level = lambda level: bus.publish("voice_level", value=round(level, 3))
+        inner.on_sentence = lambda sentence: bus.publish("caption", text=str(sentence))  # as each one starts, for the captions
         self.barge_armed = False  # set by the voice loop when talking over Jarvis cuts in
+        self._turn = threading.RLock()  # one thing at a time, or the end of one would say that he is quiet while the next is heard
+        self._cut: tuple[str, dict] | None = None  # the state and the mic from before what he was cut off in
 
     def __getattr__(self, name):  # interrupt(), resume(), speaking... come from the real speaker
         return getattr(self.inner, name)
@@ -731,9 +798,21 @@ class HudSpeaker:
         if not self.bus.showcase:
             self.say_public(text, began, pace)
 
+    def resume(self):
+        getattr(self.inner, "resume", lambda: None)()  # the built-in voice has none
+        cut, self._cut = self._cut, None
+        if cut and self.bus.state == "speaking":  # hushed by typing or by hand, so the voice loop isn't listening instead
+            if self.bus.mic.get("mode") == "interrupt":
+                self.bus.publish("mic", **cut[1])
+            self.bus.publish("state", state=cut[0])
+
     def say_public(self, text, began=None, pace: float = 1.0):
         """text: a string, or pieces of a streamed answer (shown by the caller as they come).
         began and pace: for reading aloud (see StreamingSpeaker.say). Each line is then shown as it starts."""
+        with self._turn:
+            self._say(text, began, pace)
+
+    def _say(self, text, began, pace):
         before, mic_before = self.bus.state, dict(self.bus.mic)
         filler = before in ("routing", "thinking") or bool(self.bus.showcase and self.bus.showcase["show"]["cue"] != "end")
         shown = text if isinstance(text, str) else ""
@@ -750,6 +829,7 @@ class HudSpeaker:
         finally:
             self.bus.publish("voice", on=False)
             if getattr(self.inner, "last_interrupted", False):
+                self._cut = (before if before != "speaking" else "idle", mic_before)
                 return  # the user cut in: the voice loop has already switched to listening
             if self.barge_armed:
                 self.bus.publish("mic", **mic_before)

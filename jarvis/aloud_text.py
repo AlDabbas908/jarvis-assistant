@@ -13,6 +13,17 @@ from typing import NamedTuple
 
 LONGEST = 240  # characters said in one go: the place is kept by line, and "go back" goes by them
 
+# Emoji, with what makes one of several (a skin tone, a family, a flag, a number in a box). Not ♯ and ♭, which music has.
+_PICTURE = "[\u231a\u231b\u23e9-\u23fa\u25b6\u25c0\u2600-\u266c\u2670-\u27bf\u2934\u2935\u2b05-\u2b55\U0001f000-\U0001faff]"
+_JOINED = "\ufe0e\ufe0f\u200d\u20e3\U000e0020-\U000e007f"
+_EMOJI = re.compile(f" ?{_PICTURE}(?:{_PICTURE}|[ {_JOINED}])*")
+_EMOJI_LAST = re.compile(rf"\s*{_PICTURE}(?:{_PICTURE}|[\s{_JOINED}])*(?=[.,;:!?)]|$)")  # nothing comes after it
+
+
+def no_emoji(text: str) -> str:
+    """text without its emoji, as a voice would say their names."""
+    return re.sub("[\ufe0e\ufe0f\u20e3]", "", _EMOJI.sub(" ", _EMOJI_LAST.sub("", text)))
+
 
 class Line(NamedTuple):
     text: str     # a sentence, as shown

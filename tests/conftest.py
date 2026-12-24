@@ -25,15 +25,34 @@ def no_real_vaults(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_real_settings(monkeypatch, tmp_path_factory):
+    """A setting changed in a test, by a Jarvis with the real config.yaml, isn't one for whoever runs the tests."""
+    import jarvis.settings as settings
+
+    for name in ("save_settings", "drop_settings"):
+        real = getattr(settings, name)
+        monkeypatch.setattr(settings, name, lambda what, folder, real=real: real(what, tmp_path_factory.mktemp("settings") if folder == settings.ROOT else folder))
+
+
+@pytest.fixture(autouse=True)
 def the_internet_is_there(monkeypatch):
     """Whether there is internet mustn't depend on where the tests run, nor cost them a second to find out."""
     monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: True)
 
 
 @pytest.fixture(autouse=True)
+def no_settings_of_the_user(monkeypatch):
+    """"Learn Spanish" writes to settings.yaml beside config.yaml, which would be there for whatever starts next."""
+    from jarvis import config
+
+    real = config.save_settings
+    monkeypatch.setattr(config, "save_settings", lambda more, folder=config.ROOT: None if folder == config.ROOT else real(more, folder))
+
+
+@pytest.fixture(autouse=True)
 def nothing_to_download(monkeypatch):
-    """What hears Arabic is 300 MB, and he would fetch it as soon as the voice loop starts."""
-    monkeypatch.setattr("jarvis.main._arabic_ears", lambda brain: None)
+    """What hears Arabic and other languages is 300 MB, and he would fetch it as soon as the voice loop starts."""
+    monkeypatch.setattr("jarvis.main._other_ears", lambda brain: None)
 
 
 @pytest.fixture(autouse=True)
@@ -165,3 +184,9 @@ def on_a_pc(monkeypatch):
                 usual = getattr(thing.__init__, "__kwdefaults__", None)
                 if usual and "mac" in usual:
                     monkeypatch.setitem(usual, "mac", False)
+
+
+@pytest.fixture(autouse=True)
+def his_look_isnt_kept(monkeypatch):
+    """"Bigger text" in a test mustn't be written to the settings of whoever runs it."""
+    monkeypatch.setattr("jarvis.hud.easy.save_settings", lambda more: None)

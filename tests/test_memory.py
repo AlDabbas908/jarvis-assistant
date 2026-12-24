@@ -297,6 +297,23 @@ def test_it_can_be_put_back(tmp_path):
     assert texts(m) == ["I play padel on Sundays"]
 
 
+def test_putting_it_back_keeps_what_was_noted_since(tmp_path):
+    m, clock = make(tmp_path)
+    for said in ("I play padel on Sundays", "Mr Haddad is my physics teacher", "Mr Haddad is strict"):
+        m.notes.remember(f"remember that {said}")
+    before = m.notes._raw()
+    m.handle("forget that I play padel on Sundays")
+    m.notes.remember("remember that Lina is my cousin")
+    m.facts.append(Fact("I like tea", clock()))
+    assert "padel" in m.handle("put that back")
+    assert m.notes._raw().split() == f"{before} # Friends and family - Lina - cousin".split()
+    assert texts(m) == ["I like tea"]
+    m.handle("forget that Mr Haddad is strict")
+    m.notes.remember("remember that Omar is my cousin")
+    m.handle("put that back")
+    assert "- Mr Haddad - physics teacher; strict\n" in m.notes._raw() and "Omar" in m.notes._raw() and m.notes._raw().count("Haddad") == 1
+
+
 def test_forgetting_everything_asks_first_and_leaves_the_notes(tmp_path):
     m, _ = taught(tmp_path, "I play padel on Sundays", "I like short answers")
     m.notes.remember("remember that I hate mornings")

@@ -151,6 +151,29 @@ def run_codex(
                           command=command, timeout=timeout, output_schema=output_schema, images=images)
 
 
+def kill_tree(p: subprocess.Popen):
+    """End a program and all it started. What npm installs is a script around the real one, which would work on without it."""
+    try:
+        import psutil
+
+        for child in psutil.Process(p.pid).children(recursive=True):
+            child.kill()
+    except Exception:  # gone already
+        pass
+    p.kill()
+
+
+def _run(args: list[str], prompt: str, *, timeout: float, env: dict) -> subprocess.CompletedProcess:
+    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
+    try:
+        out, err = p.communicate(prompt, timeout=timeout)
+    except BaseException:
+        kill_tree(p)
+        p.wait(5)
+        raise
+    return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+
 def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, output_schema,
                service_tier=None, images=None) -> str:
     exe = find_codex(command)
@@ -184,16 +207,7 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
         env = dict(os.environ)
         env.setdefault("NO_COLOR", "1")
         try:
-            proc = subprocess.run(
-                args,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=env,
-            )
+            proc = _run(args, prompt, timeout=timeout, env=env)
         except subprocess.TimeoutExpired as e:
             raise CodexError(f"{model} took longer than {timeout} seconds.", "timeout") from e
 

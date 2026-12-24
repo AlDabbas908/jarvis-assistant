@@ -46,6 +46,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     desk.add("Spotify.exe", "Spotify")
     ws.focus, ws.toddle = brain.focus, hands.toddle
     brain.workspaces = hands.workspaces = ws
+    from jarvis.hud.easy import Easy
+
+    brain.stage.easy = Easy(EventBus())
     from jarvis.whats_open import Eyes, WhatsOpen
 
     brain.whats_open = ws.whats_open = WhatsOpen(Eyes(desk), file=folder / "open.json")
@@ -76,6 +79,12 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.research = hands.research = Research(web, folder=folder / "reports", opener=opened.append, now=lambda: TUESDAY)
     brain.skills = hands.skills = test_skills.skills(folder / "skills", test_skills.FakeClaude({**test_skills.DONE, "question": "Which subject?"}))
     brain.skills._go = lambda: None  # never comes back either
+    from jarvis.skill_maker import SkillMaker
+
+    brain.skill_maker = SkillMaker(brain.skills, folder / "taught.json")
+    brain.skill_maker.put("flashcards", "Short questions.")
+    brain.skill_maker.put("essay-feedback", "What is weak.")
+    brain.skills.phrases, brain.skills.theirs = brain.skill_maker.meant, lambda: brain.skill_maker.phrases
     brain.plugins = hands.plugins = test_plugins.plugins(folder / "plugins")
     brain.plugins._go = lambda: None
     from jarvis.own_sound import OwnSound

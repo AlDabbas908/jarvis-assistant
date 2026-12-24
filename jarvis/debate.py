@@ -98,10 +98,10 @@ class Debate:
         """recent() is the conversation so far, for "argue with me about that"; manner() how he is to talk when he isn't himself (ultron.py)."""
         s = section or {}
         self.user, self.name, self.recent, self.manner = user, name, recent, manner
-        self.level = str(s.get("level", "IB Diploma") or "")
-        self.route = self._made(s, "low", {"model": "fable", "effort": "low"})
+        self.level = str(s.get("level") or "")
+        self.route = self._made(s, "low", {"model": "opus", "effort": "low"})
         v = s.get("verdict") if isinstance(s.get("verdict"), dict) else {}
-        self.judging = self._made({**{k: s[k] for k in ("model", "fast", "prefer") if k in s}, **v}, "medium", {"model": "fable", "effort": "medium"})
+        self.judging = self._made({**{k: s[k] for k in ("model", "fast", "prefer") if k in s}, **v}, "medium", {"model": "opus", "effort": "medium"})
         self.judging.ack = ["Let me weigh it up, {user}.", "Stepping back to judge it fairly.", "Very well. Let me go over what you said.", "~I shall try not to favour myself."]
         self.aside = False       # what was said is being dealt with as an ordinary request
         self.card: dict | None = None  # for the display, with the last thing said

@@ -77,6 +77,10 @@ class Mail:
     @property
     def GetInspector(self): return types.SimpleNamespace(CurrentItem=self, Caption=f"{self.Subject} - Message")
     def Reply(self): return Mail(self.office, self.SenderName, f"RE: {self.Subject}", f"> {self.Body}")
+    def ReplyAll(self):
+        r = self.Reply()
+        r.names += self.names
+        return r
     def Save(self):
         drafts = self.office.folders[ol.DRAFTS].mails
         if self not in drafts:
@@ -86,7 +90,9 @@ class Mail:
     def Parent(self):
         f = next((f for f in self.office.folders.values() if self in f.mails), None)
         return types.SimpleNamespace(StoreID="store", EntryID=f and f.EntryID, Store=types.SimpleNamespace(GetDefaultFolder=self.office.folders.__getitem__))
-    def Delete(self): self.leave()
+    def Delete(self): self.leave(); self.Close(1)
+    def Close(self, how):
+        if self in self.office.windows: self.office.windows.remove(self)
     def leave(self):
         for f in self.office.folders.values():
             if self in f.mails: f.mails.remove(self)
@@ -231,6 +237,25 @@ def test_search_looks_everywhere_or_where_it_is_told(office, mailer):
     said = mailer.search("Abbas")
     assert "In the Outbox: to Abbas Hourani, about Waiting." in said and "In Drafts: to Abbas Hourani" in said
     assert mailer.search("Abbas", 5, "sent") == "I found no emails matching Abbas in Sent Items."
+
+
+def test_an_invitation_on_top_does_not_hide_the_email_under_it(office, mailer):
+    email, invitation = Mail(office, "Me", "Lunch", "Free Thursday?"), Mail(office, "Me", "Lunch meeting")
+    email.SenderName = invitation.SenderName = "Sara Haddad"
+    invitation.Class = 53
+    office.folders[ol.INBOX].mails += [email, invitation]
+    assert "Free Thursday?" in mailer.read("Sara") and mailer.reply("Sara", "Yes").startswith("Your reply to Sara Haddad")
+
+
+def test_a_name_inside_another_is_not_taken_for_it(office, mailer):
+    for who, subject in (("Ali Nasser", "Padel"), ("Khalil Odeh", "Notes"), ("Samantha Reed", "Labs")):
+        m = Mail(office, "Me", subject)
+        m.SenderName = who
+        office.folders[ol.INBOX].mails.append(m)
+    assert mailer.reply("Ali", "Yes").startswith("Your reply to Ali Nasser")
+    assert mailer.reply("Khalil", "Yes").startswith("Your reply to Khalil Odeh")
+    assert mailer.reply("Sam", "Yes").startswith("Your reply to Samantha Reed")  # nobody else fits
+    assert mailer.reply("lab", "Yes").startswith("Your reply to Samantha Reed")
 
 
 def test_a_refused_send_leaves_the_email_to_try_again(office, mailer):
@@ -379,6 +404,24 @@ def test_changing_a_reply_keeps_one_window_and_the_quoted_email(office, mailer):
     mailer.reply("Sara", "Yes")
     mailer.reply("Sara", "Yes, at one", False, True)
     assert len(office.windows) == 1 and office.windows[0].Body == "Yes, at one\n\n> Free Thursday?"
+
+
+@pytest.mark.parametrize("show", [False, True])
+def test_a_reply_to_everyone_becomes_one_to_the_sender_alone_when_told(office, show):
+    mailer = ol.Outlook(show=show)
+    mailer.sent_check_seconds = 0.02
+    m = Mail(office, "The whole class", "Lunch", "Free Thursday?")
+    m.SenderName, m.EntryID = "Sara", "in1"
+    office.folders[ol.INBOX].mails.append(m)
+    mailer.reply("Sara", "Yes", True)
+    mailer.reply("Sara", "Yes", False, True)
+    assert len(office.windows + office.folders[ol.DRAFTS].mails) == 1  # the one to everybody isn't left about
+    mailer.send_draft()
+    assert [s.To for s in office.folders[ol.SENT].mails] == ["Sara"]
+    mailer.reply("Sara", "Yes")
+    mailer.reply("Sara", "Yes", True, True)
+    mailer.send_draft()
+    assert office.folders[ol.SENT].mails[-1].To == "Sara; The whole class"
 
 
 def test_asking_about_a_stuck_email_pushes_it_out(office, mailer):

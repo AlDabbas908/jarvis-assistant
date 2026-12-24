@@ -134,6 +134,15 @@ def test_kept_after_a_restart_and_said_once(tmp_path):
     assert Leaving(folder=tmp_path, headsup=lambda: h, now=clock, drive=roads).line() is None
 
 
+def test_a_broken_file_is_put_aside(tmp_path):
+    it, *_ = make(tmp_path)
+    it.handle("tell me when to leave for padel at 6")
+    kept = it.file.read_text(encoding="utf-8")[:-5]
+    it.file.write_text(kept, encoding="utf-8")
+    Leaving(folder=tmp_path, now=lambda: NOON)._save()
+    assert it.file.with_suffix(".unreadable").read_text(encoding="utf-8") == kept
+
+
 def test_event_said_on_the_other_computer(tmp_path):
     it, clock, _, h = make(tmp_path, event("Padel", NOON.replace(hour=18)))
     h.turn = lambda key, due: "wait"

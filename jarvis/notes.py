@@ -11,8 +11,10 @@ They are used two ways:
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
+from difflib import SequenceMatcher
 from pathlib import Path
 
 MAX_NOTES_CHARS = 8000  # about two pages: room for a whole year group, still a small prompt
@@ -32,7 +34,7 @@ class Notes:
         self._text = ""
         self._names: list[str] = []
         self._keep: list[str] = []
-        self._before: tuple[str, str] | None = None  # the file before the last note, and that note
+        self._before: tuple[str, str, str] | None = None  # the file before the last note, that note, and the file after it
 
     def _refresh(self):
         try:
@@ -64,7 +66,7 @@ class Notes:
         raw = self.path.read_text(encoding="utf-8") if self.path.exists() else ""
         old = [m for m in SIGNATURE.finditer(raw)]
         if old:
-            self.path.write_text(raw[:old[-1].start()] + line + raw[old[-1].end():], encoding="utf-8")
+            _write(self.path, raw[:old[-1].start()] + line + raw[old[-1].end():])
         else:
             add_note(self.path, ABOUT_ME, None, line)
         self._mtime = None
@@ -89,7 +91,7 @@ class Notes:
     def add(self, section: str, name: str | None, about: str):
         before = self._raw()
         add_note(self.path, section, name, about)
-        self._before = (before, f"{name}, {about}" if name else about)
+        self._before = (before, f"{name}, {about}" if name else about, self._raw())
         self._mtime = None  # re-read on next use
 
     def _raw(self) -> str:
@@ -99,14 +101,34 @@ class Notes:
         """Take back the last note made by voice (or put it back again). Returns what it said."""
         if not self._before:
             return None
-        before, said = self._before
-        self._before = (self.put(before), said)
+        before, said, left = self._before
+        self._before = (self.put_back(before, left), said, self._raw())
         return said
+
+    def put_back(self, before: str, left: str) -> str:
+        """Undo a change that made `before` into `left`, and keep what has been written since. Returns the file as it was."""
+        lines, old, new = self._raw().splitlines(), left.splitlines(), before.splitlines()
+        if lines == old:
+            return self.put(before)
+        for tag, a, b, c, d in reversed(SequenceMatcher(None, old, new, autojunk=False).get_opcodes()):
+            if tag == "equal":
+                continue
+            if a < b:
+                at = next((i for i in range(len(lines)) if lines[i:i + b - a] == old[a:b]), None)
+                if at is None:  # changed again since
+                    continue
+            else:  # after the line it came after
+                last = next((i for i in range(a - 1, -1, -1) if old[i].strip() and old[i] in lines), None)
+                at = 0 if last is None else lines.index(old[last]) + 1
+                for _ in range(0 if last is None else a - 1 - last):  # and the empty lines between
+                    at += at < len(lines) and not lines[at].strip()
+            lines[at:at + b - a] = new[c:d]
+        return self.put("\n".join(lines) + "\n")
 
     def put(self, raw: str) -> str:
         """Replace the whole file. Returns what it was."""
         was = self._raw()
-        self.path.write_text(raw, encoding="utf-8")
+        _write(self.path, raw)
         self._mtime = None
         return was
 
@@ -242,8 +264,6 @@ def _sound(s: str) -> str:
 
 
 def _similar(heard: str, name: str) -> float:
-    from difflib import SequenceMatcher
-
     a, b = _letters(heard), _letters(name)
     if not a or not b:
         return 0.0
@@ -397,6 +417,18 @@ def parse_remember(text: str) -> tuple[str, str | None, str] | None:
     return section, None, fact
 
 
+def _write(path: Path, text: str):
+    """Swapped in whole, so a crash or a full disk half-way loses nothing."""
+    path = path.resolve()
+    new = path.with_name(path.name + ".new.bak")  # git leaves out what ends in .bak
+    new.write_text(text, encoding="utf-8")
+    try:
+        os.replace(new, path)
+    except PermissionError:  # Windows, while another program has it open
+        path.write_text(text, encoding="utf-8")
+        new.unlink(missing_ok=True)
+
+
 def add_note(path: Path, section: str, name: str | None, about: str) -> str:
     """Write the note under its heading in notes.md and return the line written."""
     raw = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -406,7 +438,7 @@ def add_note(path: Path, section: str, name: str | None, about: str) -> str:
             m = re.match(r"\s*[-*]\s+(.+)", line)
             if m and extract_names(line) == [name]:
                 lines[i] = f"{line.rstrip(' .;')}; {about}"
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                _write(path, "\n".join(lines) + "\n")
                 return lines[i]
         entry = f"- {name} - {about}"
     else:
@@ -422,5 +454,5 @@ def add_note(path: Path, section: str, name: str | None, about: str) -> str:
             at -= 1
         lines[at:at] = ([""] if at == head + 1 else []) + [entry] + ([""] if at < len(lines) else [])
     text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip("\n")) + "\n"
-    path.write_text(text, encoding="utf-8")
+    _write(path, text)
     return entry

@@ -256,6 +256,24 @@ Then "open my school profile" and "open Toddle in my school profile" use that on
 even if you just say "open Toddle". Jarvis finds the profile by the account it is signed in to. If it isn't there he
 says so, and never opens someone else's. Works with Chrome, Edge and Brave (`browser: edge`).
 
+You can also use a profile without setting it up: "open my home profile", by the name it has in the browser. The first time he
+says which account it is signed in to and asks whether it is yours, and remembers a yes (`workspace/.jarvis_profiles.json`; delete
+it to start again). If several have that name, or you say "open Chrome and pick a profile", he asks which.
+
+### Keeping the computer awake
+
+"Keep my PC awake", "keep it awake for two hours", "turn off keep awake", "is keep awake on?". Without a time it lasts until you say
+so, or until Jarvis is closed.
+
+On a Mac with Vorssaint (a menu bar tool) it is Vorssaint's own Keep Awake that he switches, by pressing its shortcut
+(the one set in its settings). Then he looks whether macOS is really being kept awake, and says so if it isn't. A set time he keeps himself.
+
+### Full control of the computer
+
+He can already open things, find files, lock it and work the screen with the mouse and keyboard. "Can you control my computer?" or "take control
+of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
+Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
+
 ### Using the screen
 
 For anything the ready-made actions can't do, Jarvis takes a screenshot of your main monitor,
@@ -378,7 +396,7 @@ He comes with some ready-made ones, so these work the first time:
 | "Any tests coming up?", "When is my physics test?" | Finds *your* tests in the school's shared calendar, by subject and block |
 | "Play some Drake", "Play my gym playlist" | Plays it in the Spotify app and tells you what came on |
 | "Open GTA VI", "Open GTA 6 with my gym playlist", "Open GTA V" | Opens the game if this PC has it (or PS Remote Play for a console) and plays your Spotify playlist in place of the car radio. Set the playlist under `gta:` in config.yaml |
-| "Drop my needle", "Drop my needle on my headset", "Make Gym my needle" | Plays your own playlist. He asks which one the first time and remembers it. Switched on under `needle:` in config.yaml |
+| "Drop my needle", "Drop my needle on my headset", "Make Gym my needle" | Plays your own playlist. He asks which one the first time and remembers it. Settings are under `needle:` in config.yaml |
 | "Like this song", "Add this to my gym playlist", "Add Not Like Us to my gym playlist" | Saves the song that is on, or one you name, and tells you if it's already there. Only to your own playlists |
 | "Queue Not Like Us", "What's next?", "Shuffle on" | Plays a song after this one, names the next three, or turns shuffle on or off |
 | "Play more like this", "Play something for studying" | Starts the song's radio, or picks one of your playlists by its name before searching Spotify |

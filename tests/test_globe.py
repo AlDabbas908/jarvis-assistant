@@ -125,3 +125,9 @@ def test_the_map_itself():
     w = json.loads((STATIC / "world.json").read_text(encoding="utf-8"))
     assert {x[0] for x in w["lands"]} >= {"JO", "GB", "JP", "US", "AE"}
     assert all(0 <= abs(a) < len(w["arcs"]) for _, arcs in w["lands"] for a in arcs) and len(w["dots"]) % 3 == 0
+
+
+def test_a_small_town_at_home_is_not_taken_for_the_city_everybody_means():
+    assert [find("London", "CA")["code"], find("Madrid", "CO")["code"], find("Sydney", "CA")["code"]] == ["GB", "ES", "AU"]
+    assert [find("Birmingham", "US")["code"], find("Hyderabad", "PK")["code"], find("Tripoli", "LB")["code"], find("San Jose", "CR")["code"]] == ["US", "PK", "LB", "CR"]
+    assert find("London, Canada", "GB")["code"] == "CA"

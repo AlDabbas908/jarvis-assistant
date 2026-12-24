@@ -235,6 +235,6 @@ def make_vault_answers(cfg: Config, library: Library | None, start=None) -> Vaul
     s = cfg.raw.get("vaults") or {}
     claude = s.get("claude") or {}
     cfg.routes[ROUTE] = Route(ROUTE, DESCRIPTION, str(s.get("model", "gpt-6.2-sol")), str(s.get("effort", "low")), ack=ACK,
-                              fast=bool(s.get("fast", True)), claude_model=str(claude.get("model", "fable")),
+                              fast=bool(s.get("fast", True)), claude_model=str(claude.get("model", "opus")),
                               claude_effort=str(claude.get("effort", "low")), prefer=str(s.get("prefer", "claude")))
     return VaultAnswers(library, user=str(cfg.raw.get("user_name", "sir")), start=start)

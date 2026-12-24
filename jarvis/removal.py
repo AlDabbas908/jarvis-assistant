@@ -21,7 +21,10 @@ from pathlib import Path
 from . import release
 
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
-MEMORY = "workspace/.jarvis_memory.json"
+# What he keeps for them under names of his own, and what each is called in their Documents.
+KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
+    "memory": "what he knew about me", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
+    "reminders": "my reminders", "trips": "my trips"}.items()}
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.
 HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", "skills", "shared-memory", "reading", "bin", "clips", "changes", "window", "wallpaper", "setup.json"}
 # What the makers' installers leave, and where each keeps its sign-in.
@@ -31,19 +34,26 @@ TOOLS = {
 }
 
 
+def _says_something(file: Path) -> bool:
+    """Not only the empty lists that he writes for everyone."""
+    def full(x) -> bool:
+        return any(map(full, x.values() if isinstance(x, dict) else x)) if isinstance(x, (dict, list)) else x not in (None, "", 0, False)
+
+    try:
+        return full(json.loads(file.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True  # it can't be told, so it is kept
+
+
 def belongings(root: Path) -> list[Path]:
     """What in his folder is the user's."""
-    found = [root / n for n in (*THEIRS, MEMORY)]
+    found = [root / n for n in THEIRS] + [root / n for n in KEPT_FOR_THEM if _says_something(root / n)]
     workspace = root / "workspace"
     if workspace.is_dir():
         found += sorted(p for p in workspace.iterdir() if not p.name.startswith(".") and p.name.lower() not in HIS)
     return [p for p in found if p.is_file() and p.stat().st_size or p.is_dir() and any(f.is_file() for f in p.rglob("*"))]
-
-
-def documents() -> Path:
-    from .files import usual_folders
-
-    return next((f for f in reversed(usual_folders()) if f.name.lower() in ("documents", "my documents")), Path.home() / "Documents")
 
 
 def keep(root: Path, into: Path) -> Path | None:
@@ -54,7 +64,7 @@ def keep(root: Path, into: Path) -> Path | None:
     to = next(p for n in range(1, 1000) if not (p := into / ("From Jarvis" if n == 1 else f"From Jarvis {n}")).exists())
     to.mkdir(parents=True)
     for p in theirs:
-        name = "what he knew about me.json" if p == root / MEMORY else p.name
+        name = KEPT_FOR_THEM.get(p.relative_to(root).as_posix(), p.name)
         at, n = to / name, 2
         while at.exists():
             at, n = to / f"{Path(name).stem} {n}{Path(name).suffix}", n + 1
@@ -69,6 +79,16 @@ def keep(root: Path, into: Path) -> Path | None:
             raise OSError(f"{missing[0].name} wasn't copied whole")
     for p in theirs:
         shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+    return to
+
+
+def keep_skills(home: Path, into: Path) -> Path | None:
+    """The skills they taught him are in Claude Code's own folder, which goes with Claude Code. Copied, as that one is deleted right after."""
+    skills = home / ".claude" / "skills"
+    if not skills.is_dir() or not any(skills.rglob("SKILL.md")):
+        return None
+    to = next(p for n in range(1, 1000) if not (p := into / ("skills" if n == 1 else f"skills {n}")).exists())
+    shutil.copytree(skills, to)
     return to
 
 
@@ -87,7 +107,10 @@ def remove_tools(root: Path, home: Path | None = None, local: Path | None = None
     for key in put_there(root):
         in_home, in_local, links = TOOLS[key]
         for at in [*(home / n for n in (*in_home, *links)), *(local / n for n in in_local if local)]:
-            shutil.rmtree(at, ignore_errors=True) if at.is_dir() and not at.is_symlink() else at.unlink(missing_ok=True)
+            try:
+                shutil.rmtree(at, ignore_errors=True) if at.is_dir() and not at.is_symlink() else at.unlink(missing_ok=True)
+            except OSError as e:  # Windows keeps a program that is open. Their notes have been moved by now, so this must not count as failing
+                print(f"{at.name} couldn't be removed: {e.__class__.__name__}")
 
 
 def take_icon_away():
@@ -122,7 +145,12 @@ def main(argv=None) -> int:
         print("This copy of Jarvis came from git. Delete its folder yourself.")
         return 2
     if args.keep:
+        from .my_notes import documents
+
         to = keep(root, documents())
+        if args.tools and "claude" in put_there(root):
+            to = to or documents() / "From Jarvis"
+            to = to if keep_skills(Path.home(), to) or to.exists() else None
         print(f"Kept in {to}" if to else "There was nothing of yours to keep.")
     if args.tools:
         remove_tools(root)

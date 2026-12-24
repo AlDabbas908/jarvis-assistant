@@ -170,3 +170,10 @@ def test_a_trip_that_starts_that_day_comes_first(tmp_path, monkeypatch):
     r = brain.instant("what should I pack for tomorrow?")
     assert r is None or r.details["local"] != "school_bag"
     assert brain.instant("what do I need for school tomorrow?").details["local"] == "school_bag"
+
+
+def test_next_tuesday_said_on_a_tuesday():
+    from jarvis.toddle import day_named
+
+    today = EVENING.date()
+    assert [(day_named(s, today) - today).days for s in ("next Tuesday", "Tuesday", "this tuesday", "next wednesday", "today")] == [7, 0, 0, 1, 0]

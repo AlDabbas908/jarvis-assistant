@@ -11,7 +11,7 @@ import json
 import re
 import threading
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .personality import normalize
@@ -72,8 +72,10 @@ def tidy(text: str) -> str:
     t = re.sub(rf"^((?:remind me|set (?:me )?a reminder)(?: (?!(?:to|that|about|for)\b)\S+)*?){_WHERE}(?= )", r"\1", t)
     t = re.sub(rf"^((?:remind me|set (?:me )?a reminder)\b.* {_WHEN}){_WHERE}$", r"\1", t)
     # "at 7 in the morning" -> "at 7 am"
-    return re.sub(r"\b((?:at|for|to|past) \d{1,2}(?::\d\d)?) (?:in the (morning|afternoon|evening)|at (night))\b",
-                  lambda m: f"{m[1]} {'am' if m[2] == 'morning' else 'pm'}", t)
+    t = re.sub(r"\b(at|for) 12 at night\b", r"\1 midnight", t)
+    t = re.sub(r"\bto 12 at night\b", "to 12 pm", t)
+    return re.sub(r"\b((?:at|for|to|past) (\d{1,2})(?::\d\d)?) (?:in the (morning|afternoon|evening)|at (night))\b",
+                  lambda m: f"{m[1]} {'am' if m[3] == 'morning' or m[4] and int(m[2]) in (12, 1, 2, 3, 4) else 'pm'}", t)
 
 
 def _number(said: str) -> float:
@@ -126,7 +128,8 @@ def when(said: str, now: datetime, waking: bool = False) -> datetime | None:
     waking: it's an alarm, so "at 7" is 7 in the morning."""
     if said.startswith("in "):
         s = span(said[3:])
-        return now + s if s else None
+        due = (now.astimezone(timezone.utc) + s).astimezone().replace(tzinfo=None, fold=0)  # eight hours, also in the night the clocks change
+        return (due if due > now else now + s) if s else None
     day = re.search(_DAY, said)
     day = day.group(0) if day else ""
     named = next((i for i, d in enumerate(_WEEKDAYS) if d in day), None)
@@ -146,6 +149,9 @@ def when(said: str, now: datetime, waking: bool = False) -> datetime | None:
     hour, minute, exact = read_clock(c)
     if hour > 23 or minute > 59:
         return None
+    if "night" in day and "midnight" not in c and (hour == 12 or hour < 5 and "pm" not in c):  # "friday night at 1" is after midnight
+        due = base.replace(hour=hour % 12, minute=minute, second=0, microsecond=0)
+        return due if day == "tonight" and now.hour < 5 and due > now else due + timedelta(days=1)
     if not exact and re.search("afternoon|evening|night", day) and hour < 12:
         hour, exact = hour + 12, True
     elif "morning" in day or (waking and 4 <= hour < 12):
@@ -178,6 +184,16 @@ def _on_date(said: str, now: datetime) -> datetime | None:
     return None
 
 
+def minutes_past(t: str) -> str:
+    """ "at five to 6" in tidied words as "at 5:55"."""
+    def clock(m) -> str:
+        minute, hour = round(_number(m[2])), round(_number(m[4]))
+        return f"{m[1]} {hour}:{minute:02d}" if m[3] == "past" else f"{m[1]} {hour - 1 or 12}:{60 - minute}"
+    hours = "|".join(list(_ONES)[1:13])
+    said = re.sub(rf"\b(at|for) (5|10|20|25|five|ten|twenty(?: five)?)(?: minutes?)? (past|to) (1[0-2]|[1-9]|{hours})\b(?!:| {_UNIT})", clock, t)
+    return tidy(said) if said != t else t
+
+
 def _yours(what: str) -> str:
     """What the user said, turned round for Jarvis to say: "call my mum" -> "call your mum"."""
     swap = {"my": "your", "me": "you", "i": "you", "i'm": "you're", "i've": "you've", "mine": "yours",
@@ -197,7 +213,7 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
     if style:
         r = "when?" if re.fullmatch(r"wake me(?: up)?|(?:set |put on |make )?(?:an |my |a )?alarm", tidy(plain)) else parse(re.sub(r"\ba alarm", "an alarm", plain), now)
         return Reminder(r.due, r.kind, style) if isinstance(r, Reminder) and r.kind == "alarm" else r if r == "when?" else None
-    t = tidy(text)
+    t = minutes_past(tidy(text))
     m = (re.fullmatch(rf"(?:set|start|put on|give me|make|create|i need)?(?: me)?(?: an?| another)? ?(?:(?P<name>[\w ]+?) )?timer (?:for |of )?(?P<span>{_SPAN})", t)
          or re.fullmatch(rf"(?:set|start|put on|give me|make|create|i need)?(?: me)?(?: an?| another)? ?(?P<span>{_SPAN}) (?:(?P<name>[\w ]+?) )?timer", t)
          or re.fullmatch(rf"(?:set|start) (?:an? )?timer (?:for )?(?P<span>{_SPAN}) (?:for )(?:the |my )?(?P<name>[\w ]+)", t))
@@ -280,8 +296,13 @@ class Reminders:
         if path and path.exists():
             try:
                 self.items = [r for r in (Reminder(**d) for d in json.loads(path.read_text(encoding="utf-8"))) if r.at]
-            except (OSError, ValueError, TypeError):
+            except (OSError, ValueError, TypeError) as e:
                 self.items = []
+                print(f"(reminders: {path.name} couldn't be read: {e})")
+                try:  # the user's own, so it is put aside, not written over
+                    path.replace(path.with_suffix(".unreadable"))
+                except OSError:
+                    pass
 
     def _save(self):
         if self.path:

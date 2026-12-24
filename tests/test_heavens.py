@@ -181,8 +181,36 @@ def test_the_home_the_weather_is_for(sky):
     assert "never" not in sky.handle("where is Acrux in the sky?") and "Sydney" in sky.handle("show me tonight's sky")
 
 
+def test_far_north_in_summer(sky):
+    noon = 1813572000.0  # 21 June 2027
+    sky.now = lambda: noon
+    sky.weather = SimpleNamespace(home=lambda: {"name": "Stockholm", "lat": 59.33, "lon": 18.07}, latest=lambda: None)
+    said = sky.handle("show me tonight's sky")  # the Sun goes only seven degrees down
+    assert "once it's dark" in said and sky.stage.card["at"] > noon + 8 * 3600
+    sky.weather = SimpleNamespace(home=lambda: {"name": "Tromsø", "lat": 69.65, "lon": 18.96}, latest=lambda: None)
+    assert "doesn't get dark" in sky.handle("show me tonight's sky") and "doesn't get dark" in sky.handle("what's that bright star?")
+    assert "never" not in sky.handle("when does the moon rise?")  # it does, in a few days
+    assert "daylight" not in sky.handle("where is the moon?")
+
+
+def test_without_knowing_where_the_user_is_nothing_is_told_as_theirs(sky):
+    sky.weather = SimpleNamespace(home=lambda: None, latest=lambda: None)
+    for said in ("show me tonight's sky", "where is Jupiter?", "when does the moon set?"):
+        assert "where you are" in sky.handle(said) and not sky.showing()
+    assert sky.handle("where's my bag?") is None and sky.handle("what's the weather at 5 pm?") is None
+    assert sky.handle("when is the next full moon?").startswith("The next full moon is")
+
+
+def test_the_users_own_town_can_be_named(sky):
+    sky.weather = SimpleNamespace(home=lambda: {"name": "São Paulo", "lat": -23.55, "lon": -46.63}, latest=lambda: None)
+    assert "São Paulo" in sky.handle("show me the sky over São Paulo") and "São Paulo" in sky.handle("What planets can I see from Sao Paulo tonight?")
+    assert sky.handle("show me the sky over Paris") is None
+
+
 def test_days_are_said_as_people_do():
     assert _day(EVENING, EVENING).strip() in ("", "today", "tonight") and "tomorrow" in _day(EVENING + 86400, EVENING)
+    noon = datetime(2026, 12, 23, 12).timestamp()
+    assert _day(noon + 12 * 3600, noon) == "" and _day(noon + 36 * 3600, noon) == "tomorrow "  # "from about midnight" is tonight's
 
 
 def test_it_can_be_switched_off(tmp_path):

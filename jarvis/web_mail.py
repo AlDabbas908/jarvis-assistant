@@ -35,9 +35,13 @@ CHANGED = "Outlook's page isn't built the way I know it, so I've stopped."
 
 _JS = r"""
   const shown = e => !!e && e.getClientRects().length > 0;
-  const STAMP = /(\d{4})-(\d\d)-(\d\d)\s+(\d{1,2}):(\d\d)\s*([AP]M)?/i;
-  const stamp = s => { const m = (s || '').match(STAMP); if (!m) return ''; let h = +m[4]; if (m[6]) h = h % 12 + (/p/i.test(m[6]) ? 12 : 0);
-    return `${m[1]}-${m[2]}-${m[3]}T${String(h).padStart(2, '0')}:${m[5]}`; };
+  // "Wed 2026-12-23 5:44 PM", "Wed 12/23/2026 5:44 PM" or "Wed 23/12/2026 17:44", as the mailbox is set. The day's name tells 5/1 from 1/5.
+  const STAMP = /(?:(\d{4})-(\d\d)-(\d\d)|(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})),?\s+(\d{1,2}):(\d\d)\s*([AP]M)?/i;
+  const stamp = s => { const m = (s || '').match(STAMP); if (!m) return ''; let h = +m[7]; if (m[9]) h = h % 12 + (/p/i.test(m[9]) ? 12 : 0);
+    const two = n => String(n).padStart(2, '0'), on = (s.match(/\b(sun|mon|tue|wed|thu|fri|sat)/i) || [''])[0].toLowerCase();
+    const is = (month, day) => month < 13 && (!on || ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(m[6], month - 1, day).getDay()] === on);
+    const date = m[1] ? m.slice(1, 4) : is(m[4], m[5]) ? [m[6], m[4], m[5]] : [m[6], m[5], m[4]];
+    return `${date.map(two).join('-')}T${two(h)}:${m[8]}`; };
   const mails = () => [...document.querySelectorAll('[role=option][data-convid]')].filter(shown);
   // A row's words in order: who, what about, when, then the start of it. Buttons say what they do, so they are left out.
   const about = row => {
@@ -157,14 +161,18 @@ def newest(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: r["at"], reverse=True)
 
 
-def fits(row: dict, query: str) -> bool:
-    """Whether every word asked for is in who an email is from (or to) or in its subject."""
-    from .messages import _words
+def fits(row: dict, query: str, whole: bool = False) -> bool:
+    """Whether every word asked for is in who an email is from (or to) or in its subject. Arabic letters are compared whole.
+    whole: as a word of its own, not inside another, as Ali is in Khalil."""
+    from .messages import _fold, _words
 
     if "@" in (query or ""):
         return query.strip().lower() in row["address"].lower()
     words = _words(_TITLE.sub("", (query or "").strip()))
-    there = " ".join(_words(f"{row['who']} {row['address'].replace('.', ' ').replace('@', ' ')} {row['subject']}"))
+    if not words:
+        return _fold(query or "") in _fold(f"{row['who']} {row['subject']}")
+    there = _words(f"{row['who']} {row['address'].replace('.', ' ').replace('@', ' ')} {row['subject']}")
+    there = there if whole else " ".join(there)
     return all(w in there for w in words)
 
 
@@ -279,14 +287,17 @@ class WebMail:
             return newest(self._more(page, rows, lambda all_: len(all_) >= count + 3))[:count]
         if folder != "inbox":
             found = [r for r in self._more(page, rows, lambda all_: sum(fits(r, query) for r in all_) >= count) if fits(r, query)]
-        elif len(found) < count:
+        elif len(found) < count or (count == 1 and not fits(newest(found)[0], query, whole=True)):
             words = _TITLE.sub("", query.strip()).replace('"', " ")
             self._ask_outlook(page, words)
             before = [r["id"] for r in rows]
             looked = self._settled(page, lambda now: [r["id"] for r in now] != before)["rows"]
             known = {(r["id"], r["at"]) for r in found}
             found += [r for r in looked if fits(r, query) and (r["id"], r["at"]) not in known]
-        return newest(found)[:count]
+        found = newest(found)
+        if count == 1 and found and not fits(found[0], query, whole=True):  # someone of just that name comes before Khalil for Ali
+            found = [r for r in found if fits({**r, "subject": ""}, query, whole=True)] or found
+        return found[:count]
 
     def _ask_outlook(self, page, words: str):
         """Search for this in Outlook's own box. For a moment after the page opens, what is typed there is lost."""

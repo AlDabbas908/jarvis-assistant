@@ -234,6 +234,39 @@ def test_putting_a_newer_version_over_it_by_hand(world, monkeypatch):
     assert config.read_settings(world.pc) == {"gta": {"playlist": "Drives"}}
 
 
+def over_it(world, monkeypatch, *numbers):
+    """The installer run over an older version. All but the last are cut off before they are done."""
+    for f in (release.keep_edits, release.finish):
+        monkeypatch.setattr(f, "__defaults__", (world.pc,))
+    monkeypatch.setattr(release, "ROOT", world.pc)
+    for n in numbers:
+        release.main(["keep-edits"])
+        shutil.copytree(world.tmp / n, world.pc, dirs_exist_ok=True)
+    release.main(["finish"])
+
+
+def test_an_installer_that_was_cut_off_still_clears_the_older_version_away(world, monkeypatch):
+    """What an old version leaves behind may not load beside the new one, and then the installer never gets to its end."""
+    world.version("1.1.0", {"old/only.txt": None, "new/here.txt": "two"})
+    over_it(world, monkeypatch, "1.1.0", "1.1.0")
+    assert world.is_exactly("1.1.0") and not (world.pc / "old").exists() and (world.pc / "new/here.txt").exists()
+
+
+@pytest.mark.parametrize("step", ["switching", "trying"])
+def test_the_installer_ends_an_update_that_was_cut_off(world, monkeypatch, step):
+    """He hung as he updated, so the user closed him and ran the newest installer: that version is to stay."""
+    world.version("1.1.0")
+    world.ask("update")
+    job = read(world.pc / "workspace/ask.json")
+    (world.pc / "workspace/ask.json").unlink()
+    (world.pc / "workspace/updates/state.json").write_text(json.dumps({"step": step, "tries": 2, "job": job, "bad": "1.0.5"}))
+    world.version("1.2.0")
+    over_it(world, monkeypatch, "1.2.0")
+    ran = world.run(monkeypatch)
+    assert ran[-1]["version"] == "1.2.0" and not ran[-1]["news"] and world.is_exactly("1.2.0")
+    assert read(world.pc / "workspace/updates/state.json")["bad"] == "1.0.5"
+
+
 def test_settings_go_over_the_config(tmp_path):
     shutil.copy(HERE / "config.yaml", tmp_path)
     config.save_settings({"user_name": "Sam", "voice": {"speech_speed": 1.3}}, tmp_path)

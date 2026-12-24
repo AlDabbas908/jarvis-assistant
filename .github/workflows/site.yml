@@ -1,0 +1,28 @@
+# Puts the website (site/) on GitHub Pages. It only runs when someone who may presses Actions, site, Run workflow, also after a change
+# to the page. Before the first time: Settings, Pages, Source, GitHub Actions. And a release must exist, or its download links lead nowhere.
+name: site
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: site
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.put.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh site/fill.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with: {path: site}
+      - id: put
+        uses: actions/deploy-pages@v4

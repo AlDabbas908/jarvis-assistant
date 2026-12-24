@@ -35,6 +35,7 @@ from .actions import power
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, revises, tidy
 from .files import OPENABLE, usual_folders
+from .keep_awake import asked as awake_asked
 from .personality import normalize
 from .shared import ALIVE, about_memory
 from .syncthing import NoSyncthing
@@ -52,6 +53,7 @@ MOST_TEXT = 200_000
 ASKING = 110.0        # how long an answer to a question from there is taken for one: less than it is kept there
 UNDO_FOR = 900.0
 OFF_FOR = 24 * 3600.0
+MISSED_FOR = 900.0    # how long "try now" may mean what couldn't be asked there
 KINDS = ("ask", "page", "text", "file", "stop")
 
 _WORK = re.compile(r"([0-9a-f]{12})\.work\.json")
@@ -84,6 +86,12 @@ _TOGETHER = re.compile(r"(?:let|have|get|make) (?:my |both |both my |my two |the
 _APART = re.compile(r"(?:(?:stop|don't|do not|quit) (?:let(?:ting)?|hav(?:e|ing)) )(?:my |both |both my |my two |the )*computers (?:work(?:ing)? (?:together|with each other)|(?:use|control|ask|reach) each other|do(?:ing)? things for each other)(?: any ?more)?|"
                     r"(?:(?:stop|don't|do not|quit) (?:let(?:ting)?|allow(?:ing)?) )(?:my |the )?(?:other computer|mac(?: ?book)?|(?:windows )?pc) (?:to )?(?:use|control|ask|reach) (?:this (?:computer|pc|mac)|you|my computer|my pc|my mac)(?: any ?more)?")
 _UNDO = re.compile(r"(?:please )?(?:undo (?:that|it|this)|take (?:that|it) back|put (?:that|it) back)(?: please)?")
+# "Try now", once he has been started there. Only right after he said he couldn't.
+_THERE = r"(?: (?:on it|there|over there|on (?:my|the) (?:mac(?: ?book)?(?: (?:air|pro))?|(?:windows )?pc|other computer|laptop)))?"
+_IS_ON = rf"(?:(?:it's|it is|you're|you are|he's|he is|jarvis is|that's|(?:my|the) (?:mac(?: ?book)?|pc|other computer) is) (?:on|open|opened|running|up|started|awake|ready|there|connected)(?: and running)?{_THERE}|" \
+         rf"i(?:'ve| have)?(?: just)? (?:started|opened|launched|turned|switched|woke|woken)(?: (?:you|it|him|jarvis))?(?: (?:on|up))?{_THERE})(?: (?:now|already|again))*"
+_RETRY = r"(?:(?:can you |could you |please )*(?:try|retry|do|ask)(?: (?:it|that|him|this))?(?: (?:again|now|once more|one more time|please))*|(?:what about |how about |and )?(?:now|again)|one more time|once more)"
+_AGAIN = re.compile(rf"(?:{_IS_ON}(?: (?:and |so |then |now )*{_RETRY})?|{_RETRY})")
 _OPEN_QUESTION = re.compile(r"\b(?:which|what|who|whose|when|where|how (?:many|much|long|often)|say (?:the|which)|or)\b[^?]*\?|\bsay (?:the|which|one)\b", re.I)
 _NEW_REQUEST = re.compile(r"(?:open|close|play|pause|stop|start|turn|set|show|find|search|look|send|tell|text|message|email|remind|note|add|read|check|make|write|go|put|move|undo|lock|restart|shut|"
                           r"what|what's|how|how's|why|when|where|who|who's|is|are|do|does|did|can|could|will|would|should|good (?:morning|night)|jarvis)\b")
@@ -124,6 +132,8 @@ def parse(text: str, mac: bool = False, linked: bool = True) -> Want | None:
     them, own = (_PC, _OWN_MAC) if mac else (_MAC, _OWN_PC)
     here = rf"(?: (?:over )?(?:to |on(?:to)? )?(?:here|me|this (?:mac|machine|one)|{own}))?"
     opened = rf"{_AND_OPEN}{here}"
+    if not mac and linked and (a := awake_asked(raw)) and a[2]:  # "turn on keep awake with Vorssaint": that is only on the Mac
+        return Want("ask", re.sub(rf"\b{them}", "the computer", raw, flags=re.I))
     if not re.search(rf"\b{them}", t) or (mac and not linked and not _PLAINLY.search(t)) or len(t.split()) > 60:
         return None
 
@@ -134,6 +144,20 @@ def parse(text: str, mac: bool = False, linked: bool = True) -> Want | None:
         full(rf"(?P<how>reach|see|hear from) {them}")
     if m and (_ON_OFF.fullmatch(m["how"].lower()) or m["how"].lower() in ("reach", "see", "hear from")):
         return Want("state")
+
+    # Working it from here: with a job, that is what is asked, and else whether he can.
+    m = full(rf"(?:(?:take|get)(?: over)?(?: (?:full|complete|total))? control of|take over|control|use|go (?:on|to|onto|into)|get on|hop on) {them}(?:'s)?(?: (?:screen|mouse|keyboard|desktop))?(?:,? (?:and|to|then) (?:then )?(?P<what>.+))?")
+    if m and m["what"]:
+        return Want("ask", m["what"])
+    if m and re.match(r"take|get(?! on)|control", t) or full(rf"(?:can you|are you able to|are you allowed to) (?:fully )?(?:control|use|take control of) {them}(?:'s)?(?: (?:screen|mouse|keyboard))?"):
+        return Want("ask", "take control of the computer")
+    m = full(rf"(?P<verb>keep|stop keeping|don't keep|don't let|do not let|stop|let|is) {them}(?:'s (?:screen|display))? (?P<rest>(?:being )?(?:kept )?(?:awake|on|from (?:going to sleep|sleeping)|go to sleep|sleep|going to sleep|sleeping)(?: .+)?)")
+    if m and awake_asked(f"{m['verb']} the computer {m['rest']}"):
+        return Want("ask", f"{m['verb']} the computer {m['rest']}")
+
+    m = full(rf"(?:look|search|go|check|dig) (?:through|in|on|around|around in)(?: (?:everything|my stuff|my things|my files|the files))?(?: on| in)? {them} (?:for|and find|to find) (?P<what>.+)")
+    if m:
+        return Want("ask", f"find {m['what']}")
 
     # From there to here.
     m = full(rf"(?P<verb>send|copy|get|fetch|bring|grab|pull|move|transfer|open|show)(?: me)? (?P<what>.+?) (?:that's |that is |which is )?(?:from|off) {them}{here}{opened}") or \
@@ -162,7 +186,7 @@ def parse(text: str, mac: bool = False, linked: bool = True) -> Want | None:
     if m:
         what = tidy(m["what"])
         return None if _HOW_TO.match(what.lower()) else Want("ask", what)
-    m = full(rf"(?P<verb>restart|reboot|shut ?down|shut|turn off|switch off|lock|unlock|sleep|put|send|mute|unmute|update|wake(?: up)?) {them}(?P<rest>(?: (?:down|to sleep|off|up))?(?: (?:in|at) .+)?)")
+    m = full(rf"(?P<verb>restart|reboot|shut ?down|shut|turn off|switch off|lock|unlock|sleep|put|send|mute|unmute|update|wake(?: up)?) {them}(?:'s (?:screen|display))?(?P<rest>(?: (?:down|to sleep|off|up))?(?: (?:in|at) .+)?)")
     if m:
         return Want("ask", f"{m['verb']} the computer{m['rest'] or ''}")
     if _HOW_TO.match(t) or _OWN_WORDS.match(t):
@@ -312,6 +336,7 @@ class OtherComputer:
         self._asked_here = ("", None, 0.0)     # the question last sent back: (id of that request, what spoken() was, when)
         self._open: tuple | None = None        # their question to the user: (until, request id, question)
         self._last_there: tuple | None = None  # (until, what done_here() was) for "undo that"
+        self._missed: tuple | None = None      # what couldn't be asked there, as nobody was: (until, Want, what was said about it)
         self._off_there = 0.0                  # until when "cancel the shutdown" may mean one set there
         self._there: set[str] = set()          # the lines in their file when it was last read
         self._running: set[str] = set()        # requests of theirs being done
@@ -777,6 +802,8 @@ class OtherComputer:
             return self._go(Want("ask", "undo that"))
         if self.clock() < self._off_there and not self.off_here() and (a := power.asked(text)) and a.target == "cancel":
             return self._go(Want("ask", text))
+        if self._missed and self._just_missed() and _AGAIN.fullmatch(normalize(_OPENERS.sub("", text.strip(), count=1)).replace("’", "'")):
+            return self._go(self._missed[1])
         want = None if about_memory(t) else parse(text, self.shared.mac, bool(self.link))
         if want and want.kind == "ask" and re.search(rf"\bon (?!the ){_OWN_MAC if self.shared.mac else _OWN_PC}\b", want.text, re.I):
             self.last = {"other": "both"}
@@ -800,10 +827,24 @@ class OtherComputer:
     def _together(self) -> str:
         if not self.link:
             return f"First let me know the same things on both, {self.user}. Say “share your memory with my other computer”, and I'll ask about this too."
+        if self._starts_over():
+            self.refuse()  # our key is of no use any more: a new one is made with the half that is there
         if self.link.get("key"):
             return f"They already do, {self.user}. Try “open this page on {self.them.replace('your', 'my')}”."
         self.agree()  # asked for in so many words, of the computer whose use it allows
         return f"Done here, {self.user}. Say the same to me on {self.them}, unless you have already."
+
+    def _starts_over(self) -> bool:
+        """Whether the other was told to stop and then to work together again: it has a new half out and no key, and ours is from before."""
+        if not self.link.get("key") or self.link.get("half"):
+            return False
+        for f in self._theirs():
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                return bool(d.get("half")) and not d.get("has")
+            except (OSError, ValueError, AttributeError):
+                pass
+        return False
 
     def _for_the_asker(self, text: str, t: str) -> str | None:
         """Asked from there: a file or page can go back, and nothing goes any further than that."""
@@ -820,9 +861,22 @@ class OtherComputer:
         self.last = {"other": want.kind}
         if want.kind == "folder":
             return f"I can only send files, {self.user}, not a whole folder. Select the files in it, or name one."
+        missed, self._missed = self._missed if self._missed and self._just_missed() else None, None
         try:
-            self.ready()
+            try:
+                self.ready()
+            except (CantDo, NoSyncthing) as e:
+                if want.kind == "state":  # "is my Mac on?" in between
+                    want_then = missed and missed[1]
+                    said = str(e).replace(", so I haven't done anything", "")
+                else:
+                    want_then, said = want, str(e)
+                if want_then and self.link and not getattr(self.from_there, "on", False):
+                    self._missed = self.clock() + MISSED_FOR, want_then, said
+                raise
             if want.kind == "state":
+                if missed:
+                    self._missed = self.clock() + MISSED_FOR, missed[1], f"Yes, {self.user}, {self.them} is on, and I'm running there."
                 return f"Yes, {self.user}, {self.them} is on, and I'm running there."
             return {"ask": self._ask, "fetch": self._fetch, "this": self._this, "text": self._text, "file": self._file}[want.kind](want)
         except (CantDo, NoSyncthing, ActionError) as e:
@@ -830,6 +884,24 @@ class OtherComputer:
             if want.kind == "state" and isinstance(e, CantDo):
                 return str(e).replace(", so I haven't done anything", "")
             return str(e)
+
+    def _just_missed(self) -> bool:
+        """Whether the last thing said here is that it couldn't be asked there."""
+        last = self.spoken()
+        return bool(last) and self._missed[2] in last[1] and self.clock() < self._missed[0]
+
+    def about(self) -> str:
+        """What to call the other computer when the models may use it, else "". With no word of it they say it can't be done."""
+        on = self.link and self.link.get("work") and not getattr(self.from_there, "on", False)
+        return self.them.replace("your", "the user's", 1) if on else ""
+
+    def pass_on(self, text: str) -> str:
+        """Have done there what a plan has for it: "pick my school profile", after something was opened there."""
+        if not self.about():
+            raise CantDo(f"I can't pass that on to another computer, {self.user}.")
+        self.card = None
+        text = tidy(text)
+        return self._go(parse(text, self.shared.mac, True) or Want("ask", text))
 
     # what comes back
     def _its_words(self, done: dict) -> str:

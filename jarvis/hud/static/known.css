@@ -1,0 +1,65 @@
+/* Everything he keeps about the user (jarvis/known.py), over the whole window: the list on the right, the way around it on the left. */
+#known { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-columns: minmax(250px, 24vw) minmax(0, 1fr); background: color-mix(in srgb, var(--bg) 97%, var(--theme)); animation: known-in .22s ease-out; }
+#known aside { display: flex; flex-direction: column; gap: 22px; padding: clamp(24px, 5vh, 56px) 28px 28px clamp(24px, 3vw, 56px); overflow-y: auto; }
+#known h1 { font-size: 34px; font-weight: 300; line-height: 1.1; text-wrap: balance; }
+#known aside > p { color: var(--soft); font-size: 16px; max-width: 34ch; }
+#known nav { display: grid; justify-items: start; gap: 2px; margin: 4px 0 0 -12px; }
+#known nav button { padding: 7px 12px; color: var(--soft); text-align: left; border-radius: 6px; }
+#known nav button:hover, #known nav button[aria-current="true"] { color: var(--ink); background: var(--wash); }
+#known .known-close { margin-top: auto; align-self: start; padding: 9px 20px; border: 1px solid var(--rule); border-radius: 6px; }
+#known .known-close:hover { border-color: var(--theme); }
+#known main { overflow-y: auto; scrollbar-color: var(--rule) transparent; padding: clamp(24px, 5vh, 56px) clamp(24px, 5vw, 96px) 20vh 24px; }
+#known main > * { max-width: 860px; }
+#known section + section { margin-top: 52px; }
+#known h2 { font-size: 22px; font-weight: 500; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+#known h2 + p { margin: 12px 0 4px; color: var(--soft); max-width: 68ch; }
+.known-kind { border-bottom: 1px solid var(--rule); }
+.known-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; min-height: 70px; padding: 12px 0; }
+.known-line h3 { font-size: 18px; font-weight: 500; }
+.known-line .known-name { display: block; width: 100%; text-align: left; }
+.known-name h3::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 11px; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; rotate: 45deg; transition: rotate .15s; }
+.known-name[aria-expanded="true"] h3::after { rotate: 225deg; margin-bottom: -1px; }
+.known-name:hover h3, .known-name:hover h3::after { color: var(--theme); border-color: var(--theme); }
+.known-line p { color: var(--soft); font-size: 15.5px; max-width: 64ch; }
+.known-does { display: flex; align-items: center; gap: 18px; white-space: nowrap; }
+.known-does span { color: var(--soft); font-variant-numeric: tabular-nums; }
+#known .known-delete { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 6px; }
+#known .known-delete:hover { color: var(--fail); border-color: var(--fail); }
+#known .known-sure { background: var(--fail); border-color: var(--fail); color: #1b0503; font-weight: 600; }
+#known .known-sure:hover { color: #1b0503; filter: brightness(1.12); }
+#known :disabled { opacity: .45; cursor: default; pointer-events: none; }
+.known-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 0 0 16px; }
+.known-ask p { flex: 1 1 300px; max-width: 64ch; }
+.known-ask button { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 6px; }
+.known-said { padding: 0 0 14px; color: var(--soft); }
+.known-said.bad { color: var(--fail); }
+.known-rows { list-style: none; margin: 0 0 14px; padding: 0 0 0 18px; border-left: 1px solid var(--rule); max-height: 46vh; overflow-y: auto; scrollbar-color: var(--rule) transparent; }
+.known-rows li { padding: 7px 8px 7px 0; }
+.known-rows li > div:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 20px; align-items: baseline; }
+.known-rows span { overflow-wrap: anywhere; }
+.known-rows time { color: var(--soft); font-size: 15px; }
+.known-rows li > div:first-child > button { color: var(--soft); padding: 3px 6px; font-size: 15.5px; }
+.known-rows li > div:first-child > button:hover { color: var(--fail); }
+.known-rows .known-ask { padding: 8px 0 6px; }
+.known-none { padding: 16px 0; color: var(--soft); }
+#known dl { margin: 0; }
+.known-goes { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 24px; padding: 15px 0; border-bottom: 1px solid var(--rule); }
+.known-goes dt { font-weight: 500; }
+.known-goes dd { margin: 0; }
+.known-goes dd + dd, .known-goes small { display: block; color: var(--soft); font-size: 15.5px; margin-top: 3px; }
+#known section > ul:not(.known-rows) { margin: 0; padding: 8px 0 0 18px; }
+#known section > ul:not(.known-rows) li { padding: 5px 0; }
+#known form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+#known form input { width: 150px; padding: 7px 12px; color: var(--ink); background: transparent; border: 1px solid var(--soft); border-radius: 6px; font: inherit; }
+#known form .known-delete { opacity: 1; }
+@keyframes known-in { from { opacity: 0; } }
+@media (max-width: 820px) {
+  #known { display: block; overflow-y: auto; }
+  #known aside { padding: 24px 20px 12px; gap: 14px; overflow: visible; }
+  #known nav { display: flex; flex-wrap: wrap; }
+  #known .known-close { position: fixed; right: 16px; top: 18px; margin: 0; background: var(--bg); z-index: 1; }
+  #known h1 { padding-right: 90px; }
+  #known main { padding: 12px 20px 20vh; overflow: visible; }
+  .known-goes { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { #known { animation: none; } .known-name h3::after { transition: none; } }

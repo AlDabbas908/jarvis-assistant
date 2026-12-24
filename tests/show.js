@@ -11,7 +11,7 @@ function page(demo) {
   for (const [, id] of read("index.html").matchAll(/ id="([^"]+)"/g)) {
     elements[id] = { hidden: true, textContent: "", value: "", style: {}, dataset: {}, title: "",
       addEventListener: noop, setAttribute: noop, removeAttribute: noop, toggleAttribute: noop, replaceChildren: noop, getContext: () => ctx,
-      classList: { toggle: noop, remove: noop, contains: () => false }, querySelector: () => ({}), getBoundingClientRect: () => ({}) };
+      classList: { toggle: noop, remove: noop, contains: () => false }, closest: () => null, querySelector: () => ({}), getBoundingClientRect: () => ({}) };
   }
   const document = { body: elements.scene, getElementById: (id) => elements[id], querySelector: () => null, querySelectorAll: () => [] };
   const room = vm.createContext({ document, URLSearchParams, location: { search: demo ? "?demo=show" : "" }, innerHeight: 900, innerWidth: 1440, devicePixelRatio: 1,
@@ -20,7 +20,8 @@ function page(demo) {
     performance: { now: () => now }, clearInterval: noop, clearTimeout: noop, setTimeout(fn, ms) { if (ms > 1000) timers.push(() => { now += ms; fn(); }); },
     fetch(url) { requests.push(url); return Promise.reject(Error(url)); },
     core: { beats: [] }, RING: [], still: { matches: true }, calm: () => true, Film: { duck: noop }, reel: {}, filming: () => false,
-    setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
+    Easy: { told: noop, wear: noop, typed: noop, suggest: noop, byKeys: () => false, keep: (box, draw) => draw() }, solid: { globe: () => false },
+    setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
   const run = (code) => vm.runInContext(code, room);
   run(source);
   run('renderStage = () => { $("stage").innerHTML = hud.stage.card ? PANEL.card(hud.stage).html : ""; }');

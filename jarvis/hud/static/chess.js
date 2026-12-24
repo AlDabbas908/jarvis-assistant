@@ -144,7 +144,7 @@ const ChessBoard = (() => {
     html(c) {
       const rows = [];
       for (let i = 0; i < c.moves.length; i += 2) rows.push(`<li><b class="fig">${i / 2 + 1}</b> ${esc(c.moves[i])} ${esc(c.moves[i + 1] || "")}</li>`);
-      return `<div class="solid-hold"></div><div class="chess-marks" aria-hidden="true">${[..."abcdefgh12345678"].map((m) => `<span>${m}</span>`).join("")}</div>${rows.length ? `<ol class="chess-moves" aria-label="Moves">${rows.slice(-5).join("")}</ol>` : ""}`;
+      return `<div class="solid-hold" tabindex="0" role="group" aria-label="The board: the arrow keys turn it. Type a move to make it"></div><div class="chess-marks" aria-hidden="true">${[..."abcdefgh12345678"].map((m) => `<span>${m}</span>`).join("")}</div>${rows.length ? `<ol class="chess-moves" aria-label="Moves">${rows.slice(-5).join("")}</ol>` : ""}`;
     },
     tools(c) {
       const b = (say, name) => `<button class="btn" data-say="${say}">${name}</button>`;

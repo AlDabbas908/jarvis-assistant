@@ -1,0 +1,396 @@
+"""The page of what he knows about the user (jarvis/known.py): all of it is on there, and what is deleted is gone for good. Made-up data only."""
+import http.client
+import json
+import re
+import types
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from jarvis import known
+from jarvis.known import BY_KEY, KINDS, LEAVES, OTHER_HOSTS, PLAIN, Known
+
+CODE = Path(known.__file__).parent
+SOURCE = {p: p.read_text(encoding="utf-8") for p in CODE.rglob("*.py")}
+
+
+@pytest.fixture
+def brain(tmp_path, monkeypatch):
+    import together
+
+    b = together.everything(tmp_path, monkeypatch)[0]
+    b.cfg.codex["workspace"] = str(tmp_path / "workspace")
+    (tmp_path / "workspace").mkdir(exist_ok=True)
+    b.known.up = False
+    return b
+
+
+def kinds(b):
+    return {k["key"]: k for k in b.known.kinds()}
+
+
+# ---------- nothing is left out ----------
+def test_every_file_he_keeps_is_on_the_page():
+    told = {f for k in KINDS for f in k.files} | set(PLAIN)
+    named = {n.rstrip(".") for p, text in SOURCE.items() if p.name != "known.py" for n in re.findall(r"""["'/\\](\.jarvis_[\w.]+)""", text)}
+    named = {n for n in named if not n.endswith(("_", ".bad", ".tmp", ".part"))}
+    assert not named - told, "say in jarvis/known.py what these are: in KINDS if they say something about the user, else in PLAIN"
+
+
+def test_every_address_he_uses_is_on_the_page():
+    told = {h for g in LEAVES for h in g.hosts} | set(OTHER_HOSTS)
+    named = {h.lower() for p, text in SOURCE.items() if p.name != "known.py" for h in re.findall(r"https?://([\w-]+(?:\.[\w-]+)*\.[a-z]{2,})\b", text)}
+    assert not named - told, "say in jarvis/known.py what goes there, in LEAVES, or in OTHER_HOSTS why nothing does"
+
+
+def test_every_kind_can_be_read_and_deleted(his):
+    for k in kinds(his[0]).values():
+        assert not k["trouble"], k["key"]
+    for k in KINDS:
+        assert k.wipe or k.drop, k.key
+        assert k.title and k.what and k.group in dict(known.GROUPS)
+
+
+# ---------- really kept, and really gone: every store with its own file ----------
+def full(folder: Path, monkeypatch):
+    """Everything he can keep, in its real files, with a word in each that is found nowhere else: "zq" and the kind."""
+    monkeypatch.setattr("jarvis.own_chrome.OwnChrome._start", no_browser)
+    monkeypatch.setenv("HOME", str(folder / "home"))
+    monkeypatch.setenv("USERPROFILE", str(folder / "home"))
+    w, now = folder / "workspace", datetime.now().replace(microsecond=0)
+    w.mkdir()
+    then, soon, secs = (now - timedelta(hours=3)).isoformat(), (now + timedelta(days=2)).isoformat(), now.timestamp() - 9000
+    day = (now - timedelta(hours=5)).date().isoformat()
+    kept = {
+        "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
+        "leaving": {"places": {"home": {"label": "12 zqplaces Street", "lat": 31.9, "lon": 35.9}, "school": {"label": "zqplaces School", "lat": 31.8, "lon": 35.8}}},
+        "heard_names": {"zqheard": "Omar"}, "heard_as": {"zqheard two": "Spotify"},
+        "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
+        "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
+        "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "week": {"since": then, "games": [{"game": "zqweek", "start": then, "seconds": 900}], "handed": [{"at": then, "title": "zqweek lab"}], "waiting": {}, "set": {}},
+        "study": {"current": None, "log": [{"start": then, "seconds": 1500, "subject": "zqstudy"}]},
+        "deeds": [{"at": then, "did": "added zqdeeds to your calendar", "group": "a"}, {"at": now.isoformat(), "did": "made zqdeeds two", "group": "b"}],
+        "dictations": [{"at": then, "text": "zqdictations one", "into": "Word"}, {"at": now.isoformat(), "text": "zqdictations two", "into": "Word"}],
+        "reminders": [{"due": soon, "kind": "reminder", "what": "ring zqreminders"}, {"due": soon, "kind": "alarm", "what": ""}],
+        "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
+        "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
+        "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
+        "trips": [{"id": "t1", "place": "zqtrips", "start": soon[:10], "end": soon[:10], "items": [], "where": "", "said": "", "made": then, "offered": False}],
+        "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
+        "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
+        "layouts": {"zqlayouts": [], "zqlayouts b": []},
+        "mail_watch": {"people": [{"name": "zqwatches Omar", "since": then}], "told": ["1"], "taught": 0},
+        "page_watch": {"items": [{"id": "p1", "kind": "page", "url": "https://example.com/zqwatches", "next": 0, "what": "zqwatches page"}], "news": []},
+        "paper": {"topics": ["zqtopics", "zqtopics b"]},
+        "made_playlists": [{"uri": "spotify:playlist:1", "name": "zqplaylists", "what": "calm", "minutes": 60, "songs": [], "at": secs}],
+        "orders": {"settings": {}, "looked": then, "parcels": [{"id": "o1", "item": "zqorders lamp", "shop": "Shop", "status": "shipped", "at": then, "expected": "", "mail": ""}], "subs": [], "closed": {}, "fakes": [], "said": {}},
+        "ias": {"topic": {"physics": "zqias beam"}}, "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
+        "research": [{"asked": then, "topic": "zqjobs moons", "state": "done", "file": ""}, {"asked": now.isoformat(), "topic": "zqjobs suns", "state": "done", "file": ""}],
+        "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
+        "needle": {"playlist": "zqneedle songs"}, "taught_skills": {"taught": {"zqtaught": "zqtaught words", "zqtaught-two": "zqtaught more"}, "phrases": {"polish my zqtaught": ["zqtaught"]}},
+    }
+    for name, text in kept["taught_skills"]["taught"].items():
+        (folder / "home" / ".claude" / "skills" / name).mkdir(parents=True)
+        (folder / "home" / ".claude" / "skills" / name / "SKILL.md").write_text(text, encoding="utf-8")
+    for name, d in kept.items():
+        (w / f".jarvis_{name}.json").write_text(json.dumps(d), encoding="utf-8")
+    (w / "pipelines.json").write_text(json.dumps({"pipelines": [{"name": f"zqroutines {n}", "kind": "open", "steps": [{"tool": "open", "target": "Word"}], "triggers": [f"zqroutines {n}"]} for n in "ab"]}))
+    (w / ".jarvis_vaults.db").write_text("zqindex")
+    (w / "before-linking-20260101").mkdir()
+    (w / "before-linking-20260101" / "notes.md").write_text("zqcopies")
+    (folder / "notes.md").write_text("# People\n\n- Omar, zqnotes from padel\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n", encoding="utf-8")
+    (folder / "contacts.md").write_text("<!-- kept -->\n# People\n- Omar: 079 123 4567, discord zqpeople\n- Lina: +962 79 555 1234, zqpeople\n", encoding="utf-8")
+    logs = folder / "logs"
+    logs.mkdir()
+    (logs / f"jarvis-{now:%Y-%m-%d}.jsonl").write_text("".join(json.dumps({"ts": t, "session": "s", "event": "exchange", "text": f"zqtalk {i}", "reply": "Very good."}) + "\n" for i, t in enumerate((then, now.isoformat()))), encoding="utf-8")
+    return build(folder)
+
+
+def build(folder: Path):
+    """Jarvis started, with these files."""
+    from jarvis.brain import Brain
+    from jarvis.cache import ResponseCache
+    from jarvis.config import load_config
+    from jarvis.convlog import make_log
+    from jarvis.copied import Copied
+    from jarvis.focus import make_focus
+    from jarvis.memory import make_memory
+    from jarvis.my_notes import MyNotes
+    from jarvis.notes import Notes
+    from jarvis.reminders import Reminders
+
+    cfg = load_config()
+    w = folder / "workspace"
+    cfg.codex["workspace"] = str(w)
+    cfg.raw["trackers"], cfg.raw["debug_log"] = {"enabled": True}, {"enabled": True, "folder": str(folder / "logs")}
+    cfg.raw["pipelines"] = {**cfg.raw["pipelines"], "file": str(w / "pipelines.json")}
+    cfg.raw["messages"] = {**(cfg.raw.get("messages") or {}), "contacts_file": str(folder / "contacts.md")}
+    notes, reminders = Notes(folder / "notes.md"), Reminders(w / ".jarvis_reminders.json")
+    b = Brain(cfg, notes=notes, cache=ResponseCache(w / ".jarvis_cache.json"), log=make_log(cfg), reminders=reminders, focus=make_focus(cfg, reminders))
+    b.use_memory(make_memory(cfg, no_model, notes))
+    b.use_copied(Copied(None))
+    b.use_my_notes(MyNotes(folder / "own" / "My notes.txt"))
+    for k in KINDS:  # nothing of whoever runs this may be within reach
+        for f in b.known._files(k) if b.known._it(k) else ():
+            assert f.is_relative_to(folder), k.key
+    return b
+
+
+def no_browser(*a, **k):
+    from jarvis.own_chrome import ChromeError
+
+    raise ChromeError("no browser in a test")
+
+
+def no_model(*a, **k):
+    raise AssertionError("no model is needed")
+
+
+LEFT = {"chrome", "phones", "copied", "voice", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+
+
+@pytest.fixture
+def his(tmp_path, monkeypatch):
+    return full(tmp_path, monkeypatch), tmp_path
+
+
+def anywhere(folder: Path, word: str) -> list[str]:
+    return [str(f.relative_to(folder)) for f in folder.rglob("*") if f.is_file() and word in f.read_text(encoding="utf-8", errors="ignore")]
+
+
+WORD = {"people": "zqpeople"}
+FILLED = [k.key for k in KINDS if k.key not in LEFT | {"computer"}]
+
+
+def test_all_of_it_is_shown_and_can_be_deleted(his):
+    """Every kind in turn, on one Jarvis. The words are looked for in every file there is, not only in the ones he names."""
+    b, folder = his
+    for key in FILLED:
+        word, k = "zq" + key, BY_KEY[key]
+        assert anywhere(folder, word), key
+        shown = kinds(b)[key]
+        assert shown["there"] and not shown["trouble"], shown
+        if k.rows:
+            rows = b.known.rows(key)["rows"]
+            assert rows and (key == "copies" or any(word in r["text"].lower() for r in rows)), (key, rows)
+            assert len({r["id"] for r in rows}) == len(rows) == (shown["count"] if key != "talk" else 2)
+            if len(rows) > 1 and key != "trackers":  # one of them, and the others stay
+                got = b.known.delete(key, [rows[0]["id"]])
+                assert got["ok"], (key, got)
+                left = b.known.rows(key)["rows"]
+                assert [r["text"] for r in left] == [r["text"] for r in rows[1:]], key
+        got = b.known.delete(key)
+        assert got["ok"] and not got["kind"]["there"], (key, got)
+        assert not anywhere(folder, word), key
+    again = build(folder)
+    assert not [k["key"] for k in again.known.kinds() if k["key"] in FILLED and k["there"]]
+
+
+def test_everything_at_once_but_the_ways_in_and_settings(his):
+    b, folder = his
+    (folder / "workspace" / ".jarvis_volumes.json").write_text("{}")
+    (b.actions.chrome.folder / "Default").mkdir(parents=True, exist_ok=True)
+    (b.actions.chrome.folder / "Default" / "Cookies").write_text("signed in")
+    got = b.known.delete_everything()
+    assert got["ok"], got
+    assert not anywhere(folder, "zq")
+    assert (folder / "workspace" / ".jarvis_volumes.json").exists() and (b.actions.chrome.folder / "Default" / "Cookies").exists()
+    b.actions.chrome.close = lambda: None
+    assert kinds(b)["chrome"]["there"]
+    assert b.known.delete("chrome")["ok"] and not b.actions.chrome.folder.exists() and not kinds(b)["chrome"]["there"]
+
+
+def test_what_was_said_of_it_goes_with_it(his):
+    b, folder = his
+    b.history.append(("I play zqfacts on Sundays", "Noted, sir."))
+    row = next(r for r in b.known.rows("facts")["rows"] if "play" in r["text"])
+    b.known.delete("facts", [row["id"]])
+    assert not any("zqfacts" in str(h) for h in b.history)
+    assert "play" not in b.memory.handle("put that back") if b.memory.handle("put that back") else True
+    assert [f.text for f in b.memory.facts] == ["My cat is called zqfacts Biscuit"]
+
+
+def test_notes_keep_their_headings(his):
+    b, folder = his
+    b.known.delete("notes", [b.known.rows("notes")["rows"][0]["id"]])
+    assert (folder / "notes.md").read_text(encoding="utf-8") == "# People\n\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n"
+    b.known.delete("people")
+    assert (folder / "contacts.md").read_text(encoding="utf-8").startswith("<!-- kept -->\n# People\n")
+
+
+def test_it_never_says_gone_when_it_isnt(his, monkeypatch, capsys):
+    b, folder = his
+    monkeypatch.setattr(type(b.habits), "_save", lambda self: None)  # a full disk
+    got = b.known.delete("habits")
+    assert not got["ok"] and "may come back" in got["said"]
+    monkeypatch.setattr(b.paper, "_save", lambda: (_ for _ in ()).throw(OSError("full")))
+    got = b.known.delete("topics")
+    assert not got["ok"]
+    monkeypatch.setattr(b.week.diary, "kept", None)  # what can't be read isn't shown as nothing
+    assert kinds(b)["week"]["trouble"] and kinds(b)["week"]["there"] and b.known.rows("week")["trouble"]
+    got = b.known.delete_everything()
+    assert not got["ok"] and "Your week" in got["said"]
+    assert "zq" not in capsys.readouterr().out
+
+
+def test_one_being_switched_off_leaves_nothing_behind_unseen(his):
+    b, folder = his
+    b.habits = None
+    k = kinds(b)["habits"]
+    assert k["off"] and k["there"] and not k["list"]
+    assert b.known.delete("habits")["ok"] and not anywhere(folder, "zqhabits")
+
+
+def test_a_skill_the_user_changed_stays_theirs(his):
+    b, folder = his
+    skills = folder / "home" / ".claude" / "skills"
+    (skills / "zqtaught" / "SKILL.md").write_text("my own words now", encoding="utf-8")
+    assert b.known.delete("taught")["ok"] and not b.skill_maker.taught and not b.skill_maker.phrases
+    assert (skills / "zqtaught" / "SKILL.md").read_text(encoding="utf-8") == "my own words now" and not (skills / "zqtaught-two").exists()
+
+
+# ---------- asking for it ----------
+@pytest.mark.parametrize("text", ["Show me what you know about me", "show me everything you know about me", "Show me all you've got on me", "what do you keep about me?", "What data do you have on me?",
+                                  "what data do you keep about me", "Show me my data", "What info have you got about me?"])
+def test_opening_it(brain, text):
+    asked = []
+    brain.known.show = lambda *a: asked.append(a)
+    said = brain.instant(text)
+    assert asked == [("open", "")] and "delete any" in said.text and said.details == {"local": "known"}
+    assert brain.instant("close it").text == "Very good, sir." and asked[-1] == ("close", "")
+
+
+@pytest.mark.parametrize("text", ["What leaves my computer?", "what data leaves this computer", "What do you send to ChatGPT?", "who sees my data?", "Is my data private?", "what do you share with others"])
+def test_what_leaves(brain, text):
+    asked = []
+    brain.known.show = lambda *a: asked.append(a)
+    said = brain.instant(text).text
+    assert asked == [("open", "leaves")] and "ChatGPT" in said and "voice stays" in said
+
+
+@pytest.mark.parametrize("text", ["what do you know about me?", "show me what you know about volcanoes", "show me my notes", "what do you know about my data", "open my data folder", "close it", "what did you send to Omar?",
+                                  "show me the data on inflation", "what do you share with Friday"])
+def test_not_for_the_page(brain, text):
+    brain.known.show = lambda *a: pytest.fail("not asked for")
+    assert brain.known.handle(text) is None
+
+
+def test_away_from_the_computer(brain):
+    brain.known.show = lambda *a: pytest.fail("nobody is there to see it")
+    brain.away_speaker = object()
+    assert "at the computer" in brain.known.handle("show me what you know about me")
+    brain.away_speaker, brain.known.show = None, None
+    assert "display on" in brain.known.handle("show me what you know about me")
+
+
+# ---------- the page's address ----------
+@pytest.fixture
+def web(his):
+    from jarvis.hud import Hud
+
+    hud = Hud(his[0].cfg, port=0)
+    hud.brain = his[0]
+    hud.start(open_window=False)
+
+    def call(path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", hud.port, timeout=20)
+        c.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None, headers)
+        r = c.getresponse()
+        return r.status, r.read()
+    yield hud, call
+    hud.stop()
+
+
+def test_over_the_wire(web, his):
+    hud, call = web
+    b, folder = his
+    status, got = call("/api/known")
+    got = json.loads(got)
+    assert status == 200 and {"groups", "kinds", "leaves", "stays"} <= set(got) and "zqfacts" not in json.dumps(got)
+    rows = json.loads(call("/api/known?kind=facts")[1])["rows"]
+    assert len(rows) == 2 and call("/api/known?kind=nonsense")[0] == 404 and call("/api/known?kind=voice")[0] == 404
+    for bad in ({}, {"kind": "facts"}, {"kind": "facts", "all": 1}, {"kind": "facts", "ids": []}, {"kind": "facts", "ids": [1]}, {"kind": "nonsense", "all": True}, {"everything": True}, {"kind": "facts", "ids": ["x"], "all": True}):
+        assert call("/api/known", bad)[0] == 400, bad
+    assert len(b.memory.facts) == 2
+    assert call("/api/known", {"kind": "facts", "all": True}, Origin="http://evil.example.com")[0] == 403
+    status, got = call("/api/known", {"kind": "facts", "ids": [rows[0]["id"]]})
+    assert json.loads(got)["ok"] and len(b.memory.facts) == 1
+    assert call("/api/known", {"do": "opened"})[0] == 200 and b.known.up
+
+
+def test_not_while_someone_is_watching_a_show(web, his):
+    hud, call = web
+    hud.bus.showcase = {"show": {"cue": "x"}}
+    assert call("/api/known")[0] == 404 and call("/api/known?kind=facts")[0] == 404
+    assert call("/api/known", {"kind": "facts", "all": True})[0] == 409 and len(his[0].memory.facts) == 2
+
+
+def test_what_was_said_leaves_the_screen_too(web, his):
+    hud, call = web
+    b = his[0]
+    b.known.show = hud.show_known
+    hud.bus.publish("reply", text="zqtalk", model="instant", seconds=0)
+    hud.stage.put_up("An answer", "zqtalk")
+    assert call("/api/known", {"kind": "talk", "all": True})[0] == 200
+    assert not hud.bus.log and not hud.stage.cards and b"zqtalk" not in call("/api/info")[1]
+
+
+# ---------- on both computers ----------
+from test_shared import linked, two  # noqa: E402, F401
+
+
+def page_of(c) -> Known:
+    c.brain.shared, c.brain.known, c.brain._forget, c.brain.leaving, c.brain.away_speaker = c.shared, None, lambda concerns: None, None, None
+    c.brain.cfg = types.SimpleNamespace(raw={}, codex={"workspace": str(c.root)}, path=Path)
+    c.brain.known = Known(c.brain)
+    return c.brain.known
+
+
+def test_deleted_on_both(linked):  # noqa: F811
+    pc, mac = linked.pc, linked.mac
+    pc.memory.facts = [memory_fact("I play padel"), memory_fact("I like tea")]
+    pc.memory._save()
+    pc.notes.path.write_text("# People\n- Omar from padel\n- Lina\n", encoding="utf-8")
+    pc.mine.path.parent.mkdir(exist_ok=True)
+    linked.go(5)
+    assert len(mac.memory.facts) == 2 and "Omar" in mac.notes.path.read_text(encoding="utf-8")
+    page = page_of(mac)
+    k = next(k for k in page.kinds() if k["key"] == "facts")
+    assert k["shared"] and page.page()["other"]
+    assert page.delete("facts")["ok"] and page.delete("notes", [page.rows("notes")["rows"][0]["id"]])["ok"]
+    linked.go(5)
+    assert not pc.memory.facts and pc.notes.path.read_text(encoding="utf-8") == "# People\n- Lina\n"
+
+
+def test_closed_straight_after_deleting(linked):  # noqa: F811
+    """All facts deleted and closed before the next look: starting again used to take that for a lost file, and put them back."""
+    pc, mac = linked.pc, linked.mac
+    pc.memory.facts = [memory_fact("I play padel")]
+    pc.memory._save()
+    linked.go(5)
+    assert page_of(pc).delete("facts")["ok"]
+    pc.crash()
+    pc.on()
+    linked.go(5)
+    assert not pc.memory.facts and not mac.memory.facts
+
+
+def test_deleted_while_sharing_has_stopped(linked):  # noqa: F811
+    pc, mac = linked.pc, linked.mac
+    pc.memory.facts = [memory_fact("I play padel")]
+    pc.memory._save()
+    linked.go(5)
+    pc.shared.trouble = "the folder has been taken out of Syncthing"
+    pc.shared._checked = pc.shared.clock()
+    assert page_of(pc).delete("facts")["ok"]
+    pc.shared.trouble = ""
+    linked.go(5)
+    assert not pc.memory.facts and not mac.memory.facts
+
+
+def memory_fact(text):
+    from jarvis.memory import Fact
+
+    return Fact(text, 1_700_000_000.0)

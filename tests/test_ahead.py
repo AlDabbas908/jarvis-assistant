@@ -314,12 +314,12 @@ def test_a_codex_that_refuses_gets_everything_from_then_on(tmp_path):
 def test_a_codex_started_for_one_answer_runs_no_commands_either(tmp_path, monkeypatch, sandbox, runs):
     from jarvis import codex_backend
 
-    def run(args, **kw):
+    def run(args, prompt, **kw):
         Path(args[args.index("--output-last-message") + 1]).write_text("Hello")
         said.extend(args)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
     said = []
     monkeypatch.setattr(codex_backend, "find_codex", lambda c: "codex")
-    monkeypatch.setattr(codex_backend.subprocess, "run", run)
+    monkeypatch.setattr(codex_backend, "_run", run)
     codex_backend.run_codex("x", model="m", effort="low", sandbox=sandbox, workdir=tmp_path)
     assert ("features.shell_tool=false" not in said and "features.unified_exec=false" not in said) is runs

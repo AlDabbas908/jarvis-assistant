@@ -286,3 +286,21 @@ def test_the_model_can_tell_it_was_not_for_him(monkeypatch):
     monkeypatch.setattr(Ask, "__call__", lambda self, prompt, **kw: "[[not me]]" if "User: No the blue one" in prompt and "output_schema" not in kw else real(self, prompt, **kw))
     said, _, brain = talk(monkeypatch, [Q, "No the blue one over there by the bags"], one_breath=[True])
     assert said == [ANSWER] and len(brain.history) == 1
+
+
+def test_without_a_microphone_he_starts_all_the_same_and_says_how_to_reach_him(monkeypatch):
+    class Bus(jmain.NullBus):
+        def __init__(self):
+            self.mic = []
+
+        def publish(self, event, **data):
+            if event == "mic":
+                self.mic.append(data)
+
+    bus, spoken = Bus(), []
+    monkeypatch.setattr(Voice, "say", lambda self, text, *a, _say=Voice.say, **k: (spoken.append(text), _say(self, text, *a, **k))[1])
+    real = types.SimpleNamespace
+    monkeypatch.setattr(types, "SimpleNamespace", lambda **k: real(**k, there=False) if "close" in k else real(**k))
+    talk(monkeypatch, [], bus=bus)
+    assert "can't find a microphone" in spoken[0] and "type to me" in spoken[0] and "All systems ready" not in spoken[0]
+    assert {"mode": "off", "why": "no microphone"} in bus.mic and not any(m.get("mode") == "wake" for m in bus.mic)

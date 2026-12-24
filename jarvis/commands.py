@@ -111,6 +111,15 @@ PARTING = ["shut down", "shutdown", "shut yourself down", "power off", "power do
            "bye bye", "goodnight", "good night", "see you later", "see you tomorrow", "sleep tight", "sleep well"]
 TRAILING = {"whatever", "man", "bro", "dude", "though", "come", "on", "already", "seriously", "jesus", "god"}
 # The computer itself, which is a different thing to shut down.
+# "Now play some Drake on this computer", said by someone who has two that he works on. Not of a search, which may be for files.
+_HERE = re.compile(r"(?:now |then |and )*((?:open|launch|start|close|quit|play|put on|pause|resume|skip|turn|mute)\b.+?) (?:(?:over )?here )?on this (?:pc|computer|laptop|machine|one)", re.IGNORECASE)
+
+
+def without_here(text: str) -> str:
+    m = _HERE.fullmatch(text.strip(" .!?"))
+    return m[1] if m else text
+
+
 THE_PC = re.compile(r"\b(pc|computer|laptop|machine|windows|desktop|system)\b", re.IGNORECASE)
 # "Shut down the PC?" "No, just you."
 _JUST_YOU = re.compile(r"\b(just|only|mean|meant|not the (pc|computer|laptop)|no) (you|yourself|jarvis)\b")

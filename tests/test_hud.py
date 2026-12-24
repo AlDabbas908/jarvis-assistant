@@ -1,5 +1,9 @@
 import json
+import os
 import re
+import threading
+import shutil
+import subprocess
 import time
 import urllib.error
 from datetime import datetime, timedelta
@@ -11,7 +15,11 @@ import pytest
 from jarvis.brain import Brain
 from jarvis.config import load_config
 from jarvis.hud import EventBus, Hud, HudSpeaker
+from jarvis.model_names import job, model_name
+from jarvis.own_chrome import OwnChrome
 from jarvis.weather import parse_forecast, spoken_summary
+
+from test_messages import CHROME
 
 CFG = load_config()
 
@@ -91,6 +99,7 @@ def test_hud_server_serves_page_info_and_takes_typed_requests():
         assert "<canvas id=\"holo\"" in page and "holo.js" in page
         info = json.loads(urllib.request.urlopen(url + "api/info").read())
         assert {r["name"] for r in info["routes"]} == set(CFG.routes)
+        assert all(r["title"] and r["by"] and r["how"] and "_" not in r["title"] for r in info["routes"])
         assert "error" in json.loads(urllib.request.urlopen(url + "api/weather").read())
 
         req = urllib.request.Request(url + "api/ask", data=json.dumps({"text": "hello"}).encode(),
@@ -113,6 +122,22 @@ def test_hud_server_serves_page_info_and_takes_typed_requests():
             assert e.code == 404
     finally:
         hud.stop()
+
+
+@pytest.mark.parametrize("model,said", [("claude-opus", "Claude Opus"), ("claude-sonnet-5-6", "Claude Sonnet 5.6"), ("gpt-6.2-sol", "GPT-6.2 Sol"), ("my-own", "my-own"),
+                                        ("claude-opus-5-20260101", "Claude Opus 5")])
+def test_models_have_names_people_use(model, said):
+    assert model_name(model) == said
+
+
+def test_the_models_panel_cuts_nothing_off():
+    """Every line used to stop after 80 letters, in the middle of a word."""
+    from jarvis.config import Route
+
+    long = "Anything about the garden, the plants in it, when each was watered last and what the soil was like. More for the router."
+    assert job(Route("garden_help", long, "gpt-6-luna", "low")) == {"title": "Garden help", "about": long.partition(".")[0], "by": "GPT-6 Luna", "how": "Answers quickly"}
+    panel = (Path(__file__).parent.parent / "jarvis/hud/static/panels.js").read_text(encoding="utf-8")
+    assert "slice(" not in panel[panel.index("  models() {"):panel.index("  log() {")]
 
 
 def test_events_stream_delivers_published_events():
@@ -342,11 +367,12 @@ def test_voice_loudness_reaches_the_hud():
 def test_shutting_down_plays_his_end_but_updating_does_not():
     from types import SimpleNamespace as NS
     from jarvis import main
+    from jarvis.interpreter import Tongues
 
     sent, said = [], []
     bus = NS(publish=lambda event, **kw: sent.append((event, kw)))
     brain = NS(cfg=CFG, log=NS(write=lambda *a, **kw: None), confirms=lambda t: False, stop_screen=lambda: False,
-               reminders=None, actions=None)
+               reminders=None, actions=None, tongues=Tongues([]))
     assert main.handle_command("quit", "goodbye", brain, NS(say=said.append), bus)
     assert sent[-1] == ("state", {"state": "offline", "goodbye": True})  # only once he has finished speaking
     assert ("partial", {"text": said[0]}) in sent
@@ -429,5 +455,181 @@ def test_no_other_site_can_put_his_display_in_a_frame(path):
             got = e
         assert got.headers["X-Frame-Options"] == "SAMEORIGIN"
         assert "frame-ancestors 'self'" in ", ".join(got.headers.get_all("Content-Security-Policy"))
+    finally:
+        hud.stop()
+
+
+def _slow_voice():
+    from jarvis.voice_out import PLAYING
+    from test_voice import ToneSpeaker
+
+    class Slow(ToneSpeaker):
+        def _play(self, q, left, began=None):
+            with PLAYING:
+                while not self._stop.is_set() and (item := q.get()) is not None:
+                    self.said.append(item[0])
+                    self._stop.wait(0.4)
+    inner = Slow()
+    inner.said = []
+    return inner
+
+
+def test_a_reminder_stopped_by_typing_does_not_leave_him_speaking():
+    """What he says and sends by himself waits while his state is "speaking", so it would have waited until the next request."""
+    from jarvis.main import _hush
+
+    bus, inner = EventBus(), _slow_voice()
+    sp = HudSpeaker(inner, bus)
+    sp.barge_armed = True
+    bus.publish("state", state="standby")
+    bus.publish("mic", mode="wake")
+    t = threading.Thread(target=sp.say, args=("Your pasta is ready.",))
+    t.start()
+    while not inner.said:
+        time.sleep(0.01)
+    assert bus.state == "speaking"
+    _hush(sp)
+    t.join(2)
+    assert bus.state == "standby" and bus.mic["mode"] == "wake"
+
+
+def test_two_things_said_at_once_come_one_after_the_other():
+    """The end of the first used to switch off "he is talking" for the second, which he then heard and took for the user."""
+    bus, inner = EventBus(), _slow_voice()
+    sp, during = HudSpeaker(inner, bus), []
+    first = threading.Thread(target=sp.say, args=("Yes, sir?",))
+    second = threading.Thread(target=sp.say, args=("Your pasta is ready.",))
+    first.start()
+    while not inner.said:
+        time.sleep(0.01)
+    second.start()
+    first.join(2)
+    while len(inner.said) < 2:
+        time.sleep(0.01)
+    during.append((bus.voice, inner.speaking.is_set(), bus.state))
+    second.join(2)
+    assert during == [(True, True, "speaking")] and not bus.voice and bus.state == "idle"
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_long_link_stays_inside_its_card(tmp_path):
+    """The end of an email that is waiting for its yes was outside the card."""
+    pytest.importorskip("websocket")
+    link = "https://example.org/" + "apagewithalongaddress" * 12
+    hud = Hud(CFG, port=0)
+    url = hud.start(open_window=False)
+    try:
+        hud.stage.put_up("Email to Sam", f"See {link}", kind="email", to="sam@example.org", subject=link)
+        with OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]).page() as page:
+            page.go(url)
+            body = "document.querySelector('[data-panel=card] .body')"
+            for _ in range(50):
+                if page.eval(f"!!{body}"):
+                    break
+                time.sleep(0.1)
+            assert page.eval(f"{body}.scrollWidth <= {body}.clientWidth")
+    finally:
+        hud.stop()
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize("days,dated", [(3, False), (21, True)])
+def test_a_reminder_weeks_away_shows_its_date(days, dated):
+    """ "Thu 09:00" is this Thursday to whoever reads it."""
+    due = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=days)
+    code = "const vm = require('vm'), fs = require('fs'); vm.runInThisContext(fs.readFileSync(process.argv[1], 'utf8') + ';globalThis.left = left'); console.log(left(process.argv[2]))"
+    static = Path(__file__).parent.parent / "jarvis/hud/static"
+    said = subprocess.run(["node", "-e", code, str(static / "panels.js"), due.isoformat()], capture_output=True, text=True, check=True, env={**os.environ, "LC_ALL": "en_US.UTF-8"}).stdout
+    assert due.strftime("%a") in said and (due.strftime("%b") in said) == dated
+
+
+def test_a_page_that_was_asleep_starts_over():
+    """It takes nothing in meanwhile. What didn't fit in the queue was lost, and it went on showing how things were hours ago."""
+    hud = Hud(CFG, port=0)
+    url = hud.start(open_window=False)
+    try:
+        page = urllib.request.urlopen(url + "events", timeout=5)
+        for _ in range(50):
+            if hud.bus._clients:
+                break
+            time.sleep(0.05)
+        for _ in range(1000):
+            hud.bus.publish("partial", text="x" * 20000)
+        hud.bus.publish("state", state="listening")
+        page.read()  # it ends, so the page connects again and asks how things are. It would time out
+    finally:
+        hud.stop()
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_page_that_could_not_ask_at_first_asks_again(tmp_path):
+    pytest.importorskip("websocket")
+    hud = Hud(CFG, port=0)
+    url, info, asked = hud.start(open_window=False), hud.info, []
+
+    def once_lost():
+        asked.append(1)
+        if len(asked) == 1:
+            raise ConnectionResetError
+        return info()
+    hud.info = once_lost
+    try:
+        hud.stage.put_up("Two", "words")
+        with OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]).page() as page:
+            page.go(url)
+            for _ in range(50):
+                if up := page.eval("!!document.querySelector('[data-panel=card]')"):
+                    break
+                time.sleep(0.1)
+            assert up
+    finally:
+        hud.stop()
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+@pytest.mark.parametrize("scene", ["model", "chess"])
+def test_what_is_in_3d_comes_back_after_the_graphics_card_was_reset(tmp_path, scene):
+    pytest.importorskip("websocket")
+    hud = Hud(CFG, port=0)
+    url = hud.start(open_window=False)
+
+    def until(page, what):  # asked again and again, as a computer that draws this without a graphics card can take long over each picture
+        end = time.monotonic() + 90
+        while not (yes := page.eval(f"!!({what})")) and time.monotonic() < end:
+            time.sleep(0.1)
+        return yes
+    try:
+        with OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox", "--enable-unsafe-swiftshader"]).page() as page:
+            page.call("Emulation.setDeviceMetricsOverride", width=480, height=360, deviceScaleFactor=1, mobile=False)  # little to draw
+            page.go(f"{url}?demo={scene}")
+            up = f"solid.paint && solid.kind === '{scene}' && solid.grown === 1"
+            if not until(page, up):
+                pytest.skip("no WebGL here")
+            page.eval("window.shrank = false, window.watch = setInterval(() => { shrank = shrank || solid.grown < 1; }, 20), 0")
+            page.eval("window.gl = solid.canvas.getContext('webgl2'), window.reset = gl.getExtension('WEBGL_lose_context'), reset.loseContext(), setTimeout(() => reset.restoreContext(), 300), 0")
+            assert until(page, "shrank") and until(page, f"shrank && {up}")
+            assert not page.eval("new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(gl.getError()))))")  # nothing from before the reset is drawn with
+    finally:
+        hud.stop()
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_the_strip_about_a_message_goes_with_its_time(tmp_path):
+    """He was stopped while it was up, so he never said that it was over."""
+    pytest.importorskip("websocket")
+    hud = Hud(CFG, port=0)
+    url = hud.start(open_window=False)
+    try:
+        with OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]).page() as page:
+            page.go(url)
+            for _ in range(50):
+                if hud.bus._clients:
+                    break
+                time.sleep(0.1)
+            hud.bus.publish("leaving", on=True, who="Sam", words="Hello", app="WhatsApp", seconds=2, page=True)
+            time.sleep(0.5)
+            assert not page.eval("document.getElementById('leaving').hidden")
+            time.sleep(3)
+            assert page.eval("document.getElementById('leaving').hidden")
     finally:
         hud.stop()

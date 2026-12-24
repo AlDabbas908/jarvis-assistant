@@ -88,6 +88,25 @@ def test_notes_land_under_the_right_heading(tmp_path):
     assert path.read_text(encoding="utf-8").rstrip().endswith("# Pets\n\n- Biscuit - the cat")
 
 
+def test_a_full_disk_half_way_loses_no_notes(tmp_path, monkeypatch):
+    path = tmp_path / "notes.md"
+    notes = Notes(path)
+    notes.remember("remember that Mr Haddad is my physics teacher")
+    had = path.read_text(encoding="utf-8")
+
+    def full(self, text, **kw):
+        self.write_bytes(text.encode()[:10])
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(Path, "write_text", full)
+    for change in (lambda: notes.remember("remember that I'm in year 12"), lambda: notes.remember("remember that Mr Haddad is strict"),
+                   lambda: notes.set_signature("Sam Smith"), lambda: notes.put("")):
+        try:
+            change()
+        except OSError:
+            pass
+        assert path.read_text(encoding="utf-8") == had
+
+
 def test_brain_saves_notes_without_calling_chatgpt(tmp_path):
     from jarvis.brain import Brain
 

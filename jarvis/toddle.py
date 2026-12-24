@@ -190,13 +190,14 @@ def understand(text: str) -> tuple[str, str] | None:
 
 
 def day_named(said: str, today: date) -> date | None:
+    following = said.strip().lower().startswith("next ")  # on a Thursday, "next Thursday" isn't today
     said = re.sub(r"^(on|this|next) ", "", said.strip().lower())
     if said in ("today", "tonight", ""):
         return today
     if said == "tomorrow":
         return today + timedelta(days=1)
     if said in _DAYS:
-        return today + timedelta(days=(_DAYS.index(said) - today.weekday()) % 7)
+        return today + timedelta(days=(_DAYS.index(said) - today.weekday()) % 7 or 7 * following)
     try:
         return date.fromisoformat(said)
     except ValueError:

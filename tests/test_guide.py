@@ -20,6 +20,7 @@ import live_tasks
 if _own_print is None:
     del jmain.print  # live_tasks silences it
 import test_gta
+import test_messages
 import test_photo
 import test_selection
 import together
@@ -77,6 +78,9 @@ def everything(tmp_path, monkeypatch):
     brain, _ = together.everything(tmp_path, monkeypatch)
     brain.services.ask = lambda *a, **k: (_ for _ in ()).throw(CodexError("no model in this test", "missing"))
     brain.actions.pc.spotify_volume = lambda how, amount: amount
+    whatsapp = brain.actions.messages.whatsapp  # the examples name family, never a real person
+    whatsapp.people = [*whatsapp.people, "Dad"]
+    whatsapp.chats += [test_messages.chat(who, "See you at home", 1) for who in ("Mum", "Dad")]
     brain.selection = test_selection.Selection(test_selection.FakeDesk("Some text he highlighted."))
     brain.dictation.can_hear = True
     brain.stage.floating = Floating(EventBus(), brain.stage, command=["-"])
@@ -99,9 +103,9 @@ FIRST = {
     "What did I miss?": lambda b: setattr(b.gaming, "playing", "Rocket League"),
     "What's left to pack?": lambda b: b.instant("I'm going to Petra from Friday to Sunday"),
     "Help me with this question": lambda b: setattr(b.selection.desk, "text", ""),  # nothing highlighted
-    "Delete the email from Sara": lambda b: b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Here they are.", 1)),
-    "What should I say back to Omar?": lambda b: setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Yes", "No"]}'),
-    "How should I reply to Sara's email?": lambda b: (b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Can you send yours?", 1)),
+    "Delete the email from the book shop": lambda b: b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Here they are.", 1)),
+    "What should I say back to Dad?": lambda b: setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Yes", "No"]}'),
+    "How should I reply to this email?": lambda b: (b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Can you send yours?", 1)),
                                                       setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Say yes", "Say no"]}')),
     "Less piano": lambda b: b.playlists._keep(Playlist("spotify:playlist:" + "A" * 22, "Calm Study", "calm study music", 60, [{"uri": "x", "title": "Nights", "artist": "", "ms": 1}], time.time())),
     "Did I get this right?": _a_photo, "Add these to my calendar": _a_photo,
@@ -134,6 +138,12 @@ def test_every_example_is_understood(everything, feature, said):
     entry = understood(everything, said)
     planned = entry["route"] == "pc" and "steps" not in entry and any(n.startswith(("tool:", "local:pipeline")) for n in feature.uses)
     assert feature.key in shown_by(entry) or planned, entry
+
+
+def test_the_examples_name_nobody():
+    """The guide is on his display for anyone to see, so it says "Mum" or "my physics teacher", never a friend's or a teacher's name."""
+    named = re.compile(r"\b(?:Mr|Mrs|Ms|Miss|Dr)\b\.?|\b(?:Omar|Sara|Abbas|Dina|Tamer|Haddad)\b")  # titles, and the names used in the other tests
+    assert not [said for f in FEATURES for said in (*f.say, f.more, f.can) if named.search(said.replace("Miss one", ""))]
 
 
 def test_with_everything_on_all_of_it_is_shown(everything):
@@ -184,7 +194,7 @@ def test_what_he_says(jarvis):
         "For music, I can play anything on Spotify, name the song that's playing and move the sound to your speaker or headset. "
         "Try “Play some Drake”. The rest are on your display.")
     assert ask(jarvis, "what can you do with Discord") == (
-        "I can message people on WhatsApp and Discord. Try “Message Omar on WhatsApp that padel is at six”.")
+        "I can message people on WhatsApp and Discord. Try “Message Mum on WhatsApp that I'll be home at six”.")
 
 
 def test_carrying_on_from_the_guide(jarvis):
@@ -223,6 +233,18 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+def test_the_first_suggestions_are_things_he_can_do_here(jarvis, everything):
+    assert everything.guide.starters() == ["what's on my calendar tomorrow", "check my email", "show me the weather", "set a timer for ten minutes"]
+    jarvis.cfg.raw["not_used"] = ["email", "calendar"]
+    first = jarvis.guide.starters()
+    assert len(first) == 4 and not [s for s in first if "calendar" in s or "email" in s]
+
+
+def test_what_needs_claude_is_not_offered_without_it(jarvis):
+    jarvis.services.claude = None
+    assert not {"research", "make_playlist"} & {f.key for f in jarvis.guide.features()}
 
 
 def guide(tmp_path, brain=None, **kw):

@@ -1,5 +1,7 @@
 """Everyday requests that went wrong in the runs of tests/live_tasks.py, 2026-12-22."""
 import json
+import re
+import sys
 import types
 from datetime import datetime, timedelta, timezone
 
@@ -145,12 +147,62 @@ def at(days, hour):
     return datetime.now().replace(hour=hour, minute=0, second=0, microsecond=0) + timedelta(days=days)
 
 
+@pytest.mark.parametrize("order, read", [("0", ("%m/%d/%Y", "%d/%m/%Y")), ("1", ("%d/%m/%Y", "%m/%d/%Y")), ("2", ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"))])
+def test_a_day_is_the_same_day_however_the_pc_writes_dates(monkeypatch, order, read):
+    """Outlook takes the first reading that is a date at all, so 01/05 is another day on a PC that puts the day first."""
+    monkeypatch.setitem(sys.modules, "win32api", types.SimpleNamespace(GetLocaleInfo=lambda who, what: order))
+    dentist = Event("Dentist", datetime(2027, 1, 5, 16))
+
+    def day(said):
+        for fmt in read:
+            try:
+                return datetime.strptime(said.split()[0], fmt)
+            except ValueError:
+                pass
+        raise ValueError(said)
+
+    class Items:
+        def Sort(self, *a): pass
+        def Restrict(self, test):
+            end, start = (day(d) for d in re.findall(r"'(.*?)'", test))
+            left = iter([dentist] if start <= dentist.Start <= end else [])
+            return types.SimpleNamespace(GetFirst=lambda: next(left, None), GetNext=lambda: next(left, None))
+    o = calendar()
+    o._folder = lambda which: types.SimpleNamespace(Items=Items())
+    assert "Dentist at 4 PM" in o.calendar("2027-01-05")
+
+
+@pytest.mark.parametrize("country, there", [("GB", "Sunday"), ("JO", "Friday")])
+def test_the_weekend_is_the_one_where_they_live(country, there):
+    from jarvis import weather as wx
+
+    days = [at(n, 11) for n in range(1, 15)]
+    o = calendar(*(Event(f"{d:%A} thing", d) for d in days if f"{d:%A}" in ("Friday", "Sunday")))
+    w = wx.WeatherService("Leeds")
+    w._place = {"name": "Somewhere", "code": country, "lat": 0, "lon": 0}
+    brain = Brain(load_config(), ask=Model(), actions=ActionRunner(FakePC(), o), weather=w)
+    said = brain.instant("what's on next weekend").text
+    assert f"{there} thing" in said and said.count("thing") == 1
+
+
 def test_an_event_is_moved_not_added_again():
     padel, other = Event("Padel with Omar", at(3, 17)), Event("Dentist", at(1, 16))
     new = at(3, 18)
     said = calendar(padel, other).change_event("padel", start=new.isoformat())
     assert padel.Start.replace(tzinfo=None) == new and padel.saved == 1 and not other.saved
     assert "Padel with Omar is now on" in said and "6 PM" in said
+
+
+def test_an_all_day_event_moved_to_another_day_is_still_all_day():
+    trip = Event("School trip", at(1, 0), AllDayEvent=True, Duration=1440)
+    hands = ActionRunner(FakePC(), calendar(trip))
+    said = hands.run(Plan(actions=[Action("calendar_change", "school trip", text=at(3, 0).isoformat())]))
+    assert said.startswith("Move School trip, tomorrow, to") and "AM" not in said
+    assert "AM" not in hands.answer_pending("yes")
+    assert (trip.AllDayEvent, trip.Duration, trip.Start.replace(tzinfo=None)) == (True, 1440, at(3, 0))
+    hands.run(Plan(actions=[Action("calendar_change", "school trip", text=at(3, 9).isoformat())]))
+    hands.answer_pending("yes")
+    assert (trip.AllDayEvent, trip.Duration, trip.Start.replace(tzinfo=None)) == (False, 60, at(3, 9))
 
 
 def test_cancelling_an_event_waits_for_a_yes(tmp_path):

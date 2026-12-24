@@ -19,7 +19,7 @@ def talk(monkeypatch, heard, who, first=None, **kw):
 
     def made(self, *a, **k):
         real(self, *a, **k)
-        self.arabic.ask = model
+        self.tongues.by("ar").ask = model
         if first:
             first(self)
     monkeypatch.setattr(Brain, "__init__", made)
@@ -80,23 +80,24 @@ def test_a_stranger_does_not_bring_friday(monkeypatch):
 
 def test_friday_in_arabic_needs_no_model_for_her_own_lines_and_says_no_sir(monkeypatch):
     brain = Brain(jmain.load_config(), ask=lambda *a, **k: ANSWER)
-    model = brain.arabic.ask = Model()
+    arabic = brain.tongues.by("ar")
+    model = arabic.ask = Model()
     brain.cast.friend = "Omar"
-    brain.arabic.join(brain.cast)
+    arabic.join(brain.cast)
     from jarvis import friday, personality, ultron
 
-    was = brain.arabic.line("On it.")
+    was = arabic.line("On it.")
     for who, them in (("friday", friday), ("ultron", ultron)):
         brain.cast._change(who)
         for name in ("FILLERS", "STILL_WORKING", "NOT_CAUGHT", "ENDINGS"):
             for _ in range(20):
-                line = brain.arabic.line(personality.pick(getattr(personality, name), user="sir"))
+                line = arabic.line(personality.pick(getattr(personality, name), user="sir"))
                 assert re.search("[\u0621-\u064a]", line)
                 assert who != "friday" or "سيدي" not in line
-        assert ("Omar" if who == "friday" else "سيدي") in brain.arabic.how
+        assert ("Omar" if who == "friday" else "سيدي") in arabic.how
     assert not model.prompts and was
     brain.cast._change("jarvis")
-    assert "composed butler" in brain.arabic.how
+    assert "composed butler" in arabic.how
 
 
 def test_friday_has_a_voice_of_her_own_in_arabic():

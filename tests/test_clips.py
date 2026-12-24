@@ -327,3 +327,19 @@ def test_cutting_and_shrinking_real_video(tmp_path):
         assert f.streams.video[0].height == 720 and 7.9 < f.duration / av.time_base < 9.4 and f.streams.audio
     with pytest.raises(ValueError):
         clip_video.shrink_quietly(tmp_path / "none.mp4", small, 2)
+
+
+def test_recording_he_could_not_stop_is_stopped_the_next_time(pc):
+    """The NVIDIA app didn't answer as the game ended. It must not go on recording for good."""
+    pc.set(on=False)
+    pc.clips._game("Rocket League")
+    replay = pc.clips.app.replay
+
+    def silent(on):
+        raise NvidiaError("closed")
+    pc.clips.app.replay = silent
+    pc.clips._game(None)
+    pc.clips.app.replay = replay
+    assert pc.state()["on"] is True
+    pc.clips.close()
+    assert pc.state()["on"] is False

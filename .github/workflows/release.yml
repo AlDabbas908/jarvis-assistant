@@ -2,7 +2,7 @@
 # People see it, and their Jarvis offers it as an update, only once someone presses Publish on that draft.
 #
 # Actions, release, Run workflow, with a version like 1.0.0. Free in a public repository. In a private one it costs about 10 cents of
-# the monthly allowance, and with the Mac ticked about 50.
+# the monthly allowance, and with the Mac ticked about 50. What the page says is installer/release-notes.md: write that first.
 name: release
 
 on:
@@ -15,6 +15,10 @@ on:
         description: "Try it on a Mac too (in a public repository, where that is free, it always is)"
         type: boolean
         default: false
+      draft:
+        description: "Put it on the releases page as a draft. Without this it is only tried"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -37,6 +41,9 @@ jobs:
           VERSION: ${{ inputs.version }}
       - uses: actions/upload-artifact@v7
         with: {name: dist, path: dist, retention-days: 3}
+      - run: mkdir notes && sed "s|OWNER/NAME|$GITHUB_REPOSITORY|g" installer/release-notes.md > notes/notes.md
+      - uses: actions/upload-artifact@v7
+        with: {name: notes, path: notes, retention-days: 3}
 
   windows:
     name: Try it on Windows
@@ -50,7 +57,10 @@ jobs:
         with: {python-version: "3.12"}
       - uses: actions/download-artifact@v7
         with: {name: dist, path: dist}
-      - run: python tests/live_install.py dist
+      - run: python tests/live_install.py dist --pictures pictures
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: windows-pictures, path: pictures, retention-days: 7, if-no-files-found: ignore}
 
   mac:
     name: Try it on a Mac
@@ -67,29 +77,18 @@ jobs:
   draft:
     name: Put it on the releases page, as a draft
     needs: [build, windows, mac]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.mac.result != 'failure' }}
+    if: ${{ !cancelled() && inputs.draft && needs.windows.result == 'success' && needs.mac.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {contents: write}
     steps:
       - uses: actions/download-artifact@v7
         with: {name: dist, path: dist}
+      - uses: actions/download-artifact@v7
+        with: {name: notes, path: notes}
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
-          cat > notes.md <<END
-          **Windows:** download and open \`Jarvis-Setup.exe\`. If Windows says it protected your PC, press "More info", then "Run anyway".
-
-          **Mac:** open Terminal (Command Space, type Terminal, press Return), paste this line and press Return:
-
-          \`\`\`
-          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install-mac.sh | bash
-          \`\`\`
-
-          You need your own ChatGPT or Claude account. He asks for it when he starts.
-
-          Already have him? Say "update yourself".
-          END
-          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes/notes.md

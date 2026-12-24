@@ -208,6 +208,30 @@ def test_a_reminder_that_went_off_is_not_put_back_or_called_a_deed(jarvis):
         HOW["reminders"](jarvis, jarvis.deeds.items[0].how)
 
 
+def test_a_moved_reminder_whose_old_time_has_passed_stays(jarvis):
+    r = jarvis.reminders
+    say(jarvis, "set a timer for 5 minutes")
+    say(jarvis, "add 20 minutes to the timer")
+    ten = r.now() + timedelta(minutes=10)
+    r.now = jarvis.deeds.now = lambda: ten
+    assert "time has passed" in say(jarvis, "undo that")
+    assert [x.kind for x in r.items] == ["timer"]
+
+
+def test_a_skipped_day_of_a_repeating_job(jarvis):
+    say(jarvis, "wake me up every day at 7")
+    first = jarvis.repeats.items[0].due
+    say(jarvis, "skip my alarm tomorrow")
+    skipped = jarvis.repeats.items[0].due
+    assert skipped > first
+    say(jarvis, "cancel my repeating alarm")
+    say(jarvis, "undo that")
+    assert jarvis.repeats.items[0].due == skipped  # still not tomorrow
+    say(jarvis, "cancel my repeating alarm"); say(jarvis, "undo that")
+    say(jarvis, "undo the skipped one")
+    assert jarvis.repeats.items[0].due == first
+
+
 def test_a_trip_and_its_reminder_go_together(jarvis):
     say(jarvis, "I'm going to Aqaba with Omar this weekend")
     assert jarvis.trips.trips

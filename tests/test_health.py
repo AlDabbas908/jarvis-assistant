@@ -1,4 +1,5 @@
 """How the PC is doing: what counts as asking, what he says, closing a program after a yes, and speaking up once."""
+import contextlib
 import json
 import sys
 import types
@@ -275,6 +276,32 @@ def test_adding_up_a_drive(tmp_path):
     assert found["things"]["your Downloads folder"][1] == str(tmp_path / "Users/me/Downloads")
     assert found["things"]["your Downloads folder"][2] == {"films": 5000}
     assert found["things"]["NVIDIA's data"][1:] == [str(tmp_path / "Users/me/AppData/Local/NVIDIA"), {"DXCache": 90}]
+
+
+def test_adding_up_a_mac_counts_nothing_twice(tmp_path, monkeypatch):
+    """There "/System/Volumes/Data" is the same disk again, "/Volumes" has the other ones, and a file can be only in iCloud."""
+    class Entry:
+        def __init__(self, path, size, flags=0):
+            self.path, self.name, self.size, self.flags = path, path.rpartition("/")[2], size, flags
+
+        def stat(self, follow_symlinks=True):
+            return types.SimpleNamespace(st_size=self.size, st_flags=self.flags)
+
+        def is_dir(self, follow_symlinks=True):
+            return not self.size
+
+        def is_symlink(self):
+            return False
+    files = {"/Users/me/Movies/a.mov": (5000, 0), "/System/Volumes/Data/Users/me/Movies/a.mov": (5000, 0), "/System/Library/b": (700, 0),
+             "/Volumes/Stick/c.zip": (9000, 0), "/Users/me/Documents/d.pdf": (30, 0), "/Users/me/Documents/e.pdf": (800, 0x40000000)}
+
+    def scandir(folder):
+        top = folder.rstrip("/") + "/"
+        inside = {top + p[len(top):].split("/")[0] for p in files if p.startswith(top)}
+        return contextlib.nullcontext([Entry(p, *files.get(p, (0,))) for p in inside])
+    monkeypatch.setattr("jarvis.storage.os.scandir", scandir)
+    found = add_up("/", home="/Users/me")
+    assert {k: v[0] for k, v in found["things"].items()} == {"your Movies folder": 5000, "the System folder": 700, "your Documents folder": 30}
 
 
 THINGS = {"things": {"Rust (game)": [60 * GB, "C:\\Steam\\Rust", {}], "your Downloads folder": [40 * GB, "C:\\Users\\r\\Downloads", {"films": 30 * GB}],

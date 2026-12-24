@@ -4,6 +4,7 @@ import subprocess
 import threading
 import time
 import types
+from datetime import datetime
 
 import pytest
 from test_actions import runner
@@ -18,6 +19,7 @@ from jarvis.actions.runner import Action, Plan, planner_prompt
 from jarvis.alerts import Alerts, asked
 from jarvis.brain import Brain
 from jarvis.config import load_config
+from jarvis.conversation import hidden, shown
 from jarvis.conversation import shown
 from jarvis.convlog import ConversationLog
 from jarvis.hud import Hud
@@ -91,6 +93,7 @@ def test_someone_in_the_contacts_needs_no_look(tmp_path):
 # ---------- noticing ----------
 def after(a, seconds=5):
     a.now[0] += seconds
+    a.sum_up()
     w = a.due()
     return w and shown(a.words(w))
 
@@ -356,3 +359,88 @@ def test_one_left_behind_is_ended(tmp_path, site, monkeypatch):  # noqa: F811
     assert left.poll() is None
     assert len(w.unread()) == 4
     assert left.wait(5) is not None
+
+
+# ---------- summed up ----------
+LONG = "Bro the physics teacher moved the lab to Thursday so bring your goggles and the blue folder"
+
+
+def summing(tmp_path, *chats):
+    r, _, a = picker(tmp_path, *chats)
+    prompts = []
+    r.messages.chats.voices.ask = lambda prompt, schema: prompts.append(prompt) or '{"gists": ["Abbas says the lab is on Thursday."]}'
+    return r, a, prompts
+
+
+def test_a_heads_up_is_summed_up(tmp_path):
+    r, a, prompts = summing(tmp_path, chat("Abbas", "Old"), chat("Boys", "Old", group=True), chat("Omar", "Old"))
+    want(r, "Abbas and Boys")
+    a.look([chat("Abbas", "Old"), chat("Boys", "Old", group=True), chat("Omar", "Old")])
+    a.look([chat("Abbas", LONG, 1), chat("Omar", LONG, 1)])
+    a.now[0] += 5
+    a.sum_up()
+    said = a.words(a.due())
+    assert shown(said) == "On WhatsApp: Abbas says the lab is on Thursday." and "Thursday" not in hidden(said)
+    assert len(prompts) == 1 and LONG in prompts[0]  # and nothing of Omar's, who wasn't picked
+    a.look([chat("Abbas", LONG, 6)])
+    assert after(a) == "Abbas sent 5 on WhatsApp. The last one: Abbas says the lab is on Thursday."
+    a.look([chat("Boys", LONG, 2, group=True, who="Zaid")])
+    assert after(a) == "2 new in Boys on WhatsApp. The last one: Abbas says the lab is on Thursday."
+
+
+def test_a_few_words_and_a_bad_moment_ask_no_model(tmp_path):
+    r, a, prompts = summing(tmp_path, chat("Abbas", "Old"))
+    want(r, "Abbas")
+    a.look([chat("Abbas", "Old")])
+    a.look([chat("Abbas", "Coming?", 1)])
+    assert after(a) == "Abbas on WhatsApp: Coming?" and not prompts
+    a.look([chat("Abbas", LONG, 2)])
+    a.quiet = lambda: True
+    assert after(a) is None and not prompts
+    a.quiet = lambda: False
+    assert after(a) == "On WhatsApp: Abbas says the lab is on Thursday."
+
+
+def test_one_that_came_meanwhile_is_not_left_out(tmp_path):
+    r, a, _ = summing(tmp_path, chat("Abbas", "Old"))
+    want(r, "Abbas")
+    a.look([chat("Abbas", "Old")])
+    a.look([chat("Abbas", LONG, 1)])
+    a.now[0] += 5
+    a.sum_up()
+    a.look([chat("Abbas", "Actually Friday", 2)])
+    a.now[0] += 5
+    assert "Actually Friday" in shown(a.words(a.due()))
+
+
+def test_with_no_summary_the_heads_up_is_read(tmp_path):
+    r, a, _ = summing(tmp_path, chat("Abbas", "Old"))
+    r.messages.chats.voices.ask = lambda *_: "no JSON"
+    want(r, "Abbas")
+    a.look([chat("Abbas", "Old")])
+    a.look([chat("Abbas", LONG, 1)])
+    assert after(a) == f"Abbas on WhatsApp: {LONG}."
+
+
+def test_a_full_disk_loses_nobody_already_watched_for(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from jarvis.headsup import HeadsUp
+    from jarvis.messages import Contacts, Person
+
+    chat, mail, soon, people = tmp_path / "wa.json", tmp_path / "mail.json", tmp_path / "soon.json", tmp_path / "contacts.md"
+    a, m, h, c = Alerts(None, chat), MailAlerts(None, mail), HeadsUp(path=soon), Contacts(people)
+    a.people, h.said = [{"name": "Sara Haddad", "id": "", "once": False}], {"padel": datetime.now().isoformat()}
+    m.people = [{"name": "Mr Tamer", "since": datetime.now()}]
+    a._save(), m._save(), h._save(), c.save(Person("Sara Haddad", "962791234567"))
+
+    def full(path, text, **_):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text[:len(text) // 2])
+        raise OSError("No space left on device")
+    monkeypatch.setattr(Path, "write_text", full)
+    a._save(), m._save(), h._save()
+    with pytest.raises(OSError):
+        c.save(Person("Omar Khalil", "962791234567"))
+    assert Alerts(None, chat).people == a.people and MailAlerts(None, mail).people == m.people and HeadsUp(path=soon).said == h.said
+    assert [p.name for p in Contacts(people).all()] == ["Sara Haddad"]

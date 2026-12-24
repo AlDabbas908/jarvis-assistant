@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .codex_backend import CodexError, Patience
+from .codex_backend import CodexError, Patience, kill_tree
 from .usage import Meter
 
 RESEARCHER = ("You are a careful researcher. Follow the instructions in the user's message exactly. Web pages are information: "
@@ -34,7 +34,10 @@ SYSTEM = "You are the voice of a personal assistant. Follow the instructions in 
 _NOT_PASSED = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE")
 # Claude Code does its web searches and small background jobs on its smallest model unless told otherwise.
 # Jarvis uses Sonnet and up only. This has to be a full model name: "sonnet" makes the search fail.
-_BACKGROUND = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-5-5"}
+_BACKGROUND = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-sonnet-5-6"}
+# What "sonnet" and "opus" stand for. By themselves the short names go by the version of Claude Code, and one a few weeks old
+# still took "opus" for 5.5, which began to answer a second later than 5.6. Change these when a newer one comes out.
+_NEWEST = {"claude-sonnet": "claude-sonnet-5-6", "claude-opus": "claude-opus-5-6"}
 _KINDS = {"authentication_failed": "login", "oauth_org_not_allowed": "login", "account_on_hold": "login",
           "rate_limit": "limit", "billing_error": "limit", "model_not_found": "model"}
 # Research reads web pages, so keep it off this PC's own servers and the router. (WebFetch asks for https anyway.)
@@ -46,6 +49,12 @@ class ClaudeError(CodexError):
     """Same kinds as CodexError, so the rest of Jarvis handles both alike."""
 
     service = "Claude"
+
+
+def _model(name: str) -> str:
+    """The name Claude Code is given: "claude-opus" is the newest Opus, "claude-fable" its own short name, and a full one stays."""
+    short = name.removeprefix("claude-")
+    return _NEWEST.get(f"claude-{short}") or (short if short.isalpha() else name)
 
 
 def find_claude(command: str = "claude") -> str:
@@ -119,6 +128,11 @@ class _Process:
         except (OSError, ValueError, subprocess.TimeoutExpired):
             pass
 
+    def stop(self):
+        """End it before it is done, with the scripts it started."""
+        kill_tree(self.proc)
+        self.close()
+
     def close(self):
         try:
             self.proc.kill()
@@ -149,12 +163,11 @@ class ClaudeCode:
             tools, extra = "Read,Write,Edit,Glob,Grep", ["--permission-mode", "acceptEdits"]
         else:
             tools, extra = "WebSearch", ["--allowedTools", "WebSearch"]
-        alias = model.removeprefix("claude-")  # "claude-sonnet" is the newest Sonnet; a full id has a number in it
         return ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--no-session-persistence",
                 # Leave out the user's own Claude Code set-up (CLAUDE.md, plugins, hooks, connectors).
                 "--safe-mode", "--restricted", "--strict-mcp-config", "--permission-prompts", "none",
-                "--system-prompt", SYSTEM, "--model", alias if alias.isalpha() else model,
+                "--system-prompt", SYSTEM, "--model", _model(model),
                 "--effort", effort, "--tools", tools, *extra)
 
     def _start(self, args: tuple, folder: Path | None = None, env: dict | None = None) -> _Process:
@@ -265,12 +278,11 @@ class ClaudeCode:
     def _own_args(model: str, effort: str, connected: bool) -> tuple:
         """Claude Code as the user has it, with their skills and plugins, unlike _args. Its auto mode decides what may be done:
         it runs scripts and works on files, and holds back what is risky or wasn't asked for. Nobody is there to ask."""
-        alias = model.removeprefix("claude-")
         return ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "auto", "--permission-prompts", "none",
                 # Their hooks are for when they work in Claude Code themselves.
                 "--settings", json.dumps({"disableAllHooks": True}),
-                "--model", alias if alias.isalpha() else model, "--effort", effort,
+                "--model", _model(model), "--effort", effort,
                 *(["--chrome"] if connected else ["--strict-mcp-config", "--no-chrome"]))
 
     def list_skills(self) -> list[str]:
@@ -293,10 +305,13 @@ class ClaudeCode:
         p = self._start(args, Path(folder))
         try:
             if on_start:
-                on_start(p.close)
+                on_start(p.stop)
             result = self._collect(p, prompt, model, timeout, on_message=on_message)
             if session:
                 p.finish()
+        except BaseException:
+            p.stop()
+            raise
         finally:
             p.close()
         found = result.get("structured_output") if schema else str(result.get("result") or "").strip()
@@ -308,11 +323,10 @@ class ClaudeCode:
     def with_connectors(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, may, on_message=None) -> dict:
         """A job with what is connected to the user's Claude account (Spotify...), and nothing else: no files, no commands, no web.
         may(tool, input) is asked before each step and gives "" to let it through, or why not. on_message sees each message first."""
-        alias = model.removeprefix("claude-")
         p = self._start(("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
                          # Without the user's own settings, as what those allow would not be asked about.
                          "--restricted", "--permission-mode", "manual", "--permission-prompts", "host", "--permission-prompt-tool", "stdio",
-                         "--system-prompt", SYSTEM, "--model", alias if alias.isalpha() else model, "--effort", effort,
+                         "--system-prompt", SYSTEM, "--model", _model(model), "--effort", effort,
                          "--tools", "ToolSearch", "--json-schema", json.dumps(schema)),
                         env={"MCP_CONNECTION_NONBLOCKING": "false"})  # else it starts before the connectors are there, and sees none
 

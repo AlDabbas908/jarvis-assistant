@@ -50,7 +50,7 @@ if [ "$quiet" != --quiet ]; then
   fi
   if ! codex login status >/dev/null 2>&1; then
     say "Sign in with your ChatGPT account in the browser window that opens"
-    codex login
+    codex login || echo "He works with Claude alone until you sign in: run codex login"
   fi
   if ! command -v claude >/dev/null; then
     say "Installing Claude Code, which he reaches Claude through"

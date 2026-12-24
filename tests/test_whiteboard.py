@@ -11,7 +11,7 @@ from jarvis.config import load_config
 from jarvis.hud.stage import Stage
 from jarvis.main import NullBus, finish, left_unsaid, respond
 from jarvis.whiteboard import SCHEMA, aloud, economics, forces, graphs, make_whiteboard, process, understand, wants_drawing
-from jarvis.whiteboard.scene import HEIGHT, WIDTH, CantDraw
+from jarvis.whiteboard.scene import HEIGHT, WIDTH, CantDraw, number
 
 
 def plan(kind="economics", setup=("price ceiling",), claims=("Pmax < Pe", "Qd > Qs"), steps=None, title="Price ceilings"):
@@ -184,6 +184,17 @@ def test_parts_go_up_when_they_are_needed():
     d = understand(plan())
     assert "welfare loss" not in {m["part"] for m in d.scene.marks}  # nobody spoke of it
     assert d.steps[1][1] == ["ceiling"] and d.pieces[2].i == 2 and d.pieces[3].i == 2
+
+
+def test_a_figure_keeps_the_noughts_before_its_point():
+    assert [number(v) for v in (250.3, 100.4, 999.7, -200.2, 120.4, 40.0, 2.50, 1000.4)] == ["250", "100", "1000", "-200", "120", "40", "2.5", "1,000"]
+    s = graphs.draw(["x: time t, s, 0, 10", "y: height h, m", "curve h = 25.03t", "point P = h at 10"])
+    assert aloud(s.values["P.y"], "m") == "250 metres" and "P (10, 250)" in [m.get("s") for m in s.finish().marks]
+
+
+def test_an_area_between_two_lengths_is_in_square_units():
+    s = graphs.draw(["x: length x, cm, 0, 5", "y: width y, cm", "curve f = x^2", "area A = f from 0 to 3"])
+    assert s.units["A"] == "cm²" and aloud(s.values["A"], s.units["A"]) == "9 square centimetres"
 
 
 def test_figures_are_filled_in_and_said_with_their_unit():
@@ -391,7 +402,7 @@ def test_off_means_off():
     assert make_whiteboard(cfg) is None and "board" not in cfg.routes
     cfg.raw.pop("whiteboard")
     make_whiteboard(cfg)
-    assert cfg.routes["board"].claude_model == "fable"
+    assert cfg.routes["board"].claude_model == "opus"
 
 
 # ---------- on the phone ----------

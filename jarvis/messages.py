@@ -213,6 +213,9 @@ class Contacts:
         """The number in the notes, after "remember that Abbas's number is 079 ..."."""
         for line in self.notes.text().splitlines():
             m = re.search(r"\b(?:number|phone|mobile|whatsapp)\b\D{0,20}(\+?\d[\d ().-]{6,})", line, re.I)
+            whose = re.search(r"(\w+)['’]s (?:\w+ ){0,2}$", line[:m.start()]) if m else None  # "Sara - mum's number is ..." is not Sara's
+            if whose and whose[1].lower() not in ("it", "that", "here") and not set(_words(whose[1])) & set(_words(name)):
+                continue
             if m and set(_words(name)) <= set(_words(line[:m.start()])):
                 return phone_said(m[1], self.country) or ""
         return ""
@@ -234,7 +237,9 @@ class Contacts:
         else:
             end = f"{end.rstrip()}\n{line}\n" if end.strip() else f"\n\n{line}\n"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(head + end, encoding="utf-8")
+        new = self.path.with_suffix(".tmp")
+        new.write_text(head + end, encoding="utf-8")
+        new.replace(self.path)
 
 
 _NTH = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "last": -1}
@@ -421,11 +426,15 @@ class Messages:
         except ChromeError as e:  # these all say that nothing was sent
             raise NotSent(str(e)) from e
         self.sent_to, self.sent_at = person.name, time.time()
+        self._keep(person)
+        return got
+
+    def _keep(self, person: Person):
+        """In contacts.md. A message is sent or typed by now, so that file being locked or full mustn't look as if it wasn't."""
         try:
             self.contacts.save(person)
         except OSError as e:
             print(f"(contacts.md couldn't be changed: {e})")
-        return got
 
     def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None) -> tuple[str, str]:
         said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving)
@@ -524,7 +533,7 @@ class Messages:
                 return self._look(replace(person, whatsapp=""), text, _spoken(person.name))[1]  # saved under another name since
             except ChromeError as e:
                 raise ActionError(str(e)) from e
-            self.contacts.save(person)
+            self._keep(person)
             self.sent_to, self.sent_at = person.name, time.time()
             if self.can_wait and self.runner.later:
                 self.runner.later.went("whatsapp", shown)
@@ -577,13 +586,16 @@ class Messages:
         d.fill(text, replacing=self._typed.get(shown, ""))
         self._typed[shown] = text
         if person.discord:
-            self.contacts.save(person)
+            self._keep(person)
         about = f"A Discord message to {shown}, typed in the box of their chat and not sent, saying: {text}"
 
         def check() -> str:
-            if d.waiting(shown, text):
+            still = d.waiting(shown, text)
+            if still:
                 return self._ask("It's still in the box. Discord doesn't let me press send for you, so that Enter is yours.", check, about,
                                  answer=done)[1]
+            if still is None:
+                return f"I can't see your chat with {shown} just now, so I can't tell whether it went. If it's still in the box there, press Enter to send it."
             self._typed.pop(shown, None)
             self._did(person.name, "discord", True)
             return "Good, it's gone."

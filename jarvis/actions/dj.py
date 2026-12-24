@@ -86,6 +86,8 @@ def asked(text: str, known=lambda: (), playing=lambda: False):
         if _ELSEWHERE.search(where.lower()) and not named or not (named or close or (this and re.search(rf"\b{_SONG}\b", song) and not re.search(r"\bone\b", song))):
             return None
         return Action("spotify", "add", text="" if this else keep(m, "song"), to=where) if playlists.bare(where) else None
+    if re.match(r"(?:give me|find)(?: me)? (?:something|anything|some) (?:for|to|while|when|that's)\b", t):
+        return None  # "give me something to work on", "find me something for the party": no word of music in it
     if (m := _MOOD.fullmatch(t)) and (found := occasion(m["a"] or m["b"] or m["c"])):
         if m["b"] and "playlist" in t:
             return None  # "my gym playlist" is one of theirs, by name
