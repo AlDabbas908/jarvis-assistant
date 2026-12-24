@@ -93,6 +93,8 @@ FEATURES = (
       "My voice goes with it. Calls stay where they are.", ("actions.sound",), "sound", "", ("tool:play_music",)),
     F("dj", "music", "like, queue and shuffle songs, and add them to your playlists", ("Add this song to my gym playlist", "Queue Not Like Us", "Play more like this"),
       ("tool:spotify",), "Also “what song is next?”, “shuffle on”, “like this song” and “play something for studying”.", ("actions",), "", r"queue|shuffle|liked songs"),
+    F("needle", "music", "play your own playlist when you say “drop my needle”", ("Drop my needle", "What's my needle?"), ("local:needle",),
+      "I ask which of your playlists it is the first time. “Make Gym my needle” changes it.", ("needle",), "needle", r"(?:my )?needle", ("tool:play_music",)),
     F("make_playlist", "music", "make you a new Spotify playlist and start it", ("Make me an hour of calm study music", "Make me a 30 minute gym playlist", "Less piano"),
       ("local:playlist", "tool:make_playlist"), "Spotify picks from what you like. Then “more guitar”, “no vocals” or “make it longer” changes it. Takes about half a minute.", ("playlists",), "playlists",
       r"(?:making )?(?:new )?playlists?", ("tool:play_music", "tool:spotify")),

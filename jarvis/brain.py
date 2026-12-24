@@ -720,6 +720,10 @@ class Brain:
             self.briefing.bag = self.bag
         from .trackers import make_trackers
 
+        from .needle import make_needle
+
+        pc = getattr(actions, "pc", None)
+        self.needle = make_needle(cfg, pc.spotify_playlists if hasattr(pc, "spotify_playlists") else lambda: [], keep=made_ask) if actions else None  # "drop my needle"
         self.trackers = make_trackers(cfg, keep=made_ask)  # "track my uni applications"
         if self.trackers:
             self.trackers.ias = self.ias
@@ -1472,6 +1476,30 @@ class Brain:
         said = self.trackers.handle(text) if self.trackers else None
         return self._saved_time(text, said, Decision("instant", "what I'm tracking for you"), {"local": "trackers"}, self.trackers.card) if said else None
 
+    def _about_needle(self, text: str) -> Reply | None:
+        """ "Drop my needle": the user's own playlist (needle.py). A pipeline with this phrase comes first."""
+        if not self.needle or self.quizzing() or (self.actions.awaiting() and not self.actions.pending.parked) or \
+                (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
+            return None
+        found = self.needle.handle(text)
+        if not found:
+            return None
+        from .actions import Plan
+        from .actions.runner import Action
+        from .actions.sound import split_where
+
+        what, said, where = found
+        self.actions.trace, self.actions.heard = [], text
+        if what == "play":
+            name = said
+            both = split_where(f"play it{where}", self.actions.sound.knows) if where and self.actions.sound else None
+            said = self.actions.run(Plan(actions=[*([Action("sound_output", both[1])] if both else []), Action("play_music", f"{name} playlist")]))
+            if any(t.get("tool") == "play_music" and t.get("result") == "data" for t in self.actions.trace):
+                self.needle.played(name)
+            elif name != self.needle.playlist:
+                self.needle.again(where)
+        return self._did(text, said, "your own playlist", "needle")
+
     def _saved_time(self, text: str, said: str, decision: Decision, details: dict, card: dict | None = None) -> Reply:
         if self.actions:
             self.actions.moved_on()
@@ -1711,7 +1739,7 @@ class Brain:
             return Reply(text=said, spoken=said, decision=Decision("instant", "repeated my last answer"),
                          model="instant", details={"local": "repeat"})
         if not (self.dictation and self.dictation.on):  # before all that would do it now, and once
-            reply = self._about_time_savers(text)
+            reply = self._about_time_savers(text) or self._about_needle(text)
             if reply:
                 return reply
             reply = self._about_needs(text)

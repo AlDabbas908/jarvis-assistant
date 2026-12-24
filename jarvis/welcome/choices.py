@@ -5,7 +5,9 @@ import re
 
 LEVELS = ("IB Diploma", "A levels", "GCSE", "High school", "University")
 CALLED = ("sir", "ma'am", "boss")
-SPOTIFY = ("play", "song", "dj", "gta")  # what the guide says he can do with it (guide.FEATURES)
+SPOTIFY = ("play", "song", "dj", "needle", "gta")  # what the guide says he can do with it (guide.FEATURES)
+
+SUNDAYS = ("1", "20", "27", "52", "55", "57", "81", "82", "91", "92", "961", "962", "964", "965", "966", "967", "968", "970", "972", "973", "974")  # where a week begins on one, by country code
 
 # key, title, what it needs or does in his words, and what to say once he is running to sign in.
 EXTRAS = (
@@ -73,6 +75,7 @@ def settings(answers: dict, chatgpt: bool, claude: bool, voice: dict | None = No
         "headsup": {"events": on["email"], "schoolwork": on["toddle"]},
         "paper": {"sections": ["home", "world", "technology"] if a["country"] == "962" else ["world", "technology"]},  # "home" is Jordan
         "workspaces": {"modes": {"study": {"open": [*(["Toddle"] if on["toddle"] else []), "vault"], "music": "lofi beats" if on["spotify"] else ""}}},
+        "focus": {"week_starts": "sunday" if a["country"] in SUNDAYS or not a["country"] else "monday"},
         "not_used": [] if on["spotify"] else list(SPOTIFY),
     }
     talk = {k: v for k, v in (voice or {}).items() if v}

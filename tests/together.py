@@ -64,8 +64,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     reading = test_aloud.aloud(folder, files=brain.files, vault=brain.vault)
     brain.use_aloud(reading)
     reading.show = brain.stage.reading
+    from jarvis.needle import Needle
     from jarvis.trackers import Trackers
 
+    brain.needle = Needle(names=lambda: ["Gym", "Late Night Drive"])  # off in config.yaml
     brain.trackers = brain.briefing.trackers = hands.trackers = Trackers(now=lambda: TUESDAY)  # off in config.yaml
     brain.gaming = GameMode()
     brain.gaming.captions = Captions(brain.gaming, guarded=lambda game: False)

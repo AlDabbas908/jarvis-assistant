@@ -378,6 +378,7 @@ He comes with some ready-made ones, so these work the first time:
 | "Any tests coming up?", "When is my physics test?" | Finds *your* tests in the school's shared calendar, by subject and block |
 | "Play some Drake", "Play my gym playlist" | Plays it in the Spotify app and tells you what came on |
 | "Open GTA VI", "Open GTA 6 with my gym playlist", "Open GTA V" | Opens the game if this PC has it (or PS Remote Play for a console) and plays your Spotify playlist in place of the car radio. Set the playlist under `gta:` in config.yaml |
+| "Drop my needle", "Drop my needle on my headset", "Make Gym my needle" | Plays your own playlist. He asks which one the first time and remembers it. Switched on under `needle:` in config.yaml |
 | "Like this song", "Add this to my gym playlist", "Add Not Like Us to my gym playlist" | Saves the song that is on, or one you name, and tells you if it's already there. Only to your own playlists |
 | "Queue Not Like Us", "What's next?", "Shuffle on" | Plays a song after this one, names the next three, or turns shuffle on or off |
 | "Play more like this", "Play something for studying" | Starts the song's radio, or picks one of your playlists by its name before searching Spotify |

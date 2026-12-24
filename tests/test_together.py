@@ -114,6 +114,7 @@ from jarvis import main as jmain
     ("remember that I need my calculator for maths", "school_bag"), ("what do I have at school tomorrow?", "->"), ("what's due tomorrow?", "->"),
     ("track my uni applications: UCL and Leeds", "trackers: I'm tracking"), ("track my parcels", "orders"), ("track my sleep", "->"), ("what are you tracking?", "page_watch"),
     ("remind me to track my uni applications at 8 tonight", "reminder"), ("message Abbas on WhatsApp how are my uni applications going", "-> pc (a message"), ("how are my IAs going?", "ia"),
+    ("drop my needle", "needle: Which of your"), ("remind me to drop my needle at 8 tonight", "reminder"), ("play my gym playlist", "quick_command play_music"),
     ("stop giving me tips", "guide"), ("show me the guide", "guide"), ("what can you do about my slow PC?", "->"), ("what else do I have today?", "->"),
     ("clean up my downloads", "downloads"), ("tidy my downloads folder", "downloads"),
     ("What's in my Downloads?", "file"),

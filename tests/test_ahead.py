@@ -129,7 +129,7 @@ def test_what_may_be_a_job_with_none_before_it(said, likely):
 def test_a_job_the_chat_model_hands_over_is_planned_meanwhile():
     ask = Ask(slow=0.7)
     brain, pc = make(ask)
-    jmain.respond(brain, Quiet(), "Drop my needle on my headset.")
+    jmain.respond(brain, Quiet(), "Get my tunes going on my headset.")
     assert ask.meanwhile and len(ask.plans) == 1 and len(did(pc)) == 1
 
 

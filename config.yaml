@@ -228,6 +228,12 @@ gta:
   music: true             # false = only when you mention music
   open_with: ""           # an app's name or an address (steam://...), if he should open GTA VI some other way
 
+# "Drop my needle": your own playlist. The first time he asks which of your Spotify playlists that is, and remembers it. "Make Gym my needle"
+# changes it. A pipeline of your own for those words comes first.
+needle:
+  enabled: true
+  playlist: ""            # or name it here
+
 # Toddle, your school site: "what's due this week?", "what lessons do I have tomorrow?", "any tests coming up?".
 # Say "sign in to Toddle" once and sign in, by hand, in the window he opens. That is Jarvis's own Chrome, kept apart
 # from yours (in workspace/chrome). He can only read there: he never submits, marks as done or posts anything.
@@ -460,7 +466,7 @@ gestures:
 # your spoken answers marked, and topics you got wrong come back in later rounds. Results stay on this PC, in the workspace.
 quiz:
   enabled: true
-  level: IB Diploma       # what questions are set at, unless you ask for another. "" = whatever suits
+  level: ""               # what questions are set at, unless you ask for another. "" = whatever suits
   questions: 5            # in a round, unless you say how many
   notes_folder: ""        # your revision notes (.md, .txt, .docx), e.g. C:/Users/you/Vaults, or a list of folders. The passages
                           # on what you asked for are sent to ChatGPT or Claude to write the questions. Files are only read
@@ -474,7 +480,7 @@ quiz:
 # with no "Hey Jarvis" in between, and "who won?" ends it with which of your arguments held up. Nothing of it is kept.
 debate:
   enabled: true
-  level: IB Diploma       # what he pitches it at. "" = whatever suits
+  level: ""               # what he pitches it at. "" = whatever suits
   model: gpt-6.2-sol
   effort: low
   fast: true
