@@ -1,0 +1,9 @@
+/* Him as the desktop's wallpaper: see wallpaper.js */
+.wallpaper { display: block; cursor: default; transition: opacity .6s; }
+.wallpaper.leaving-wall { opacity: 0; }
+.wallpaper :is(.top, .foot, .home, .stage, .used, .leaving, .state, .mic, .caption, .using, #threads, #sky) { display: none !important; }
+.wallpaper .scene { position: fixed; inset: 0; display: block; padding: 0; }
+.wallpaper .core-spot { position: absolute; left: 50%; top: 46%; width: min(60vh, 50vw); margin: 0; transform: translate(-50%, -50%); }
+#wall-next { position: fixed; right: 4.2vw; top: 10vh; min-width: min(26vw, 380px); max-width: 34vw; padding: 20px 26px 22px; font-size: clamp(17px, 2.3vh, 30px); line-height: 1.3; background: linear-gradient(100deg, var(--wash), transparent 60%), var(--plate); border-top: 2px solid var(--theme); }
+#wall-next span { color: var(--soft); font-size: .82em; }
+#wall-next p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

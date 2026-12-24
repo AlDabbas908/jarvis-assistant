@@ -1,0 +1,418 @@
+"use strict";
+/* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
+   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), pictures, pictures-one, video, model, model-apart, model-part, globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
+   sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
+   stars (his notes as a sky), stars-lit, stars-song (with an answer from three of them),
+   project, project-reading, preview, preview-drawing (a Claude project and an idea of it, project_room.py),
+   friday (there), friday-talking, handover, handback, friday-pushed-out, friday-back, friday-shutdown,
+   figure (on his feet), figure-talking, figure-thinking, figure-table, stand, sit,
+   helpers, helpers-standing, helpers-stars, helpers-table, show (one minute for a visitor). */
+
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+const DEMO_ROUTES = [["chat", "gpt-6-luna", "low", "Small talk, quick facts, simple questions"], ["pc", "gpt-6.2-sol", "low", "Apps, Outlook and the screen", true],
+  ["writing", "gpt-6.2-sol", "low", "Emails, summaries, explanations", true], ["coding", "gpt-6.2-sol", "medium", "Code, scripts, formulas", true],
+  ["reasoning", "gpt-6.3-astra", "high", "Maths, planning, hard decisions", true]].map(([name, model, effort, description, fast]) => ({ name, model, effort, description, fast }));
+/* A wet winter's day. It is always ten in the morning there, so that the line about it (weather_advice.py's own) fits. */
+const DEMO_HOURS = ([warm, cool], wet, icon = "partly") => [...Array(25)].map((_, h) => {
+  const rain = Math.round(wet * Math.exp(-(((h - 16) / 2.2) ** 2))), sky = rain > 40 ? "rain" : h < 14 ? "clear" : icon;
+  return { hour: h, temp: h < 5 ? cool + 0.6 - 0.12 * h : h < 13 ? (warm + cool) / 2 - (warm - cool) / 2 * Math.cos((h - 5) * Math.PI / 8) : warm - (warm - cool) * 0.95 * (1 - Math.cos((h - 13) * Math.PI / 12)) / 2, rain, icon: sky, text: { rain: "Rain", clear: "Clear sky", partly: "Partly cloudy" }[sky] };
+});
+const DEMO_ADVICE = [
+  { line: "Rain likely around 16:00. Take a rain jacket.", detail: "Sun until about 13:00, dry again by 19:00", rain_at: 16 },
+  { line: "Dry, up to 15° around 13:00. Take a jacket.", detail: "Sun until about 13:00, 8° at 05:00", rain_at: null },
+  { line: "Rain likely around 16:00. Take a rain jacket.", detail: "Sun until about 13:00, dry again by 19:00", rain_at: 16 },
+  { line: "Dry, up to 11° around 13:00. Take a jacket.", detail: "Sun until about 13:00, 5° at 05:00", rain_at: null },
+  { line: "Dry, up to 15° around 13:00. Take a jacket.", detail: "Sun until about 13:00, 6° at 05:00", rain_at: null },
+];
+const DEMO_OFFSET = 36000 - Math.floor(Date.now() / 1000) % 86400;
+const DEMO_WX = {
+  offset: DEMO_OFFSET,
+  place: "Amman", temp: 14.2, feels: 12.6, humidity: 48, wind: 11, is_day: true, text: "Partly cloudy", icon: "partly",
+  days: [["rain", 16, 7, 72], ["partly", 15, 8, 10], ["rain", 12, 6, 85], ["partly", 11, 5, 15], ["clear", 15, 6, 0]].map(([icon, max, min, wet], i) => ({ hours: DEMO_HOURS([max, min], wet), sunrise: "06:31", sunset: "16:38", advice: DEMO_ADVICE[i], date: new Date(Date.now() + DEMO_OFFSET * 1000 + i * 864e5).toISOString().slice(0, 10), icon, max, min, text: icon })),
+};
+const DEMO_DAY = [["Chemistry HL", "Lab 2", -95, 60], ["Economics HL", "Room 14", -20, 60], ["Maths tutoring", "", 75, 60], ["Padel with Omar", "Court 3", 290, 90]]
+  .map(([title, where, from, mins]) => { const at = Math.round(Date.now() / 3e5) * 3e5 + from * 6e4; return { title, where, start: new Date(at).toISOString(), end: new Date(at + mins * 6e4).toISOString(), all_day: false }; });
+const DEMO_SKY = {"title": "Tonight's sky", "text": "", "lat": 31.9552, "lon": 35.945, "at": 1798052400, "look": {"way": 135.0, "high": null}, "facing": "south-east", "clock": "22:00", "over": "Amman", "bodies": [{"name": "Moon", "kind": "moon", "ra": 87.968, "dec": 27.411, "mag": -11.0, "lit": 0.998}, {"name": "Mercury", "kind": "planet", "ra": 266.183, "dec": -24.444, "mag": -0.9}, {"name": "Venus", "kind": "planet", "ra": 223.697, "dec": -13.293, "mag": -4.5}, {"name": "Mars", "kind": "planet", "ra": 160.984, "dec": 11.274, "mag": 0.0}, {"name": "Jupiter", "kind": "planet", "ra": 149.031, "dec": 13.529, "mag": -2.4}, {"name": "Saturn", "kind": "planet", "ra": 8.124, "dec": 0.796, "mag": 0.6}], "sun": [271.73, -23.43], "find": null, "rows": [{"name": "Moon", "where": "high in the east", "say": "where is the Moon"}, {"name": "Saturn", "where": "about halfway up in the south-west", "say": "where is Saturn"}, {"name": "Sirius", "where": "low in the south-east", "say": "where is the star Sirius"}, {"name": "Capella", "where": "high in the north-east", "say": "where is the star Capella"}, {"name": "Jupiter", "where": "from 22:30, in the east", "say": "where is Jupiter", "later": true}, {"name": "Mars", "where": "from 23:30, in the east", "say": "where is Mars", "later": true}, {"name": "Venus", "where": "from 04:40, in the east", "say": "where is Venus", "later": true}], "path": null, "n": 1};
+const DEMO_STATION = {"title": "The space station", "text": "", "lat": 31.9552, "lon": 35.945, "at": 1798603960, "look": {"way": 42.4, "high": 64.8}, "facing": "north-east", "clock": "07:12", "over": "Amman", "bodies": [{"name": "Moon", "kind": "moon", "ra": 179.021, "dec": -3.833, "mag": -11.0, "lit": 0.565}, {"name": "Mercury", "kind": "planet", "ra": 277.287, "dec": -24.862, "mag": -1.1}, {"name": "Venus", "kind": "planet", "ra": 229.79, "dec": -14.831, "mag": -4.5}, {"name": "Mars", "kind": "planet", "ra": 162.069, "dec": 11.071, "mag": -0.1}, {"name": "Jupiter", "kind": "planet", "ra": 148.761, "dec": 13.652, "mag": -2.4}, {"name": "Saturn", "kind": "planet", "ra": 8.283, "dec": 0.893, "mag": 0.6}], "sun": [278.8, -23.19], "find": null, "rows": [{"name": "Wed 30 Dec, 07:09", "where": "from the north-west to the south-east, 65° high"}, {"name": "Thu 31 Dec, 06:22", "where": "from the north to the east, 33° high"}, {"name": "Fri 1 Jan, 05:36", "where": "from the north-east to the east, 19° high"}, {"name": "Fri 1 Jan, 07:09", "where": "from the north-west to the south, 31° high"}, {"name": "Sat 2 Jan, 06:22", "where": "from the north-west to the south-east, 66° high"}], "path": {"line": [[321.03, 10.91], [322.0, 13.33], [323.21, 16.16], [324.76, 19.53], [326.82, 23.65], [329.7, 28.81], [334.01, 35.41], [341.12, 43.86], [354.42, 54.03], [21.83, 63.11], [63.38, 63.44], [91.92, 54.6], [105.77, 44.34], [113.11, 35.74], [117.54, 29.02]], "marks": [[321.03, 10.91, "07:09"], [42.44, 64.81, "07:12"], [117.54, 29.02, "07:14"]]}, "n": 2};
+const DEMO_TIME = [
+  { title: "Where your day went", kind: "note", text: "**6 h 12 min at the computer.** Websites 3 h 2 min, Apps 1 h 40 min, Games 1 h 30 min\n\n```chart\nbar time\nYouTube: 115\nGTA V: 90\nWord: 65\nToddle: 32\nObsidian: 25\nGoogle Docs: 20\nphysicsandmathstutor.com: 15\nSpotify: 6\nEverything else: 4\n```\n\nPrivate windows and sign-in pages aren't counted." },
+  { title: "Where your week went", kind: "note", text: "**31 h 25 min at the computer.** Websites 14 h 10 min, Games 9 h 15 min, Apps 8 h\n\n```chart\nbar time\nFri: 380\nSat: 410\nSun: 190\nMon: 175\nTue: 210\nWed: 148\nThu: 372\n```\n\n```chart\nbar time\nYouTube: 520\nGTA V: 435\nWord: 260\nToddle: 145\nObsidian: 130\nEverything else: 395\n```\n\nPrivate windows and sign-in pages aren't counted." }];
+const DEMO_NEEDS = [
+  { key: "a", kind: "work", title: "Economics IA draft", when: "due 20:00 today", note: "Not handed in yet", hot: true, due: "" },
+  { key: "b", kind: "yes", title: "Email to Ms Haddad", when: "since 15:10", note: "Written and waiting for your yes", hot: false, due: "", text: "Dear Ms Haddad,\n\nCould I hand the lab report in on Sunday instead? The second set of readings has to be done again.\n\nThank you,\nMohammed Alsalem" },
+  { key: "c", kind: "reply", title: "Padel with Omar", when: "in 2 h", note: "Omar asks if 23:00 still works", hot: false, due: "", ask: "who needs a reply?" },
+  { key: "d", kind: "test", title: "Chemistry, Unit 4 test", when: "tomorrow 08:00", note: "A test", hot: false, due: "" },
+];
+let shot = "";
+function demoShot() {  // a made-up music app, to stand in for a screenshot
+  if (shot) return shot;
+  const c = document.createElement("canvas"); c.width = 1280; c.height = 720;
+  const g = c.getContext("2d"), box = (x, y, w, h, f) => { g.fillStyle = f; g.fillRect(x, y, w, h); };
+  box(0, 0, 1280, 720, "#f3f1ec"); box(0, 0, 220, 720, "#e3dfd6"); box(250, 28, 560, 44, "#fff");
+  g.fillStyle = "#333"; g.font = "20px sans-serif"; g.fillText("rainy evening piano", 270, 57);
+  ["Library", "Playlists", "Artists", "Albums"].forEach((t, i) => g.fillText(t, 32, 70 + i * 44));
+  for (let i = 0; i < 7; i++) { box(250, 110 + i * 78, 990, 64, i === 1 ? "#dfe9e4" : "#fff"); box(262, 118 + i * 78, 48, 48, ["#7a8f86", "#b08968", "#5f7a9c", "#a35d6a", "#8a7fb0", "#6c9a8b", "#c2a35f"][i]); g.fillStyle = "#333"; g.fillText(["Slow Rain", "Evening Piano", "Window Seat", "Low Tide", "Lamplight", "Grey Morning", "Harbour"][i], 330, 149 + i * 78); }
+  return shot = c.toDataURL("image/jpeg", 0.8);
+}
+function demoCover() {  // a made-up cover
+  const c = document.createElement("canvas"); c.width = c.height = 300;
+  const g = c.getContext("2d"), sky = g.createLinearGradient(0, 0, 0, 300);
+  sky.addColorStop(0, "#1b2a4a"); sky.addColorStop(0.6, "#c4567a"); sky.addColorStop(1, "#f6b26b");
+  g.fillStyle = sky; g.fillRect(0, 0, 300, 300); g.fillStyle = "#ffe9c4"; g.beginPath(); g.arc(150, 185, 52, 0, 7); g.fill();
+  g.fillStyle = "#1a1530"; g.fillRect(0, 205, 300, 95);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+function demoWave() {
+  let t = 0;
+  setInterval(() => { t += 0.047; const beat = Math.exp(-(t % 0.536) * 7); hearWave({ wave: Array.from({ length: 32 }, (_, i) => Math.round(99 * Math.min(1, beat * Math.exp(-i / 6) + 0.5 * Math.abs(Math.sin(t * (2 + i * 0.37) + i * 1.7) * Math.sin(t * 1.3 + i * 0.6)) + 0.06))) }); }, 47);
+}
+const DEMO_CHESS = { title: "Chess against Ultron", kind: "chess", key: "chess", text: "", who: "ultron", white: true, state: "Your move", yours: true, last: ["d7", "c6"], check: "", hint: [], over: "", fallen: "",
+  at: "RNBQ.RK.PPPP.PPP.....N......P.......p...p.p......pp.npppr.bqkb.r", moves: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "O-O", "Nge7", "Bxc6", "dxc6"], can: { f3: ["e5", "d4", "h4", "e1", "g5"], d2: ["d3", "d4"], g1: ["h1"], f1: ["e1"], a2: ["a3", "a4"], b1: ["c3", "a3"], d1: ["e2", "e1"] } };
+const DEMO_SONG = () => ({ title: "Evening Piano", artist: "The Window Seats", album: "Slow Rain", app: "Spotify", playing: true, position: 83, duration: 214, art: demoCover() });
+/* made-up words */
+const DEMO_LYRICS = [[0, ""], [62, "Rain on the window, keys on the floor"], [68, "City lights are fading out behind"], [74.5, "Radio low and the windows wide"], [80.5, "We could drive until the morning"],
+  [87, "Nobody waiting on the other side"], [93, "Only the road and the sound of you"], [99, ""], [112, "Hold on, the night is slow"], [118, "Hold on, we're nearly home"]];
+const DEMO_LYRICS_AR = [[68, "أضواء المدينة خلفنا"], [74.5, "والنافذة مفتوحة للهواء"], [80.5, "نمشي معا حتى الصباح"], [87, "لا أحد ينتظر هناك"], [93, "إلا الطريق وصوتك"]];
+const PALETTES = [["#2b3f73", "#e98a5b", "#a5452b"], ["#7fb0d8", "#f3dcb4", "#c46a3a"], ["#1a1638", "#8b4a7d", "#5a2738"], ["#5b86b8", "#f7c88a", "#9c4a2c"], ["#0d1530", "#33508a", "#3a2430"], ["#c97b5e", "#fbe0b0", "#8a3520"]];
+const painted = [];
+function demoPicture(n) {  // a made-up desert, to stand in for a photograph
+  if (painted[n]) return painted[n];
+  const c = document.createElement("canvas"), [top, low, rock] = PALETTES[n]; c.width = 1200; c.height = n === 3 ? 1200 : 800;
+  const g = c.getContext("2d"), W = c.width, H = c.height, sky = g.createLinearGradient(0, 0, 0, H * 0.7);
+  sky.addColorStop(0, top); sky.addColorStop(1, low); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#fff3d6"; g.beginPath(); g.arc(W * (0.2 + n * 0.12), H * 0.3, 30 + n * 5, 0, 7); g.fill();
+  for (let k = 0; k < 4; k++) {  // cliffs, the nearest darkest
+    g.globalAlpha = 0.45 + k * 0.18; g.fillStyle = rock; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W; x += 12) {
+      const cliff = Math.max(-0.35, Math.min(0.55, Math.sin(x / (170 - k * 22) + n * 2.1 + k * 1.7) + 0.35 * Math.sin(x / 47 + n + k)));
+      g.lineTo(x, H * (0.46 + k * 0.13) - cliff * H * (0.2 - k * 0.035) + 4 * Math.sin(x / 9 + k));
+    }
+    g.lineTo(W, H); g.fill();
+    g.globalAlpha = 0.22; g.fillStyle = "#12060a"; g.fill();
+  }
+  return painted[n] = c.toDataURL("image/jpeg", 0.85);
+}
+const DEMO_PICTURES = { title: "Wadi Rum", kind: "pictures", key: "pictures-demo", web: true, at: null, text: "1. Wadi Rum",
+  items: ["The valley at sunrise", "Sandstone cliffs", "Dusk from the camp", "A natural rock arch", "The desert under the stars", "Late afternoon"]
+    .map((title, i) => ({ title, by: "Example photographer, CC BY-SA 4.0", site: "Wikimedia Commons", w: 1200, h: i === 3 ? 1200 : 800 })) };
+const DEMO_VIDEO = { title: "How volcanoes erupt", kind: "video", key: "video-demo", web: true, at: 0, text: "", order: { n: 1, do: "play", by: 0 },
+  items: [{ id: "demo", title: "How do volcanoes erupt?", by: "Example Science" }, { id: "demo2", title: "Inside a volcano", by: "Example Earth" }] };
+function demoPictures(what, n) { if (what === "pick") demoStage({ panels: hud.stage.panels, card: { ...hud.stage.card, at: n }, card_at: 0, card_count: 1 }); }
+const step = (label, tool, state = "todo", more = {}) => ({ label, tool, state, note: "", moves: [], ...more });
+const demoStage = (more) => handle({ event: "stage", panels: [], sky: null, focus: null, colour: hud.stage.colour, form: hud.stage.form, faculty: null, task: hud.stage.task, card: hud.stage.card, view: hud.stage.view, ...more });
+function demoPanel(name, what) {
+  const p = hud.stage.panels.filter((x) => x !== name);
+  demoStage({ panels: what === "hide" ? p : [...p, name].slice(-4), faculty: hud.stage.faculty });
+}
+function demoCard(what, n) {
+  const s = hud.stage, c = s.card;
+  if (what === "turn") return demoStage({ panels: s.panels, card: DEMO_CARDS[s.card_at + n], card_at: s.card_at + n, card_count: DEMO_CARDS.length });
+  let i = -1;
+  c.text = c.text.replace(/^- \[([ x])\]/gm, (m, x) => ++i === n ? `- [${x === " " ? "x" : " "}]` : m);
+  demoStage({ panels: s.panels, card: c, card_at: s.card_at, card_count: s.card_count });
+}
+const heard = (text) => handle({ event: "heard", text, source: "voice" });
+const thinking = (model, route) => { handle({ event: "route", route, model }); handle({ event: "state", state: "thinking", model }); };
+const TABLE = "| Way | Price | Leaves | Time |\n|---|---|---|---|\n| JETT bus | 10 JD | 07:00 | 4 h |\n| Shared taxi | 15 JD | When full | 3 h 30 |\n| Hire car | 38 JD | Any time | 3 h 30 |\n| Flight | 52 JD | 18:40 | 55 min |\n\n**Cheapest:** the 07:00 bus, booked a day ahead.";
+
+const DEMO_CARDS = [
+  { title: "Amman to Aqaba", kind: "note", text: TABLE },
+  { title: "Mock results", kind: "note", text: "```chart\nbar %\nEconomics: 84\nEnglish: 78\nMaths: 71\nPhysics: 66\nArabic: 91\n```\nPhysics has the most room to move. Two past papers a week would do it." },
+  { title: "Amman this week", kind: "note", text: "```chart\nline °C\nMon: 14\nTue: 16\nWed: 15\nThu: 12\nFri: 11\nSat: 15\nSun: 17\n```\nColdest on Friday, with rain likely." },
+  { title: "Petra weekend", kind: "note", text: "- [x] Walking boots\n- [x] Passport\n- [ ] Head torch, for the night walk\n- [ ] Two warm layers\n- [ ] Sun cream\n- [ ] Cash for the gate" },
+];
+// what whiteboard.Drawing.card() gave for an indirect tax
+const DEMO_BOARD = {"title":"An indirect tax","text":"Here's the market for sugary drinks, sir. Demand slopes down, supply slopes up, and they meet at E1.\n\nNow the government puts an indirect tax on each litre. It costs firms more to supply, so supply shifts up by the size of the tax.\n\nThe market moves to a new equilibrium. Consumers pay more, and less is sold.\n\nFirms keep only what is left once the tax is paid, down here.\n\nSo the burden is shared. The top part falls on consumers, and the lower part on producers. Together that is the government's revenue.\n\nAnd this triangle is the welfare loss, from the litres nobody buys any more.","kind":"board","key":"board-1","scene":{"w":1000,"h":640,"marks":[{"part":"axes","t":"arrow","pts":[[105,545.0],[915,545.0]],"ink":"axis","w":3},{"part":"axes","t":"arrow","pts":[[105.0,545],[105.0,20]],"ink":"axis","w":3},{"part":"axes","t":"text","x":497.5,"y":618,"s":"Quantity (Q)","ink":"axis","at":"middle","size":24},{"part":"axes","t":"text","x":20,"y":295.0,"s":"Price (P)","ink":"axis","at":"middle","size":24,"turn":true},{"part":"D","t":"line","pts":[[105.0,70.0],[858.6,502.0]],"ink":"demand","w":3.5},{"part":"S1","t":"line","pts":[[105.0,520.0],[858.6,88.0]],"ink":"supply","w":3.5},{"part":"E1","t":"line","pts":[[497.5,295.0],[105,295.0]],"ink":"guide","w":2,"dash":true},{"part":"E1","t":"line","pts":[[497.5,295.0],[497.5,545]],"ink":"guide","w":2,"dash":true},{"part":"E1","t":"dot","x":497.5,"y":295.0,"r":7,"ink":"point"},{"part":"S2","t":"line","pts":[[105.0,420.0],[759.2,45.0]],"ink":"supply","w":3.5},{"part":"E2","t":"arrow","pts":[[483.5,287.0],[424.2,253.0]],"ink":"point","w":5},{"part":"E2","t":"line","pts":[[410.3,245.0],[105,245.0]],"ink":"guide","w":2,"dash":true},{"part":"E2","t":"line","pts":[[410.3,245.0],[410.3,545]],"ink":"guide","w":2,"dash":true},{"part":"E2","t":"dot","x":410.3,"y":245.0,"r":7,"ink":"point"},{"part":"Pp","t":"line","pts":[[410.3,345.0],[105,345.0]],"ink":"guide","w":2,"dash":true},{"part":"Pp","t":"dot","x":410.3,"y":345.0,"r":7,"ink":"point"},{"part":"wedge","t":"arrow","pts":[[410.3,345.0],[410.3,245.0]],"ink":"point","w":3.5,"both":true},{"part":"consumer burden","t":"area","pts":[[105.0,295.0],[105.0,245.0],[410.3,245.0],[410.3,295.0]],"ink":"demand"},{"part":"producer burden","t":"area","pts":[[105.0,345.0],[105.0,295.0],[410.3,295.0],[410.3,345.0]],"ink":"supply"},{"part":"welfare loss","t":"area","pts":[[410.3,245.0],[497.5,295.0],[410.3,345.0]],"ink":"bad"},{"part":"E2","t":"text","x":410.3,"y":569,"s":"Q_2","ink":"plain","at":"middle","size":23},{"part":"E1","t":"text","x":497.5,"y":569,"s":"Q_1","ink":"plain","at":"middle","size":23},{"part":"E2","t":"text","x":93,"y":245.0,"s":"P_c","ink":"plain","at":"end","size":23},{"part":"E1","t":"text","x":93,"y":295.0,"s":"P_1","ink":"plain","at":"end","size":23},{"part":"Pp","t":"text","x":93,"y":345.0,"s":"P_p","ink":"plain","at":"end","size":23},{"part":"D","t":"text","x":876.1,"y":502.0,"s":"D","ink":"demand","at":"middle","size":25,"free":true},{"part":"S1","t":"text","x":878.7,"y":88.0,"s":"S_1","ink":"supply","at":"middle","size":25,"free":true},{"part":"E1","t":"text","x":497.5,"y":271.0,"s":"E_1","ink":"point","at":"middle","size":25,"free":true},{"part":"S2","t":"text","x":759.2,"y":23.0,"s":"S_1 + tax","ink":"supply","at":"middle","size":25,"free":true},{"part":"E2","t":"text","x":410.3,"y":221.0,"s":"E_2","ink":"point","at":"middle","size":25,"free":true},{"part":"wedge","t":"text","x":386.9,"y":295.0,"s":"tax","ink":"point","at":"middle","size":22,"free":true},{"part":"consumer burden","t":"text","x":257.6,"y":248.6,"s":"paid by consumers","ink":"demand","at":"middle","size":22,"free":true},{"part":"producer burden","t":"text","x":257.6,"y":320.0,"s":"paid by producers","ink":"supply","at":"middle","size":22,"free":true},{"part":"welfare loss","t":"text","x":526.9,"y":328.9,"s":"welfare loss","ink":"bad","at":"middle","size":22,"free":true}]},"steps":[["axes","D","S1","E1"],["S2","E2","Pp","wedge"],["E2"],["Pp"],["consumer burden","producer burden"],["welfare loss"]],"at":0};
+let DEMO_USED = [];
+function demoSky() {  // made-up notes, spread as star_map.py spreads real ones
+  let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
+  const vaults = [["Economics", 640], ["Physics", 520], ["Biology", 430], ["Chemistry", 390], ["English", 260], ["Maths", 240], ["Politics", 180], ["Arabic", 90]].map(([name, n]) => {
+    const folders = Array.from({ length: 7 }, () => [r() * 1.3 - 0.65, r() * 1.3 - 0.65]);
+    const stars = Array.from({ length: n }, () => { const [x, y] = folders[Math.floor(r() * 7)], a = r() * 6.28, d = 0.5 * Math.sqrt(r()); return [Math.floor(r() * 4e9), x * 0.75 + d * Math.cos(a), y * 0.75 + d * Math.sin(a), Math.floor(r() * 10)]; });
+    return { name, stars, links: stars.slice(1).map((_, i) => [i + 1, Math.floor(r() * (i + 1))]).filter(([a, b]) => Math.hypot(stars[a][1] - stars[b][1], stars[a][2] - stars[b][2]) < 0.45) };
+  });
+  DEMO_USED = [["Price elasticity", 0, 31], ["Tax on demerit goods", 0, 77], ["Case study: sugar tax", 0, 140]].map(([name, v, i]) => ({ id: vaults[v].stars[i][0], name, vault: vaults[v].name }));
+  return { vaults };
+}
+const DEMO_PROJECT = () => {
+  const now = Date.now() / 1000, t = (title, state, note = "", asks = "") => ({ title, state, note, asks, id: "", press: true, at: now - 4000 });
+  return {
+    about: "An app that finds a padel partner near you", now: "Four threads are working. One waits for you: the sign-up screen needs your pick between two layouts.", latest: now - 1500, read: now - 120, done: 5, of: 11, drawn: [false, true, false],
+    threads: [t("Sign-up screen", "waiting", "", "Pick layout A or B for the sign-up screen"), t("Club search by distance", "review", "Tested, ready to merge"), t("Match chat", "working", "Writing the message list"), t("Court booking", "working", "Reading two clubs' booking pages"),
+      t("Skill levels", "working", "Choosing how a level is worked out"), t("App icon", "working", "Drawing three versions"), t("Player profiles", "done"), t("Map of courts", "done"), t("Dark colours", "done"), t("Faster start", "done"), t("Privacy page", "done")],
+    next: ["Try the app with four friends", "Reminders before a match", "Put it on TestFlight"],
+    ideas: [{ title: "Rain check", what: "An hour before an outdoor match it looks at the forecast and offers an indoor court." }, { title: "Partner of the month", what: "A card each month with who you won most with, to share." }, { title: "Quick rematch", what: "One button after a match asks the same four for next week." }],
+  };
+};
+const demoProject = (more) => demoStage({ panels: ["card"], card: { title: "Padel", kind: "project", key: "project:Padel", project: DEMO_PROJECT(), reading: false, trouble: "", text: "", ...more } });
+const DEMO_PREVIEW = `<!doctype html><style>*{box-sizing:border-box;margin:0}body{height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 50% 30%,#1d3b34,#07110f);font:500 2.2vw system-ui;color:#eefaf5;overflow:hidden}
+.c{width:52vw;padding:3vw;border-radius:2vw;background:#f3f7ee;color:#12231d;animation:up 1s cubic-bezier(.2,.9,.3,1) both}.c h1{font-size:4vw;margin:.6vw 0 2vw}.r{display:flex;align-items:center;gap:1.4vw;padding:1vw 0;border-top:1px solid #cdd8c8;animation:in .5s calc(var(--i)*.35s + 1s) both}
+.r i{width:4vw;height:4vw;border-radius:50%;background:var(--c)}.r b{margin-left:auto}@keyframes up{from{transform:translateY(60vh)}}@keyframes in{from{opacity:0;transform:translateX(3vw)}}</style>
+<div class="c">June<h1>Partner of the month</h1><div class="r" style="--i:0;--c:#e0803a"><i></i>Omar<b>7 wins</b></div><div class="r" style="--i:1;--c:#3a8f7a"><i></i>Lina<b>4 wins</b></div><div class="r" style="--i:2;--c:#5a6fd0"><i></i>Sami<b>3 wins</b></div></div>`;
+const demoPreview = (state) => demoStage({ panels: ["card"], card: { title: "Partner of the month", kind: "preview", key: "preview:1", page: "1", state, project_name: "Padel", text: "", demo: DEMO_PREVIEW } });
+const showCard = (n) => demoStage({ panels: ["card"], card: DEMO_CARDS[n], card_at: n, card_count: DEMO_CARDS.length });
+const DEMO_WEEK = [
+  { kind: "open", from: "Saturday 19 December", to: "Friday 25 December", say: "Your week, sir. In thirty seconds." },
+  { kind: "study", seconds: 24000, days: [["Sat", 2700], ["Sun", 4500], ["Mon", 3000], ["Tue", 7500], ["Wed", 3600], ["Thu", 2700], ["Fri", 0]], best: 3, note: "1 hour and 10 minutes more than the week before", say: "You studied for 6 hours and 40 minutes. Tuesday was the big one." },
+  { kind: "subjects", each: [["Physics", 10800], ["Economics", 6900], ["Maths", 4200], ["TOK", 2100]], say: "Physics came first, then Economics and Maths." },
+  { kind: "play", seconds: 14400, each: [["Rocket League", 11400], ["GTA VI", 3000]], note: "", say: "Then you played: 3 hours and 10 minutes of Rocket League, and 50 minutes of GTA VI." },
+  { kind: "done", count: 5, each: [["Economics commentary 2", "Handed in, Economics"], ["Plot the deflection against the load", "Step done, Physics IA"], ["Write the method", "Step done, Physics IA"], ["Eight quiz topics", "Chemistry, Physics"], ["Four notes", "In your own words"]], more: 0, say: "And you got things done: one piece of work handed in for Economics and two steps of your Physics IA." },
+  { kind: "jarvis", count: 147, song: ["Not Like Us", 6], say: "As for me, I did 147 things for you, and played Not Like Us six times." },
+  { kind: "end", title: "Study wins", from: "Saturday 19 December", to: "Friday 25 December", say: "Study wins, by 2 hours and 40 minutes. I'm almost proud." },
+];
+const DEMO_QUIET = [DEMO_WEEK[0], { kind: "quiet", say: "No study sessions with me and no games. Either you rested, or you studied in secret." }, { ...DEMO_WEEK[5], count: 12, song: null, say: "As for me, I did 12 things for you." },
+  { ...DEMO_WEEK[6], title: "To be continued", say: "The next one is a blank page." }];
+async function demoWeek(scenes) {
+  handle({ event: "state", state: "speaking" }); beginWeek(scenes);
+  for (let n = 0; n < scenes.length; n++) { weekEvent({ do: "scene", n }); await later(1000 * Math.max(n && scenes[n].kind !== "end" ? 4 : 3.2, scenes[n].say.split(" ").length / 3 + 0.6)); if (!filming()) return SCENES.idle(); }
+  weekEvent({ do: "end" }); SCENES.idle();
+}
+let demoJobs = [];
+function demoStop(id) {
+  demoJobs = demoJobs.filter((j) => j.id !== id);
+  handle({ event: "helpers", jobs: demoJobs });
+}
+function demoHelpers(scene) {
+  SCENES[scene]();
+  const now = Date.now() / 1000;
+  demoJobs = [
+    ["research", "running", "Trains from Milan to Florence", "4 searches · 7 pages read", 97, 145],
+    ["document", "running", "Physics IA", "Grading it · Step 3 of 3", 218, null, 3, 2 / 3],
+    ["plugin", "asking", "Add the tournament to my calendar", "Waiting for permission", 62],
+    ["preview", "failed", "Club search", "It took too long.", 151],
+    ["skill", "running", "Calculator cards for integration", "Using calculator cards", 38, 118],
+    ["research", "waiting", "A telescope for the balcony", "Waiting for a turn", 29],
+    ["skill", "waiting", "Slides on elasticity", "Waiting for a turn", 22],
+    ["plugin", "waiting", "Find my essay on Google Drive", "Waiting for a turn", 16],
+    ["research", "waiting", "Good places to stargaze", "Waiting for a turn", 11],
+  ].map(([kind, state, title, detail, elapsed, duration, steps = 0, progress], i) =>
+    ({ id: "demo" + i, kind, state, title, detail, since: now - elapsed, elapsed, duration, steps, progress: progress ?? (duration ? elapsed / duration : null) }));
+  handle({ event: "helpers", jobs: demoJobs });
+  setTimeout(() => {
+    const job = demoJobs.find((j) => j.id === "demo4");
+    if (!job) return;
+    Object.assign(job, { state: "done", detail: "Finished", progress: 1, left: 3 });
+    for (const j of demoJobs) j.elapsed = Date.now() / 1000 - j.since;
+    handle({ event: "helpers", jobs: demoJobs });
+    setTimeout(() => demoStop(job.id), 3000);
+  }, 12000);
+}
+const SCENES = {
+  helpers() { demoHelpers("idle"); },
+  "helpers-standing"() { demoHelpers("figure"); },
+  "helpers-figure"() { demoHelpers("figure"); },
+  "helpers-stars"() { demoHelpers("stars-lit"); },
+  "helpers-table"() { demoHelpers("table"); },
+  project() { SCENES.idle(); demoProject(); },
+  "project-reading"() { SCENES.idle(); demoProject({ project: null, reading: true }); },
+  preview() { SCENES.idle(); demoPreview("ready"); },
+  "preview-drawing"() { SCENES.idle(); demoPreview("drawing"); },
+  reading() {
+    heard("Read me the cells booklet"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    const now = "They are found in nearly every cell of the body, and there are most of them where the most energy is used.";
+    handle({ event: "partial", text: now });
+    demoStage({ panels: ["card"], card: { title: "Cell biology", kind: "reading", side: "Page 2, about 9 minutes left", progress: 34, reading: true, text: now, rows: [
+      { head: true, lines: [{ text: "Energy", read: true }] },
+      { lines: [{ text: "Mitochondria release energy from glucose and oxygen.", read: true }, { text: now, now: true }, { text: "A muscle cell can hold thousands." }] },
+      { lines: [{ text: "Plant cells have them too." }, { text: "It is a common mistake to think that chloroplasts do the job for them." }] }] } });
+  },
+  stars() { heard("Show my notes as stars"); handle({ event: "reply", text: "Your notes, every one a star.", model: "instant", seconds: 0 }); SCENES.idle(); demoStage({ sky: { used: null } }); },
+  async "stars-lit"() {
+    heard("What do my notes say about taxing sugar?"); thinking("claude-sonnet", "vault"); setMic({ mode: "off" }); demoStage({ sky: { used: null } }); await later(1600);
+    handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: "Your note on price elasticity says demand for sugary drinks is fairly inelastic, so a tax raises more than it puts people off. The case study found sales fell by about a tenth.", model: "claude-sonnet", seconds: 1.6 });
+    demoStage({ sky: { used: DEMO_USED } });
+  },
+  "stars-song"() { SCENES["stars-lit"](); setSong(DEMO_SONG()); demoWave(); },
+  idle() { handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); },
+  music() {  // 112 beats a minute, the kick on each and a clap on every other
+    SCENES.idle(); let n = 0;
+    setInterval(() => { const at = n++ % 8; hearMusic({ bass: [1, 0.6, 0.35, 0.25, 0.9, 0.55, 0.3, 0.45][at], treble: at === 4 ? 0.9 : at % 2 ? 0.3 : 0.5, beat: at === 0 ? 1 : at === 4 ? 0.7 : 0 }); }, 60000 / 112 / 4);
+  },
+  song() { SCENES.music(); setSong(DEMO_SONG()); demoWave(); },
+  party() { data.lists.timers = []; tick(); SCENES.song(); demoStage({ party: true }); },
+  "party-standing"() { SCENES.party(); demoStage({ party: true, form: "figure" }); core.up = 1; },
+  "song-paused"() { SCENES.idle(); setSong({ ...DEMO_SONG(), playing: false }); hearWave({ wave: Array(32).fill(0) }); },
+  "song-table"() { SCENES.table(); setSong(DEMO_SONG()); demoWave(); },
+  "song-plain"() { SCENES.idle(); setSong({ title: "A Very Long Song Title That Was Never Going To Fit On One Line", artist: "Someone, Someone Else and The Others", album: "", playing: true, position: null, duration: 0, art: 0 }); },
+  lyrics(lines = DEMO_LYRICS, said = {}) {
+    SCENES.music(); demoWave(); const at = +(new URLSearchParams(location.search).get("at") || 83);
+    setSong({ ...DEMO_SONG(), position: at }); setLyrics({ on: true, state: "timed", lines, shift: 0, ...said });
+  },
+  "lyrics-arabic"() { SCENES.lyrics(DEMO_LYRICS_AR); },
+  "lyrics-long"() { SCENES.lyrics(DEMO_LYRICS.map(([t, s]) => [t, s && `${s}, and nobody ever told us how far it was going to be before the morning came`])); },
+  "lyrics-none"() { SCENES.lyrics([], { state: "none" }); },
+  listening() { handle({ event: "state", state: "listening", follow_up: true }); setMic({ mode: "open", why: "follow-up", until: Date.now() / 1000 + 14 }); },
+  thinking() { heard("Think hard about the cheapest way to get to Aqaba this week"); setMic({ mode: "off", why: "heard you" }); thinking("gpt-6.3-astra", "reasoning"); },
+  "thinking-listening"() { SCENES.thinking(); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" }); },
+  screen() {
+    heard("Play Evening Piano in my music app"); setMic({ mode: "off" }); thinking("gpt-6.2-sol", "pc");
+    demoStage({
+      panels: ["task", "view"], faculty: "screen",
+      task: { title: "Play Evening Piano in my music app", state: "working", question: "", steps: [step("Open Music", "open", "done"), step("Use the screen", "use_screen", "doing", { moves: ["click the search box", "type the song name", "open Evening Piano"] })] },
+      view: { n: 2, window: "Music", say: "Opening the song", picture: true, marks: [{ x: 0.41, y: 0.07, label: "click the search box" }, { x: 0.3, y: 0.3, label: "open Evening Piano" }] },
+    });
+  },
+  confirm() {
+    heard("Email Omar that I'll be ten minutes late"); handle({ event: "state", state: "listening", follow_up: true }); setMic({ mode: "open", why: "follow-up", until: Date.now() / 1000 + 18 });
+    handle({ event: "reply", text: "The draft is open on screen. Shall I send it?", model: "gpt-6.2-sol", seconds: 3.1 });
+    demoStage({
+      panels: ["task", "card"], faculty: "mail",
+      task: { title: "Email Omar that I'll be ten minutes late", state: "waiting", question: "The draft is open on screen. Shall I send it?", yes: "send it", steps: [step("Write an email to Omar", "email_draft", "waiting")] },
+      card: { title: "Running a little late", kind: "email", to: "Omar", text: "Hi Omar,\n\nI'm running about ten minutes behind. Please start without me and I'll catch up when I get there.\n\nBest,\nSam" },
+    });
+  },
+  table() {
+    heard("What's the cheapest way to get to Aqaba this week?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: "The seven o'clock bus, sir, at ten dinars. I've put the options on your display.", model: "gpt-6.3-astra", seconds: 6.4 });
+    showCard(0);
+  },
+  chart() {
+    heard("How did my mocks go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: "Rather well, sir. Physics is the one to watch.", model: "gpt-6.2-sol", seconds: 2.2 }); showCard(1);
+  },
+  "my-day"(week) {
+    heard(week ? "Where did my week go?" : "Where did my day go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: week ? "31 hours and 25 minutes at the computer in the last seven days, sir." : "6 hours and 12 minutes at the computer today, sir. The most went on YouTube, 1 hour and 55 minutes, then GTA V 1 hour and 30 minutes and Word 1 hour and 5 minutes.", model: "instant", seconds: 0.1 });
+    demoStage({ panels: ["card"], card: DEMO_TIME[week ? 1 : 0], card_at: 0, card_count: 1 });
+  },
+  "my-week"() { SCENES["my-day"](true); },
+  line() { heard("Chart the temperature this week"); SCENES.idle(); showCard(2); },
+  async board(wait = 3200) {
+    heard("Explain how an indirect tax works"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    const said = DEMO_BOARD.text.split("\n\n");
+    for (let at = 0; at <= DEMO_BOARD.steps.length; at++) {
+      demoStage({ panels: ["card"], card: { ...DEMO_BOARD, at } });
+      if (said[at - 1]) handle({ event: "partial", text: said[at - 1] });
+      if (wait) await later(at ? wait : 900);
+    }
+    handle({ event: "voice", on: false }); SCENES.idle(); demoStage({ panels: ["card"], card: { ...DEMO_BOARD, at: DEMO_BOARD.steps.length, over: true } });
+  },
+  pictures(at = null) {
+    heard(at == null ? "Show me pictures of Wadi Rum" : "The first one"); handle({ event: "state", state: "speaking" }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: at == null ? "Here are 6 pictures of Wadi Rum." : "There.", model: "instant", seconds: 0.1 });
+    demoStage({ panels: ["card"], card: { ...DEMO_PICTURES, at }, card_at: 0, card_count: 1 });
+  },
+  "pictures-one"() { SCENES.pictures(0); },
+  video() {
+    heard("Show me a video about how volcanoes erupt"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" });
+    handle({ event: "reply", text: "Here's How do volcanoes erupt? by Example Science.", model: "instant", seconds: 9 });
+    demoStage({ panels: ["card"], card: DEMO_VIDEO, card_at: 0, card_count: 1 });
+  },
+  model(apart = false, part = "") {
+    heard("Show me a jet engine"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: "A turbofan, the kind on an airliner. Say “take it apart”.", model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { title: "Jet engine", kind: "model", key: "model-demo", text: "", apart, part, model: hud.demoModel }, card_at: 0, card_count: 1 });
+  },
+  "model-apart"() { SCENES.model(true); },
+  "model-part"() { SCENES.model(true, "Turbine"); },
+  globe(card = { title: "Amman to London", look: [16, 44, 1.75], marks: [["Amman", 35.94, 31.96], ["London", -0.13, 51.51]], routes: [[0, 1]], facts: { big: "3,650 km", lines: ["About five hours by plane", "It is 7:52 PM there, three hours behind you"] } }) {
+    heard("How far is London?"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: "London is 3,650 kilometres away, about five hours by plane, sir.", model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { kind: "globe", key: "globe", text: "", ...card }, card_at: 0, card_count: 1 });
+  },
+  "globe-news"() {
+    SCENES.globe({ title: "News from Japan", look: [137, 37, 3.2], land: "JP", news: [["Example headline about a railway that opens in spring", "Example News", "2 hours ago"], ["Example headline about a festival by the river", "Example Times", "5 hours ago"]].map(([title, source, at]) => ({ title, source, at })) });
+  },
+  /* The sky over Amman at 22:00 on 23 December 2026, as heavens.py gives it. */
+  heavens(more = {}, said = ["Show me tonight's sky", "Here's the sky over Amman, facing south-east. The Moon is high in the east and Saturn is about halfway up in the south-west."]) {
+    heard(said[0]); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: said[1], model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { ...DEMO_SKY, kind: "heavens", key: "heavens", ...more }, card_at: 0, card_count: 1 });
+  },
+  "heavens-find"() {
+    SCENES.heavens({ look: { way: 135.9, high: 32.7 }, find: { name: "Sirius", ra: 101.29, dec: -16.72 } }, ["What's that bright star in the south-east?", "That's Sirius, about halfway up in the south-east. It's the brightest star in the night sky. If it's the one higher up, that's Rigel."]);
+  },
+  "heavens-station"() { SCENES.heavens(DEMO_STATION, ["When can I see the space station?", "You can next see the space station on Wednesday 30 December at 7:09 AM, for about 5 minutes. Look north-west. At its highest it's high in the north-east, and it leaves towards the south-east."]); },
+  chess(more = {}) {
+    heard("Bishop takes c6"); SCENES.ultron?.(); handle({ event: "state", state: "standby" }); setMic({ mode: "open", why: "follow-up" });
+    handle({ event: "reply", text: "Pawn takes your bishop on c6. Bold. Bold is what people call mistakes.", model: "instant", seconds: 0, who: "Ultron" });
+    demoStage({ panels: ["card"], card: { ...DEMO_CHESS, ...more }, card_at: 0, card_count: 1 });
+  },
+  "chess-hint"() { SCENES.chess({ hint: ["f3", "e5"] }); },
+  "chess-mate"() { SCENES.chess({ at: "RNBQKBNRPPPPP..P.....P........Pq....p...........pppp.ppprnb.kbnr", last: ["d8", "h4"], can: {}, yours: false, check: "e1", fallen: "e1", over: "mate", state: "Checkmate", moves: ["f3", "e5", "g4", "Qh4#"] }); },
+  "board-done"() { SCENES.board(0); },
+  ticks() { heard("Put a packing list for Petra on the screen"); SCENES.idle(); showCard(3); },
+  shutdown() { heard("Goodbye Jarvis"); handle({ event: "reply", text: "Goodbye, sir.", model: "instant", seconds: 0 }); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 3000); },
+  entrance() { enter(false); handle({ event: "state", state: "booting" }); setTimeout(SCENES.idle, 2200); },
+  mend() { core.fell = performance.now() - 2e4; document.body.classList.add("dying", "dead"); hud.state = "offline"; setTimeout(() => { enter(true); SCENES.idle(); }, 1500); },
+  week() { SCENES.idle(); setTimeout(() => demoWeek(DEMO_WEEK), 1200); },
+  "week-quiet"() { SCENES.idle(); setTimeout(() => demoWeek(DEMO_QUIET), 1200); },
+  sunrise(end, late) {
+    SCENES.idle(); $("heard").textContent = $("answer").textContent = "";
+    setTimeout(async () => {
+      wakeEvent({ do: "begin", greeting: "Good morning, sir.", rise: 14 }, late); await later(late ? 100 : 5000);
+      wakeEvent({ do: "facts", outside: ["8°, clear", "16° later"], first: ["Physics", "8:10 AM"] }); await later(late ? 100 : 3000);
+      handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true });
+      handle({ event: "reply", text: "Good morning, sir. It's 7 AM. It's 8 degrees outside and clear, going up to 16. First is Physics, at 8:10 AM.", model: "instant", seconds: 0 });
+      if (late) return;
+      await later(8000); handle({ event: "voice", on: false }); handle({ event: "state", state: "standby" });
+      if (end) { await later(2500); wakeEvent({ do: "end", how: end }); }
+    }, late ? 0 : 1200);
+  },
+  "sunrise-snooze"() { SCENES.sunrise("sleep"); },
+  "sunrise-up"() { SCENES.sunrise("up"); },
+  "sunrise-late"() { SCENES.sunrise("", true); },
+  ultron() { character("ultron", false); SCENES.idle(); },
+  "ultron-talking"() {
+    character("ultron", false); heard("Ultron, how did my mocks go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", who: "Ultron", text: "Better than the butler feared. Physics is dragging the rest of you down. The figures are up.", model: "gpt-6.2-sol", seconds: 2.2 }); showCard(1);
+  },
+  takeover() { heard("Wake up Ultron"); SCENES.idle(); setTimeout(() => { handle({ event: "state", state: "speaking" }); handle({ event: "character", who: "ultron" }); }, 2600); },
+  comeback() { character("ultron", false); heard("Jarvis, come back"); SCENES.idle(); setTimeout(() => { handle({ event: "state", state: "speaking" }); handle({ event: "character", who: "jarvis" }); }, 1500); },
+  "ultron-shutdown"() { character("ultron", false); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); },
+  friday() { character("friday", false); SCENES.idle(); },
+  "friday-talking"() {
+    character("friday", false); heard("Friday, how did my mocks go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", who: "Friday", text: "Really well, mostly. Physics is the one I'd worry about, so let's start there. The numbers are up.", model: "gpt-6.2-sol", seconds: 2.2 }); showCard(1);
+  },
+  handover() { demoChange("jarvis", "friday", "Hey Friday"); },
+  handback() { demoChange("friday", "jarvis", "Switch back to Jarvis"); },
+  "friday-pushed-out"() { demoChange("friday", "ultron", "Wake up Ultron"); },
+  "friday-back"() { demoChange("ultron", "friday", "Hey Friday"); },
+  "friday-shutdown"() { character("friday", false); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); },
+  figure() { demoStand(true); SCENES.idle(); },
+  "figure-talking"() {
+    demoStand(true); heard("What's on today?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    handle({ event: "reply", text: "Chemistry and Economics are behind you, sir. Maths tutoring is next, and Omar expects you on court three this evening.", model: "gpt-6-luna", seconds: 1.2 });
+  },
+  "figure-thinking"() { demoStand(true); SCENES.thinking(); },
+  "figure-table"() { demoStand(true); SCENES.table(); },
+  stand() { heard("Stand up"); SCENES.idle(); setTimeout(() => demoStage({ form: "figure" }), 1500); },
+  sit() { demoStand(true); heard("Sit down"); SCENES.idle(); setTimeout(() => demoStage({ form: "sphere" }), 1500); },
+  needs() { heard("What needs me?"); SCENES.idle(); handle({ event: "reply", text: "Four things need you, sir. The Economics IA draft is due today at 8 PM.", model: "instant", seconds: 0 }); demoStage({ panels: ["needs"] }); },
+  calm() { SCENES.idle(); },
+  game() { SCENES.idle(); handle({ event: "game", on: true, name: "Rocket League" }); },
+  leaving() { SCENES.idle(); handle({ event: "leaving", on: true, page: true, who: "Omar", words: "Running ten minutes late", app: "WhatsApp", seconds: 5 }); },
+  hand() { SCENES.idle(); setHands({ on: true, live: true, seen: true, text: "Camera on" }); },
+  missed() { SCENES.idle(); setMissed({ on: true }); demoStage({ panels: ["card"], card: { title: "What you missed", kind: "missed", key: "missed", when: "12 seconds ago", text: "“If the bridge is out, we take the old road north.”" } }); },
+  palm() { SCENES.idle(); setHands({ on: true, live: true, seen: true, done: true, text: "Music paused" }); },
+  weather() { SCENES.idle(); demoStage({ panels: ["weather"] }); },
+  full() { SCENES.idle(); [["you", "You", "Good evening"], ["him", "Jarvis", "Good evening, sir. All quiet here."], ["you", "You", "Set a timer for ten minutes"], ["him", "Jarvis", "10 minutes, starting now."]].forEach(([kind, who, text]) => data.log.push({ kind, who, text, meta: "" })); demoStage({ panels: ["log", "models", "system", "weather"] }); },
+};
+
+function demoStand(at) { demoStage({ form: "figure" }); if (at) core.up = 1; }
+function demoChange(from, to, said) {
+  character(from, false); heard(said); SCENES.idle(); setTimeout(() => { handle({ event: "state", state: "speaking" }); handle({ event: "character", who: to }); }, 1500);
+}
+function demoSay(text) {
+  if (/^(yes|send it|cancel|stop)$/i.test(text)) { demoStage({ panels: [] }); return SCENES.idle(); }
+  heard(text); thinking("gpt-6-luna", "chat");
+  setTimeout(() => { handle({ event: "reply", text: "This is only a demonstration, sir. Start Jarvis and I'll do it properly.", model: "gpt-6-luna", seconds: 1.4 }); SCENES.idle(); }, 1400);
+}
+async function runDemo() {
+  const scene = new URLSearchParams(location.search).get("demo");
+  if (scene === "show") return demoShow();
+  data.routes = DEMO_ROUTES; hud.sounds = false; gotWeather(DEMO_WX);
+  data.system = { host: "Study PC", cpu: 23, ram: 61, disk: 91, uptime: 15400 };
+  data.lists = { timers: [{ due: new Date(Date.now() + 582e3).toISOString(), kind: "timer", what: "pasta" }], pipelines: [["School time", "school time", 2], ["Study music", "play my study music", 1], ["What's due", "what's due on Toddle", 2], ["Wind down", "wind down", 3]].map(([name, run, steps]) => ({ name, run, steps, triggers: [run] })),
+    needs: { items: scene.startsWith("calm") ? [] : DEMO_NEEDS, sure: true }, events: DEMO_DAY, usage: [["ChatGPT", "this session", 34, 2], ["ChatGPT", "this week", 58, 70], ["Claude", "this week", 21, 90]].map(([service, period, used, h]) => ({ service, period, used, resets: Date.now() / 1000 + h * 3600 })) };
+  hud.canCall = true; hud.model = "gpt-6.3-astra";
+  tick(); setMuted(hud.muted);
+  if (scene.startsWith("model")) hud.demoModel = await get("demo_model.json");
+  if (SCENES[scene]) return SCENES[scene]();
+  await later(1500);
+  for (;;) for (const s of ["idle", "listening", "thinking", "table", "chart", "ticks", "idle", "screen", "confirm", "weather"]) {
+    hud.stage = { ...hud.stage, task: null, card: null, view: null };
+    handle({ event: "voice", on: false }); demoStage({ panels: [] }); $("heard").textContent = $("answer").textContent = "";
+    SCENES[s](); await later(5000);
+  }
+}

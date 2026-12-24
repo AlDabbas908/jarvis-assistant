@@ -1,0 +1,965 @@
+"""For deeds.py: how each kind of thing is taken back, and what is watched for changes.
+
+KEPT are the things kept on this PC. Each can be read as plain data, told apart before and after a request, and put back.
+HOW has one function for each `do`: it takes the thing back, may return what to say, and raises ActionError (speakable) if
+it can't, having changed nothing. Each looks first whether things are still as he left them.
+"""
+from __future__ import annotations
+
+import copy
+import os
+import re
+import shutil
+import time
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+from .actions.noted import _and, _on, _short
+from .actions.pc import ActionError
+from .ia_plan import ticks
+from .mac import IS_MAC
+from .skills import spoken
+
+CHANGED = "It has changed since, so I've left it as it is."
+
+
+class Kept:
+    """name: also the `do` of its deeds. unless: deeds that already cover a change to it. kept: whether `how` may be written down."""
+    name, unless, kept = "", frozenset(), True
+
+    def read(self, brain) -> dict | None:
+        """What is there now, or None if this part of Jarvis isn't on."""
+
+    def told(self, before: dict, after: dict, now: datetime):
+        """(what was done, how, what to say once it is taken back) for each change."""
+
+    def undo(self, brain, how: dict) -> str | None:
+        """Put it back."""
+
+
+class Keyed(Kept):
+    """Things with a name each. how: {"key", "was", "now"}, either of them None if it wasn't there."""
+
+    def told(self, before, after, now):
+        for key in dict.fromkeys([*before, *after]):
+            was, is_ = before.get(key), after.get(key)
+            if was != is_:
+                what, back = self.words(key, was, is_)
+                yield what, {"key": key, "was": was, "now": is_}, back
+
+    def words(self, key, was, now) -> tuple[str, str]:
+        raise NotImplementedError
+
+    def undo(self, brain, how):
+        if self.same(self.read(brain).get(how["key"]), how["now"]) is False:
+            raise ActionError(CHANGED)
+        self.write(brain, how["key"], copy.deepcopy(how["was"]))
+
+    @staticmethod
+    def same(now, left) -> bool:
+        return now == left
+
+    def write(self, brain, key: str, value):
+        raise NotImplementedError
+
+
+class ReminderList(Kept):
+    name = "reminders"
+    KINDS = ("timer", "alarm", "reminder", "power")
+
+    def read(self, brain):
+        if not brain.reminders:
+            return None
+        return {f"{r.kind}|{r.due}|{r.what}": asdict(r) for r in list(brain.reminders.items) if r.kind in self.KINDS}
+
+    def told(self, before, after, now):
+        added = [after[k] for k in after if k not in before]
+        gone = [before[k] for k in before if k not in after and datetime.fromisoformat(before[k]["due"]) > now]  # not one that just went off
+        for new in list(added):
+            old = next((r for r in gone if r["kind"] == new["kind"] and (r["what"] == new["what"] or r["kind"] == "power")), None)
+            if old:
+                added.remove(new)
+                gone.remove(old)
+                to = lambda r: re.sub(r"^(?:at|on) ", "", _on(datetime.fromisoformat(r["due"]), now))
+                yield f"moved {self._name(new, 'your')} to {to(new)}", {"off": [new], "on": [old]}, f"{_cap(self._name(old, 'your'))} is back to {to(old)}."
+        for r in added:
+            due = datetime.fromisoformat(r["due"])
+            if r["kind"] == "power":
+                yield f"set the PC to {_lower(r['what']).replace(' the PC', '').replace('put to', 'go to')} {_on(due, now)}", {"off": [r], "on": []}, "The PC stays on."
+            else:
+                left = max(1, round((due - now).total_seconds() / 60))
+                yield f"set {self._name(r)} {_on(due, now) if r['kind'] != 'timer' else f'for {left} minute' + 's' * (left > 1)}", {"off": [r], "on": []}, f"{_cap(self._name(r, 'your'))} is gone."
+        if len(gone) > 1:
+            yield f"cancelled {len(gone)} reminders and timers", {"off": [], "on": gone}, f"All {len(gone)} are back."
+        for r in gone if len(gone) == 1 else []:
+            yield f"cancelled {self._name(r, 'your')}", {"off": [], "on": [r]}, f"{_cap(self._name(r, 'your'))} is set again, {_on(datetime.fromisoformat(r['due']), now)}."
+
+    @staticmethod
+    def _name(r: dict, whose: str = "a") -> str:
+        what, kind = "film" if r["kind"] == "alarm" and r["what"] else r["what"], r["kind"]
+        if kind == "power":
+            return f"the {what.split()[0].lower() if not what.startswith('Shut') else 'shutdown'}"
+        if kind != "reminder":
+            word = f"{what + ' ' if what else ''}{kind}"
+            return f"{'an' if whose == 'a' and word[0] in 'aeiou' else whose} {word}"
+        if not what:
+            return f"{whose} reminder"
+        return f"{whose} reminder {what}" if what.startswith("about ") else f"{whose} reminder, {what}," if re.match(r"(?:you|the|that|your)\b", what) else f"{whose} reminder to {what}"
+
+    def undo(self, brain, how):
+        from .reminders import Reminder
+
+        r, now = brain.reminders, brain.reminders.now()
+        there = {(x.kind, x.due, x.what) for x in r.items}
+        off = [(x["kind"], x["due"], x["what"]) for x in how["off"]]
+        if off and not any(x in there for x in off):
+            raise ActionError("That one has gone off or been cancelled already.")
+        back = [Reminder(**x) for x in how["on"]]
+        late = [x for x in back if x.at <= now]
+        if back and len(late) == len(back) and not off:
+            raise ActionError("Its time has passed already, so there's nothing to put back.")
+        with r._lock:
+            r.items = sorted([*(x for x in r.items if (x.kind, x.due, x.what) not in off), *(x for x in back if x not in late)], key=lambda x: x.due)
+            r._save()
+        r._changed.set()
+
+
+class TripList(Keyed):
+    name = "trip"
+    WHAT = ("place", "start", "end", "items")
+
+    def read(self, brain):
+        return {t["id"]: copy.deepcopy(t) for t in brain.trips.trips} if brain.trips else None
+
+    def told(self, before, after, now):
+        plain = lambda t: {k: t[k] for k in self.WHAT} if t else None  # the rest is his own bookkeeping
+        same = {k for k in before if k in after and plain(before[k]) == plain(after[k])}
+        return super().told({k: v for k, v in before.items() if k not in same}, {k: v for k, v in after.items() if k not in same}, now)
+
+    def words(self, key, was, now):
+        t = now or was
+        if not was:
+            return f"saved your trip to {t['place']}", f"The trip to {t['place']} is off my list."
+        if not now:
+            return f"called off your trip to {t['place']}", f"Your trip to {t['place']} is back, list and all."
+        if (was["place"], was["start"], was["end"]) != (now["place"], now["start"], now["end"]):
+            return f"changed the dates of your trip to {t['place']}", f"{t['place']} is back to the dates it had."
+        return f"changed the packing list for {t['place']}", f"The packing list for {t['place']} is how it was."
+
+    def same(self, now, left):
+        if left is None or now is None:
+            return now is left
+        return all(now[k] == left[k] for k in self.WHAT)
+
+    def undo(self, brain, how):
+        if how["was"] is None and how["key"] in self.read(brain):  # a new trip goes, whatever is on its list by now
+            return self.write(brain, how["key"], None)
+        super().undo(brain, how)
+
+    def write(self, brain, key, value):
+        trips = brain.trips
+        with trips._lock:
+            at = next((i for i, t in enumerate(trips.trips) if t["id"] == key), len(trips.trips))
+            trips.trips[at:at + 1] = [value] if value else []
+        trips._save()
+        trips._sync()
+
+
+class LeavePlans(Keyed):
+    name = "leave"
+
+    def read(self, brain):
+        return copy.deepcopy(brain.leaving.plans) if brain.leaving else None
+
+    def told(self, before, after, now):  # one that is over goes by itself
+        return super().told({k: p for k, p in before.items() if k in after or datetime.fromisoformat(p["arrive"]) > now}, after, now)
+
+    def words(self, key, was, now):
+        p = now or was
+        return (f"started watching the traffic for {p['what']}", f"I won't tell you when to leave for {p['what']}.") if not was else \
+            (f"stopped watching the traffic for {p['what']}", f"I'll tell you when to leave for {p['what']} again.")
+
+    def write(self, brain, key, value):
+        with brain.leaving._lock:
+            brain.leaving.plans.pop(key, None)
+            if value:
+                brain.leaving.plans[key] = value
+            brain.leaving._save()
+
+
+class SavedPlaces(Keyed):
+    name = "place"
+
+    def read(self, brain):
+        return copy.deepcopy(brain.leaving.places) if brain.leaving else None
+
+    def words(self, key, was, now):
+        if not now:
+            return f"forgot where {key} is", f"I know where {key} is again."
+        return f"noted where {key} is", f"I've {'gone back to where it was before' if was else f'forgotten where {key} is'}."
+
+    def write(self, brain, key, value):
+        brain.leaving.take_in({key: value})
+
+
+class OrderList(Keyed):
+    """What the user said about a parcel or subscription, which takes it off the list, and whether he warns about them."""
+    name = "orders"
+
+    def read(self, brain):
+        o = brain.orders
+        return {**o.closed, "warnings": o.settings["warn"]} if o else None
+
+    def told(self, before, after, now):
+        # What is gone altogether was dropped by the clock, or with the mailbox, and not by a request.
+        gone = {k for k in before if k not in after}
+        return super().told({k: v for k, v in before.items() if k not in gone}, after, now)
+
+    def words(self, key, was, now):
+        if key == "warnings":
+            return f"turned warnings about parcels and subscriptions {'on' if now else 'off'}", f"They're {'on' if was else 'off'} again."
+        kind, _, name = key.partition(" ")
+        called = f"{name.split()[0] if name else 'one'} {kind}"
+        return f"took the {called} off your list", f"The {called} is back on the list."
+
+    def write(self, brain, key, value):
+        o = brain.orders
+        with o._lock:
+            if key == "warnings":
+                o.settings["warn"] = value
+            elif value is None:
+                o.closed.pop(key, None)
+            else:
+                o.closed[key] = value
+            o._save()
+
+
+class IaList(Keyed):
+    name = "ia"
+    PARTS = ("mine", "not", "done", "topic", "extra", "due", "in")
+
+    def read(self, brain):
+        return {f"{part}|{k}": copy.deepcopy(v) for part in self.PARTS for k, v in brain.ias.kept[part].items()} if brain.ias else None
+
+    def words(self, key, was, now):
+        part, _, name = key.partition("|")
+        called = name if part == "extra" or re.search(r"\b(?:TOK|EE|essay)\b", name, re.I) else f"{name} IA"
+        if part == "extra":
+            return (f"put {name} on your IA list", f"{name} is off the list again.") if not was else (f"took {name} off your IA list", f"{name} is back on the list.")
+        if part == "done":
+            if not now:
+                return f"put your {called} back on the list", f"Your {called} is off the list again."
+            return (f"took your {called} off the list" if now == "off" else f"marked your {called} as finished"), f"Your {called} is back on the list."
+        if part == "due":
+            on = lambda x: f"{(d := datetime.fromisoformat(x['when'])).day} {d:%B}"
+            return (f"noted that your {now['title']} is due on {on(now)}", f"I'm {f'back to {on(was)}' if was else 'going by the school again'} for your {now['title']}.") if now else \
+                (f"went back to the school's date for your {called}", f"I'm going by your date for the {called} again, {on(was)}.")
+        if part == "in":
+            return f"noted that your {called} draft is handed in", f"Your {called} draft is back to not handed in."
+        return f"noted which {called} draft is yours", f"I've forgotten what you said about the {called} draft."
+
+    def write(self, brain, key, value):
+        part, _, name = key.partition("|")
+        if value is None:
+            brain.ias.kept[part].pop(name, None)
+        else:
+            brain.ias.kept[part][name] = value
+        brain.ias._save()
+
+
+class IaSteps(Keyed):
+    """Steps of the plan for an IA ticked off or moved. The plan itself is worked out, so making one isn't told."""
+    name = "ia_plan"
+
+    def read(self, brain):
+        return copy.deepcopy(brain.ias.kept["plan"]) if brain.ias else None
+
+    def told(self, before, after, now):
+        changed = {k for k in before if k in after and ticks(before[k]) != ticks(after[k])}
+        return super().told({k: before[k] for k in changed}, {k: after[k] for k in changed}, now)
+
+    def words(self, key, was, now):
+        called = f"{key} IA" if not re.search(r"\b(?:TOK|EE|essay)\b", key, re.I) else key
+        new = [do for do in ticks(now)[0] if do not in ticks(was)[0]]
+        if new:
+            return f"ticked off {f'{len(new)} steps' if len(new) > 1 else 'a step'} on your {called}: {'; '.join(map(_lower, new))}", f"{'Those are' if len(new) > 1 else 'That step is'} back to do on your {called}."
+        return f"moved the steps on your {called}", f"The steps on your {called} are back where they were."
+
+    @staticmethod
+    def same(now, left):
+        return ticks(now) == ticks(left)
+
+    def write(self, brain, key, value):
+        brain.ias.kept["plan"].pop(key, None)
+        if value:
+            brain.ias.kept["plan"][key] = value
+        brain.ias._save()
+
+
+class Watching(Kept):
+    """Whose WhatsApps or emails he speaks up about."""
+
+    def __init__(self, name: str, app: str, of):
+        self.name, self.app, self.of = name, app, of
+
+    def read(self, brain):
+        a = self.of(brain)
+        if not a:
+            return None
+        with a._lock:
+            return {"people": copy.deepcopy(a.people), "anyone": bool(getattr(a, "anyone", False))}
+
+    @staticmethod
+    def _names(state: dict) -> list[str]:
+        return [p["name"] for p in state["people"]] + (["everyone"] if state["anyone"] else [])
+
+    def told(self, before, after, now):
+        plain = lambda s: [{**p, "since": p["since"].isoformat()} if isinstance(p.get("since"), datetime) else p for p in s["people"]]
+        was, is_ = self._names(before), self._names(after)
+        new = [n for n in is_ if n not in was]
+        once = [p["name"] for p in before["people"] if p.get("once")]  # that one is over by itself once they have written
+        gone = [n for n in was if n not in is_ and n not in once]
+        how = {"was": plain(before), "was_anyone": before["anyone"], "now": is_, "next": plain(after), "next_anyone": after["anyone"]}
+        if new:
+            yield f"started watching for {self.app} from {_and(new)}", how, f"I won't speak up about {_and(new)} any more."
+        elif gone:
+            yield f"stopped watching for {self.app} from {_and(gone)}", how, f"I'm watching for {self.app} from {_and(gone)} again."
+
+    def undo(self, brain, how):
+        a = self.of(brain)
+        with a._lock:
+            if self._names(self.read(brain)) != how["now"]:
+                raise ActionError(CHANGED)
+            a.people = [{**p, "since": datetime.fromisoformat(p["since"])} if "since" in p else dict(p) for p in how["was"]]
+            if hasattr(a, "anyone"):
+                a.anyone = how["was_anyone"]
+            a._save()
+        a._wake.set()
+
+
+class PageWatches(Keyed):
+    """The web pages he keeps an eye on."""
+    name = "page_watch"
+    WHAT = ("id", "kind", "url", "name", "title", "how", "amount", "currency", "words", "first", "price", "lines", "made", "finding")
+
+    def read(self, brain):
+        p = getattr(brain, "pages", None)
+        if not p:
+            return None
+        with p._lock:
+            return {w["id"]: {k: copy.deepcopy(w[k]) for k in self.WHAT if k in w} for w in p.items}
+
+    def told(self, before, after, now):
+        return super().told({k: v for k, v in before.items() if k not in after}, {k: v for k, v in after.items() if k not in before}, now)
+
+    def words(self, key, was, now):
+        w = now or was
+        called = w["name"] or "a page"  # not its title, which somebody else wrote
+        return (f"started watching {called} for you", "I've stopped watching it.") if now else (f"stopped watching {called}", "I'm watching it again.")
+
+    @staticmethod
+    def same(now, left) -> bool:
+        return (now is None) == (left is None)  # the price in it changes by itself
+
+    def write(self, brain, key, value):
+        p = brain.pages
+        with p._lock:
+            p.items = [w for w in p.items if w["id"] != key] + ([{**value, "next": p.clock(), "fails": 0}] if value else [])
+            if value and value.get("finding"):
+                p.items[-1]["state"] = "waiting"
+            p.on_jobs()
+            p._save()
+        p._wake.set()
+
+
+class ShownTasks(Keyed):
+    """What the user has shown him how to do."""
+    name = "shown"
+
+    def read(self, brain):
+        it = getattr(brain, "shown", None)
+        return {t.id: {k: copy.deepcopy(v) for k, v in asdict(t).items() if k != "runs"} for t in list(it.items)} if it else None
+
+    def words(self, key, was, now):
+        how = f"how to {_lower((now or was)['name'])}"
+        if not was:
+            return f"learned {how} by watching you", f"I've forgotten {how}."
+        if not now:
+            return f"forgot {how}", f"I know {how} again."
+        return f"changed what I know of {how}", f"I'm back to what I knew before of {how}."
+
+    def write(self, brain, key, value):
+        brain.shown.put(key, value)
+
+
+class WelcomeSettings(Keyed):
+    name = "welcome_back"
+
+    def read(self, brain):
+        return {"enabled": brain.welcome_back.enabled} if getattr(brain, "welcome_back", None) else None
+
+    def words(self, key, was, now):
+        return f"turned your welcome {'on' if now else 'off'}", f"Your welcome is {'on' if was else 'off'} again."
+
+    def write(self, brain, key, value):
+        try:
+            brain.welcome_back.switch(value)
+        except OSError as e:
+            raise ActionError("I couldn't save that setting.") from e
+
+
+class SchoolBag(Keyed):
+    """What the user packs for school."""
+    name = "school_bag"
+
+    def read(self, brain):
+        bag = getattr(brain, "bag", None)
+        return bag.shareable() if bag else None
+
+    def told(self, before, after, now):  # what was for a day that is over goes by itself
+        return super().told({k: v for k, v in before.items() if k in after or not v["on"] or v["on"] >= now.date().isoformat()}, after, now)
+
+    def words(self, key, was, now):
+        from .school_bag import whens
+
+        it = now or was
+        called = f"your {it['what']} {whens(it)}"
+        return (f"added {called} to your school bag", f"I won't mention {called} any more.") if now else (f"took {called} off your school bag", f"{_cap(called)} is back in the bag.")
+
+    def write(self, brain, key, value):
+        brain.bag.take_in({key: value})
+
+
+class TrackerList(Kept):
+    """What he tracks for the user. One request can change several things on a list, and that is one deed."""
+    name = "trackers"
+
+    def read(self, brain):
+        it = getattr(brain, "trackers", None)
+        return it.shareable() if it else None
+
+    def told(self, before, after, now):
+        from .trackers import describe
+
+        keys = [k for k in dict.fromkeys([*before, *after]) if before.get(k) != after.get(k)]
+        if keys:
+            was, is_ = ({k: kept.get(k) for k in keys} for kept in (before, after))
+            what, back = describe(was, is_)
+            yield what, {"was": was, "now": is_}, back
+
+    def undo(self, brain, how):
+        have = self.read(brain) or {}
+        if any(have.get(k) != v for k, v in how["now"].items()):
+            raise ActionError(CHANGED)
+        brain.trackers.take_in(copy.deepcopy(how["was"]))
+
+
+class HeadsUpSettings(Keyed):
+    name = "headsup"
+
+    def read(self, brain):
+        return dict(brain.headsup.settings) if brain.headsup else None
+
+    def words(self, key, was, now):
+        if key == "minutes":
+            return f"set your event warnings to {now} minutes before", f"They're back to {was} minutes."
+        which = "events" if key == "events" else "schoolwork"
+        return f"turned heads-ups about {which} {'on' if now else 'off'}", f"Heads-ups about {which} are {'on' if was else 'off'} again."
+
+    def write(self, brain, key, value):
+        brain.headsup._set(**{key: value})
+
+
+class Layouts(Keyed):
+    name = "layout"
+
+    def read(self, brain):
+        return copy.deepcopy(brain.workspaces.layouts) if brain.workspaces else None
+
+    def words(self, key, was, now):
+        if not now:
+            return f"deleted your {key} layout", f"Your {key} layout is back."
+        return f"saved your windows as the {key} layout", f"The {key} layout is {'how it was' if was else 'gone'}."
+
+    def write(self, brain, key, value):
+        ws = brain.workspaces
+        if value is None:
+            ws.layouts.pop(key, None)
+        else:
+            ws.layouts[key] = value
+        ws._write()
+
+
+class RepeatList(Keyed):
+    name = "repeat"
+
+    def read(self, brain):
+        if not brain.repeats:
+            return None
+        return {j.id: {k: copy.deepcopy(v) for k, v in asdict(j).items() if k in ("id", "what", "rule", "kind", "paused", "made", "home")} for j in list(brain.repeats.items)}
+
+    def told(self, before, after, now):
+        over = {k for k in before if k not in after and before[k]["rule"]["until"] and before[k]["rule"]["until"] <= now.date().isoformat()}  # by itself
+        return super().told({k: v for k, v in before.items() if k not in over}, after, now)
+
+    def words(self, key, was, now):
+        from .repeats import Repeats
+        from .schedule import in_words
+
+        job = Repeats._from(now or was)
+        called = f"{Repeats._called(job)}, {in_words(job.rule)}"
+        if not was:
+            return f"set a repeating job: {called}", "That repeating job is gone."
+        if not now:
+            return f"cancelled a repeating job: {called}", "That repeating job is set again."
+        if was["paused"] != now["paused"]:
+            return f"{'paused' if now['paused'] else 'resumed'} a repeating job: {called}", f"That repeating job is {'on again' if now['paused'] else 'paused again'}."
+        return f"changed a repeating job: {called}", "That repeating job is how it was."
+
+    def write(self, brain, key, value):
+        brain.repeats.put(key, value)
+
+
+class LaterList(Keyed):
+    """Messages set to go at a later time. What they say isn't written down here."""
+    name, kept = "later", False
+
+    def read(self, brain):
+        return brain.later.snapshot() if brain.later else None
+
+    def words(self, key, was, now):
+        from .later import Later
+
+        item = Later._from({"id": key, "made": "", **(now or was)})
+        at = _on(item.at, datetime.now())
+        if not was:
+            return f"set your {item.called} to go {at}", "It won't go any more."
+        if not now:
+            return f"cancelled your {item.called}", f"It's set to go {at} again."
+        return f"moved your {item.called} to go {at}", f"It goes {_on(datetime.fromisoformat(was['due']), datetime.now())} again."
+
+    def write(self, brain, key, value):
+        brain.later.put(key, value)
+
+
+class Notes(Kept):
+    """Lines added to or taken out of notes.md. Not when it was the memory's doing: what is forgotten isn't to be kept here."""
+    name, unless, kept = "note", frozenset({"memory"}), False
+
+    def read(self, brain):
+        return {"lines": brain.notes._raw().splitlines()} if brain.notes else None
+
+    def told(self, before, after, now):
+        old, new = before["lines"], after["lines"]
+        real = lambda lines: [l for l in lines if l.strip() and not l.startswith("#")]
+        added, gone = [l for l in real(new) if l not in old], [l for l in real(old) if l not in new]
+        if added or gone:
+            said = _short(re.sub(r"^\s*[-*]\s*", "", (added or gone)[0]))
+            yield (f"noted \"{said}\"" if added and not gone else f"changed a line in your notes, \"{said}\"" if added else "took a line out of your notes"), \
+                {"was": old, "now": new}, "It's out of your notes." if added and not gone else "Your notes are how they were."
+
+    def undo(self, brain, how):
+        if brain.notes._raw().splitlines() != how["now"]:
+            raise ActionError("Your notes have changed since, so I've left them as they are.")
+        brain.notes.put("\n".join(how["was"]) + ("\n" if how["was"] else ""))
+
+
+class MyNotes(Keyed):
+    """The user's own spoken notes. What they say isn't written down here, only that there was one."""
+    name, kept = "my_note", False
+
+    def read(self, brain):
+        return brain.my_notes.snapshot() if brain.my_notes else None
+
+    def told(self, before, after, now):
+        gone = {k: v for k, v in before.items() if k not in after}
+        if len(gone) > 1 and all(before[k] == v for k, v in after.items() if k in before):
+            yield f"deleted {len(gone)} of your notes", {"many": gone}, f"All {len(gone)} notes are back."
+        else:
+            yield from super().told(before, after, now)
+
+    def words(self, key, was, now):
+        if was is None:
+            return "wrote down a note for you", "That note is gone."
+        return ("deleted one of your notes", "Your note is back.") if now is None else ("changed one of your notes", "The note says what it did before.")
+
+    def undo(self, brain, how):
+        if "many" not in how:
+            return super().undo(brain, how)
+        there = self.read(brain)
+        for key, text in how["many"].items():
+            if key not in there:
+                brain.my_notes.put(key, text)
+
+    def write(self, brain, key, value):
+        brain.my_notes.put(key, value)
+
+
+class Routines(Keyed):
+    """The ones the user taught. What he picks up by himself in the background isn't a deed."""
+    name = "routine"
+
+    def read(self, brain):
+        if not brain.pipelines:
+            return None
+        return {p.name: {k: v for k, v in asdict(p).items() if k in ("name", "steps", "how", "triggers", "told", "forgotten")}
+                for p in list(brain.pipelines.items) if p.taught or p.forgotten or p.told}
+
+    def words(self, key, was, now):
+        if now and now["forgotten"] or not now:
+            return f"forgot the {key} routine", f"I know the {key} routine again."
+        if now["told"] != (was or {}).get("told", []):
+            return f"made a habit of what you asked: {_lower(now['told'][-1]).rstrip('.') if now['told'] else key}", "I'll go back to how I did it."
+        return f"{'changed' if was else 'learned'} the {key} routine", f"The {key} routine is {'how it was' if was else 'forgotten'}."
+
+    def write(self, brain, key, value):
+        p = brain.pipelines
+        with p._lock:
+            item = next((x for x in p.items if x.name == key), None)
+            if value is None and item:
+                if item.taught:
+                    p.items.remove(item)
+                else:  # one he had picked up by himself, before a habit was added to it
+                    item.told, item.forgotten = [], False
+            elif item:
+                for k, v in value.items():
+                    setattr(item, k, v)
+            elif value is not None:
+                raise ActionError(f"I can't bring the {key} routine back. Teach it to me again.")
+            p._save()
+
+
+class Party(Kept):
+    """Only for as long as this display is running."""
+    name, kept = "party", False
+
+    def read(self, brain):
+        return getattr(getattr(brain, "stage", None), "party", None)
+
+    def told(self, before, after, now):
+        yield "turned party mode " + ("on" if after else "off"), {"on": before}, ""
+
+    def undo(self, brain, how):
+        if self.read(brain) is None:
+            raise ActionError("My display is off.")
+        return brain.stage.party_mode(how["on"])
+
+
+class Session(Kept):
+    """A study session begun or ended by the user."""
+    name, unless = "session", frozenset({"mode_off"})
+
+    def read(self, brain):
+        f = brain.focus
+        if not f:
+            return None
+        with f._lock:
+            return {"current": copy.deepcopy(f.current), "which": id(f.current) if f.current else 0, "log": len(f.log)}
+
+    def told(self, before, after, now):
+        a, b = before["current"], after["current"]
+        name = lambda c: f"{c['subject'] + ' ' if c['subject'] else ''}study session"
+        if b and before["which"] != after["which"]:
+            yield f"started a {name(b)}", {"on": None, "subject": b["subject"], "stages": len(b["stages"])}, "The session is off."
+        elif a and not b:
+            yield f"ended your {name(a)}", {"on": a, "counted": after["log"] - before["log"]}, f"Your {name(a)} carries on where it was."
+
+    def undo(self, brain, how):
+        f = brain.focus
+        with f._lock:
+            if not how["on"]:
+                if not f.current or f.current["subject"] != how["subject"]:
+                    raise ActionError("That session is over already.")
+                f._stop()
+                return
+            if f.current:
+                raise ActionError("Another study session is running now, so I've left it.")
+            c = copy.deepcopy(how["on"])
+            if c["left"] is None and datetime.fromisoformat(c["ends"]) <= f.now():
+                raise ActionError("It would have been over by now, so there's nothing to go back to.")
+            if how["counted"] and f.log and f.log[-1]["start"] == c["began"]:
+                f.log.pop()  # it is counted when it ends
+            f.current = c
+            f._save()
+            f._sync()
+
+
+class Jobs(Kept):
+    """Work begun in the background."""
+
+    def __init__(self, name: str, of, words, cancel):
+        self.name, self.of, self.words, self.cancel = name, of, words, cancel
+
+    def read(self, brain):
+        o = self.of(brain)
+        return {str(j.get("asked", "")) + str(j.get("topic") or j.get("name") or ""): j["state"] in ("waiting", "running") for j in list(o.jobs)} if o else None
+
+    def told(self, before, after, now):
+        for key, going in after.items():
+            if key not in before and going:
+                yield self.words(key), {"key": key}, ""
+
+    def undo(self, brain, how):
+        if not self.read(brain).get(how["key"]):
+            raise ActionError("That is finished already.")
+        return self.cancel(self.of(brain), how["key"])
+
+
+_topic = lambda key: re.sub(r"^\d{4}-\d\d-\d\d[T ][\d:.]+", "", key)
+
+
+def _using(one: str):
+    """For a skill or plugin, which goes by its full name: "openai-curated:Gmail"."""
+    return lambda key: f"started using your {spoken(_topic(key))} {one}" if _topic(key) else f"started using one of your {one}s"
+
+
+KEPT = [
+    WelcomeSettings(),
+    ReminderList(), RepeatList(), LaterList(), TripList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
+    Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
+    Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
+    PageWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(),
+    Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
+    Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
+    Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
+    Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
+]
+
+
+# ---------- the rest: done by actions ----------
+def _outlook(brain):
+    ol = getattr(brain.actions, "outlook", None)
+    if ol is None or not hasattr(ol, "undo_change"):
+        raise ActionError("I can't get at Outlook to undo that.")
+    return ol
+
+
+def _draft(brain, how):
+    hands = brain.actions
+    if not hands._bin_draft():
+        raise ActionError("I couldn't find that email to throw it away. It may be open in a window, or gone already.")
+    if hands.pending and hands.pending.sending:
+        hands._drop_pending()
+
+
+def _open(brain, how):
+    brain.actions.pc.open(how["name"])
+
+
+def _windows(brain, how):
+    ws = brain.workspaces
+    if ws is None or how["turn"] != ws.moves or not ws._before:
+        raise ActionError("I've lost track of where those windows were.")
+    said = ws._back(None)
+    if not said.startswith("Back"):
+        raise ActionError(said)
+
+
+def _mode_off(brain, how):
+    from .workspaces import Want
+
+    ws = brain.workspaces
+    if ws is None or ws._on.get("name") != how["name"]:
+        raise ActionError(f"{how['name'].capitalize()} mode isn't on any more.")
+    return ws._off(Want("off", name=how["name"]))
+
+
+def _files(brain, how):
+    """Out of the way, not deleted: they go to the `undone` folder in Jarvis's workspace. "from" and "to" change places to bring them back."""
+    moves = [(Path(a), Path(b)) for a, b in how["moves"]]
+    for (a, b), left in zip(moves, how["left"]):
+        if not a.exists():
+            raise ActionError(f"{a.name} isn't there any more.")
+        if left and [a.stat().st_size, int(a.stat().st_mtime)] != left:
+            raise ActionError(f"{a.name} has been changed since, so I've left it.")
+        if b.exists():
+            raise ActionError(f"There's another file called {b.name} there now.")
+    done = []
+    try:
+        for a, b in moves:
+            b.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(a), str(b))
+            done.append((a, b))
+    except OSError as e:
+        for a, b in done:
+            shutil.move(str(b), str(a))
+        raise ActionError(f"I couldn't move {a.name}. If it's open, close it and ask me again.") from e
+    if brain.files:
+        brain.files.index.refresh()
+
+
+def _renamed(brain, how):
+    """Their old names again. Those that have been moved or deleted since are left out."""
+    from .file_jobs import move
+
+    moves = [(Path(a), Path(b)) for a, b in how["moves"]]
+    there = [(a, b) for a, b in moves if a.exists()]
+    if not there:
+        raise ActionError(f"{moves[0][0].name} isn't there any more." if len(moves) == 1 else "Those files aren't there any more.")
+    move(there)
+    if brain.files:
+        brain.files.index.refresh()
+    gone = len(moves) - len(there)
+    return f"Undone. {len(there)} have their old names back, but {gone} {'is' if gone == 1 else 'are'} not there any more." if gone else None
+
+
+def files_how(brain, paths) -> dict | None:
+    """The `how` for files he has just made."""
+    paths = [Path(p) for p in paths]
+    if not paths or not all(p.is_file() for p in paths):
+        return None
+    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S}"
+    return {"do": "files", "moves": [[os.path.abspath(p), str(folder / p.name)] for p in paths],
+            "left": [[p.stat().st_size, int(p.stat().st_mtime)] for p in paths]}
+
+
+def _volume(brain, how):
+    brain.actions.pc.volume(how["to"], how.get("count", 0))
+
+
+def _lights(brain, how):
+    lights = brain.actions.lights
+    if lights is None or not lights.ready():
+        raise ActionError("I can't reach your lights any more.")
+    if isinstance(how["to"], list) != bool(lights.open()):
+        raise ActionError("Your lights are switched another way now, so I've left them.")
+    if lights.open():
+        return lights.open().back(how["to"], how["now"])
+    if brain.actions._locked():
+        raise ActionError("The PC is locked, and I can only switch the lights while it's open.")
+    if lights.playing():
+        raise ActionError(f"That would bring Armoury Crate up over your game. Say \"lights {how['to']}\" if you want it anyway.")
+    if lights.state() not in (how["now"], "unknown"):
+        raise ActionError("The lights have been switched since, so I've left them.")
+    return lights.switch(how["to"])
+
+
+def _own_sound(brain, how):
+    if not brain.own_sound:
+        raise ActionError("I can only do that while my display is on.")
+    said = [brain.own_sound.act("mute" if on else "unmute", what) for what, on in how["was"].items()]
+    return " ".join(dict.fromkeys(said))
+
+
+def _spotify_volume(brain, how):
+    brain.actions.pc.spotify_volume(how["to"], how["count"])
+
+
+def _desktop(brain, how):
+    """The same keys bring the windows back, but only until another one is opened."""
+    if time.time() - how["at"] > 120:
+        raise ActionError("That was a while ago, so I'd only be guessing which windows were up. Tell me which one you want.")
+    brain.actions.pc.show_desktop()
+
+
+def _ctrl_z(brain, how):
+    hands = brain.actions
+    if hands._locked():
+        raise ActionError("The PC is locked, so I'm leaving the keyboard alone. Unlock it and ask me again.")
+    if how["title"].lstrip("*● ") != hands.pc.front_title().lstrip("*● "):  # a star or dot: not saved yet
+        raise ActionError(f"Click back into {how['title'] or 'that window'} first, then say it again.")
+    hands.pc.press("ctrl+z")
+    return "I've pressed Ctrl+Z there. Say it's not all back and I'll press it again."
+
+
+def _screenshot(brain, how):
+    """Windows saved it, so he looks for the picture that was made just then."""
+    if IS_MAC:
+        from .mac.pc import screenshots
+
+        found = [p for p in screenshots().glob("Screenshot *.png") if -2 < p.stat().st_mtime - how["at"] < 8]
+        if len(found) != 1:
+            raise ActionError("I can't find that screenshot. It would be where your Mac keeps them.")
+        _files(brain, files_how(brain, found))
+        return "That screenshot is out of the way."
+    home = [Path.home(), *(Path(os.environ[k]) for k in ("OneDrive",) if os.environ.get(k))]
+    found = [p for h in home for p in (h / "Pictures" / "Screenshots").glob("*.png") if -2 < p.stat().st_mtime - how["at"] < 8]
+    if len(found) != 1:
+        raise ActionError("I can't find that screenshot. It would be in your Pictures, in Screenshots.")
+    _files(brain, files_how(brain, found))
+    return "That screenshot is out of your Pictures."
+
+
+def _sound(brain, how):
+    s = brain.actions.sound
+    if s is None or s.now() != how["now"]:
+        raise ActionError("Sound has been moved since, so I've left it.")
+    s.put_back(how["was"])
+    if s.now() != how["was"]:
+        raise ActionError("I couldn't move the sound back. It may not be connected any more.")
+
+
+def _selection(brain, how):
+    s = brain.selection
+    said = s._undo("undo that") if s else None
+    if said is None or s._changed:  # too long ago, or another window is in front
+        raise ActionError(said or "That was too long ago for me to change it back. Ctrl+Z in that window may still do it.")
+    return said
+
+
+def _playlists(brain):
+    if not brain.playlists:
+        raise ActionError("Making playlists is switched off in my settings.")
+    return brain.playlists
+def _copied(brain, how):
+    if not brain.copied:
+        raise ActionError("Ctrl+Z in that window will take it out.")
+    brain.copied.undo(how["window"])
+
+
+def _memory(brain, how):
+    said = brain.memory._put_back() if brain.memory and brain.memory._undo else None
+    if not said:
+        raise ActionError("I've really forgotten it by now, so you'd have to tell me again.")
+    return said
+
+
+HOW = {
+    **{k.name: k.undo for k in KEPT},
+    "helpers": lambda b, h: b.helpers.show(h["was"]),
+    "downloads": lambda b, h: b.downloads.undo(h),
+    "restore_recording": lambda b, h: b.recordings.files.undo(h),
+    "calendar_add": lambda b, h: _outlook(b).undo_add(h["now"]),
+    "calendar_delete": lambda b, h: _outlook(b).undo_delete(h["was"]),
+    "calendar_change": lambda b, h: _outlook(b).undo_change(h["was"], h["now"]),
+    "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
+    "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "volume": _volume, "sound": _sound, "lights": _lights,
+    "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
+    "selection": _selection, "copied": _copied, "memory": _memory,
+    "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
+    "forget_playlist": lambda b, h: _playlists(b).forget(h["uri"], h["name"]),
+    "playlist_songs": lambda b, h: _playlists(b).put_back(h["uri"], h["was"], h["now"]),
+    "shuffle": lambda b, h: b.actions.pc.spotify("shuffle", h["to"]),
+}
+
+
+def flipped(how: dict) -> dict | None:
+    """How to do it again after it was taken back, or None if that has to be asked for afresh."""
+    do = how["do"]
+    if do == "reminders":
+        return {**how, "off": how["on"], "on": how["off"]}
+    if do in ("helpers", "own_sound", "page_watch", "shown", "repeat", "later", "trip", "leave", "place", "orders", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change") or do == "my_note" and "many" not in how:
+        return {**how, "was": how["now"], "now": how["was"]}
+    if do == "playlist_songs":
+        return {**how, "was": how["now"], "now": how["was"]}
+    if do == "calendar_add":
+        return {"do": "calendar_delete", "was": how["now"]}
+    if do == "calendar_delete":
+        return {"do": "calendar_add", "now": how["was"]}
+    if do == "lights":
+        return {**how, "to": how["now"], "now": how["to"]}
+    if do == "renamed":
+        return {**how, "moves": [[b, a] for a, b in how["moves"]]}
+    if do == "files":
+        return {**how, "moves": [[b, a] for a, b in how["moves"]], "left": [None] * len(how["moves"])}
+    return None
+
+
+def _cap(s: str) -> str:
+    return s[:1].upper() + s[1:]
+
+
+def _lower(s: str) -> str:
+    return s[:1].lower() + s[1:]
+

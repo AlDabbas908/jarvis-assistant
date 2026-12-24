@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+voices/
+workspace/
+/vaults/
+.pytest_cache/
+notes.md
+contacts.md
+logs/
+pipelines.json*
+.check/
+*.bak
+config.yaml.before*
+settings.yaml
+# only in a copy that the installer put in place (installer/)
+release.json
+.release/
+.python/
+dist/

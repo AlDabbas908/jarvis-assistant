@@ -1,0 +1,149 @@
+"""One request with several steps: which of them can go on when one fails, which must wait for what another finds out,
+and how all of it is told.
+
+A step that fails doesn't stop the ones after it, unless they rest on it (waits). Steps that need the result of an earlier one
+(the test in an email, on the calendar) are planned a second time, once that result is known (see ActionRunner._then_the_rest).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from ..conversation import framed
+
+# These only look something up, so they can go before the rest, and a second plan may always use them.
+FINDS = {"email_unread", "email_search", "email_read", "email_status", "calendar", "calendar_find", "calendar_free", "school", "saved_check"}
+# What the user's chats say is read out to them and never shown to the model that plans.
+PRIVATE = {"whatsapp_read"}
+# These wait for a yes, or end what he can do, so with a second plan to come they go after it.
+_LAST = {"email_draft", "email_reply", "email_send", "email_delete", "message", "project_send", "calendar_change", "calendar_delete", "close_app",
+         "recycle_bin", "power", "own_sound", "own_version", "read_aloud", "lock_pc"}
+_OPENS = {"open", "open_url", "open_file", "own_chrome", "search_web", "search_youtube", "switch_to"}
+_IN_FRONT = {"type_text", "press_keys", "close_window", "use_screen"}  # they act on whatever is in front
+_LOSES = {"close_app", "close_window", "email_delete", "recycle_bin"}  # after a step that failed, there may still be something in there
+# Seen or heard as they happen, so not worth a word beside something that is news.
+QUIET = _OPENS | {"volume", "media", "press_keys", "type_text", "show_desktop", "display", "show_card", "lock_pc"}
+MOST_FOUND = 3000  # characters of one result shown to the second plan
+ROUNDS = 3         # plans for one request, the first included
+
+
+@dataclass
+class Missed:
+    """A step that wasn't done. a: None for the part that couldn't even be planned."""
+    a: object
+    why: str = ""
+    held: bool = False  # it wasn't tried, because of the one it rests on
+    told: bool = False
+
+
+def waits(plan, at: int) -> bool:
+    """Whether step `at` has to be left because of one that wasn't done."""
+    if not plan.missed:
+        return False
+    a, before = plan.actions[at], plan.actions[:at]
+    missed = lambda b: any(m.a is b for m in plan.missed)
+    if a.tool == "own_version" or (a.tool == "power" and a.target.strip().lower() not in ("cancel", "when")):
+        return True  # nothing can be put right once the PC is off
+    if any(a is t and missed(b) for t, b in plan.tied) or (a.tool in _LOSES and before and missed(before[-1])):
+        return True
+    if a.tool in _IN_FRONT:
+        last = next((b for b in reversed(before) if b.tool in _OPENS | _IN_FRONT), None)
+        return last is not None and missed(last)
+    # Out loud from the speaker they didn't choose is worse than not at all.
+    return a.tool in ("play_music", "media", "search_youtube", "spotify") and any(b.tool == "sound_output" and missed(b) for b in before)
+
+
+def with_files(actions: list) -> list:
+    """The steps, with each email_attach put into the email it goes with, so that the email is only read back once it is on.
+    One with no email beside it stays: it is for the email already written."""
+    mails = [i for i, a in enumerate(actions) if a.tool in ("email_draft", "email_reply")]
+    files = [i for i, a in enumerate(actions) if a.tool == "email_attach" and a.text.strip().lower() != "remove"]
+    if not mails or not files:
+        return actions
+    before = files[0] < mails[0]  # the file named first, or straight after its email
+    for i in files:
+        near = [m for m in mails if (m > i) == before]
+        mail = actions[(near[0] if before else near[-1]) if near else mails[0]]
+        mail.files = "\n".join(filter(None, [mail.files, actions[i].target or actions[i].text]))
+    return [a for i, a in enumerate(actions) if i not in files]
+
+
+def split(actions: list) -> tuple[list, list]:
+    """(to do now, to do after the second plan) of a plan whose rest depends on what is found out."""
+    first = next((i for i, a in enumerate(actions) if a.tool in _LAST), len(actions))
+    now = [a for i, a in enumerate(actions) if i < first or a.tool in FINDS]
+    return now, [a for a in actions if not any(a is b for b in now)]
+
+
+def same(a, b) -> bool:
+    return vars(a) == vars(b)
+
+
+def found(done: list, missed: list) -> str:
+    """What the steps so far came to, for the second plan."""
+    from ..hud.stage import describe
+
+    lines = []
+    for a, said in done:
+        said = "(read out to the user; what it says isn't for you)" if a.tool in PRIVATE else framed(said[:MOST_FOUND])
+        lines.append(f"- {describe(a)}: {said}")
+    lines += [f"- {describe(m.a)}: NOT DONE. {m.why}".rstrip() for m in missed if m.a is not None]
+    return "\n".join(lines)
+
+
+def shortly(what: str) -> str:
+    """The first sentence of what was left to plan, which is written for a model and can be long."""
+    said = re.split(r"(?<=[a-z\d][.;:]) ", what.strip(), maxsplit=1)[0].split()
+    return " ".join(said[:25]).rstrip(".,;:") + "."
+
+
+def label(a) -> str:
+    """ "open Word", to go inside a sentence."""
+    from ..hud.stage import describe
+
+    said = _DOING.get((a.tool, a.target.strip().lower())) or describe(a)
+    return said[:1].lower() + said[1:]
+
+
+# Where the display's label is no verb.
+_DOING = {("volume", "up"): "turn the volume up", ("volume", "down"): "turn the volume down", ("volume", "mute"): "mute the sound",
+          ("volume", "unmute"): "turn the sound back on", ("media", "next"): "skip the track", ("media", "previous"): "go back a track",
+          ("media", "play"): "start the music", ("media", "pause"): "pause the music"}
+
+
+def _listed(items: list[str]) -> str:
+    return f"{', '.join(items[:-1])} and {items[-1]}" if len(items) > 1 else "".join(items)
+
+
+def _why(m: Missed) -> str:
+    """The reason, with the step in front if the reason alone doesn't say which it was."""
+    said = m.why.lower()
+    about = [w for w in re.findall(r"\w{3,}", f"{m.a.target} {m.a.to} {m.a.subject}".lower())]
+    return m.why if any(w in said for w in about) else f"I couldn't {label(m.a)}. {m.why}"
+
+
+def tell(plan, done: bool, alone: bool) -> str:
+    """The steps that weren't done and haven't been told yet. done: others were. alone: there was only the one."""
+    new = [m for m in plan.missed if not m.told]
+    for m in new:
+        m.told = True
+    failed, held = [m for m in new if not m.held], [m for m in new if m.held]
+    if not new:
+        return ""
+    if alone:
+        return failed[0].why
+    said = [m.why if m.a is None else _why(m) for m in failed]
+    if len(said) > 1:
+        said.insert(0, f"{len(said)} things didn't work.".replace("2 ", "Two ", 1).replace("3 ", "Three ", 1))
+    elif done and said:
+        said[0] = f"One thing didn't work: {said[0]}"
+    if held:
+        said.append(f"So I haven't gone on to {_listed([label(m.a) for m in held])}. Say carry on and I'll do it." if done else
+                    "The rest isn't done yet. Say carry on and I'll do it.")
+    return " ".join(said)
+
+
+def all_but(plan) -> str:
+    """At the very end, after questions in between: what was already said not to have worked."""
+    left = [label(m.a) for m in plan.missed if m.a is not None]
+    return f"That's everything, except that I couldn't {_listed(left)}." if left else ""

@@ -1,0 +1,11 @@
+<!doctype html><title>stand-in for Toddle</title><script>
+// The shape of the real site that toddle.js relies on: a sign-in in localStorage and queries inside webpack modules.
+localStorage.setItem('userInfo', JSON.stringify({ token: 'pretend', id: 'u', org_id: 'o', projectGroups: [] }));
+localStorage.setItem('currentCurriculumProgram', JSON.stringify({ id: 'p' }));
+const names = ['getUserCourses', 'getStudentTasks', 'getCalendarEventTags', 'getCalendarEventsDataQuery', 'getTeacherTimetablePeriods'];
+const m = {};
+names.forEach((n, i) => { m[i] = new Function('return {kind:"Document",definitions:[{kind:"OperationDefinition",operation:"query",name:{kind:"Name",value:"' + n +
+  '"},variableDefinitions:[],directives:[],selectionSet:{kind:"SelectionSet",selections:[{kind:"Field",name:{kind:"Name",value:"node"},arguments:[],directives:[]}]}}]}'); });
+const req = id => ({ d: m[id]() }); req.m = m;
+window.webpackChunkapp = { push: ([, , run]) => run(req) };
+</script>

@@ -1,0 +1,462 @@
+"""Local text-to-speech, streamed sentence by sentence and interruptible.
+
+Engines, best first:
+- kokoro: Kokoro-82M (Apache 2.0). The most natural open voice, with British male
+  voices such as bm_george. Very fast on an NVIDIA GPU, fine on a modern CPU.
+- piper: very fast on any CPU, a little more robotic.
+- system: the Windows built-in voice, as a last resort (cannot be interrupted).
+
+Every speaker streams: it makes the next sentence's audio while the current one
+plays, so Jarvis starts talking after the first sentence instead of the whole reply.
+Playback goes out in 40 ms blocks, so `interrupt()` (barge-in) stops it almost at once.
+
+Try the voices:  python -m jarvis.voice_out --compare
+"""
+from __future__ import annotations
+
+import os
+import queue
+import re
+import threading
+import time
+import urllib.request
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+
+from .mac import IS_MAC
+
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
+BRITISH_VOICES = ["bm_george", "bm_fable", "bm_lewis", "bm_daniel",
+                  "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
+BLOCK_SECONDS = 0.04
+ARABIC = re.compile("[\u0621-\u064a]")  # his own voice can't say these
+# Held while anything is played. Restarting the sound system (voice_in.py, to find a new microphone) under a
+# stream that is playing takes the whole program down, so that has to hold it too.
+PLAYING = threading.Lock()
+
+
+class PrivateLine(str):
+    """Keep just long enough to recognise an echo, then forget along with the message it came from."""
+    pause = 0  # already split into sentences
+
+
+def split_sentences(text: str) -> list[str]:
+    """Break text into speakable pieces: sentences, and long sentences at commas."""
+    parts = re.split(r"(?<=[.!?;:؟؛])\s+", text.strip())
+    out: list[str] = []
+    for p in parts:
+        while len(p) > 220 and re.search("[,،]", p[:200]):
+            cut = max(p.rfind(",", 0, 200), p.rfind("،", 0, 200)) + 1
+            out.append(p[:cut].strip())
+            p = p[cut:].strip()
+        if p:
+            out.append(p)
+    return out
+
+
+def output_device(sd) -> int | None:
+    if IS_MAC:
+        from .mac.sound import output_named
+
+        return output_named(sd)
+    return _sound_mapper(sd)
+
+
+def _sound_mapper(sd) -> int | None:
+    """The output that is whatever Windows is set to at that moment, so Jarvis's voice moves with the rest of the
+    sound. The usual one is settled when he starts, and stays there. It is MME's first output, the Sound Mapper.
+    None: the usual one."""
+    try:
+        mme = next((h for h in sd.query_hostapis() if h["name"] == "MME"), None)
+        return next((i for i in mme["devices"] if sd.query_devices(i)["max_output_channels"] > 0), None) if mme else None
+    except Exception:
+        return None
+
+
+class StreamingSpeaker:
+    """Base class: synthesises the next sentence while the current one plays.
+
+    Barge-in support:
+    - `speaking` is set while audio is going out.
+    - `out_level()` is the loudness of what was played in the last ~0.3 s, so a
+      microphone monitor can tell Jarvis's own echo from the user talking.
+    - `interrupt()` stops playback now and mutes every further `say()` until
+      `resume()` is called, so the rest of an interrupted answer is not spoken.
+    """
+
+    sample_rate = 22050
+    interruptible = True
+
+    def __init__(self):
+        self.muted = lambda: False  # the HUD's voice button; answers are then only shown
+        self.speaking = threading.Event()
+        self._stop = threading.Event()
+        self._hear_too = None  # given what is played and when, to take it out of the microphone (echo.py)
+        self.on_level = None  # called with the loudness of each block as it plays, for the HUD
+        self._levels: list[tuple[float, float]] = []  # (time, rms) of recent output blocks
+        self.last_interrupted = False
+        self.recent: deque[str] = deque(maxlen=3)  # the last sentences played, to recognise an echo of them
+        self.arabic = None  # the voice for sentences in Arabic (arabic_voice.py)
+        self.guise = None  # someone else's voice in place of his own (friday.Voice, ultron.Voice)
+        self._making = threading.Lock()  # one sentence at a time, though the phone (phone.py) may want one too
+        self.now_saying = ""  # the sentence being played, so an interrupted answer can be picked up again
+
+    def synth(self, sentence: str, pace: float = 1.0) -> np.ndarray:  # float32 mono, -1..1
+        """pace: faster or slower than usual, when reading aloud."""
+        raise NotImplementedError
+
+    def become(self, guise):
+        """Speak in another voice from the next say() on. None: his own again."""
+        self.guise = guise if guise is None or self.has(guise.kokoro) else getattr(guise, "stand_in", guise)
+
+    def has(self, voice: str) -> bool:
+        """Whether there is a voice by that name to speak with."""
+        return False
+
+    def _made(self, sentence: str, pace: float) -> np.ndarray:
+        if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)
+            return sentence.sound(self.sample_rate)
+        guise = self.guise
+        with self._making:
+            if ARABIC.search(sentence):
+                if not (self.arabic and self.arabic.ready):
+                    raise RuntimeError("there is no Arabic voice yet")
+                own = getattr(guise, "arabic", "")  # a voice of theirs for Arabic
+                if own:
+                    return self.arabic.make(sentence, self.sample_rate, pace, own)
+                audio = self.arabic.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
+                return guise.shape(audio, self.sample_rate) if guise else audio
+            if guise is None:
+                return self.synth(sentence) if pace == 1.0 else self.synth(sentence, pace)
+            return guise.shape(self.synth(sentence, pace * guise.speed), self.sample_rate)
+
+    # --- barge-in controls -------------------------------------------------
+    def interrupt(self):
+        self._stop.set()
+        self.last_interrupted = True
+
+    def forget_private(self):
+        self.recent = deque((s for s in self.recent.copy() if not isinstance(s, PrivateLine)), maxlen=self.recent.maxlen)
+        if isinstance(self.now_saying, PrivateLine):
+            self.now_saying = ""
+
+    def hear_too(self, played):
+        """played(samples, sample rate, when they start to sound) is called with everything he says."""
+        self._hear_too = played
+
+    def resume(self):
+        self._stop.clear()
+        self.last_interrupted = False
+
+    def out_level(self, window: float = 0.3) -> float:
+        """Loudest output block (RMS, 0 to 1) played in the last `window` seconds."""
+        now = time.time()
+        recent = [lvl for t, lvl in self._levels if now - t <= window]
+        return max(recent, default=0.0)
+
+    # --- speaking ----------------------------------------------------------
+    def say(self, text, began=None, pace: float = 1.0):
+        """Speak `text`: a string, or an iterable of pieces that may still be arriving
+        (a SpeechStream), in which case each piece is spoken as soon as it comes.
+        began(sentence) is called as each one starts to play. A piece with a `pause` (aloud.Say) is
+        one line already, and is followed by that many seconds of silence."""
+        if self._stop.is_set():
+            return
+        if isinstance(text, str):
+            sentences = split_sentences(text)
+            if not sentences:
+                return
+        else:
+            sentences = (s for piece in text for s in ([piece] if hasattr(piece, "pause") else split_sentences(piece)))
+        q: queue.Queue = queue.Queue(maxsize=3)
+        over = threading.Event()    # nothing more will be played: cut off
+        silent = threading.Event()  # there is nothing to play it on
+
+        def put(item):
+            while not over.is_set():
+                try:
+                    return q.put(item, timeout=0.1)
+                except queue.Full:
+                    pass
+
+        def produce():
+            for s in sentences:
+                if self._stop.is_set() or over.is_set():
+                    break
+                if self.muted() or silent.is_set():
+                    continue  # still read to the end, as the HUD shows a streamed answer from here
+                try:
+                    audio = self._made(s, pace)
+                    if getattr(s, "pause", 0):
+                        audio = np.concatenate([np.ravel(audio), np.zeros(int(self.sample_rate * s.pause), dtype=np.float32)])
+                    put((s, audio))
+                except Exception as e:  # one bad sentence shouldn't silence the rest
+                    print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
+            put(None)
+
+        threading.Thread(target=produce, daemon=True).start()
+        self.speaking.set()
+        left: list[np.ndarray] = []  # what is still to play of the sentence being played
+        try:
+            for last_try in (False, True):
+                try:
+                    return self._play(q, left, began)
+                except Exception as e:  # the headset was unplugged, say: on with whatever Windows uses now
+                    print(f"[voice] the sound device failed ({e.__class__.__name__}: {e})."
+                          + (" This one is text only." if last_try else " Trying again."))
+            silent.set()
+            while not self._stop.is_set():
+                try:
+                    if q.get(timeout=0.05) is None:
+                        return
+                except queue.Empty:
+                    pass
+        finally:
+            over.set()
+            self.speaking.clear()
+            self._levels.clear()
+
+    def _play(self, q: queue.Queue, left: list, began=None):
+        """Play what comes out of q until None. left: the unplayed rest of a sentence, kept there if this fails."""
+        import sounddevice as sd
+
+        block = int(self.sample_rate * BLOCK_SECONDS)
+        with PLAYING, sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype="float32",
+                             latency="low", device=output_device(sd)) as out:
+            while not self._stop.is_set():
+                if not left:
+                    try:
+                        chunk = q.get(timeout=0.05)
+                    except queue.Empty:
+                        continue
+                    if chunk is None:
+                        return
+                    if self.muted():
+                        continue
+                    self.now_saying, chunk = chunk
+                    self.recent.append(self.now_saying)
+                    if began:
+                        began(self.now_saying)
+                    left.append(np.ascontiguousarray(chunk, dtype=np.float32).reshape(-1, 1))
+                while len(left[0]):
+                    if self._stop.is_set():
+                        out.abort()
+                        return
+                    if self.muted():
+                        break
+                    piece = left[0][:block]
+                    self._note_level(piece)
+                    if self._hear_too:
+                        try:
+                            self._hear_too(piece, self.sample_rate, time.monotonic() + float(out.latency))
+                        except Exception as e:  # not worth falling silent for
+                            self._hear_too = None
+                            print(f"[voice] can't keep track of what is played ({e.__class__.__name__}: {e}).")
+                    out.write(piece)
+                    left[0] = left[0][block:]
+                left.clear()
+
+    def _note_level(self, piece: np.ndarray):
+        now = time.time()
+        self._levels = [(t, l) for t, l in self._levels if now - t < 1.0]
+        level = float(np.sqrt(np.mean(piece ** 2))) if len(piece) else 0.0
+        self._levels.append((now, level))
+        if self.on_level:
+            self.on_level(level)
+
+
+def onnx_providers(device: str = "auto") -> list[str]:
+    """ONNX Runtime providers to try, fastest first. device: auto, cuda, directml or cpu."""
+    from .gpu import enable_pip_cuda, onnxruntime_clash
+
+    enable_pip_cuda()
+    if device != "cpu" and onnxruntime_clash():
+        print("[voice] The CPU onnxruntime came back next to onnxruntime-gpu (after a pip install?). "
+              "Run install_gpu.bat again to keep the voice on the GPU.")
+    try:
+        import onnxruntime as ort
+
+        if hasattr(ort, "preload_dlls"):  # onnxruntime-gpu 1.21+: load CUDA/cuDNN from pip packages
+            try:
+                ort.preload_dlls()
+            except Exception:
+                pass
+        available = ort.get_available_providers()
+    except Exception:
+        return ["CPUExecutionProvider"]
+    wanted = {"cuda": ["CUDAExecutionProvider"], "directml": ["DmlExecutionProvider"],
+              "cpu": []}.get(device, ["CUDAExecutionProvider", "DmlExecutionProvider"])
+    return [p for p in wanted if p in available] + ["CPUExecutionProvider"]
+
+
+class KokoroSpeaker(StreamingSpeaker):
+    sample_rate = 24000
+
+    def __init__(self, voice: str = "bm_george", speed: float = 1.15, lang: str = "en-gb",
+                 model: str = "kokoro-v1.0.onnx", voices_dir: Path = Path("voices"), device: str = "auto"):
+        super().__init__()
+        import onnxruntime as ort
+        from kokoro_onnx import Kokoro
+
+        voices_dir.mkdir(parents=True, exist_ok=True)
+        files = [voices_dir / model, voices_dir / "voices-v1.0.bin"]
+        for f in files:
+            if not f.exists():
+                print(f"Downloading {f.name} for the Kokoro voice (one time)...")
+                tmp = f.with_suffix(f.suffix + ".part")
+                urllib.request.urlretrieve(KOKORO_URL + f.name, tmp)
+                tmp.replace(f)
+        providers = onnx_providers(device)
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 1)
+        try:
+            session = ort.InferenceSession(str(files[0]), sess_options=opts, providers=providers)
+        except Exception as e:  # GPU provider present but broken (missing DLLs): use the CPU
+            print(f"Kokoro GPU start failed ({e}). Using the CPU.")
+            session = ort.InferenceSession(str(files[0]), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.provider = session.get_providers()[0]
+        self.tts = Kokoro.from_session(session, str(files[1]))
+        self.voice, self.speed, self.lang = voice, max(0.5, min(2.0, speed)), lang
+        self.synth("Ready.")  # warm up so the first real sentence is quick
+
+    def synth(self, sentence: str, pace: float = 1.0) -> np.ndarray:
+        guise = self.guise
+        voice, lang = (guise.kokoro, getattr(guise, "lang", self.lang)) if guise and self.has(guise.kokoro) else (self.voice, self.lang)
+        audio, _ = self.tts.create(sentence, voice=voice, speed=max(0.5, min(2.0, self.speed * pace)), lang=lang)
+        return audio
+
+    def has(self, voice: str) -> bool:
+        return voice in self.tts.get_voices()
+
+
+class PiperSpeaker(StreamingSpeaker):
+    def __init__(self, voice: str, voices_dir: Path, speed: float = 1.15, use_cuda: bool = False):
+        super().__init__()
+        import subprocess
+        import sys
+
+        try:
+            from piper_tts import PiperVoice, SynthesisConfig
+        except ImportError:  # older piper-tts releases
+            from piper import PiperVoice, SynthesisConfig
+
+        voices_dir.mkdir(parents=True, exist_ok=True)
+        model = voices_dir / f"{voice}.onnx"
+        if not model.exists():
+            print(f"Downloading Piper voice {voice} (one time)...")
+            subprocess.run([sys.executable, "-m", "piper_tts.download_voices", "--download-dir",
+                            str(voices_dir), voice], check=True)
+        self.voice = PiperVoice.load(str(model), use_cuda=use_cuda)
+        self.sample_rate = self.voice.config.sample_rate
+        self.speed, self._config = speed, SynthesisConfig
+
+    def synth(self, sentence: str, pace: float = 1.0) -> np.ndarray:
+        config = self._config(length_scale=1.0 / max(0.5, min(2.0, self.speed * pace)))
+        chunks = [c.audio_float_array for c in self.voice.synthesize(sentence, syn_config=config)]
+        return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+
+
+class SystemSpeaker:
+    """Windows/macOS/Linux built-in voice through pyttsx3. Not interruptible."""
+
+    interruptible = False
+
+    def __init__(self, speed: float = 1.15):
+        import pyttsx3
+
+        self.muted = lambda: False
+        self.engine = pyttsx3.init()
+        self.engine.setProperty("rate", int(self.engine.getProperty("rate") * speed))
+
+    def say(self, text, began=None, pace: float = 1.0):
+        for piece in ([text] if isinstance(text, str) else text):
+            for sentence in ([piece] if hasattr(piece, "pause") else split_sentences(piece)):  # one at a time, so muting takes effect at the next
+                if not self.muted():
+                    if began:
+                        began(sentence)
+                    try:
+                        self.engine.say(sentence)
+                        self.engine.runAndWait()
+                    except Exception as e:  # no sound device: the answer is still shown
+                        print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
+
+
+class SilentSpeaker:
+    interruptible = False
+
+    def say(self, text, began=None, pace: float = 1.0):
+        if not isinstance(text, str):
+            for _ in text:  # let a stream run to its end
+                pass
+
+
+def make_speaker(voice_cfg: dict, resolve_path) -> object:
+    if not voice_cfg.get("speak_replies", True):
+        return SilentSpeaker()
+    speed = float(voice_cfg.get("speech_speed", 1.15))
+    voices_dir = resolve_path(voice_cfg.get("voices_dir", "./voices"))
+    device = str(voice_cfg.get("tts_device", "auto"))
+    engine = voice_cfg.get("tts_engine", "kokoro")
+    order = {"kokoro": ["kokoro", "piper", "system"], "piper": ["piper", "system"]}.get(engine, ["system"])
+    for name in order:
+        try:
+            if name == "kokoro":
+                model = str(voice_cfg.get("kokoro_model", "auto"))
+                if model == "auto":
+                    on_gpu = onnx_providers(device)[0] != "CPUExecutionProvider"
+                    model = "kokoro-v1.0.onnx" if on_gpu else "kokoro-v1.0.int8.onnx"
+                how = (voice_cfg.get("kokoro_voice", "bm_george"), speed, voice_cfg.get("kokoro_lang", "en-gb"))
+                try:
+                    s = KokoroSpeaker(*how, model, voices_dir, device)
+                except ValueError as e:
+                    if not IS_MAC or "int8" not in model:
+                        raise
+                    print(f"The small Kokoro voice doesn't work on this Mac ({e}). Using the full one.")  # it makes no sound on some
+                    s = KokoroSpeaker(*how, "kokoro-v1.0.onnx", voices_dir, device)
+                print(f"Voice: Kokoro {s.voice} on {s.provider.replace('ExecutionProvider', '')}")
+                return s
+            if name == "piper":
+                use_cuda = device == "cuda" or (device == "auto" and "CUDAExecutionProvider" in onnx_providers("cuda"))
+                s = PiperSpeaker(voice_cfg.get("piper_voice", "en_GB-alan-medium"), voices_dir, speed, use_cuda)
+                print("Voice: Piper")
+                return s
+            return SystemSpeaker(speed)
+        except Exception as e:
+            print(f"{name} voice unavailable ({e}). Trying the next one.")
+    print("No text-to-speech available. Replies will be text only.")
+    return SilentSpeaker()
+
+
+def _compare(argv=None):
+    """Say one line in each British Kokoro voice, timing how fast each is made."""
+    import argparse
+
+    from .config import load_config
+
+    p = argparse.ArgumentParser(description="Hear the British Kokoro voices one after another.")
+    p.add_argument("--voices", nargs="*", default=BRITISH_VOICES)
+    p.add_argument("--speed", type=float)
+    p.add_argument("--text", default="Good evening, sir. I've run the diagnostics. Everything is in order, "
+                                     "apart from your sleep schedule.")
+    a = p.parse_args(argv)
+    cfg = load_config()
+    v = dict(cfg.voice, tts_engine="kokoro")
+    if a.speed:
+        v["speech_speed"] = a.speed
+    s = make_speaker(v, cfg.path)
+    if not isinstance(s, KokoroSpeaker):
+        raise SystemExit("Kokoro isn't working here. See the messages above.")
+    for name in a.voices:
+        s.voice = name
+        t = time.time()
+        audio = s.synth(a.text)
+        made = time.time() - t
+        print(f"{name}: {len(audio) / s.sample_rate:.1f} s of speech made in {made:.2f} s")
+        s.say(a.text)
+        time.sleep(0.4)
+
+
+if __name__ == "__main__":
+    _compare()

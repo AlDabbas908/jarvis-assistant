@@ -1,0 +1,22 @@
+name: Problem
+description: Something Jarvis did wrong, or didn't do
+title: "Problem: "
+labels: [problem]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Take out names, emails, messages, phone numbers and anything else private before you press Create.
+        Easiest is to say "report a problem" to Jarvis: he fills this in for you.
+  - type: textarea
+    id: what  # reports.py fills these in by their ids
+    attributes:
+      label: What happened?
+      description: What you asked for, and what Jarvis did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What Jarvis noted
+      description: He fills this in himself. If you're writing this by hand, say which version you have, and Windows or Mac.

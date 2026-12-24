@@ -1,0 +1,147 @@
+"""The few seconds after "yes, send it" in which a message or an email can still be stopped.
+
+Nothing has left yet: the send itself only starts when `hold` says so. Meanwhile a strip over the other windows says who it
+is going to (hud/floating.py; on the HUD itself where that can't be drawn), and "undo", "wait", "no", Esc or its button stops
+it. What was written is kept, so "send it" sends it after all, and "no wait, make it six" changes it.
+
+There is no wait where nobody could use it: for something asked from the phone, or with no screen and no microphone.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
+
+LEAST_AFTER_HIS_LINE = 3.0  # seconds left once he has finished saying whom it goes to
+MOST_OVER = 9.0             # however long someone goes on talking, it isn't held up longer than this
+
+
+@dataclass(frozen=True)
+class Leaving:
+    who: str = ""    # "Omar"; "" when that can't be told
+    words: str = ""  # what it says, or an email's subject
+    app: str = ""    # WhatsApp, or email
+
+    @property
+    def line(self) -> str:
+        return f"Sending it to {self.who}." if self.who else "Sending it."
+
+
+# "Wait, ..." and "no, ..." stop it whatever comes next; "stop" and "cancel" only if it is this that they are about ("stop the music" isn't).
+_THIS = r"(?:it|that|this|sending|(?:the|my|that|this) (?:message|e ?mail|whats ?app|text|reply|send))"
+_FIRST = re.compile(r"(?:(?:oh|ah|uh+|um+|sorry|actually|well|yes|yeah|jarvis|hey|please|okay|ok) )*(?:no|nope|nah|wait|hold on|hold up|hang on|not yet|never ?mind|undo)\b")
+_THAT = re.compile(rf"\b(?:(?:undo|un ?send|stop|cancel|abort|hold|scrap|forget|delete|discard|bin) {_THIS}|(?:take|pull|call) {_THIS} (?:back|off)|"
+                   r"(?:don't|do not|didn't|did not|shouldn't|should not)(?: \w+){0,2} (?:send|sent)|(?:don't|do not) (?:do|want) (?:it|that|to))\b")
+_ALONE = re.compile(r"(?:(?:stop|cancel|abort|don't|undo|unsend|un send|jarvis|please|now|sir|sorry|oh|just|quick|quickly) ?)+")
+_STOPS = re.compile(r"\b(?:stop|cancel|abort|don't|undo|unsend|un send)\b")
+
+
+def takes_back(text: str) -> bool:
+    """Whether this stops something that is about to go. Not sending is the safe way to be wrong, so this is generous."""
+    t = re.sub(r"[^a-z' ]+", " ", text.lower().replace("’", "'"))
+    t = re.sub(r"\s+", " ", t).strip()
+    return bool(_FIRST.match(t) or _THAT.search(t) or (_ALONE.fullmatch(t) and _STOPS.search(t)))
+
+
+class LastMoment:
+    def __init__(self, seconds: float = 0.0):
+        self.seconds = seconds
+        self.bus = None        # the HUD's, for showing it. None: there is no HUD
+        self.strip = None      # a Floating (hud/floating.py), which shows it over other windows
+        self.say = None        # says a line aloud; None while nobody here would hear it
+        self.listen = None     # the voice loop's: listens for `left()` seconds and tells `heard` what was said
+        self.source = ""       # where what is being dealt with came from: voice, typed...
+        self._lock = threading.Lock()
+        self._over: threading.Event | None = None
+        self._undone = False
+
+    def get_ready(self):
+        """He has just asked "Shall I send it?": what is needed should be up by the time of the answer."""
+        if self.seconds > 0 and self.strip:
+            self.strip.get_ready()
+
+    def _ways(self) -> bool:
+        """Whether there is any way for the user to stop it."""
+        if self.source == "voice":
+            return bool(self.listen or self.bus)
+        return self.source == "typed" and bool(self.bus)
+
+    def hold(self, leaving: Leaving) -> bool:
+        """Wait, and whether to send. False: it was stopped, and nothing may go."""
+        if self.seconds <= 0 or not self._ways():
+            return True
+        with self._lock:
+            self._over, self._undone = threading.Event(), False
+        over, until = self._over, time.monotonic() + self.seconds
+        try:
+            if self.bus:
+                there = bool(self.strip and self.strip.leaving(leaving, self.seconds))
+                self.bus.publish("leaving", on=True, who=leaving.who, words=leaving.words, app=leaving.app, seconds=self.seconds, page=not there)
+            if self.say:
+                self.say(leaving.line)
+                until = max(until, time.monotonic() + min(LEAST_AFTER_HIS_LINE, self.seconds))
+            left = lambda: until - time.monotonic()
+            if self.source == "voice" and self.listen and not over.is_set():
+                self.listen(left, until + MOST_OVER, self)
+            over.wait(max(0.0, left()))
+        finally:
+            with self._lock:
+                self._over, undone = None, self._undone  # from here on it can't be stopped, and nobody is told it was
+            if self.bus:
+                if self.strip:
+                    self.strip.left()
+                self.bus.publish("leaving", on=False, undone=undone)
+        return not undone
+
+    @property
+    def on(self) -> bool:
+        return self._over is not None
+
+    def over(self) -> bool:
+        """Whether the wait has been settled, or there is none."""
+        with self._lock:
+            return self._over is None or self._over.is_set()
+
+    def undo(self) -> bool:
+        """Stop it. False if there was nothing to stop, or it has already gone."""
+        with self._lock:
+            if self._over is None or (self._over.is_set() and not self._undone):
+                return False
+            self._undone = True
+            self._over.set()
+            return True
+
+    def go(self) -> bool:
+        """ "Yes, send it", again: no need to wait any longer."""
+        with self._lock:
+            if self._over is None or self._undone:
+                return False
+            self._over.set()
+            return True
+
+    def heard(self, text: str) -> str:
+        """Something said or typed meanwhile. "undo" or "go" if that settled it, "change" if it stopped it and has to be done as
+        well ("no, make it six"), and "" if it is about something else."""
+        from .actions.runner import confirm_reply, revises
+        from .later import sending_at
+
+        if not self.on:
+            return ""
+        answer = confirm_reply(text, sending=True)
+        # "Actually, send it at six" and "send it to Sarah" are about this one too, and are done once it has been stopped.
+        changes = revises(text) or sending_at(text, datetime.now()) or answer == "change" and re.search(r"\bsend\b", text, re.I)
+        if changes or answer == "no" or takes_back(text):
+            if not self.undo():
+                return ""
+            return "change" if changes else "undo"
+        return "go" if answer == "yes" and self.go() else ""
+
+
+def make_last_moment(cfg) -> LastMoment:
+    try:
+        seconds = float((cfg.raw.get("messages") or {}).get("undo_seconds", 5) or 0)
+    except (TypeError, ValueError):
+        seconds = 5.0
+    return LastMoment(max(0.0, min(seconds, 30.0)))

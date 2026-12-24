@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#04060b">
+<title>Jarvis</title>
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/phone.css">
+</head>
+<body data-state="waking">
+<canvas id="holo" width="600" height="600" aria-hidden="true"></canvas>
+
+<main id="talk" hidden>
+  <button id="core" type="button" aria-describedby="state"><span class="unseen" id="core-does">Talk to Jarvis</span></button>
+  <p id="state" role="status"></p>
+  <section id="day" aria-label="Your day"></section>
+  <div id="said" aria-live="polite"></div>
+  <button id="flip" type="button" hidden></button>
+  <div id="offer" hidden><p id="offer-why">Reminders and alerts can reach you here when you're away from your computer.</p><button id="offer-yes" type="button">Turn on alerts</button></div>
+  <div id="press-offer" hidden><p>Call me with one press, without opening this page.</p><button id="press-no" type="button">Not now</button><button id="press-yes" type="button">Set it up</button></div>
+  <section id="shot" aria-label="Your photo" hidden>
+    <img id="shot-pic" alt="The photo you're asking about">
+    <div id="shot-asks"><button type="button">Did I get this right?</button><button type="button">Explain this</button><button type="button">Add these to my calendar</button></div>
+    <button id="shot-no" type="button" aria-label="Leave the photo out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </section>
+  <form id="type">
+    <button id="camera" type="button" aria-label="Ask about a photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5a1.5 1.5 0 0 1 1.5-1.5h2.6L9.2 4.5h5.6L16.4 7H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="12" cy="12.8" r="3.6"/></svg></button>
+    <input id="file" type="file" accept="image/*" tabindex="-1" hidden>
+    <input id="text" type="text" enterkeyhint="send" autocomplete="off" placeholder="Or type to Jarvis" aria-label="Type to Jarvis" maxlength="4000">
+    <button id="send" type="submit" aria-label="Send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    <button id="quiet" type="button" aria-pressed="false" aria-label="Mute his voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+  </form>
+</main>
+
+<main id="press" hidden>
+  <h1>One press, and he listens</h1>
+  <ol>
+    <li><p>Copy the key. It only works for this button.</p><button id="press-copy" type="button">Copy the key</button><p id="press-copied" role="status"></p></li>
+    <li><p>Get the shortcut and open the download. Paste the key when it asks, then add it.</p><a href="/Jarvis.shortcut" target="_blank" rel="noopener">Get the shortcut</a></li>
+    <li><p>Put it on a button, in the Settings app:</p><p><b>Action button:</b> Action Button, swipe to Shortcut, choose Jarvis.</p><p><b>No Action button:</b> Accessibility, Touch, Back Tap, Double Tap, choose Jarvis. Then tap the back of your iPhone twice.</p></li>
+    <li><p>Press it and say something. The first time, your iPhone asks what the shortcut may use. Allow it all.</p></li>
+  </ol>
+  <button id="press-done" type="button">Back to Jarvis</button>
+</main>
+
+<main id="pair" hidden>
+  <h1>Connect this phone</h1>
+  <p id="pair-why">Say “connect my phone” to Jarvis on your computer. Then type the code he shows.</p>
+  <form id="code">
+    <input id="code-text" type="text" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="12" placeholder="ABCDE FGHJK" aria-label="Code">
+    <button type="submit">Connect</button>
+  </form>
+</main>
+<script src="/markdown.js"></script>
+<script src="/board.js"></script>
+<script src="/needs.js"></script>
+<script src="/friday.js"></script>
+<script src="/holo.js"></script>
+<script src="/phone.js"></script>
+</body>
+</html>

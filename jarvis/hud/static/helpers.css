@@ -1,0 +1,60 @@
+/* A little room for the lights on each side, even between two cards. */
+#core-spot.with-helpers { max-width: calc((100% - 78px) / 1.42); }
+#helpers { position: fixed; inset: 0; pointer-events: none; z-index: 3; color: var(--theme); }
+#helpers > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke-width: 1; }
+#helpers path { opacity: .52; }
+#helpers path + path { stroke: var(--ink); stroke-width: 1.5; opacity: .78; stroke-dasharray: 4 96; animation: helper-flow 4.8s linear infinite; }
+#helpers [data-state="waiting"] path + path, #helpers [data-state="failed"] path + path { display: none; }
+#helpers [data-state="waiting"] { opacity: .48; }
+#helpers [data-state="failed"] { color: var(--fail); }
+#helpers .orb {
+  position: absolute; left: 0; top: 0; width: var(--diameter); height: var(--diameter); border-radius: 50%; pointer-events: auto;
+  display: grid; place-items: center; touch-action: manipulation; transition: opacity .5s;
+}
+#helpers .orb::before, #helpers .return {
+  content: ""; position: absolute; pointer-events: none; inset: -60%; border-radius: 50%;
+  background: radial-gradient(closest-side, currentColor, transparent 95%); opacity: .19;
+}
+#helpers .orb:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
+#helpers .orb:is(:hover, :focus-visible, [aria-expanded="true"])::before { opacity: .36; }
+#helpers .orb canvas { width: 100%; height: 100%; animation: helper-turn 21s linear infinite; }
+#helpers .orb:nth-child(even) canvas { animation-direction: reverse; animation-duration: 28s; }
+#helpers .orb[data-state="waiting"] canvas { animation-play-state: paused; opacity: .72; }
+#helpers .orb:is([data-state="failed"], [data-state="asking"]) canvas { opacity: .23; }
+#helpers .orb svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); stroke-width: 1.1; }
+#helpers .rim { opacity: .42; }
+#helpers .arc { stroke-width: 2.1; filter: drop-shadow(0 0 3px currentColor); transition: stroke-dashoffset .6s ease; }
+#helpers .orb[data-state="waiting"] .rim, #helpers .orb.untimed .rim { stroke-dasharray: 1.3 3.7; opacity: .85; }
+#helpers .orb[data-state="failed"] .rim { stroke-width: 2; opacity: .92; stroke-dasharray: 21 4; }
+#helpers .orb[data-state="asking"] .rim { opacity: 1; stroke-dasharray: 46 4; stroke-width: 1.7; }
+#helpers .orb b { position: absolute; font-weight: 600; font-size: calc(var(--diameter) * .48); text-shadow: 0 0 10px currentColor; }
+#helpers .orb.more b { font-size: calc(var(--diameter) * .34); font-variant-numeric: tabular-nums; }
+#helpers .orb span {
+  position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 500; white-space: nowrap;
+  line-height: 1.3; letter-spacing: .03em; text-shadow: 0 0 4px var(--bg), 0 0 8px var(--bg); pointer-events: none;
+}
+#helpers.compact .orb span { display: none; }
+#helpers .orb[data-state="done"] { pointer-events: none; }
+#helpers .orb[data-state="done"] span { display: none; }
+#helpers .return { inset: auto; top: 0; left: 0; opacity: 0; }
+@keyframes helper-turn { to { transform: rotate(360deg); } }
+@keyframes helper-flow { from { stroke-dashoffset: 4; } to { stroke-dashoffset: -96; } }
+
+#helper-info {
+  position: absolute; width: min(305px, 100% - 24px); max-height: min(430px, 100% - 24px); overflow: auto; pointer-events: auto;
+  padding: 15px 18px 17px; background: linear-gradient(105deg, var(--wash), transparent 66%), var(--bg); color: var(--ink);
+  border-top: 1px solid var(--theme); box-shadow: 0 16px 52px #0009, 0 0 26px var(--wash); scrollbar-color: var(--rule) transparent;
+}
+#helper-info header, #helper-info footer { display: flex; align-items: center; gap: 10px; }
+#helper-info header { justify-content: space-between; color: var(--theme); font-size: 14px; text-transform: uppercase; letter-spacing: .08em; }
+#helper-info header button { font: 24px/1 sans-serif; color: var(--ink); width: 38px; height: 38px; margin: -6px -9px -6px 0; }
+#helper-info h2 { font-size: 21px; font-weight: 500; line-height: 1.24; margin: 7px 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+#helper-info p { font-size: 16px; margin-top: 5px; overflow-wrap: anywhere; }
+#helper-info time, #helper-info small { display: block; color: var(--soft); font-size: 14px; font-variant-numeric: tabular-nums; }
+#helper-info [role="alert"] { color: var(--fail); }
+#helper-info footer { margin-top: 15px; }
+#helper-info footer button, #helper-info .choice { min-height: 40px; padding: 6px 12px; background: var(--wash); }
+#helper-info footer button:last-child { color: var(--theme); }
+#helper-info .choice { width: 100%; margin-top: 7px; text-align: left; overflow-wrap: anywhere; }
+#helper-info button:is(:hover, :focus-visible) { color: var(--ink); background: var(--rule); }
+#helper-info button:disabled { opacity: .6; }

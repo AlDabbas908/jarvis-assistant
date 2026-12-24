@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up Jarvis</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<aside class="side">
+  <div class="core" id="core" aria-hidden="true">
+    <svg viewBox="0 0 200 200"><circle class="far" cx="100" cy="100" r="92"/><circle class="arc" cx="100" cy="100" r="80" pathLength="100"/><circle class="near" cx="100" cy="100" r="62"/><circle class="heart" cx="100" cy="100" r="30"/></svg>
+  </div>
+  <p class="line" id="line" aria-live="polite"></p>
+  <button type="button" class="link" id="quiet"></button>
+  <ol id="steps" class="steps"></ol>
+  <div id="downloads" class="downloads"></div>
+</aside>
+<main id="main">
+  <div class="far-along" id="far"><p><span id="where"></span><span id="left" class="soft"></span></p><div class="track" id="track" role="progressbar" aria-label="How far the setup is" aria-valuemin="0" aria-valuemax="100"></div></div>
+  <form id="step" novalidate></form>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

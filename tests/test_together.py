@@ -1,0 +1,402 @@
+"""Every feature switched on at once: each request goes to the one it is meant for."""
+import time
+
+import pytest
+
+pytest.importorskip("PIL")
+import test_plugins
+from together import everything, owner
+
+from jarvis import main as jmain
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("What are you working on?", "helpers"), ("show me your helpers", "helpers"), ("stop the research one", "helpers"),
+    ("how long will it take?", "-> chat"), ("how's the research going?", "research"), ("how's the skill going?", "skill"),
+    ("study mode for physics", "setting up your windows"), ("start a study session for physics", "study"), ("let's work on my physics IA", "ia"),
+    ("open my physics IA", "ia"), ("what's next for my physics IA?", "-> ia"), ("quiz me on my physics IA", "-> quiz"),
+    ("remind me to work on my physics IA at 8 tonight", "reminder"), ("message Abbas on WhatsApp that my physics IA is done", "a message"),
+    ("what do my notes say about gas exchange?", "-> vault"), ("message Abbas on WhatsApp what do my notes say about gas exchange", "-> pc (a message"),
+    ("message Abbas on WhatsApp that my PC is slow", "a message"), ("why is my PC slow?", "quick_command pc_health"), ("turn off my lights", "quick_command lights"), ("lights back on please", "quick_command lights"),
+    ("how hot is it?", "instant_answer"), ("how hot is my graphics card?", "quick_command pc_health"), ("what's in your memory?", "memory"),
+    ("how much memory do I have left?", "quick_command pc_health"), ("how much time do I have left for my physics IA?", "ia"),
+    ("what's due this week?", "-> pc (your school site)"), ("any tests coming up?", "-> pc (your school site)"), ("test my internet", "quick_command pc_health"),
+    ("test me on physics", "-> quiz"), ("game mode", "gaming"), ("show your answers over my game", "gaming"), ("move your answers to the bottom left", "gaming"), ("game captions off", "gaming"), ("mute my PC", "quick_command volume"),
+    ("mute", "quick_command volume"), ("unmute", "quick_command volume"), ("mute the sound", "quick_command volume"), ("stop talking", "command: stop"), ("turn yourself off", "command: quit"),
+    ("mute yourself", "own_sound: My voice is off"), ("mute Jarvis", "own_sound: My voice is off"), ("mute your microphone", "own_sound: My microphone is off"), ("mute your mic for ten minutes", "own_sound: My microphone is off for 10 minutes"),
+    ("unmute yourself", "own_sound: I'm not muted"), ("message Abbas on WhatsApp to mute yourself", "-> pc (a message"), ("remind me to mute your mic at 8 tonight", "reminder"),
+    ("add a mute button to your screen", "->"), ("Spotify to full volume", "quick_command volume"),
+    ("switch to my headset", "quick_command sound_output"), ("switch to Discord", "quick_command switch_to"), ("put this on my other screen", "windows"),
+    ("I'm going to Aqaba with Omar this weekend", "trip"), ("remind me to pack my bag tonight at 9", "reminder"), ("what's the weather on Friday?", "instant_answer"),
+    ("open GTA VI", "quick_command gta"), ("brief me", "briefing"), ("wrap up my day", "wrap_up: Wrapping up"), ("anything I should know before bed?", "wrap_up"),
+    ("good night", "command: quit"), ("remind me to wrap up my physics IA at 8 tonight", "reminder"), ("message Abbas on WhatsApp that I'm going to bed", "a message"), ("forget that I play padel", "memory"), ("clean up my windows", "windows"),
+    ("remember that Abbas's number is 079 555 0100", "note_added"), ("which note covers the binomial theorem?", "vault"),
+    ("show my notes as stars", "display: Your notes, every one a star"), ("show me the stars on my screen", "display"), ("hide the star map", "display"), ("show me the lyrics", "display"), ("what are the lyrics to this song", "display"), ("message Abbas on WhatsApp show me the lyrics", "-> pc (a message"), ("remind me to learn the lyrics at 8 tonight", "reminder"), ("message Abbas on WhatsApp show my notes as stars", "-> pc (a message"), ("play some Drake", "quick_command play_music"),
+    ("like this song", "quick_command spotify"), ("add this song to my gym playlist", "quick_command spotify"), ("queue Not Like Us", "quick_command spotify"),
+    ("what song is next?", "quick_command spotify"), ("shuffle on", "quick_command spotify"), ("play more like this", "quick_command spotify"),
+    ("play something for studying", "quick_command"), ("what song is this?", "gaming"), ("what's my next lesson?", "-> pc (your school site)"),
+    ("update yourself", "-> pc (about my own version"), ("is there an update?", "-> pc (about my own version"), ("what's new in this version?", "-> pc (about my own version"),
+    ("go back to the last version", "-> pc (about my own version"), ("remind me to update yourself at 9 tonight", "reminder"),
+    ("message Abbas on WhatsApp is there an update", "-> pc (a message"), ("go back to my physics IA", "ia"),
+    ("look into the best padel rackets under 100 dinars and have it ready", "research: Looking into the best padel"), ("research how sugar taxes work", "research"),
+    ("look into cheap hotels in Aqaba for this weekend", "research"), ("how's the research going?", "research"), ("cancel the research", "research"),
+    ("look into that", "-> pc (something to look into)"), ("look into my emails from Omar", "-> chat"), ("search the web for padel rackets", "quick_command search_web"),
+    ("message Abbas on WhatsApp to look into padel rackets", "-> pc (a message"), ("remind me to research universities at 8 tonight", "reminder"),
+    ("give me feedback on my physics IA", "-> ia"), ("is there a new version?", "-> pc (about my own version)"), ("write my physics IA for me", "ia: The writing"),
+    ("research my physics IA", "-> chat"), ("open my physics report", "file"), ("start a study session on research methods", "study"),
+    ("paste the link I copied before lunch", "copied: There you go, sir: the link to"), ("what did I copy today?", "copied"), ("open the Khan Academy link I copied earlier", "copied: Opening"),
+    ("copy my last dictation", "dictations"), ("paste it", "quick_command press_keys"), ("forget what I copied", "copied"), ("message Abbas on WhatsApp the link I copied before lunch", "-> pc (a message"),
+    ("remind me to paste the link I copied at 8 tonight", "reminder"),
+    ("read this to me", "reading: Cell biology"), ("read this page to me", "reading: Cell biology"), ("read me my physics IA", "reading: Mhd - Physics IA"),
+    ("read me my notes on gas exchange", "-> vault"), ("read me my reminders", "reminder"), ("read me my emails", "quick_command email_unread"),
+    ("pause", "quick_command media"), ("skip", "quick_command media"),
+    ("party mode", "display"), ("party mode on", "display"), ("party mode off", "display"), ("stop the party", "display"),
+    ("message Abbas on WhatsApp stop the party", "-> pc (a message"), ("remind me to turn on party mode at 8 tonight", "reminder"),
+    ("help me get ready for my physics test", "-> quiz"), ("I have a chemistry test on Thursday, can you help me revise?", "-> quiz"),
+    ("what am I weak at in chemistry?", "quiz"), ("quiz me on my weak spots", "quiz"), ("how's my revision going?", "quiz"),
+    ("argue with me about zoos", "-> debate"), ("argue with me", "debate"), ("my physics IA is fine as it is, prove me wrong", "-> debate"), ("message Omar on WhatsApp to argue with me", "-> pc (a message"),
+    ("help me get ready for my physics IA", "-> chat"), ("remind me to revise for my physics test at 8 tonight", "reminder"),
+    ("when is my next test?", "-> pc (your school site)"), ("message Abbas on WhatsApp help me get ready for my physics test", "-> pc (a message"),
+    ("start a revision session for physics", "study"),
+    ("shut down my PC in 30 minutes", "quick_command power"), ("set a shutdown timer for an hour", "quick_command power"), ("cancel the shutdown", "quick_command power"),
+    ("shut down", "command: quit"), ("close yourself", "command: quit"), ("remind me to shut down my PC at 11", "reminder"), ("why does my PC keep shutting down?", "->"),
+    ("message Abbas on WhatsApp to shut down his PC", "-> pc (a message"), ("set a sleep timer for 30 minutes", "reminder"),
+    ("any new WhatsApps?", "reading your WhatsApp"), ("what did Abbas say?", "reading your WhatsApp"), ("did my message to Omar arrive?", "reading your WhatsApp"),
+    ("What did Omar say in his voice message?", "reading your WhatsApp"), ("Read Omar's voice note", "reading your WhatsApp"),
+    ("Message Abbas on WhatsApp what did Omar say in his voice message", "-> pc (a message"),
+    ("Remind me to listen to Omar's voice note at 8 tonight", "reminder"),
+    ("tell me when Abbas messages me", "your WhatsApp heads-ups"), ("let me know when Omar replies", "your WhatsApp heads-ups"), ("stop the WhatsApp heads-ups", "your WhatsApp heads-ups"),
+    ("stop the homework heads-ups", "headsup"), ("warn me 20 minutes before my meetings", "headsup"), ("message Abbas on WhatsApp to tell me when Omar replies", "-> pc (a message"),
+    ("stop welcoming me back", "welcome_back"), ("welcome me back again", "welcome_back"),
+    ("what did Ms Dina say?", "-> chat"),
+    ("find a time for padel with Omar and Sara this week", "a time for everyone"), ("when can Omar and I play padel?", "a time for everyone"), ("message Abbas on WhatsApp to find a time for padel with Omar", "-> pc (a message"),
+    ("remind me to find a time for padel with Omar at 8 tonight", "reminder"), ("any news on padel?", "->"), ("when am I free this evening?", "quick_command calendar_free"),
+    ("who needs a reply?", "who needs a reply"), ("which emails do I need to reply to?", "who needs a reply"), ("what should I say back to Abbas?", "what to say back"),
+    ("message Abbas on WhatsApp who needs a reply", "-> pc (a message"), ("remind me to see who needs a reply at 8 tonight", "reminder"), ("what should I say in my TOK essay?", "->"), ("open WhatsApp", "quick_command open"), ("message Abbas on WhatsApp what did Omar say", "-> pc (a message"),
+    ("what did Einstein say about time?", "->"), ("any new emails?", "quick_command email"),
+    ("what can you do?", "guide"), ("what can you do with music?", "guide"), ("what can you do with my IAs?", "guide"), ("what haven't I tried yet?", "guide"),
+    ("show me what you can do", "guide"), ("show Omar what you can do", "show"), ("show my friend what you can do", "show"),
+    ("show off", "show"), ("do your show", "show"), ("what did I miss during the show?", "show"), ("message Abbas on WhatsApp show off", "-> pc (a message"),
+    ("speak to me in Arabic", "arabic"), ("answer in English from now on", "arabic"), ("how do you say good morning in Arabic?", "->"), ("message Abbas on WhatsApp to speak to me in Arabic", "->"),
+    ("connect my phone", "phone"), ("I lost my phone", "phone"), ("is my phone connected?", "phone"), ("remind me to connect my phone at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp that I lost my phone", "a message"), ("disconnect my headset", "->"),
+    ("watch me", "shown"), ("watch me submit my CAS reflection", "shown"), ("what have I shown you?", "shown"), ("watch my hands", "gestures"), ("remind me to watch me do it at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp to watch me play", "-> pc (a message"),
+    ("where did my day go?", "my_day"), ("where did my week go?", "my_day"), ("how did I spend yesterday?", "my_day"), ("how long was I on YouTube today?", "my_day"),
+    ("what's my screen time?", "my_day"), ("how long did I study today?", "study"), ("message Abbas on WhatsApp to ask where did my day go", "-> pc (a message"),
+    ("remind me to check my screen time at 8 tonight", "reminder"), ("every day at 9 PM tell me where my day went", "schedule"),
+    ("show my week", "week"), ("what did I do this week?", "week"), ("what did you do this week?", "deeds"), ("how long did I study this week?", "study"), ("show my week every Thursday at 8", "week"),
+    ("every Friday at 6 check my Gmail", "schedule"), ("what's my week look like?", "quick_command calendar"), ("message Abbas on WhatsApp to show my week", "-> pc (a message"),
+    ("send my reminders to my phone", "phone_alerts"), ("test my phone alerts", "phone_alerts"), ("remind me to turn on alerts on my phone at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp to send alerts to my phone", "-> pc (a message"),
+    ("what needs me?", "needs"), ("what needs me today?", "needs"), ("is anything waiting for me?", "needs"),
+    ("where was I?", "setting up your windows: I don't have"), ("reopen what I had open yesterday", "setting up your windows: I don't have"), ("what was I working on last night?", "windows arrange_windows: I don't have"),
+    ("forget what I had open", "windows arrange_windows: Forgotten"), ("stop keeping track of what I open", "windows arrange_windows: I've stopped"), ("remind me to pick up where I left off at 8 tonight", "reminder"),
+    ("undo that", "deeds"), ("what did you do today?", "deeds"), ("undo the shutdown", "quick_command power"), ("undo", "quick_command press_keys"),
+    ("message Abbas on WhatsApp what did you do today", "-> pc (a message"), ("what did we do in physics today?", "->"),
+    ("share your memory with my Mac", "sharing: Which of these"), ("share what you know about me with my other computer", "sharing: Which of these"), ("is your memory shared?", "sharing: No"), ("stop sharing your memory", "sharing"),
+    ("remind me to share your memory with my Mac at 8 tonight", "reminder"), ("message Abbas on WhatsApp to share your memory", "-> pc (a message"),
+    ("tell me when my parcel arrives", "orders"), ("tell me when my Nike order is out for delivery", "orders"), ("stop watching for my parcels", "orders"), ("tell me when Ms Dina emails me", "quick_command email_alerts"),
+    ("tell me when this drops below 50", "-> pc (a page to watch)"), ("tell me when tickets go on sale", "-> pc (a page to watch)"), ("tell me when to leave for padel at 6", "leave"), ("stop watching that page", "page_watch"),
+    ("what are you watching?", "page_watch"), ("stop watching me", "gestures"), ("wake up Friday", "cast"), ("show my week on Fridays", "week"), ("remind me on Friday to call Omar", "reminder"), ("what do I have on Friday?", "quick_command calendar"),
+    ("take notes on this lesson", "lesson"), ("note this down, zoos are cruel", "my_note"), ("only listen to me", "my_voice"), ("what habits have you noticed?", "habits"), ("draw supply and demand", "-> board"), ("explain osmosis", "-> chat"),
+    ("clip that", "clip"), ("send that clip to Omar on Discord", "clip"), ("cancel my Netflix subscription", "orders"), ("I live near Rainbow Street", "leave"),
+    ("record my screen for a minute", "recording"), ("record this window", "recording"), ("record Chrome", "recording"),
+    ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
+    ("record this lesson", "lesson"), ("record the last minute", "clip"), ("stop recording games", "clip"),
+    ("what did he just say?", "missed: I haven't"), ("catch what I miss", "missed: I'm keeping"), ("listen to this film", "missed: I'm keeping"), ("what did he say?", "->"), ("play it again", "->"), ("message Abbas on WhatsApp what did he just say", "-> pc (a message"),
+    ("remind me to catch what I miss at 8 tonight", "reminder"), ("listen to my physics lesson", "lesson"),
+    ("cite this page", "cite"), ("message Abbas on WhatsApp to cite this page", "-> pc (a message"), ("use APA for my citations", "cite"), ("how many words is this?", "word_count"), ("how many words are in the Quran?", "->"),
+    ("how many words does a TOK essay need?", "->"), ("what do I need for school tomorrow?", "school_bag"), ("I need to bring my calculator for maths", "school_bag"), ("remind me to bring my calculator for maths at 8 tonight", "reminder"),
+    ("remind me to pack my bag at 8 tonight", "reminder"), ("put my poster in my bag for tomorrow", "school_bag"), ("I need help for maths", "->"), ("message Abbas on WhatsApp what do I need for school tomorrow", "-> pc (a message"),
+    ("remember that I need my calculator for maths", "school_bag"), ("what do I have at school tomorrow?", "->"), ("what's due tomorrow?", "->"),
+    ("track my uni applications: UCL and Leeds", "trackers: I'm tracking"), ("track my parcels", "orders"), ("track my sleep", "->"), ("what are you tracking?", "page_watch"),
+    ("remind me to track my uni applications at 8 tonight", "reminder"), ("message Abbas on WhatsApp how are my uni applications going", "-> pc (a message"), ("how are my IAs going?", "ia"),
+    ("stop giving me tips", "guide"), ("show me the guide", "guide"), ("what can you do about my slow PC?", "->"), ("what else do I have today?", "->"),
+    ("clean up my downloads", "downloads"), ("tidy my downloads folder", "downloads"),
+    ("What's in my Downloads?", "file"),
+    ("find the physics PDF in my downloads", "file"), ("open my downloads", "quick_command open"),
+    ("clean up my windows", "windows"), ("remind me to clean up my downloads at 8", "reminder"),
+    ("wake me up like Tony Stark at 7", "reminder"), ("wake me up like in the films every weekday at 7", "schedule"), ("five more minutes", "->"), ("wake up Ultron", "cast"),
+    ("message Abbas on WhatsApp to wake me up like Tony Stark at 7", "-> pc (a message"), ("play music like in the movies", "quick_command play_music"),
+])
+def test_who_takes_it(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, said).startswith(whose)
+
+
+def test_what_did_i_miss_takes_the_rest_and_the_game_once(tmp_path, monkeypatch):
+    from jarvis.away_news import News
+    from jarvis.conversation import shown
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.welcome_back._more = [News("project", "Website")]
+    brain.gaming.playing = "Darts"
+    brain.gaming.hold("Your clip is ready.")
+    reply = brain.instant("What did I miss?")
+    assert reply.details["local"] == "welcome_back"
+    assert "Website project answered" in shown(reply.spoken) and "Your clip is ready." in shown(reply.spoken)
+    assert "Website" not in str(brain.history)
+    second = brain.instant("What did I miss?")
+    assert second.details["local"] == "gaming" and second.spoken.startswith("Nothing")
+
+
+def test_screen_recording_controls_only_take_their_own_requests(tmp_path, monkeypatch):
+    from jarvis.recording import Request, Take
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    take = brain.recordings.take = Take(Request("window", None, False))
+    take.count, take.seconds = 0, 72
+    assert owner(brain, "pause").startswith("recording") and take.paused
+    assert owner(brain, "how long have you been recording?").startswith("recording: Paused at a minute and 12 seconds")
+    assert owner(brain, "pause the music").startswith("quick_command media") and take.paused
+    assert owner(brain, "carry on").startswith("recording") and not take.paused
+    assert owner(brain, "clip that").startswith("clip") and not take.stop.is_set()
+    assert owner(brain, "stop recording").startswith("recording") and take.stop.is_set()
+
+
+@pytest.mark.parametrize("said", ["read me the whole thing", "show me every word", "what time did he say?", "and the one before?", "both"])
+def test_after_a_voice_message(tmp_path, monkeypatch, said):
+    brain, _ = everything(tmp_path, monkeypatch)
+    chats = brain.actions.messages.chats
+    chats._on("Omar")
+    chats.voices.remember("Omar")
+    assert owner(brain, said).startswith("reading your WhatsApp")
+    chats.voices.forget()
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("explain supply and demand with a diagram", "-> debate"), ("I think that prices drop when supply goes up", "-> debate"), ("because parcels arrive late anyway", "-> debate"), ("clip that", "clip"),
+    ("remind me to call Omar at 8 tonight", "reminder"), ("speak Arabic", "arabic"), ("wake up Friday", "cast"), ("let me think", "debate"), ("stop", "command: stop"),
+])
+def test_in_the_middle_of_a_debate(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.debate.turns, brain.debate._last = [("Zoos are cruel", "Then who would save the oryx?")], time.time()
+    brain.history.append(brain.debate.turns[0])
+    assert owner(brain, said).startswith(whose)
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("pause", "reading: Paused"), ("skip", "reading"), ("go back a bit", "reading"), ("faster", "reading"), ("how much is left?", "reading: At the start"),
+    ("where were we?", "reading"), ("pause the music", "quick_command media"), ("skip this song", "quick_command media"), ("turn it up", "quick_command volume"),
+    ("how much memory do I have left?", "quick_command pc_health"), ("how much time do I have left for my physics IA?", "ia"), ("open my physics IA", "ia"),
+    ("quiz me on my physics IA", "-> quiz"), ("what do my notes say about gas exchange?", "-> vault"), ("which note covers the binomial theorem?", "vault"),
+    ("remind me to pack my bag tonight at 9", "reminder"), ("I'm going to Aqaba with Omar this weekend", "trip"), ("what's the weather on Friday?", "instant_answer"),
+    ("message Abbas on WhatsApp that my PC is slow", "a message"), ("play some Drake", "quick_command play_music"), ("game mode", "gaming"),
+    ("help me get ready for my physics test", "-> quiz"), ("what am I weak at in chemistry?", "quiz"), ("how's my revision going?", "quiz"),
+])
+def test_who_takes_it_while_he_reads_aloud(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, "read this page to me").startswith("reading") and brain.aloud.on
+    assert owner(brain, said).startswith(whose)
+
+
+@pytest.mark.parametrize("talk", [
+    # "Forget that" is about the last thing said, whoever took it.
+    [("I'm going to Petra from Friday to Sunday", "trip"), ("forget that", "trip: Petra is off"), ("what trips do I have?", "trip: You haven't"),
+     ("what do you know about me?", "memory: You play padel")],
+    [("I'm going to Petra from Friday to Sunday", "trip"), ("play some Drake", "quick_command"), ("what trips do I have?", "trip: Petra")],
+    [("message Abbas on WhatsApp that padel is at six", "a message"), ("forget that", "confirmation : "), ("what do you know about me?", "memory: You play padel")],
+    # A yes is never for a message from before something else.
+    [("message Abbas on WhatsApp that padel is at six", "a message"), ("I'm going to Petra from Friday to Sunday", "trip"), ("yes", "->")],
+    [("why is my PC slow?", "quick_command"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("yes", "confirmation : Sent to Abbas")],
+    [("look into electric scooters", "research"), ("forget that", "research: Stopped looking into electric scooters"), ("how's the research going?", "research: I'm not")],
+    [("look into electric scooters", "research"), ("play some Drake", "quick_command"), ("how's the research going?", "research: Still on"),
+     ("I'm going to Petra from Friday to Sunday", "trip"), ("forget that", "trip: Petra is off"), ("how's the research going?", "research: Still on")],
+    [("message Abbas on WhatsApp that padel is at six", "a message"), ("look into electric scooters", "research"), ("yes", "->")],
+    [("start a study session for physics", "study"), ("study mode off", "windows arrange_windows: Session")],
+    [("save this layout as physics", "windows"), ("open my physics IA", "ia"), ("quiz me on physics", "-> quiz"), ("physics layout", "setting up")],
+    [("I'm going to Petra from Friday to Sunday", "trip"), ("I've finished my physics IA", "ia"), ("I've packed my charger", "trip"), ("how hot is my PC?", "quick_command pc_health")],
+    [("remember that Ryan's number is 079 555 0100", "note_added"), ("message Ryan on WhatsApp that padel is at six", 'a message to someone: To Ryan on WhatsApp: "Padel is at six"')],
+    # Reading aloud: a yes still reaches the message asked about since, and never one from before.
+    [("read this page to me", "reading"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("yes", "confirmation : Sent to Abbas")],
+    [("message Abbas on WhatsApp that padel is at six", "a message"), ("read this page to me", "reading"), ("yes", "->")],
+    # "And games?" is about the guide only straight after it.
+    [("what can you do?", "guide"), ("and games?", "guide: For games"), ("play some Drake", "quick_command"), ("and games?", "->")],
+    [("what can you do?", "guide"), ("read this page to me", "reading"), ("go back", "reading")],
+    [("what can you do?", "guide"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("yes", "confirmation : Sent to Abbas")],
+    [("message Abbas on WhatsApp that padel is at six", "a message"), ("what can you do?", "guide"), ("yes", "->")],
+    [("read this page to me", "reading"), ("pause", "reading: Paused"), ("what's the weather on Friday?", "instant_answer"), ("carry on", "reading")],
+])
+def test_one_after_another(tmp_path, monkeypatch, talk):
+    brain, did = everything(tmp_path, monkeypatch)
+    for said, whose in talk:
+        got = owner(brain, said)
+        assert got.startswith(whose), said
+    assert [c for c in did.calls if c[0] == "whatsapp"] == ([("whatsapp", "962791234567", "Padel is at six")] if talk[-1][0] == "yes" and "Sent" in talk[-1][1] else [])
+
+
+def test_a_trip_called_off_is_not_learned(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    before = list(brain.memory.waiting)
+    owner(brain, "I'm going to Petra from Friday to Sunday")
+    owner(brain, "cancel my trip to Petra")
+    assert brain.memory.waiting == before
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("cancel padel", "quick_command calendar_delete"), ("move padel to 8", "quick_command calendar_change"), ("push padel back an hour", "quick_command calendar_change"),
+    ("when is padel?", "quick_command calendar_find"), ("when am I free tomorrow?", "quick_command calendar_free"), ("am I free tonight?", "quick_command calendar_free"),
+    ("what do I have this week?", "quick_command calendar"), ("any emails from Ms Dina?", "quick_command email_search"), ("read the email from Abbas", "quick_command email_read"), ("read my latest email", "quick_command email_read"),
+    ("scroll down", "quick_command press_keys"),
+    ("when is my physics test?", "quick_command school"), ("what time do I finish school tomorrow?", "quick_command school"), ("empty the recycle bin", "quick_command recycle_bin"),
+    ("remind me about school at 6", "reminder: I'll remind you about school at 6 PM"), ("open my economics IA", "ia"), ("what's 12 times 13", "instant_answer"),
+    ("how many days until Christmas?", "instant_answer"), ("undo", "quick_command press_keys"), ("new tab", "quick_command press_keys"),
+    ("move Chrome to my other screen", "windows"), ("cancel my study session", "study"), ("when is my physics IA due?", "ia"), ("make Spotify bigger", "->"),
+    ("cancel the quiz", "->"), ("help me get ready for my physics test", "-> quiz"), ("when is GTA VI coming out?", "->"), ("cancel my order", "->")])
+def test_who_takes_an_everyday_request(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.actions.toddle.data()  # read already, as it is a minute after he starts
+    assert owner(brain, said).startswith(whose)
+
+
+@pytest.mark.parametrize("talk", [
+    [("I'm going to Petra from Friday to Sunday", "trip"), ("cancel my trip to Petra", "trip"), ("cancel padel", "quick_command calendar_delete: Cancel Padel")],
+    [("cancel padel", "quick_command"), ("yes", "confirmation : Padel")],
+    [("cancel padel", "quick_command"), ("I'm going to Petra from Friday to Sunday", "trip"), ("yes", "->")],
+    [("empty the recycle bin", "quick_command"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("yes", "confirmation : Sent to Abbas")]])
+def test_an_everyday_request_among_others(tmp_path, monkeypatch, talk):
+    brain, did = everything(tmp_path, monkeypatch)
+    for said, whose in talk:
+        got = owner(brain, said)
+        assert got.startswith(whose), said
+    assert ("empty_recycle_bin",) not in did.calls
+
+
+def test_how_a_subject_is_going_once_there_are_results(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.quiz.record.add({"subject": "Physics", "topic": "waves", "question": "What is a wave?"}, 0.0)
+    for said in ("how am I doing in physics?", "what am I weak at in physics?", "what should I revise for physics?"):
+        assert owner(brain, said).startswith("quiz"), said
+    assert owner(brain, "quiz me on my weak spots").startswith("-> quiz")
+    assert owner(brain, "how are my IAs going?").startswith("ia")
+
+
+@pytest.mark.parametrize("talk", [
+    # Away on a trip is not free, whatever the calendar says.
+    [("I'm going to Petra from Friday to Sunday", "trip"), ("am I free on Saturday?", "quick_command calendar_free: Not really. You're in Petra then"),
+     ("what am I doing on Saturday?", "quick_command calendar: Nothing on your calendar on Saturday the 26. You're in Petra"), ("cancel Petra", "trip: Petra is off"),
+     ("am I free on Saturday?", "quick_command calendar_free: You're free")],
+    [("move padel to 8", "quick_command calendar_change"), ("no, 9", "-> pc (changing")],
+    [("move padel to 8", "quick_command calendar_change"), ("no", "confirmation : Very well")],
+    [("look into electric scooters", "research"), ("how's it going?", "research: Still on")],
+    [("research photosynthesis and quiz me on it", "-> pc (something to look into)")],
+])
+def test_mix_ups_of_the_third_batch(tmp_path, monkeypatch, talk):
+    brain, _ = everything(tmp_path, monkeypatch)
+    for said, whose in talk:
+        got = owner(brain, said)
+        assert got.startswith(whose), said
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("use my humanizer skill on this", "skill"), ("make Ms Dina slides about elasticity", "skill"), ("run IA grader on my economics essay", "skill"), ("what skills can you use?", "skill"),
+    ("how's the skill going?", "skill"), ("ask Claude to use my fable mode skill to plan my week", "skill"), ("what can you do?", "guide"), ("what are your skills", "guide"),
+    ("remind me to use my flashcards skill at 6", "reminder"), ("message Abbas on WhatsApp to use his skills", "-> pc (a message"), ("explain this", "->"), ("fix this", "->"),
+    ("ask Claude to look into electric scooters", "research: Looking into electric scooters"), ("look into electric scooters with ChatGPT", "research: Research runs on Claude"),
+    ("use ChatGPT from now on", "which_ai"), ("switch to ChatGPT", "quick_command switch_to"), ("open Claude", "-> pc"), ("are you using ChatGPT or Claude?", "which_ai"),
+    ("how do I improve my speaking skills?", "->"), ("what's Claude's usage?", "->")])
+def test_skills_and_naming_an_ai_among_the_rest(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, said).startswith(whose)
+
+
+@pytest.mark.parametrize("said,whose", [
+    ("use my Google Drive plugin to find my extended essay", "plugin"), ("ask ChatGPT to check my Gmail", "plugin"), ("what plugins can you use?", "plugin"), ("how's the plugin going?", "plugin"),
+    ("ask ChatGPT to use my humanizer skill on this", "plugin"), ("use my humanizer skill on this", "skill"), ("open Gmail", "quick_command open"), ("ask ChatGPT what GitHub is", "->"),
+    ("remind me to update my plugins at 6", "reminder"), ("what's on my calendar today", "quick_command calendar"), ("open Google Drive", "quick_command open"), ("make me a Minecraft plugin", "->")])
+def test_plugins_among_the_rest(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, said).startswith(whose)
+
+
+def test_the_report_is_read_and_not_the_page_in_front(tmp_path, monkeypatch):
+    import test_research
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, "read me the report").startswith("reading: Cell biology")
+    brain.research.ask = test_research.Web()
+    owner(brain, "look into electric scooters")
+    for _ in range(100):
+        if not brain.research.busy():
+            break
+        time.sleep(0.05)
+    got = owner(brain, "read me the report")
+    assert got.startswith("reading: ") and "Cell biology" not in got
+
+
+def test_it_waits_while_he_is_being_answered_about_something_else(tmp_path, monkeypatch):
+    """ "Shall I send it?", then "Shall I let it?": the yes would have sent the message."""
+    b, _ = everything(tmp_path, monkeypatch)
+    b.plugins = test_plugins.plugins(tmp_path / "real", test_plugins.FakeCodex(wants=test_plugins.SEND))
+    said = []
+    assert "Shall I send it?" in owner(b, "message Abbas on WhatsApp that padel is at six")
+    monkeypatch.setattr(jmain, "_last_request", [time.time()])
+    jmain._tell_jobs(b, jmain.NullBus(), lambda text, **kw: said.append(text))
+    b.plugins.start("email Omar", (), b.plugins.apps()[0])
+    assert test_plugins.until(lambda: b.plugins._permit()) and not said
+    assert owner(b, "yes").startswith("confirmation : Sent to Abbas") and not b.plugins.claude.allowed
+    b.plugins.tell()
+    assert "Shall I let it?" in said[-1] and owner(b, "yes").startswith("plugin") and test_plugins.until(lambda: b.plugins.claude.allowed == [(True, "")])
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("explain how a price ceiling works", "-> board"), ("draw the forces on a block on a slope", "-> board"), ("sketch the graph of y = x squared", "-> board"),
+    ("why does a tariff cause welfare loss?", "-> board"), ("explain osmosis with a diagram", "-> board"), ("explain this graph", "-> screen"), ("explain this", "->"),
+    ("quiz me on price ceilings", "-> quiz"), ("what do my notes say about price ceilings?", "-> vault"), ("read me my notes on tariffs", "reading"),
+    ("remind me to draw a supply and demand diagram at 8 tonight", "reminder"), ("message Abbas on WhatsApp to draw the diagram", "-> pc (a message"),
+    ("look into tariffs", "research"), ("note this down: draw the tax diagram again", "my_note"), ("draw it again", "->"), ("wipe the board", "->")])
+def test_drawing_among_the_rest(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, said).startswith(whose) and (whose != "->" or "board" not in owner(brain, said))
+
+
+def test_3d_and_the_globe_among_everything_else(tmp_path, monkeypatch):
+    """Only what is about them is taken, and what is up is turned and closed with no model."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.solids.stage.window = lambda what: True
+    for said, whose in [("show me how a jet engine works", "model_3d"), ("take it apart", "model_3d: There"), ("turn it left", "model_3d: There"), ("what does the turbine do?", "model_3d: On its way"), ("turn it up", "quick_command volume"),
+                        ("what time is it?", ""), ("close the model", "model_3d: Gone"), ("how far is London?", "globe: London is"), ("and from Dubai?", "globe: London is"), ("zoom in", "globe: There"),
+                        ("go back to yourself", "globe: There"), ("show me a hologram of a bicycle", "-> pc (something to show"), ("show me the news from Japan", "-> pc (something to show"),
+                        ("show me how photosynthesis works", "-> board"), ("explain how a price ceiling works", "-> board"), ("show me how to turn on dark mode", "-> show_how"), ("how long does it take to get to London?", "")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and (got.startswith(("model_3d", "globe")) == whose.startswith(("model_3d", "globe"))), (said, got)
+
+
+def test_the_sky_among_everything_else(tmp_path, monkeypatch):
+    """The real sky is his only when it is asked about: his notes as stars, the globe and the 3D space station keep their own."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.heavens.stage.window = lambda what: True
+    for said, whose in [("show me the stars", "display"), ("show me tonight's sky", "heavens: Here's the sky"), ("I'm facing south-east", "heavens: Facing south-east"), ("what's that bright star?", "heavens: That's Sirius"), ("turn it up", "quick_command volume"),
+                        ("look left", "heavens"), ("what time is it?", ""), ("close the sky", "heavens: Gone"), ("when can I see the space station?", "heavens: I can't reach NASA"), ("show me the space station in 3D", "model_3d"), ("turn it left", "model_3d"),
+                        ("where is Mars?", "heavens"), ("where is London?", "globe"), ("zoom in", "globe"), ("what's the weather tonight?", ""), ("play some Queen", "quick_command")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and (got.startswith("heavens") == whose.startswith("heavens")), (said, got)
+
+
+def test_pictures_among_everything_else(tmp_path, monkeypatch):
+    """Asked for, talked through and put away with no model, and only what is about them is taken."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.pictures.stage.window = lambda what: True
+    for said, whose in [("show me pictures of the Petra treasury", "-> pc (something to show"), ("what does an okapi look like?", "-> pc (something to show"), ("play the GTA VI trailer", "-> pc (something to show"),
+                        ("show me my photos of Petra", "->"), ("explain osmosis with a diagram", "-> board"), ("play a video about osmosis on YouTube", "quick_command search_youtube")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and ("something to show" in got) == ("something" in whose), (said, got)
+    d = brain.local_route("show me pictures of the Petra treasury")
+    assert brain.answer("show me pictures of the Petra treasury", d).text == "Here are 6 pictures of the Petra treasury."
+    for said, whose in [("the second one", "pictures: There"), ("next", "pictures: There"), ("what time is it?", ""), ("next", "quick_command media"), ("close the pictures", "pictures: Gone")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and (whose.startswith("pictures") or not got.startswith("pictures")), (said, got)
+
+
+@pytest.mark.parametrize("talk", [
+    [("build me a vault for biology", "make_vault: Copy your Biology files"), ("open my physics report", "file"), ("they're in", "make_vault: There's nothing new")],
+    [("build me a vault", "make_vault: What is it for"), ("biology", "make_vault: Copy your Biology files")],
+    [("build me a vault", "make_vault: What is it for"), ("play some Drake", "quick_command"), ("what song is next?", "quick_command spotify")],
+    [("build me a vault for biology", "make_vault"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("go ahead", "confirmation : Sent to Abbas")],
+    [("open my physics vault", "-> pc"), ("what do my notes say about gas exchange?", "-> vault"), ("take notes on this physics lesson", "lesson")],
+    [("message Abbas on WhatsApp to build me a vault for biology", "-> pc (a message"), ("remind me to build a vault for biology at 8 tonight", "reminder")]])
+def test_making_a_vault_among_the_rest(tmp_path, monkeypatch, talk):
+    brain, _ = everything(tmp_path, monkeypatch)
+    for said, whose in talk:
+        assert owner(brain, said).startswith(whose), (said, owner(brain, said))

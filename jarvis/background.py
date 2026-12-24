@@ -1,0 +1,185 @@
+"""Longer jobs Claude does while Jarvis carries on: one at a time, the rest wait their turn, and he says how each one went at a
+good moment. research.py looks things up on the web this way, skills.py runs the user's own Claude skills.
+
+A job is a dict, kept in a file: "state" is waiting, running, done or failed ("asking" for a skill that needs an answer),
+"told" whether the user has heard how it went.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+KEEP = 30  # finished ones remembered
+
+
+class Background:
+    NAME, NOUN = "background", "the background work"  # in the console, and in a sentence there
+    START: dict = {}                    # what a job begins with
+    TO_SAY = ("done", "failed")         # states the user is to hear about
+
+    did = staticmethod(lambda what, files: None)  # told of a job that is done, and the files it made (deeds.py), set by Brain
+    on_jobs = staticmethod(lambda: None)  # the display can take another look at the queue (helpers.py)
+
+    def __init__(self, *, path: Path | None, user: str, quiet_from, quiet_until, now=datetime.now, away=lambda: False, muted=lambda: False):
+        from .headsup import _clock
+
+        self.path, self.user, self.now, self.away, self.muted = path, user, now, away, muted
+        self.quiet_from, self.quiet_until = _clock(quiet_from), _clock(quiet_until)
+        self.hold = lambda: False       # true while the user has something else to answer, or would take this for part of it
+        self.announce = None            # says something later, set by main: announce(text, card=...)
+        self.card: dict | None = None   # what goes with the last answer
+        self.jobs: list[dict] = []      # oldest first
+        self._stop = None               # stops the running job's Claude
+        self._closing = False
+        self._worker: threading.Thread | None = None
+        self._lock = threading.RLock()
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else []
+            self.jobs = [j for j in saved if isinstance(j, dict) and {"state", "asked"} <= set(j)]
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _do(self, job: dict):
+        """The work itself. It leaves the job in its next state, or raises."""
+        raise NotImplementedError
+
+    def _failed(self, job: dict, e: Exception):
+        raise NotImplementedError
+
+    def _tell(self, job: dict) -> str:
+        """How it went, which then counts as said."""
+        raise NotImplementedError
+
+    def resume(self):
+        """After a restart: see to what was cut off."""
+
+    def _age(self, job: dict) -> timedelta:
+        return self.now() - datetime.fromisoformat(job.get("ended") or job["asked"])
+
+    def busy(self) -> bool:
+        with self._lock:
+            return any(j["state"] in ("waiting", "running") for j in self.jobs) or bool(self._worker and self._worker.is_alive())
+
+    def _go(self):
+        if not self._worker:
+            self._worker = threading.Thread(target=self._work, name=self.NAME, daemon=True)
+            self._worker.start()
+
+    def _work(self):
+        while True:
+            with self._lock:
+                job = next((j for j in self.jobs if j["state"] == "waiting"), None)
+                if not job or self._closing:
+                    self._worker = None
+                    return
+                job.update(state="running", tries=job["tries"] + 1, began=self.now().isoformat(timespec="seconds"), **self.START)
+                job.pop("ended", None)
+                self._stop = None
+                self._save()
+            try:
+                self._do(job)
+            except Exception as e:
+                self._failed(job, e)
+
+    def _stopper(self, job: dict):
+        """For Claude to hand over the function that stops it."""
+        def on_start(stop):
+            with self._lock:
+                gone = not any(j is job for j in self.jobs) or self._closing
+                if not gone:
+                    self._stop = stop
+            if gone:  # cancelled while it was starting
+                stop()
+        return on_start
+
+    def stop_job(self, job: dict):
+        """Called with the queue locked. Only a running job (or a live permission question) owns the worker."""
+        stop = self._stop if job["state"] == "running" or job.get("permit") else None
+        if getattr(self, "_asked", None) and self._asked[0] is job:
+            self._asked = None
+        self.jobs.remove(job)
+        self._save()
+        return stop
+
+    def _save(self):
+        with self._lock:
+            finished = [j for j in self.jobs if j["state"] in ("done", "failed")]
+            for j in finished[:-KEEP]:
+                self.jobs.remove(j)
+            self.on_jobs()
+            if not self.path:
+                return
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                part = self.path.with_suffix(".part")
+                rows = [{k: v for k, v in j.items() if k != "_helper"} for j in self.jobs]
+                part.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+                part.replace(self.path)
+            except OSError as e:
+                print(f"({self.NOUN} couldn't be saved: {e})")
+
+    def _late(self) -> bool:
+        t, a, b = self.now().time(), self.quiet_from, self.quiet_until
+        return a <= t or t < b if a > b else a <= t < b
+
+    def take_results(self, since: float) -> list[tuple[str, str, str]]:
+        """Reserve the status alone. _tell would quote the result or open a question for an immediate answer."""
+        with self._lock:
+            found = []
+            for job in self.jobs:
+                if job["state"] not in self.TO_SAY or job.get("told"):
+                    continue
+                at = job.get("ended") or job.get("began") or job.get("asked")
+                try:
+                    old = at and datetime.fromisoformat(at).timestamp() < int(since)
+                except (ValueError, TypeError, OverflowError, OSError):
+                    continue
+                if old and not (job["state"] == "asking" and job.get("permit")):  # a live permission request has no end time
+                    continue
+                found.append((job["state"], job.get("name") or "", job.get("asked") or ""))
+                job["told"] = True
+            if found:
+                self._save()
+            return found
+
+    def still_asking(self, asked: str) -> bool:
+        with self._lock:
+            return any(j.get("asked") == asked and j["state"] == "asking" for j in self.jobs)
+
+    def tell(self):
+        """Say how one finished job went, if this is a good moment."""
+        if not self.announce or self._late() or self.away() or self.muted() or self.hold():
+            return
+        with self._lock:
+            job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"]), None)
+            if not job:
+                return
+            before, self.card = self.card, None
+            text, card = self._tell(job), self.card
+            self.card = before
+        if self.announce(text, card=card) is False:  # failed phone delivery: leave it for the return
+            with self._lock:
+                job["told"] = False
+                self._save()
+
+    def watch(self, every: float = 5):
+        """Pick up where he left off, then speak up as each one is done, for ever, on a thread of its own."""
+        def loop():
+            self.resume()
+            while True:
+                try:
+                    self.tell()
+                except Exception as e:
+                    print(f"[{self.NAME}] {e.__class__.__name__}: {e}")
+                time.sleep(every)
+        threading.Thread(target=loop, name=f"{self.NAME}-news", daemon=True).start()
+
+    def close(self):
+        """Jarvis is closing: stop Claude now. What becomes of the job is seen to next time (resume)."""
+        with self._lock:
+            self._closing, stop = True, self._stop
+        if stop:
+            stop()

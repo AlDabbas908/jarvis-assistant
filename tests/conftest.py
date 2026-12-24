@@ -1,0 +1,161 @@
+import functools
+import time
+
+import pytest
+
+
+def on_a_busy_computer(test):
+    """For a test that measures how fast something is: another test beside it can hold it up, so it may try three times."""
+    @functools.wraps(test)
+    def tried(*a, **k):
+        for left in (2, 1, 0):
+            try:
+                return test(*a, **k)
+            except AssertionError:
+                if not left:
+                    raise
+                time.sleep(0.5)
+    return tried
+
+
+@pytest.fixture(autouse=True)
+def no_real_vaults(monkeypatch, tmp_path_factory):
+    """He finds a Vaults folder in the home folder by himself, and whoever runs the tests may have one."""
+    monkeypatch.setattr("jarvis.vault_index.USUAL", tmp_path_factory.getbasetemp() / "no vaults")
+
+
+@pytest.fixture(autouse=True)
+def nothing_to_download(monkeypatch):
+    """What hears Arabic is 300 MB, and he would fetch it as soon as the voice loop starts."""
+    monkeypatch.setattr("jarvis.main._arabic_ears", lambda brain: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_voice_messages(monkeypatch):
+    """Voice notes in the browser tests can only come from our loopback WhatsApp page."""
+    from urllib.parse import urlsplit
+    from jarvis.whatsapp import WhatsApp
+
+    real = WhatsApp.voices
+
+    def voices(app, *args, **kwargs):
+        if urlsplit(app.site).hostname != "127.0.0.1":
+            pytest.fail("only the test page may supply WhatsApp audio")
+        return real(app, *args, **kwargs)
+    monkeypatch.setattr(WhatsApp, "voices", voices)
+
+
+@pytest.fixture(autouse=True)
+def no_real_clips(monkeypatch):
+    """ "Clip that" to the NVIDIA app on the computer of whoever runs the tests would save what is on their screen."""
+    monkeypatch.setattr("jarvis.actions.nvidia.BRIDGE", r"no NVIDIA app\none.exe")
+
+
+@pytest.fixture(autouse=True)
+def no_real_return(monkeypatch):
+    """Tests supply the session and call state. Never check the owner's desktop or audio processes."""
+    monkeypatch.setattr("jarvis.presence.session", lambda: (False, False))
+    monkeypatch.setattr("jarvis.welcome_back.on_call", lambda: False)
+    monkeypatch.setattr("jarvis.mac.native.session_state", lambda: (False, False))
+    monkeypatch.setattr("jarvis.mac.sound.on_a_call", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_downloads(monkeypatch, tmp_path):
+    """Even the file index refreshed after a tidy-up must stay out of the owner's folders."""
+    folder = tmp_path / "Downloads"
+    monkeypatch.setattr("jarvis.downloads_fs.downloads", lambda: folder)
+    monkeypatch.setattr("jarvis.downloads_log._workspace", lambda cfg: tmp_path)
+    monkeypatch.setattr("jarvis.files.usual_folders", lambda: [folder])
+    monkeypatch.setattr("jarvis.downloads_bin.location", lambda root: tmp_path / "Bin")
+    monkeypatch.setattr("jarvis.downloads_bin.recycle", lambda *a: pytest.fail("no real Recycle Bin or Trash"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_recordings(monkeypatch, tmp_path_factory):
+    """No real pixels, microphone, floating window, Videos folder or Recycle Bin, even for a voice-loop test."""
+    import sys
+
+    from jarvis import recording_files, windows_capture
+    from jarvis.actions.pc import ActionError
+    from jarvis.voice_in import Microphone
+
+    def blocked(*args, **kw):
+        raise ActionError("Screen recording is blocked in tests.")
+
+    monkeypatch.setattr(windows_capture, "pin", lambda target: target)
+    monkeypatch.setattr(windows_capture, "desktop", blocked)
+    monkeypatch.setattr(windows_capture, "_user", blocked)
+    monkeypatch.setattr(windows_capture, "_automation", blocked)
+    monkeypatch.setattr(windows_capture, "_cloaked", blocked)
+    monkeypatch.setattr(windows_capture.Capture, "__init__", blocked)
+    monkeypatch.setattr(recording_files, "videos", lambda: tmp_path_factory.getbasetemp() / "test videos")
+    monkeypatch.setattr(recording_files, "recycle", blocked)
+    monkeypatch.setattr(recording_files, "restore", blocked)
+    monkeypatch.setattr("jarvis.hud.recording.Sign.__init__", blocked)
+    open_mic = Microphone._open
+
+    def only_fake_microphones(self):
+        sd = sys.modules.get("sounddevice")
+        if sd is None or getattr(sd, "__file__", None):
+            return blocked()
+        return open_mic(self)
+
+    monkeypatch.setattr(Microphone, "_open", only_fake_microphones)
+
+
+@pytest.fixture(autouse=True)
+def no_real_party_covers(monkeypatch):
+    """Never ask a real music player or Spotify's image server for artwork."""
+    def blocked(*args, **kwargs):
+        pytest.fail("Use a stand-in for album covers.")
+
+    monkeypatch.setattr("jarvis.mac.cover.osa", blocked)
+    monkeypatch.setattr("jarvis.mac.cover.HTTPSConnection", blocked)
+
+
+@pytest.fixture(autouse=True)
+def no_real_outlook(monkeypatch):
+    """Nor may they start his Outlook, or read what is in it."""
+    try:
+        import pywintypes
+        try:
+            import win32com.client
+        except EOFError:  # the tests beside this one were just writing its list of programs
+            time.sleep(1)
+            import win32com.client
+    except ImportError:
+        return
+    for name in ("Dispatch", "GetActiveObject"):
+        real = getattr(win32com.client, name)
+
+        def reach(program, *a, real=real, **k):
+            if str(program).lower().startswith("outlook"):
+                raise pywintypes.com_error(-2147221005, "Invalid class string", None, None)
+            return real(program, *a, **k)
+        monkeypatch.setattr(win32com.client, name, reach)
+
+
+@pytest.fixture(autouse=True)
+def no_real_keychain(monkeypatch):
+    """Whoever runs the tests may be signed in to GitHub with their own Jarvis."""
+    monkeypatch.setattr("jarvis.github.Keychain.read", lambda self: "")
+    monkeypatch.setattr("jarvis.github.Keychain.write", lambda self, value: None)
+    monkeypatch.setattr("jarvis.github.Keychain.clear", lambda self: None)
+
+
+@pytest.fixture
+def on_a_pc(monkeypatch):
+    """For tests of what he says or does on a Windows PC, so that they mean the same when they're run on a Mac."""
+    import inspect
+    import sys
+
+    import jarvis.main  # noqa: F401  so that what uses it is there
+
+    for name, module in list(sys.modules.items()):
+        if name.startswith("jarvis") and getattr(module, "IS_MAC", None) is not None:
+            monkeypatch.setattr(module, "IS_MAC", False)
+            for _, thing in inspect.getmembers(module, inspect.isclass):
+                usual = getattr(thing.__init__, "__kwdefaults__", None)
+                if usual and "mac" in usual:
+                    monkeypatch.setitem(usual, "mac", False)

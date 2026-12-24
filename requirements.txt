@@ -1,0 +1,21 @@
+pyyaml>=6.0
+numpy>=1.26
+sounddevice>=0.5
+faster-whisper>=1.2
+av>=14                # trims game clips; speech recognition brings it along anyway
+kokoro-onnx>=0.6.1
+piper-tts>=1.3
+openwakeword>=0.6
+pyttsx3>=2.98
+psutil>=5.9
+pillow>=10.0        # screenshots, for using the screen
+pywin32>=306; sys_platform == "win32"   # Outlook (classic desktop app) through COM
+comtypes>=1.4; sys_platform == "win32"    # moves sound between the speaker and the headset
+cryptography>=42        # seals what goes to your phone, so that only the phone can read it
+websocket-client>=1.8   # talks to the Chrome that reads Toddle
+pypdfium2>=4.30         # reads the PDFs among your notes
+tzdata; sys_platform == "win32"   # "what time is it in London?"
+livekit>=1.4; sys_platform == "darwin"   # its echo canceller, so he doesn't hear himself through the Mac's own speaker
+pyobjc-framework-Quartz>=11; sys_platform == "darwin"               # windows, keys and the mouse on a Mac
+pyobjc-framework-ApplicationServices>=11; sys_platform == "darwin"  # other apps' windows on a Mac
+pyobjc-framework-EventKit>=11; sys_platform == "darwin"             # the calendar on a Mac

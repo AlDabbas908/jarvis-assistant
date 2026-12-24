@@ -1,0 +1,871 @@
+# Jarvis configuration. Edit this file to change models, voice or behaviour.
+# Model slugs come from `codex debug models` (run it after `codex login` to see
+# what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
+
+assistant_name: Jarvis
+user_name: sir            # how Jarvis addresses you
+user_real_name: ""        # your first name, e.g. Mohammed. Jarvis uses only this, never a name from your account
+notes_file: ./notes.md    # your names and facts (teachers, friends, places). Never committed, but its text is
+                          # sent to ChatGPT or Claude with each request so the model knows who you mean.
+not_used: []              # what the guide and his tips leave out, by its name in jarvis/guide.py, e.g. [play, song, dj, gta] without Spotify
+name_correction: 0.8      # fix misheard names from your notes (0.7 = eager, 0.9 = cautious, 0 = off)
+
+codex:
+  enabled: true           # false = no ChatGPT, for someone with only a Claude plan: Claude answers everything
+  command: codex          # path to the Codex CLI if it is not on PATH
+  workspace: ./workspace  # folder Codex works in (created on first run)
+  timeout_seconds: 300
+  history_turns: 6        # past exchanges sent along for context
+  app_server: true        # keep one Codex running and speak answers as they stream in (fastest).
+                          # false = start a fresh `codex exec` for every request (the old way)
+
+# Claude, alongside ChatGPT. It runs through Claude Code signed in with your own Claude plan (install it, run
+# `claude` once and sign in). If it isn't installed or signed in, ChatGPT answers everything.
+# Each route below names a model on both: `model` on ChatGPT, `claude` on Claude. `prefer` says which goes first:
+# chatgpt, claude, or balanced (whichever plan has more left). Name one yourself with "ask Claude to ...".
+# Fable is the strongest Claude and has a weekly limit of its own, on the plans that include it. If yours doesn't, or once
+# switch_at percent of that limit or of your plan is used, Sonnet (effort low) or Opus (anything higher) stands in for it.
+claude:
+  enabled: true
+  command: claude         # path to Claude Code if it is not found
+  timeout_seconds: 300
+  switch_at: 80           # once a plan is this % used, its requests go to the other one, if that has more left
+
+# Your Claude projects (claude.ai/code), by voice: "how's the Website project going?", "tell the Website project to
+# fix the login page". Give each a name and the session link of its main conversation, claude.ai/code/session_...
+# (ask Claude in that project for it; the project's own page address won't work). `Jarvis: auto` takes the link from
+# project_links.yaml on GitHub, where Claude keeps it current: it changes whenever the conversation is replaced.
+# With one on auto, the other projects in that file are linked too.
+projects:
+  links: {}               # e.g. {Website: "https://claude.ai/code/session_0123abc", Physics: "session_0456def"}
+  model: sonnet           # reads the conversation to answer you
+  confirm: true           # read the message back and wait for your yes before sending it
+  report_back: true       # after sending, look for the answer for about 20 minutes and say it when it comes
+  screens: true           # "open project Website" puts it on the display: progress, threads, next steps, suggestions
+  refresh_hours: 6        # read them again when older than this while you use the computer. 0: only when you open one
+  preview: {model: opus, effort: medium}  # draws "show me what suggestion two would look like"
+
+# Improving himself: when something goes wrong or you're getting nowhere, Jarvis asks "Might I suggest this to the
+# Jarvis project, sir?" and on your yes sends it what happened. That needs Jarvis's own project under `projects:` above.
+# Without one, a copy installed from a release offers to report it on the public GitHub page it came from. He shows you what he
+# would send, with private things left out, and nothing is public until you press Create there yourself, or until you say yes if
+# you have signed in to GitHub with him (below).
+suggestions:
+  enabled: true
+  project: ""             # the project to tell, if it isn't listed under Jarvis's name
+  github: ""              # another GitHub page to report on, as owner/name. Never used while Jarvis's own project is linked
+  wait_minutes: 10        # at least this long between offers (an hour for GitHub). Say "suggest that to the project" or "report this" any time
+
+# "Sign in to GitHub", or do it in the first-run setup: then your yes is enough to post a report, and he can offer a change to himself.
+# He shows a code, you type it on GitHub's own page. The sign-in stays in Windows Credential Manager or the Mac's keychain. "Sign out of
+# GitHub" ends it. client_id is the public number of the app registered with GitHub for this, which is no key. Empty: no sign-in.
+github:
+  client_id: Ov23lihySXtSTWHhZxbS
+
+# "Change yourself so that timers show the seconds": he changes a copy of himself, tests it, and shows you all of it. On your yes he offers it
+# to the people who make him, as a pull request on their public GitHub page. Only ever when you ask, and only in a copy that reports there.
+changes:
+  enabled: true
+  route: coding           # which of the routes below writes it
+  minutes: 30             # the longest that may take, and the tests again as long
+
+# The router is one quick, cheap call that picks a route for each request.
+router:
+  mode: hybrid            # hybrid = decide on the PC when obvious, else ask the router model
+                          # llm = always ask the router model, rules = keywords only (no extra call)
+  model: gpt-6-luna
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude
+  fallback_route: chat    # used when the router fails or is unsure
+  short_request_words: 8  # short requests with no coding/writing/reasoning words go straight to chat
+  answer_while_routing: true  # when the router model is asked, start the chat answer at the same
+                          # time and keep it if the router picks chat (saves the router's seconds).
+                              # PC jobs are planned early the same way, and so are short remarks that may be one
+
+# Each route maps a kind of request to a model.
+# description: what the router reads to decide.
+# keywords: phrases that force this route without asking the router.
+# sandbox: read-only (just answer) or workspace-write (may create files in workspace).
+# ack: what Jarvis says while a slow model works (one is picked at random, not one he said lately;
+#   those starting with "~" are jokes and follow personality.humour below). Routes
+#   without one get a stock "One moment, sir" if the answer takes more than a second or two.
+# claude: the Claude model for the same work: sonnet, opus or fable (always the newest), or a full model name.
+#   Leave it out to keep a route on ChatGPT. fast has no effect on Claude.
+# fast: use Codex Fast mode (works with GPT-6.3 Astra and GPT-6.2 Sol). Answers come
+#   quicker but use more of your ChatGPT allowance. Set to false to save allowance.
+routes:
+  chat:
+    description: Small talk, quick facts, simple questions, short everyday help.
+    model: gpt-6.2-sol
+    effort: low
+    claude: {model: fable, effort: low}  # begins to answer in under a second, where Opus took nearly four
+    prefer: claude
+    sandbox: read-only
+    fast: true
+  pc:
+    description: Doing something on this PC or in Outlook rather than just answering. Opening, closing or switching apps, folders, settings and websites, typing, keys, volume, music, screenshots, locking. Using the mouse and keyboard inside any app or website, and questions about what is on the screen. Reading, searching, writing, replying to or sending email, and checking or adding calendar events.
+    model: gpt-6.2-sol    # writes the plan of actions (and any email text); Jarvis does the rest
+    effort: low
+    claude: {model: fable, effort: low}
+    prefer: balanced
+    sandbox: read-only
+    fast: true
+    keywords: ["in outlook", "my inbox", "on my calendar", "to my calendar"]
+    ack:
+      - "Right away, {user}."
+      - "On it."
+      - "Working on it."
+      - "At once, {user}."
+      - "Seeing to it now."
+      - "Certainly, {user}."
+      - "Leave it to me, {user}."
+      - "As you wish, {user}."
+      - "Of course, {user}."
+      - "~On it. I live to click things."
+      - "~Right away, {user}. My schedule was wide open."
+  writing:
+    description: Drafting or rewriting emails, messages, summaries, explanations or anything longer than a few sentences.
+    model: gpt-6.3-astra
+    effort: low
+    claude: {model: fable, effort: medium}
+    prefer: claude
+    sandbox: read-only
+    fast: true
+    ack:
+      - "On it, {user}."
+      - "Drafting now."
+      - "Leave it with me."
+      - "Putting it into words, {user}."
+      - "Let me find the right words."
+      - "Writing that up now, {user}."
+      - "I'll have a draft for you shortly."
+      - "~Sharpening my pencil, {user}."
+      - "~Drafting now. Shakespeare had more time, but I'll manage."
+  coding:
+    description: Writing, fixing or explaining code, scripts, spreadsheet formulas or terminal commands.
+    model: gpt-6.3-astra
+    effort: medium
+    claude: {model: fable, effort: medium}
+    prefer: claude
+    sandbox: workspace-write
+    keywords: ["write a script", "write code", "in python", "debug"]
+    fast: true
+    ack:
+      - "Working on the code now."
+      - "Spinning up the code, {user}."
+      - "Writing it now, {user}."
+      - "Let me work through the code."
+      - "On it. Code coming up."
+      - "Getting to work on that, {user}."
+      - "~Writing it now. Try not to look over my shoulder."
+      - "~Working on it. If it compiles first time, act surprised."
+  reasoning:
+    description: Hard problems that need careful step-by-step thinking, maths, planning, tricky decisions, analysis.
+    model: gpt-6.3-astra
+    effort: high
+    claude: {model: fable, effort: high}
+    prefer: balanced      # the most demanding route, so it goes to whichever plan has more left
+    sandbox: read-only
+    keywords: ["think hard", "think carefully", "reason through"]
+    fast: true
+    ack:
+      - "Let me think that through, {user}."
+      - "Give me a moment. This one deserves proper thought."
+      - "Thinking it over carefully, {user}."
+      - "Let me work through this properly."
+      - "Running through the possibilities, {user}."
+      - "That needs some careful thought. One moment."
+      - "~A proper challenge at last. Give me a moment, {user}."
+      - "~Thinking hard. You may hear the fans."
+
+# Jarvis's hands: things it does on the PC and in Outlook (the pc route above).
+# Obvious commands ("open Spotify", "volume up", "check my email", "what's on my calendar")
+# run instantly with no ChatGPT call. Anything else on the pc route is planned by its model
+# from a fixed list of actions; the model never runs commands itself.
+# Sending email, closing apps and shutting down always wait for you to say "yes".
+actions:
+  enabled: true
+  route: pc               # the route whose requests become actions
+  outlook: true           # needs the classic Outlook desktop app (not "new Outlook")
+  email: true             # false = only the calendar, on a Mac
+  show_drafts: false      # false = he writes emails out of sight and reads them back; they wait in Drafts for your yes, and "show me
+                          # the email" opens one. true = each one opens in a window
+  confirm_seconds: 120    # how long a "Shall I send it?" waits for your yes
+  # Using the screen: Jarvis looks at your main monitor and clicks, types and scrolls in any app.
+  # Claude Opus does this, however much of the plan is used; ChatGPT (`model`) steps in only if Claude can't answer.
+  # Each look sends it a screenshot of the whole screen and uses some of your allowance.
+  # Move the mouse, press Esc or say "Hey Jarvis" to stop him. He asks before sending, buying or deleting.
+  screen:
+    enabled: true
+    claude: {model: opus, effort: low}
+    prefer: claude        # chatgpt = the other way round
+    model: gpt-6.2-sol
+    effort: low
+    fast: true
+    max_steps: 25         # looks at the screen before he gives up
+    max_seconds: 300
+  # Your own browser profiles, for a PC with several people's. Give each a name you'd say and the email address it
+  # is signed in to: "open my school profile", "open Toddle in my school profile". Its sites always open in it.
+  # If that profile isn't on this PC, Jarvis says so rather than opening someone else's.
+  profiles: {}            # e.g. {school: {account: me@myschool.edu, sites: [toddleapp.com, classroom.google.com]}}
+
+# Where sound comes out: "put it on the speaker", "back to my headset", "play some Drake on the JBL". Asking for music
+# moves sound to the speaker by itself, unless you have just said where you want it (for 2 hours) or a game is running.
+# Name your devices as Windows' sound settings do, or part of it, the one you like best first.
+sound:
+  enabled: true
+  speakers: []            # e.g. [JBL Clip 5, Samsung]
+  headphones: []          # e.g. [Sony WH-1000XM5]
+  music_to_speaker: true  # false = only when you say so
+
+# "Open GTA VI": opens the game if this PC has it, or PS Remote Play, and plays your Spotify in place of the car radio.
+# Only Spotify's own volume changes, never the PC's. "Open GTA 6 without music" skips it.
+gta:
+  enabled: true
+  playlist: ""            # one of your Spotify playlists, by name. "" = carry on with whatever Spotify had on
+  spotify_volume: 100
+  music: true             # false = only when you mention music
+  open_with: ""           # an app's name or an address (steam://...), if he should open GTA VI some other way
+
+# Toddle, your school site: "what's due this week?", "what lessons do I have tomorrow?", "any tests coming up?".
+# Say "sign in to Toddle" once and sign in, by hand, in the window he opens. That is Jarvis's own Chrome, kept apart
+# from yours (in workspace/chrome). He can only read there: he never submits, marks as done or posts anything.
+toddle:
+  enabled: true
+
+# Highlighted text: "explain this", "translate this", "read this to me", "fix the grammar in this".
+# The highlighted text goes to ChatGPT or Claude with the request, except for reading aloud. The clipboard
+# is put back afterwards, and what is on it goes to them only when you say "what I copied".
+selection:
+  enabled: true
+
+# What you copied today: "paste the link I copied before lunch", "what did I copy today?", "forget what I copied".
+# Only ever in memory: not saved, not in the debug log, shown to no model, and gone at the end of the day (4 AM) or when he closes.
+# Passwords, codes and card numbers are left out, and so is anything from a password manager, a terminal or a private window.
+copied:
+  enabled: true
+  keep: 200               # things, at most
+
+# Reading aloud: "read this page to me", "read me my notes on enzymes", then "pause", "skip ahead", "faster", "where were we?".
+# It all happens on this PC. What was read lately and how far he got is kept in workspace/reading.
+reading:
+  enabled: true
+
+# Questions about what you can see: "what does this error mean?", "help me with this question", "explain this graph".
+# Jarvis looks once at the monitor you're using and answers. He clicks nothing. The picture goes to Claude (ChatGPT
+# if Claude can't answer) and is deleted from this PC straight after.
+# "Let me circle something" freezes the screen so that you can draw round what you mean with the mouse (circle: false = off).
+screen_help:
+  enabled: true
+  circle: true
+  claude: {model: fable, effort: low}
+  model: gpt-6.3-astra
+  effort: low
+  prefer: claude
+
+# A photo from your phone: tap the camera on his page there, take or pick one, and ask: "did I get this right?", "what does this
+# menu say?", "add these to my calendar" (he shows you the list and asks first). It goes to Claude (ChatGPT if Claude can't answer),
+# is never saved on this computer, and is dropped ten minutes after you last asked about it.
+photos:
+  enabled: true
+  claude: {model: fable, effort: medium}
+  model: gpt-6.3-astra
+  effort: medium
+  prefer: claude
+
+# "Show me how to turn on dark mode", "where do I click to export this?": Jarvis circles the next thing to click on your own
+# screen, waits until you have clicked it, then circles the next. He clicks nothing himself. Every circle is checked twice, and
+# if he still isn't sure he says so and circles nothing. Each step sends one or two pictures of the monitor you're using to Claude.
+show_how:
+  enabled: true
+  claude: {model: opus, effort: low}
+  model: gpt-6.2-sol
+  effort: low
+  prefer: claude
+
+# The whiteboard: "explain how a price ceiling works", "draw the forces on a block on a slope", "sketch y = x squared minus
+# 4". Jarvis draws on his display as he talks. The model picks the diagram and the words; Jarvis works out where every line
+# goes and checks what is said against it. If that doesn't add up he explains in words, as a wrong diagram is worse than none.
+whiteboard:
+  enabled: true
+  claude: {model: fable, effort: low}
+  model: gpt-6.2-sol      # draws right more often than Astra, and sooner
+  effort: low
+  prefer: claude
+
+# Your files, by voice: "find the chemistry PDF I downloaded yesterday", "open my latest English essay". He looks at
+# names, types, dates and folders, on this PC, and opens or shows files. He never moves or deletes one.
+files:
+  enabled: true
+  folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
+
+# Jobs on your files, by voice: select some in their folder and say "turn these into one PDF", "make this small enough to email" or
+# "rename these to Petra trip". What he makes is a new file beside yours. "Undo that" gives renamed files their old names back.
+file_jobs:
+  enabled: true
+
+# What Jarvis knows about you: when you mention something lasting ("I play padel on Sundays", "I like short answers") he
+# keeps it, on this PC (workspace/.jarvis_memory.json) and your other one if you share it (see sharing), and uses it from then on. Passwords, health, money, religion
+# and the like are never picked up. Say "what do you know about me?", "forget that", "stop learning about me".
+memory:
+  enabled: true
+  learn: true             # false = keep and use what he knows, but pick up nothing new
+  model: gpt-6-luna       # picks out the facts, after a conversation in which you said something about yourself
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude
+
+# The same memory on your two computers: what he knows about you, notes.md, your spoken notes, timers, reminders and repeating
+# jobs. Off until you say "share your memory with my other computer" to him on each. It goes straight between the two through
+# Syncthing, in a private folder shared with that one computer and nobody else (workspace/shared-memory). A reminder goes off
+# once, on the computer you used last. A job that does something runs on the computer you set it on. Sign-ins aren't shared.
+sharing:
+  enabled: true
+  work_together: true     # "open this page on my Mac", "send this file to my PC": each can have the other do things, once you
+                          # have said yes to that on both. It goes the same way, sealed so that no other computer can join in
+
+# Messages: "message Abbas on WhatsApp that padel is at six", "tell Omar on Discord I'm on my way". WhatsApp goes through
+# WhatsApp Web in Jarvis's own Chrome: the first time, he shows its code for you to scan with your phone. He sends only
+# after you say yes. On Discord he types the message in the chat and you press Enter, as Discord bans accounts that let a
+# program send for them. He finds people by name in each app, and keeps who that was in contacts_file, on this PC only.
+messages:
+  enabled: true
+  whatsapp: true
+  read: true              # "any new WhatsApps?", "what did Abbas say?", and new ones in your briefing. Only when you ask
+  alerts: true            # "tell me when Abbas messages me". Nobody is watched until you pick them. While someone is, WhatsApp
+                          # stays open in the background (about 650 MB of memory), except during games
+  discord: true
+  default: whatsapp       # when you don't say which
+  undo_seconds: 5         # after your yes, how long you can still stop a WhatsApp message or an email ("undo", Esc or the button); 0 = send at once
+  country_code: ""        # for numbers said the local way, like 079 123 4567: your country's, e.g. 962 for Jordan
+  contacts_file: ./contacts.md
+
+# "Who needs a reply?" and "What should I say back?". He looks at WhatsApp and Outlook only when you ask, never opens a chat with
+# something new in it, and has ChatGPT or Claude write the replies. Nothing is sent until you say yes to it.
+replies:
+  enabled: true
+  days: 4                 # how far back someone can be waiting
+
+# "Find a time for padel with Omar and Sara this week". He looks at when you are free, asks each of them on WhatsApp after your yes to
+# each message, and has ChatGPT or Claude work out from their answers which time suits everyone. Then he offers to put it on your
+# calendar and to tell them. Their words are not kept, only who can come when, in the workspace folder of this computer.
+find_time:
+  enabled: true
+
+# Email heads-ups: "watch for an email from Mr Tamer", and he says so when one comes. Nobody is watched until you pick them.
+# Meanwhile he looks at your inbox every minute, with Outlook running out of sight.
+mail_alerts:
+  enabled: true
+
+# Watching web pages: "tell me when this drops below 50" with the page open, or "tell me when tickets for Coldplay in Abu Dhabi go
+# on sale" and he finds it. He looks once an hour (every 15 minutes for tickets and stock), only while he is running, and tells
+# you once, on your phone if you're out. He only looks: he never buys or signs in, and he leaves sites alone that don't allow it.
+page_watch:
+  enabled: true
+
+# Pictures and videos on his own screen: "show me pictures of Petra", "what does an okapi look like?", "show me a video about volcanoes".
+# Pictures come from Wikipedia and Openverse (free, no key). Claude finds the videos, which play in YouTube's own player.
+pictures:
+  enabled: true
+  model: sonnet           # finds the videos
+
+# Things in 3D on his own screen, made of light: "show me how a jet engine works", "show me a human heart in 3D". They turn, come apart
+# and have every part named. Ten are drawn already. For anything else ("a hologram of a bicycle") a model describes the shapes, which
+# takes about half a minute.
+models_3d:
+  enabled: true
+  claude: {model: fable, effort: low}
+  model: gpt-6.2-sol
+  effort: low
+  prefer: claude
+
+# He becomes a globe: "how far is London?", "where is Kyoto?", "show my trips on the globe", "show me the news from Japan".
+# Towns, countries and distances are on this computer. Only the news is looked up, in Google News.
+globe:
+  enabled: true
+  news: true
+
+# Tonight's sky, as it is over the house: "show me tonight's sky", "what's that bright star in the west?", "when can I see the space station?".
+# All of it is worked out on this computer. Only the space station's path is fetched, from NASA, when you ask about it and at most once a day.
+heavens:
+  enabled: true
+
+# New playlists: "make me an hour of calm study music", then "less piano". Spotify picks the songs from what you like, through the
+# Spotify connector on your Claude account (in Claude: Settings, Connectors, Spotify). It takes Spotify Premium. He can only make
+# playlists and change the ones he made: your own playlists and Liked Songs can't be touched this way.
+playlists:
+  enabled: true
+  model: fable            # works Spotify's connector, and knows which songs are the piano ones
+  effort: low
+
+# Talking to him from your own phone: "connect my phone", then point its camera at the code on his display. It needs Tailscale
+# (free) on this computer and on the phone, signed in to the same account. Only that account and that phone get in, and nothing
+# listens until you connect one. "Disconnect my phone" locks it out at once.
+# Once you tap "Turn on alerts" there, reminders, timers and heads-ups go to the phone when you're away from the computer.
+# Apple or Google passes them on without being able to read them.
+# "Set up my iPhone button" lets you call him with one press.
+phone:
+  enabled: true
+  alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
+
+# Pipelines: tasks Jarvis has learned from you. Once the same kind of PC or Outlook task has worked
+# a few times he saves how it's done, so next time it's quicker and done your way. Fixed steps then run
+# with no ChatGPT call; emails are still written fresh, following what he learned from your corrections.
+pipelines:
+  enabled: true
+  auto_learn: true        # false = only the ones you teach him ("when I say school time, open Toddle and Outlook")
+  learn_after: 2          # how many times a task has to work before he learns it
+  model: gpt-6.2-sol      # writes up a pipeline in the background: one short call each time he learns or refines one
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: chatgpt
+  file: ./pipelines.json  # never committed. It holds recent requests and drafts he learned from, so keep it private
+
+# Game mode: while a game fills the screen he keeps answers short, leaves the graphics card alone and saves news
+# that can wait for when you finish. Timers and reminders still sound. "Game mode on" / "off" to override it.
+game_mode:
+  enabled: true
+  short_replies: true
+  hold_news: true         # keep project answers and the like until the game ends. "What did I miss?" reads them
+  speech: cpu             # cpu = hear you on the processor during a game, about a second slower. same = no change
+  captions: true          # his answers in a small box over the game. Left out by itself in games with an anti-cheat
+  captions_place: top right   # or top left, bottom right, bottom left. "Move your answers to the bottom left" changes it too
+  games: []               # programs he should treat as games but doesn't, e.g. [mygame.exe]
+  not_games: []           # and ones he wrongly takes for games
+
+# Game clips: "clip that" saves the last 30 seconds of your game, "clip the last two minutes", "send that clip to Omar on
+# Discord". The NVIDIA app does the recording, so it needs an NVIDIA card, that app, and In-Game Overlay switched on in it
+# (Settings, Features). Clips go where the app keeps its videos.
+clips:
+  enabled: true
+  seconds: 30             # how much, unless you say
+  keep_ready: true        # turn NVIDIA's Instant Replay on when a game starts and off when it ends. "Clips off" stops that
+  send_mb: 15             # size of the copy that is sent, which Discord and WhatsApp both take without a paid plan
+
+# Missed lines: "what did he just say?" in a film, a video or a call, then "play it again" or "before that". Say "catch what I miss" first: it is off
+# until then, and again each time Jarvis starts. He keeps the last minute of what this PC plays, in memory only, and turns it into words here on
+# the PC. "Hearing this PC" shows on the HUD for as long as it is on; click it, or say "stop catching what I miss". Windows only.
+missed_lines:
+  enabled: true           # false = no such thing. true only means you can turn it on
+
+# Hand gestures at the webcam: "turn on hand gestures", then wave to dismiss him, or hold up a palm to pause the music. The camera
+# stays off until you say that, and in games, calls and on the lock screen. The picture is looked at on this computer and never
+# saved or sent anywhere. "Camera on" shows on the HUD for as long as it is; click it, or say "hand gestures off".
+gestures:
+  enabled: true           # false = no such thing. true only means you can turn them on
+  camera: ""              # part of a camera's name, if he picks the wrong one
+
+# Spoken quizzes: "quiz me on chemistry", "ten questions on supply and demand from my notes". One question at a time,
+# your spoken answers marked, and topics you got wrong come back in later rounds. Results stay on this PC, in the workspace.
+quiz:
+  enabled: true
+  level: IB Diploma       # what questions are set at, unless you ask for another. "" = whatever suits
+  questions: 5            # in a round, unless you say how many
+  notes_folder: ""        # your revision notes (.md, .txt, .docx), e.g. C:/Users/you/Vaults, or a list of folders. The passages
+                          # on what you asked for are sent to ChatGPT or Claude to write the questions. Files are only read
+  model: gpt-6.2-sol
+  effort: low
+  fast: true
+  claude: {model: fable, effort: low}
+  prefer: claude
+
+# Debates: "argue with me about zoos", "homework should be banned, prove me wrong". He takes the other side in short answers,
+# with no "Hey Jarvis" in between, and "who won?" ends it with which of your arguments held up. Nothing of it is kept.
+debate:
+  enabled: true
+  level: IB Diploma       # what he pitches it at. "" = whatever suits
+  model: gpt-6.2-sol
+  effort: low
+  fast: true
+  claude: {model: fable, effort: low}
+  prefer: claude          # starts answering soonest
+  verdict:                # who judges your arguments at the end
+    effort: medium
+    claude: {model: fable, effort: medium}
+
+# Chess: "Ultron, play me at chess". Moves are said ("knight to f3") or clicked on the board. No model calls.
+chess:
+  enabled: true
+  level: ""               # easy, medium or hard. "" = Ultron plays as well as he can, Jarvis and Friday go easier
+  seconds: 1.5            # how long he may think about a move
+
+# Your notes: "what do my notes say about ionic bonding?", "which note covers elasticity?", then "open it". He answers only
+# from them, says which note it was, and says so when they don't cover it. The passages that match your question go to
+# ChatGPT or Claude. Notes are only read, never changed; the index he makes of them stays in the workspace.
+# Left out: past papers, other people's work ("Work/Ryan - ..."), and folders starting with _ or a dot.
+vaults:
+  enabled: true
+  folders: []             # e.g. [C:/Users/you/Vaults]. Empty = the quiz's notes_folder, or a folder called Vaults in your home folder. .md, .txt, .docx, .pptx and .pdf
+  my_name: ""             # the name on your own work in a shared vault, if it isn't your user_real_name or short for it
+  model: gpt-6.2-sol
+  effort: low
+  fast: true
+  claude: {model: fable, effort: low}
+  prefer: claude
+  # Vaults he makes for you: "build me a vault for biology from my Bio notes folder", then "add these files to my biology vault". Linked
+  # notes in which every point names the file it came from. What is in the files goes to ChatGPT or Claude; the files stay as they are.
+  build:
+    enabled: true
+    folder: ./vaults      # in Jarvis's own folder. Updating him leaves it alone, and he never deletes a vault
+    ask_above_words: 40000  # about 130 pages: he says how much of your plan it takes, and waits for a yes, before more than this
+    model: gpt-6.3-astra
+    effort: medium
+    claude: {model: opus, effort: medium}
+    prefer: claude
+
+# Voice typing: say "start typing" and what you say is typed wherever the cursor is, in any app, until "stop typing".
+# "Comma", "full stop", "question mark", "new line" and "new paragraph" work, and "scratch that" takes the last bit back.
+dictation:
+  enabled: true
+  idle_seconds: 60        # stops by itself after this long without a word (0 = never)
+  # For a sentence or two: hold this key, talk, let go, and it is typed. A quick press, or one with another key, does what it always did.
+  hold_key: auto          # auto (right ctrl, or right option on a Mac), another such as "right alt" or "f9", or off
+  keep: 50                # "show me my dictations", "copy my last dictation": the last 50 from two weeks, on this computer only (0 = none)
+
+# "What did we talk about yesterday?", "what did you tell me about padel rackets?" He looks in the debug log (below), which stays on this
+# computer, so he remembers as many days as `debug_log: keep_days`. What he finds goes to ChatGPT or Claude with your question.
+# "Forget what we talked about yesterday" deletes it from there.
+past_conversations:
+  enabled: true
+
+# Your day in under a minute: say "good morning" (the first time each day) or "brief me". No ChatGPT or Claude call.
+# At night, "wrap up my day" or "I'm going to bed" is shorter: tomorrow, what's due, your next IA step and your alarm.
+briefing:
+  enabled: true
+  good_morning: true      # false = only when you ask for it, so not for "good morning" or "I'm going to bed" either
+  prepare: true           # look things up in the background before you ask, so he can start at once. Never during a game
+  include: [weather, calendar, school, email, whatsapp, reminders]  # school = Toddle, if you use it
+
+# Heads-ups: Jarvis speaks first, before a calendar event and when schoolwork is nearly due and not handed in.
+# Events need classic Outlook (started in the background if it's closed); schoolwork needs Toddle. Change them by voice too:
+# "warn me 20 minutes before my meetings", "stop the homework heads-ups".
+headsup:
+  enabled: true
+  events: true
+  event_minutes: 10       # how long before each event
+  schoolwork: true        # once in the evening, and once more two hours before it's due
+  schoolwork_at: "19:00"
+  quiet_from: "23:00"     # nothing about schoolwork between these
+  quiet_until: "07:00"
+
+# After a local return, say one line only if there's news. Shares quiet hours with heads-ups. Off for now: while on, it holds back other
+# news until he has spoken, and that hasn't been tried for real yet. "Welcome me back" turns it on, "stop welcoming me back" off.
+welcome_back:
+  enabled: false
+  minutes: 20
+
+# Jobs that repeat: "every Sunday at 6, check my Gmail", "remind me every day at 9 PM to take my medicine". Set, changed and
+# stopped by voice, and kept in the workspace folder. Anything sent to someone still asks you first, each time.
+repeats:
+  enabled: true
+
+# Messages that go later: "message Omar on WhatsApp tomorrow at 9 that ...", or "send it at 6" once one is read back. He reads
+# out who, when and every word, and sends it by himself then only after your yes, from the computer you set it on, once. If he
+# wasn't running at that time he asks first. "What's waiting to go?", "make it 8", "cancel the message to Omar". Discord can't
+# be sent for you, so there he offers to put it in the chat. Kept in the workspace folder.
+send_later:
+  enabled: true
+
+# Habits: when you open the same things or ask him the same at about the same time again and again, he offers to do it for you
+# from then on, as one of the jobs above. He never starts without a yes, and a no is for good. He notes only the names of
+# programs and well-known websites and what you asked him, with the time, in the workspace folder of this computer, for four
+# weeks. No ChatGPT or Claude call. "What habits have you noticed?", "forget my habits", "stop noticing my habits".
+habits:
+  enabled: true
+  offer_days: 3           # at most one offer in this many days
+
+# Your own newspaper, The Daily Jarvis: "show my newspaper", "print my paper", or "every day at 7, print my paper".
+# One page with your lessons, what is due, the weather and the news, each story with who published it. "Follow padel in my paper"
+# adds a topic, which is then looked up on Google News. Copies are kept in workspace/newspaper.
+paper:
+  enabled: true
+  sections: [world, technology]   # also: middle east, science, business, football. home is news of Jordan, the only country it has so far
+  feeds: {}                             # more, from any site with an RSS feed, e.g. {The Verge: "https://www.theverge.com/rss/index.xml"}
+
+# "Wake me up like Tony Stark at 7": a sunrise on his screen, music fading in over a minute, then the time, the weather and what's
+# first. "Five more minutes" works, and "good morning" ends it. He has to be running, with the lid open. While it's plugged in, he
+# keeps the computer from going to sleep by itself in the 12 hours before.
+wake_up:
+  enabled: true
+  always: false           # true = every alarm between 4 and noon is like this
+  music: true             # false = no music
+  play: ""                # what to play when you don't say, e.g. "my morning playlist". Empty = whatever Spotify had on
+  volume: 40              # the computer's sound is turned up to this if it's lower or muted, or you'd sleep through it
+
+# Your week in 30 seconds: "show my week", and by itself every Friday evening. A short film in Jarvis's window of what you studied,
+# played and finished, made only from what he saw himself. By voice: "show my week every Thursday at 8", "stop showing my week on Fridays".
+week:
+  enabled: true
+  by_itself: true         # false = only when you ask
+  day: friday
+  at: "18:00"             # or the first good moment after it: not while you're away, in a game or talking to him
+
+# "Turn off my lights", "lights back on", "are my lights on?": the PC's own RGB lights. Two ways, never both at once:
+# a script of yours that is called with on, off or status (he asks first in a game, as Armoury Crate comes up for a few
+# seconds), or OpenRGB (openrgb.org) with its server on, which also does "make my lights blue", "dim my lights" and "set
+# my lights to rainbow" on most makes. He installs neither. Read the risks in the README before you put OpenRGB on a PC.
+lights:
+  enabled: true
+  use: auto               # auto: the script where there is one, else OpenRGB. Or script, or openrgb
+  script: ~/.claude/tools/rgb/rgb.ps1
+  port: 6742              # OpenRGB's own, on this computer only
+
+# How this PC is doing: "why is my PC slow?", "how hot is my graphics card?", "what's using my storage?", "is my internet
+# down?". No ChatGPT or Claude call. He may offer to close a program, only after your yes, and never deletes files.
+health:
+  enabled: true
+  warnings: true          # speak up once if a drive is nearly full, memory stays full, the graphics card overheats or a disk is
+                          # failing. Not while you're away, muted or playing, nor in the quiet hours above
+  disk_space_gb: 0        # warn when a drive has less than this left. 0 = under 25 GB, or under a tenth of a small drive
+
+# "Is there an update?", "update yourself", "go back to the last version", "what's new?". Only ever when you ask, and only
+# from this repository's main branch. Your settings and files are kept. If a new version doesn't start, he goes back by himself.
+updates:
+  enabled: true
+  claude_model: sonnet    # puts the changes in plain words, one short question per update
+
+# "What can you do?" and "what can you do with music?" bring up a guide on the display. Now and then, after something you ask, he
+# mentions one thing that goes with it and that you haven't used, never the same one twice. "Stop giving me tips" ends that.
+guide:
+  tips: true
+  tip_days: 2             # at least this many days between tips
+
+personality:
+  humour: 0.2             # share of replies with a dry remark (0 = never, 1 = always)
+
+# Study sessions: "start a 45 minute chemistry session", "take a break", "how long did I study this week?".
+# Times are kept by subject in workspace/.jarvis_study.json, on this PC.
+focus:
+  enabled: true
+  minutes: 45             # when you don't say how long
+  break_minutes: 10       # breaks come out of the time you ask for ("with no breaks", "with 5 minute breaks")
+  longest_stretch: 50     # more work than this in one go is split up by a break
+  week_starts: sunday     # for "this week"
+  nudge: true             # say so if a game is opened while you should be working
+  nudge_minutes: 5        # and again this much later if it's still open, three times at most
+
+# Your IAs: "how are my IAs going?", "what's next for my economics IA?", "let's work on my maths IA" (opens the draft and
+# starts a session). Which you have and their dates come from Toddle, drafts from this PC. For "what's next" the draft, the comments
+# in it and your notes on it go to Claude (ChatGPT if Claude can't answer). He never changes a draft or writes one for you.
+ia:
+  enabled: true
+  names: []               # other names you go by in file names, besides user_real_name, e.g. [Moe]. "Mhd" for Mohammed is understood
+  claude: {model: fable, effort: medium}
+  prefer: claude
+  model: gpt-6.3-astra
+  effort: medium
+
+# Trips: "I'm going to Petra from Friday to Sunday", "packing list for Petra", "what's the weather for my trip?", "I've packed my charger".
+# He keeps the dates and a packing list, looks up the forecast for those days, and reminds you to pack the evening before. He books nothing.
+trips:
+  enabled: true
+  remind_at: "19:00"      # on the evening before
+
+# Your school bag: "I need to bring my calculator for maths", "I need my PE kit on Sundays", then "what do I need for school tomorrow?".
+# Goes by your timetable in Toddle, and is part of "wrap up my day" and the morning's briefing. No ChatGPT or Claude call.
+school_bag:
+  enabled: true
+
+# Anything you are working on: "track my uni applications: UCL, Manchester and Toronto", "UCL is due on 15 January", "I've written the
+# personal statement for UCL", "how are my uni applications going?". Applications, essays and projects come with their usual steps, which you
+# can change. IAs have a tracker of their own (ia, above). No ChatGPT or Claude call for these. A date is never made up.
+trackers:
+  enabled: true
+
+# References: "cite this page", "now in APA", "use Harvard for my citations". Loads the page in your browser once more for its author and
+# date, and puts the reference on your clipboard. No ChatGPT or Claude call. What a page doesn't say is left out, never made up.
+citations:
+  enabled: true
+  style: mla              # mla, apa, harvard or chicago, until you say another
+
+# When to leave: "tell me when to leave for padel at 6", "how's the traffic to school?". He looks at the traffic, looks again as it gets
+# closer, and speaks up ten minutes before and when it is time. Calendar events at a place he knows get this too. Say "set up traffic"
+# first: it needs your own free Mapbox key (no card). Mapbox sees the start and end of a drive, OpenStreetMap the name of a place you
+# have him look up. Your places stay in the workspace folder, and on your other computer if you share his memory with it.
+leaving:
+  enabled: true
+  spare_minutes: 5        # how early to be there
+
+# Parcels and subscriptions: "where's my Nike order?", "what subscriptions do I have?", "how much do I spend on subscriptions?", and a word
+# before one arrives or renews. They come from the order emails in one mailbox, through your ChatGPT Gmail plugin. Nothing is read until you
+# name it: type "look for my orders in" and the address. He only reads: he never cancels, pays or opens links, and leaves out what looks like a scam.
+orders:
+  enabled: true
+  check_hours: 5          # hours between looks, in the daytime. Each uses a little of your ChatGPT plan, and none are made once 80% is used
+  days_before: 3          # how long before a renewal he tells you (a week for one paid yearly)
+  model: gpt-6.2-sol
+  effort: low
+
+# Your own notes: "note this down: bring the poster board", "read my notes", "what did I note down about the poster?", "delete my last note".
+# Kept in one text file you can also change by hand, "My notes.txt". Never in a vault folder, as those are shared.
+my_notes:
+  enabled: true
+  folder: ""              # empty = "Jarvis notes" in your Documents
+
+# Lesson notes: "take notes on this physics lesson", and he listens in silence until "Hey Jarvis, stop", then writes it up. Ask your teacher first.
+# The sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT to be made into notes, and are then deleted.
+lessons:
+  enabled: true
+  folder: ""              # empty = "Jarvis notes/Lessons" in your Documents, which only you have. Any other folder works, but classmates read the shared vaults
+  longest_minutes: 120    # he stops by himself after this long,
+  quiet_minutes: 20       # or once nobody has said anything for this long
+  model: gpt-6.3-astra
+  effort: medium
+  claude: {model: opus, effort: medium}
+  prefer: claude
+
+# "Watch me submit my CAS reflection": do it once, say "Hey Jarvis, done", and "submit my CAS reflection" has him do it from then on.
+# He watches only in between, and shows it. He notes the names of what you click and what you type, never passwords, private windows, or
+# sign-in and payment pages, and has Claude or ChatGPT put that into steps, with a small picture of anything you click that has no name.
+# Only the steps are kept, on this computer: workspace/.jarvis_shown.json. Needs `actions: screen:` to repeat it.
+shown:
+  enabled: true
+  longest_minutes: 10     # he stops watching by himself after this long,
+  quiet_minutes: 3        # or once nothing has happened for this long
+  model: gpt-6.2-sol
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude
+
+# Research: "look into the best padel rackets under 100 dinars and have it ready". Claude searches and reads the web for some
+# minutes while you carry on; he tells you when it's done (not during a game or the quiet hours above) and "open the report" shows
+# all of it with its sources. It can only read web pages. Your question and your town are all it is given. Needs Claude.
+research:
+  enabled: true
+  model: opus             # opus digs deeper, sonnet uses less of your plan
+  effort: medium
+  minutes: 20             # the longest one may take
+  per_day: 8              # after this many he asks before starting another. He also asks once 90% of the plan is used
+
+# Your own Claude skills: "use my calc cards skill on this", "make Ms Dina slides about elasticity", "what skills can you use?".
+# They run in your own Claude Code on this PC, just as they are written, with your files, Chrome and connectors, so they can do
+# what they do in Claude. Claude's own safety check holds back what is risky or that you didn't ask for.
+skills:
+  enabled: true
+  model: opus             # opus, sonnet or fable
+  effort: medium
+  minutes: 40             # the longest one may take
+
+# Your ChatGPT plugins: "use my Google Drive plugin to find my extended essay", "ask ChatGPT to check my Gmail", "what plugins can
+# you use?". Whatever you have added in ChatGPT or Codex, apps connected to it included. He asks you before an app sends or changes
+# anything. A few plugins only work inside the ChatGPT app.
+plugins:
+  enabled: true
+  model: gpt-6.2-sol
+  effort: medium
+  minutes: 40             # the longest one may take
+
+# Setting up the whole PC: "study mode", "study mode for physics for 45 minutes", "save this layout as homework", "homework layout",
+# "put this on my other screen", "clean up my windows", "put my windows back". Windows are never closed.
+# A mode opens apps, sites or vaults side by side. "vault" is the Obsidian vault for the subject you say, else the one
+# with work due next. A layout saved under a mode's name is used in its place.
+workspaces:
+  enabled: true
+  modes:                  # add your own, e.g. coding: {open: [VS Code, GitHub], music: "", screen: other}
+    study: {open: [Toddle, vault], music: lofi beats, volume: 30, screen: main}   # music: "" = none. volume is the PC's
+
+# "Where was I?" reopens the files, notes and web pages you were using last time, where they were on the screen. So he notes which
+# ones are in front, on this computer only: workspace/.jarvis_open.json. Never private windows, sign-in or payment pages, or games.
+# "Forget what I had open" clears it, "stop keeping track of what I open" turns it off. Needs workspaces.
+# "Where did my day go?" adds up the hours from the same looks: names and minutes only, two weeks, in workspace/.jarvis_my_day.json.
+whats_open:
+  enabled: true
+  days: 7                 # how long he remembers
+
+# Talk to him in Arabic (Jordanian or standard), or mix it with English, and he answers the same way.
+# The first start downloads about 400 MB into voices/arabic. Putting what you said into English takes one short call,
+# except for common requests ("شو الساعة؟", "وقف"), which are looked up. "Speak to me in Arabic" makes him answer in Arabic
+# even when you speak English, "speak to me in English" the reverse, "speak both" goes back to following you.
+arabic:
+  enabled: true           # false = he hears and speaks English only
+  speak: true             # false = Arabic answers are only shown, not said
+  voice: lv_male          # lv_male or lv_female
+  speed: 1.0
+  model: gpt-6-luna       # for putting it into English and his own lines into Arabic
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude          # chatgpt, claude or balanced
+
+# Speed tricks that save ChatGPT calls.
+speed:
+  instant_answers: true   # time, date, weather, greetings, thanks and jokes answered on the PC, instantly
+  cache_hours: 24         # repeat questions answered from memory for this long (0 = off)
+  cache_routes: [chat, writing, reasoning]
+  filler_after_seconds: 1.5  # say "One moment" if an answer takes longer than this
+
+voice:
+  input_mode: wakeword    # wakeword (say "Hey Jarvis"), push_to_talk (press Enter) or text (type)
+  wakeword_threshold: 0.5
+  wake_on_name: true      # "Jarvis", "yo Jarvis" and "Jarvis, what's the time?" wake him too. For that, the first second and a half of
+                          # what anyone says is turned into text on this computer and forgotten. false = only "Hey Jarvis"
+  wake_on_name_last: true # so does his name at the end: "What do you think, Jarvis?" For that, up to 8 seconds of whatever is said near
+                          # him is turned into text on this computer and forgotten
+  follow_up_check: true   # in those seconds after a reply, leave alone what sounds meant for someone else in the room
+  mic_check: true         # say so when the microphone gives no sound at all (muted on the headset, or unplugged)
+  conversation_seconds: 20  # after a reply, keep listening this long for a follow-up, no "Hey Jarvis" (0 = off)
+  whisper_model: small.en # tiny.en, base.en, small.en, medium.en, large-v3 (bigger = better, slower)
+  whisper_device: auto    # auto (NVIDIA GPU if set up, else CPU), cuda or cpu. GPU setup: install_gpu.bat
+  silence_seconds: 1.2    # pause length that ends your sentence
+  max_record_seconds: 20
+  # Text-to-speech. kokoro = most natural British voice (Kokoro-82M, open source).
+  # piper = quickest on a weak CPU, more robotic. system = Windows built-in voice.
+  tts_engine: kokoro
+  kokoro_voice: bm_george # British: bm_george, bm_fable, bm_lewis, bm_daniel (male), bf_emma, bf_isabella (female)
+                          # Hear them all: .venv\Scripts\python -m jarvis.voice_out --compare
+  kokoro_model: auto      # auto = full model on a GPU, the smaller int8 one on a CPU
+  tts_device: auto        # auto, cuda, directml or cpu
+  speech_speed: 1.15      # 1.0 = normal pace, 1.3 = brisk
+  piper_voice: en_GB-alan-medium
+  voices_dir: ./voices
+  # Barge-in: talk over Jarvis and it stops to listen.
+  barge_in: true
+  barge_in_mode: voice    # voice = any speech cuts in (best with a headset), wakeword = only "Hey Jarvis" does (loud speakers)
+  barge_in_sensitivity: 3.0  # higher = needs you louder over Jarvis's own voice (raise it if Jarvis stops himself). "Hey Jarvis" always cuts in
+  echo_cancel: auto       # take his own voice out of the microphone, for a speaker right beside it. auto = on a Mac, true (needs: pip install livekit) or false
+  speak_replies: true
+
+# Knowing your voice: once you have made about ten requests that start with his name, he leaves other people, videos and the TV alone.
+# There is nothing to set up. If he gets it wrong, say "it's me". "Listen to everyone" and "only listen to me" switch it by voice.
+# Your voiceprint (numbers, never sound) stays on this computer, in workspace/.jarvis_my_voice.json. "Forget my voice" deletes it.
+my_voice:
+  enabled: true
+
+# Debug log: every exchange saved as one JSON line in a daily file (logs/jarvis-YYYY-MM-DD.jsonl).
+# It holds what Jarvis heard (text only, never audio), the route, model and why, local commands
+# (shut down, name fixes, PC and Outlook steps), the reply, timings, and errors with tracebacks.
+# Passwords, card numbers, keys and codes are left out, and so is what emails and messages from others said.
+# The folder is never committed, but it does contain your requests, so keep it private.
+debug_log:
+  enabled: true
+  folder: ./logs
+  max_file_mb: 5          # a day's file starts a new part (jarvis-YYYY-MM-DD.2.jsonl) past this
+  keep_days: 14           # older days are deleted
+  max_total_mb: 50        # the oldest files are deleted to stay under this
+
+# The on-screen HUD: opens in its own window and shows what Jarvis hears, which
+# model is answering, the weather and your PC's vitals. You can type requests there too.
+hud:
+  enabled: true
+  port: 7777
+  show_work: true         # open panels by themselves while Jarvis works (his steps, a live view of the screen, drafts)
+  home: true              # beside the core when nothing else is up: today's calendar, routines to click, plan usage
+  fullscreen: true        # he opens filling the screen. Leave it with Esc, F11 or "leave full screen"; false = he opens in a window
+  entrance: true          # he makes an entrance when he starts; it holds nothing up, and he hears you all the while
+  stars: true             # your notes as stars round him while he answers from them; false = only when you say "show my notes as stars"
+  music: true             # the hologram moves to the beat of what Spotify plays (it hears Spotify only, and keeps nothing)
+  now_playing: true       # a panel with the song, the artist, the cover and a waveform while music plays, and "show me the lyrics"; false = never
+  lock_screen: private    # on the MacLock lock screen (see README): private = cards and answers, but nothing about email,
+                          # grades or passwords until you say "show it anyway"; everything; or status = only Jarvis himself
+  overlay: true           # a slim strip over other windows while Jarvis has the mouse and the HUD is minimised
+  orb: true               # a small Jarvis in the corner, over your other windows, while his own is minimised. Never over a game
+  orb_corner: bottom-right  # or bottom-left, top-right, top-left
+  wallpaper: false        # he is your live wallpaper, behind the desktop icons (Windows). "Be my wallpaper" and "stop being my wallpaper" are remembered
+  wallpaper_screen: main  # or other, or all. "Be my wallpaper on both screens" changes it too
+  wallpaper_next: true    # with what is next today at the top right; false = only him
+  panels: []              # panels open from the start, e.g. [weather, log]. Any of: weather, system, models, log, timers, pipelines, guide, needs
+  sounds: true            # short tones when the microphone opens and closes
+  open_window: true       # open the HUD window on start (otherwise visit http://127.0.0.1:7777)
+  weather: true           # live weather from Open-Meteo (free, no key)
+  city: ""                # e.g. "Amman". Empty = guess from your internet connection
+  units: celsius          # celsius or fahrenheit

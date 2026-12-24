@@ -1,0 +1,134 @@
+# Checks every change before it is merged, and main after: all the tests, and Jarvis really started on Windows.
+#
+# Jarvis updates himself only to a version of main that passed. The last job tells him by moving two refs, which git on
+# the PC can read with no more sign-in than an update needs: refs/checks/passed and refs/checks/failed.
+#
+# A pull request is checked once, when it is opened or marked ready (again by hand: Actions, check, Run workflow, on its
+# branch), and after PER_DAY or PER_MONTH checks the rest are left out.
+# Jarvis then tries a new version himself, as he did before there was a check.
+name: check
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    paths-ignore: ["**.md", "docs/**", ".github/workflows/mac.yml", "project_links.yaml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tried:
+    name: Is a check needed?
+    if: ${{ !github.event.pull_request.draft }}  # a draft waits until it is marked ready
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {contents: read, actions: read}
+    env:
+      PER_DAY: 30
+      PER_MONTH: 100
+    outputs:
+      tree: ${{ steps.look.outputs.tree }}
+      passed: ${{ steps.look.outputs.passed }}
+      go: ${{ steps.look.outputs.go }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          kept() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$1&per_page=100" --jq "[.artifacts[] | select((.expired | not) and .created_at >= \"$2\")] | length"; }
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          before=$(kept "passed-$tree" 2000)
+          today=$(kept counted "$(date -u -d '24 hours ago' +%FT%TZ)")
+          month=$(kept counted "$(date -u +%Y-%m-01)")
+          echo "Passed before: $before. Checks in the last day: $today, this month: $month."
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          if [ "$before" -gt 0 ]; then echo passed=yes >> "$GITHUB_OUTPUT"
+          elif [ "$today" -ge "$PER_DAY" ] || [ "$month" -ge "$PER_MONTH" ]; then echo "::warning::Not checked: enough of the free minutes are used for now."
+          else echo go=yes >> "$GITHUB_OUTPUT"; date > counted
+          fi
+      - if: steps.look.outputs.go == 'yes'
+        uses: actions/upload-artifact@v7
+        with: {name: counted, path: counted, retention-days: 32}
+
+  tests:
+    name: Tests
+    needs: tried
+    if: needs.tried.outputs.go == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15  # over 10,000 tests take 8 to 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -q pyyaml numpy pillow psutil websocket-client pypdfium2 livekit cryptography av pytest pytest-xdist  # the tests need no more
+      - run: python -m pytest -q -n 4
+
+  start:
+    name: Start Jarvis on Windows
+    needs: tried
+    if: needs.tried.outputs.go == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      HF_HOME: ${{ github.workspace }}\.check\hf
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}  # what his PC has
+      - id: kept
+        uses: actions/cache/restore@v6
+        with:
+          path: .check
+          key: windows-py3.12-${{ hashFiles('requirements.txt', 'tests/live_start.py') }}
+      - name: Install what he needs
+        run: |
+          if (-not (Test-Path .check\venv)) { python -m venv .check\venv }
+          .check\venv\Scripts\python -m pip install -q -r requirements.txt
+      - name: Load all of him
+        run: |
+          .check\venv\Scripts\python -c "import sounddevice"
+          .check\venv\Scripts\python -m jarvis --check
+      - name: Start him, talk to him, close him
+        run: .check\venv\Scripts\python tests\live_start.py --voices .check\voices
+      - if: "!cancelled() && steps.kept.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v6
+        with:
+          path: .check
+          key: windows-py3.12-${{ hashFiles('requirements.txt', 'tests/live_start.py') }}
+
+  passed:
+    name: Passed
+    needs: [tried, tests, start]
+    if: github.event_name != 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - run: echo "$GITHUB_SHA" > passed
+      - uses: actions/upload-artifact@v7
+        with: {name: "passed-${{ needs.tried.outputs.tree }}", path: passed, retention-days: 7}
+
+  tell:
+    name: Tell Jarvis
+    needs: [tried, tests, start]
+    # A check that was cut off says nothing either way.
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && needs.tried.result == 'success'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          BAD: ${{ needs.tests.result == 'failure' || needs.start.result == 'failure' }}
+          GOOD: ${{ needs.tried.outputs.passed == 'yes' || (needs.tests.result == 'success' && needs.start.result == 'success') }}
+        run: |
+          if [ "$BAD" = true ]; then git push --force origin "HEAD:refs/checks/failed"
+          elif [ "$GOOD" = true ]; then git push --force origin "HEAD:refs/checks/passed"
+          fi

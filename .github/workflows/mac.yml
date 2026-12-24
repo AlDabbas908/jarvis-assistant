@@ -1,0 +1,28 @@
+name: Mac
+# Minutes on a Mac cost ten times what Linux ones do, so this only runs when it is asked for (about 7 minutes, 40 cents).
+# Every pull request is checked on Windows and Linux instead, by check.yml.
+on:
+  workflow_dispatch:
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements-dev.txt pytest-xdist
+      - name: The parts that touch macOS
+        run: python tests/live_mac.py --hands -v
+      - name: Tests
+        if: always()
+        run: python -m pytest -q -n 3
+      - name: Start him, talk to him, close him
+        if: always()
+        run: python tests/live_start.py

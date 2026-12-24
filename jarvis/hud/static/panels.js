@@ -1,0 +1,233 @@
+"use strict";
+/* What each panel shows. Jarvis decides which are open (hud/stage.py); this only draws them. */
+
+const $ = (id) => document.getElementById(id);
+
+const PANEL_NAMES = {
+  task: "Steps", view: "Live view", card: "Card", weather: "Weather", system: "System",
+  models: "Models", log: "Conversation", timers: "Reminders", pipelines: "Routines", guide: "What I can do", needs: "Needs you",
+};
+const data = { weather: null, away: null, wxDay: "", system: null, routes: [], router: null, lists: { timers: [], pipelines: [], events: null, usage: [], needs: { items: [], sure: false } }, log: [], guide: null };
+
+const WX = {
+  clear: '<circle cx="32" cy="32" r="11"/><path d="M32 8v7M32 49v7M8 32h7M49 32h7M15 15l5 5M44 44l5 5M15 49l5-5M44 20l5-5"/>',
+  moon: '<path d="M40 12a20 20 0 1 0 12 30A16 16 0 0 1 40 12z"/>',
+  partly: '<circle cx="24" cy="22" r="8"/><path d="M24 6v4M8 22h4M12.7 10.7l2.8 2.8M35.3 10.7l-2.8 2.8"/><path d="M22 50h24a9 9 0 0 0 0-18 13 13 0 0 0-25 3 7.5 7.5 0 0 0 1 15z"/>',
+  cloud: '<path d="M18 48h28a11 11 0 0 0 0-22 15 15 0 0 0-29 4 9 9 0 0 0 1 18z"/>',
+  fog: '<path d="M18 36h28a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-1 16zM12 44h40M18 52h30"/>',
+  rain: '<path d="M18 38h28a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-1 16z"/><path d="M22 44l-3 8M32 44l-3 8M42 44l-3 8"/>',
+  snow: '<path d="M18 38h28a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-1 16z"/><path d="M22 46v6M19 49h6M32 46v6M29 49h6M42 46v6M39 49h6"/>',
+  storm: '<path d="M18 36h28a10 10 0 0 0 0-20 14 14 0 0 0-27 4 8 8 0 0 0-1 16z"/><path d="M34 38l-6 10h8l-6 10"/>',
+};
+const wxIcon = (key, day = true) => WX[key === "clear" && !day ? "moon" : key] || WX.cloud;
+const pct = (v) => Math.max(0, Math.min(100, v));
+function left(due) {
+  const s = Math.max(0, Math.round((new Date(due) - Date.now()) / 1000));
+  if (s >= 86400) return new Date(due).toLocaleDateString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  if (s >= 3600) return new Date(due).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+const timerName = (t) => t.what && t.kind === "alarm" ? "Film alarm" : t.what ? t.what[0].toUpperCase() + t.what.slice(1) : t.kind === "alarm" ? "Alarm" : "Timer";
+
+/* Each returns { title, side, html }. */
+const PANEL = {
+  task(stage) {
+    const t = stage.task;
+    if (!t) return { title: "Steps", html: '<p class="empty">Nothing in hand.</p>' };
+    const how = { working: (t.source || "").startsWith("Routine") ? t.source : "", waiting: "Waiting for you", done: "Done", failed: "Stopped", cancelled: "Cancelled" }[t.state];
+    const steps = t.steps.map((s) => {
+      const moves = s.moves.length ? `<ol class="moves">${s.moves.slice(-4).map((m) => `<li>${esc(m)}</li>`).join("")}</ol>` : "";
+      return `<li class="step" data-state="${esc(s.state)}">${svg(STEP_ICON[s.state] || STEP_ICON.todo)}<div><b>${esc(s.label)}</b>` +
+        `${s.note && (s.state === "failed" || !s.moves.length) ? `<p>${esc(s.note)}</p>` : ""}${moves}</div></li>`;
+    }).join("");
+    const ask = t.state === "waiting" ? `<div class="confirm"><p>${esc(t.question)}</p><div><button class="btn yes" data-say="${esc(t.yes || "yes")}">${t.yes === "send it" ? "Send it" : "Yes"}</button>` +
+      `<button class="btn" data-say="cancel">No</button><span>or say it</span></div></div>` : "";
+    return { title: t.title || "Steps", side: how, html: `<ol class="steps">${steps}</ol>${ask}` };
+  },
+  view(stage) {
+    const v = stage.view;
+    if (!v) return { title: "Live view", html: '<p class="empty">Jarvis isn\'t using the screen.</p>' };
+    const at = v.marks.filter((m) => m.x != null);
+    const spots = at.map((m, i) => `<i class="spot${i < at.length - 1 ? " old" : ""}" style="left:${m.x * 100}%;top:${m.y * 100}%"></i>`).join("");
+    const last = v.marks[v.marks.length - 1];
+    const busy = stage.task && stage.task.state === "working";
+    return {
+      title: v.window || "Your screen", side: `Look ${v.n}`,
+      html: (v.picture ? `<div class="shot"><img src="${DEMO ? demoShot() : `/api/view.jpg?n=${v.n}`}" alt="What Jarvis sees">${spots}</div>` : "") +
+        `<div class="under"><p>${esc(last ? last.label : v.say || "Looking")}</p>${busy ? '<button class="btn" data-say="stop">Stop</button>' : ""}</div>`,
+    };
+  },
+  card(stage) {
+    const c = stage.card;
+    if (!c) return { title: "Card", html: '<p class="empty">Nothing to read yet.</p>' };
+    const n = stage.card_count || 1, at = stage.card_at ?? 0;
+    const turn = n < 2 ? "" : `<button class="turn" type="button" data-turn="-1" aria-label="Previous card"${at > 0 ? "" : " disabled"}>${svg('<path d="M14.5 6l-6 6 6 6"/>')}</button>` +
+      `<span class="fig">${at + 1} of ${n}</span><button class="turn" type="button" data-turn="1" aria-label="Next card"${at < n - 1 ? "" : " disabled"}>${svg('<path d="M9.5 6l6 6-6 6"/>')}</button>`;
+    const copy = turn + '<button class="btn" data-copy>Copy</button>';
+    if (c.kind === "voice") {
+      const notes = c.text.trim().split("\n\n").map(note => {
+        const [who, ...lines] = note.split("\n");
+        return `<p dir="auto"><strong>${esc(who)}</strong></p>` + lines.map(line => `<p class="letter" dir="auto">${esc(line)}</p>`).join("");
+      });
+      return { title: c.title, tool: turn, html: `<div class="md">${notes.join("<hr>")}</div>` };
+    }
+    if (c.kind === "email") {
+      return { title: c.title, tool: turn, html: `<dl class="mail"><dt>To</dt><dd>${esc(c.to || "")}</dd><dt>Subject</dt><dd>${esc(c.title)}</dd></dl><div class="letter">${esc(c.text)}</div>` };
+    }
+    if (c.kind === "phone") {
+      const n = c.qr.length, dark = c.qr.map((row, y) => [...row].map((on, x) => on === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "").join("")).join("");
+      return { title: c.title, tool: turn, html: `<div class="scan"><svg viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Code for your phone's camera"><path d="${dark}"/></svg><div class="md">${md(c.text)}</div></div>` };
+    }
+    if (c.kind === "board") {
+      return { title: c.title, tool: `${turn}<button class="btn" data-say="draw it again">Again</button>`, key: c.key, html: Board.html(c), after: (body) => Board.at(body, c, c.at, !c.over) };
+    }
+    if (c.kind === "pictures") {
+      return { title: c.title, tool: turn, key: c.key, html: Pics.html(c), after: (body) => Pics.at(body, c) };
+    }
+    if (c.kind === "video") {
+      const v = c.items[c.at || 0], next = c.items.length > (c.at || 0) + 1 ? '<button class="btn" data-say="next video">Next video</button>' : "";
+      return { title: v.title, side: v.by, tool: turn + next, html: Film.html(c), after: (body) => Film.at(body, c) };
+    }
+    if (c.kind === "model") return { title: c.title, tool: `${turn}<button class="btn" data-say="${c.apart ? "put it back together" : "take it apart"}">${c.apart ? "Put it together" : "Take it apart"}</button>`, html: solid.html(), after: (body) => solid.after(body) };
+    if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
+    if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
+    if (c.kind === "chess") return { title: c.title, side: c.state, tool: ChessBoard.tools(c), html: ChessBoard.html(c), after: (body) => ChessBoard.after(body) };
+    if (c.kind === "missed") {
+      return { title: c.title, side: c.when, tool: turn, key: c.key, html: `<div class="missed"><p>${esc(c.text)}</p><button class="btn" data-say="play that line again">Play it again</button></div>` };
+    }
+    if (c.kind === "project") return Projects.card(c, turn);
+    if (c.kind === "preview") return Projects.preview(c, turn);
+    if (c.kind === "reading") {
+      const rows = c.rows.map((r) => `<p${r.head ? ' class="head"' : ""}>${r.lines.map((l) => `<span${l.now ? ' class="here" aria-current="true"' : l.read ? ' class="read"' : ""}>${esc(l.text)}</span>`).join(" ")}</p>`).join("");
+      const keys = [["go back a bit", "Back"], c.reading ? ["pause reading", "Pause"] : ["carry on reading", "Carry on"], ["skip ahead", "Skip"]];
+      return { title: c.title, side: c.side, tool: turn, follow: ".here", html: `<div class="aloud">${rows}</div><div class="aloud-foot"><span class="span"><i style="left:0;right:${100 - pct(c.progress)}%"></i></span>` +
+        `${c.progress < 100 ? keys.map(([say, name]) => `<button class="btn small" data-say="${say}">${name}</button>`).join("") : ""}</div>` };
+    }
+    return { title: c.title, tool: copy, html: `<div class="md${c.kind === "briefing" ? " briefing" : ""}">${md(c.text)}</div>` };
+  },
+  system() {
+    const s = data.system;
+    if (!s) return { title: "System", html: '<p class="empty">Reading the computer.</p>' };
+    const row = (name, v) => v == null ? "" : `<div class="row"><b>${name}</b><span class="fig">${Math.round(v)}%</span><span class="span${v > 85 ? " high" : ""}"><i style="left:0;right:${100 - pct(v)}%"></i></span></div>`;
+    const up = s.uptime ? `${Math.floor(s.uptime / 3600)} h ${Math.floor((s.uptime % 3600) / 60)} min` : "";
+    return {
+      title: s.host || "This computer", html: `<div class="rows">${row("Processor", s.cpu)}${row("Memory", s.ram)}${row("Disk", s.disk)}` +
+        `${s.battery == null ? "" : row(s.plugged ? "Battery, charging" : "Battery", s.battery)}${up ? `<div class="row"><span class="soft">On for</span><span class="soft fig">${up}</span></div>` : ""}</div>`,
+    };
+  },
+  models() {
+    return {
+      title: "Which model does what",
+      html: `${usageRows()}<div class="rows">${data.routes.map((r) => `<div class="row${hud.route === r.name ? " on" : ""}"><b>${esc(r.name === "pc" ? "PC" : r.name[0].toUpperCase() + r.name.slice(1))}</b>` +
+        `<span class="fig">${esc(r.model)}</span><span class="soft">${esc(r.description.split(". ")[0].slice(0, 80))}</span><span class="soft">${esc(r.effort)}${r.fast ? ", fast" : ""}</span></div>`).join("")}</div>`,
+    };
+  },
+  log() {
+    return {
+      title: "Conversation",
+      html: data.log.length ? `<div class="talk">${data.log.map((e) => `<div class="${e.kind}"><small>${esc(e.who)}${e.meta ? `, ${esc(e.meta)}` : ""}</small><p>${esc(e.text)}</p></div>`).join("")}</div>`
+        : '<p class="empty">Nothing said yet.</p>', bottom: true,
+    };
+  },
+  needs() {
+    const { items, sure } = data.lists.needs;
+    return { title: items.length ? needsTitle(items.length) : "Needs you", html: items.length ? needsRows(items) + '<p class="need-rest">Everything else can wait.</p>' : `<p class="empty">${needsNone(sure)}</p>` };
+  },
+  timers() {
+    const t = data.lists.timers;
+    return {
+      title: "Reminders",
+      html: t.length ? `<div class="rows">${t.map((r) => `<div class="row"><b>${esc(timerName(r))}</b><span class="fig" data-due="${esc(r.due)}">${left(r.due)}</span></div>`).join("")}</div>`
+        : '<p class="empty">Nothing set. Try “set a timer for ten minutes”.</p>',
+    };
+  },
+  pipelines() {
+    const p = data.lists.pipelines;
+    return {
+      title: "Routines",
+      html: p.length ? `<div class="rows">${p.map((r) => `<div class="row"><b>${esc(r.name)}</b>${r.run ? `<button class="btn small" data-say="${esc(r.run)}">Run</button>` : `<span class="soft">${r.steps} ${r.steps === 1 ? "step" : "steps"}</span>`}` +
+        `<span class="soft">${esc(r.triggers.map((x) => `“${x.replace(/[{}]/g, "")}”`).join(", "))}</span></div>`).join("")}</div>`
+        : '<p class="empty">None learned yet. They appear as you repeat things.</p>',
+    };
+  },
+};
+
+/* What he can do (guide.py): every topic with a few things to say, or one topic in full. */
+const SAMPLES = 3;
+const tryIt = (s) => `<li><button type="button" data-try="${esc(s)}">“${esc(s)}”</button></li>`;
+PANEL.guide = (stage) => {
+  const topics = data.guide ? data.guide.topics : [], at = (stage.guide || {}).topic || "", one = topics.find((t) => t.key === at);
+  if (!topics.length) return { title: PANEL_NAMES.guide, html: '<p class="empty">One moment.</p>' };
+  const tab = (key, name) => `<button type="button" data-topic="${esc(key)}" aria-pressed="${(one ? at : "") === key}">${esc(name)}</button>`;
+  const tabs = `<nav class="topics" aria-label="Topics">${tab("", "Everything")}${topics.map((t) => tab(t.key, t.title)).join("")}</nav>`;
+  if (one) {
+    return { title: PANEL_NAMES.guide, html: `${tabs}<div class="guide one">${one.items.map((f) => `<section><h3>${esc(f.can)}${f.new && at !== "untried" ? "<small>Not tried yet</small>" : ""}</h3>` +
+      `${f.more ? `<p>${esc(f.more)}</p>` : ""}<ul>${f.say.map(tryIt).join("")}</ul></section>`).join("")}</div>` };
+  }
+  return { title: PANEL_NAMES.guide, html: `${tabs}<div class="guide">${topics.filter((t) => t.key !== "untried").map((t) => {
+    const more = t.items.length - SAMPLES;
+    return `<section><h3>${esc(t.title)}</h3><ul>${t.items.slice(0, SAMPLES).map((f) => tryIt(f.say[0])).join("")}</ul>` +
+      `${more > 0 ? `<button class="more" type="button" data-topic="${esc(t.key)}">${more} more</button>` : ""}</section>`;
+  }).join("")}</div>` };
+};
+
+/* ---------------- drawing them ---------------- */
+const drawn = {};  // panel -> what is on screen now, so unchanged ones are left alone (scroll, selection)
+function renderStage() {
+  const s = hud.stage, box = $("stage"), open = s.panels, self = document.querySelector(".self"), was = self.getBoundingClientRect();
+  document.body.dataset.colour = s.colour;
+  solid.stage(s);
+  $("scene").classList.toggle("showing", open.length > 0);
+  box.dataset.count = open.length;
+  const were = new Map([...box.children].map((el) => [el.dataset.panel, el.getBoundingClientRect()])), fresh = [];
+  const reading = s.card && (s.card.key || s.card.title), turned = were.has("card") && open.includes("card") && box.reading !== reading;
+  box.reading = reading;
+  if (turned) { absorb(box.querySelector('[data-panel="card"]')); fresh.push(box.querySelector('[data-panel="card"]')); }
+  const lead = s.focus || (s.guide && s.guide.newest && !open.includes("view") ? "guide" : null) || ["view", "card", "guide", "task", "log"].find((p) => open.includes(p)) || open[0];
+  const order = [...open].sort((a, b) => (b === lead) - (a === lead));
+  for (const el of [...box.children]) if (!open.includes(el.dataset.panel)) { absorb(el); delete drawn[el.dataset.panel]; el.remove(); }
+  // One big thing stands beside him. Several small ones stand either side, with him between them.
+  const big = ["view", "card", "guide"].includes(lead) || !!s.focus, flanked = order.length > 1 && order.length < 5 && !big;
+  $("scene").classList.toggle("flanked", flanked);
+  order.forEach((name, i) => {
+    let el = box.querySelector(`[data-panel="${name}"]`);
+    if (!el) {
+      el = document.createElement("article");
+      el.className = "panel"; el.dataset.panel = name;
+      el.innerHTML = `<header><h2></h2><small></small><span class="tool"></span><button class="x" type="button" aria-label="Close">${svg(STEP_ICON.failed)}</button></header><div class="body"></div>`;
+      fresh.push(el);
+    }
+    // moved without starting a video again, where the browser can
+    if (box.children[i] !== el) box[el.isConnected && box.moveBefore ? "moveBefore" : "insertBefore"](el, box.children[i] || null);
+    el.classList.toggle("main", name === lead);
+    el.classList.toggle("wide", order.length < 3 || (name === lead && (big || order.length === 3)) || (order.length === 4 && big && i === 3));
+    el.dataset.side = i % 2 ? "left" : "right";
+    el.classList.toggle("tall", flanked && i + 2 > order.length - 1 && i < 2);
+    el.classList.toggle("live", !!s.task && s.task.state === "working" && (name === "task" || name === "view"));
+    drawPanel(name, el);
+  });
+  threads();
+  if (was.width) glide(self, { left: was.left + (was.width - self.offsetWidth) / 2, top: was.top });
+  box.classList.toggle("flowing", fresh.length > 0);
+  clearTimeout(box.flow); box.flow = setTimeout(() => box.classList.remove("flowing"), 900);
+  for (const el of box.children) if (!fresh.includes(el) && were.has(el.dataset.panel)) glide(el, were.get(el.dataset.panel));
+  fresh.forEach((el, i) => emerge(el, i * 90));
+  $("shelf").innerHTML = Object.entries(PANEL_NAMES).filter(([p]) => !["task", "view", "card", "guide"].includes(p) || s[p])
+    .map(([p, n]) => `<button type="button" data-panel="${p}" aria-pressed="${open.includes(p)}">${n}</button>`).join("");
+}
+function drawPanel(name, el = document.querySelector(`.panel[data-panel="${name}"]`)) {
+  if (!el) return;
+  const p = PANEL[name](hud.stage), key = JSON.stringify(p);
+  if (drawn[name] === key) return p.after?.(el.querySelector(".body"));  // the same drawing, further on
+  drawn[name] = key;
+  el.querySelector("h2").textContent = p.title;
+  el.querySelector("small").textContent = p.side || "";
+  el.querySelector(".tool").innerHTML = p.tool || "";
+  const body = el.querySelector(".body");
+  body.innerHTML = p.html;
+  p.after?.(body);
+  if (p.bottom) body.scrollTop = body.scrollHeight;
+  if (el.isConnected) threads();
+  const at = p.follow && body.querySelector(p.follow);  // what is being read stays in the middle
+  if (at) body.scrollTop += at.getBoundingClientRect().top - body.getBoundingClientRect().top - (body.clientHeight - at.offsetHeight) / 2;
+}

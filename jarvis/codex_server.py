@@ -1,0 +1,393 @@
+"""A warm Codex process: `codex app-server` kept running, with answers streamed back.
+
+`codex exec` starts a fresh Codex process for every request (load config, sign-in,
+plugins, then connect), which costs seconds before the model even sees the prompt, and
+only hands over the answer once it is complete. The app server is the same Codex,
+signed in with the same ChatGPT plan, but it stays running and speaks JSON-RPC over
+stdin/stdout. Each request is a new ephemeral thread, and the answer's text arrives as
+deltas, so Jarvis can start speaking its first sentence while the rest is still coming.
+
+If the app server can't start or misbehaves, `CodexServer.ask` falls back to
+`codex exec` (codex_backend.run_codex), so Jarvis never gets stuck on it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from .codex_backend import CodexError, find_codex, run_codex
+
+TextFn = Callable[[str], None]
+# An ordinary answer never touches the apps connected to the user's ChatGPT: with approvals off, asking for one is a no.
+# plugins.py is the way to those, as it asks the user before anything is sent or changed.
+NO_APPS = {"apps": {"_default": {"default_tools_approval_mode": "prompt"}}}
+# A job that is answered in JSON (a plan, the route, a quiz mark) has all it needs in its prompt. Codex would send the model the
+# user's plugins, skills, connected tools and its own coding manual along with it: 30,000 tokens, five times the job itself.
+_NOT_NEEDED = ("apps", "plugins", "hooks", "goals", "multi_agent", "image_generation", "shell_tool", "unified_exec", "view_image", "tool_suggest", "skill_search",
+               "skill_mcp_dependency_install", "sleep_tool", "browser_use", "browser_use_external", "computer_use", "in_app_browser", "workspace_dependencies", "code_mode_host")
+JUST_THE_JOB = {**{f"features.{name}": False for name in _NOT_NEEDED}, "web_search": "disabled", "project_doc_max_bytes": 0,
+                "skills.bundled.enabled": False, "skills.include_instructions": False, "include_apps_instructions": False,
+                "include_permissions_instructions": False, "include_environment_context": False, "include_collaboration_mode_instructions": False}
+JOB_RULES = ("You do one small job at a time for a voice assistant. You have no tools and need none: all you need is in the message. "
+             "Reply with only the JSON it asks for.")  # asking for it on one line saved no time, and made its plans worse
+RETRY_AFTER = 300  # seconds before a server that kept failing is tried again
+
+
+class ServerDown(RuntimeError):
+    """The app server is gone or broke the protocol (as opposed to the model failing)."""
+
+
+class AppServer:
+    """One `codex app-server` process and its JSON-RPC plumbing."""
+
+    def __init__(self, command: str = "codex", client: str = "jarvis"):
+        self.exe = find_codex(command)
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        env = dict(os.environ)
+        env.setdefault("NO_COLOR", "1")
+        self.proc = subprocess.Popen(
+            [self.exe, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            bufsize=1, creationflags=flags, env=env)
+        self._write_lock = threading.Lock()
+        self._lock = threading.Lock()
+        self._next_id = 0
+        self._replies: dict[int, queue.Queue] = {}
+        self._threads: dict[str, queue.Queue] = {}  # threadId -> its notifications
+        self.alive = True
+        self._job_config: dict | None = None  # JUST_THE_JOB for this PC, {} if this Codex won't have it
+        self._checked_servers = False
+        threading.Thread(target=self._read, name="codex-app-server", daemon=True).start()
+        self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=60)
+        self.notify("initialized")
+
+    # --- plumbing ------------------------------------------------------------
+    def _send(self, msg: dict):
+        line = json.dumps(msg) + "\n"
+        with self._write_lock:
+            try:
+                self.proc.stdin.write(line)
+                self.proc.stdin.flush()
+            except (OSError, ValueError) as e:
+                self.alive = False
+                raise ServerDown(f"Codex app server stopped: {e}") from e
+
+    def notify(self, method: str, params: dict | None = None):
+        self._send({"method": method, **({"params": params} if params is not None else {})})
+
+    def call(self, method: str, params: dict, timeout: float = 60) -> dict:
+        with self._lock:
+            self._next_id += 1
+            rid = self._next_id
+            box: queue.Queue = queue.Queue(maxsize=1)
+            self._replies[rid] = box
+        try:
+            self._send({"id": rid, "method": method, "params": params})
+            try:
+                msg = box.get(timeout=timeout)
+            except queue.Empty:
+                raise ServerDown(f"Codex app server didn't answer {method} in {timeout:.0f} s") from None
+        finally:
+            with self._lock:
+                self._replies.pop(rid, None)
+        if msg is None:
+            raise ServerDown("Codex app server stopped")
+        if "error" in msg:
+            raise CodexError(f"Codex refused {method}: {(msg['error'] or {}).get('message', msg['error'])}")
+        return msg.get("result") or {}
+
+    def _read(self):
+        try:
+            for line in self.proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if "method" in msg and "id" in msg:  # the server asks us something (approvals)
+                    self._decline(msg)
+                elif "id" in msg:
+                    with self._lock:
+                        box = self._replies.get(msg["id"])
+                    if box:
+                        box.put(msg)
+                else:
+                    tid = (msg.get("params") or {}).get("threadId")
+                    with self._lock:
+                        box = self._threads.get(tid) if tid else None
+                    if box:
+                        box.put(msg)
+        finally:
+            self.alive = False
+            with self._lock:
+                boxes = list(self._replies.values()) + list(self._threads.values())
+            for box in boxes:
+                try:
+                    box.put_nowait(None)
+                except queue.Full:
+                    pass
+
+    def _decline(self, msg: dict):
+        """Jarvis runs with approvals off, so any approval request is answered with a no."""
+        try:
+            self._send({"id": msg["id"], "error": {"code": -32601, "message": "Jarvis does not approve actions"}})
+        except ServerDown:
+            pass
+
+    def subscribe(self, thread_id: str) -> queue.Queue:
+        box: queue.Queue = queue.Queue()
+        with self._lock:
+            self._threads[thread_id] = box
+        return box
+
+    def unsubscribe(self, thread_id: str):
+        with self._lock:
+            self._threads.pop(thread_id, None)
+        try:
+            self.call("thread/unsubscribe", {"threadId": thread_id}, timeout=10)
+        except Exception:
+            pass
+
+    def close(self):
+        self.alive = False
+        try:
+            self.proc.stdin.close()  # the stdio server exits at end of input
+            self.proc.wait(3)
+        except Exception:
+            pass
+        if self.proc.poll() is None:
+            if sys.platform == "win32":  # codex.cmd -> node: take the whole tree down
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)],
+                               capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            else:
+                self.proc.kill()
+
+    # --- one request -----------------------------------------------------------
+    def _just_the_job(self) -> dict:
+        """JUST_THE_JOB, with the user's own tool servers left out too. They have to be named, so Codex is asked once."""
+        if self._job_config is None:
+            try:
+                config = self.call("config/read", {"includeLayers": False}, timeout=10).get("config")
+                servers = (config or {}).get("mcp_servers") or {}
+                self._checked_servers = config is not None and all(re.fullmatch(r"[\w-]+", name) for name in servers)
+            except (CodexError, ServerDown):  # an older Codex
+                servers = {}
+            self._job_config = {**JUST_THE_JOB, **{f"mcp_servers.{name}.enabled": False for name in servers if re.fullmatch(r"[\w-]+", name)}}
+        return self._job_config
+
+    def _start_thread(self, params: dict, job: bool, no_tools: bool = False) -> dict:
+        lean = self._just_the_job() if job else {}
+        if no_tools:
+            if not lean or not self._checked_servers:
+                raise CodexError("I couldn't turn off the tools for this question.")
+            return self.call("thread/start", {**params, "baseInstructions": JOB_RULES, "config": {**NO_APPS, **lean}})
+        if lean:
+            try:
+                return self.call("thread/start", {**params, "baseInstructions": JOB_RULES, "config": {**NO_APPS, **lean}})
+            except CodexError as e:
+                print(f"[codex] {e}; sending everything instead.")
+                self._job_config = {}
+        return self.call("thread/start", {**params, "config": NO_APPS})
+
+    def ask(self, prompt: str, *, model: str, effort: str, sandbox: str, workdir: Path,
+            timeout: float, output_schema: dict | None = None, service_tier: str | None = None,
+            on_text: TextFn | None = None, images: list | None = None, no_tools: bool = False) -> str:
+        started = self._start_thread({
+            "model": model, "ephemeral": True, "sandbox": sandbox, "approvalPolicy": "never",
+            "cwd": str(workdir), **({"serviceTier": service_tier} if service_tier else {}),
+        }, job=output_schema is not None and sandbox == "read-only", no_tools=no_tools)
+        tid = (started.get("thread") or {}).get("id")
+        if not tid:
+            raise ServerDown("Codex app server started no thread")
+        box = self.subscribe(tid)
+        try:
+            turn = self.call("turn/start", {
+                "threadId": tid, "effort": effort,
+                "input": [{"type": "text", "text": prompt},
+                          *({"type": "localImage", "path": str(Path(p).resolve())} for p in images or [])],
+                **({"outputSchema": output_schema} if output_schema is not None else {}),
+            })
+            turn_id = (turn.get("turn") or {}).get("id")
+            return self._collect(box, tid, turn_id, model, timeout, on_text)
+        finally:
+            self.unsubscribe(tid)
+
+    def _collect(self, box, tid, turn_id, model, timeout, on_text) -> str:
+        deadline = time.monotonic() + timeout
+        quiet_items: set[str] = set()  # commentary (progress narration): not part of the answer
+        answers: list[str] = []
+        streamed: dict[str, str] = {}
+        error = ""
+        while True:
+            left = deadline - time.monotonic()
+            try:
+                msg = box.get(timeout=max(0.05, left))
+            except queue.Empty:
+                if turn_id:
+                    try:
+                        self.call("turn/interrupt", {"threadId": tid, "turnId": turn_id}, timeout=5)
+                    except Exception:
+                        pass
+                raise CodexError(f"{model} took longer than {timeout:.0f} seconds.", "timeout") from None
+            if msg is None:
+                raise ServerDown("Codex app server stopped mid-answer")
+            method, p = msg.get("method", ""), msg.get("params") or {}
+            item = p.get("item") or {}
+            if method == "item/started" and item.get("type") == "agentMessage" and item.get("phase") == "commentary":
+                quiet_items.add(item.get("id", ""))
+            elif method == "item/agentMessage/delta":
+                if p.get("itemId") not in quiet_items:
+                    streamed[p.get("itemId", "")] = streamed.get(p.get("itemId", ""), "") + p.get("delta", "")
+                    if on_text:
+                        on_text(p.get("delta", ""))
+            elif method == "item/completed" and item.get("type") == "agentMessage":
+                if item.get("phase") != "commentary" and item.get("id") not in quiet_items:
+                    answers.append(item.get("text") or streamed.get(item.get("id", ""), ""))
+            elif method == "error" and not p.get("willRetry"):
+                error = ((p.get("error") or {}).get("message")) or "unknown error"
+            elif method == "turn/completed":
+                t = p.get("turn") or {}
+                status = t.get("status")
+                answer = (answers[-1] if answers else "".join(streamed.values())).strip()
+                if status == "completed" and answer:
+                    return answer
+                why = ((t.get("error") or {}).get("message")) or error or f"turn {status}, no answer"
+                raise CodexError(*_explain(why, model))
+
+
+def _explain(why: str, model: str) -> tuple[str, str]:
+    """The message and kind for a CodexError, worded like codex_backend's."""
+    low = why.lower()
+    hint, kind = "", "other"
+    if "login" in low or "auth" in low or "401" in low:
+        hint, kind = " Run `codex login` and sign in with ChatGPT.", "login"
+    elif "limit" in low or "429" in low:
+        hint, kind = " You may have hit your ChatGPT plan's usage limit. Run `codex` then `/status` to check.", "limit"
+    elif "model" in low:
+        hint, kind = f" Your plan may not include {model}. Run `codex debug models` to see what you can use.", "model"
+    return f"Codex failed.{hint}\n{why}", kind
+
+
+class CodexServer:
+    """Drop-in for run_codex that answers through a warm app server, streaming text.
+
+    Call it like run_codex (prompt plus model, effort, sandbox, output_schema,
+    service_tier), with an optional on_text callback that gets the answer as it is written.
+    The app server is started on first use (or by `warm()` at boot), restarted if it dies,
+    and after repeated failures left alone for a few minutes, when every request goes through `codex exec`.
+    """
+
+    streams = True  # Brain passes on_text, so answers can be spoken as they arrive
+
+    def __init__(self, *, workdir: Path, command: str = "codex", timeout: int = 300, fallback=run_codex):
+        self.workdir, self.command, self.timeout = workdir, command, timeout
+        self.fallback = fallback
+        self._server: AppServer | None = None
+        self._start_lock = threading.Lock()
+        self.failures = 0
+        self.max_failures = 3
+        self.retry_at = 0.0  # after that many, when to try once more (time.monotonic)
+        self.last_path = ""  # "server" or "exec", for the debug log
+
+    def warm(self):
+        """Start the app server in the background so the first question doesn't wait for it."""
+        threading.Thread(target=self._get, name="codex-warmup", daemon=True).start()
+
+    def read_usage(self) -> list:
+        """How much of the ChatGPT plan is used (no allowance spent). [] without an app server."""
+        from .usage import codex_meters
+
+        server = self._get()
+        return codex_meters(server.call("account/rateLimits/read", {}, timeout=20)) if server else []
+
+    def _failed(self):
+        self.failures += 1
+        if self.failures == self.max_failures:
+            self.retry_at = time.monotonic() + RETRY_AFTER
+
+    def _get(self) -> AppServer | None:
+        with self._start_lock:
+            if self._server and self._server.alive:
+                return self._server
+            if self.failures >= self.max_failures:
+                if time.monotonic() < self.retry_at:
+                    return None
+                self.retry_at = time.monotonic() + RETRY_AFTER  # one try, then the same wait again
+            if self._server:
+                self._server.close()
+            try:
+                self.workdir.mkdir(parents=True, exist_ok=True)
+                self._server = AppServer(self.command)
+            except Exception as e:
+                self._failed()
+                self._server = None
+                print(f"[codex] app server unavailable ({e}); using codex exec.")
+            return self._server
+
+    def __call__(self, prompt: str, *, model: str, effort: str = "low", sandbox: str = "read-only",
+                 output_schema: dict | None = None, service_tier: str | None = None,
+                 on_text: TextFn | None = None, images: list | None = None) -> str:
+        """images: paths of pictures to send along with the prompt."""
+        server = self._get()
+        if server is not None:
+            sent = []
+
+            def relay(delta: str):
+                sent.append(delta)
+                if on_text:
+                    on_text(delta)
+
+            try:
+                answer = self._ask(server, prompt, model, effort, sandbox, output_schema, service_tier, relay, sent,
+                                   images)
+                self.failures = 0
+                self.last_path = "server"
+                return answer
+            except ServerDown as e:
+                self._failed()
+                print(f"[codex] {e}; answering through codex exec instead.")
+                server.close()  # it may be hung rather than gone: the next request starts a new one
+                if sent:  # part of the answer was already spoken: don't start it again
+                    raise CodexError(f"Codex stopped mid-answer: {e}") from e
+        self.last_path = "exec"
+        answer = self.fallback(prompt, model=model, effort=effort, sandbox=sandbox, workdir=self.workdir,
+                               command=self.command, timeout=self.timeout, output_schema=output_schema,
+                               **({"service_tier": service_tier} if service_tier else {}),
+                               **({"images": images} if images else {}))
+        if on_text:
+            on_text(answer)
+        return answer
+
+    def without_tools(self, prompt: str, **kwargs) -> str:
+        """Private transcripts must never fall back to a normal thread or to codex exec."""
+        server = self._get()
+        if server:
+            try:
+                return server.ask(prompt, workdir=self.workdir, timeout=self.timeout, no_tools=True, **kwargs)
+            except ServerDown:
+                pass
+        raise CodexError("I couldn't ask without tools just now.")
+
+    def _ask(self, server, prompt, model, effort, sandbox, output_schema, service_tier, relay, sent,
+             images=None) -> str:
+        kw = dict(model=model, effort=effort, sandbox=sandbox, workdir=self.workdir, timeout=self.timeout,
+                  output_schema=output_schema, on_text=relay, images=images)
+        try:
+            return server.ask(prompt, service_tier=service_tier, **kw)
+        except CodexError as e:
+            # Fast mode refused (model or plan): ask again at standard speed, like run_codex.
+            if not service_tier or sent or e.kind in ("timeout", "login", "limit", "missing"):
+                raise
+            return server.ask(prompt, **kw)
+
+    def close(self):
+        if self._server:
+            self._server.close()
+            self._server = None

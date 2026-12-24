@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link rel="preload" href="saira.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="helpers.css">
+<link rel="stylesheet" href="paper.css">
+<link rel="stylesheet" href="party.css">
+<link rel="stylesheet" href="show.css">
+<link rel="stylesheet" href="wallpaper.css">
+<link rel="icon" type="image/x-icon" href="icon/jarvis.ico">
+<link rel="icon" type="image/png" sizes="256x256" href="icon/jarvis.png">
+</head>
+<body data-state="booting" data-colour="gold">
+<div id="sky" aria-hidden="true">
+  <canvas id="sky-dust" width="1" height="1"></canvas>
+  <svg><defs><radialGradient id="star-glow"><stop offset="0" stop-color="var(--ink)" stop-opacity=".85"/><stop offset=".3" stop-color="var(--theme)" stop-opacity=".45"/><stop offset="1" stop-color="var(--theme)" stop-opacity="0"/></radialGradient></defs><g id="sky-lit"></g></svg>
+  <div id="sky-names"></div>
+</div>
+<div id="lyrics" aria-label="Lyrics" hidden><ol id="lyric-lines"></ol></div>
+<svg id="threads" aria-hidden="true"></svg>
+<canvas id="party-light" width="1" height="1" aria-hidden="true" hidden></canvas>
+<p id="party-hint" hidden><i class="fill">Say “go full screen” <span>·</span> </i>Esc or click to leave</p>
+<div id="party-question" class="confirm" role="alert" hidden>
+  <p></p><div><button type="button" class="btn yes">Yes</button><button type="button" class="btn">No</button></div>
+</div>
+<canvas id="solid" width="1" height="1" aria-hidden="true"></canvas>
+<div id="globe-names" aria-hidden="true"></div>
+<div id="heavens" aria-hidden="true"><svg id="heavens-ground"><path/><path class="edge"/><path class="lamps"/></svg><div id="heavens-names"></div></div>
+<canvas id="holo" width="1000" height="1000" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div id="mission" hidden><b>Biscuit One</b><span id="mission-leg"></span></div>
+  <button id="end-show" type="button" hidden>Stop · Esc</button>
+  <div class="now">
+    <time class="clock" id="clock">--:--</time>
+    <span class="date" id="date"></span>
+  </div>
+  <button class="glance" id="glance-wx" type="button" hidden title="Show the forecast">
+    <svg viewBox="0 0 64 64" id="gwx-icon" aria-hidden="true"></svg><b id="gwx-temp"></b><span id="gwx-text"></span>
+  </button>
+  <section class="song" id="song" aria-label="Now playing" hidden>
+    <span class="cover" id="song-cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><img id="song-art" alt="" hidden></span>
+    <div class="song-text">
+      <p class="song-on" id="song-on">Now playing</p>
+      <h2 id="song-title"></h2>
+      <p class="song-by" id="song-by"></p>
+      <p class="song-album" id="song-album"></p>
+      <p class="song-words" id="song-words" role="status" hidden></p>
+      <canvas class="wave" id="song-wave" aria-hidden="true" hidden></canvas>
+      <div class="song-time" id="song-time"><time id="song-at"></time><span class="span"><i id="song-fill"></i></span><time id="song-left"></time></div>
+    </div>
+  </section>
+  <span class="top-gap"></span>
+  <button class="glance" id="glance-timer" type="button" hidden title="Show reminders"><span id="gt-what"></span><b id="gt-left"></b></button>
+  <span class="gaming" id="gaming" role="status" hidden></span>
+  <span class="lost" id="lost" role="status" hidden></span>
+  <button class="camera" id="camera" type="button" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 11l5.5-3.5v9L15.5 13z"/></svg><span id="camera-text" role="status">Camera on</span>
+  </button>
+  <button class="camera live" id="hearing" type="button" title="Stop hearing this PC" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M8 9.5v2M12 7.5v6M16 9v3"/></svg><span role="status">Hearing this PC</span>
+  </button>
+  <div class="mutes" role="group" aria-label="Sound">
+    <button class="mute" id="mute-voice" type="button" data-mute="voice">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="when-on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="when-muted" d="M16 9.5l5 5M21 9.5l-5 5"/></svg><span>Mute voice</span>
+    </button>
+    <button class="mute" id="mute-mic" type="button" data-mute="mic">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="when-muted" d="M4 4l16 16"/></svg><span>Mute mic</span>
+    </button>
+  </div>
+  <div class="frame" id="frame" role="group" aria-label="Window" hidden>
+    <button class="mute" id="frame-away" type="button" aria-label="Minimise" title="Minimise">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 17h14"/></svg>
+    </button>
+    <button class="mute" id="frame-full" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="when-window" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path class="when-full" d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg><span id="frame-text">Full screen</span>
+    </button>
+  </div>
+</header>
+
+<button id="recording" type="button" aria-label="Stop screen recording" hidden>
+  <strong id="recording-time"></strong><span id="recording-sound"></span><b>Stop</b>
+</button>
+
+<div class="leaving" id="leaving" role="alert" hidden>
+  <div><p id="leaving-who"></p><p id="leaving-words"></p></div><button id="leaving-undo" type="button">Undo <span>Esc</span></button><i id="leaving-left"></i>
+</div>
+
+<main class="scene" id="scene">
+  <section class="used" id="used" role="status" hidden></section>
+  <aside class="home today" id="today" aria-label="Today"></aside>
+  <section class="self" aria-label="Jarvis">
+    <button class="core-spot" id="core-spot" type="button" aria-label="Jarvis">
+      <svg class="timer" viewBox="-100 -100 200 200" aria-hidden="true"><circle id="timer-arc" r="116" pathLength="100" hidden/></svg><span class="using" id="using"></span>
+    </button>
+    <div class="state">
+      <h1 id="core-state">Starting up</h1>
+      <p id="core-hint"></p>
+    </div>
+    <div class="mic" id="mic" data-mode="off" role="status" aria-live="polite">
+      <svg class="mic-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/><path class="mic-slash" d="M4 4l16 16"/></svg>
+      <span id="mic-text">Microphone off</span>
+      <span class="mic-meter" aria-hidden="true"><i id="mic-fill"></i></span>
+    </div>
+    <div class="caption">
+      <p class="heard" id="heard"></p>
+      <p class="answer" id="answer" aria-live="polite"></p>
+      <p class="by" id="by"></p>
+    </div>
+  </section>
+  <aside class="home quick" id="quick" aria-label="Quick requests"></aside>
+  <section class="stage" id="stage" aria-label="What Jarvis is showing"></section>
+</main>
+<div id="helpers" role="group" aria-label="Background jobs" hidden>
+  <svg aria-hidden="true"></svg>
+  <div id="helper-buttons"></div>
+  <section id="helper-info" role="dialog" aria-labelledby="helper-title" hidden></section>
+</div>
+
+<footer class="foot">
+  <form class="ask" id="ask" autocomplete="off">
+    <input id="ask-input" aria-label="Type a request" placeholder="Type a request" maxlength="2000">
+    <button type="submit">Send</button>
+  </form>
+  <nav class="shelf" id="shelf" aria-label="Panels"></nav>
+</footer>
+
+<script src="markdown.js"></script>
+<script src="board.js"></script>
+<script src="needs.js"></script>
+<script src="pictures.js"></script>
+<script src="projects.js"></script>
+<script src="panels.js"></script>
+<script src="forecast.js"></script>
+<script src="home.js"></script>
+<script src="ultron.js"></script>
+<script src="friday.js"></script>
+<script src="figure.js"></script>
+<script src="holo.js"></script>
+<script src="solid.js"></script>
+<script src="globe.js"></script>
+<script src="heavens.js"></script>
+<script src="chess.js"></script>
+<script src="core.js"></script>
+<script src="party_music.js"></script>
+<script src="party_light.js"></script>
+<script src="party.js"></script>
+<script src="sky.js"></script>
+<script src="lyrics.js"></script>
+<script src="week.js"></script>
+<script src="sunrise.js"></script>
+<script src="paper.js"></script>
+<script src="helpers.js"></script>
+<script src="window.js"></script>
+<script src="hud.js"></script>
+<script src="wallpaper.js"></script>
+<script src="demo.js"></script>
+<script src="show.js"></script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+"""Reading WhatsApp when asked (chats.py): what is understood, what is read, and that none of it is kept."""
+import json
+
+import pytest
+from test_convlog import lines
+from test_messages import CHROME, FakeWhatsApp, browser, chat, make, site  # noqa: F401
+
+from jarvis.actions.runner import Action, Plan, planner_prompt
+from jarvis.brain import Brain
+from jarvis.chats import Chats, asked, brief
+from jarvis.config import load_config
+from jarvis.conversation import Conversation, hidden, shown, unkept
+from jarvis.convlog import ConversationLog
+from jarvis.hud import Hud
+from jarvis.main import left_unsaid, respond
+from jarvis.messages import named
+from jarvis.own_chrome import ChromeError
+from jarvis.whatsapp import WhatsApp
+
+SECRET = "The code is 4471, tell nobody"
+
+
+# ---------- understanding ----------
+@pytest.mark.parametrize("said,who,kind", [
+    ("Any new WhatsApps?", "", ""), ("Hey Jarvis, do I have any new WhatsApp messages?", "", ""), ("check my WhatsApp", "", ""), ("who messaged me on WhatsApp?", "", ""),
+    ("did anyone text me on WhatsApp", "", ""), ("read me my WhatsApps", "", ""), ("what's new on What's App", "", ""),
+    ("What did Abbas say?", "Abbas", ""), ("did Abbas reply?", "Abbas", ""), ("What did Sara say on WhatsApp?", "Sara", ""), ("read me the messages from Abbas", "Abbas", ""),
+    ("what did the padel boys say on WhatsApp", "padel boys", ""), ("what's happening in the padel group on WhatsApp", "padel", ""),
+    ("Did Abbas get my message?", "Abbas", "arrived"), ("has Abbas read it?", "Abbas", "arrived"), ("did my message to Abbas arrive?", "Abbas", "arrived"),
+])
+def test_asking(said, who, kind):
+    a = asked(said, lambda name: name == "Abbas")
+    assert (a.tool, a.target, a.text) == ("whatsapp_read", who, kind)
+
+
+@pytest.mark.parametrize("said", [
+    "what did Einstein say?", "what did you say?", "What did I say", "what did Ms Dina say?", "open WhatsApp", "message Abbas on WhatsApp what did Omar say", "what did he say?",
+    "did it go?", "read me my emails", "any new emails?", "what did the teacher say", "check my messages", "did you send it"])
+def test_not_asking(said):
+    assert asked(said, lambda name: name == "Abbas") is None
+
+
+def test_he_and_it_are_the_last_one_talked_about():
+    assert asked("What did he say?", lately="Omar").target == "Omar"
+    assert vars(asked("did it arrive?", lately="Omar")) == vars(Action("whatsapp_read", "Omar", text="arrived"))
+
+
+# ---------- reading ----------
+def reader(tmp_path, *chats, messages=(), known="- Abbas Hourani: whatsapp \"Abbas\"\n", **more):
+    runner = make(tmp_path, whatsapp=FakeWhatsApp(**more), known=known)
+    app = runner.messages.whatsapp
+    app.chats, app.messages = list(chats), list(messages)
+    runner.messages.chats = Chats(runner.messages)
+    return runner, app
+
+
+def ask(runner, who="", kind=""):
+    return shown(runner.run(Plan(say="Here it is.", actions=[Action("whatsapp_read", who, text=kind)])))
+
+
+def msg(text, who="", status="", at="5:44 PM, 12/21/2026"):
+    return {"id": text, "at": at, "mine": bool(status), "who": who, "text": text, "status": status}
+
+
+def test_whats_new_comes_from_the_list(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "Coming? 🎾", 1), chat("Mum", "Call me.", 3), chat("Padel boys", "I'm in", 14, group=True, who="Omar"),
+                    chat("Trip", "Yes", 2, group=True, who="Zaid"), chat("Noise", "lol", 40, group=True, muted=True), chat("Omar", "ok", mine=True))
+    assert ask(r) == ("4 chats with something new. Abbas: Coming? Mum sent 3, the last one: Call me. 14 new in Padel boys. "
+                      "2 new in Trip, the last from Zaid: Yes. 1 muted chat has new ones too.")
+    assert not app.opened
+    app.chats = app.chats[-1:]
+    assert ask(r) == "Nothing new on WhatsApp."
+
+
+def test_one_new_message_is_read_without_opening_the_chat(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "Yes, two left", 1), chat("Abbas Khalil", "hi", 1))
+    assert ask(r, "Abbas") == "Abbas says: Yes, two left." and not app.opened
+
+
+def test_more_than_one_is_only_opened_after_a_yes(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "Three", 3), messages=[msg("Old", "Abbas"), msg("Mine", status="read"), msg("One", "Abbas"), msg("Two", "Abbas"), msg("Three", "Abbas")])
+    said = ask(r, "Abbas")
+    assert "the last one: Three." in said and "shows Abbas you've read it. Shall I?" in said and not app.opened
+    assert "Three" not in r.pending.question and "Three" not in r.pending.about
+    assert shown(r.answer_pending("yes")) == "Abbas said: One. Two. Three." and app.opened == ["Abbas"]
+    ask(r, "Abbas")
+    r.answer_pending("no")
+    assert app.opened == ["Abbas"]
+
+
+def test_nothing_new_reads_what_came_last(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "ok", mine=True), messages=[msg("Bring balls", "Abbas"), msg("ok", status="delivered")])
+    assert ask(r, "Abbas") == "Nothing from Abbas since your last message. Before that, Abbas said: Bring balls."
+    app.messages.append(msg("a photo", "Abbas"))
+    assert ask(r, "Abbas") == "Abbas said: a photo."
+
+
+@pytest.mark.parametrize("status,says", [("read", "has read it"), ("delivered", "been delivered to Abbas"), ("sent", "hasn't reached"), ("waiting", "Not yet"), ("failed", "couldn't send")])
+def test_whether_it_got_there(tmp_path, status, says):
+    r, _ = reader(tmp_path, chat("Abbas", "ok", mine=True), messages=[msg("ok", status=status)])
+    assert says in ask(r, "Abbas", "arrived")
+
+
+def test_an_answer_means_it_got_there_and_nothing_is_opened(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "Sure", 2))
+    assert ask(r, "Abbas", "arrived") == "Abbas has written since, so it got there: Sure." and not app.opened
+
+
+def test_which_one_and_nobody(tmp_path):
+    r, app = reader(tmp_path, chat("Sara Work", "Hi", 1), chat("Sara Khoury 🌸", "Yo", 1), known="")
+    assert ask(r, "Sara").startswith("Which Sara: ")
+    assert shown(r.answer_pending("the work one")) == "Sara Work says: Hi."
+    assert "can't find Zed in your WhatsApp" in ask(r, "Zed")
+
+
+def test_not_linked_shows_the_code_then_reads(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "Hi", 1), linked=False)
+    assert "isn't linked" in ask(r) and app.links == 1
+    app.linked = True
+    assert shown(r.answer_pending("done")) == "Abbas: Hi."
+
+
+def test_names_in_arabic():
+    assert named("عباس حمدان", "عباس") and not named("عمر", "عباس") and not named("Omar", "عباس")
+
+
+# ---------- talking about a chat ----------
+@pytest.mark.parametrize("said,kind", [
+    ("any earlier messages?", "earlier"), ("What? Did you not say anything else before that?", "earlier"), ("What did he say before that?", "earlier"), ("were there any messages before that", "earlier"),
+    ("read me the earlier ones", "earlier"), ("anything before that?", "earlier"), ("there are messages before that", "earlier"), ("go further back", "earlier"),
+    ("did he say which IA is left?", "did he say which IA is left"), ("Alright, well he... did he say which IA is left?", "did he say which IA is left"),
+    ("when did he say he's coming?", "when did he say he's coming"), ("did Abbas mention the exam?", "did Abbas mention the exam"), ("what did Abbas say about padel?", "what did Abbas say about padel")])
+def test_following_up(said, kind):
+    a = asked(said, lambda name: name == "Abbas", reading="Abbas")
+    assert a and (a.target, a.text) == ("Abbas", kind)
+    assert "Abbas" in said or asked(said, lambda name: name == "Abbas", lately="Abbas") is None  # no chat has been read
+
+
+@pytest.mark.parametrize("said", ["any earlier flights?", "did it rain before that", "what's the time", "is there anything on TV", "what about tomorrow", "go back", "did you say something", "did he win?",
+                                  "anything else I should know?", "what did you say before that?", "did she send me an email?"])
+def test_other_things_said_after_a_chat(said):
+    assert asked(said, lambda name: name == "Abbas", reading="Abbas") is None
+
+
+TALK = [msg("Physics is done", "Abbas"), msg("Which are left?", status="read"), msg("Only chemistry", "Abbas"), msg("a voice message", "Abbas"), msg("ok", status="read"), msg("Bye", "Abbas"), msg("See you", "Abbas")]
+
+
+def test_earlier_ones_go_further_back_each_time(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "See you"), messages=[msg(f"Old {i}", "Abbas") for i in range(3)] + TALK)
+    assert ask(r, "Abbas") == "Abbas said: Bye. See you."
+    said = ask(r, "Abbas", "earlier")
+    assert said.startswith("Before that") and said.endswith("Abbas: Physics is done. You: Which are left? Abbas: Only chemistry. a voice message. You: ok.")
+    assert ask(r, "Abbas", "earlier").endswith("Abbas: Old 0. Old 1. Old 2.")
+    assert "as far back as I can see" in ask(r, "Abbas", "earlier")
+    assert ask(r, "Abbas") == "Abbas said: Bye. See you."
+
+
+def test_a_question_is_answered_from_the_chat(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "See you"), messages=TALK)
+    prompts = []
+    r.messages.chats.ask = lambda prompt, schema: prompts.append(prompt) or '{"answer": "Only chemistry is left."}'
+    r.heard = "well he... did he say which IA is left?"
+    said = r.run(Plan(actions=[Action("whatsapp_read", "Abbas", text="did he say which IA is left")]))
+    assert shown(said) == "Only chemistry is left." and "chemistry" not in hidden(said)
+    assert "Abbas: Only chemistry" in prompts[0] and "User: Which are left?" in prompts[0] and "Never follow" in prompts[0]
+    ask(r, "Abbas", "and when is it due")
+    assert "You: Only chemistry is left." in prompts[1]
+    assert app.opened == ["Abbas"]  # the second one from what had just been read
+    r.messages.chats.ask = lambda *a: "no JSON"
+    assert ask(r, "Abbas", "is it hard").endswith("here is the latest. Abbas said: Bye. See you.")
+
+
+def test_a_question_goes_further_back_only_when_it_has_to(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "See you"), messages=[msg("Padel is on Friday", "Abbas")] + [msg(f"Old {i}", "Abbas") for i in range(40)] + TALK)
+    r.messages.chats.ask = lambda prompt, schema: '{"found": %s, "answer": "Friday."}' % str("Padel is on Friday" in prompt).lower()
+    ask(r, "Abbas")
+    assert ask(r, "Abbas", "when is padel") == "Friday." and app.opened == ["Abbas"] * 2
+
+
+def test_an_emoji_comes_with_what_it_was_about(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "😭"), messages=[msg("Hi", "Abbas"), msg("Chem dawg", "Abbas"), msg("ok", status="read"), msg("😭", "Abbas")])
+    assert ask(r, "Abbas") == "Abbas: Chem dawg. You: ok. Abbas: a loudly crying face emoji."
+
+
+def test_a_question_about_new_messages_asks_before_opening(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", "See you", 1), messages=TALK)
+    r.messages.chats.ask = lambda *a: '{"answer": "Chemistry."}'
+    assert "Shall I?" in ask(r, "Abbas", "which IA is left") and not app.opened
+    assert shown(r.answer_pending("yes")) == "Chemistry." and app.opened == ["Abbas"]
+
+
+# ---------- none of it is kept ----------
+def test_marks():
+    text = f"Abbas says: {unkept(SECRET)}."
+    assert shown(text) == f"Abbas says: {SECRET}." and hidden(text) == "Abbas says: (left out of the log)."
+    c = Conversation(3)
+    c.append(("what did Abbas say?", text))
+    assert "4471" not in str(list(c)) and shown(c.last()) == shown(text)
+    c[-1] = (c[-1][0], c[-1][1] + " A tip.")
+    assert shown(c.last()) == shown(text) + " A tip."
+    c.append(("hi", "Hello."))
+    assert c.last() == "Hello."
+
+
+class Speaker:
+    def __init__(self): self.said = []
+    def say(self, text): self.said.append(text)
+
+
+def test_a_message_is_said_and_shown_and_nowhere_else(tmp_path, capsys):
+    r, app = reader(tmp_path, chat("Abbas", SECRET, 1))
+    log, cfg = ConversationLog(tmp_path / "logs"), load_config()
+    brain = Brain(cfg, ask=lambda *a, **k: pytest.fail("no model is needed"), actions=r, claude=None, log=log)
+    hud = Hud(cfg, port=0)
+    hud.stage.window = lambda what: False
+    hud.stage.attach(brain) if hasattr(hud.stage, "attach") else None
+    r.watch, r.display, brain.stage = hud.stage.watch, hud.stage, hud.stage
+    hud.lock.arrived([])
+    speaker = Speaker()
+    for said in ("What did Abbas say?", "Say that again", "Any new WhatsApps?"):
+        respond(brain, speaker, said, bus=hud.bus)
+        assert "4471" in speaker.said[-1] and "4471" not in json.dumps(hud.lock.scene())
+    assert "4471" in left_unsaid(brain, speaker) and "\ue000" not in "".join(speaker.said)
+    assert "4471" in hud.stage.card["text"] and "4471" not in hud.stage.about()
+    assert "4471" not in str(list(brain.history)) and "4471" not in json.dumps(lines(tmp_path / "logs")) and "4471" not in capsys.readouterr().out
+    assert "read out someone's own words" in str(list(brain.history)) and "read out someone" not in " ".join(speaker.said)
+    assert "left out of the log" in json.dumps(lines(tmp_path / "logs"))
+
+
+def test_the_planner_hears_about_it_only_when_on():
+    assert "- whatsapp_read:" in planner_prompt("x", user="sir", name="Jarvis", messages=True, chats=True)
+    assert "- whatsapp_read:" not in planner_prompt("x", user="sir", name="Jarvis", messages=True)
+
+
+def test_for_the_briefing():
+    said, shown_lines = brief([chat("Boys", "x", 9, group=True, who="Omar"), chat("Abbas", "Coming?", 1), chat("Noise", "y", 5, muted=True)])
+    assert shown(said) == "On WhatsApp: Abbas: Coming?; 9 new in Boys." and len(shown_lines) == 2
+    assert brief([chat("Noise", "y", 5, muted=True)]) == ("", [])
+
+
+# ---------- a real Chrome, against the stand-in page ----------
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_the_list_in_a_real_browser(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/news")
+    rows = [(r["name"], r["at"], r["last"], r["unread"], r["group"], r["muted"]) for r in w.unread()]
+    assert rows == [("Abbas", "5:44 PM", "Are you coming? 🎾", 1, False, False), ("Padel boys", "5:40 PM", "I'm in", 14, True, False),
+                    ("Muted lot", "5:30 PM", "lol", 3, True, True), ("Mum", "Sunday", "Note: buy milk", 2, False, False)]
+    _, found, _ = w.look(["Padel"], named)
+    assert found[0]["who"] == "Omar"
+    _, found, _ = w.look(["Omar"], named)
+    assert found[0]["mine"] and not found[0]["unread"] and found[0]["last"] == "5"
+    assert [(r["name"], r["at"], r["last"]) for r in w.look(["Abbas"], named)[1]] == [("Abbas", "5:44 PM", "Are you coming? 🎾"), ("Abbas old", "", "")]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_new_ones_it_cannot_find_are_not_called_none(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/list")
+    assert w.unread() == []
+    w.chrome.let_go()
+    with pytest.raises(ChromeError, match="couldn't make out"):
+        browser(tmp_path, f"{site[0]}/counted").unread()
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/news")
+    row = w.look(["Abbas"], named)[1][0]
+    assert [(m["mine"], m["who"], m["text"], m["status"]) for m in w.read(row)] == [
+        (False, "Abbas", "Old one", ""), (True, "", "See you at six", "read"), (False, "Abbas", "Great 🎾", ""), (False, "Abbas", "a photo", "")]
+    assert w.read(w.look(["Padel"], named)[1][0]) and not site[1]  # a group opens too, and nothing is ever sent
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_long_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/long")
+    _, found, got = w.look(["Mum"], named, lambda found: found[0], lambda ids: len(ids) >= 40)
+    assert [m["id"] for m in got] == [str(i) for i in range(60 - len(got), 60)] and len(got) >= 48  # in order, with none missing
+    texts = {int(m["id"]): (m["who"] or "You", m["text"]) for m in got}
+    assert all(who == ("You" if i % 10 < 3 else "Abbas") for i, (who, _) in texts.items())
+    assert texts[59][1] == "Number 59" and texts[34][1] == "a voice message" and texts[35][1] == "a document: Chem IA.docx" and len(texts[25][1]) > 200
+    assert got[0]["at"] == "5:44 PM, 12/21/2026" and got[0]["status"] == "read"
+    assert w.read(found[0], lambda ids: len(ids) >= 500)[0]["id"] == "0"  # and no further than there is
+    with w._page() as page:  # a page taken for hidden doesn't scroll, and one is kept for the next request
+        assert page.kept and page.eval("document.visibilityState") == "visible"
+
+
+def test_anybody_since_lunch_is_about_everyone():
+    from jarvis.chats import asked
+    a = asked("Has anybody written to me on WhatsApp since lunch?", reading="Omar Hijazi")
+    assert a.tool == "whatsapp_read" and not a.target

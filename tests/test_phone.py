@@ -1,0 +1,477 @@
+"""The user's own phone: who gets in (nobody else, whatever they try) and what it can do. Nothing here touches the real Tailscale."""
+import base64
+import http.client
+import json
+import threading
+import time
+import types
+
+import numpy as np
+import pytest
+import together
+
+import jarvis.main as jmain
+from jarvis import phone as ph
+from jarvis.aloud import Narrator
+from jarvis.hud import EventBus
+from jarvis.phone import Phone, PhoneSpeaker, Tailscale
+from jarvis.qr import qr
+from jarvis.voice_out import SilentSpeaker, StreamingSpeaker
+
+NAME, ME = "tower.tail1234.ts.net", "me@example.com"
+
+
+class FakeTailscale(Tailscale):
+    """Tailscale's program, as far as it is used."""
+
+    def __init__(self, login=ME, state="Running"):
+        super().__init__(self.run)
+        self.login, self.state, self.web, self.public, self.calls, self.refuse = login, state, {}, {}, [], None
+
+    def run(self, *args, timeout=15):
+        self.calls.append(args)
+        if args == ("status", "--json"):
+            return 0, json.dumps({"BackendState": self.state, "Self": {"DNSName": NAME + ".", "UserID": 7},
+                                  "User": {"7": {"LoginName": self.login}, "8": {"LoginName": "friend@example.com"}}})
+        if args == ("serve", "status", "--json"):
+            return 0, json.dumps({"TCP": {a.rpartition(":")[2]: {"HTTPS": True} for a in self.web},
+                                  "Web": {a: {"Handlers": {"/": {"Proxy": to}}} for a, to in self.web.items()}, "AllowFunnel": self.public})
+        if args[:2] == ("serve", "--bg"):
+            if self.refuse:
+                return 1, self.refuse
+            self.web[f"{NAME}:{args[2].partition('=')[2]}"] = args[3]
+            return 0, ""
+        if args[0] == "serve" and args[-1] == "off":
+            self.web.pop(f"{NAME}:{args[1].partition('=')[2]}")
+            return 0, ""
+        raise AssertionError(args)
+
+
+def line(folder, net=None, answer=lambda text, sound: None):
+    p = Phone(folder / "phone.json", tailscale=net or FakeTailscale(), local=0)
+    p.answer, p.speaker = answer, PhoneSpeaker(SilentSpeaker())
+    return p
+
+
+class Card:
+    """The HUD's display, as far as it is used."""
+    card = None
+
+    def put_up(self, title, text, kind="note", **more):
+        self.card = {"title": title, "text": text, "kind": kind, **more}
+
+
+class Voice(StreamingSpeaker):
+    sample_rate = 24000
+
+    def synth(self, sentence, pace=1.0):
+        return np.full(2400, 0.5, dtype=np.float32)
+
+
+@pytest.fixture
+def phone(tmp_path):
+    p = line(tmp_path)
+    p.stage = Card()
+    yield p
+    p.close()
+
+
+def ask(p, method, path, body=None, **headers):
+    """What a request comes to, by default one Tailscale passes on from the user's own phone. None leaves a header out."""
+    at = f"{NAME}:{p.port}"
+    out = {"Host": at, "Tailscale-User-Login": ME, "Content-Type": "application/json", **({"Origin": f"https://{at}"} if method == "POST" else {})}
+    out.update({k.replace("_", "-"): v for k, v in headers.items()})
+    c = http.client.HTTPConnection("127.0.0.1", p.local, timeout=10)
+    c.putrequest(method, path, skip_host=True)
+    data = body if isinstance(body, bytes) else json.dumps(body or {}).encode() if method == "POST" else b""
+    for k, v in out.items():
+        for one in v if isinstance(v, list) else [v]:
+            if one is not None:
+                c.putheader(k, one)
+    if method == "POST":
+        c.putheader("Content-Length", str(len(data)))
+    c.endheaders(data)
+    r = c.getresponse()
+    got = r.status, r.read(), r.headers
+    c.close()
+    return got
+
+
+def code_of(p):
+    return p.stage.card["text"].split("**")[1]
+
+
+def connected(p):
+    p.connect()
+    status, body, _ = ask(p, "POST", "/api/pair", {"code": code_of(p)}, User_Agent="Mozilla/5.0 (iPhone; CPU iPhone OS 27_1)")
+    assert status == 200
+    return {"Authorization": "Bearer " + json.loads(body)["key"]}
+
+
+def lines(body):
+    return [json.loads(x) for x in body.decode().split("\n") if x.strip()]
+
+
+# ---------- connecting ----------
+def test_nothing_listens_until_a_phone_is_asked_for(phone):
+    phone.start()
+    assert phone.server is None and phone.net.calls == []
+
+
+def test_connecting_shows_a_code_and_a_picture_of_it(phone):
+    said = phone.handle("Hey Jarvis, connect my phone.")
+    card = phone.stage.card
+    assert "camera at the code" in said and card["kind"] == "phone" and card["private"]  # never on the lock screen
+    assert phone.net.web == {f"{NAME}:7443": f"http://127.0.0.1:{phone.local}"}
+    assert card["qr"] == qr(f"https://{NAME}:7443/?pair={code_of(phone).replace(' ', '')}")
+    assert phone.server.server_address[0] == "127.0.0.1"
+
+
+def test_what_others_have_in_tailscale_is_left_alone(phone):
+    phone.net.web = {f"{NAME}:443": "http://127.0.0.1:8096", f"{NAME}:7443": "http://127.0.0.1:3000", f"{NAME}:8443": "http://127.0.0.1:3000"}
+    before = dict(phone.net.web)
+    phone.connect()
+    assert phone.port == 7444 and before.items() <= phone.net.web.items()
+    phone.disconnect()
+    until = time.time() + 5
+    while phone.net.web != before and time.time() < until:
+        time.sleep(0.01)
+    assert phone.net.web == before
+
+
+def test_a_public_port_is_never_used(phone):
+    phone.connect()
+    phone.net.public = {f"{NAME}:7443": True}
+    phone.connect()
+    assert phone.port == 7444
+
+
+@pytest.mark.parametrize("net,said", [
+    (FakeTailscale(state="Stopped"), "switched off or signed out"), (FakeTailscale(login=""), "switched off or signed out")])
+def test_when_tailscale_is_not_ready_he_says_so(tmp_path, net, said):
+    p = line(tmp_path, net)
+    assert said in p.connect() and p.server is None and not p.file.exists()
+
+
+def test_when_tailscale_wants_something_allowed_the_link_is_shown(phone):
+    phone.net.refuse = "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n   https://login.tailscale.com/f/serve?node=abc\n"
+    assert "on my display" in phone.connect() and "https://login.tailscale.com/f/serve?node=abc" in phone.stage.card["text"]
+
+
+def test_without_tailscale_he_says_how_to_get_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(Tailscale, "program", staticmethod(lambda: None))
+    p = line(tmp_path, Tailscale())
+    p.stage = Card()
+    assert "I need Tailscale" in p.connect() and "tailscale.com/download" in p.stage.card["text"]
+
+
+@pytest.mark.parametrize("said", ["Connect my phone", "pair my iPhone please", "let me talk to you from my phone", "how do I talk to you on my phone", "Link a new phone to you", "show me the phone code"])
+def test_ways_of_asking(phone, said):
+    assert "Tailscale on your phone" in phone.handle(said)
+
+
+@pytest.mark.parametrize("said", ["connect to my phone", "find my phone", "call my phone", "remind me to connect my phone", "what's my phone number", "put the song on my phone",
+                                  "disconnect my phone from the wifi", "which phone is best for school", "message Omar that I lost my phone"])
+def test_other_things_about_phones_are_left_alone(phone, said):
+    assert phone.handle(said) is None
+
+
+# ---------- who gets in ----------
+def test_a_code_works_once_and_only_its_fingerprint_is_kept(phone):
+    key = connected(phone)
+    code = phone.new_code()
+    assert ask(phone, "GET", "/api/state", **key)[0] == 200
+    assert ask(phone, "POST", "/api/pair", {"code": code.lower()})[0] == 200 and ask(phone, "POST", "/api/pair", {"code": code})[0] == 401
+    kept = phone.file.read_text()
+    assert key["Authorization"].split()[1] not in kept and code not in kept
+    assert phone.status() == "Yes, sir, your iPhone and your browser. Nobody else can reach me."
+
+
+def test_a_code_runs_out(tmp_path):
+    now = [1000.0]
+    p = line(tmp_path)
+    p.clock = lambda: now[0]
+    code = p.new_code()
+    now[0] += ph.CODE_SECONDS + 1
+    assert p.let_in(code, "iPhone") is None and p.phones == []
+
+
+def test_guessing_ends_the_code(phone):
+    phone.connect()
+    code = code_of(phone)
+    for _ in range(ph.CODE_TRIES):
+        assert ask(phone, "POST", "/api/pair", {"code": "AAAAABBBBB"})[0] == 401
+    assert ask(phone, "POST", "/api/pair", {"code": code})[0] == 401 and phone.phones == []
+
+
+STRANGERS = {
+    "someone the computer is shared with": {"Tailscale_User_Login": "friend@example.com"},
+    "another program, or the internet through Funnel": {"Tailscale_User_Login": None},
+    "Funnel": {"Tailscale_Funnel_Request": "?1"},
+    "two names at once": {"Tailscale_User_Login": ["friend@example.com", ME]},
+    "two names in one": {"Tailscale_User_Login": f"{ME}, friend@example.com"},
+    "a web page that points its own name here": {"Host": "evil.example"},
+    "this computer's own browser": {"Host": "127.0.0.1:7788"},
+    "a web page elsewhere": {"Origin": "https://evil.example"},
+    "another program served under the same name": {"Origin": f"https://{NAME}:8443"},
+}
+
+
+@pytest.mark.parametrize("who", STRANGERS)
+def test_strangers_get_nothing_even_with_a_key(phone, who):
+    asked = []
+    phone.answer = lambda text, sound: asked.append(text)
+    key = connected(phone)
+    code = phone.new_code()
+    for method, path, body in [("GET", "/", None), ("GET", "/phone.js", None), ("GET", "/api/state", None), ("POST", "/api/pair", {"code": code}),
+                               ("POST", "/api/say", {"text": "shut down the PC"}), ("POST", "/api/stop", {}), ("POST", "/api/again", {})]:
+        status, got, _ = ask(phone, method, path, body, **{**key, **STRANGERS[who]})
+        assert (status, json.loads(got)) == (403, {"error": "not for you"}), path
+    assert asked == [] and len(phone.phones) == 1
+
+
+def test_the_users_account_without_a_key_only_gets_the_page(phone):
+    asked = []
+    phone.answer = lambda text, sound: asked.append(text)
+    connected(phone)
+    assert ask(phone, "GET", "/")[0] == 200
+    for bad in ({}, {"Authorization": "Bearer "}, {"Authorization": "Bearer nonsense"}, {"Authorization": "Bearer " + phone.phones[0]["key"]}):  # the fingerprint is no key
+        assert ask(phone, "GET", "/api/state", **bad)[0] == 401
+        for path in ("/api/say", "/api/stop", "/api/again"):
+            assert ask(phone, "POST", path, {"text": "hello"}, **bad)[0] == 401
+    assert asked == []
+
+
+def test_a_post_says_which_page_it_is_from(phone):
+    key = connected(phone)
+    assert ask(phone, "POST", "/api/say", {"text": "hello"}, Origin=None, **key)[0] == 403
+
+
+def test_only_the_pages_files_are_there(phone):
+    phone.connect()
+    for path in ph.PAGES:
+        status, body, headers = ask(phone, "GET", path)
+        assert status == 200 and body and "default-src 'none'" in headers["Content-Security-Policy"]
+    for path in ("/index.html", "/hud.js", "/../config.yaml", "/%2e%2e/config.yaml", "/phone/index.html", "/events", "/api/info", "/api/ask"):
+        assert ask(phone, "GET", path)[0] == 404
+    assert ask(phone, "POST", "/api/ask", {"text": "hi"})[0] == 401
+
+
+def test_disconnecting_locks_every_phone_out(phone):
+    key = connected(phone)
+    phone.handle("I've lost my phone")
+    assert phone.phones == [] and phone.server is None and not phone.knows(key["Authorization"].split()[1])
+    phone.connect()
+    assert ask(phone, "GET", "/api/state", **key)[0] == 401
+
+
+def test_a_phone_is_still_known_after_a_restart_but_not_under_another_account(tmp_path, phone):
+    key = connected(phone)
+    phone.close()
+    again = line(tmp_path, phone.net)
+    again.local = phone.local
+    again.start()
+    assert ask(again, "GET", "/api/state", **key)[0] == 200
+    again.close()
+    other = line(tmp_path, FakeTailscale(login="new@example.com"))
+    other.stage = Card()
+    other.connect()
+    assert other.phones == []
+    other.close()
+
+
+def test_a_damaged_file_lets_nobody_in(tmp_path):
+    (tmp_path / "phone.json").write_text('{"host": "x", "login": "y", "port": 1, "phones": "all"}')
+    assert line(tmp_path).phones == []
+
+
+def test_too_much_is_refused(phone):
+    key = connected(phone)
+    c = http.client.HTTPConnection("127.0.0.1", phone.local, timeout=5)
+    c.request("POST", "/api/say", headers={"Content-Length": str(ph.MOST_SOUND + 1)})
+    assert c.getresponse().status == 413
+    for bad in (b"[1]", b"{", b"\xff"):
+        assert ask(phone, "POST", "/api/say", bad, **key)[0] == 400
+    assert ask(phone, "POST", "/api/say", b"\0" * 100, **{**key, "Content_Type": "application/octet-stream"})[0] == 400
+
+
+# ---------- talking ----------
+@pytest.fixture
+def jarvis(tmp_path, monkeypatch):
+    """All of him, with a phone connected to him and a voice."""
+    brain, done = together.everything(tmp_path, monkeypatch)
+    bus = EventBus()
+    monkeypatch.setattr(jmain, "_last_request", [0.0])
+    monkeypatch.setattr(jmain, "_last_phone", [0.0])
+    jmain._end_conversation.clear()
+    brain.phone.close()
+    brain.phone = line(tmp_path, answer=None)
+    brain.phone.stage = Card()
+    jmain._open_the_line(brain, Voice(), bus, lambda *a, **k: None, lambda audio: heard[0])
+    heard = ["what time is it"]
+    key = connected(brain.phone)
+
+    def say(text=None, sound=None, **more):
+        if text is not None:
+            status, body, _ = ask(brain.phone, "POST", "/api/say", {"text": text}, **key, **more)
+        else:
+            heard[0] = sound
+            status, body, _ = ask(brain.phone, "POST", "/api/say", b"\1\0" * 16000, **{**key, "Content_Type": "application/octet-stream"}, **more)
+        assert status == 200
+        return lines(body)
+    yield types.SimpleNamespace(brain=brain, bus=bus, say=say, done=done, key=key)
+    brain.phone.close()
+
+
+def words(got, who="him"):
+    return [e["said"]["text"] for e in got if e.get("said", {}).get("who") == who]
+
+
+def test_a_question_is_answered_on_the_phone(jarvis):
+    got = jarvis.say("What's 15 percent of 240?")
+    assert words(got, "you") == ["What's 15 percent of 240?"] and "36" in words(got)[0] and got[-1] == {"done": True}
+    sound = [e for e in got if "sound" in e]
+    assert sound and sound[0]["rate"] == 24000 and np.frombuffer(base64.b64decode(sound[0]["sound"]), "<i2")[0] == 16383
+
+
+def test_speech_is_understood_too(jarvis):
+    got = jarvis.say(sound="What's 10 percent of 50?")
+    assert words(got, "you") == ["What's 10 percent of 50?"] and "5" in words(got)[0]
+
+
+def test_a_noise_is_not_a_request(jarvis):
+    got = jarvis.say(sound="Hm.")
+    assert words(got, "you") == [] and len(words(got)) == 1
+
+
+def test_the_voice_can_be_off(jarvis):
+    got = jarvis.say("What's 15 percent of 240?", X_Voice="off")
+    assert words(got) and not [e for e in got if "sound" in e]
+
+
+def test_the_room_stays_quiet_and_he_does_not_think_anyone_is_there(jarvis):
+    jarvis.say("What's 15 percent of 240?")
+    assert jmain._last_request[0] == 0.0 and jmain._last_phone[0] > 0 and jarvis.brain.away_speaker is None
+
+
+def test_goodbye_from_the_phone_leaves_him_on(jarvis):
+    got = jarvis.say("Goodbye Jarvis")
+    assert "I'll stay on" in words(got)[0] and not jmain._shutdown.is_set()
+
+
+def test_thats_all_does_not_end_a_conversation_in_the_room(jarvis):
+    assert words(jarvis.say("That's all")) and not jmain._end_conversation.is_set()
+
+
+def test_dictation_is_for_the_computer(jarvis):
+    assert "at the computer" in words(jarvis.say("Start typing"))[0] and not jarvis.brain.dictation.on
+
+
+@pytest.mark.usefixtures("on_a_pc")
+def test_what_he_shuts_down_is_asked_about_first(jarvis):
+    got = jarvis.say("Shut down my PC")
+    assert "Shut down the PC?" in words(got)[0] and jarvis.brain.actions.awaiting()
+    assert words(jarvis.say("no")) and not jarvis.brain.actions.awaiting()
+
+
+def test_reading_aloud_goes_to_the_phone_and_not_to_the_room(jarvis, monkeypatch):
+    brain = jarvis.brain
+    brain.aloud.voice = lambda: brain.phone.speaker.heard()
+    room = types.SimpleNamespace(said=[], say=lambda text, began=None, pace=1.0: room.said.append(text))
+    brain.narrator = Narrator(brain.aloud, room, brain.history)
+    got = jarvis.say("Read this page to me")
+    brain.narrator.run()
+    assert [e["partial"] for e in got if "partial" in e] and [e for e in got if "sound" in e] and room.said == []
+    with jmain._speaking_to(brain, None):
+        assert brain.aloud.on_phone is False
+
+
+def test_a_phone_that_comes_back_hears_what_it_missed(jarvis):
+    before = json.loads(ask(jarvis.brain.phone, "GET", "/api/state", **jarvis.key)[1])["n"]
+    jarvis.bus.publish("reply", text="Your timer is done, sir.")
+    got = json.loads(ask(jarvis.brain.phone, "GET", f"/api/state?after={before}", **jarvis.key)[1])
+    assert [x["text"] for x in got["said"]] == ["Your timer is done, sir."] and not got["busy"]
+
+
+def test_a_new_request_cuts_him_off_and_is_answered(jarvis):
+    phone, going, go_on = jarvis.brain.phone, threading.Event(), threading.Event()
+    real = phone.answer
+
+    def answer(text, sound):
+        if text == "long":
+            going.set()
+            go_on.wait(5)
+            return phone.speaker.say("One. Two.")
+        return real(text, sound)
+    phone.answer = answer
+    first = []
+    t = threading.Thread(target=lambda: first.extend(jarvis.say("long")))
+    t.start()
+    going.wait(5)
+    second = []
+    u = threading.Thread(target=lambda: second.extend(jarvis.say("What's 15 percent of 240?")))
+    u.start()
+    time.sleep(0.2)
+    go_on.set()
+    t.join(5), u.join(5)
+    assert not [e for e in first if "sound" in e] and "36" in words(second)[0] and [e for e in second if "sound" in e]
+
+
+def test_a_phone_that_hung_up_stops_his_voice_not_the_job(jarvis):
+    s = jarvis.brain.phone.speaker
+    s.new_turn(True)
+    s.gone = True
+    sent = []
+    s.send = sent.append
+    s.say("Hello. There.")
+    assert sent == [] and not s.last_interrupted
+
+
+def test_he_is_not_far_ahead_of_what_is_heard():
+    s = PhoneSpeaker(Voice())
+    s.new_turn(True)
+    s._until = time.time() + ph.AHEAD + 0.4
+    sent = []
+    s.send = lambda e: sent.append(time.time())
+    start = time.time()
+    s.say("Hello.")
+    assert sent[0] - start >= 0.35
+
+
+def test_a_voice_that_cant_be_sent_leaves_the_words(tmp_path):
+    s = PhoneSpeaker(SilentSpeaker())
+    s.new_turn(True)
+    s.say("Hello.")
+    assert not s.heard()
+
+
+def test_what_waits_when_the_phone_is_disconnected_is_not_done(jarvis):
+    phone, asked, going, go_on = jarvis.brain.phone, [], threading.Event(), threading.Event()
+
+    def answer(text, sound):
+        asked.append(text)
+        going.set()
+        go_on.wait(5)
+    phone.answer = answer
+    threads = [threading.Thread(target=lambda t=t: jarvis.say(t)) for t in ("first", "second")]
+    threads[0].start()
+    going.wait(5)
+    threads[1].start()
+    time.sleep(0.3)
+    phone.disconnect()
+    go_on.set()
+    for t in threads:
+        t.join(5)
+    assert asked == ["first"]
+
+
+# ---------- the code ----------
+def test_the_code_has_what_cameras_look_for():
+    rows = qr(f"https://{NAME}:7443/?pair=ABCDEFGHJK")
+    n = len(rows)
+    corner = ["1111111", "1000001", "1011101", "1011101", "1011101", "1000001", "1111111"]
+    assert n == 29 and all(len(r) == n for r in rows)
+    assert [r[:7] for r in rows[:7]] == corner == [r[-7:] for r in rows[:7]] == [r[:7] for r in rows[-7:]]
+    assert rows[6][8:n - 8] == ("10" * n)[:n - 16]
+    with pytest.raises(ValueError):
+        qr("x" * 107)

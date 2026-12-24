@@ -1,0 +1,21 @@
+name: Suggestion
+description: Something Jarvis should be able to do, or do better
+title: "Suggestion: "
+labels: [suggestion]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Leave out names and anything else private.
+        Easiest is to say "I have an idea for you" to Jarvis: he fills this in for you.
+  - type: textarea
+    id: what  # reports.py fills these in by their ids
+    attributes:
+      label: What's the idea?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What Jarvis noted
+      description: He fills this in himself. You can leave it empty.

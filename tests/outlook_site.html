@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Mail</title>
+<style>[role=option]{height:60px;border:1px solid #ccc}.pane{position:absolute;left:500px;top:40px;width:800px}#list{width:480px;height:420px;overflow:auto}</style>
+<body><script>
+// A stand-in for Outlook on the web, built the way the real page was seen to be on 2026-12-23 (tests/live_mail_page.py).
+const P = location.pathname, Q = new URLSearchParams(location.search), $ = (t, a = {}, ...c) => { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) k.startsWith('on') ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v); e.append(...c); return e; };
+const post = (...x) => fetch('/', {method: 'POST', body: JSON.stringify(x)});
+const pad = n => String(n).padStart(2, '0'), ago = h => new Date(Date.now() - h * 36e5);
+const long = d => `Mon ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+const MAILS = [['Sara Haddad', 'sara.haddad@school.edu', 'Re: Lab report', 1, true, 'Friday works. Bring the graphs.', ['Lab graphs.txt']], ['Omar Khalil', 'omar.k@school.edu', 'Padel', 2, true, 'Court at six?', []],
+  ['Omar Nasser', 'omar.n@school.edu', 'Notes', 5, false, 'Here they are', []], ...Array.from({length: 24}, (_, i) => ['School News', 'news@school.edu', 'Bulletin ' + i, 30 + i, i === 20, 'Bulletin text ' + i, []]),
+  ['School Office', 'office@school.edu', 'Pinned', 2000, false, 'Kept on top', []], ['Lina Odeh', 'lina@school.edu', 'Trip money', 900, false, 'Please pay by Sunday.', []]].map((m, i) => ({id: 'c' + i, who: m[0], address: m[1], subject: m[2], at: ago(m[3]), unread: m[4], text: m[5], files: m[6]}));
+const sent = JSON.parse(localStorage.sent || '[]').map(s => ({...s, at: new Date(s.at)})).concat([{id: 's0', who: 'Omar Khalil', address: 'omar.k@school.edu', subject: 'Old one', at: ago(50), unread: false, text: 'x', files: []}]);
+MAILS.unshift(...MAILS.splice(MAILS.findIndex(m => m.subject === 'Pinned'), 1));
+const inbox = P.includes('sentitems') ? sent : P.includes('drafts') ? [] : MAILS, count = () => MAILS.filter(m => m.unread).length;
+let query = '', only = false;
+const list = $('div', {role: 'listbox', 'aria-label': 'Message list No items selected', id: 'list'}), pane = $('div', {role: 'main', 'aria-label': 'Reading Pane', class: 'pane'}), tree = $('div', {role: 'tree'});
+const row = m => { const r = $('div', {role: 'option', 'data-convid': m.id, tabindex: 0, 'aria-label': `${m.unread ? 'Unread ' : ''}${m.files.length ? 'Has attachments ' : ''}${m.who} ${m.subject} Mon 9:00 AM ${m.text}`, onmousedown: () => open_(m)},
+  $('button', {title: m.unread ? 'Mark as read' : 'Mark as unread', onclick: () => setTimeout(() => { m.unread = !m.unread; post('marked', m.subject, m.unread ? 'unread' : 'read'); draw(); }, 1000)}), $('div', {}, $('span', {title: m.address}, ...marked(m.who))), $('button', {'aria-label': 'Flag this message'}), $('div', {}, $('span', {}, ...marked(m.subject)), $('span', {title: long(m.at)}, 'Mon 9:00')),
+  $('div', {}, $('span', {}, m.text)), $('div', {title: 'Delete'})); return r; };
+let most = 12;
+// Each word looked for gets a span of its own in the results.
+const marked = s => query ? s.split(/( )/).map(w => query.split(' ').some(q => w.toLowerCase().includes(q)) && w.trim() ? $('span', {}, w) : w) : [s];
+const draw = () => { const fit = inbox.filter(m => (!only || m.unread) && (!query || query.split(' ').every(w => (m.who + m.address + m.subject + m.text).toLowerCase().includes(w))));
+  list.replaceChildren(...fit.slice(0, most).map(row)); if (!fit.length) list.append($('div', {}, "We didn't find anything to show here."));
+  tree.replaceChildren(...[1, 2].map(() => $('div', {role: 'treeitem', 'data-folder-name': 'inbox', title: `Inbox - 2,140 items (${count()} unread)`}, 'Inbox'))); };
+list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 80 && most < 60) { most += 12; setTimeout(draw, 100); } });
+const named = a => Q.has('wrong') ? 'x' + a : (MAILS.find(m => m.address === a) || {who: a}).who;
+const editor = (to, subject, mine) => { const at = 'e' + Date.now(), box = $('div', {}, $('div', {}, $('button', {}, 'To'), $('div', {contenteditable: 'true', 'aria-label': 'To'}, ...to.split(';').filter(Boolean).map(named).map(n => $('span', {contenteditable: 'false', 'aria-label': n.includes('@') ? n : 'Unknown' + n}, $('div', {}, '\uf619'), $('div', {}, n), $('div', {}, '\ue6d3'))))), $('button', {}, 'Cc')), title = $('input', {'aria-label': 'Subject', value: subject}),
+  body = $('div', {role: 'textbox', contenteditable: 'true', 'aria-label': 'Message body, press Alt+F10 to exit'}); body.innerText = mine; body.append($('div', {}, 'Sent from Outlook'));
+  const all = $('div', {}, box, title, body, $('button', {'aria-label': 'Send', onclick: () => { post(to, title.value, body.innerText); localStorage.sent = JSON.stringify([{id: at, who: to, address: to, subject: title.value, at: new Date(), unread: false, text: '', files: []}, ...JSON.parse(localStorage.sent || '[]')]); all.remove(); }}, 'Send'), $('button', {onclick: () => { post('discarded', title.value, body.innerText); all.remove(); }}, 'Discard')); return all; };
+const open_ = m => { pane.replaceChildren(); setTimeout(() => { draw();
+  const old = $('div', {id: 'x_mail-editor-reference-message-container'}, $('b', {}, 'From: '), 'Mohammed, an older email');
+  const files = []; setTimeout(() => pane.querySelector('[id$=_ATTACHMENTS] [role=listbox]').append(...m.files.map(f => $('div', {}, $('div', {role: 'option', 'aria-label': f + ' Open 9 KB'}, $('div', {title: f}, f), $('div', {title: '9 KB'}, '9 KB')), $('button', {'aria-label': 'More actions', 'aria-haspopup': 'true', onclick: () =>
+    document.body.append($('div', {role: 'menu'}, $('button', {role: 'menuitem', onclick: () => $('a', {href: URL.createObjectURL(new Blob(['graphs'])), download: f}).click()}, 'Download')))}, '...')))), 400);
+  pane.append($('span', {role: 'heading', id: 'CONV_1_SUBJECT', title: m.subject}, m.subject), $('div', {'data-app-section': 'Item'}, $('span', {role: 'heading', id: 'UniqueMessageBody_FROM'}, $('span', {'aria-label': 'From: ' + m.who, role: 'button'}, m.who)),
+    $('div', {role: 'toolbar'}, $('div', {role: 'menuitem', 'aria-label': 'Reply', onclick: () => pane.append(editor(m.address, 'Re: ' + m.subject, ''))}), $('div', {role: 'menuitem', 'aria-label': 'Reply all'})),
+    $('div', {role: 'heading', id: 'UniqueMessageBody_SENT'}, long(m.at)), $('div', {id: 'UniqueMessageBody_ATTACHMENTS'}, $('div', {role: 'listbox', 'aria-label': 'file attachments'}, ...files)),
+    $('div', {role: 'document', 'aria-label': 'Message body'}, $('div', {}, m.text), $('div', {}, m.who.split(' ')[0]), old))); if (m.who === 'Omar Nasser') pane.append(editor(m.address, 'Re: ' + m.subject, 'half')); }, 200); };
+if (location.search.includes('signin') || P.startsWith('/out')) document.body.append($('input', {type: 'email', name: 'loginfmt'}));
+else if (P.includes('compose')) setTimeout(() => document.body.append(editor(Q.get('to'), Q.get('subject'), Q.get('body'))), 300);
+else setTimeout(() => { const cover = $('div', {style: 'position:fixed;inset:0;z-index:9'}); document.body.append(cover); setTimeout(() => cover.remove(), 700); draw(); document.body.append($('input', {role: 'combobox', 'aria-label': 'Search for email, meetings, files and more.', placeholder: 'Search', onkeydown: e => { if (e.key === 'Enter') { query = e.target.value.toLowerCase(); setTimeout(draw, 300); } }}),
+  $('button', {'aria-label': 'Filter', onclick: () => document.body.append($('div', {role: 'menu', id: 'f'}, $('button', {role: 'menuitemradio', onclick: () => { only = true; document.getElementById('f').remove(); setTimeout(draw, 200); }}, 'Unread')))}, 'Filter'), tree, list, pane);
+  const early = Date.now(), find = document.querySelector('[role=combobox]'); find.addEventListener('beforeinput', e => { if (Date.now() - early < 700) e.preventDefault(); }); }, 400);
+</script></body></html>

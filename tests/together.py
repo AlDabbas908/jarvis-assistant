@@ -1,0 +1,177 @@
+"""Jarvis with everything switched on at once, and stand-ins for all he could touch: who takes which request?"""
+import types
+from datetime import datetime
+from pathlib import Path
+
+import live_tasks
+import test_aloud
+import test_ia
+import test_memory
+import test_research
+import test_plugins
+import test_skills
+import test_updates
+import test_workspaces
+from test_trips import AMMAN, TUESDAY, Sky
+
+from jarvis.gaming import GameMode
+from jarvis.hud import EventBus
+from jarvis.headsup import make_headsup
+from jarvis.hud.captions import Captions
+from jarvis.mail_alerts import MailAlerts
+from jarvis.messages import understand
+from jarvis.research import Research
+from jarvis.weather import WeatherService
+
+
+def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
+    """(brain, what was done). A model call fails the test."""
+    def no_model(*a, **k):
+        raise AssertionError("no model is needed")
+    brain, _ = live_tasks.make(folder, "claude", ask=no_model)
+    hands = brain.actions
+    (folder / "ia").mkdir()
+    test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
+    test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
+    test_ia.put(folder / "ia" / "pc", "History essay on Suez.docx", 9, text="Eden was sure of American support, and that was his first mistake.")
+    ias, opened = test_ia.helper(folder / "ia")
+    ias.focus = brain.focus
+    brain.ias = hands.ias = ias
+    brain.files = hands.files = ias.files
+    brain.files.stage = brain.stage
+    brain.stage.stars = lambda: {"vaults": [{"name": "Physics", "stars": [[1, 0, 0, 3]], "links": []}]}
+    (folder / "ws").mkdir()
+    ws, desk, _ = test_workspaces.make(folder / "ws")
+    desk.add("chrome.exe", "News")
+    desk.add("Spotify.exe", "Spotify")
+    ws.focus, ws.toddle = brain.focus, hands.toddle
+    brain.workspaces = hands.workspaces = ws
+    from jarvis.whats_open import Eyes, WhatsOpen
+
+    brain.whats_open = ws.whats_open = WhatsOpen(Eyes(desk), file=folder / "open.json")
+    from jarvis.my_day import make_my_day
+
+    brain.my_day = make_my_day(brain.cfg, brain, keep=False)
+    brain.reminders.now = lambda: datetime.now().replace(hour=15, minute=0)  # "at 9 tonight" is still to come, whenever this runs
+    brain.deeds.now = lambda: brain.reminders.now()  # one clock, or a timer set at 3 PM is long over by the evening
+    Sky(monkeypatch)
+    brain.repeats.now = brain.later.now = lambda: TUESDAY
+    brain.trips.weather, brain.trips.now = WeatherService("Amman"), lambda: TUESDAY
+    brain.trips.weather._place = AMMAN
+    (folder / "mem").mkdir()
+    memory, _ = test_memory.taught(folder / "mem", *facts)
+    brain.use_memory(memory)
+    reading = test_aloud.aloud(folder, files=brain.files, vault=brain.vault)
+    brain.use_aloud(reading)
+    reading.show = brain.stage.reading
+    from jarvis.trackers import Trackers
+
+    brain.trackers = brain.briefing.trackers = hands.trackers = Trackers(now=lambda: TUESDAY)  # off in config.yaml
+    brain.gaming = GameMode()
+    brain.gaming.captions = Captions(brain.gaming, guarded=lambda game: False)
+    brain.headsup = make_headsup(brain.cfg, brain, muted=lambda: False)
+    web = test_research.Web(wait=True)  # never comes back, so it is always still going
+    brain.research = hands.research = Research(web, folder=folder / "reports", opener=opened.append, now=lambda: TUESDAY)
+    brain.skills = hands.skills = test_skills.skills(folder / "skills", test_skills.FakeClaude({**test_skills.DONE, "question": "Which subject?"}))
+    brain.skills._go = lambda: None  # never comes back either
+    brain.plugins = hands.plugins = test_plugins.plugins(folder / "plugins")
+    brain.plugins._go = lambda: None
+    from jarvis.own_sound import OwnSound
+
+    brain.use_own_sound(OwnSound(EventBus()))
+    import test_copied
+
+    brain.use_copied(test_copied.make()[0])
+    from jarvis.my_notes import MyNotes
+
+    brain.use_my_notes(MyNotes(folder / "own" / "My notes.txt", start=opened.append))
+    import test_lessons
+
+    brain.lessons = test_lessons.make(folder / "school", opener=opened.append)[0]
+    brain.lessons.stop = lambda: "Stopped."  # nothing is listened to here
+    import test_vault_maker
+
+    brain.use_vault_maker(test_vault_maker.make(folder / "vault maker")[0])
+    brain.vault_maker._go = lambda: None  # never gets going
+    import test_shown
+
+    brain.use_shown(test_shown.make(folder / "shown.json")[0])
+    import test_phone
+
+    brain.phone = test_phone.line(folder / "phone")
+    from test_shared import Net
+
+    from jarvis.shared import Shared
+
+    brain.share(Shared(folder / "shared.json", folder / "shared-memory", syncthing=Net().at("pc")), brain.headsup)
+    from jarvis.other_computer import OtherComputer
+
+    brain.use_other(OtherComputer(brain.shared))
+    from jarvis.actions.gta import make_gta
+
+    hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
+    hands.gta = make_gta(brain.cfg)
+    import test_lights
+
+    import fake_open_rgb
+    from jarvis.lights import Open
+
+    lights = test_lights.use(brain, test_lights.Switch())
+    lights.other, lights.use = Open(port=fake_open_rgb.shared().port), "openrgb"
+    lights.other.seen = True
+    hands.mail_alerts = MailAlerts(hands.outlook, now=lambda: TUESDAY)
+    hands.updates = test_updates.FakeUpdates()
+    import test_hands
+
+    brain.hands = test_hands.gestures(folder / "hands")[0]
+    import test_missed
+
+    brain.missed = test_missed.live()[0]
+    import test_page_watch
+
+    import test_reports
+
+    brain.suggestions = test_reports.make()  # as a friend's copy has it
+    import test_changes
+    import test_github
+
+    brain.reports.github = test_github.signed_in()[0]
+    brain.changes = brain.reports.changes = test_changes.changing(brain.reports, folder / "changes")
+    import test_leaving
+
+    brain.leaving._drive, brain.leaving._find = test_leaving.Roads(), test_leaving.Map()  # or looking a place up goes to the internet
+    import test_paper
+
+    brain.paper = hands.paper = test_paper.paper(folder / "paper")  # no news is looked up, and nothing is printed
+    import test_pictures
+
+    test_pictures.nowhere(brain.pictures)
+    import test_globe
+    import test_solids
+
+    test_solids.nowhere(brain.solids)
+    test_globe.nowhere(brain.globe)
+    import test_heavens
+
+    test_heavens.nowhere(brain.heavens)
+    import test_file_jobs
+
+    test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
+    brain.pages = hands.pages = test_page_watch.watching(folder / "pages.json", opener=opened.append)
+    return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls)
+
+
+def owner(brain, text: str) -> str:
+    """Who took it: a feature on this PC, or the route it goes to and why."""
+    command = brain.command(text)
+    if command:
+        return f"command: {command}"
+    reply = brain.instant(text)
+    if reply:
+        brain.memory.after({"text": text, "reply": reply.text, "local": reply.details.get("local")})  # as main does
+        steps = [s.get("tool", "") for s in reply.details.get("steps", [])]
+        return f"{reply.details.get('local')}{' ' + '+'.join(steps) if steps else ''}: {reply.text}"
+    d = brain.local_route(text)
+    if d and d.route == brain.actions_route and (brain.actions.messages and understand(text) or brain._reads_chats(text) or brain._about_windows(text)):
+        return f"{d.reason}: {brain.answer(text, d).text}"
+    return f"-> {d.route} ({d.reason})" if d else "-> router"

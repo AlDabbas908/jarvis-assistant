@@ -1,0 +1,207 @@
+"""One view of the user's unfinished work. The queues own their jobs, including the handle to stop one.
+
+Only the first search for a page counts. Keeping watch afterwards is a standing instruction, like a
+reminder. Quiz revision is a schedule, and a software update runs while Jarvis himself is closed.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import uuid
+from datetime import datetime
+from statistics import median
+
+from .conversation import hidden
+
+QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "vault": "vault_maker"}
+LIVE = ("running", "waiting", "asking", "listening", "finishing")
+LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
+
+
+def _time(value):
+    try:
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value)
+        return value.timestamp() if isinstance(value, datetime) else float(value)
+    except (ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def _usual(kind, job, past):
+    """Only successful runs of the same kind. Time spent in line, interrupted or waiting for a reply doesn't count."""
+    times = []
+    for earlier in past:
+        if earlier.get("state", "done" if kind == "preview" else None) != "done" or earlier.get("short") or earlier.get("tries", 1) != 1:
+            continue
+        if kind in ("skill", "plugin", "vault") and earlier.get("name") != job.get("name"):
+            continue
+        start, end = _time(earlier.get("began", earlier.get("at"))), _time(earlier.get("ended"))
+        if start is not None and end is not None and end > start:
+            times.append(end - start)
+    return median(times) if times else None
+
+
+def _brief(words):
+    words = " ".join(hidden(str(words or ""), "").split())
+    cut = " ".join(words.split()[:9])[:72]
+    return cut + "…" if cut != words else cut
+
+
+def _doing(kind, owner, j):
+    """A few words for the display, and completed steps out of a known total if there is one."""
+    if kind == "research":
+        searches, pages = j.get("searches", 0), j.get("pages", 0)
+        detail = f"{searches} search{'es' if searches != 1 else ''} · {pages} page{'s' if pages != 1 else ''} read" if searches or pages else "Looking on the web"
+        return j.get("topic"), detail, 0, 0
+    if kind in ("skill", "plugin"):
+        from .skills import spoken
+
+        name = spoken(j.get("name") or "")
+        return j.get("request") or name, f"Using {name}" if name else f"Choosing a {kind}", 0, 0
+    if kind == "vault":
+        return f"{j['subject']} vault", "Writing the notes" if j.get("of") else "Reading the files", j.get("done", 0), j.get("of", 0)
+    if kind == "lesson":
+        detail = {"listening": "Paused" if owner.paused else "Listening", "finishing": "Catching the last words"}.get(j["state"], "Writing up the notes")
+        return j.get("subject") or "Lesson notes", detail, 0, 0
+    if kind == "page":
+        return j.get("name"), "Checking the page" if j.get("checking") else "Finding the page", int(bool(j.get("checking"))), 2
+    if kind == "storage":
+        from .health import size
+
+        return "Disk space", f"{size(owner.seen)} counted", j["finished"], j["total"]
+    return j["title"], "Drawing the preview", 0, 0
+
+
+def _jobs(kind, owner):
+    if kind in QUEUES:
+        return owner.jobs
+    if kind == "page":
+        searches = [j for j in owner.items if j.get("finding")]
+        if owner.search and owner.search["state"] in LINGER:
+            searches.append(owner.search)
+        return searches
+    job = owner.scan if kind == "storage" else owner._drawing
+    return [job] if job else []
+
+
+def _view(kind, owner, job, now):
+    state = job["state"]
+    ended = _time(job.get("ended"))
+    if state not in LIVE and (state not in LINGER or ended is None or not 0 <= now - ended < LINGER[state] or job.get("why") == "stopped"):
+        return None
+    since = _time(job.get("began")) if state != "waiting" else None
+    if since is None:
+        since = _time(job.get("asked", job.get("made", job.get("at"))))
+    if since is None:
+        return None
+    title, detail, finished, total = _doing(kind, owner, job)
+    if state in ("listening", "finishing"):
+        state = "running"
+    elapsed = max(0, (ended if state in LINGER else now) - since)
+    duration = None
+    if state == "running" and job["state"] == "running":
+        if kind in QUEUES:
+            duration = _usual(kind, job, owner.jobs)
+        elif kind == "preview":
+            duration = _usual(kind, job, owner.previews)
+    progress = None
+    if state == "waiting":
+        detail, progress = "Waiting for a turn", 0
+    elif state == "asking":
+        detail = "Waiting for permission" if job.get("permit") else "Waiting for your answer"
+    elif state == "failed":
+        detail = {"timeout": "It took too long.", "login": "Signed out.", "limit": "The plan limit was reached.",
+                  "closed": "Interrupted by a restart.", "little": "There was too little to hear."}.get(job.get("why"), "I couldn't finish this job.")
+    elif state == "done":
+        detail, progress = "Finished", 1
+    elif total:
+        progress = min(.95, finished / total)
+        detail = f"{detail} · Step {min(total, finished + 1)} of {total}" if finished < total else "Saving the result"
+    elif duration:
+        progress = min(.95, elapsed / duration)
+    if "_helper" not in job:
+        job["_helper"] = uuid.uuid4().hex
+    return {"id": job["_helper"], "kind": kind, "state": state, "title": _brief(title) or kind.capitalize(), "detail": detail,
+            "since": since, "elapsed": elapsed, "duration": duration, "progress": progress, "steps": total, "listening": job["state"] == "listening",
+            "left": LINGER[state] - (now - ended) if state in LINGER else None}
+
+
+class Helpers:
+    def __init__(self, brain):
+        self.brain = brain
+        self.visible = True
+        self.changed = lambda: None
+
+    def _sources(self):
+        b = self.brain
+        for kind, name in {**QUEUES, "page": "pages", "preview": "room"}.items():
+            source = getattr(b, name, None)
+            if source and hasattr(source, "on_jobs"):
+                yield kind, source
+        storage = getattr(getattr(getattr(b, "actions", None), "health", None), "storage", None)
+        if storage and hasattr(storage, "scan"):
+            yield "storage", storage
+
+    def attach(self, stage):
+        # A notification only. The HTTP thread reads the queues one by one, outside the worker's lock.
+        stage.helpers = self
+        self.visible = getattr(stage, "show_work", True)
+        self.changed = lambda: stage.bus.publish("helpers")
+        for _, owner in self._sources():
+            owner.on_jobs = self.changed
+        self.changed()
+
+    def show(self, visible):
+        self.visible = visible
+        self.changed()
+
+    def snapshot(self):
+        rows = []
+        for kind, owner in self._sources():
+            with owner._lock:
+                now = _time(owner.clock() if kind in ("storage", "page") else owner.now())
+                for job in _jobs(kind, owner):
+                    row = _view(kind, owner, job, now)
+                    if row:
+                        rows.append(row)
+        return sorted(rows, key=lambda r: (r["state"] == "waiting", r["since"]))
+
+    def stop(self, key, confirmed=False, *, from_page=False):
+        """Find the exact job again under its own lock. A queued job may already have started."""
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or from_page and not self.visible:
+            return False
+        for kind, owner in self._sources():
+            with owner._lock:
+                job = next((j for j in _jobs(kind, owner) if j.get("_helper") == key), None)
+                if not job:
+                    continue
+                state = job["state"]
+                if state not in LIVE or state != "waiting" and confirmed is not True:
+                    return False
+                stop = None
+                if kind in QUEUES:
+                    stop = owner.stop_job(job)
+                elif kind == "page":
+                    owner.items.remove(job)
+                    owner._save()
+                    owner.on_jobs()
+                else:
+                    job["state"] = "stopped"
+                    owner.on_jobs()
+            if stop:
+                threading.Thread(target=_stop, args=(stop,), name="stop-helper", daemon=True).start()
+            if kind == "preview":
+                owner.stage.renew(f"preview:{job['key']}", state="stopped")
+            deeds = getattr(self.brain, "deeds", None)
+            if deeds and (kind != "page" or from_page):
+                why = "the lesson has ended" if state == "listening" else "that request has left the queue" if state == "waiting" else "starting it again could repeat work it already did"
+                deeds.did(f"stopped the {kind} job", why=why, alone=from_page)
+            return True
+        return False
+
+
+def _stop(stop):
+    try:
+        stop()  # closing the worker can take seconds
+    except Exception:
+        print("(I couldn't close the stopped job's worker.)")

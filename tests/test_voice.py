@@ -1,0 +1,399 @@
+"""Voice out (streaming, interrupting) and barge-in, with fake audio devices."""
+import sys
+import threading
+import time
+import types
+
+import numpy as np
+import pytest
+
+from jarvis import voice_in
+from jarvis.voice_in import BargeIn, FRAME, Transcriber, is_echo, record_utterance
+from jarvis.voice_out import StreamingSpeaker, SystemSpeaker, split_sentences
+
+
+def test_split_sentences_keeps_short_pieces():
+    parts = split_sentences("Good evening, sir. The suit is ready! Shall I " + "a, " * 120 + "end.")
+    assert parts[0] == "Good evening, sir."
+    assert parts[1] == "The suit is ready!"
+    assert all(len(p) <= 220 for p in parts)
+
+
+class FakeStream:
+    """Stands in for sounddevice.OutputStream: writing takes as long as the audio lasts."""
+    written = 0
+    latency = 0.02
+
+    def __init__(self, samplerate, **_):
+        self.rate = samplerate
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def write(self, piece):
+        FakeStream.written += len(piece)
+        time.sleep(len(piece) / self.rate)
+
+    def abort(self):
+        pass
+
+
+class ToneSpeaker(StreamingSpeaker):
+    sample_rate = 8000
+
+    def synth(self, sentence):
+        return np.full(int(self.sample_rate * 0.5), 0.2, dtype=np.float32)  # 0.5 s per sentence
+
+
+def _fake_sounddevice(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=FakeStream))
+
+
+def test_interrupt_stops_speech_fast_and_mutes_the_rest(monkeypatch):
+    _fake_sounddevice(monkeypatch)
+    s = ToneSpeaker()
+    t = threading.Thread(target=s.say, args=("One. Two. Three. Four. Five. Six.",))
+    t.start()
+    until = time.time() + 5  # a busy computer takes a while to say the first of it
+    while s.out_level() <= 0.1 and time.time() < until:
+        time.sleep(0.01)
+    assert s.speaking.is_set() and s.out_level() > 0.1
+    started = time.time()
+    s.interrupt()
+    t.join(1)
+    assert not t.is_alive() and time.time() - started < 0.5  # of 3 s of speech
+    assert not s.speaking.is_set()
+    FakeStream.written = 0
+    s.say("This should not be heard.")
+    assert FakeStream.written == 0
+    s.resume()
+    s.say("Back again.")
+    assert FakeStream.written > 0
+
+
+class FakeMic:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.noise_floor = 80.0
+        self.taps = []
+        self.flushed = 0
+
+    def add_tap(self, fn):
+        self.taps.append(fn)
+
+    def feed(self, frame):
+        with self.lock:
+            for tap in self.taps:
+                tap(frame)
+
+    def flush(self):
+        self.flushed += 1
+
+
+class FakeSpeaker:
+    def __init__(self, level):
+        self.speaking = threading.Event()
+        self.level = level
+        self.interrupted = False
+
+    def out_level(self, window=0.3):
+        return self.level if self.speaking.is_set() else 0.0
+
+    def interrupt(self):
+        self.interrupted = True
+
+
+def frame_at(level, seed=0):
+    """An 80 ms frame of noise with RMS `level` (0 to 1)."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal(FRAME)
+    return (x / np.sqrt(np.mean(x ** 2)) * level * 32768).clip(-32767, 32767).astype(np.int16)
+
+
+def _run(barge, mic, frames, gap=0.005):
+    for i, lvl in enumerate(frames):
+        mic.feed(frame_at(lvl, i))
+        time.sleep(gap)
+    time.sleep(0.1)
+
+
+def test_jarvis_own_echo_does_not_interrupt():
+    mic, spk = FakeMic(), FakeSpeaker(level=0.15)
+    barge = BargeIn(mic, spk)
+    spk.speaking.set()
+    # Speakers feed back about 40% of the output level for 4 seconds, with some wobble.
+    _run(barge, mic, [0.06 * (1 + 0.2 * np.sin(i)) for i in range(50)])
+    assert not barge.triggered.is_set() and not spk.interrupted
+    assert 0.25 < barge.echo_gain < 0.6  # learnt from the room
+
+
+def test_user_talking_over_jarvis_interrupts_and_keeps_their_words():
+    mic, spk = FakeMic(), FakeSpeaker(level=0.15)
+    barge = BargeIn(mic, spk)
+    spk.speaking.set()
+    _run(barge, mic, [0.06] * 30)            # echo only: learn the room
+    _run(barge, mic, [0.06 + 0.25] * 6)      # the user starts talking, much louder than the echo
+    assert barge.triggered.is_set() and spk.interrupted
+    _run(barge, mic, [0.2] * 5)              # they keep talking while Jarvis goes quiet
+    heard = barge.take()
+    assert len(heard) >= 7                    # the start of their sentence is kept
+    assert not barge.triggered.is_set() and mic.flushed == 1
+
+
+def test_no_monitoring_while_jarvis_is_quiet():
+    mic, spk = FakeMic(), FakeSpeaker(level=0.15)
+    barge = BargeIn(mic, spk)
+    _run(barge, mic, [0.4] * 10)  # loud room, but Jarvis isn't talking
+    assert not barge.triggered.is_set()
+
+
+def test_record_utterance_carries_on_from_a_barge_in(monkeypatch):
+    class Mic:
+        noise_floor = 50.0
+
+        def frames(self):
+            for _ in range(8):
+                yield frame_at(0.15)
+            while True:
+                yield frame_at(0.0005)
+
+        def flush(self):
+            raise AssertionError("a barge-in recording must not drop what was heard")
+
+    prefix = [frame_at(0.2) for _ in range(5)]
+    audio = record_utterance(Mic(), silence_seconds=0.4, prefix=prefix)
+    assert audio is not None and len(audio) >= (5 + 8) * FRAME
+    assert np.abs(audio[:FRAME]).max() > 0.1  # starts with the prefix
+
+
+def test_wakeword_wait_returns_when_barge_in_fires():
+    class Mic:
+        def flush(self):
+            pass
+
+        def frames(self):
+            while True:
+                time.sleep(0.01)
+                yield frame_at(0.01)
+
+    ww = voice_in.WakeWord.__new__(voice_in.WakeWord)
+    ww.model = types.SimpleNamespace(reset=lambda: None, predict=lambda f: {"hey_jarvis": 0.0})
+    ww.threshold = 0.5
+    stop = threading.Event()
+    threading.Timer(0.1, stop.set).start()
+    assert ww.wait(Mic(), stop=stop) is False
+
+
+class _FakeInput:
+    """sounddevice.InputStream stand-in: we push frames into the callback ourselves."""
+    def __init__(self, callback, **_):
+        self.callback = callback
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _mic_with(monkeypatch, room_frames):
+    streams = []
+
+    def make(**kw):
+        streams.append(_FakeInput(**kw))
+        return streams[-1]
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(InputStream=make))
+    mic = voice_in.Microphone()
+    push = lambda f: streams[0].callback(f.reshape(-1, 1), FRAME, None, None)
+    for i, lvl in enumerate(room_frames):
+        push(frame_at(lvl, i))
+    return mic, push
+
+
+def test_speaking_straight_away_is_heard(monkeypatch):
+    """Regression: the noise floor used to be measured from the first 0.3 s of the
+    recording, so talking at once made Jarvis take your voice for the room and go deaf."""
+    mic, push = _mic_with(monkeypatch, [0.008] * 40)  # 3 s of a quiet room in standby
+    assert mic.noise_floor < 400
+    speech = [0.09] * 15 + [0.0005] * 30                # talk from 0.0 s, then pause
+
+    def talk():
+        time.sleep(0.05)  # recording has just started
+        for i, lvl in enumerate(speech):
+            push(frame_at(lvl, 100 + i))
+            time.sleep(0.002)
+    threading.Thread(target=talk, daemon=True).start()
+    audio = record_utterance(mic, silence_seconds=0.6, start_timeout=1)
+    assert audio is not None
+    assert len(audio) >= 14 * FRAME  # nearly all of it, not just the end
+
+
+def test_noise_floor_ignores_a_talker(monkeypatch):
+    mic, _ = _mic_with(monkeypatch, [0.15] * 60)  # someone talking for 5 s
+    assert mic.noise_floor <= voice_in.NOISE_CAP
+
+
+def _speech(n, level, seed):
+    """Loudness of n 80 ms frames of talking: syllables, with gaps between words and sentences."""
+    rng = np.random.default_rng(seed)
+    out = []
+    while len(out) < n:
+        out += list(level * rng.uniform(0.4, 1.0, rng.integers(3, 9))) + [0.0] * int(rng.integers(1, 6))
+    return out[:n]
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("room", [0.1, 0.5, 1.2])
+def test_echo_of_real_speech_with_gaps_never_interrupts(seed, room):
+    barge = BargeIn(FakeMic(), FakeSpeaker(level=0.0))
+    said, votes = _speech(400, 0.15, seed), []
+    for i in range(5, 400):
+        barge.speaker.speaking.set()
+        barge.speaker.level = max(said[i - 4:i + 1])          # as out_level() does
+        votes.append(barge._is_user(frame_at(said[i - 1] * room + 0.001, i), settling=i < 10))  # a frame late
+        assert sum(votes[-6:]) < 3, i
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("room", [0.5, 1.0])
+def test_a_louder_voice_gets_through_the_echo(seed, room):
+    """The gaps between the user's words must not be learnt as a louder echo."""
+    barge = BargeIn(FakeMic(), FakeSpeaker(level=0.0))
+    barge.speaker.speaking.set()
+    said, user, votes = _speech(200, 0.12, seed), _speech(200, 0.12 * room * 4, seed + 50), []
+    for i in range(5, 72):  # the user starts at frame 60, so this gives them a second
+        barge.speaker.level = max(said[i - 4:i + 1])
+        level = np.hypot(said[i - 1] * room + 0.001, user[i - 60] if i >= 60 else 0)
+        votes.append(barge._is_user(frame_at(level, i), settling=i < 10))
+        if sum(votes[-6:]) >= 3:
+            break
+    assert i >= 60 and sum(votes[-6:]) >= 3
+
+
+def test_a_false_alarm_teaches_it_the_room():
+    barge = BargeIn(FakeMic(), FakeSpeaker(level=0.15))
+    barge.speaker.speaking.set()
+    barge.echo_gain = 0.1
+    for i in range(4):
+        barge._is_user(frame_at(0.12, i), False)
+    barge._fire()
+    assert barge.cut_in_levels["echo"] == pytest.approx(0.8, abs=0.05)
+    barge.false_alarm()
+    assert not barge._is_user(frame_at(0.12, 9), False)
+
+
+@pytest.mark.parametrize("text,said,echo", [
+    ("Right away", ["Right away, sir."], True), ("Righto-", ["Right away, sir."], True),
+    ("send it", ["It's ready.", "Shall I send it?"], True), ("Yes", ["Yes, sir?"], False),
+    ("no", ["Now or later?"], False), ("What about tomorrow?", ["It's 18 degrees today."], False),
+    ("Haddad,", ["Petra is forecast to be around 5 degrees."], False), ("Right away", [], False),
+])
+def test_jarvis_recognises_his_own_words(text, said, echo):
+    assert is_echo(text, said) is echo
+
+
+def test_a_noise_does_not_become_a_name_from_the_notes():
+    t = Transcriber.__new__(Transcriber)
+    t.hotwords, calls = lambda: "Jarvis, Haddad, Dina", []
+    t._hear = lambda audio, hot, before="": calls.append(hot) or ("Haddad," if hot else "")
+    assert t._transcribe(None) == "" and len(calls) == 2
+    t._hear = lambda audio, hot, before="": "Email Dina"
+    assert t._transcribe(None) == "Email Dina"
+
+
+def test_muting_mid_sentence_goes_quiet_and_unmuting_brings_him_back(monkeypatch):
+    _fake_sounddevice(monkeypatch)
+    s, muted = ToneSpeaker(), threading.Event()
+    s.muted = muted.is_set
+    FakeStream.written = 0
+    t = threading.Thread(target=s.say, args=("One. Two. Three. Four. Five. Six.",))
+    t.start()
+    time.sleep(0.3)
+    muted.set()
+    t.join(1)
+    assert not t.is_alive() and 0 < FakeStream.written < 0.6 * s.sample_rate  # of 3 s
+    assert not s.last_interrupted  # muting isn't cutting in: the answer still counts as given
+    muted.clear()
+    FakeStream.written = 0
+    s.say("Back again.")
+    assert FakeStream.written > 0
+
+
+def test_a_streamed_answer_is_still_written_out_while_muted(monkeypatch):
+    _fake_sounddevice(monkeypatch)
+    s, seen, made = ToneSpeaker(), [], []
+    s.muted = lambda: True
+    s.synth = lambda sentence: made.append(sentence) or np.zeros(80, dtype=np.float32)
+    FakeStream.written = 0
+    s.say(seen.append(p) or p for p in ["One.", "Two.", "Three."])
+    assert seen == ["One.", "Two.", "Three."]
+    assert not made and FakeStream.written == 0
+
+
+def test_the_windows_voice_stops_at_the_next_sentence_when_muted():
+    said = []
+    s = SystemSpeaker.__new__(SystemSpeaker)
+    s.engine = types.SimpleNamespace(say=said.append, runAndWait=lambda: None)
+    s.muted = lambda: len(said) >= 1
+    s.say("One. Two. Three.")
+    assert said == ["One."]
+
+
+def test_a_muted_microphone_passes_on_nothing_you_say(monkeypatch):
+    mic, push = _mic_with(monkeypatch, [0.008] * 40)
+    room, tapped = mic.noise_floor, []
+    mic.add_tap(tapped.append)
+    mic.muted = lambda: True
+    mic.flush()
+    for i in range(80):
+        push(frame_at(0.2, i))
+    assert not any(f.any() for f in tapped + mic.recent())
+    assert mic._q.qsize() == 80 and not mic._q.get().any()  # silence keeps coming, so nothing waits for ever
+    assert mic.noise_floor == room  # and isn't learnt as the room
+
+
+def test_muting_while_talking_throws_away_what_was_said(monkeypatch):
+    mic, push = _mic_with(monkeypatch, [0.008] * 40)
+    muted = threading.Event()
+    mic.muted = muted.is_set
+
+    def talk():
+        time.sleep(0.05)
+        for i in range(60):
+            if i == 10:
+                muted.set()
+            push(frame_at(0.2 if i < 30 else 0.0005, i))
+            time.sleep(0.002)
+    threading.Thread(target=talk, daemon=True).start()
+    assert record_utterance(mic, silence_seconds=0.6, start_timeout=1) is None
+
+
+def test_a_word_said_over_and_over_is_heard_again_without_the_names():
+    """Whisper went round in circles on "Abbas!": "Abbas, Al-Saleh, Abba, Abba, Abba, ..." """
+    said = {"Jarvis, Abbas": "Abbas, Al-Saleh, " + "Abba, " * 60, None: "Abbas!"}
+    t = Transcriber.__new__(Transcriber)
+    t.hotwords, t._hear = lambda: "Jarvis, Abbas", lambda audio, hot, before="": said[hot]
+    assert t._transcribe(None) == "Abbas!"
+    said[None] = "Go " + "Abba, " * 60 + "now"
+    assert t._transcribe(None) == "Go Abba, now"
+    said["Jarvis, Abbas"] = "No, no, no, stop"
+    assert t._transcribe(None) == "No, no, no, stop"
+
+
+def test_a_shush_stops_him_while_he_talks():
+    from test_shush import frames, noise
+    mic, spk = FakeMic(), FakeSpeaker(level=0.05)
+    barge = BargeIn(mic, spk, wake=types.SimpleNamespace(heard=lambda f: False, name_said=False, forget=lambda: None, score=0.0), mode="wakeword")
+    spk.speaking.set()
+    _run(barge, mic, [0.001] * 10)
+    for f in frames(noise(0.8, 1800, 7500, 0.08)):
+        mic.feed(f)
+        time.sleep(0.005)
+    time.sleep(0.1)
+    assert barge.shushed and barge.triggered.is_set() and spk.interrupted

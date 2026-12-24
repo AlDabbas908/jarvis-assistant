@@ -1,0 +1,189 @@
+<!doctype html><title>WhatsApp</title>
+<!-- A stand-in for WhatsApp Web: enough of its page for whatsapp.py. The number picks what happens,
+     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /stuck (a chat can't be closed), /news (chats with new messages), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled).
+     Its rows, bubbles and ticks are drawn as on the real page on 2026-12-22. -->
+<body><div id="app">Loading</div>
+<script>
+const q = new URLSearchParams(location.search), phone = q.get("phone") || "", text = q.get("text") || "";
+const app = document.getElementById("app");
+const kind = location.pathname.split("/").pop();
+setTimeout(() => {
+  if (phone.endsWith("1") || kind === "unlinked") { app.innerHTML = '<div data-testid="link_device_qr_help_link">Need help?</div>Scan to log in'; return; }
+  if (phone.endsWith("2")) { app.innerHTML = '<div role="dialog">Phone number shared via url is invalid.</div>'; return; }
+  if (phone) chat(phone, phone, phone.endsWith("3") ? "half a thought " + text : text);
+  else list();
+}, 300);
+
+const tick = (word, icon) => `<span aria-label=" ${word} "><svg width="16"><title>${icon}</title></svg></span>`;
+
+function chat(to, title, draft) {
+  document.getElementById("main")?.remove();
+  app.querySelector("#start")?.remove();
+  if (!phone && !app.querySelector("#side")) app.innerHTML = "";
+  if (phone) app.innerHTML = "";
+  app.insertAdjacentHTML("beforeend", `<div id="main"><header><div title="Profile details"></div><span dir="auto"></span><span title="last seen today">last seen today</span></header>
+    <div id="chat"><div data-id="3EB0A0"><span aria-label="You:"></span>Which IAs are left?<div role="button">5:44 PM</div>${tick("Delivered", "wds-ic-read")}</div></div>
+    <footer><div contenteditable="true" id="box"></div></footer></div>`);
+  if (kind === "news") document.getElementById("chat").innerHTML = NEWS_CHAT;
+  if (kind === "owed") document.getElementById("chat").innerHTML = `<div data-id="X${title}">${text_(title, "For " + title)}</div></div>`;
+  if (kind === "long") longChat(document.getElementById("chat"));
+  if (kind === "voices") voiceChat(document.getElementById("chat"), title);
+  document.querySelector("#main header span").innerHTML = title.replace("🎾", '<img alt="🎾">');
+  const box = document.getElementById("box");
+  box.innerText = draft;
+  // A file dropped on the chat is shown big, with a send button and a box for a caption, in place of the message box.
+  const main = document.getElementById("main");
+  main.style = "width:600px;min-height:400px";
+  main.addEventListener("dragover", e => e.preventDefault());
+  main.addEventListener("drop", e => { e.preventDefault();
+    const file = e.dataTransfer.files[0], foot = main.querySelector("footer");
+    if (kind === "nofiles" || !e.isTrusted || !file) return;
+    foot.style.display = "none";
+    main.insertAdjacentHTML("beforeend", '<div id="preview"><div contenteditable="true" aria-label="Add a caption"></div><div role="button" aria-label="Send"><span data-icon="wds-ic-send-filled">&gt;</span></div></div>');
+    main.querySelector('[aria-label="Send"]').addEventListener("click", ev => { if (!ev.isTrusted) return;
+      document.getElementById("preview").remove(); foot.style.display = "";
+      fetch("/sent", {method: "POST", body: JSON.stringify([to, `file ${file.name} ${file.size}`])});
+      const m = document.createElement("div"); m.dataset.id = "3EB0C1"; document.getElementById("chat").append(m);
+      const show = (...how) => m.innerHTML = `<span aria-label="You:"></span><span data-icon="media-play"></span>0:30${tick(...how)}`;
+      show("Pending", "wds-ic-pending");
+      if (kind !== "waiting") setTimeout(() => show("Delivered", "wds-ic-read"), 1500); }); });
+  box.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault();
+    const said = box.innerText; box.innerText = "";
+    fetch("/sent", {method: "POST", body: JSON.stringify([to, said])});
+    if (kind === "lost") return;
+    const chat = document.getElementById("chat"), m = document.createElement("div"); m.dataset.id = "3EB0B1";
+    // An older message with the same words turns up above, as when a chat is still loading.
+    chat.insertAdjacentHTML("afterbegin", `<div data-id="3EB000"><span aria-label="You:"></span>${said}${tick("Read", "wds-ic-read")}</div>`);
+    const show = (...how) => m.innerHTML = `<span aria-label="You:"></span><span></span>${tick(...how)}`, fill = () => m.children[1].innerText = said;
+    show("Pending", "wds-ic-pending"); fill(); chat.append(m);
+    chat.insertAdjacentHTML("beforeend", '<div data-id="AC0001"><span aria-label="Abbas:"></span>A reply</div>');
+    if (kind === "waiting" || to.endsWith("4")) return;
+    setTimeout(() => { kind === "failed" ? show("Failed", "ic-error") : show("Sent", "wds-ic-sent"); fill(); }, 500);
+    if (kind !== "onetick" && kind !== "failed") setTimeout(() => { show("Delivered", "wds-ic-read"); fill(); }, 1000);
+  });
+}
+
+// Rows as the real page draws them: name and time in one cell, the last message and the count of new ones in the next.
+const NEWS = [["Abbas", "5:44 PM", "Are you coming? 🎾", 1], ["Padel boys", "5:40 PM", "I'm in", 14, "Omar"], ["Muted lot", "5:30 PM", "lol", 3, "Zaid", true],
+              ["Omar", "Yesterday", "5", 0, "", false, true], ["Mum", "Sunday", "Note: buy milk", 2], ["Abbas old", "", "Loading…", 0]];
+const OWED = [NEWS[0], NEWS[1], NEWS[3], ["Nadine", "3:10 PM", "For Nadine", 0], ["Mum", "Yesterday", "For Mum", 0]];
+const isGroup = n => /Bday|boys|lot/.test(n);
+// Guesses about the player. The test supplies made-up Opus bytes in the URL fragment.
+const VOICES = [["Omar", "5:44 PM", "Voice message (0:40)", 1], ["Padel boys", "5:40 PM", "Voice message (1:12)", 7, "Zaid"]];
+let played = 0, fetched = 0;
+function voiceChat(box, title) {
+  VOICES.find(r => r[0] === title)[3] = 0;
+  const blob = new Blob([Uint8Array.from(atob(location.hash.slice(1)), c => c.charCodeAt(0))], {type:"audio/ogg"});
+  const note = (id, who, how) => {
+    const m = document.createElement("div");
+    m.dataset.id = id;
+    m.innerHTML = `<div data-pre-plain-text="[5:41 PM, 12/22/2026] ${who}: "><span aria-label="${who}:"></span>
+      <button aria-label="Play voice message"><span data-icon="ptt"></span></button>
+      <div data-testid="audio-duration">0:01</div><div>5:41 PM</div></div>`;
+    m.querySelector("button").onclick = () => played++;
+    if (id === "b" && !isGroup(title)) {
+      m.className = "message-in";
+      m.querySelector("[aria-label]").remove();
+      m.firstChild.removeAttribute("data-pre-plain-text");
+    }
+    const msg = {id:{_serialized:id}, mediaData:{}};
+    m.__reactFiber$x1 = {return:{memoizedProps:{msg}}};
+    if (how === "blob") {
+      const audio = document.createElement("audio");
+      audio.src = URL.createObjectURL(blob);
+      audio.onplay = () => played++;
+      m.append(audio);
+    }
+    if (how === "model") msg.mediaData.mediaBlob = {_blob:blob};
+    if (how === "ask") msg.downloadMedia = async () => { fetched++; msg.mediaData.mediaBlob = blob; };
+    if (how === "missing") {
+      msg.id._serialized = "other";
+      msg.mediaData.mediaBlob = blob;
+      m.insertAdjacentHTML("beforeend", `<div data-testid="quoted-message"><audio src="${URL.createObjectURL(blob)}"></audio></div>`);
+    }
+    box.append(m);
+  };
+  box.replaceChildren();
+  note("a", "Omar", "model");
+  note("b", "Omar", "blob");
+  if (isGroup(title)) {
+    note("c", "Zaid", "ask");
+    note("d", "Omar", "missing");
+  }
+  note("true_me", "You", "blob");
+  box.insertAdjacentHTML("beforeend", `<div data-id="reply">${text_("Omar", "OK")}
+      <div data-testid="quoted-message"><span data-icon="ptt"></span></div></div></div>`);
+}
+function newsRow([name, at, last, unread, who, muted, mine]) {
+  return `<div role="gridcell" aria-colindex="2"><div>${unread ? `<span>${unread} unread message${unread > 1 ? "s" : ""}</span>` : ""}<span title="${name}" dir="auto">${name}</span></div><div>${at}</div></div>
+    <div role="gridcell" aria-colindex="1">${mine ? tick("Delivered", "wds-ic-read") : ""}<span title="\u202a${last}\u202c">${who ? `<span>${who}</span>: ` : ""}<span>${last}</span></span>
+    ${muted ? '<span aria-label="Muted chat"><svg><title>ic-notifications-off</title></svg></span>' : ""}${unread ? `<span aria-label="${unread} unread message${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</div>`;
+}
+const text_ = (who, said) => `<div data-testid="msg-container"><span aria-label="${who}:"></span><div data-pre-plain-text="[5:44 PM, 12/22/2026] ${who}: "><span class="selectable-text copyable-text"><span>${said}</span></span></div>`;
+const NEWS_CHAT = `<div data-id="A0">${text_("Abbas", "Old one")}</div></div><div data-id="A1">${text_("You", "See you at six")}${tick("Read", "wds-ic-read")}</div></div>
+  <div data-id="A2"><div data-testid="msg-container"><span aria-label="Abbas:"></span><div data-testid="quoted-message"><span aria-label="You:"></span><span class="selectable-text copyable-text">See you at six</span></div>
+    <div data-pre-plain-text="[5:44 PM, 12/22/2026] Abbas: "><span class="selectable-text copyable-text">Great <img alt="🎾"></span></div></div></div>
+  <div data-id="A3"><div data-testid="msg-container image-thumb"><svg><title>ic-image</title></svg></div></div>`;
+
+// 60 messages, 12 at first and 12 more each time the top is reached. As on the real page, those far from the screen are
+// empty, a long one is cut short, only the first of a run says who wrote it, and it holds no more than 30 at a time: the
+// newest go when older ones come.
+function longChat(box) {
+  let from = 60, to = 60;
+  box.innerHTML = ""; box.style = "height:400px;overflow-y:scroll";
+  const inside = i => {
+    const who = i % 10 < 3 ? "You" : "Abbas", first = i % 10 === 0 || i % 10 === 3, long = i === 25 && !longChat.open;
+    return `<div data-testid="msg-container">${first ? `<span aria-label="${who}:"></span>` : ""}` + (i === 34 ? '<div data-testid="audio-play"></div>5:44 PM' :
+      i === 35 ? '<div data-testid="document-thumb"></div><div data-testid="document-thumb-details">W<br>Chem IA.docx<br>12 pages</div>' :
+      `<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i}${i === 25 ? " " + "long ".repeat(long ? 5 : 50) : ""}</span></div>`) +
+      `${long ? '<div role="button" class="read-more-button">Read more</div>' : ""}</div>${who === "You" ? tick("Read", "wds-ic-read") : ""}`;
+  };
+  const fill = () => { const b = box.getBoundingClientRect();
+    for (const e of box.children) { const r = e.getBoundingClientRect(), near = r.bottom > b.top - 100 && r.top < b.bottom + 100;
+      if (near && !e.innerHTML) { e.innerHTML = inside(+e.dataset.id); const m = e.querySelector(".read-more-button"); if (m) m.onclick = () => { longChat.open = true; e.innerHTML = inside(+e.dataset.id); }; }
+      if (!near) e.innerHTML = ""; } };
+  const add = first => { for (; from > first;) { from--; const e = document.createElement("div"); e.dataset.id = from; e.style.height = "60px"; box.prepend(e); } };
+  add(48); box.scrollTop = 1e6; fill();
+  box.addEventListener("scroll", () => { if (box.scrollTop === 0 && from > 0) setTimeout(() => { const h = box.scrollHeight; add(Math.max(0, from - 12)); box.scrollTop = box.scrollHeight - h;
+      for (; to - from > 30; to--) box.lastElementChild.remove(); fill(); }, 200); fill(); });
+}
+
+function list() {
+  if (kind === "counted") document.title = "(2) WhatsApp";
+  const PEOPLE = {
+    Chats: [["Mum"], ["Abbas Hourani 🎾"], ["Abbas and the boys", "ic-group-filled"], ["Abbas' Bday Friday"], ["Omar Daoud"]],
+    Contacts: [["Abbas Khalil"], ["Sam Twin"], ["Sam Twin"]],
+    "Groups in common": [["Abbas padel"]], Messages: [["Abbas Hourani 🎾"], ["Omar Daoud"]],
+  };
+  if (["news", "long", "arriving", "owed"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (kind === "voices") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = VOICES.map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  const field = kind !== "old" ? '<input type="text" role="textbox" aria-label="Search or start a new chat">' : '<div contenteditable="true" role="textbox" data-tab="3"></div>';
+  app.innerHTML = `<style>#side{width:300px} [role=row]{height:40px} #main{position:absolute;left:320px;top:0}</style>
+    <div id="side">${field}<button>All</button><button>Groups</button><div id="pane-side"><div role="grid"></div></div></div><div id="start">WhatsApp for Windows</div>`;
+  const search = app.querySelector("#side [role=textbox]"), grid = app.querySelector("[role=grid]");
+  const show = () => {
+    const q = (search.value ?? search.innerText).trim().toLowerCase();
+    grid.innerHTML = "";
+    for (const [head, people] of Object.entries(PEOPLE)) {
+      if (!q && head !== "Chats") continue;
+      const found = people.filter(([n]) => q.split(" ").every(w => n.toLowerCase().split(" ").some(p => p.startsWith(w))) || head === "Messages");
+      if (!found.length) continue;
+      if (q) grid.insertAdjacentHTML("beforeend", `<div role="row"><div>${head}</div></div>`);
+      for (const [n, icon, news] of found) {
+        grid.insertAdjacentHTML("beforeend", news ? `<div role="row">${newsRow(news)}</div>` : `<div role="row"><div role="gridcell">${icon ? `<svg><title>${icon}</title></svg>` : ""}<span title="${n}" dir="auto">${n}</span> <span title="Abbas said hi">Abbas said hi</span></div></div>`);
+        // WhatsApp's page is made with React, which keeps what each row is for on the row.
+        grid.lastElementChild.__reactFiber$x1 = {key: null, return: {key: `${n.length}${head === "Contacts" ? found.indexOf(found.find(p => p[0] === n)) + "" + grid.children.length : ""}@${isGroup(n) ? "g.us" : "lid"}`, return: null}};
+        // As WhatsApp does, it opens on the mouse going down, not on a click made by a script.
+        grid.lastElementChild.addEventListener("mousedown", e => e.isTrusted && setTimeout(() => chat(n, kind === "wrong" ? "Mum" : n, kind === "draft" ? "half a thought" : ""), 200));
+      }
+    }
+  };
+  let later; search.addEventListener("input", () => { clearTimeout(later); later = setTimeout(show, kind === "late" ? 1500 : 300); });
+  show();
+  // Escape closes the open chat, as on the real page. On /stuck it doesn't.
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && kind !== "stuck") document.getElementById("main")?.remove(); });
+  if (kind === "arriving") setTimeout(() => { const omar = PEOPLE.Chats.find(r => r[0] === "Omar"); omar[2] = ["Omar", "5:50 PM", "Just now", 1]; show(); }, 4000);
+}
+</script></body>

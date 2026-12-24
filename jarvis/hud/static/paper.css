@@ -1,0 +1,13 @@
+/* The newspaper (jarvis/paper.py), open over everything. The page itself is in the frame, with a style of its own. */
+#paper { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; align-items: center; gap: 12px; padding: 20px 24px 14px; background: rgba(3, 4, 8, .82); animation: paper-dim .5s ease-out; }
+#paper iframe { width: min(100%, (100vh - 90px) * 1.6); aspect-ratio: 1.6; max-height: 100%; border: 0; background: #f6eedd; box-shadow: 0 2px 0 #cfc3a6, 0 5px 0 #a99e84, 0 30px 90px rgba(0, 0, 0, .75), 0 0 140px color-mix(in srgb, var(--theme) 16%, transparent); }
+#paper.in iframe { animation: paper-in 1.05s cubic-bezier(.16, .84, .3, 1) backwards; }
+#paper.out { animation: paper-gone .32s ease-in forwards; pointer-events: none; }
+#paper.out iframe { transform: translateY(12vh) scale(.94); transition: transform .32s ease-in; }
+#paper nav { display: flex; gap: 28px; }
+#paper nav button { padding: 6px 4px; color: var(--ink); }
+#paper nav button:hover { color: var(--theme); }
+@keyframes paper-dim { from { background: rgba(3, 4, 8, 0); } }
+@keyframes paper-in { from { transform: rotate(-1080deg) scale(.02); } 78% { transform: rotate(3deg) scale(1.02); } }
+@keyframes paper-gone { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #paper, #paper.in iframe, #paper.out { animation: none; } #paper.out iframe { transform: none; } }

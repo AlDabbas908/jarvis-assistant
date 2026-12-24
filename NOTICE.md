@@ -1,0 +1,35 @@
+# What Jarvis is made with
+
+Jarvis's own code and drawings are under the GNU General Public License, version 3 or later (see LICENSE). These parts are
+other people's.
+
+## In this repository
+
+| What | By | Licence |
+|---|---|---|
+| Saira, the display's font | The Saira Project Authors | SIL Open Font License 1.1, `jarvis/hud/static/saira-LICENSE.txt` |
+| Manufacturing Consent and Newsreader, the newspaper's fonts | Their project authors | SIL Open Font License 1.1, `jarvis/newsprint/LICENSE-fonts.txt` |
+| Coasts and borders on the globe, where there is one | Natural Earth | Public domain |
+| Places on the globe, where there is one | GeoNames, geonames.org | CC BY 4.0. Cut down and rounded |
+| Stars and constellations, where there are any | Hipparcos catalogue, by way of d3-celestial, (c) 2015 Olaf Frohn | BSD 3-Clause, beside the file |
+
+## Fetched when you install or first use him, and not in this repository
+
+| What | Licence |
+|---|---|
+| Kokoro-82M, his voice | Apache 2.0 |
+| kokoro-onnx | MIT |
+| phonemizer and eSpeak NG, which say how words sound | GPL 3.0 or later |
+| Piper, another voice | GPL 3.0 or later. Each voice has its own terms |
+| openWakeWord | Apache 2.0 |
+| openWakeWord's "hey jarvis" model | **CC BY-NC-SA 4.0: not for commercial use** |
+| Whisper, by way of faster-whisper | MIT |
+| Hand tracking models, from OpenCV's model zoo | Apache 2.0 |
+| Cohere Transcribe 2 Nano and tiny-voca-neural, for Arabic | Apache 2.0 |
+| CATT, which adds the vowels in Arabic | Apache 2.0 |
+| The other Python packages in requirements.txt | Each its own: see its page on pypi.org |
+
+## Shown while he runs
+
+Pictures come from Wikipedia, Wikimedia Commons and Openverse with the name of who made them, news from each publisher's own
+feed with a link, traffic from Mapbox, and addresses from OpenStreetMap (openstreetmap.org/copyright).

@@ -1,0 +1,95 @@
+# Makes a release: the installers for Windows and Mac, tried out on a real Windows machine, and put on the releases page as a DRAFT.
+# Friends see it, and their Jarvis offers it as an update, only once someone presses Publish on that draft.
+#
+# Actions, release, Run workflow, with a version like 1.0.0. Free in a public repository. In a private one it costs about 10 cents of
+# the monthly allowance, and with the Mac ticked about 50.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, such as 1.0.0. Higher than the last one"
+        required: true
+      mac:
+        description: "Try it on a Mac too (in a public repository, where that is free, it always is)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  build:
+    name: Make the installers
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - run: pip install -q pyyaml
+      - run: python installer/build.py "$VERSION" "$GITHUB_REPOSITORY" --out dist
+        env:
+          VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@v7
+        with: {name: dist, path: dist, retention-days: 3}
+
+  windows:
+    name: Try it on Windows
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: {PYTHONUTF8: "1"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@v7
+        with: {name: dist, path: dist}
+      - run: python tests/live_install.py dist
+
+  mac:
+    name: Try it on a Mac
+    needs: build
+    if: inputs.mac || !github.event.repository.private
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: {name: dist, path: dist}
+      - run: python3 tests/live_install.py dist
+
+  draft:
+    name: Put it on the releases page, as a draft
+    needs: [build, windows, mac]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.mac.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@v7
+        with: {name: dist, path: dist}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cat > notes.md <<END
+          **Windows:** download and open \`Jarvis-Setup.exe\`. If Windows says it protected your PC, press "More info", then "Run anyway".
+
+          **Mac:** open Terminal (Command Space, type Terminal, press Return), paste this line and press Return:
+
+          \`\`\`
+          curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install-mac.sh | bash
+          \`\`\`
+
+          You need your own ChatGPT or Claude account. He asks for it when he starts.
+
+          Already have him? Say "update yourself".
+          END
+          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes.md

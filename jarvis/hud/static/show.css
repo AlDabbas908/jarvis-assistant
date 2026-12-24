@@ -1,0 +1,26 @@
+/* Biscuit One. Keep the columns either side of him, even when the day and shortcuts are empty. */
+.wallpaper.visited #wall-next { display: none; }
+body[data-show] .home { visibility: hidden; pointer-events: none; }
+body[data-show] :is(.glance, #song, .leaving, #shelf, .panel .tool, .panel .x) { display: none; }
+body[data-show]:not([data-show="end"]) :is(.now, .ask) { display: none; }
+body[data-show] #mission:not([hidden]) { display: flex; align-items: baseline; gap: 16px; }
+body[data-show] #mission b { font-size: clamp(18px, 2.2vw, 32px); font-weight: 500; letter-spacing: .06em; color: var(--theme); }
+body[data-show] #mission-leg { color: var(--soft); }
+body[data-show] #end-show { border-bottom: 1px solid var(--rule); padding: 6px; color: var(--soft); }
+body[data-show] #end-show:hover { color: var(--ink); border-color: var(--theme); }
+body[data-show] .answer { text-wrap: balance; max-height: none; font-size: clamp(17px, 1.7vw, 21px); }
+body[data-show] .board { max-height: 50vh; }
+body[data-show] .bars { row-gap: 1.2em; margin-block: 1.5em; font-size: clamp(18px, 1.7vw, 26px); }
+body[data-show] .bars .track:nth-of-type(4) i { animation-delay: .25s; }
+body[data-show] .bars .track:nth-of-type(6) i { animation-delay: .5s; }
+@media (min-width: 760px) and (max-width: 1000px) {
+  body[data-show] .scene.showing { grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr); }
+  body[data-show] .showing .core-spot { width: min(65%, 30vh); margin-top: 0; }
+}
+@media (max-width: 759px) {
+  body[data-show] #mission-leg { display: none; }
+  body[data-show] .used { display: none; }
+  body[data-show] #sky-names span { font-size: 12px; }
+  body[data-show] .showing .core-spot { width: min(44vw, 21vh); margin-top: 2vh; }
+  body[data-show] .showing .caption { min-height: 0; }
+}

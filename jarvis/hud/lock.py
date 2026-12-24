@@ -1,0 +1,335 @@
+"""Jarvis on the lock screen (MacLock, see integrations/maclock): what he shows there, and what he does with
+the vaults behind him.
+
+MacLock keeps one connection to /api/lock open while it is locked, which is also how Jarvis knows the PC is
+locked. Down it goes a line of JSON each time something changes: how he looks, his words, the cards he has up,
+and where he wants the vaults. He never touches the lock itself: keys, clicks and the PIN stay with MacLock.
+
+Anyone passing can read a locked screen, so by default (hud.lock_screen: private):
+- only what came up since the PC was locked is shown;
+- anything about email, grades or passwords is replaced by a line saying it was kept back, until the user says
+  "show it anyway".
+"everything" shows it all; "status" shows only Jarvis himself, with no words or cards.
+"""
+from __future__ import annotations
+
+import os
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+from .blocks import blocks
+
+MODES = ("auto", "aside", "dim", "hide", "front")
+LEVELS = ("private", "everything", "status")
+CAPTION_SECONDS = 12.0   # how long his last words stay under him
+HEARD_SECONDS = 30.0
+STICKY_SECONDS = 60.0   # "and what did she say?" just after an email is about the email
+PRIVATE_TOOLS = ("email_", "whatsapp_")
+PRIVATE_WORDS = re.compile(r"\b(e ?-?mails?|whats ?app|inbox|unread|grades?|report cards?|passwords?|passcodes?|pin (?:code|number))\b", re.I)
+_PRIVATE_PART = re.compile(r"^## (?:Email|New messages)\n.*?(?=^## |\Z)", re.M | re.S)
+
+_V = r"(?:(?:all|both) (?:of )?)?(?:the |my |your |those |these )?(?:vaults?|volts|vault network|notes network)"
+_ASIDE = re.compile(rf"(?:move|get|push|put|slide|shove|clear|take|send) {_V} (?:out (?:of )?(?:the|my|your) way|aside|away|over|"
+                    rf"(?:off )?to (?:the|one) sides?)|(?:make|clear) (?:some )?(?:room|space)(?: for (?:yourself|you))?")
+_HIDE = re.compile(rf"(?:hide|remove|clear|lose|get rid of|take (?:away|off|down)) {_V}|(?:turn )?{_V} off|(?:turn off|switch off) {_V}|"
+                   rf"(?:move|take|get|push|slide) {_V} off (?:the |my )?screen|take over (?:the |my )?(?:whole |entire )?(?:lock )?screen")
+_DIM = re.compile(rf"(?:dim|fade|darken) {_V}(?: (?:down|out|a bit|a little))?")
+_FRONT = re.compile(rf"(?:bring|put|move|get|slide|let) {_V} (?:back|up|in|forward|to the front)(?: (?:up|in|again))?|bring back {_V}|"
+                    rf"(?:show|unhide|undim|brighten|restore|return)(?: me)? {_V}(?: again)?|(?:turn )?{_V} on")
+_CLOSE = re.compile(r"(?:close|shut|leave|exit)(?: (?:the|that|this|my))?(?: .+)? vault|(?:zoom|go) (?:back )?out(?: again)?")
+_OPEN = re.compile(r"(?:open|show(?: me)?|zoom in(?:to| on)?|zoom to|go (?:in)?to|bring up|pull up|focus on|enlarge)(?: up)? (?:the |my )?(.+)")
+_REVEAL = re.compile(r"show (?:it|that|them|me|the (?:e ?mails?|card))(?: to me)?(?: here)? (?:anyway|here|now|on the lock ?screen)|show (?:it|that) here anyway|"
+                     r"(?:it's|its|that's) (?:fine|ok|okay|only me)(?: to)? show (?:it|that)|reveal (?:it|that|the e ?mails?)")
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", name.lower())).strip()
+
+
+class LockScreen:
+    def __init__(self, hud, level: str = "private"):
+        self.hud, self.stage, self.bus = hud, hud.stage, hud.bus
+        self.level = level if level in LEVELS else "private"
+        self.vaults: list[str] = []   # their names, as MacLock draws them
+        self.mode = "auto"            # what the user asked of the vaults; "auto" is Jarvis's own judgement
+        self.opened, self.turn = "", 0  # the vault to open full screen ("" closes it); turn counts the asks
+        self.since = 0.0
+        self.words = {"heard": "", "heard_at": 0.0, "said": "", "said_at": 0.0}
+        self.thinking = 0.0
+        self.revealed = False
+        self.gone = False             # shut down by the user, not only off to update himself
+        self._mark: Path | None = None  # there while he is shut down
+        self._left = 0.0
+        self._viewers = 0
+        self._sensitive = False       # this request is about something private
+        self._sensitive_at = 0.0
+        self._weather, self._weather_at = None, 0.0
+        self._lock = hud.stage._lock  # the same one: each calls the other
+        self.bus.taps.append(self._heard)
+        self.stage.lock = self
+
+    # ---------- is the PC locked? ----------
+    @property
+    def up(self) -> bool:
+        return self._viewers > 0
+
+    def arrived(self, vaults: list[str]):
+        """MacLock's lock screen is up and looking."""
+        with self._lock:
+            if not self._viewers and time.time() - self._left > 5:  # not just a dropped connection
+                self.mode, self.opened, self.since = "auto", "", time.time()
+                self.words = {"heard": "", "heard_at": 0.0, "said": "", "said_at": 0.0}
+                self.revealed = self._sensitive = False
+                self._sensitive_at = 0.0
+            self._viewers += 1
+            self.vaults = vaults
+
+    def left(self):
+        with self._lock:
+            self._viewers -= 1
+            self._left = time.time()
+
+    # ---------- the vaults ----------
+    def command(self, t: str) -> str | None:
+        """Do what `t` (see normalize) asks of the lock screen. None if it's about something else."""
+        for mode, pattern, said in (("aside", _ASIDE, "Out of the way."), ("hide", _HIDE, "Gone."), ("dim", _DIM, "Dimmed."),
+                                    ("front", _FRONT, "Here they are.")):
+            if pattern.fullmatch(t):
+                if not self.up:
+                    # "Make some room" or "clear the network" could be about anything when the PC isn't locked.
+                    return "The vaults are on your lock screen, and it isn't up just now." if "vault" in t else None
+                self.arrange(mode)
+                return said
+        if not self.up:
+            return None
+        if self._sensitive_now() and _REVEAL.fullmatch(t):
+            self.revealed = True
+            self._changed()
+            return "There you are."
+        if _CLOSE.fullmatch(t):
+            if not self.opened and "vault" not in t:  # one opened with the mouse can be closed by name
+                return None
+            self.open_vault("")
+            return "Closed."
+        m = _OPEN.fullmatch(t)
+        name = self.find(m[1]) if m else None
+        if name:
+            self.open_vault(name)
+            return f"{name}, coming up."
+        return None
+
+    def find(self, said: str) -> str | None:
+        """The vault the user means. A bare name is enough only when it is the whole name."""
+        said = _plain(said)
+        bare = re.sub(r" (?:vaults?|volts?|notes)$", "", said)
+        names = {_plain(v): v for v in self.vaults}
+        if bare in names:
+            return names[bare]
+        close = [v for k, v in names.items() if bare != said and len(bare) > 2 and (k.startswith(bare) or bare in k.split())]
+        return close[0] if len(close) == 1 else None
+
+    def arrange(self, mode: str):
+        with self._lock:
+            self.mode = mode
+            if self.opened:
+                self.open_vault("")
+            self._changed()
+
+    def open_vault(self, name: str):
+        with self._lock:
+            self.opened, self.turn = name, self.turn + 1
+            self._changed()
+
+    def act(self, arg: str) -> str:
+        """The planner's `display` action: "vaults aside", "vaults open Physics", "vaults close"... ValueError if not."""
+        verb, _, name = arg.strip().partition(" ")
+        verb = {"hidden": "hide", "back": "front", "show": "front", "away": "aside"}.get(verb.lower(), verb.lower())
+        if not self.up:
+            raise ValueError("not locked")
+        if verb in MODES:
+            self.arrange(verb)
+            return "Done."
+        if verb == "close":
+            self.open_vault("")
+            return "Closed."
+        found = self.find(f"{name} vault") if verb == "open" else None
+        if not found:
+            raise ValueError(arg)
+        self.open_vault(found)
+        return f"The {found} vault, on your lock screen."
+
+    def about(self) -> str:
+        """For the model's prompt."""
+        if not self.up:
+            return ""
+        said = ("The PC is locked, and what you put on your display shows on its lock screen, in front of the user's note vaults"
+                f" ({', '.join(self.vaults)}). To move those with display, target: vaults aside, vaults hide, vaults dim, "
+                "vaults front, vaults open and a name, or vaults close. You can't unlock the PC.") if self.vaults else \
+            "The PC is locked, and what you put on your display shows on its lock screen. You can't unlock it."
+        return said if self.level == "everything" else said + " Email and other private things are kept off it."
+
+    # ---------- what is private ----------
+    def request(self, text: str):
+        """A new request has come in."""
+        with self._lock:
+            now = time.time()
+            if self._sensitive:
+                self._sensitive_at = now
+            self._sensitive, self.revealed = bool(PRIVATE_WORDS.search(text)), False
+            self._sensitive |= now - self._sensitive_at < STICKY_SECONDS
+
+    def using(self, tools):
+        """What the plan for this request uses."""
+        if any(t.startswith(PRIVATE_TOOLS) for t in tools):
+            self._sensitive = True
+
+    def keep_back(self):
+        """What he is about to say isn't for anyone passing."""
+        self._sensitive = True
+
+    def _sensitive_now(self) -> bool:
+        return self._sensitive or any(p.get("private") for p in (self.stage.card or {},) if "card" in self.stage.open)
+
+    def is_private(self, text: str = "") -> bool:
+        return self._sensitive or bool(PRIVATE_WORDS.search(text))
+
+    # ---------- following along ----------
+    def _heard(self, event: str, data: dict):
+        with self._lock:
+            now = time.time()
+            if event == "heard":
+                self.words.update(heard=data.get("text", ""), heard_at=now, said="", said_at=0.0)
+            elif event in ("partial", "reply", "error"):
+                self.words.update(said=data.get("text") or data.get("message") or "", said_at=now)
+            elif event == "voice" and data.get("on") and data.get("text") and not self.words["said"]:
+                self.words.update(said=data["text"], said_at=now)
+            elif event == "voice" and not data.get("on") and self.words["said"]:
+                self.words["said_at"] = now  # his words stay a little after he stops
+            elif event == "state":
+                s = data.get("state")
+                self.thinking = (self.thinking or now) if s in ("routing", "thinking") else 0.0
+                self.gone = s == "offline" and bool(data.get("goodbye"))
+                if self.gone:
+                    self._leave_mark()
+
+    def started(self, port: int):
+        """He is up. MacLock leaves what is left of him floating behind the vaults from when he is shut down until
+        now; a file says so, as he isn't there to ask and the PC may be locked later."""
+        base = os.environ.get("LOCALAPPDATA")
+        if not base:
+            return
+        self._mark = Path(base) / "Jarvis" / f"shut-down-{port}"
+        try:
+            self._mark.unlink(missing_ok=True)
+        except OSError as e:
+            print(f"[lock] couldn't remove {self._mark}: {e}")
+
+    def _leave_mark(self):
+        if self._mark:
+            try:
+                self._mark.parent.mkdir(parents=True, exist_ok=True)
+                self._mark.touch()
+            except OSError as e:
+                print(f"[lock] couldn't write {self._mark}: {e}")
+
+    def _changed(self):
+        self.bus.publish("lock")
+
+    # ---------- what the lock screen draws ----------
+    def scene(self) -> dict:
+        if not self.bus.showcase and self.hud.weather and time.time() - self._weather_at > 60:
+            self._weather, self._weather_at = self.hud.weather.latest(), time.time()  # can take a moment, so not in the lock
+        with self._lock:
+            if self.bus.showcase:
+                return {**self.hud.status(), "panels": [], "heard": "", "said": "", "glance": "", "vaults": {"mode": "hide", "open": "", "turn": 0}}
+            now, bus, stage, quiet, w = time.time(), self.bus, self.stage, self.level == "status", self._weather
+            open_all = self.level == "everything" or self.revealed
+            heard, said = self.words["heard"], self.words["said"]
+            kept = not open_all and (self.is_private(heard) or self.is_private(said))
+            if quiet or kept or now - self.words["heard_at"] > HEARD_SECONDS:
+                heard = ""
+            if quiet or kept or not (bus.voice or now - self.words["said_at"] < CAPTION_SECONDS):
+                said = ""
+            timers = [r for r in list(getattr(getattr(self.hud.brain, "reminders", None), "items", [])) if r.kind == "timer"]
+            due = min((datetime.fromisoformat(r.due).timestamp() for r in timers), default=0)
+            return {
+                **self.hud.status(), "goodbye": self.gone, "colour": {"friday": "violet", "ultron": "ice"}.get(bus.character, stage.colour), "faculty": stage.faculty, "thinking": self.thinking,
+                "until": bus.mic.get("until") or 0, "timer": due if now < due <= now + 3600 else 0,
+                "heard": heard[:200], "said": said[:600], "glance": "" if quiet or not w else f"{round(w['temp'])}° {w['text']}",
+                "vaults": {"mode": self.mode, "open": self.opened, "turn": self.turn},
+                "panels": [] if quiet else self._panels(open_all),
+            }
+
+    def _panels(self, open_all: bool) -> list[dict]:
+        stage = self.stage
+        shown = [p for p, o in stage.open.items() if o.get("at", 0) >= self.since]
+        if stage.focus in shown:
+            shown = [stage.focus]
+        shown.sort(key=lambda p: p != "card")
+        return [p for p in (self._panel(p, open_all) for p in shown) if p][:3]
+
+    def _panel(self, name: str, open_all: bool) -> dict | None:
+        stage = self.stage
+        if name == "card" and stage.card:
+            c, text = stage.card, stage.card["text"]
+            if c["kind"] == "voice":  # even with "show everything"
+                return None
+            if not open_all:
+                if c["kind"] == "briefing":
+                    text = _PRIVATE_PART.sub("", text).strip() or "Nothing else on."
+                elif c.get("private"):
+                    return self._cover("Kept private", "This one stays off the lock screen, since anyone passing could read it.")
+            count, at = len(stage.cards), stage._card_at()
+            side = f"To {c['to']}" if c.get("to") else f"{at + 1} of {count}" if count > 1 and at >= 0 else ""
+            body = [{"t": "p", "runs": [[p, ""]]} for p in re.split(r"\n\s*\n", text)] if c["kind"] == "email" else blocks(text)
+            return {"kind": "card", "title": c["title"], "side": side, "blocks": body}
+        if name == "weather" and self._weather:
+            w = self._weather
+            return {"kind": "weather", "title": w.get("place") or "Weather", "side": "", "now": w["temp"], "text": w["text"],
+                          "icon": "moon" if w["icon"] == "clear" and not w.get("is_day", True) else w["icon"],
+                          "facts": f"Feels {round(w['feels'])}°, humidity {round(w['humidity'])}%, wind {round(w['wind'])} km/h",
+                          "days": [[datetime.fromisoformat(d["date"]).strftime("%a"), d["icon"], round(d["max"]), round(d["min"])]
+                                   for d in w["days"][:5]]}
+        if name == "timers":
+            reminders = getattr(self.hud.brain, "reminders", None)
+            items = reminders.coming()[:8] if reminders else []
+            return {"kind": "timers", "title": "Reminders", "side": "", "rows": [
+                [(r.what[:1].upper() + r.what[1:] if r.kind != "alarm" else "") or r.kind.capitalize(), datetime.fromisoformat(r.due).timestamp()] for r in items]}
+        if name == "task" and stage.task:
+            t = stage.task
+            if t.get("private") and not open_all:
+                return self._cover("Email", {"waiting": "I need an answer from you before I go on."}.get(
+                    t["state"], "I'm working on your email. The details stay off the lock screen."))
+            side = {"waiting": "Waiting for you", "done": "Done", "failed": "Stopped", "cancelled": "Cancelled"}.get(t["state"], "")
+            return {"kind": "steps", "title": t["title"] or "Steps", "side": side, "ask": t["question"],
+                    "rows": [[s["state"], s["label"], s["note"] if s["state"] == "failed" else (s["moves"] or [""])[-1]] for s in t["steps"]]}
+        if name == "system":
+            from . import system_stats
+
+            s = system_stats()
+            rows = [[label, s[k], f"{round(s[k])}%"] for k, label in
+                    (("cpu", "Processor"), ("ram", "Memory"), ("disk", "Disk"), ("battery", "Battery")) if k in s]
+            return {"kind": "card", "title": "System", "side": "", "blocks": [{"t": "bars", "rows": rows, "top": 100}]}
+        if name == "models":
+            rows = [f"- **{r.name.capitalize()}**: {r.model}, {r.effort}" for r in map(self.hud.pick, self.hud.cfg.routes.values())]
+            return {"kind": "card", "title": "Models", "side": "", "blocks": blocks("\n".join(rows))}
+        if name == "pipelines":
+            rows = [f"- **{p['name']}**: “{p['triggers'][0]}”" for p in self.hud.lists()["pipelines"][:10] if p["triggers"]]
+            return {"kind": "card", "title": "Routines", "side": "", "blocks": blocks("\n".join(rows) or "None yet.")}
+        if name == "log":
+            said = [f"**{'You' if e['event'] == 'heard' else 'Me'}:** {e['text']}" for e in self.bus.log if e.get("text")
+                    and e["event"] in ("heard", "reply")][-6:]
+            return {"kind": "card", "title": "Our conversation", "side": "", "blocks": blocks("\n\n".join(said))} if open_all else \
+                self._cover("Kept private", "Our conversation stays off the lock screen, since anyone passing could read it.")
+        if name == "needs":
+            rows = [f"- **{i['title']}**, {i['when']}: {i['note']}" for i in self.hud.needs()["items"]]
+            return {"kind": "card", "title": "What needs you", "side": "", "blocks": blocks("\n".join(rows) or "Nothing just now.")} if open_all else \
+                self._cover("Kept private", "What needs you stays off the lock screen, since anyone passing could read it.")
+        return None  # the live view: a picture of the desktop has no place on a lock screen
+
+    @staticmethod
+    def _cover(title: str, why: str) -> dict:
+        return {"kind": "card", "title": title, "side": "", "private": True,
+                "blocks": [{"t": "p", "runs": [[why, ""]]}, {"t": "p", "runs": [["Say “show it anyway” to see it here.", "i"]]}]}

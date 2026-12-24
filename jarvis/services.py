@@ -1,0 +1,343 @@
+"""ChatGPT and Claude side by side: which one takes a request, and what happens if it can't.
+
+The route says how demanding a request is and names a model for it on each service. This picks
+between the two: the route's preferred service, unless its plan is running low and the other has
+more left. If a service fails (limit reached, signed out, not installed), the other one answers.
+
+Fable is on some Claude plans only and has a weekly limit of its own there. Where it is missing or running low, a lighter
+Claude model stands in for it (Services._claude_for).
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from dataclasses import dataclass, replace
+from datetime import datetime
+
+from .codex_backend import CodexError
+from .config import Config, Route
+from .usage import Meter
+
+CHATGPT, CLAUDE = "ChatGPT", "Claude"
+REFRESH_SECONDS = 600
+# How long to leave a service alone after it fails this way. (After a limit, its meters take over.)
+_REST = {"limit": 900, "login": 300, "missing": 3600, "model": 3600}
+
+_CLAUDE = r"(?:claude|claud|clawd|cloud(?=\s+(?:to|what|who|why|how|if|for|about)\b))"  # Whisper hears "cloud"
+_GPT = r"(?:chat ?gpt|chat g ?p ?t|gpt|codex)"
+_EITHER = rf"(?:(?P<claude>{_CLAUDE})|(?P<gpt>{_GPT}))"
+_ONE = rf"(?:(?P<claude>claude|claud)|(?P<gpt>{_GPT}))"  # where nothing else shows that "cloud" is meant as a name
+_START = (r"^(?:(?:hey|ok|okay|so|and|now|then|actually|well|jarvis|please|just|maybe|let's|(?:can|could|would|will) you|"
+          r"i(?: want|'d like| would like| need) you to|i want to)[,.!]? )*")
+_ASK = re.compile(rf"{_START}(?P<verb>ask|use|have|let|get|make) {_EITHER}[,:]?"
+                  rf"(?: (?:to|(?:answer |do |for )(?:this|that|it)(?: one)?[,:]|for this(?: one)?|and))? (?P<rest>.+)$", re.IGNORECASE)
+_NAMED = re.compile(rf"{_START}{_ONE}[,:] (?P<rest>.+)$", re.IGNORECASE)  # "ChatGPT, what is entropy?"
+_END = r"(?: (?:instead|please|this time|for (?:this|that|it)(?: one)?|to do (?:it|that|this)))*[.!?]?$"
+_NOT_A_JOB = r"(?!how|what|why|who|when|where|is|are|can i|should|do i|do you|does|did|i |i'|we |he |she |they |my |the |people |stop |start |quit |keep |not |"
+_USING = re.compile(rf"{_START}{_NOT_A_JOB}message |text |tell |remind |play |open |search |remember )(?P<rest>.+?),? "
+                    rf"(?:using|via|by asking) {_ONE}{_END}", re.IGNORECASE)
+_WITH = re.compile(rf"{_START}(?P<rest>(?:write|explain|make|draft|plan|solve|translate|summari[sz]e|answer|build|code|think|work|look into|research|check|rewrite|"
+                   rf"brainstorm|create|come up with|figure|calculate|do|try|redo|give me|help me|tell me)\b.+?),? with {_ONE}{_END}", re.IGNORECASE)
+_AND_USE = re.compile(rf"{_START}(?P<rest>.+?)(?:[,.?!;:]+(?: (?:and|but|please))?| and| but) (?:please )?(?:use|ask) {_ONE}{_END}", re.IGNORECASE)
+_THINKS = re.compile(rf"{_START}what (?:does|would|do) {_ONE} (?:think|say|reckon)(?: (?:of|about) (?P<rest>.+?))?[.!?]*$", re.IGNORECASE)
+# "Ask ChatGPT instead", "try that with Claude": the last question again.
+_AGAIN = re.compile(rf"{_START}(?:(?:ask|use|try|do it with|try it with|let) {_ONE}(?: (?:instead|(?:for|about|on|with|answer) (?:this|that|it)(?: one)?|(?:about )?the same(?: thing| question)?|again|as well|too|now|then|please|try|have a go))*|"
+                    rf"(?:try|do|ask|answer|redo|run) (?:that|this|it)(?: one)?(?: again)? (?:with|using|via|on|by asking) {_ONE.replace('<claude>', '<claude2>').replace('<gpt>', '<gpt2>')}{_END[:-1]})[.!?]*$", re.IGNORECASE)
+_ALWAYS = (r"(?:from now on|from here on|for everything|for (?:all|everything) (?:of it|from now on)|by default|for now|all the time|always|"
+           r"for the rest of (?:the day|today|tonight)|until i say otherwise)")
+_STICK = re.compile(rf"{_START}(?:(?:only |always )(?:use|ask) {_ONE}|(?:use|ask|switch to|stick (?:to|with)|stay (?:on|with)) (?:only )?{_ONE.replace('<claude>', '<claude2>').replace('<gpt>', '<gpt2>')} {_ALWAYS}|"
+                    rf"{_ALWAYS},? (?:only )?use {_ONE.replace('<claude>', '<claude3>').replace('<gpt>', '<gpt3>')})(?: {_ALWAYS})?(?: please)?[.!?]*$", re.IGNORECASE)
+_LET_GO = re.compile(rf"{_START}(?:(?:choose|decide|pick)(?: (?:between them|which(?: one)?|the model))? (?:for )?yourself(?: again)?|use (?:both|either|whichever(?: one)?(?: .+)?)(?: (?:of them|again))?|"
+                     rf"go back to (?:using both|choosing(?: (?:for )?yourself)?)|(?:stop|don't) (?:only |always )?us(?:e|ing) (?:only )?{_ONE}(?: {_ALWAYS})?)[.!?]*$", re.IGNORECASE)
+_WHICH = re.compile(rf"{_START}(?:(?:was|is) (?:that|this|it) (?:from |by )?{_ONE}(?: or .+)?|(?:are|were) you (?:using|on|running on) {_ONE.replace('<claude>', '<claude2>').replace('<gpt>', '<gpt2>')}(?: or .+)?|"
+                    r"(?:which|what) (?:model|ai|one|service)(?: (?:was that|is that|answered(?: that)?|did you (?:just )?use(?: for that)?|are you (?:using|on)|said that))|who answered that)(?: now| right now| just now| for that)*[.!?]*$", re.IGNORECASE)
+_USAGE = re.compile(r"(?:(?:so |and )?(?:how much|what(?:'s| is)) (?:of )?(?:my |the )?(?:(claude|chat ?gpt) )?"
+                    r"(?:usage|allowance)(?: (?:do i have |have i got |is |are )?(?:left|remaining|used|at))?|"
+                    r"(?:check|show(?: me)?) (?:my |the )?(?:(claude|chat ?gpt) )?(?:usage|allowance|limits?)|"
+                    r"how much (claude|chat ?gpt) (?:do i have|have i got|is) left)")
+
+
+@dataclass
+class Answer:
+    text: str
+    route: Route      # with the service and model that answered
+    switched: str = ""  # why it wasn't the one first chosen
+
+
+FABLE = "claude-fable"
+LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
+
+SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
+
+
+def _named(m: re.Match) -> str:
+    return CLAUDE if any(v for k, v in m.groupdict().items() if k.startswith("claude")) else CHATGPT
+
+
+def asked_for(text: str) -> tuple[str, str]:
+    """("Claude", "write a poem") from "ask Claude to write a poem"; ("", text) if neither is named.
+    ("Claude", SAME) for "try that with Claude"."""
+    t = text.strip()
+    m = _AGAIN.match(t) or _THINKS.match(t)
+    if m:
+        about = m.groupdict().get("rest")
+        return _named(m), f"What do you think about {about}" if about else SAME
+    m = _ASK.match(t) or _NAMED.match(t) or _USING.match(t) or _WITH.match(t) or _AND_USE.match(t)
+    if not m:
+        return "", text
+    rest = m["rest"].strip()
+    if rest.lower().startswith("about "):
+        rest = f"Tell me {rest}"
+    return _named(m), rest
+
+
+class Services:
+    def __init__(self, cfg: Config, codex, claude=None):
+        """codex: a function returning the ChatGPT ask function; claude: a ClaudeCode, or None if off."""
+        self.cfg, self._codex, self.claude = cfg, codex, claude
+        self.chatgpt = bool(cfg.codex.get("enabled", True)) or not claude  # False: Claude answers everything
+        self.switch_at = float(cfg.claude.get("switch_at", 80))
+        self.meters: dict[str, list[Meter]] = {CHATGPT: [], CLAUDE: []}
+        self._resting: dict[tuple[str, str], float] = {}  # (service, model or "") -> until when
+        self._kinds: list[tuple[Route, dict]] = []  # the kinds of request a Claude is kept waiting for
+        self._waiting: list[dict] = []  # and what each of those was started with
+        self._read_at = 0.0
+        self._lock = threading.Lock()
+        self.only = ""  # "use ChatGPT from now on", until they say otherwise or Jarvis is closed
+        self.answered = ""  # which one gave the last answer
+        self.on_usage = lambda: None  # called once the usage has been read, as that can change which one is picked
+
+    # --- choosing ------------------------------------------------------------
+    def options(self, route: Route) -> dict[str, Route]:
+        out = {CHATGPT: self._chatgpt_for(route)} if self.chatgpt else {}
+        if self.claude and (route.claude_model or not self.chatgpt):
+            name = route.claude_model or ("sonnet" if route.effort == "low" else "opus")
+            if not route.claude_model:
+                route = replace(route, claude_effort=route.effort)
+            out[CLAUDE] = replace(route, service=CLAUDE, effort=route.claude_effort, fast=False,
+                                  model=self._claude_for(name if name.startswith("claude-") else f"claude-{name}", route.claude_effort))
+        return out
+
+    def _claude_for(self, model: str, effort: str) -> str:
+        """The model itself, or what stands in for Fable while it can't be used or `switch_at` percent of it is gone:
+        Sonnet where a quick answer matters most (low effort), else Opus."""
+        if not model.startswith(FABLE):
+            return model
+        if self._resting.get((CLAUDE, model), 0) <= time.time() and self.used(CLAUDE, model) < self.switch_at:
+            return model
+        return "claude-sonnet" if effort == "low" else "claude-opus"
+
+    def _chatgpt_for(self, route: Route) -> Route:
+        """The route itself, or on Luna while the plan won't have its model and there is no Claude to ask."""
+        if self.claude or route.model == LUNA or self._resting.get((CHATGPT, route.model), 0) <= time.time():
+            return route
+        return replace(route, model=LUNA, fast=False)
+
+    def used(self, service: str, model: str = "") -> float:
+        """Percent used of whichever of the service's limits is closest."""
+        meters = list(self.claude.meters.values()) if service == CLAUDE and self.claude else self.meters[service]
+        return max((m.now() for m in meters if m.covers(model)), default=0.0)
+
+    def resting(self, r: Route) -> bool:
+        return any(self._resting.get((r.service, k), 0) > time.time() for k in ("", r.model))
+
+    def choose(self, route: Route, asked: str = "", stay: bool = False) -> tuple[Route, str]:
+        """The route with its service and model settled, and why if it isn't the preferred one.
+        stay: keep to the preferred one however much of its plan is used, as long as it answers."""
+        options = self.options(route)
+        if len(options) == 1:
+            return next(iter(options.values())), ""
+        if asked:
+            return options.get(asked, route), f"you asked for {asked}"
+        if self.only in options and not self.resting(options[self.only]):
+            return options[self.only], f"you asked for only {self.only}"
+        used = {s: self.used(s, r.model) for s, r in options.items()}
+        first = {"claude": CLAUDE, "chatgpt": CHATGPT}.get(route.prefer) or min(used, key=used.get)
+        other = CLAUDE if first == CHATGPT else CHATGPT
+        if self.resting(options[other]):
+            return options[first], ""
+        if self.resting(options[first]):
+            return options[other], f"{first} isn't available just now"
+        if not stay and used[first] >= self.switch_at and used[other] < used[first]:
+            return options[other], f"{first} is {used[first]:.0f}% used"
+        return options[first], ""
+
+    def lacks(self, asked: str) -> str:
+        """What to say first when they named one that isn't on this PC at all."""
+        if asked == CHATGPT and not self.chatgpt:
+            return "ChatGPT isn't set up on this PC, so Claude is on this one."
+        return "Claude isn't set up on this PC, so ChatGPT is on this one." if asked == CLAUDE and not self.claude else ""
+
+    def about_choice(self, text: str) -> str | None:
+        """What to say to "use ChatGPT from now on", "choose for yourself" and "was that Claude?", or None if it's none of those."""
+        t = text.strip()
+        m = _LET_GO.match(t)
+        if m:
+            if not self.only and not re.search(r"yourself|both|either|whichever", t, re.I):
+                return None
+            self.only = ""
+            return "Very well. I'll use whichever of ChatGPT and Claude suits each request."
+        m = _STICK.match(t)
+        if m:
+            one = _named(m)
+            if one == CLAUDE and not self.claude:
+                return "Claude isn't set up on this PC, so it has to be ChatGPT."
+            if one == CHATGPT and not self.chatgpt:
+                return "ChatGPT isn't set up on this PC, so it has to be Claude."
+            self.only = one
+            return f"{one} it is, for everything it can do, until you say choose for yourself."
+        if _WHICH.match(t):
+            if not self.claude:
+                return "ChatGPT. Claude isn't set up on this PC."
+            if not self.chatgpt:
+                return "Claude. ChatGPT isn't set up on this PC."
+            last = f"The last answer was from {self.answered}. " if self.answered else ""
+            return last + (f"I'm using only {self.only}, as you asked." if self.only else "I use both, whichever suits. Say ask ChatGPT or ask Claude to choose.")
+        return None
+
+    # --- asking --------------------------------------------------------------
+    def can_stream(self, r: Route) -> bool:
+        return r.service == CLAUDE or bool(getattr(self._codex(), "streams", False))
+
+    def _send(self, r: Route, prompt: str, on_text=None, no_tools: bool = False, **kw) -> str:
+        if no_tools and (kw.get("output_schema") is None or kw.get("sandbox") != "read-only"):
+            raise CodexError("A private question needs a read-only JSON answer.")
+        if r.service == CLAUDE:
+            ask = self.claude  # an output schema gives Claude an empty tool list
+        else:
+            ask = self._codex()
+            if no_tools:
+                ask = getattr(ask, "without_tools", None)
+                if ask is None:
+                    raise CodexError("I couldn't ask without tools just now.")
+            if r.fast and self.cfg.codex.get("fast_mode", True):
+                kw["service_tier"] = "fast"
+        if on_text:
+            kw["on_text"] = on_text
+        return ask(prompt, model=r.model, effort=r.effort, **kw)
+
+    def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, **kw) -> Answer:
+        """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
+        sent = []
+
+        def relay(piece: str):
+            sent.append(piece)
+            on_text(piece)
+
+        try:
+            text = self._send(chosen, prompt, relay if on_text else None, **kw)
+            self._refresh_if_old()
+            return Answer(text, chosen)
+        except CodexError as e:
+            if e.kind in _REST:
+                # Fable's own weekly limit leaves the rest of the Claude plan as it was.
+                only_it = e.kind == "model" or (e.kind == "limit" and chosen.model.startswith(FABLE) and self.used(CLAUDE) < 100)
+                self._resting[(chosen.service, chosen.model if only_it else "")] = time.time() + _REST[e.kind]
+                if only_it:
+                    self._keep_waiting()
+            options = self.options(route)
+            other = next((r for s, r in options.items() if s != chosen.service), None)
+            same = options.get(chosen.service)
+            if same and same.model != chosen.model and not self.resting(same):  # a lighter model of the same plan
+                other = same
+            # A timeout has already kept the user waiting, and a job that writes files may be half done.
+            unsafe = e.kind == "timeout" or (e.kind == "other" and kw.get("sandbox") == "workspace-write")
+            if sent or unsafe or other is None:
+                raise
+            on_plan = other.service == chosen.service
+            why = f"{chosen.model if on_plan else chosen.service} failed ({e.kind})"
+            print(f"  -> {why}, asking {other.model if on_plan else other.service} instead")
+            # They asked for one by name, so say that the other is answering. (Not inside a JSON reply.)
+            note = f"{asked} isn't available, so I asked {other.service}. " if asked and not on_plan and "output_schema" not in kw else ""
+            stream = on_text if on_text and self.can_stream(other) else None
+            if stream and note:
+                stream(note)
+            text = self._send(other, prompt, stream, **kw)
+            if on_text and not stream:
+                on_text(note + text)
+            self._refresh_if_old()
+            return Answer(note + text, other, why)
+
+    def ask_fn(self, section: dict, name: str, stay: bool = False):
+        """An ask function for one of Jarvis's own calls (the router, learning a pipeline)."""
+        c = section.get("claude") or {}
+
+        def ask(prompt: str, *, model: str, effort: str = "low", service_tier=None, **kw) -> str:
+            route = Route(name, "", model, effort, fast=service_tier == "fast", claude_model=c.get("model", ""),
+                          claude_effort=str(c.get("effort", "low")), prefer=str(section.get("prefer", "chatgpt")))
+            return self.ask(route, self.choose(route, stay=stay)[0], prompt, **kw).text
+        return ask
+
+    # --- usage ---------------------------------------------------------------
+    def warm(self, keep_ready: list[tuple[Route, dict]] = ()):
+        codex = self._codex() if self.chatgpt else None
+        if hasattr(codex, "warm"):
+            codex.warm()
+        if self.claude:
+            self._kinds = [(route, kw) for route, kw in keep_ready if route.claude_model and route.prefer != "chatgpt"]
+            self._keep_waiting()
+            self._refresh_if_old()
+
+    def _keep_waiting(self):
+        """Have a Claude waiting for each of those kinds of request, on the model that would take it now."""
+        wanted = [{"model": r.model, "effort": r.effort, **kw} for route, kw in self._kinds if (r := self.options(route).get(CLAUDE))]
+        before, self._waiting = self._waiting, wanted
+        for kind in wanted:
+            if kind not in before:
+                self.claude.keep_ready(**kind)
+        for kind in before:
+            if kind not in wanted:
+                self.claude.let_go(**kind)
+
+    def _refresh_if_old(self):
+        if not self.claude or time.time() - self._read_at < REFRESH_SECONDS:
+            return
+        self._read_at = time.time()
+        threading.Thread(target=self.refresh, name="usage", daemon=True).start()
+
+    def refresh(self):
+        """Read both plans' usage. Neither read uses any allowance."""
+        with self._lock:
+            read = getattr(self._codex(), "read_usage", None) if self.chatgpt else None
+            for service, fn in ((CHATGPT, read), (CLAUDE, self.claude and self.claude.read_usage)):
+                try:
+                    if fn:
+                        self.meters[service] = fn()
+                except CodexError as e:
+                    if e.kind in ("login", "missing"):
+                        self._resting[(service, "")] = time.time() + _REST[e.kind]
+                    print(f"[usage] {service}: {e}")
+                except Exception as e:
+                    print(f"[usage] {service}: {e}")
+        self._keep_waiting()
+        self.on_usage()
+
+    def usage_reply(self, normalized: str) -> str | None:
+        """The answer to "how much usage do I have left?", or None if that isn't the question."""
+        m = _USAGE.fullmatch(normalized) if self.claude else None
+        if not m:
+            return None
+        name = next((g for g in m.groups() if g), "")
+        wanted = [CLAUDE] if name.startswith("claude") or not self.chatgpt else [CHATGPT] if name else [CHATGPT, CLAUDE]
+        self.refresh()
+        return " ".join(self._spoken_usage(s) for s in wanted)
+
+    def _spoken_usage(self, service: str) -> str:
+        meters = [m for m in (list(self.claude.meters.values()) if service == CLAUDE else self.meters[service])
+                  if not m.model]
+        if not meters:
+            return f"I can't read your {service} usage just now."
+        parts = [f"{m.now():.0f}% used for {'this week' if m.kind.startswith('weekly') else 'this session'}"
+                 for m in meters]
+        top = max(meters, key=Meter.now)
+        when = ""
+        if top.resets_at and top.now() >= 50:
+            at = datetime.fromtimestamp(top.resets_at)
+            when = f", and resets {'today' if at.date() == datetime.now().date() else 'on ' + at.strftime('%A')} at {at:%H:%M}"
+        return f"{service} is {' and '.join(parts)}{when}."
+
+    def close(self):
+        for s in (self._codex(), self.claude):
+            if hasattr(s, "close"):
+                s.close()
