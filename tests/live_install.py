@@ -161,7 +161,7 @@ def main():
             powershell(f"Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and ($_.CommandLine + $_.ExecutablePath) -like '*{HOME}\\*' }}"
                        " | ForEach-Object { taskkill /T /F /PID $_.ProcessId }")
         else:
-            subprocess.run(["pkill", "-f", "-m jarvis"])
+            subprocess.run(["pkill", "-f", "--", "-m jarvis"])
     time.sleep(3)
 
     say("talking to him, typed, with stand-ins for ChatGPT and Claude")
