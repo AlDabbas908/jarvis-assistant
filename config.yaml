@@ -549,8 +549,7 @@ headsup:
   quiet_from: "23:00"     # nothing about schoolwork between these
   quiet_until: "07:00"
 
-# After a local return, say one line only if there's news. Shares quiet hours with heads-ups. Off for now: while on, it holds back other
-# news until he has spoken, and that hasn't been tried for real yet. "Welcome me back" turns it on, "stop welcoming me back" off.
+# Say "welcome me back" to opt in. Shares quiet hours with heads-ups.
 welcome_back:
   enabled: false
   minutes: 20
@@ -777,6 +776,7 @@ whats_open:
 # The first start downloads about 400 MB into voices/arabic. Putting what you said into English takes one short call,
 # except for common requests ("شو الساعة؟", "وقف"), which are looked up. "Speak to me in Arabic" makes him answer in Arabic
 # even when you speak English, "speak to me in English" the reverse, "speak both" goes back to following you.
+# It is kept in memory from the start for someone who spoke Arabic in the last two weeks. For anyone else it waits until they do.
 arabic:
   enabled: true           # false = he hears and speaks English only
   speak: true             # false = Arabic answers are only shown, not said
@@ -855,7 +855,7 @@ hud:
   stars: true             # your notes as stars round him while he answers from them; false = only when you say "show my notes as stars"
   music: true             # the hologram moves to the beat of what Spotify plays (it hears Spotify only, and keeps nothing)
   now_playing: true       # a panel with the song, the artist, the cover and a waveform while music plays, and "show me the lyrics"; false = never
-  lock_screen: private    # on the MacLock lock screen (see README): private = cards and answers, but nothing about email,
+  lock_screen: private    # on a lock screen of your own that shows him (jarvis/hud/lock.py): private = cards and answers, but nothing about email,
                           # grades or passwords until you say "show it anyway"; everything; or status = only Jarvis himself
   overlay: true           # a slim strip over other windows while Jarvis has the mouse and the HUD is minimised
   orb: true               # a small Jarvis in the corner, over your other windows, while his own is minimised. Never over a game

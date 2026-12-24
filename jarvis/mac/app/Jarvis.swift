@@ -17,16 +17,18 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var window: Window!
     var web: WKWebView!
     var url = URL(string: "http://127.0.0.1:7777/")!
-    var loaded = false, full = false, starting = false
+    var loaded = false, full = false, starting = false, quitting = false
     var wanted: Bool?  // whether it is to fill the screen when it is next seen
     var coming = 0     // counts each time he is asked to show or to hide, as the last one asked for counts
     var heard = 0.0    // when Jarvis last left word
+    var hid = 0.0      // when he was last asked to hide
     var before = NSRect.zero  // where the window was before it filled the screen
     let windowed: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
     // MARK: starting
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        ProcessInfo.processInfo.disableAutomaticTermination("Jarvis is only out of sight")  // macOS may quit an app that shows nothing
         menus()
         let settings = WKWebViewConfiguration()
         settings.mediaTypesRequiringUserActionForPlayback = []  // his entrance has a sound
@@ -62,17 +64,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         if let at = known["url"] as? String, let there = URL(string: at), there.host == "127.0.0.1" { url = there }
         let at = known["at"] as? Double ?? 0, new = at > heard
         heard = at
+        if new && at <= hid && Date().timeIntervalSince1970 - hid < 5 { return }  // asked to show before he was asked to hide, and only now getting here
         if wanted == nil || new && known["fill"] as? Bool == true { wanted = known["fullscreen"] as? Bool ?? true }
         let quiet = new && known["quiet"] as? Bool == true && Date().timeIntervalSince1970 - at < 30
         coming += 1
         let asked = coming
         answers { here in
-            if here && quiet { self.window.orderBack(nil); self.window.miniaturize(nil) } else if asked == self.coming { self.show() }
+            if here && quiet { if asked == self.coming { self.window.orderBack(nil); self.tuckAway(asked) } } else if asked == self.coming { self.show() }
             if here { if !self.loaded { self.web.load(URLRequest(url: self.url)) } } else { self.start() }
         }
     }
 
     func show() {
+        if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         if wanted == true { fill(true) }
@@ -139,7 +143,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
 
     /// The menu bar and the Dock are out of the way only while he fills the screen, not while he is minimised.
-    func bars() { NSApp.presentationOptions = full && !window.isMiniaturized ? [.autoHideDock, .autoHideMenuBar] : [] }
+    func bars() { NSApp.presentationOptions = full && !gone ? [.autoHideDock, .autoHideMenuBar] : [] }
 
     /// Showing or hiding the Dock counts as a change too. A minimised window is left as it is until it is back.
     func applicationDidChangeScreenParameters(_ note: Notification) { fit() }
@@ -148,7 +152,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
 
     @objc func toggle() { fill(!full) }
-    @objc func away() { coming += 1; window.miniaturize(nil) }
+    @objc func away() { coming += 1; hid = Date().timeIntervalSince1970; tuckAway(coming) }
+
+    /// Out of sight, as a minimised window or a hidden app.
+    var gone: Bool { window.isMiniaturized || NSApp.isHidden || !window.isVisible }
+
+    /// Minimise it. macOS now and then ignores that, just after the window filled the screen or while another app has it: so it is asked again,
+    /// and at last the whole app is hidden, as Command H does. A click on the icon or a word from Jarvis brings back either.
+    func tuckAway(_ asked: Int, _ tries: Int = 3) {
+        if asked != coming || gone { return }
+        if tries == 0 { return NSApp.hide(nil) }
+        window.miniaturize(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.tuckAway(asked, tries - 1) }
+    }
 
     // MARK: Jarvis and the page
 
@@ -165,19 +181,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     /// Tell him how the window is.
     func say(_ leaving: Bool = false) {
-        guard loaded else { return }
+        guard loaded, !quitting || leaving else { return }  // its window still tells of itself while it quits
         var post = URLRequest(url: url.appendingPathComponent("api/window"))
         post.httpMethod = "POST"
-        post.httpBody = try? JSONSerialization.data(withJSONObject: ["app": !leaving, "full": full, "away": window.isMiniaturized, "front": NSApp.isActive && window.isKeyWindow && !window.isMiniaturized])
+        post.httpBody = try? JSONSerialization.data(withJSONObject: ["app": !leaving, "full": full, "away": gone, "front": NSApp.isActive && window.isKeyWindow && !gone, "at": Date().timeIntervalSince1970])
         let sent = DispatchSemaphore(value: 0)
         post.timeoutInterval = 1
         URLSession.shared.dataTask(with: post) { _, _, _ in sent.signal() }.resume()
         if leaving { _ = sent.wait(timeout: .now() + 1) }
     }
 
-    func applicationWillTerminate(_ note: Notification) { say(true) }
+    func applicationWillTerminate(_ note: Notification) { quitting = true; say(true) }
     func windowDidBecomeKey(_ note: Notification) { say() }
     func windowDidResignKey(_ note: Notification) { say() }
+    func applicationDidHide(_ note: Notification) { bars(); say() }
+    func applicationDidUnhide(_ note: Notification) { bars(); fit(); say() }
     func windowDidMiniaturize(_ note: Notification) { bars(); say() }
     func windowDidDeminiaturize(_ note: Notification) { if wanted == true { fill(true) }; bars(); fit(); say() }
 

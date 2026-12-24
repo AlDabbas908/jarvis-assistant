@@ -54,8 +54,10 @@ function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
   const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && (st === "thinking" || st === "routing" || st === "transcribing");
   const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && !solid.up() && !changing() && !filming() && !waking() && core.song < 0.01 && now - core.born > 4000;
-  if (hud.game) setTimeout(() => requestAnimationFrame(draw), 1000); else requestAnimationFrame(draw);
-  if (document.hidden || now - shown < frameGap(quiet)) return;
+  const gap = frameGap(quiet), due = now - shown >= gap;
+  /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
+  if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);
+  if (document.hidden || !due) return;
   const elapsed = (now - (core.last || now)) / 1000, dt = Math.min(0.06, elapsed);
   const room = party.on && party.frame(now, elapsed, aloud ? 0.2 : mic === "open" || busy ? 0.35 : 1);
   const t = room ? room.time : now / 1000; core.last = shown = now;

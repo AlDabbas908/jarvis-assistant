@@ -1,1 +1,8 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Security problem
+    url: https://github.com/AlDabbas908/jarvis-assistant/security/advisories/new
+    about: Please report it here, in private, and not as an issue.
+  - name: How does he work, or why doesn't he?
+    url: https://github.com/AlDabbas908/jarvis-assistant/blob/main/docs/README.md
+    about: The guide, with a list of common problems on the page about installing him.

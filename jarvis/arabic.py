@@ -320,6 +320,8 @@ class Arabic:
     def dress(self, text, speaker, bus):
         """The speaker and the bus to answer `text` with."""
         if self.wants(text):
+            if self.voice is not None:
+                self.voice.warm()
             return Speaker(speaker, self), Bus(bus, self, original(text) or text)
         return speaker, Bus(bus, None, original(text)) if original(text) else bus
 

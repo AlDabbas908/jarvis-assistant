@@ -2,6 +2,8 @@
 import json
 import threading
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import on_a_busy_computer
@@ -248,7 +250,7 @@ class Server(AppServer):
             if self.config is None:
                 raise ServerDown("no answer")
             return {"config": self.config}
-        if method == "thread/start" and self.refuses and "baseInstructions" in params:
+        if method == "thread/start" and self.refuses and any(k.startswith("features.") for k in params["config"]):
             raise CodexError("unknown setting")
         return {"thread": {"id": "t"}} if method == "thread/start" else {"turn": {"id": "u"}}
 
@@ -280,15 +282,44 @@ def test_a_job_goes_without_the_users_own_set_up(tmp_path):
     assert [m for m, _ in s.calls].count("config/read") == 1
 
 
-@pytest.mark.parametrize("kw", [{}, {"output_schema": {}, "sandbox": "workspace-write"}])
-def test_anything_else_keeps_its_tools(tmp_path, kw):
+def test_work_on_files_keeps_its_tools(tmp_path):
     s = Server(config={})
-    ask(s, tmp_path, **kw)
+    ask(s, tmp_path, output_schema={}, sandbox="workspace-write")
     assert "baseInstructions" not in s.starts()[0] and list(s.starts()[0]["config"]) == ["apps"]
+
+
+def test_an_answer_can_search_the_web_but_not_run_commands(tmp_path):
+    """An email or a page in the question could ask for a file to be read and searched for."""
+    s = Server(config={})
+    ask(s, tmp_path)
+    config = s.starts()[0]["config"]
+    assert config["features.shell_tool"] is False and config["features.unified_exec"] is False
+    assert "web_search" not in config and "baseInstructions" not in s.starts()[0]
+
+
+def test_a_codex_that_does_not_know_that_setting_still_answers(tmp_path):
+    s = Server(refuses=True)
+    assert ask(s, tmp_path) == "{}"
 
 
 def test_a_codex_that_refuses_gets_everything_from_then_on(tmp_path):
     s = Server(refuses=True)
     ask(s, tmp_path, output_schema={})
     ask(s, tmp_path, output_schema={})
-    assert ["baseInstructions" in p for p in s.starts()] == [True, False, False]
+    assert ["baseInstructions" in p for p in s.starts()] == [True, False, False, False, False]
+    assert [list(p["config"]) == ["apps"] for p in s.starts()] == [False, False, True, False, True]  # commands are still tried without
+
+
+@pytest.mark.parametrize("sandbox,runs", [("read-only", False), ("workspace-write", True)])
+def test_a_codex_started_for_one_answer_runs_no_commands_either(tmp_path, monkeypatch, sandbox, runs):
+    from jarvis import codex_backend
+
+    def run(args, **kw):
+        Path(args[args.index("--output-last-message") + 1]).write_text("Hello")
+        said.extend(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    said = []
+    monkeypatch.setattr(codex_backend, "find_codex", lambda c: "codex")
+    monkeypatch.setattr(codex_backend.subprocess, "run", run)
+    codex_backend.run_codex("x", model="m", effort="low", sandbox=sandbox, workdir=tmp_path)
+    assert ("features.shell_tool=false" not in said and "features.unified_exec=false" not in said) is runs

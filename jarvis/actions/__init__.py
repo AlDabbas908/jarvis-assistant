@@ -52,6 +52,7 @@ def _make_screen(cfg, a, pc, codex=None, services=None):
     import functools
 
     from ..codex_backend import run_codex
+    from .pc import IS_WINDOWS
     from .screen import ScreenUser
 
     route = cfg.routes.get(str(a.get("route", "pc")))
@@ -75,5 +76,14 @@ def _make_screen(cfg, a, pc, codex=None, services=None):
         from ..mac.screen import MacScreen
 
         eyes = MacScreen()
-    return ScreenUser(pc, ask, eyes, user=cfg.raw.get("user_name", "sir"), about=about, max_steps=int(s.get("max_steps", 25)),
+    user = ScreenUser(pc, ask, eyes, user=cfg.raw.get("user_name", "sir"), about=about, max_steps=int(s.get("max_steps", 25)),
                       max_seconds=float(s.get("max_seconds", 300)))
+    if IS_MAC:
+        from ..mac.watching import called_at
+
+        user.called_at = called_at
+    elif IS_WINDOWS:
+        from .watching import called_at
+
+        user.called_at = called_at
+    return user

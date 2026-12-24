@@ -1,10 +1,12 @@
 """Try the Mac parts on a real Mac.
 
     python tests/live_mac.py            only looks: no sound, nothing opened, and macOS asks nothing
+    python tests/live_mac.py --bin      also puts a small file of its own in the Trash and takes it back
     python tests/live_mac.py --hands    also uses it: opens TextEdit, types in it, moves and closes it, changes the
                                         volume and puts it back. Needs Accessibility and Screen Recording for the
                                         app it is run from. For a Mac nobody is using.
 """
+import io
 import os
 import subprocess
 import sys
@@ -20,7 +22,7 @@ from jarvis.mac.desk import MacDesk  # noqa: E402
 from jarvis.mac.desktop import MacDesktop  # noqa: E402
 from jarvis.mac.pc import MacPC, installed  # noqa: E402
 from jarvis.mac.screen import MacEyes, MacScreen, idle_seconds  # noqa: E402
-from jarvis.mac.sound import MacSound, something_on  # noqa: E402
+from jarvis.mac.sound import MacSound, on_a_call, something_on  # noqa: E402
 
 failed = []
 
@@ -69,8 +71,111 @@ def look():
     check("the one in use", MacSound().current)
     check("whether sound is on", lambda: str(something_on()))
     check("the lock call is there", lambda: __import__("ctypes").CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login").SACLockScreenImmediate)
+    check("locked, away from the console", lambda: str(native.session_state()))
+    check("whether a call is on", lambda: str(on_a_call()))
+    check("an event every week can be made", every_week, lambda rule: rule == (1, 1, True))
+    clipboard()
+    files()
     check("may control apps", lambda: str(native.may_control()))
     check("may see the screen", lambda: str(native.may_see()))
+
+
+def every_week():
+    """The rule an event that repeats gets, on an event that is never saved."""
+    from datetime import datetime, timedelta
+
+    import EventKit
+
+    from jarvis.mac.calendar import _Store
+
+    days = _Store.__new__(_Store)
+    days.kit = EventKit
+    event = EventKit.EKEvent.eventWithEventStore_(EventKit.EKEventStore.alloc().init())
+    days.weekly(event, datetime.now() + timedelta(weeks=5))
+    rule = event.recurrenceRules()[0]
+    return int(rule.frequency()), int(rule.interval()), rule.recurrenceEnd().endDate() is not None
+
+
+def clipboard():
+    """What copied.py does with the clipboard, on one of this program's own. The user's isn't read or changed."""
+    from AppKit import NSPasteboard
+    from PIL import Image
+
+    real, own = native._board, NSPasteboard.pasteboardWithUniqueName()
+    print(f"     macOS on reading the user's own: {'not asked for' if not hasattr(real(), 'accessBehavior') else int(real().accessBehavior())} (0 not asked yet, 1 asks, 2 yes, 3 no)")
+    native._board = lambda: own
+    try:
+        desk, png = MacDesk(None), io.BytesIO()
+        Image.new("RGB", (40, 30), "navy").save(png, "PNG")
+        desk.put_on_clipboard("https://example.com/a")
+        check("text copied is noticed", desk.peek, lambda got: got == ("text", "https://example.com/a"))
+        desk.put_picture(png.getvalue())
+        check("a picture too", lambda: desk.peek()[0], lambda kind: kind == "picture")
+        desk.put_files(["/tmp/a b.txt", "/tmp/é.txt"])
+        check("and files", desk.peek, lambda got: got == ("files", ["/tmp/a b.txt", "/tmp/é.txt"]))
+        desk.put_rich("Smith (2020)", "<i>Smith</i> (2020)")
+        check("a reference, with its plain words", desk.peek, lambda got: got == ("text", "Smith (2020)"))
+        desk.put_on_clipboard("secret", passing=True)
+        check("but not what is marked as passing", desk.peek, lambda got: got == ("", None))
+    finally:
+        native._board = real
+        own.releaseGlobally()
+
+
+def files():
+    from PIL import Image
+
+    from jarvis import file_work
+    from jarvis.mac import downloads
+
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        photo = folder / "photo.jpg"
+        Image.effect_noise((2400, 1800), 60).convert("RGB").save(photo, quality=97)
+        subprocess.run(["sips", "-s", "format", "heic", str(photo), "--out", str(folder / "iphone.heic")], capture_output=True)
+        check("an iPhone's photo and a JPEG into one PDF", lambda: file_work.join([folder / "iphone.heic", photo], folder / "both.pdf"))
+        check("that PDF smaller", lambda: file_work.shrink(folder / "both.pdf", folder / "small.pdf", 1_000_000), lambda got: got["size"] <= 1_000_000)
+        try:
+            import av
+        except ImportError:
+            check("PyAV, for videos", lambda: False)
+        else:
+            clip = folder / "clip.mov"
+            with av.open(str(clip), "w") as out:
+                stream = out.add_stream("libx264", rate=24)
+                stream.width, stream.height, stream.pix_fmt, stream.bit_rate = 1280, 720, "yuv420p", 12_000_000
+                for n in range(48):
+                    out.mux(stream.encode(av.VideoFrame.from_image(Image.effect_noise((1280, 720), 20 + n).convert("RGB"))))
+                out.mux(stream.encode())
+            check("a video smaller", lambda: file_work.shrink(clip, folder / "clip.mp4", 700_000), lambda got: 0 < got["size"] <= 700_000)
+        check("a file nobody has open may be moved", lambda: downloads.available(photo) is None)
+        with open(photo, "rb"):
+            check("one that is open may not", lambda: _in_use(downloads, photo))
+
+
+def _in_use(downloads, path) -> bool:
+    try:
+        downloads.available(path)
+    except OSError:
+        return True
+    return False
+
+
+def bin_():
+    """One small file of its own into the Trash and back, as cleaning up Downloads and undoing that do."""
+    from jarvis import downloads_bin
+    from jarvis.mac import downloads
+
+    paper = Path(tempfile.mkdtemp(dir=Path.home() / "Library/Caches")) / f"jarvis test {os.getpid()}.txt"
+    paper.write_text("Jarvis's own test. It can go.")
+    there = check("into the Trash", lambda: downloads.recycle(paper), lambda got: got and not paper.exists())
+    check("which is where undo looks", lambda: Path(there).parent == downloads_bin.location(paper.parent))
+    check("he may look at it there", lambda: os.lstat(there).st_size)
+    check("and hold the Trash meanwhile", lambda: os.close(os.open(Path(there).parent, os.O_DIRECTORY | os.O_NOFOLLOW)) or True)
+    check("and back", lambda: os.rename(there, paper) or paper.read_text())
+    if paper.exists():
+        paper.unlink()
+        paper.parent.rmdir()
 
 
 def hands():
@@ -136,6 +241,8 @@ def hands():
 
 if __name__ == "__main__":
     look()
+    if "--bin" in sys.argv:
+        bin_()
     if "--hands" in sys.argv:
         hands()
     print(f"\n{len(failed)} failed: {', '.join(failed)}" if failed else "\nAll right.")

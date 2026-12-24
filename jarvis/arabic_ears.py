@@ -31,6 +31,8 @@ LOST = -0.9         # so unsure that no English gets there, whatever the languag
 A_CHANCE = 0.01     # how likely it has to be Arabic for the second model to listen (3 of 200 clips of accented English get there)
 LATELY = 90.0       # after Arabic, the second model listens to everything for this many seconds: "yes" or "stop" alone fools the others
 CHUNK = 28          # seconds the model takes at once
+KEEP = 14 * 86400   # someone who spoke Arabic this lately has it all loaded as he starts. For anyone else it waits until it is wanted,
+LET_GO = 600.0      # and goes again when it was wanted, but there was no Arabic, for this many seconds
 
 
 def _sha256(file: Path) -> str:
@@ -149,10 +151,27 @@ def is_arabic(text: str) -> bool:
     return len(LETTER.findall(text or "")) >= 2
 
 
+def spoken(folder: Path):
+    """Remember that Arabic was spoken today. Nothing of what was said."""
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "spoken").touch()
+    except OSError as e:
+        print(f"[arabic] couldn't note that Arabic was spoken ({e.__class__.__name__}).")
+
+
+def spoken_lately(folder: Path) -> bool:
+    try:
+        return time.time() - (folder / "spoken").stat().st_mtime < KEEP
+    except OSError:
+        return False
+
+
 class ArabicEars:
     def __init__(self, folder: Path, light: bool | None = None, clock=time.monotonic):
-        """folder: where the model is kept. light: load it only once Arabic is spoken, for a computer with little memory (None: see how much there is)."""
-        self.folder, self.clock = Path(folder) / "ears", clock
+        """folder: where the model is kept. light: load it only once Arabic is spoken (None: unless it was lately, on a computer with memory for it)."""
+        self.home, self.folder, self.clock = Path(folder), Path(folder) / "ears", clock
+        self._leaving: threading.Timer | None = None
         self.light = light
         self._model, self._lock = None, threading.Lock()
         self._heard_at = -LATELY
@@ -163,7 +182,7 @@ class ArabicEars:
         return self._model is not None or (self.folder / "config.json").exists()
 
     def get_ready(self):
-        """Download it (once) and load it. Takes minutes the first time, so call it on a thread of its own."""
+        """Download it (once), and load it if it is likely to be wanted. Takes minutes the first time, so call it on a thread of its own."""
         if not self.ready:
             from huggingface_hub import snapshot_download
 
@@ -180,7 +199,7 @@ class ArabicEars:
         if light is None:
             import psutil
 
-            light = psutil.virtual_memory().total < 12e9
+            light = not spoken_lately(self.home) or psutil.virtual_memory().total < 12e9
         if not light:
             self._load()
 
@@ -189,6 +208,21 @@ class ArabicEars:
             if self._model is None:
                 self._model = Nano(self.folder)
             return self._model
+
+    def _let_go_later(self):
+        """It takes 280 MB, and now and then it is asked about a cough or some English that wasn't clear."""
+        with self._lock:
+            if self._leaving:
+                self._leaving.cancel()
+            self._leaving = None if spoken_lately(self.home) else threading.Timer(LET_GO, self._let_go)
+            if self._leaving:
+                self._leaving.daemon = True
+                self._leaving.start()
+
+    def _let_go(self):
+        with self._lock:
+            if not spoken_lately(self.home):
+                self._model = None  # freed once nothing is using it
 
     def lately(self) -> bool:
         return self.clock() - self._heard_at < LATELY
@@ -212,11 +246,13 @@ class ArabicEars:
         text = self.transcribe(audio)
         if text:
             self._heard_at = self.clock()
+            spoken(self.home)
         return text
 
     def transcribe(self, audio: np.ndarray) -> str:
         """Someone else's recording mustn't change which language we expect from the user."""
         model = self._load()
+        self._let_go_later()
         text = " ".join(filter(None, (model(p) for p in pieces(audio))))
         if is_arabic(text) and re.search("[\u00c0-\u024f]", text):  # "شو ça": a short one, begun as Arabic and ended as French
             text = " ".join(filter(None, (model(p, "ar") for p in pieces(audio))))

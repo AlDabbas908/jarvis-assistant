@@ -1,6 +1,8 @@
 import base64
 import json
 import re
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -185,3 +187,17 @@ def test_no_name_in_the_script_is_used_twice(script):
     """PowerShell doesn't tell $P from $p: a type kept in one was lost when the first player was put in the other."""
     names = set(re.findall(r"\$([A-Za-z]\w*)", script))
     assert len({n.lower() for n in names}) == len(names)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="starts the PowerShell it is about")
+def test_the_powershell_ends_with_him():
+    """It used to stay for ever, one more for each time he restarted."""
+    import psutil
+
+    him = ("import os, psutil; from jarvis.song_panel import windows_songs; next(windows_songs()); "
+           "print([c.pid for c in psutil.Process().children() if 'powershell' in c.name().lower()][0], flush=True); os._exit(0)")
+    pid = int(subprocess.run([sys.executable, "-c", him], capture_output=True, text=True, timeout=60).stdout)
+    end = time.monotonic() + 15
+    while psutil.pid_exists(pid) and time.monotonic() < end:
+        time.sleep(0.2)
+    assert not psutil.pid_exists(pid)

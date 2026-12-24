@@ -146,6 +146,14 @@ def match_processes(want: str, running: list[str]) -> list[str]:
 PROTECTED = {"codex.exe", "msedgewebview2.exe", "explorer.exe", "python.exe", "pythonw.exe"}
 
 
+def _is_program(path: Path) -> bool:
+    """Whether opening it would run it, as far as is known. A path can come from what someone else wrote."""
+    from ..files import OPENABLE
+
+    ext = path.suffix.lower().lstrip(".")
+    return ext == "app" if path.is_dir() else ext not in OPENABLE
+
+
 class WindowsPC:
     """The real thing. Every method raises ActionError with a speakable message on failure."""
 
@@ -189,7 +197,7 @@ class WindowsPC:
                 if self.cache_file:
                     self.cache_file.parent.mkdir(parents=True, exist_ok=True)
                     self.cache_file.write_text(json.dumps(self._apps), encoding="utf-8")
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except (OSError, ValueError, ActionError, subprocess.SubprocessError):
                 self._apps = self._apps or []
             return self._apps
 
@@ -201,9 +209,12 @@ class WindowsPC:
 
     def _powershell(self, script: str, timeout: float = 15) -> str:
         script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + script
-        proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, creationflags=NO_WINDOW)
+        try:
+            proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired as e:  # it asks a window something, and that window hangs
+            raise ActionError("The app I need for that isn't answering, so I stopped waiting. It may be busy or stuck: try again in a minute, or close it and open it again.") from e
         return proc.stdout
 
     def _need_windows(self):
@@ -261,7 +272,10 @@ class WindowsPC:
             return "builtin", alias, names.BUILTIN[alias]
         if (u := names.find_website(what)):
             return "website", what, u
-        p = Path(os.path.expandvars(what)).expanduser()
+        what = os.path.expandvars(what)
+        if re.match(r"[\\/]{2}", what):  # on another computer: only looking there would send it the user's Windows sign-in
+            return None
+        p = Path(what).expanduser()
         if len(what) > 2 and (p.is_absolute() and p.exists()):
             return "path", p.name or str(p), str(p)
         return None
@@ -281,6 +295,8 @@ class WindowsPC:
             open_in(*self.profiles.match(what))
         elif kind == "website":
             self._browse(target)
+        elif kind == "path" and _is_program(Path(target)):
+            raise ActionError(f"I leave starting {name} to you: I only open programs by their name.")
         else:  # setting, builtin, path
             self._start(target)
         return name

@@ -8,6 +8,7 @@ import together
 from fake_open_rgb import Device, FakeOpenRGB, mode
 from test_lights import Switch
 
+import jarvis.actions.runner as runner_py
 import jarvis.lights as lights_py
 from jarvis import open_rgb
 from jarvis.actions import Action, ActionError, Plan
@@ -34,6 +35,7 @@ def use(brain, port, script=False, **k):
 
 @pytest.fixture
 def brain(tmp_path, monkeypatch, rgb):
+    monkeypatch.setattr(lights_py, "IS_MAC", False)  # these are about a PC, wherever they run
     b = together.everything(tmp_path, monkeypatch)[0]
     use(b, rgb.port, file=tmp_path / "lights.json")
     return b
@@ -209,9 +211,12 @@ def test_help_without_a_display(brain):
 
 def test_on_a_mac_only_where_openrgb_has_answered(brain, rgb, monkeypatch):
     monkeypatch.setattr(lights_py, "IS_MAC", True)
+    monkeypatch.setattr(runner_py, "IS_MAC", True)
+    lights = use(brain, nobody())
+    assert not lights.offered and "can't work any lights from this Mac" in say(brain, "turn off my lights")
+    assert "can't work any lights from this Mac" in say(brain, "make my lights blue") and not lights.offered
     lights = use(brain, rgb.port)
-    assert not lights.offered and say(brain, "make my lights blue") is None
-    assert lights.ready() and lights.offered
+    assert not lights.offered and "blue" in say(brain, "make my lights blue") and lights.offered
 
 
 def test_the_guide_knows_when_colours_work(brain, rgb):

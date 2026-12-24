@@ -1,4 +1,4 @@
-"""Jarvis on the lock screen (MacLock, see integrations/maclock): what he shows there, and what he does with
+"""Jarvis on the lock screen (MacLock, a program that isn't in this repository): what he shows there, and what he does with
 the vaults behind him.
 
 MacLock keeps one connection to /api/lock open while it is locked, which is also how Jarvis knows the PC is

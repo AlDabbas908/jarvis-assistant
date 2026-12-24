@@ -67,7 +67,7 @@ from jarvis import main as jmain
     ("Remind me to listen to Omar's voice note at 8 tonight", "reminder"),
     ("tell me when Abbas messages me", "your WhatsApp heads-ups"), ("let me know when Omar replies", "your WhatsApp heads-ups"), ("stop the WhatsApp heads-ups", "your WhatsApp heads-ups"),
     ("stop the homework heads-ups", "headsup"), ("warn me 20 minutes before my meetings", "headsup"), ("message Abbas on WhatsApp to tell me when Omar replies", "-> pc (a message"),
-    ("stop welcoming me back", "welcome_back"), ("welcome me back again", "welcome_back"),
+    ("stop welcoming me back", "welcome_back"), ("welcome me back", "welcome_back"), ("welcome me back again", "welcome_back"),
     ("what did Ms Dina say?", "-> chat"),
     ("find a time for padel with Omar and Sara this week", "a time for everyone"), ("when can Omar and I play padel?", "a time for everyone"), ("message Abbas on WhatsApp to find a time for padel with Omar", "-> pc (a message"),
     ("remind me to find a time for padel with Omar at 8 tonight", "reminder"), ("any news on padel?", "->"), ("when am I free this evening?", "quick_command calendar_free"),
@@ -107,7 +107,9 @@ from jarvis import main as jmain
     ("what did he just say?", "missed: I haven't"), ("catch what I miss", "missed: I'm keeping"), ("listen to this film", "missed: I'm keeping"), ("what did he say?", "->"), ("play it again", "->"), ("message Abbas on WhatsApp what did he just say", "-> pc (a message"),
     ("remind me to catch what I miss at 8 tonight", "reminder"), ("listen to my physics lesson", "lesson"),
     ("cite this page", "cite"), ("message Abbas on WhatsApp to cite this page", "-> pc (a message"), ("use APA for my citations", "cite"), ("how many words is this?", "word_count"), ("how many words are in the Quran?", "->"),
-    ("how many words does a TOK essay need?", "->"), ("what do I need for school tomorrow?", "school_bag"), ("I need to bring my calculator for maths", "school_bag"), ("remind me to bring my calculator for maths at 8 tonight", "reminder"),
+    ("how many words does a TOK essay need?", "->"), ("what do I need for school tomorrow?", "school_bag"),
+    ("is everything working?", "trouble: Yes, sir. The internet is up"), ("is Claude down?", "trouble"), ("are you online?", "trouble"), ("is my internet down?", "quick_command pc_health"), ("what's wrong?", "->"),
+    ("what's wrong with my PC?", "quick_command pc_health"), ("what's wrong with my essay?", "->"), ("is Claude Monet's house open?", "->"), ("message Abbas on WhatsApp are you online?", "-> pc (a message"), ("I need to bring my calculator for maths", "school_bag"), ("remind me to bring my calculator for maths at 8 tonight", "reminder"),
     ("remind me to pack my bag at 8 tonight", "reminder"), ("put my poster in my bag for tomorrow", "school_bag"), ("I need help for maths", "->"), ("message Abbas on WhatsApp what do I need for school tomorrow", "-> pc (a message"),
     ("remember that I need my calculator for maths", "school_bag"), ("what do I have at school tomorrow?", "->"), ("what's due tomorrow?", "->"),
     ("track my uni applications: UCL and Leeds", "trackers: I'm tracking"), ("track my parcels", "orders"), ("track my sleep", "->"), ("what are you tracking?", "page_watch"),
@@ -130,6 +132,7 @@ def test_what_did_i_miss_takes_the_rest_and_the_game_once(tmp_path, monkeypatch)
     from jarvis.conversation import shown
 
     brain, _ = everything(tmp_path, monkeypatch)
+    assert brain.instant("Welcome me back").details["local"] == "welcome_back"
     brain.welcome_back._more = [News("project", "Website")]
     brain.gaming.playing = "Darts"
     brain.gaming.hold("Your clip is ready.")

@@ -534,3 +534,40 @@ def test_chat_knows_about_an_email_that_is_waiting():
     asked = b.build_prompt("why can't you send it?")
     assert "has not been sent" in asked and "Ten minutes late." in asked and '"send it"' in asked
     assert b.instant("send it").text and "Right now you are waiting" not in b.build_prompt("hi")
+
+
+def _pc_that_starts(monkeypatch):
+    from jarvis.actions.pc import WindowsPC
+
+    pc, started = WindowsPC(), []
+    monkeypatch.setattr(pc, "_listed", lambda: [])
+    monkeypatch.setattr(pc, "_start", started.append)
+    return pc, started
+
+
+def test_a_document_is_opened_by_its_path(tmp_path, monkeypatch):
+    pc, started = _pc_that_starts(monkeypatch)
+    (tmp_path / "essay.pdf").write_text("x")
+    pc.open(str(tmp_path / "essay.pdf"))
+    pc.open(str(tmp_path))
+    assert started == [str(tmp_path / "essay.pdf"), str(tmp_path)]
+
+
+@pytest.mark.parametrize("name", ["setup.exe", "notes.pdf.lnk", "run.bat", "page.hta", "thing", "Tool.app"])
+def test_a_program_is_never_started_by_its_path(tmp_path, monkeypatch, name):
+    pc, started = _pc_that_starts(monkeypatch)
+    (tmp_path / name).mkdir() if name.endswith(".app") else (tmp_path / name).write_text("x")
+    with pytest.raises(ActionError, match="leave starting"):
+        pc.open(str(tmp_path / name))
+    assert started == []
+
+
+@pytest.mark.parametrize("where", [r"\\files.example.com\share\essay.pdf", "//files.example.com/share/essay.pdf", r"\\?\UNC\files.example.com\share"])
+def test_a_computer_somewhere_else_is_not_even_asked(monkeypatch, where):
+    """Only looking whether it is there would send it the user's Windows sign-in."""
+    pc, started = _pc_that_starts(monkeypatch)
+    looked = []
+    monkeypatch.setattr("jarvis.actions.pc.Path.exists", lambda self: looked.append(self) or True)
+    with pytest.raises(ActionError):
+        pc.open(where)
+    assert started == [] and not any("example.com" in str(p) for p in looked)

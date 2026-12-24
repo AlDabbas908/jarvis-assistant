@@ -330,3 +330,44 @@ def test_closing_edge_leaves_his_window(monkeypatch, tmp_path):
     assert pc._but_his_window("msedge.exe") == []
     running[:] = [theirs]
     assert pc._but_his_window("msedge.exe") is None
+
+
+def test_his_app_on_a_mac_says_itself_that_it_is_minimised(monkeypatch):
+    """Asking macOS about other apps' windows takes a permission. His own app is asked instead, so the small Jarvis comes without it."""
+    monkeypatch.setattr("jarvis.hud.floating.hud_minimised", lambda name: False)
+    hud = Hud(types.SimpleNamespace(raw={}, routes={}, router={}), port=0)
+    hud.window.told({"app": True, "full": True, "away": False, "front": True})
+    assert not hud.floating.minimised()
+    hud.window.told({"away": True, "front": False})
+    assert hud.floating.minimised()
+    hud.window.told({"app": False})  # closed, or a browser's window: as before
+    assert hud.floating.minimised() is False
+
+
+@pytest.mark.parametrize("rect, covers", [((0, 0, 1440, 900), True), ((-2, -2, 1442, 902), True), ((0, 25, 1440, 900), False), ((5, 0, 1445, 900), False), ((0, 0, 1440, 820), False)])
+def test_what_fills_a_macs_screen(monkeypatch, rect, covers):
+    from jarvis.mac import floating, native
+
+    monkeypatch.setattr(native, "on_screen", lambda: [{"rect": rect}])
+    monkeypatch.setattr(native, "screens", lambda: [{"full": (0, 0, 1440, 900)}])
+    assert floating.something_fills_the_screen() is covers
+
+
+def test_word_from_his_app_that_comes_late_is_left(tmp_path):
+    w = AppWindow(EventBus(), tmp_path, app=lambda: None)
+    w.told({"app": True, "full": True, "at": 10.0})
+    w.told({"app": False, "full": False, "at": 12.0})
+    w.told({"app": True, "full": True, "at": 11.0})
+    assert not w.by_app and not w.full
+    w.told({"app": True, "at": 13.0})  # opened again
+    assert w.by_app
+
+
+def test_asked_to_show_himself_after_his_app_was_closed_he_opens_it_again(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(own.subprocess, "run", lambda command, **k: opened.append(command) or types.SimpleNamespace(returncode=0))
+    w = AppWindow(EventBus(), tmp_path / "window", covered=lambda: False, app=lambda: Path("/Applications/Jarvis.app"))
+    w.url = URL
+    w.told({"app": True, "full": True})
+    w.told({"app": False})
+    assert w.move("front") and opened == [["open", "-a", str(Path("/Applications/Jarvis.app"))]]

@@ -15,6 +15,7 @@ import html
 import re
 import shutil
 import tempfile
+import threading
 import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +40,11 @@ LOST = ("I can't get through to Outlook. It may be closing or starting. Open cla
         "with the New Outlook switch off, then ask me again.")
 LATE = ("Outlook isn't answering. If it's showing a window or a question, deal with that first, "
         "then ask me again.")
+NOT_DONE = ("Outlook isn't answering, so I haven't done that, and I won't by myself once it wakes up. If it's showing a window or a "
+            "question, deal with that first, then ask me again.")
+NOT_SENT = "Outlook isn't answering, so that email hasn't gone. I still have it. If Outlook is showing a window or a question, deal with that, then say send it."
+CANT_TELL = "Outlook isn't answering, so I can't tell whether that was done. I'll say so when I know. Look in your calendar before asking me again."
+STUCK_SECONDS = 3  # what an Outlook that didn't answer last time is given to have come round
 PLACES = {"inbox": (INBOX, "your inbox"), "sent": (SENT, "Sent Items"), "outbox": (OUTBOX, "the Outbox"),
           "drafts": (DRAFTS, "Drafts")}
 FAR_BACK = 150  # emails gone through for those not answered
@@ -131,12 +137,37 @@ class Sending:
     state: str = "unknown"  # sent, outbox or unknown
 
 
+class _Asked:
+    """One thing asked of Outlook, which works through them one by one."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        self._lock = threading.Lock()
+        self._given_up = self._acting = False
+
+    def acting(self):
+        """It is about to do what can't be taken back. Raises NotSent if the user has been told that it wasn't done."""
+        with self._lock:
+            if self._given_up:
+                raise NotSent(NOT_DONE)
+            self._acting = True
+
+    def give_up(self) -> bool:
+        """Whether that is still in time, so that nothing will be done after all."""
+        with self._lock:
+            self._given_up = not self._acting
+            return self._given_up
+
+
 class Outlook:
     def __init__(self, timeout: float = 25, show: bool = False):
         """show: open each email Jarvis writes in a window, rather than keeping it in Drafts out of sight."""
         self.timeout, self.show = timeout, show
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="outlook",
                                         initializer=_com_init) if IS_WINDOWS else None
+        self._now: _Asked | None = None  # what Outlook is at, or was last
+        self._stuck: _Asked | None = None  # what it hadn't answered when he stopped waiting
+        self.caught_up = lambda text: None  # told what came of something after all, once Outlook answers again
         self._app = None
         self._draft = None  # the email waiting for "send it"
         self.has_draft = False
@@ -154,15 +185,54 @@ class Outlook:
         self.last_change: dict | None = None  # the last event or email added, changed or deleted, and how it was (deeds.py)
 
     # ---------- plumbing ----------
-    def _call(self, fn, *args, late: str = LATE):
+    def _call(self, fn, *args, late: str = LATE, undone: str = LATE):
+        """fn(*args) on the Outlook thread. When Outlook doesn't answer in time, what is asked here is given up, so that it isn't
+        done minutes later, when the user has been told it wasn't or has done it themselves. fn says with _acting() that it is about
+        to do what can't be taken back. late: what to say when it was past that. undone: when it wasn't, so nothing has happened."""
         if not self._pool:
             raise ActionError("Outlook only works on Windows.")
         from concurrent.futures import TimeoutError as Late
 
+        stuck = self._stuck
+        if stuck and not stuck.done.wait(min(STUCK_SECONDS, self.timeout)):
+            raise NotSent(undone)  # still at the last one: this would only wait behind it
+        self._stuck = None
+        asked = _Asked()
+        future = self._pool.submit(self._one, asked, fn, *args)
         try:
-            return self._pool.submit(self._guard, fn, *args).result(timeout=self.timeout)
+            return future.result(timeout=self.timeout)
         except Late as e:
+            self._stuck = self._now
+            if future.cancel() or asked.give_up():
+                raise NotSent(undone) from e
+            if late != LATE:
+                future.add_done_callback(self._after_all)
             raise ActionError(late) from e
+
+    def _one(self, asked: _Asked, fn, *args):
+        self._now = asked
+        try:
+            return self._guard(fn, *args)
+        finally:
+            asked.done.set()
+
+    @property
+    def is_stuck(self) -> bool:
+        """Whether it still hasn't come back from what it was last asked."""
+        stuck = self._stuck
+        return bool(stuck and not stuck.done.is_set())
+
+    def _acting(self):
+        """Call it on the Outlook thread just before sending, saving or deleting."""
+        if self._now:
+            self._now.acting()
+
+    def _after_all(self, future):
+        """What he couldn't tell is known now."""
+        e = future.exception()
+        said = future.result() if e is None else str(e) if isinstance(e, ActionError) else "What you last asked of it failed."
+        if said and isinstance(said, str):
+            self.caught_up(f"Outlook is answering again. {said}")
 
     def _guard(self, fn, *args):
         """Run fn on the Outlook thread. If Outlook closes halfway, say that rather than "AttributeError"."""
@@ -270,8 +340,8 @@ class Outlook:
 
     def get_ready(self):
         """Connect to Outlook in the background, starting it if it's closed, while an email is still being written."""
-        if self._pool:
-            self._pool.submit(self._guard, self._keep_open if self.show else self._outlook)  # if it fails, showing the email says why
+        if self._pool and not self.is_stuck:
+            self._pool.submit(self._one, _Asked(), self._keep_open if self.show else self._outlook)  # if it fails, showing the email says why
 
     def _folder(self, which: int):
         return self._outlook().GetNamespace("MAPI").GetDefaultFolder(which)
@@ -477,6 +547,7 @@ class Outlook:
                 raise ActionError("I've lost track of which email that was.")
             self._note("email_restore", lambda: {"about": f"from {_sender(mail)} about {mail.Subject or 'nothing'}", "subject": mail.Subject or "",
                                                  "at": _naive(mail.ReceivedTime).isoformat()})
+            self._acting()
             mail.Delete()
             self._last_read = ""
             return "It's in your Deleted Items."
@@ -596,6 +667,7 @@ class Outlook:
 
     def _put(self, mail, show: bool = False):
         """The email is written: keep it in Drafts, or in its window if it has one or should."""
+        self._acting()
         if show or self.show or (mail is self._shown and self._kept is None):
             self._keep_open()
             mail.Display(False)
@@ -763,8 +835,8 @@ class Outlook:
     def send_draft(self) -> str:
         if not self.has_draft:
             raise ActionError("There's no draft waiting to be sent.")
-        return self._call(self._send, late="Outlook isn't answering, so I can't tell whether that email went. "
-                                           "Check Sent Items and the Outbox before sending it again.")
+        return self._call(self._send, late="Outlook isn't answering, so I can't tell whether that email went. I'll say so when I know. "
+                                           "Check Sent Items and the Outbox before sending it again.", undone=NOT_SENT)
 
     def _send(self) -> str:
         mail, drafted = self._draft, self._drafted
@@ -783,6 +855,7 @@ class Outlook:
             raise
         except Exception as e:
             return self._already_gone(drafted, e)
+        self._acting()
         earlier = self._last
         # Known about before it goes, so if Outlook hangs now, Jarvis won't offer to send it twice.
         self._last, self._shown, self._kept, kept = sending, None, None, (self._shown, self._kept)
@@ -903,6 +976,7 @@ class Outlook:
             sending = self._prepare(mail)
         except Exception as e:
             raise NotSent(LOST) from e
+        self._acting()
         try:
             mail.Send()
         except Exception as e:
@@ -1110,7 +1184,7 @@ class Outlook:
     def add_event(self, subject: str, start: str, minutes: int = 60, location: str = "", all_day: bool = False, until: datetime | None = None) -> str:
         """until: it is every week, up to and including that day."""
         when = _parse_start(start)
-        return self._call(self._add_event, subject, when, minutes or 60, location, all_day, until)
+        return self._call(self._add_event, subject, when, minutes or 60, location, all_day, until, late=CANT_TELL, undone=NOT_DONE)
 
     def _added(self, event, when: datetime, until: datetime | None) -> str:
         """Note it, so that it can be taken off again, and say it."""
@@ -1145,6 +1219,7 @@ class Outlook:
             appt.ReminderMinutesBeforeStart = 15
         if until:
             self._weekly(appt, when, minutes, until)
+        self._acting()
         appt.Save()
         return self._added(appt, when.astimezone() if when.tzinfo else when, until)
 
@@ -1199,7 +1274,7 @@ class Outlook:
             if event is None:
                 raise ActionError("I've lost track of which event that was.")
             return self._noted_change(event, start, minutes, subject)
-        return self._call(change)
+        return self._call(change, late=CANT_TELL, undone=NOT_DONE)
 
     def delete_event(self) -> str:
         def delete():
@@ -1208,21 +1283,23 @@ class Outlook:
                 raise ActionError("I've lost track of which event that was.")
             said = f"{event.Subject} {_when(event.Start)} is cancelled."
             self._note("calendar_delete", lambda: {"was": self._as_it_is(event)})
+            self._acting()
             event.Delete()
             return said
-        return self._call(delete)
+        return self._call(delete, late=CANT_TELL, undone=NOT_DONE)
 
     def change_event(self, query: str, day: str = "", start: str = "", minutes: int = 0, subject: str = "") -> str:
         when = _parse_start(start) if (start or "").strip() else None
         if when is None and not minutes and not (subject or "").strip():
             raise ActionError("I didn't catch what to change about it.")
-        return self._call(self._change_event, query, day, when, minutes, subject)
+        return self._call(self._change_event, query, day, when, minutes, subject, late=CANT_TELL, undone=NOT_DONE)
 
     def _change_event(self, query, day, when, minutes, subject) -> str:
         return self._noted_change(self._event(query, day), when, minutes, subject)
 
     def _noted_change(self, event, when, minutes, subject) -> str:
         self._note("calendar_change", lambda: {"was": self._as_it_is(event)})
+        self._acting()
         said, was = self._apply(event, when, minutes, subject), self.last_change
         if was:
             self._note("calendar_change", lambda: {**was, "now": self._as_it_is(event)})
@@ -1278,19 +1355,21 @@ class Outlook:
     def undo_add(self, e: dict):
         def off():
             event = self._exactly(e)
+            self._acting()
             (event.Parent if e.get("until") and event.IsRecurring else event).Delete()  # all the weeks of it, not only the first
-        return self._call(off)
+        return self._call(off, undone=NOT_DONE)
 
     def undo_change(self, was: dict, now: dict):
         def back():
             event = self._exactly(now)
             if int(event.Duration) != now["minutes"]:
                 raise ActionError(f"{now['subject']} has been changed since, so I've left it.")
+            self._acting()
             event.Subject, event.AllDayEvent = was["subject"], was["all_day"]
             event.Start = _for_outlook(datetime.fromisoformat(was["start"]))
             event.Duration = was["minutes"]
             event.Save()
-        return self._call(back)
+        return self._call(back, undone=NOT_DONE)
 
     def undo_delete(self, e: dict) -> str:
         """Out of Deleted Items, or made again if it isn't there: one day of a repeating event never is."""
@@ -1298,6 +1377,7 @@ class Outlook:
             start = datetime.fromisoformat(e["start"])
             item = None if e["repeats"] else self._deleted(e["subject"], 26, lambda x: _naive(x.Start) == start)
             if item is not None:
+                self._acting()
                 item.Move(self._folder(CALENDAR))
                 return f"{e['subject']} is back on your calendar."
             appt = self._outlook().CreateItem(APPOINTMENT_ITEM)
@@ -1309,17 +1389,19 @@ class Outlook:
                 appt.ReminderSet, appt.ReminderMinutesBeforeStart = True, 15
             if e.get("until"):
                 self._weekly(appt, start, e["minutes"], datetime.fromisoformat(e["until"]))
+            self._acting()
             appt.Save()
             return f"{e['subject']} is back on your calendar. I had to add it afresh" + (", so the notes that were in it are lost." if e["notes"] else ".")
-        return self._call(back)
+        return self._call(back, undone=NOT_DONE)
 
     def undo_delete_email(self, mail: dict):
         def back():
             item = self._deleted(mail["subject"], 43, lambda x: _naive(x.ReceivedTime).isoformat() == mail["at"])
             if item is None:
                 raise ActionError("I can't find that email in your Deleted Items any more.")
+            self._acting()
             item.Move(self._folder(INBOX))
-        return self._call(back)
+        return self._call(back, undone=NOT_DONE)
 
 
 _EVENT_WORDS = {"the", "my", "a", "an", "with", "at", "on", "event", "appointment", "of", "for"}

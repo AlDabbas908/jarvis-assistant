@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Hashable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -20,8 +21,9 @@ class News:
     kind: str
     name: str
     at: datetime | None = None    # only for things still to come
-    key: str = ""                 # the source's own id, for checking again before saying it
+    key: Hashable = ""            # identifies this particular notice on its owner's queue
     urgent: bool = False
+    owner: str = ""
 
 
 def short_name(name: str, fallback: str) -> str:
@@ -106,30 +108,90 @@ def messages(brain):
     return getattr(chats, "alerts", None), getattr(actions, "mail_alerts", None)
 
 
-def take(brain, since: float) -> list[News]:
-    """Take from the owners under their own locks, including what will wait for 'what did I miss?'."""
+def _owners(brain):
     chats, mail = messages(brain)
-    out = []
-    if chats:
-        out += [News("whatsapp", short_name(name, "someone"), key=key) for key, name in chats.take_names(since)]
-    if mail:
-        out += [News("email", short_name(name, "someone"), key=key, urgent=urgent) for key, name, urgent in mail.take_names(since)]
-    for attr, job in JOBS.items():
-        results = getattr(getattr(brain, attr, None), "take_results", None)
-        if not results:
-            continue
-        for state, name, asked in results(since):
-            label = job
+    return {"whatsapp": chats, "email": mail, **{k: getattr(brain, k, None) for k in (*JOBS, "later", "projects", "headsup")}}
+
+
+def _preview(attr, owner, since):
+    if attr == "whatsapp":
+        for key, name in owner.pending_names(since):
+            yield News(attr, short_name(name, "someone"), key=key, owner=attr)
+    elif attr == "email":
+        for key, name, urgent in owner.pending_names(since):
+            yield News(attr, short_name(name, "someone"), key=key, urgent=urgent, owner=attr)
+    elif attr in JOBS and hasattr(owner, "pending_results"):
+        for key, state, name in owner.pending_results(since):
+            label = JOBS[attr]
             if name and attr in ("skills", "plugins", "vault_maker"):
                 name = short_name(re.sub(r"[_-]+", " ", name.rpartition(":")[2]), "")
                 if name:
-                    label = f"{name} {job}"
-            out.append(News(state, label, key=f"{attr} {asked}" if state == "asking" and asked else ""))
-    later = getattr(brain, "later", None)
-    if later:
+                    label = f"{name} {label}"
+            yield News(state, label, key=key, owner=attr)
+    elif attr == "later":
         kinds = {"sent": "sent", "read": "sent", "delivered": "sent", "failed": "unsent", "waiting": "waiting", "missed": "missed"}
-        out += [News(kinds.get(status, "unknown"), short_name(who, "your contact"), key=key) for status, who, key in later.take_results(since)]
-    return out
+        for key, status, who in owner.pending_results(since):
+            yield News(kinds.get(status, "unknown"), short_name(who, "your contact"), key=key, owner=attr)
+    elif attr == "projects":
+        for key, name in owner.pending_answers():
+            yield News("project", short_name(name, "Claude"), key=key, owner=attr)
+
+
+def pending(brain, since: float, now: datetime) -> list[News]:
+    """Read only. Even a one-off subscription stays intact until its name is said."""
+    items = [item for attr, source in _owners(brain).items() if source
+             for item in _preview(attr, source, since) if item.key not in source._reporting]
+    if nxt := coming(brain, now):
+        items.append(nxt)
+    return items
+
+
+def covered(chosen, items):
+    """One 'Omar wrote' can cover several alerts, including email and WhatsApp from the same person."""
+    names = {i.name.casefold() for i in chosen if i.kind in WRITERS}
+    return [i for i in items if i in chosen or (i.kind in WRITERS and i.name.casefold() in names)]
+
+
+class Delivery:
+    """Check again at the speaker. Exclude just these IDs during speech, without holding a queue lock over audio."""
+    def __init__(self, brain, items):
+        self.brain, self.items = brain, items
+        self.active = []
+
+    def begin(self, now: datetime) -> bool:
+        owners = _owners(self.brain)
+        for attr in {i.owner for i in self.items if i.owner}:
+            owner = owners.get(attr)
+            if not owner:
+                return False
+            wanted = [i for i in self.items if i.owner == attr]
+            keys = {i.key for i in wanted}
+            if attr == "headsup" and coming(self.brain, now) not in wanted:
+                return False  # the event could have moved, or the work been handed in
+            with owner._lock:
+                if not keys.isdisjoint(owner._reporting):
+                    return False
+                if attr == "headsup":
+                    if any(i.at <= now or i.key in owner.said or f"last {i.key}" in owner.said for i in wanted):
+                        return False
+                elif not set(wanted).issubset(_preview(attr, owner, 0)):
+                    return False  # read on the phone, answered directly, or already announced
+                owner._reporting.update(keys)
+                self.active.append((owner, keys))
+        return True
+
+    def finish(self, heard: bool):
+        for owner, keys in self.active:
+            with owner._lock:
+                try:
+                    if heard:
+                        owner.welcomed(keys)
+                except Exception as e:
+                    # A broken save or display callback mustn't strand another owner's alert.
+                    print(f"[welcome back] {type(owner).__name__}: {type(e).__name__}")
+                finally:
+                    owner._reporting.difference_update(keys)
+        self.active.clear()
 
 
 def _cached(read, *args):
@@ -177,6 +239,6 @@ def coming(brain, now: datetime) -> News | None:
         if same in seen:
             continue
         seen.add(same)
-        if i.key not in h.said and f"last {i.key}" not in h.said and h.turn(i.key, now) == "now":
-            return i
+        if i.key not in h.said and f"last {i.key}" not in h.said and i.key not in h._reporting and h.turn(i.key, now) == "now":
+            return News(i.kind, i.name, i.at, i.key, owner="headsup")
     return None

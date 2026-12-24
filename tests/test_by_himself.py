@@ -44,6 +44,12 @@ def test_when_nothing_is_going_on_all_may(tmp_path, monkeypatch):
     assert all(may().values()), may()
 
 
+def test_a_welcome_pauses_only_those_that_can_be_in_it(tmp_path, monkeypatch):
+    may, brain, _ = watched(tmp_path, monkeypatch)
+    monkeypatch.setattr(brain.welcome_back, "holds", lambda: True)
+    assert {name for name, free in may().items() if not free} == {"WhatsApp", "emails"}
+
+
 def lesson(brain, bus):
     brain.lessons.handle("take notes on this lesson")
     brain.lessons.begin()
@@ -85,8 +91,10 @@ def email(brain, bus):
 
 
 @pytest.mark.parametrize("going_on", [lesson, sunrise, debate, question, note, typing, speaking, starting, email])
-def test_none_of_them_break_in(tmp_path, monkeypatch, going_on):
+def test_none_of_them_break_in(tmp_path, monkeypatch, going_on, request):
     may, brain, bus = watched(tmp_path, monkeypatch)
+    if going_on is lesson:
+        request.addfinalizer(brain.lessons.close)  # don't leave the simulated lesson timing out in a later test
     going_on(brain, bus)
     assert not any(may().values()), may()
 

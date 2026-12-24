@@ -242,6 +242,8 @@ class Hud:
                                                           where=str(h.get("wallpaper_screen", "main")).lower(), show_next=bool(h.get("wallpaper_next", True)), browsers=browsers)
         self.window = self.stage.own_window = AppWindow(self.bus, folder / "window", fullscreen=bool(h.get("fullscreen", True)), browsers=browsers)
         self.stage.window = self.window.move
+        look = self.floating.minimised  # his app on a Mac says so itself, which needs no permission
+        self.floating.minimised = lambda: self.window.away if self.window.by_app else look()
         self.brain = None  # set once there is one, for the reminders and pipelines panels
         self.requests: queue.Queue[str] = queue.Queue()  # typed on the HUD
         self.server: ThreadingHTTPServer | None = None
@@ -306,7 +308,7 @@ class Hud:
         return due
 
     def status(self) -> dict:
-        """What Jarvis is doing, for other programs on this PC (see integrations/maclock). It may end up on
+        """What Jarvis is doing, for other programs on this PC (see lock.py). It may end up on
         a lock screen, so it never holds anything that was said."""
         return {"app": "jarvis", "name": self.cfg.raw.get("assistant_name", "Jarvis"), "state": self.bus.state,
                 "mic": "open" if (lessons := getattr(self.brain, "lessons", None)) and lessons.shown()["on"] else self.bus.mic.get("mode", "off"), "speaking": self.bus.voice, "muted": self.bus.muted}
@@ -392,6 +394,12 @@ class Hud:
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *a):  # keep the console for Jarvis
                 pass
+
+            def end_headers(self):
+                """No other site may put any of this in a frame, where a click meant for that site would land on him."""
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
+                super().end_headers()
 
             def _send(self, code: int, body: bytes, ctype: str = "application/json", **headers: str):
                 if getattr(self, "show_number", hud.bus.show_number) != hud.bus.show_number:

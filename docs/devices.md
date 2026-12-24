@@ -1,0 +1,130 @@
+# Your phone and your other computer
+
+Talking to him when you're out, and one Jarvis on two computers.
+
+[All pages](README.md)
+
+## On your phone
+
+Talk to Jarvis from anywhere: tap him on your phone and say it, or type. He answers in his own voice, and does what you
+ask on your computer. His cards, lists and tables show on the phone too. It opens on your day: what is next, what needs you
+and the weather.
+
+1. Put [Tailscale](https://tailscale.com/download) (free) on the computer and on your phone, signed in to the same
+   account, and turn it on. It is a private network of your own devices.
+2. Say "connect my phone". He shows a code on his display: point your phone's camera at it and open the link.
+3. On an iPhone, tap Share, then Add to Home Screen, and he opens like an app.
+
+| Say | What happens |
+|---|---|
+| "Connect my phone" | Shows the code. It works once, for ten minutes |
+| "Set up my iPhone button" | Opens the steps for it on your phone |
+| "Is my phone connected?" | Says which phones can reach him |
+| "Disconnect my phone", "I lost my phone" | Locks out every phone at once |
+| "Test my phone alerts" | Sends one now |
+| "Stop sending alerts to my phone", "send my alerts to my phone" | Switches them off and on |
+
+**One press on an iPhone:** press the Action button, or double tap the back of the phone, and say what you want. He
+answers in his own voice, and listens again if he asked you something. The page offers to set it up: it gives you a key
+to paste, then an Apple shortcut to add. A locked iPhone wants Face ID first. If an answer takes longer than 40 seconds
+he says so and sends it as an alert, or leaves it on his page if alerts are off. The words are taken down by the iPhone
+(in English), so he can't correct names by ear as he does on the page. "Siri, Jarvis" runs it too. The key does nothing
+else, a new one ends the last, and "disconnect my phone" ends them all.
+
+**Alerts:** open him from the home screen and tap "Turn on alerts". From then on, what he would have said by himself goes
+to your phone when you have left the computer, and he doesn't say it to an empty room: timers, reminders, events about to
+start, schoolwork that is due, an email you asked him to watch for, and research or a skill that is done. You have left
+when the mouse and keyboard have been still for five minutes, the computer is locked, or you last spoke to him from the phone. If
+you use more than one phone, it goes to the last one you used. An alarm sounds at the computer as well, as a phone on
+silent wakes nobody. What someone writes on WhatsApp isn't sent, as your phone has told you already.
+
+Apple (or Google, on Android) passes each alert on, encrypted on your computer so that only your phone can read it. They
+can tell that one came, and when. On a locked phone it can be read by whoever is looking, unless your phone hides previews
+(Settings, Notifications, Show Previews). An email alert never says who it is from until you open him, and with
+`phone.alert_text: false` in `config.yaml` no alert says what it is about.
+
+**Who can reach him:** only you. He isn't on the internet. Tailscale has to say that a request comes from your own
+account, so people you share your computer with in Tailscale get nothing, and then the phone also needs the key it got
+from the code. If anything else you run is public through Tailscale Funnel, he keeps to a port that can't be.
+
+**What to know:** the computer has to be on and awake, with Jarvis running. There is no "Hey Jarvis" on the phone, as a
+web page can't listen in your pocket. What he said while the page was shut is there when
+you open it. "Goodbye" from the phone leaves him running, and voice typing only works at the computer. What you say
+goes to your computer to be understood, never to anyone else. Turn all of it off with `phone.enabled: false` in
+`config.yaml`.
+
+## Asking about a photo from your phone
+
+On [his page on your phone](#on-your-phone), tap the camera, take a photo or pick one, then tap him and ask, or type. The answer comes
+back on the phone, out loud and in writing.
+
+| Say | What happens |
+|---|---|
+| "Did I get this right?" | He works it out himself, says where it goes wrong, and rings the mistake on your photo if he is sure of the place |
+| "Explain this", "what does this say?", "what's broken here?" | A textbook page, a sign, a part, a menu |
+| "What about part b?" | More about the same photo, for five minutes |
+| "Add these to my calendar" | A timetable, a flyer or an invitation. He shows you what he read, and adds nothing until you say yes |
+| "Only the maths ones", "make it until June" | Changes that list before it goes in |
+| "Forget that photo" | Drops it at once |
+
+- A weekly timetable goes in as events that repeat. If nothing says until when, that is 12 weeks. "Undo that" takes everything off again.
+- The phone makes the photo smaller first, which leaves out where it was taken. It goes to your computer and from there to Claude, or
+  ChatGPT if Claude can't answer. It is never saved: he drops it ten minutes after you last asked about it. His answer is kept
+  like any other.
+- He can misread handwriting. Check what matters.
+- Settings are under `photos:` in `config.yaml`.
+
+## The same memory on two computers
+
+Run Jarvis on two computers, such as a PC and a Mac, and he can know the same things on both: what he has picked up about
+you, `notes.md`, your spoken notes, timers, alarms, reminders and the jobs that repeat.
+
+You need [Syncthing](https://syncthing.net) on both, connected to each other. Then:
+
+1. On one, say "Share your memory with my other computer". Pick it by its number, and say yes if it is your own.
+2. On the other, say "Share your memory", and say yes there too.
+
+| Say | What happens |
+|---|---|
+| "Is your memory shared?" | With which computer, and when he last heard from it |
+| "Stop sharing your memory" | Each keeps what it knows. Say it on both |
+
+- **Where it goes.** Straight from one computer to the other, encrypted, in one private Syncthing folder that he makes
+  (`workspace/shared-memory`). Not to GitHub, not in your vaults, and not to any other computer in your Syncthing. He looks
+  once a minute at who the folder is shared with. If that is ever anyone but your other computer, he takes his files out and stops.
+- **Forgetting** something on one forgets it on the other, and its words are gone from the folder. Syncthing keeps no old copies of it.
+- **Once, not twice.** A timer, alarm, reminder or heads-up is given by the computer you used last. If that one turns out not to
+  be there, the other says it half a minute later. If both are running with no connection between them, you may hear it twice.
+- **Jobs that do something** ("every Sunday at 6, check my Gmail") run only on the computer you set them on. You can see, change and stop them from either.
+- **Apart for a while?** Each carries on, and they catch up when both are on. If you changed the same note on both, the later change stays.
+- **Not shared:** sign-ins, settings, contacts, pipelines, study times and what he did ("undo that" is about the computer you say it on,
+  unless what he did just before was on the other).
+
+### Having the other computer do something
+
+Once the two are linked, either can have the other do things. The same yes covers both. If you linked them before he could do this,
+say "Let my computers work together" on each.
+
+| Say | What happens |
+|---|---|
+| "Open this page on my Mac" | The page in front of you opens there |
+| "Send this file to my PC", "... and open it" | The file selected in your folder, or open in front of you, goes to Downloads there |
+| "Send my physics IA to my Mac" | He finds it by name first, and asks if there are several |
+| "Get the TOK essay from my PC" | The other way round |
+| "Send my clipboard to my Mac" | What you last copied can be pasted there |
+| "Play some jazz on my Mac", "On my PC, close Chrome" | Anything you could ask him there |
+| "Open Spotify on my Mac and Word on my PC" | Each does its own part. What names neither goes with the one named before it |
+| "Lock both my computers" | Both do it |
+| "Is my Mac on?" | Whether it is, and whether he is running there |
+| "Stop letting my computers work together" | Neither can ask the other for anything. They still share his memory |
+
+- **If it's off** or asleep, or he isn't running there, he says so and does nothing. It isn't done later either.
+- **He still asks first** wherever he would there ("Shall I send it?"). You hear the question where you are, and your yes counts for
+  that question only.
+- **Who can ask:** only the one computer you linked. Every request is sealed with a key the two made between them, which is
+  no longer in the folder, and before each one he checks with Syncthing that nobody else has that folder.
+- **Files:** up to 20 at a time and 500 MB together, not whole folders. Nothing there is overwritten. A program is saved but never started.
+- **Not from the other computer:** dictation, reading aloud, and closing him (you couldn't wake him again).
+- `work_together: false` under `sharing:` in `config.yaml` switches it off.
+
+To switch the feature off altogether, set `enabled: false` under `sharing:`.

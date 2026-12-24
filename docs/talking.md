@@ -1,0 +1,204 @@
+# Talking to him
+
+His voice, how he knows it's you, the names he should know and what he remembers.
+
+[All pages](README.md)
+
+## What he can do
+
+| Say | What happens |
+|---|---|
+| "What can you do?" | A short answer, and a guide on his display with things to say, by topic. Click one to put it in the box, change it and send it |
+| "What can you do with music?", "... for school?", "... with WhatsApp?" | Just that. "And games?" carries on from there |
+| "What haven't I tried yet?" | What you haven't used |
+| "Stop giving me tips", "turn tips back on" | Now and then, at most every two days, he mentions something new that goes with what you just asked. Never the same thing twice, and not during a game, a quiz or a study session |
+
+The guide lists only what is switched on and set up. Which features you have used is kept by name in
+`workspace/.jarvis_guide.json`, worked out the first time from the debug log. No ChatGPT or Claude call. Settings are under `guide:`.
+
+**Adding a feature?** Give it a line in `FEATURES` in `jarvis/guide.py`. `tests/test_guide.py` fails until a new action, config section
+or kind of answer is listed there, and checks that every example in the guide is understood.
+
+## Voice
+
+- **Kokoro voice.** Jarvis speaks with Kokoro-82M, an open-source (Apache 2.0) voice model,
+  in the British male voice `bm_george`, a touch faster than normal (`voice.speech_speed: 1.15`).
+  Hear the other British voices with `python -m jarvis.voice_out --compare` and set
+  `voice.kokoro_voice`. On a weak CPU, `voice.tts_engine: piper` is quicker but more robotic.
+- **Starts talking at once.** Replies are spoken sentence by sentence: the next sentence is
+  made while the current one plays, so Jarvis starts after the first sentence, not the whole answer.
+- **Normal conversation.** You only say "Hey Jarvis" once. After each reply he keeps
+  listening for a follow-up for 20 seconds (`voice.conversation_seconds`), then goes back
+  to standby. Say "that's all" to end the conversation sooner. You can also ask in one breath:
+  "Hey Jarvis, what's the time?"
+- **Just his name works too.** "Jarvis", "yo Jarvis", "what's up Jarvis" or "Jarvis, what's the time?". His name has to
+  come first, or right after a greeting, so "I was telling Omar about Jarvis" and "Jarvis is really cool" are left alone.
+  For this he turns the first second and a half of what anyone near him says into text, on your computer, and forgets it:
+  nothing is saved or sent. During a game that has the graphics card, and while he talks over loud music, it takes
+  "Hey Jarvis". Set `voice.wake_on_name: false` to go back to that alone.
+- **He knows your voice.** After about ten requests that begin with his name, he tells you he knows your voice, and from then on
+  leaves other people, videos and the television alone. There is nothing to set up; each computer learns by itself.
+  - If he turns someone away by name he says so, at most every ten minutes. If it was you, say "it's me": he does what you asked and
+    knows that voice too for two days (a cold), or for good if it is needed twice (a new microphone).
+  - "Listen to everyone", "let my friend talk to you" (an hour), "only listen to me", "do you know my voice?", "forget my voice".
+    `my_voice.enabled: false` switches it off altogether.
+  - Never checked: typing, your phone, a click on his window, voice typing, "stop", and anything under about a second of speech, which
+    is too short to tell. So it stops accidents. It isn't a lock.
+  - Your voiceprint is 256 numbers for each of up to 40 requests, in `workspace/.jarvis_my_voice.json` on that computer. No sound or
+    words are kept, and nothing is sent, committed or shared with your other computer. The model (26 MB) is downloaded once.
+  - Measured on 48 people from Google's Speech Commands recordings: he learned all 48 within 13 requests, though one in five was someone
+    else. He then took over 99% of their own requests, clear or with noise or a blocked-up nose, and turned away about 94% of other
+    people's. A made-up heavy cold (much deeper and muffled) got through only about half the time, which is what "it's me" is for.
+- **Interrupt him.** Just talk over Jarvis and he stops and listens, no wake word needed
+  (`voice.barge_in`). Saying "stop" or "never mind" just silences him. Jarvis learns how much
+  of his own voice your mic picks up, so he doesn't interrupt himself. If it was only a cough,
+  he picks up where he left off; after a real interruption, say "carry on". With loud speakers, set
+  `voice.barge_in_mode: wakeword` so only "Hey Jarvis" cuts in. A headset works best.
+  On a Mac, where the speaker sits right beside the microphone, he also takes his own voice out of
+  what the microphone hears (`voice.echo_cancel`), so you can talk over him without a headset.
+
+### Arabic
+
+Talk to him in Arabic, or mix it with English in one sentence, and he answers the same way: in Jordanian Arabic, in a voice of its own.
+"شو الساعة؟", "ذكرني الساعة خمسة أحكي مع عمر", "شغل Spotify". It works by voice, typed, and from your phone.
+
+- **English is as before.** The English model always listens first. Only when it is unsure of what it heard does a second one check whether that was Arabic. For a minute and
+  a half after you spoke Arabic the second one listens to everything, which takes about 0.2 seconds more.
+- A very short "آه" sounds like an English "Oh" to him, and he won't take that for a yes. Say "أيوه" or "تمام".
+- What you said is put into English first, with one short call to a model (`arabic:` in `config.yaml`), and then done like any other request. Common ones
+  (the time, stop, yes, no, volume, next song, timers) are looked up instead, with no call.
+- **What you want sent, noted or searched for stays in your own Arabic words.** Messages other people sent you are read as they were written, and are not given to the model that translates.
+- "Speak to me in Arabic" makes him answer in Arabic whatever you speak, "speak to me in English" the reverse, and "speak both" goes back to following you.
+- Still in English: "Hey Jarvis", what he says by himself (reminders, heads-ups), voice typing commands other than "وقف الكتابة", and Ultron's Arabic is Jarvis's voice made darker.
+- The first start downloads about 400 MB into `voices/arabic`. Until that is there he answers in English. It all runs on your computer and is free:
+  [Cohere Transcribe 2.0 Nano](https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx) hears it and
+  [tiny-voca](https://huggingface.co/oddadmix/tiny-voca-neural-levantine-code-switching) speaks it.
+- On 250 clips of Jordanian television he got about seven words in ten exactly right, so expect him to mishear more than in English. In a longer request the model usually makes up for that.
+
+### NVIDIA GPU (much faster)
+
+With an RTX card, run `install_gpu.bat` once (after the [setup](install.md#setup-about-10-minutes)). It needs only an
+up-to-date NVIDIA driver: the CUDA 12 and cuDNN 9 libraries come from pip, so there is no
+CUDA Toolkit to install. It ends by printing whether the GPU is ready. Speech recognition
+and the voice then run on the GPU automatically (`whisper_device: auto`, `tts_device: auto`).
+If you run `pip install -r requirements.txt` again later, run `install_gpu.bat` again after it.
+
+## Your notes (names Jarvis should know)
+
+Jarvis reads `notes.md` in the jarvis-assistant folder. It's made from `notes.example.md` the
+first time he runs. Put each teacher, friend or place on its own line, with the name spelt
+exactly right, then anything useful after a dash:
+
+```
+# Teachers
+- Ms Haddad - Chemistry
+# Friends
+- Siobhan - plays padel with me on Fridays
+```
+
+The names go to speech recognition, so he hears them correctly. The whole file goes to
+ChatGPT or Claude with each question, so he knows who you mean and spells them right. He picks up
+edits straight away, with no restart. `notes.md` stays on your PC: it's in `.gitignore`,
+so it's never committed (but its text is sent to ChatGPT or Claude with each request). Keep it to about a page.
+
+**Add to it by voice.** Say "remember that Mr Haddad is my physics teacher" and Jarvis adds
+`- Mr Haddad - physics teacher` under `# Teachers` (friends and family, places and facts about
+you go under their own headings). "Remember that Lina's my cousin", "remember my best friend
+is Zaid" and "remember that the exam is on 5 May" work too. Saying it again about the same
+person adds to their line. No ChatGPT call is used. If he spells a new name wrong, fix it in
+`notes.md` once and he'll hear it right from then on.
+
+**Your own name.** Set `user_real_name` in `config.yaml` (for example `Mohammed`) and Jarvis
+uses only that, never a name from your ChatGPT account or Codex settings.
+
+**The name on your emails.** Say it once, "put my full name, Sam Smith, at the end" or "always sign my emails
+Sam Smith", and later emails end with it too. It is kept in `notes.md` as `I sign my emails as Sam Smith.`, which
+you can also write or change by hand. Without that line emails end with `user_real_name`. A different name
+("sign it your captain") is for that one email.
+
+**Misheard names are corrected.** If speech recognition still writes "Ms Hadad" or "Zaynab",
+Jarvis swaps in the spelling from your notes before answering (the console shows what was
+heard). Only capitalised words are changed, so "a ruler" stays a ruler. Set
+`name_correction` in `config.yaml` higher to be more cautious, or to 0 to turn it off.
+Days, months, subjects, apps and local places (Amman, Dubai, Ramadan...) are never turned into
+a name. If he still "corrects" an ordinary word, add it to the `# Words to leave alone` section
+of `notes.md`, comma separated. The notes can be about two pages long (a whole year group fits).
+
+**He learns a name from one correction.** Some mishearings look nothing like the name: "Email our Berson" for
+Abbas. Say "No, Abbas" ("I meant Abbas", "Not Berson, Abbas" or just "Abbas!" work too) and he says "Abbas. I'll know
+next time.", redoes the email, and from then on hears "our Berson" as Abbas. Abbas has to be in your notes or `contacts.md`, and
+he only learns it if it looks misheard: nobody by that name in your contacts, or it sounds like the right one.
+"No, send it to Omar" about someone else you know is just a change of mind. If he learned it wrong, say
+"No, I said Berson" the next time he changes it. It's kept in `workspace/.jarvis_heard_names.json` on your PC, needs no
+model call, and never changes what you type.
+
+**His own name wins.** When "Hey Jarvis" sets him listening or cuts him off, he keeps the whole name in the recording, so
+it isn't heard as a name from your notes ("Al-Saleh, morning briefing"). If it still comes out as "Al-Harvis" or "Javis", he knows
+that's him. "Email Mrs Al-Saleh" is still about her.
+
+**HL and SL.** "Chemistry HL" often gets heard as "Chemistry at Shell" or "at Chad". Right after
+a school subject, Jarvis changes those back to HL. Anywhere else, "Shell" stays Shell.
+
+## What Jarvis remembers about you
+
+Mention something lasting ("I play padel on Sundays", "I like short answers") and Jarvis keeps it, then uses it in later
+answers and jobs without being asked. When a conversation is over, one short call to Claude (ChatGPT if Claude can't
+answer) picks out what will still matter in a few weeks. Requests that say nothing about you cost nothing.
+
+| Say | What happens |
+|---|---|
+| "What do you know about me?" | He tells you, and lists it on his display. "What else?" goes on |
+| "Forget that" | Drops what you just said, or the note you just had him make |
+| "Forget that I play padel", "forget about padel" | Drops that. "Put that back" undoes it for two minutes |
+| "Forget everything you know about me" | Asks first. Your own `notes.md` stays |
+| "Remember that" (straight after saying something) | Puts it in `notes.md`, for good |
+| "Stop learning about me", "start learning about me again" | Picks up nothing new, or carries on |
+
+- **Never picked up by themselves:** passwords and codes, phone and card numbers, your address, health, religion, politics,
+  money and love life. If you want one kept, say "remember that ...".
+- **Where it is:** `workspace/.jarvis_memory.json` on your PC, never committed. Like your notes, what's in it is sent to
+  ChatGPT or Claude along with your requests. He is told not to put any of it in an email unless you ask.
+- Forgetting also clears it from the current conversation and saved answers. The debug log keeps what you said until it's
+  deleted after `keep_days` (14).
+- Settings are under `memory:` in `config.yaml`.
+
+## What you talked about
+
+**"What did we talk about yesterday?"**, **"what did I ask you on Monday?"**, **"what did you tell me about padel rackets?"**,
+**"when did I ask you about the budget?"** He looks in his debug log, which goes back two weeks (`debug_log: keep_days`) and never leaves
+this computer by itself; what he finds goes to ChatGPT or Claude with your question. **"Forget what we talked about yesterday"**
+deletes the words for good, and "forget that I ..." takes them out of there too. Switch it off with `past_conversations: enabled: false`.
+
+## Speed and personality
+
+- **Instant answers.** Time, date, weather, greetings, thanks, "how are you" and jokes are
+  answered on the PC in a fraction of a second, with no ChatGPT call.
+- **Memory.** A question asked again within a day is answered from memory
+  (`workspace/.jarvis_cache.json`). Anything about "today", "latest", the weather or the
+  conversation so far is never remembered. Turn it off with `speed.cache_hours: 0`.
+- **Routing on the PC when it's obvious.** "Draft an email to my landlord" goes straight to
+  writing, "fix this error in my code" to coding, "compare the pros and cons" to reasoning,
+  and short everyday questions to chat, with no router call. Only unclear requests ask the
+  router model (`router.mode: hybrid`), and the chat answer starts at the same time, so the
+  router's time isn't added on top. If the router then picks another route, that early answer
+  is thrown away and costs one extra short answer (`router.answer_while_routing: false` stops it).
+- **Jobs for the PC are planned early too.** While the router decides, and while the chat model hears a remark
+  that may be a job ("drop my music on my headset"), the plan is already being written. A plan does nothing by itself: it is used only if the request turns out to be a job and
+  nothing has changed since, and it isn't started once 60% of the plan's allowance is used. The same setting stops it.
+- **Codex is sent only the job.** For plans and other answers in JSON, your own Codex plugins, skills, tool servers and Codex's
+  coding manual are left out. On one PC that took a request from 36,000 tokens to 12,000.
+- **One warm Codex.** Jarvis keeps `codex app-server` running instead of starting Codex for
+  every request, and speaks each sentence as it arrives. If the server fails it falls back to
+  `codex exec`. `codex.app_server: false` goes back to `codex exec` for everything.
+- **Fast mode.** The writing, coding and reasoning routes use Codex Fast mode
+  (`fast: true`), which works with GPT-6.3 Astra and GPT-6.2 Sol. It is quicker but uses
+  more of your ChatGPT allowance. If your plan refuses it, Jarvis quietly asks at standard
+  speed instead. Set `fast: false` on a route to save allowance.
+- **Never silent.** If an answer takes more than 1.5 seconds Jarvis says something like
+  "One moment, sir", and on very slow answers "Still on it". It is always a short line, and he skips it when the answer has just begun. There are a few dozen such lines, and as many
+  goodbyes (with "good night" ones after 10 pm), and he doesn't repeat one he said lately. They are lists at the top
+  of `jarvis/personality.py`, plus each route's `ack` in `config.yaml`.
+- **Personality.** Jarvis is composed and precise, leads with the answer and now and then
+  adds a useful heads-up. Dry humour turns up in about one reply in five
+  (`personality.humour: 0.2`), never on serious topics. Witty stock lines start with `~` in
+  `jarvis/personality.py`.

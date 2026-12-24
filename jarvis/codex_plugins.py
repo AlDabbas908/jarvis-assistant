@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from .codex_backend import CodexError
+from .codex_backend import CodexError, Patience
 from .codex_server import AppServer, ServerDown
 
 WITH_APPS = {"apps": {"_default": {"default_tools_approval_mode": "prompt", "approvals_reviewer": "user"}}}  # ask us about every app's tool
@@ -92,7 +92,7 @@ class CodexPlugins:
         on_start(server.close)
         try:
             setup = {"model": model, "cwd": str(folder), "sandbox": "read-only" if only else "workspace-write", "approvalPolicy": "on-request", "approvalsReviewer": "user" if only else "auto_review", "config": WITH_APPS}
-            got = server.call("thread/resume", {"threadId": thread, "excludeTurns": True, **setup}) if thread else server.call("thread/start", {"ephemeral": False, **setup})
+            got = server.call("thread/resume", {"threadId": thread, "excludeTurns": True, **setup}, timeout=60) if thread else server.call("thread/start", {"ephemeral": False, **setup}, timeout=60)
             tid = (got.get("thread") or {}).get("id")
             if not tid:
                 raise ServerDown("Codex app server started no thread")
@@ -100,10 +100,10 @@ class CodexPlugins:
             box = server.subscribe(tid)
             turn = server.call("turn/start", {
                 "threadId": tid, "effort": effort, "outputSchema": schema,
-                "input": [{"type": "text", "text": prompt}, *([{"type": "mention", "name": use["name"] or use["id"], "path": f"plugin://{use['id']}"}] if use else [])]})
+                "input": [{"type": "text", "text": prompt}, *([{"type": "mention", "name": use["name"] or use["id"], "path": f"plugin://{use['id']}"}] if use else [])]}, timeout=60)
             server.turn = (tid, (turn.get("turn") or {}).get("id") or "")
             server.begun.set()
-            answer = server._collect(box, tid, server.turn[1], model, timeout, None)
+            answer = server._collect(box, tid, server.turn[1], model, timeout, None, Patience(CodexError, "ChatGPT", job=True))
         except ServerDown as e:
             raise CodexError(str(e)) from e
         finally:

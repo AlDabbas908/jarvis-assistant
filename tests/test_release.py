@@ -248,3 +248,54 @@ def test_a_settings_file_that_cannot_be_read_says_so(tmp_path):
     (tmp_path / "settings.yaml").write_text("- a list")
     with pytest.raises(ValueError, match="settings.yaml"):
         config.load_config(tmp_path / "config.yaml")
+
+
+# ---------- the packages an update brings ----------
+LOCK = "numpy==2.1.0 \\\n    --hash=sha256:{0}\nnew-thing==1.{1} \\\n    --hash=sha256:{2} \\\n    --hash=sha256:{3}\n"
+
+
+@pytest.fixture
+def packages(world, monkeypatch):
+    """What pip is asked, with the list it is given."""
+    monkeypatch.setattr("jarvis.release_updates.lock_file", lambda: "installer/mac.txt")
+    monkeypatch.setattr("jarvis.release_updates._have", {"numpy": "2.1.0", "new-thing": "1.0"}.get)
+    asked = []
+
+    def pip(self, *args):
+        asked.append((args, Path(args[args.index("-r") + 1]).read_text() if "-r" in args else ""))
+        return ""
+    monkeypatch.setattr(Supervisor, "_pip", pip)
+    monkeypatch.setattr(Supervisor, "_installed", staticmethod(lambda: {"numpy": "2.1.0", "new-thing": "1.0"}))
+    world.version("1.0.1", {"installer/mac.txt": LOCK.format("a" * 64, 0, "b" * 64, "c" * 64)})
+    world.ask("update")
+    world.run(monkeypatch)
+    asked.clear()
+    return asked
+
+
+CHECKED = ("--no-deps", "--only-binary", ":all:", "--require-hashes")
+
+
+def test_an_update_checks_each_package_it_installs(world, packages, monkeypatch):
+    world.version("1.1.0", {"installer/mac.txt": LOCK.format("a" * 64, 1, "d" * 64, "e" * 64)})
+    world.ask("update")
+    assert world.run(monkeypatch)[-1]["version"] == "1.1.0"
+    (args, given), = packages
+    assert set(CHECKED) <= set(args) and "new-thing==1.1" not in args
+    assert "new-thing==1.1 " in given and "d" * 64 in given and "e" * 64 in given and "numpy" not in given
+
+
+def test_the_ones_put_back_are_checked_too(world, packages, monkeypatch):
+    world.version("1.1.0", {"installer/mac.txt": LOCK.format("a" * 64, 1, "d" * 64, "e" * 64)}, at_load="raise SystemExit('boom')")
+    world.ask("update")
+    assert world.run(monkeypatch)[-1]["version"] == "1.0.1"
+    args, given = packages[-1]
+    assert set(CHECKED) <= set(args) and "new-thing==1.0 " in given and "b" * 64 in given
+
+
+def test_a_package_the_list_does_not_vouch_for_is_not_installed(world, packages, monkeypatch):
+    world.version("1.1.0", {"installer/mac.txt": "new-thing==1.1\n"})
+    world.ask("update")
+    ran = world.run(monkeypatch)[-1]
+    assert ran["version"] == "1.0.1" and ran["news"]["kind"] == "failed"
+    assert not any("new-thing==1.1" in " ".join(args) + given for args, given in packages)

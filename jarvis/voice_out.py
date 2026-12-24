@@ -88,8 +88,13 @@ class StreamingSpeaker:
 
     sample_rate = 22050
     interruptible = True
+    LOOK_AGAIN = 20  # at least this many seconds between two looks for a new sound device, as the microphone is off for a moment
 
     def __init__(self):
+        self.lost = False  # there was nothing to say the last thing on
+        self.on_lost = lambda lost: None  # see when_lost
+        self.look_again = None  # see use_mic
+        self._looked = -1e9
         self.muted = lambda: False  # the HUD's voice button; answers are then only shown
         self.speaking = threading.Event()
         self._stop = threading.Event()
@@ -146,6 +151,14 @@ class StreamingSpeaker:
         """played(samples, sample rate, when they start to sound) is called with everything he says."""
         self._hear_too = played
 
+    def use_mic(self, look_again):
+        """look_again: reads the list of sound devices again while the microphone is open (Microphone.look_again)."""
+        self.look_again = look_again
+
+    def when_lost(self, fn):
+        """fn(True) when there is nothing to speak on any more, fn(False) once there is again."""
+        self.on_lost = fn
+
     def resume(self):
         self._stop.clear()
         self.last_interrupted = False
@@ -200,12 +213,17 @@ class StreamingSpeaker:
         self.speaking.set()
         left: list[np.ndarray] = []  # what is still to play of the sentence being played
         try:
-            for last_try in (False, True):
+            for tried in range(3):
                 try:
-                    return self._play(q, left, began)
+                    self._play(q, left, began)
+                    self._found(True)
+                    return
                 except Exception as e:  # the headset was unplugged, say: on with whatever Windows uses now
-                    print(f"[voice] the sound device failed ({e.__class__.__name__}: {e})."
-                          + (" This one is text only." if last_try else " Trying again."))
+                    again = tried == 0 or tried == 1 and self._new_devices()
+                    print(f"[voice] the sound device failed ({e.__class__.__name__}: {e})." + (" Trying again." if again else " This one is text only."))
+                    if not again:
+                        break
+            self._found(False)
             silent.set()
             while not self._stop.is_set():
                 try:
@@ -217,6 +235,33 @@ class StreamingSpeaker:
             over.set()
             self.speaking.clear()
             self._levels.clear()
+
+    def _found(self, there: bool):
+        if self.lost == there:
+            self.lost = not there
+            try:
+                self.on_lost(self.lost)
+            except Exception as e:
+                print(f"[voice] {e.__class__.__name__}: {e}")
+
+    def _new_devices(self) -> bool:
+        """Read the list of sound devices again. It is only read at the start, so a speaker that came since isn't on it."""
+        import sounddevice as sd
+
+        if time.monotonic() - self._looked < self.LOOK_AGAIN:
+            return False
+        self._looked = time.monotonic()
+        try:
+            with PLAYING:
+                if self.look_again:
+                    self.look_again()
+                else:
+                    sd._terminate()
+                    sd._initialize()
+            return True
+        except Exception as e:
+            print(f"[voice] couldn't look for another sound device ({e.__class__.__name__}: {e}).")
+            return False
 
     def _play(self, q: queue.Queue, left: list, began=None):
         """Play what comes out of q until None. left: the unplayed rest of a sentence, kept there if this fails."""
@@ -291,6 +336,23 @@ def onnx_providers(device: str = "auto") -> list[str]:
     return [p for p in wanted if p in available] + ["CPUExecutionProvider"]
 
 
+class _GivesBack:
+    """A model on an NVIDIA card that gives back the memory it worked in after each sentence. Otherwise it keeps what the longest
+    one took: 2.3 GB, where the model itself is 0.6. That costs about a hundredth of a second for a sentence."""
+
+    def __init__(self, session):
+        import onnxruntime as ort
+
+        self._session, self._options = session, ort.RunOptions()
+        self._options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "gpu:0")
+
+    def __getattr__(self, name):
+        return getattr(self._session, name)
+
+    def run(self, outputs, inputs, options=None):
+        return self._session.run(outputs, inputs, options or self._options)
+
+
 class KokoroSpeaker(StreamingSpeaker):
     sample_rate = 24000
 
@@ -310,11 +372,18 @@ class KokoroSpeaker(StreamingSpeaker):
                 tmp.replace(f)
         providers = onnx_providers(device)
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 1)
+        on_card = providers[0] == "CUDAExecutionProvider"
+        opts.intra_op_num_threads = 2 if on_card else max(1, (os.cpu_count() or 4) - 1)
+        if on_card:  # the model itself straight onto the card, rather than in a block rounded up to the next power of two
+            opts.add_session_config_entry("session.use_device_allocator_for_initializers", "1")
         try:
             session = ort.InferenceSession(str(files[0]), sess_options=opts, providers=providers)
+            if session.get_providers()[0] == "CUDAExecutionProvider":
+                session = _GivesBack(session)
         except Exception as e:  # GPU provider present but broken (missing DLLs): use the CPU
             print(f"Kokoro GPU start failed ({e}). Using the CPU.")
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 1)
             session = ort.InferenceSession(str(files[0]), sess_options=opts, providers=["CPUExecutionProvider"])
         self.provider = session.get_providers()[0]
         self.tts = Kokoro.from_session(session, str(files[1]))

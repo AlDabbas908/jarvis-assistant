@@ -53,6 +53,7 @@ class HeadsUp:
         self.away, self.muted, self.hold, self.briefed, self.phone = away, muted, hold, briefed, phone
         self.turn = lambda key, due: "now"  # else it may be for the user's other computer to say (shared.py)
         self.reserved = lambda: False  # the welcome has first choice when the user returns
+        self._reporting = set()
         self.school_time, self.quiet_from, self.quiet_until = _clock(school_time), _clock(quiet_from), _clock(quiet_until)
         self.settings = {"events": events, "school": school, "minutes": event_minutes}
         self._by_voice: dict = {}        # the settings the user changed by talking; config.yaml decides the rest
@@ -98,6 +99,9 @@ class HeadsUp:
             self.said.update(dict.fromkeys(keys, self.now().isoformat()))
             self._save()
 
+    def welcomed(self, keys):
+        self._mark([*keys, *(f"last {key}" for key in keys if key.startswith("work "))])
+
     def take_in(self, said: dict[str, str]):
         """What the other computer has mentioned."""
         with self._lock:
@@ -112,7 +116,7 @@ class HeadsUp:
         self._next_read = now + READ_EVENTS_EVERY
         try:
             found = self.outlook.events(now, now + EVENTS_KEPT, launch=False)
-            if found is None and now >= self._next_start and not self.reserved() and not self.hold() and not _new_outlook() \
+            if found is None and now >= self._next_start and not self.hold() and not _new_outlook() \
                     and (self.events_at is None or now - self.events_at > START_OUTLOOK_AFTER):
                 self._next_start = now + START_OUTLOOK_AFTER
                 found = self.outlook.events(now, now + EVENTS_KEPT, launch=True)
@@ -138,14 +142,14 @@ class HeadsUp:
             return None
         self._read_calendar()
         now, lead = self.now(), timedelta(minutes=self.settings["minutes"])
-        if self.reserved() or self.events_at is None or now - self.events_at > CALENDAR_TOO_OLD:
+        if self.events_at is None or now - self.events_at > CALENDAR_TOO_OLD:
             return None
         soon = [e for e in self.events if not e.get("all_day") and now < e["start"] <= now + lead
                 and _event_key(e) not in self.said and self.turn(_event_key(e), e["start"] - lead) == "now"]
         with self._lock:
-            if self.reserved():
-                return None
-            soon = [e for e in soon if _event_key(e) not in self.said]
+            soon = [e for e in soon if _event_key(e) not in self.said and _event_key(e) not in self._reporting]
+            if soon and self.reserved():  # don't lose one that starts before the next look
+                soon = [e for e in soon if e["start"] <= now + timedelta(seconds=30)]
             if soon:
                 self._mark([_event_key(e) for e in soon])
         if not soon:
@@ -214,11 +218,13 @@ class HeadsUp:
         if self._not_now():
             return None  # Toddle took a while, and a game or the mute button came first; asked again later
         still = {_work_key(i) for i in due}
-        again = [i for i in last if _work_key(i) in still and f"last {_work_key(i)}" not in self.said]
-        new = [i for i in due if first and _work_key(i) not in self.said]
-        say = again + [i for i in new if _work_key(i) not in {_work_key(a) for a in again}]
-        keys = [_work_key(i) for i in say]
         with self._lock:
+            if self._reporting.intersection(still):
+                return None
+            again = [i for i in last if _work_key(i) in still and f"last {_work_key(i)}" not in self.said]
+            new = [i for i in due if first and _work_key(i) not in self.said]
+            say = again + [i for i in new if _work_key(i) not in {_work_key(a) for a in again}]
+            keys = [_work_key(i) for i in say]
             self.watching = [i for i in self.watching if i["due"] > now] + \
                 [i for i in new if i["due"] - now > LAST_CALL + timedelta(hours=1)]
             self._mark(keys + [f"last {_work_key(i)}" for i in last] + [evening] * first)

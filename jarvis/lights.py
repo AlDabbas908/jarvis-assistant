@@ -363,11 +363,11 @@ class Lights:
 
             m = _THEM.fullmatch(normalize(text))
             how = m and (m["a"] or m["b"] or m["c"])
-        return how if how and self.offered else None
+        return how if how and (self.offered or IS_MAC) else None  # on a Mac he says that he can't, or finds OpenRGB there after all
 
     def asked_more(self, text: str) -> tuple[str, str, int] | None:
         more = asked_more(text, self._them())
-        return more if more and self.offered else None
+        return more if more and (self.offered or IS_MAC) else None
 
     def _them(self) -> bool:
         return self._last is not None and self.clock() - self._last < THEM

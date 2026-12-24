@@ -9,7 +9,7 @@ home="${JARVIS_HOME:-$HOME/Jarvis}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="https://github.com/AlDabbas908/jarvis-assistant"
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
-trap 'printf "\nThat step did not work. Nothing is lost: run this again, or send Claude the lines above.\n"' ERR
+trap 'printf "\nThat step did not work. Nothing is lost: run this again, or look under Troubleshooting in docs/install.md.\n"' ERR
 
 if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install || true
@@ -22,28 +22,7 @@ export PATH="$tools:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 # ---------- Jarvis himself ----------
 if [ ! -d "$home/.git" ]; then
   say "Downloading Jarvis into $home"
-  gh="$(command -v gh || true)"
-  [ -n "$gh" ] || { [ -x "$HOME/Jarvis-test/bin/gh" ] && gh="$HOME/Jarvis-test/bin/gh"; } || true
-  staged="$(mktemp -d)"
-  if [ -z "$gh" ]; then  # GitHub's own tool, for signing in: the repository is private
-    arch=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo amd64)
-    v="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/cli/cli/releases/latest | sed 's|.*/v||')"
-    curl -fsSL -o "$staged/gh.zip" "https://github.com/cli/cli/releases/download/v$v/gh_${v}_macOS_$arch.zip"
-    curl -fsSL "https://github.com/cli/cli/releases/download/v$v/gh_${v}_checksums.txt" | grep "macOS_$arch.zip" | awk -v f="$staged/gh.zip" '{print $1 "  " f}' | shasum -a 256 -c - >/dev/null
-    unzip -q "$staged/gh.zip" -d "$staged"
-    gh="$(ls "$staged"/gh_*/bin/gh)"
-  fi
-  if ! "$gh" auth status --hostname github.com >/dev/null 2>&1; then
-    [ "$quiet" = --quiet ] && { echo "GitHub isn't signed in on this Mac."; exit 1; }
-    "$gh" auth login --hostname github.com --git-protocol https --web
-  fi
-  git -c credential.helper= -c "credential.helper=!'$gh' auth git-credential" clone -q --branch "${JARVIS_BRANCH:-main}" "$repo" "$home"
-  mkdir -p "$tools"
-  cp "$gh" "$tools/gh"
-  # Only for this folder, so that "Jarvis, update yourself" can download the next version.
-  git -C "$home" config --local --add credential.helper ""
-  git -C "$home" config --local --add credential.helper "!'$tools/gh' auth git-credential"
-  rm -rf "$staged"
+  git clone -q --branch "${JARVIS_BRANCH:-main}" "$repo" "$home"
 fi
 cd "$home"
 mkdir -p "$tools"

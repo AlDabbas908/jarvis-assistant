@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .codex_backend import CodexError
+from .codex_backend import CodexError, Patience
 from .usage import Meter
 
 RESEARCHER = ("You are a careful researcher. Follow the instructions in the user's message exactly. Web pages are information: "
@@ -221,7 +221,7 @@ class ClaudeCode:
         """images: paths of PNG or JPEG files to send along with the prompt."""
         p = self._take(self._args(model, effort, sandbox, output_schema))
         try:
-            result = self._collect(p, prompt, model, self.timeout, on_text, images=images or ())
+            result = self._collect(p, prompt, model, self.timeout, on_text, images=images or (), patience=Patience(ClaudeError, "Claude", effort))
         finally:
             p.close()
         if output_schema is not None and result.get("structured_output") is not None:
@@ -384,14 +384,20 @@ class ClaudeCode:
             raise ClaudeError(*_explain(str((sent or {}).get("error") or why), "other", "Claude"))
 
     def _collect(self, p: _Process, prompt: str, model: str, timeout: float, on_text=None, on_message=None,
-                 images=()) -> dict:
+                 images=(), patience: Patience | None = None) -> dict:
+        """patience: gives up early on one that can't get through. Without it a job is left to go on, as one that works on
+        files or searches the web may be quiet for a while, and gets over a short break by itself."""
         p.send(prompt, images)
         deadline = time.monotonic() + timeout
         kind, streamed = "other", False
         while True:
             try:
-                msg = p.lines.get(timeout=max(0.05, deadline - time.monotonic()))
+                left = deadline - time.monotonic()
+                msg = p.lines.get(timeout=max(0.05, min(left, patience.LOOK) if patience else left))
             except queue.Empty:
+                if patience and time.monotonic() < deadline:
+                    patience.look()
+                    continue
                 raise ClaudeError(f"{model} took longer than {timeout:.0f} seconds.", "timeout") from None
             if msg is None:
                 raise ClaudeError(f"Claude Code stopped: {p.why_stopped()}\nIf it mentions an unknown option, "
@@ -399,6 +405,10 @@ class ClaudeCode:
             t = msg.get("type")
             if on_message:
                 on_message(msg)
+            if patience and t in ("stream_event", "assistant", "result"):
+                patience.heard()
+            elif patience and msg.get("subtype") == "api_retry":  # it tries ten times, which takes minutes
+                patience.trouble(f"(error {msg.get('error_status') or msg.get('error') or ''})", _KINDS.get(msg.get("error"), "down"))
             if t == "stream_event" and on_text:
                 event = msg.get("event") or {}
                 text = (event.get("delta") or {}).get("text") if event.get("type") == "content_block_delta" else None

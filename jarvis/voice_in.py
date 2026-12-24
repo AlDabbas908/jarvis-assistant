@@ -1,12 +1,14 @@
 """Microphone input: wake word, recording until you stop talking, and local speech-to-text."""
 from __future__ import annotations
 
+import copy
 import queue
 import re
 import threading
 import time
 from collections import deque
 from difflib import SequenceMatcher
+from pathlib import Path
 
 import numpy as np
 
@@ -56,6 +58,7 @@ class Microphone:
         self._sound_at = time.monotonic()
         self.silences = 0  # how often it gave nothing for a second or more and then went on by itself (see mic_watch.py)
         self.aside = None  # while set, what is said goes to this function and nowhere else (hold_key.py)
+        self._opening = threading.RLock()
         self._stream = self._open()
 
     def _open(self):
@@ -68,8 +71,28 @@ class Microphone:
         stream.start()
         return stream
 
+    def look_again(self):
+        """Read the list of sound devices again, for the speaker's sake (voice_out.py): that ends the microphone's stream as well."""
+        import sounddevice as sd
+
+        with self._opening:
+            try:
+                self.close()
+            except Exception:
+                pass
+            sd._terminate()
+            sd._initialize()
+            try:
+                self._stream = self._open()
+            except Exception as e:
+                print(f"(no microphone: {e})")  # frames() tries again in a moment
+
     def _reopen(self) -> bool:
         """Open the microphone again, whichever is Windows' default by now."""
+        with self._opening:
+            return self._open_again()
+
+    def _open_again(self) -> bool:
         import sounddevice as sd
 
         from .voice_out import PLAYING
@@ -142,10 +165,15 @@ class Microphone:
     def frames(self):
         while True:
             try:
-                yield self._q.get(timeout=MIC_GONE if self._there else FRAME / SAMPLE_RATE)
-                continue
+                frame = self._q.get(timeout=MIC_GONE if self._there else FRAME / SAMPLE_RATE)
             except queue.Empty:
                 pass
+            else:
+                if not self._there:  # look_again() found it
+                    self._there = True
+                    self.on_change(True)
+                yield frame
+                continue
             if time.monotonic() >= self._try_at:
                 there = self._reopen()
                 self._try_at = time.monotonic() + (0 if there else MIC_RETRY)
@@ -287,8 +315,19 @@ class WakeWord:
 
         openwakeword.utils.download_models(["hey_jarvis"])
         self.model = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        self.model.preprocessor.raw_data_buffer = deque(maxlen=SAMPLE_RATE)  # it keeps ten seconds and copies them for each frame, to look at the last 0.1
         self.threshold = threshold
         self.lead: deque | None = None  # the audio that had the name in it, after wait()
+
+    def twin(self) -> WakeWord:
+        """Another one to listen with at the same time. It shares the models, and hears for itself."""
+        other = copy.copy(self)
+        other.lead = None
+        other.model = copy.copy(self.model)
+        sound = other.model.preprocessor = copy.copy(self.model.preprocessor)
+        sound.raw_data_buffer = deque(maxlen=sound.raw_data_buffer.maxlen)  # the one thing of its own that reset() empties rather than replaces
+        other.model.reset()
+        return other
 
     def wait(self, mic: Microphone, stop: threading.Event | None = None) -> bool:
         """Block until he is called (True) or `stop` is set (False)."""
@@ -425,6 +464,18 @@ class BargeIn:
             self._new_stretch = True
 
     def _run(self):
+        """For as long as he runs: one thing that goes wrong mustn't leave him talking on over everybody."""
+        said = ""
+        while True:
+            try:
+                self._listen()
+            except Exception as e:
+                if str(e) != said:
+                    said = str(e)
+                    print(f"[voice] a moment of listening while he talked was lost ({e.__class__.__name__}: {e}).")
+                time.sleep(0.2)
+
+    def _listen(self):
         while True:
             frame = self._frames.get()
             if self.triggered.is_set():
@@ -635,22 +686,33 @@ class Transcriber:
     def _on_gpu(self) -> bool:
         return self.device != "cpu" and getattr(getattr(self.model, "model", None), "device", "cuda") != "cpu"
 
+    def _here(self) -> str:
+        """Where the model is on this computer, so that he starts without asking the internet for a newer one, or else its name."""
+        try:
+            from faster_whisper.utils import download_model
+
+            here = download_model(self.model_name, local_files_only=True)
+            return here if (Path(here) / "model.bin").exists() else self.model_name
+        except Exception:  # a folder already, or not downloaded yet
+            return self.model_name
+
     def _load(self, device: str):
         from faster_whisper import WhisperModel
 
         from .gpu import enable_pip_cuda
 
         enable_pip_cuda()  # CUDA DLLs from `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12`
+        model = self._here()
 
         if device == "cpu":
-            return WhisperModel(self.model_name, device="cpu", compute_type="int8")
+            return WhisperModel(model, device="cpu", compute_type="int8")
         try:
-            return WhisperModel(self.model_name, device=device,
+            return WhisperModel(model, device=device,
                                 compute_type="int8" if device == "auto" else "float16")
         except Exception as e:
             print(f"GPU speech recognition unavailable ({e}). Using the CPU.")
             self.device = "cpu"
-            return WhisperModel(self.model_name, device="cpu", compute_type="int8")
+            return WhisperModel(model, device="cpu", compute_type="int8")
 
     def _transcribe(self, audio: np.ndarray, before: str = "") -> str:
         hot = self.hotwords() if self.hotwords else None

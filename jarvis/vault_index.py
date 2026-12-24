@@ -422,10 +422,13 @@ class Library:
         """Look now and every half an hour, except while hold() (a game)."""
         def run():
             while True:
-                if hold():
-                    time.sleep(60)
-                    continue
-                self.refresh(every=60)
+                try:
+                    if hold():
+                        time.sleep(60)
+                        continue
+                    self.refresh(every=60)
+                except Exception as e:  # his notes would never be read again until he is restarted
+                    print(f"(your notes couldn't be read: {e.__class__.__name__}: {e})")
                 time.sleep(every)
         threading.Thread(target=run, daemon=True).start()
 

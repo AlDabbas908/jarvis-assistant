@@ -18,11 +18,12 @@ from .cache import ResponseCache
 from .codex_backend import run_codex
 from .commands import classify, means_jarvis
 from .config import Config, Route
-from .conversation import Conversation, about_others, earlier_lines
+from .conversation import Conversation, about_others, earlier_lines, unkept
 from .for_whom import ASIDE, NOT_ME, to_someone_else
 from .hud.stage import DISPLAY_RULES, party_request, split_card
 from .last_moment import make_last_moment
 from .personality import ENDINGS, instant_answer, pick, weather_day, weather_place
+from .recovery import Recovery
 from .router import QUESTION, AskFn, Decision, choose_route, decide_locally
 from .services import CHATGPT, SAME, Services, asked_for
 
@@ -656,6 +657,8 @@ class Brain:
         self._ahead: _Ahead | None = None  # a plan already being written, in case it is wanted
         self._job_said = ""  # the last request that ran steps on the PC
         self._steps_run: deque = deque(maxlen=self.history.maxlen)  # (said, answered, steps) of what he has just done
+        self.recovery = Recovery(self.services, str(cfg.raw.get("user_name", "sir")))  # "is everything working?", and the internet coming back
+        self.recovery.outlook, self.recovery.waiting_for = getattr(actions, "outlook", None), lambda: self.failed
         self.failed: str | None = None  # the last request that failed, for "try again"
         self._weather_elsewhere: tuple = ("", None)  # the place last asked about, and that exchange
         self._asked_at = 0.0  # when the planner asked for something it needs ("Which Omar?")
@@ -669,7 +672,7 @@ class Brain:
 
         self.welcome_back = make_welcome_back(cfg, keep=made_ask)
         if self.projects:
-            self.projects.hold_answer = self.welcome_back.project
+            self.projects.hold_answer = self.welcome_back.holds
         self.woken_at = 0.0  # when he last heard his name
         self.hands = None   # hand gestures at the webcam (hands/), set by main
         from .deeds import make_deeds
@@ -757,8 +760,8 @@ class Brain:
             """Another project, linked by telling him so."""
             fresh = make_projects(cfg, self.services.claude, more=self.room.links)
             if self.projects is None:
-                fresh.hold_answer = self.welcome_back.project
-                fresh.announce = lambda text: self.room.announce and self.room.announce(text, why="one of the user's Claude projects answered", urgent=False)
+                fresh.hold_answer = self.welcome_back.holds
+                fresh.announce = lambda text: self.room.announce and self.room.announce(unkept(text), why="one of the user's Claude projects answered", urgent=False)
                 self.projects = self.actions.projects = fresh
             else:
                 self.projects.projects = fresh.projects
@@ -1451,7 +1454,7 @@ class Brain:
         return bool(self.repeats and self.actions_route in self.cfg.routes and self.repeats.wants_model(text))
 
     def _about_time_savers(self, text: str) -> Reply | None:
-        """ "Cite this page" (cite.py), "how many words is this?" (word_count.py), "what do I need for school tomorrow?" (school_bag.py) and "how are my uni applications going?" (trackers.py). A pipeline with this phrase comes first."""
+        """ "Cite this page" (cite.py), "how many words is this?" (word_count.py), "is everything working?" (recovery.py), "what do I need for school tomorrow?" (school_bag.py) and "how are my uni applications going?" (trackers.py). A pipeline with this phrase comes first."""
         if self.quizzing() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
             return None
         said = self.citer.handle(text) if self.citer else None
@@ -1460,6 +1463,9 @@ class Brain:
         said = self.word_count.handle(text) if self.word_count else None
         if said:
             return self._saved_time(text, said, Decision("instant", "counted the words"), {"local": "word_count"})
+        said = self.recovery.handle(text)
+        if said:
+            return self._saved_time(text, said, Decision("instant", "what is working"), {"local": "trouble"})
         said = self.bag.handle(text) if self.bag else None
         if said:
             return self._saved_time(text, said, Decision("instant", "your school bag"), {"local": "school_bag"}, self.bag.card)

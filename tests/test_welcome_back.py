@@ -13,7 +13,7 @@ from jarvis.away_news import News, choose, coming, words
 from jarvis.background import Background
 from jarvis.brain import Brain
 from jarvis.config import Config, load_config
-from jarvis.conversation import Conversation, hidden, shown
+from jarvis.conversation import Conversation, hidden, shown, unkept
 from jarvis.gaming import GameMode
 from jarvis.headsup import HeadsUp
 from jarvis.later import Item, Later
@@ -22,6 +22,7 @@ from jarvis.mac import native, sound
 from jarvis.mac.native import session_state as mac_session
 from jarvis.mac.sound import on_a_call as mac_call
 from jarvis.presence import session as local_session
+from jarvis.projects import Projects
 from jarvis.welcome_back import WelcomeBack, decide, make_welcome_back
 
 NOW = datetime(2026, 12, 23, 16)
@@ -88,8 +89,9 @@ def test_one_line_or_silence_and_an_exact_remainder():
 def test_only_urgent_items_break_quiet_hours_and_nothing_breaks_a_game_or_cooldown():
     ordinary, urgent = News("email", "Ahmad"), News("event", "chemistry", NOW + timedelta(minutes=9))
     news = [ordinary, urgent]
-    assert decide(news, NOW, quiet=True) == ([urgent], [ordinary], [])
-    assert decide(news, NOW, playing=True) == ([], [], [urgent, ordinary])
+    assert decide(news, NOW, quiet=True) == ([urgent], [ordinary])
+    assert decide(news, NOW, playing=True) == ([], [])
+    assert decide([ordinary], NOW, quiet=True) == ([], [])
     assert not decide(news, NOW, busy=True)[0]
     assert not decide(news, NOW, last=NOW.timestamp() - 1199)[0]
     assert decide(news, NOW, last=NOW.timestamp() - 1200)[0]
@@ -109,7 +111,8 @@ class Desk:
         self.voice, self.log, self.pushes = [], [], []
         self.bus = NS(state="idle", muted={"voice": False}, publish=lambda *a, **k: None)
         self.lock = NS(up=False)
-        self.h = HeadsUp(now=self.now)
+        self.h = HeadsUp(now=self.now, muted=lambda: self.bus.muted["voice"], away=lambda: self.idle > headsup.AWAY_AFTER,
+                         phone=lambda: self.out, hold=lambda: self.game.holding)
         self.chat = Alerts(NS(_on=lambda *a: pytest.fail("no reply armed")), folder / "wa.json", clock=self.clock)
         self.chat.anyone = True
         self.chat.look([])
@@ -117,16 +120,21 @@ class Desk:
         self.inbox = []
         self.mail.people = [{"name": "Sara", "since": NOW}]
         self.jobs = Jobs(path=folder / "jobs.json", user="sir", now=self.now, quiet_from="23:00", quiet_until="07:00")
-        self.game = GameMode()
-        self.w = WelcomeBack(now=self.now, path=folder / "welcome.json")
-        hands = NS(mail_alerts=self.mail, messages=NS(chats=NS(alerts=self.chat)), awaiting=lambda: False, deeds=NS(did=lambda *a, **k: None))
+        self.game = GameMode(look=lambda: None, clock=self.clock)
+        self.w = WelcomeBack(enabled=True, now=self.now, path=folder / "welcome.json")
+        self.projects = Projects([], None)
+        self.projects.hold_answer = self.w.holds
+        hands = NS(mail_alerts=self.mail, messages=NS(chats=NS(alerts=self.chat)), pending=None, confirm_seconds=15,
+                   awaiting=lambda: bool(hands.pending), deeds=NS(did=lambda *a, **k: None))
+        hands._ask = lambda question, action, **kw: setattr(hands, "pending", NS(parked=False, question=question))
         self.later = Later(hands, now=self.now)
         self.b = NS(stage=NS(lock=self.lock), gaming=self.game, history=Conversation(10), actions=hands, research=self.jobs, focus=None, lessons=None,
-                    quiz=None, quizzing=lambda: self.quiz, dictation=None, cfg=NS(raw={}), aloud=None, headsup=self.h, later=self.later, welcome_back=self.w,
+                    quiz=None, quizzing=lambda: self.quiz, dictation=None, cfg=NS(raw={}), aloud=None, headsup=self.h, later=self.later, welcome_back=self.w, projects=self.projects,
                     log=NS(write=lambda what, **kw: self.log.append((what, kw))),
                     phone=NS(alerts=NS(takes=lambda: self.out, left=lambda: self.out, send=self.send)))
         self.speaker = NS(say=self.voice.append, last_interrupted=False)
         self.announce = main.announcer(self.b, self.speaker, self.bus)
+        self.projects.announce = lambda text: self.announce(unkept(text), why="project", urgent=False)
         self.game.say = lambda text: self.announce(text, why="game")
         monkeypatch.setattr(headsup, "idle_seconds", lambda unknown=0: self.idle)
         monkeypatch.setattr(presence, "session", lambda: (self.locked, self.remote))
@@ -137,8 +145,7 @@ class Desk:
         monkeypatch.setattr(main, "_offered", threading.Event())
         with monkeypatch.context() as patch:
             patch.setattr(threading.Thread, "start", lambda t: None)  # step each watcher by hand
-            self.w.run(self.b, self.bus, self.announce, requests=lambda: (0, 0), free=lambda: main._free(self.b, self.bus, returning=True),
-                       phone=lambda: self.out, shutdown=main._shutdown)
+            self.w.run(self.b, self.bus, self.announce, requests=lambda: (0, 0), free=lambda: main._free(self.b, self.bus), shutdown=main._shutdown)
             main._watch_messages(self.b, self.speaker, self.bus, self.announce)
             main._tell_jobs(self.b, self.bus, self.announce)
             main._send_later(self.b, self.speaker, self.bus, self.announce)
@@ -271,7 +278,7 @@ def test_check_again_after_waiting_for_the_speaker(desk):
 
 
 @pytest.mark.parametrize("why", ["muted", "call", "quiz", "lesson", "quiet", "recent"])
-def test_silent_returns_do_not_let_a_message_speaker_take_over(desk, why):
+def test_silent_returns_leave_the_alert_with_whatsapp(desk, why):
     d = desk
     d.away()
     d.chat_from()
@@ -290,8 +297,12 @@ def test_silent_returns_do_not_let_a_message_speaker_take_over(desk, why):
     d.back()
     d.step(25)
     d.step(15)
-    assert not d.voice and not d.chat.due()
-    assert "Omar wrote" in shown(d.w.handle("What did I miss?"))
+    assert not d.voice and not d.w.holds() and not d.w._more and "Omar" in d.chat._waiting
+    d.chat.chats._on = lambda *args: None
+    d.bus.muted["voice"] = d.quiz = False
+    d.b.lessons = None
+    assert d.chat.due()["row"]["name"] == "Omar" and not d.chat.due()
+    assert "Omar" not in d.w.handle("What did I miss?")
 
 
 def test_important_mail_is_the_only_name_at_night(desk):
@@ -313,18 +324,19 @@ def test_only_leftovers_when_asked_even_with_game_news(desk):
     d.chat_from()
     d.job()
     d.event()
-    stopped = threading.Event()
-    assert d.w.project("Archive", stopped)
+    d.step(1, 0)
+    stopped = d.projects._answers["Archive"] = threading.Event()
     stopped.set()  # they have asked it themselves
-    assert d.w.project("Website", threading.Event())
-    assert d.w.project("Robot", threading.Event())
-    d.back()
+    d.projects._answers.update(Website=threading.Event(), Robot=threading.Event())
+    d.step(6)
     assert len(d.voice) == 1 and "two more things" in d.voice[0] and "Archive" not in d.voice[0]
+    assert d.projects._answers["Website"].is_set() and not d.projects._answers["Robot"].is_set()
     d.game.playing = "Rocket League"
     assert d.game.hold("Your clip is ready.")
     answer = d.w.handle("What did I miss?", d.game)
     assert "clip" in shown(answer) and "Robot" in shown(answer) and "Physics" in shown(answer)
     assert "Robot" not in hidden(answer) and "Omar" not in answer and "research" not in answer and "Website" not in answer
+    assert d.projects._answers["Robot"].is_set()
     assert not d.game.news() and d.w.handle("What did I miss?", d.game) is None
 
 
@@ -336,6 +348,8 @@ def test_a_return_during_a_game_goes_with_the_game_once(desk, ask):
     d.game.playing = "Darts"
     d.game.hold("Your clip is ready.")
     d.back()
+    assert not d.jobs.jobs[0]["told"] and not d.w.holds()
+    d.jobs.tell()  # the usual job announcement goes into game mode
     assert not d.voice and d.jobs.jobs[0]["told"]
     d.step(7)
     if ask:
@@ -347,44 +361,48 @@ def test_a_return_during_a_game_goes_with_the_game_once(desk, ask):
         assert "research" in d.voice[0] and "clip" in d.voice[0]
 
 
-def test_calendar_alert_kept_for_the_game_is_not_spoken_over_it(desk):
+def test_the_calendar_keeps_its_own_urgent_game_rule(desk):
     d = desk
     d.away()
     d.event(9)
     d.game.playing = "Darts"
     d.back()
     d.step(30)
-    assert not d.h.event_line() and not d.voice
+    assert not d.voice and not d.w.holds()
+    d.announce(d.h.event_line())
     d.game._set(None)
-    assert len(d.voice) == 1 and "Physics starts" in d.voice[0] and not d.h.event_line()
+    assert len(d.voice) == 1 and "Physics" in d.voice[0] and "heads-up" in d.voice[0] and not d.h.event_line()
 
 
 @pytest.mark.parametrize("sent", [True, False])
 @pytest.mark.parametrize("kind", ["email", "job", "project"])
-def test_phone_success_counts_as_told_and_failure_has_only_one_way_back(desk, monkeypatch, sent, kind):
+def test_phone_and_its_original_fallback_own_each_delivery(desk, monkeypatch, sent, kind):
     d = desk
     d.away()
     d.out, d.sent = True, sent
+    waiting = []
+    monkeypatch.setattr(threading.Thread, "start", lambda thread: waiting.append(thread))
     if kind == "email":
         d.email()
         ticks = iter([False, True])
         monkeypatch.setattr(d.mail._stop, "wait", lambda seconds: next(ticks))
         d.mail._speak()
     elif kind == "project":
-        assert d.w.project("Website", threading.Event())
-        assert "Website" in d.pushes[0] and "Website" not in str(d.log)
+        d.projects._answer("Website", threading.Event(), "All done.")
     else:
         d.job()
         d.jobs.tell()
-    assert len(d.pushes) == 1 and not d.voice
+    assert len(d.pushes) == 1
+    assert len(waiting) == int(not sent and kind != "project")  # keep=True on mail and jobs
+    assert len(d.voice) == int(not sent and kind == "project")  # main gives the project answer here on failure
     d.out = False
-    d.back()
-    assert len(d.voice) == int(not sent) and SECRET not in str(d.voice)
-    if not sent:
-        assert {"email": "Sara", "job": "research", "project": "Website"}[kind] in d.voice[0]
-    d.step(10)
+    d.step(1, 0)
+    d.step(6)
+    for task in waiting:
+        task.run()
     d.jobs.tell()
     assert not d.mail.due() and len(d.pushes) == 1 and len(d.voice) == int(not sent)
+    assert not d.w.last and not d.w._more
 
 
 @pytest.mark.parametrize("result,phrase", [("delivered", "went through"), ("waiting", "hasn't gone yet"), ("failed", "didn't go"),
@@ -400,22 +418,56 @@ def test_scheduled_outcomes_without_the_draft_or_sending_again(desk, result, phr
     d.back()
     d.step(15)
     d.later.step()
-    assert len(d.voice) == 1 and phrase in d.voice[0] and "Hana" in d.voice[0] and SECRET not in d.voice[0]
+    assert len(d.voice) == (2 if result == "missed" else 1) and phrase in d.voice[0] and "Hana" in d.voice[0] and SECRET not in d.voice[0]
+    if result == "missed":
+        assert "Shall I send it now?" in d.voice[1] and d.b.actions.pending
+        d.later.step()
+        assert len(d.voice) == 2
     assert sent == ([] if result == "missed" else ["1"])
     assert bool(d.later.items) == (result == "missed")
 
 
-def test_failed_and_asking_jobs_use_only_the_status(desk):
+def test_failed_and_asking_jobs_use_only_the_status(desk, tmp_path):
+    from jarvis.skills import Skills
+
     d = desk
     d.away()
     d.job("failed", why=SECRET)
-    d.b.skills = Jobs(path=None, user="sir", now=d.now, quiet_from="23:00", quiet_until="07:00")
-    d.b.skills.TO_SAY = ("failed", "done", "asking")
+    d.b.skills = Skills(None, folder=tmp_path, home=tmp_path, now=d.now)
+    d.b.skills.announce = lambda text, card: d.announce(text)
     d.b.skills.jobs = [dict(state="asking", name="school:essay-writing", question=SECRET, told=False, asked=d.t.isoformat())]
     d.back()
     assert len(d.voice) == 1 and "essay writing skill needs an answer" in d.voice[0]
     assert "couldn't finish your research" in d.voice[0] and SECRET not in d.voice[0]
-    assert d.b.skills.jobs[0]["told"] and d.b.skills.jobs[0]["state"] == "asking"
+    assert not d.b.skills.jobs[0]["told"] and not d.b.skills._just_asked()
+    d.b.skills.tell()
+    d.b.skills.tell()
+    assert len(d.voice) == 2 and SECRET in d.voice[1] and d.b.skills._just_asked()
+
+
+def test_even_after_the_followup_both_questions_still_belong_to_their_owners(desk, tmp_path):
+    from jarvis.skills import Skills
+
+    d = desk
+    d.away()
+    at = d.t.isoformat()
+    d.b.skills = Skills(None, folder=tmp_path, home=tmp_path, now=d.now)
+    d.b.skills.announce = lambda text, card: d.announce(text)
+    d.b.skills.jobs = [dict(state="asking", name="school:essay-writing", question=SECRET, told=False, asked=at)]
+    d.later.items = [Item(name, "whatsapp", name, SECRET, at, at, ask=True) for name in ("Ali", "Hana", "Omar", "Sara")]
+    d.back()
+    assert "two more things" in d.voice[0] and "Sara" not in d.voice[0]
+    answer = shown(d.w.handle("what did I miss?"))
+    assert "Sara still needs your go-ahead" in answer and "essay writing skill needs an answer" in answer
+    assert SECRET not in answer + d.voice[0] and not d.b.actions.pending
+    assert all(not m.asked and not m.asked_at for m in d.later.items)
+    assert not d.b.skills.jobs[0]["told"] and not d.b.skills._just_asked()
+    assert d.w.handle("what did I miss?") == "Nothing else, sir."
+    d.later._ask_about(d.later.items[-1], d.t)
+    assert "Shall I send it now?" in d.voice[1] and d.b.actions.pending.later == "Sara"
+    d.b.actions.pending = None
+    d.b.skills.tell()
+    assert len(d.voice) == 3 and SECRET in d.voice[2] and d.b.skills._just_asked()
 
 
 def test_a_question_answered_and_a_message_cancelled_before_asking_for_news(desk, tmp_path):
@@ -429,7 +481,7 @@ def test_a_question_answered_and_a_message_cancelled_before_asking_for_news(desk
     d.b.plugins.jobs = [dict(state="asking", name="photos", permit=True, question=SECRET, told=False, asked=started)]
     d.later.items = [Item("1", "whatsapp", "Hana", SECRET, d.t.isoformat(), started, ask=True)]
     d.back()
-    assert not d.voice and {n.kind for n in d.w._more} == {"missed", "asking"}
+    assert not d.voice and not d.w._more and not d.b.plugins.jobs[0]["told"] and not d.later.items[0].asked_at
     d.b.plugins.jobs[0]["state"] = "running"
     d.later.items.clear()
     assert d.w.handle("what did I miss?") == "Nothing else, sir."
@@ -457,7 +509,7 @@ def test_no_new_lookups_and_only_the_next_cached_thing(desk):
     d.h.events[0]["all_day"] = True
     next_item = coming(d.b, d.t)
     assert next_item.kind == "work" and SECRET not in words([next_item], d.t)
-    d.w._mark([next_item])
+    d.h.welcomed([next_item.key])
     assert not coming(d.b, d.t)
     d.h.said.clear()
     work["overdue"] = True
@@ -483,6 +535,7 @@ def test_calendar_deadline_survives_missing_assignments_and_timetable(desk):
 
 
 def test_settings_keep_only_the_preference_and_cooldown(tmp_path):
+    assert not make_welcome_back(Config(raw={"codex": {"workspace": str(tmp_path)}}, routes={})).enabled
     raw = {"codex": {"workspace": str(tmp_path)}, "welcome_back": {"minutes": 7, "enabled": False}}
     cfg = Config(raw=raw, routes={})
     w = make_welcome_back(cfg)
@@ -499,7 +552,7 @@ def test_settings_keep_only_the_preference_and_cooldown(tmp_path):
 
 def test_voice_controls_and_undo_need_no_model():
     b = Brain(load_config(), ask=lambda *a, **k: pytest.fail("no model"), actions=None, claude=None)
-    assert not b.welcome_back.enabled  # as config.yaml comes
+    assert not b.welcome_back.enabled
     assert b.instant("welcome me back").details["local"] == "welcome_back" and b.welcome_back.enabled
     assert b.instant("stop welcoming me back").details["local"] == "welcome_back" and not b.welcome_back.enabled
     assert b.instant("undo that") and b.welcome_back.enabled
@@ -512,7 +565,7 @@ def test_voice_controls_and_undo_need_no_model():
 def test_a_setting_that_cannot_be_saved_is_not_claimed(tmp_path):
     path = tmp_path / "broken.json"
     path.mkdir()
-    w = WelcomeBack(path=path)
+    w = WelcomeBack(enabled=True, path=path)
     assert "couldn't save" in w.handle("stop welcoming me back") and w.enabled
 
 
@@ -573,39 +626,43 @@ def test_mac_counts_a_call_apps_mic_but_not_his_own(monkeypatch):
     assert mac_call()
 
 
-def test_project_watcher_passes_only_the_name(desk, monkeypatch):
+@pytest.mark.parametrize("muted", [False, True])
+def test_project_watcher_keeps_the_original_answer_until_delivery(desk, monkeypatch, muted):
     from jarvis import projects
 
     d = desk
     d.away()
-    ready = threading.Event()
-    d.b.projects = p = projects.Projects([], None)
+    d.step(1, 0)
+    p = d.projects
     p._look = lambda *a: (SECRET, None)
-    p.announce = lambda text: d.voice.append(text)
-    def keep(name, stop):
-        held = d.w.project(name, stop)
-        ready.set()
-        return held
-    p.hold_answer = keep
+    reply = p._answer
+    def ready(name, stop, text):
+        def advance(seconds):
+            assert p.pending_answers() and not d.voice
+            d.bus.muted["voice"] = muted
+            d.step(6)
+        monkeypatch.setattr(stop, "wait", advance)
+        reply(name, stop, text)
+    monkeypatch.setattr(p, "_answer", ready)
     monkeypatch.setattr(projects, "CHECKS", (0,))
+    monkeypatch.setattr(threading.Thread, "start", lambda t: t.run())
     p._watch(NS(name="Website"), SECRET)
-    assert ready.wait(2)
-    d.back()
-    assert len(d.voice) == 1 and "Website project answered" in d.voice[0] and SECRET not in str(d.voice)
+    assert not p.pending_answers() and len(d.voice) == 1
+    assert SECRET not in str(d.log) + str(d.b.history)
+    if muted:
+        assert SECRET in d.voice[0] and "Welcome" not in d.voice[0]  # the normal project path
+    else:
+        assert "Website project answered" in d.voice[0] and SECRET not in d.voice[0]
 
 
 def test_a_project_asked_directly_no_longer_counts_as_missed(desk):
-    from jarvis.projects import Projects
-
     d = desk
     d.away()
-    d.b.projects = projects = Projects([], None)
-    stop = projects._watching["Website"] = threading.Event()
-    assert d.w.project("Website", stop)
-    d.call = True
-    d.back()
-    projects._stop_watching(NS(name="Website"))
-    assert d.w.handle("what did I miss?") == "Nothing else, sir."
+    d.step(1, 0)
+    d.projects._answers["Website"] = d.projects._watching["Website"] = threading.Event()
+    d.projects._stop_watching(NS(name="Website"))
+    d.step(6)
+    assert not d.voice and d.w.handle("what did I miss?") == "Nothing else, sir."
 
 
 def test_read_on_the_phone_while_waiting_for_the_speaker(desk):
@@ -621,27 +678,24 @@ def test_read_on_the_phone_while_waiting_for_the_speaker(desk):
     assert d.w.handle("what did I miss?") == "Nothing else, sir."
 
 
-def test_in_flight_push_gets_time_to_fail_and_put_the_job_back(desk):
-    from jarvis.phone_alerts import PhoneAlerts
-
+def test_in_flight_push_owns_the_job_even_if_the_user_returns_before_it_fails(desk, monkeypatch):
     d = desk
     d.away()
     d.out = True
-    alerts = PhoneAlerts(NS(user="sir"), clock=d.clock)
-    d.b.phone.alerts.sending, d.b.phone.alerts.send = alerts.sending, alerts.send
-    alerts._phones = lambda: [{}]
+    waiting = []
+    monkeypatch.setattr(threading.Thread, "start", lambda thread: waiting.append(thread))
     def post(*args):
         d.out = False
-        d.back()  # the user returned during the network request
-        assert alerts.sending() and not d.voice
+        d.back()
+        assert d.jobs.jobs[0]["told"] and not d.voice
         return False
-    alerts._to = post
+    d.b.phone.alerts.send = post
     d.job()
     d.jobs.tell()
-    assert not d.jobs.jobs[0]["told"]
-    d.step(2)
-    assert len(d.voice) == 1 and "research is done" in d.voice[0]
-    assert d.jobs.jobs[0]["told"]
+    assert len(waiting) == 1 and not d.w.last
+    waiting[0].run()
+    d.jobs.tell()
+    assert d.voice == ["Your research is ready."]
 
 
 @pytest.mark.parametrize("now_unread", [True, False])
@@ -700,7 +754,7 @@ def test_sleep_alone_then_a_whole_remote_session_are_silent(desk):
     d.remote = False
     d.step(1, 0)
     d.step(10)
-    assert not d.voice and not d.chat.due()
+    assert not d.voice and not d.w.holds() and "Omar" in d.chat._waiting
     d.step(1, 0)
     d.step(6)
     assert len(d.voice) == 1 and "Omar wrote" in d.voice[0]
@@ -730,10 +784,11 @@ def test_a_missed_time_after_sleep_before_the_sender_has_run(desk):
     d.later._go = lambda item: pytest.fail("a welcome cannot send anything")
     d.away()
     d.back()
+    assert not d.later.items[0].asked_at and not d.later.items[0].asked
     d.step(20)
     d.later.step()
-    assert len(d.voice) == 1 and "Hana still needs your go-ahead" in d.voice[0] and SECRET not in d.voice[0]
-    assert len(d.later.items) == 1
+    assert len(d.voice) == 2 and "Hana still needs your go-ahead" in d.voice[0] and SECRET not in d.voice[0]
+    assert "Shall I send it now?" in d.voice[1] and d.later.items[0].asked == 1
 
 
 def test_a_deadline_covered_here_does_not_get_either_school_warning(desk):
@@ -767,9 +822,12 @@ def test_a_slow_inbox_check_holds_the_other_speakers_until_it_finishes(desk):
 def test_unread_summary_on_the_phone_cancels_the_name_in_the_remainder(desk):
     d = desk
     d.away()
-    d.call = True
+    d.job("failed")
+    d.event(8)
+    d.later.items = [Item("1", "whatsapp", "Hana", SECRET, d.t.isoformat(), d.t.isoformat(), ask=True)]
     d.chat_from()
     d.back()
+    assert d.w._more[0].name == "Omar" and "Omar" in d.chat._waiting
     d.chat.heard([dict(id="Omar", unread=1, last=SECRET, at="16:10")])
     assert d.w.handle("what did I miss?") == "Nothing else, sir."
 
@@ -783,7 +841,9 @@ def test_a_job_already_in_the_game_is_not_also_welcomed(desk):
     d.chat_from()
     d.back()
     d.game._set(None)
-    assert len(d.voice) == 1 and d.voice[0].count("research") == 1 and "Omar wrote" in d.voice[0]
+    assert len(d.voice) == 1 and d.voice[0].count("research") == 1 and "Omar" not in d.voice[0]
+    d.chat.chats._on = lambda *args: None
+    assert d.chat.due()["row"]["name"] == "Omar" and not d.chat.due()
     assert not d.game.news()
 
 
@@ -795,8 +855,12 @@ def test_a_scheduled_message_failure_report_that_did_not_reach_the_phone(desk):
     d.later.items = [Item("1", "whatsapp", "Hana", SECRET, now, now, ask=True)]
     d.later.step()
     assert d.pushes and SECRET not in str(d.pushes)
-    d.back()
-    assert len(d.voice) == 1 and "Hana still needs your go-ahead" in d.voice[0] and SECRET not in d.voice[0]
+    assert len(d.voice) == 1 and "Hana" in d.voice[0] and SECRET not in d.voice[0]
+    d.step(1, 0)
+    d.step(6)
+    assert len(d.voice) == 1 and not d.w.last
+    d.later.step()
+    assert len(d.voice) == 2 and "Shall I send it now?" in d.voice[1]
 
 
 def test_held_names_do_not_include_numbers_addresses_or_a_second_line(desk):
@@ -823,6 +887,298 @@ def test_news_of_a_shrunk_video_is_kept_for_the_return():
     assert told == [("Your video is ready.", {"why": "news of a video the user asked for", "urgent": False, "keep": True})]
 
 
+@pytest.mark.parametrize("gate", ["locked", "muted", "call"])
+@pytest.mark.parametrize("ask", [False, True])
+def test_game_end_is_retried_or_answered_once(desk, gate, ask):
+    d = desk
+    d.game.playing = "Darts"
+    assert d.game.hold("Your clip is ready.")
+    d.locked, d.bus.muted["voice"], d.call = gate == "locked", gate == "muted", gate == "call"
+    d.step(1)
+    d.game._set(None)
+    d.game.check()
+    assert not d.voice and d.game._news
+    if ask:
+        assert "clip" in d.game.handle("what did I miss?")
+    d.locked = d.bus.muted["voice"] = d.call = False
+    d.step(1)
+    d.game.check()
+    d.game.check()
+    assert d.voice == ([] if ask else ["While you were playing, sir: Your clip is ready."])
+    assert not d.game.news()
+
+
+def test_game_news_comes_at_once_at_night_too(desk):
+    d = desk
+    d.w.quiet_from = headsup._clock("15:00")
+    d.game.playing = "Darts"
+    assert d.game.hold("Your clip is ready.")
+    d.step(1)
+    d.game._set(None)
+    assert d.voice == ["While you were playing, sir: Your clip is ready."] and not d.game.news()
+
+
+def test_game_news_survives_a_failed_announcement(desk):
+    game = desk.game
+    game.playing = "Darts"
+    assert game.hold("Your clip is ready.")
+    game.say = lambda text: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        game._set(None)
+    game.say = desk.voice.append
+    game.check()
+    game.check()
+    assert desk.voice == ["While you were playing, sir: Your clip is ready."]
+    assert not game.news()
+
+
+@pytest.mark.parametrize("failure", ["declined", "raised", "relocked", "muted", "busy", "call"])
+def test_an_unsaid_sentence_does_not_spend_any_notice(desk, failure):
+    d = desk
+    d.away()
+    d.chat.people = [dict(id="Omar", name="Omar", once=True)]
+    d.chat_from()
+    d.email()
+    d.job()
+    d.event(9)
+    d.step(1, 0)
+    assert d.w.holds()
+    def decline(text, **kwargs):
+        assert kwargs["check"]()  # even a refusal after the final check must leave all the news intact
+        assert d.chat._waiting and d.mail._waiting and not d.jobs.jobs[0]["told"] and not d.h.said
+        if failure == "raised":
+            raise RuntimeError("speaker unavailable")
+        return False
+    if failure in ("declined", "raised"):
+        d.w.announce = decline
+    d.locked = failure == "relocked"
+    d.bus.muted["voice"] = failure == "muted"
+    d.call = failure == "call"
+    if failure == "busy":
+        d.bus.state = "thinking"
+    if failure == "raised":
+        with pytest.raises(RuntimeError):
+            d.step(6)
+    else:
+        d.step(6)
+    assert not d.w.holds() and not d.voice and not d.w.last and not d.w._more
+    assert d.chat.people and d.chat._waiting and not d.mail.told and d.mail._waiting
+    assert not d.jobs.jobs[0]["told"] and not d.h.said
+    assert all(not source._reporting for source in (d.chat, d.mail, d.jobs, d.h))
+    d.bus.state = "idle"
+    d.bus.muted["voice"] = d.locked = d.call = False
+    if failure == "relocked":
+        # Unlocking a second time gives the untouched news a new chance.
+        assert d.w.holds() and not d.chat.due()
+        d.back()
+        assert len(d.voice) == 1 and "Omar and Sara wrote" in d.voice[0] and "research" in d.voice[0]
+        assert not d.chat.due() and not d.mail.due() and not d.h.event_line()
+        return
+    d.chat.chats._on = lambda *a: None
+    assert d.chat.due() and not d.chat.due() and not d.chat.people
+    assert d.mail.due() and not d.mail.due()
+    d.jobs.tell()
+    d.jobs.tell()
+    assert d.voice == ["Your research is ready."] and d.h.event_line() and not d.h.event_line()
+
+
+def test_a_silent_return_does_not_start_a_permission_timer_or_claim_a_receipt(desk):
+    from jarvis.later import Receipt
+
+    d = desk
+    d.away()
+    d.call = True
+    d.later._news.append(Receipt(d.t, "Issa", "sent", "Sent to Issa."))
+    d.later.items = [Item("1", "whatsapp", "Hana", SECRET, d.t.isoformat(), d.t.isoformat(), ask=True)]
+    d.back()
+    item = d.later.items[0]
+    assert not d.w.holds() and not d.w._more and d.later._news and not item.asked and not item.asked_at
+    d.call = False
+    d.later._tell_news()
+    d.later.step()
+    d.later.step()
+    assert len(d.voice) == 2 and d.voice[0] == "Sent to Issa." and "Shall I send it now?" in d.voice[1]
+    assert item.asked == 1 and d.b.actions.pending and not d.later._news
+
+
+@pytest.mark.parametrize("failure", ["unstarted", "crash", "stalled", "shutdown", "never ready"])
+def test_a_broken_watcher_cannot_hold_an_owner(failure, desk, monkeypatch):
+    d = desk
+    d.away()
+    d.email()
+    d.event(7)
+    d.mail._watching = True  # no verification will arrive
+    d.step(1, 0)
+    assert d.w.holds()
+    if failure == "unstarted":
+        d.w = d.b.welcome_back = WelcomeBack(enabled=True, now=d.now)
+        def unavailable(thread):
+            raise RuntimeError("can't start new thread")
+        monkeypatch.setattr(threading.Thread, "start", unavailable)
+        d.w.run(d.b, d.bus, d.announce, requests=lambda: (0, 0), free=lambda: True, shutdown=main._shutdown)
+    elif failure == "crash":
+        def broken():
+            raise OSError("no session")
+        monkeypatch.setattr(presence, "session", broken)
+        for _ in range(3):
+            with pytest.raises(OSError):
+                d.w.check()
+    elif failure == "stalled":
+        d.t += timedelta(seconds=welcome_back.STALE + 1)  # even without another call to check()
+    elif failure == "shutdown":
+        main._shutdown.set()
+    else:
+        for _ in range(int(welcome_back.MAX_HOLD)):
+            d.step(1)
+    assert not d.w.holds() and not d.voice and not d.w._more
+    assert d.h.event_line() and not d.h.event_line()
+    assert d.mail.due() and not d.mail.due()
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_calendar_warning_on_a_long_absence_is_still_due_then(desk, locked):
+    d = desk
+    d.lock.up = d.locked = locked
+    d.step(1)
+    d.away(1800)
+    d.event(8)
+    assert not d.w.holds()
+    assert "Physics" in d.h.event_line()
+    assert not d.h.event_line()
+    d.back()
+    assert not d.voice and not d.h.event_line()
+
+
+def test_a_regular_calendar_refresh_can_still_find_an_event_about_to_start(desk, monkeypatch):
+    d = desk
+    d.away()
+    calls = []
+    def events(start, end, launch):
+        calls.append(launch)
+        return [{"start": d.t + timedelta(seconds=18), "subject": "Physics"}] if launch else None
+    d.h.outlook = NS(events=events)
+    monkeypatch.setattr(headsup, "_new_outlook", lambda: False)
+    d.step(1, 0)
+    assert d.w.holds() and not calls  # the welcome uses only the cache
+    assert "Physics" in d.h.event_line() and calls == [False, True]  # ordinary scheduled refresh
+    d.step(6)
+    assert not d.voice and not d.h.event_line() and calls == [False, True]
+
+
+def test_failed_mail_verification_never_deletes_the_watchers_list(desk):
+    d = desk
+    d.away()
+    d.email()
+    d.mail._watching = True
+    d.mail.outlook.unread_since = lambda *a, **k: None
+    d.step(1, 0)
+    assert not d.mail.look() and not d.mail.checking
+    d.step(6)
+    assert not d.voice and not d.w.holds() and d.mail.due()[0]["id"] == "a"
+    assert not d.mail.due()
+
+
+def test_a_normal_inbox_check_finishing_on_return_still_counts_if_verification_fails(desk):
+    d = desk
+    d.away()
+    d.email()
+    d.mail._watching = True
+    def ordinary(since, most, launch):
+        d.step(1, 0)  # the extra check is requested while the regular one is in flight
+        return [dict(d.inbox[0], id="b"), *d.inbox]
+    d.mail.outlook.unread_since = ordinary
+    assert d.mail.look() and d.mail.checking and not d.mail.pending_names(0)
+    d.mail.outlook.unread_since = lambda *a, **k: None
+    assert not d.mail.look()
+    d.step(6)
+    assert not d.voice and [m["id"] for m in d.mail.due()] == ["a", "b"]
+    assert not d.mail.due()
+
+
+def test_only_the_named_people_are_marked_and_the_owner_can_win_the_followup(desk):
+    d = desk
+    d.away()
+    for name in ("Omar", "Hana", "Ali", "Issa", "Tariq"):
+        d.chat_from(name)
+    d.email()
+    d.step(5)
+    d.back()
+    assert "Omar, Hana, and Ali wrote" in d.voice[0] and "three more things" in d.voice[0]
+    assert set(d.chat._waiting) == {"Issa", "Tariq"} and d.mail._waiting and not d.mail.told
+    d.chat.chats._on = lambda *a: None
+    assert d.chat.due()["row"]["name"] == "Issa"
+    rest = shown(d.w.handle("what did I miss?"))
+    assert "Tariq and Sara wrote" in rest and "Issa" not in rest and "Omar" not in rest
+    assert not d.mail.due() and not d.chat.due() and d.mail.told == ["a"]
+    assert d.w.handle("what did I miss?") == "Nothing else, sir."
+
+
+def test_arrivals_during_speech_are_not_acknowledged_with_the_earlier_batch(desk):
+    d = desk
+    d.away()
+    d.chat_from()
+    d.job()
+    d.email()
+    d.event(8)
+    def during(line):
+        d.voice.append(line)
+        d.t += timedelta(seconds=10)  # the blanket pause has expired, only the selected notices are in flight
+        assert not d.w.holds() and not d.h.event_line()
+        assert d.chat._waiting and not d.jobs.jobs[0]["told"] and not d.mail.told
+        d.chat.look([dict(name="Omar", id="Omar", unread=2, mine=False, at="16:21", last="a later message",
+                          who="", group=False, muted=False)])
+        d.t += timedelta(seconds=5)
+        d.chat.quiet = lambda: False  # even if the speaker lock no longer protects us
+        assert not d.chat.due() and not d.chat.pending_names(0)
+        d.job()
+        d.h.events.append({"subject": "Geography", "start": d.t + timedelta(minutes=7)})
+        assert "Geography" in d.h.event_line() and not d.h.event_line()
+    d.speaker.say = during
+    d.back()
+    assert len(d.voice) == 1 and d.voice[0].count("Physics") == 1 and "Geography" not in d.voice[0]
+    assert not d.h.event_line() and d.mail.told == ["a"]
+    d.chat.chats._on = lambda *a: None
+    d.step(5)
+    next_chat = d.chat.due()
+    assert next_chat["count"] == 1 and next_chat["texts"] == ["a later message"]
+    assert [job["told"] for job in d.jobs.jobs] == [True, False]
+    d.speaker.say = d.voice.append
+    d.jobs.tell()
+    d.jobs.tell()
+    assert len(d.voice) == 2 and not d.chat.due()
+
+
+def test_an_event_removed_while_waiting_for_the_speaker_is_not_claimed(desk):
+    d = desk
+    d.away()
+    d.event(8)
+    def cancelled(text, **kwargs):
+        d.h.events.clear()
+        return d.announce(text, **kwargs)
+    d.w.announce = cancelled
+    d.back()
+    assert not d.voice and not d.h.said and not d.w.last
+
+
+def test_losing_one_source_at_the_speaker_does_not_spend_the_others(desk):
+    d = desk
+    d.away()
+    d.chat_from()
+    d.email()
+    d.job()
+    d.event(8)
+    def change(text, **kwargs):
+        d.email(read=True)
+        return d.announce(text, **kwargs)
+    d.w.announce = change
+    d.back()
+    assert not d.voice and not d.w.holds() and not d.w._more and not d.mail.due()
+    d.chat.chats._on = lambda *args: None
+    assert d.chat.due() and d.h.event_line()
+    d.jobs.tell()
+    assert len(d.voice) == 1 and "research" in d.voice[0]
+
+
 def test_switched_off_it_holds_nothing_back_in_any_state(desk):
     d = desk
     d.w.enabled = False
@@ -830,7 +1186,7 @@ def test_switched_off_it_holds_nothing_back_in_any_state(desk):
     for locked, up, remote, call, idle in itertools.product((False, True), (False, True), (False, True), (False, True), (0, 700, 5000)):
         d.locked, d.lock.up, d.remote, d.call = locked, up, remote, call
         d.step(1, idle=idle)
-        assert not d.w.holds() and not d.w.holds(True) and not d.h.reserved() and d.game.may_say() and not d.w.project("Website", threading.Event())
+        assert not d.w.holds() and not d.h.reserved() and d.game.may_say()
     d.locked = d.lock.up = d.remote = d.call = False
     d.step(1, idle=0)
     d.chat.chats._on = lambda *a: None

@@ -140,7 +140,7 @@ def test_with_everything_on_all_of_it_is_shown(everything):
     everything.stage = everything.stage or object()
     from jarvis.mac import IS_MAC
 
-    assert [f.key for f in everything.guide.features()] == [f.key for f in FEATURES if not (IS_MAC and f.key == "clip")]  # clips need the NVIDIA app
+    assert [f.key for f in everything.guide.features()] == [f.key for f in FEATURES if not (IS_MAC and f.key in ("clip", "recording"))]  # clips need the NVIDIA app, recording Windows
 
 
 # ---------- asking ----------

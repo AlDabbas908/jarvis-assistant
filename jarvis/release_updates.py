@@ -163,7 +163,7 @@ class ReleaseUpdates(Updates):
                 shutil.rmtree(old, ignore_errors=True)
         release.copy(self.root, self.versions / here)
         return {"do": do, "release": True, "from": here, "to": to, "install": wanted_packages(new) if do == "update" else [],
-                "packages": (before or {}).get("replaced") or []}
+                "packages": (before or {}).get("replaced") or [], "lock": lock_file()}
 
     def leave(self):
         """The very last thing before he closes, so nothing has been moved if he is told to wait."""

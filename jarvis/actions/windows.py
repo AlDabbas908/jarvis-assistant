@@ -370,7 +370,7 @@ class Desktop:
             return {}
         try:
             out = self.pc._powershell(_ADDRESSES.format(ids=",".join(map(str, ids))), 20)
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, ActionError, subprocess.SubprocessError):
             return {}
         rows = [line.split("\t", 1) for line in out.splitlines() if "\t" in line]
         return {int(i): url for i, shown in rows if i.isdigit() and (url := web_address(shown))}

@@ -1,4 +1,4 @@
-"""One speaker on a return. The other watchers keep looking, but leave their queues alone until we've chosen."""
+"""One short chance to speak on return. All news stays with its own watcher until delivered."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,8 @@ from .mac import IS_MAC
 from .personality import normalize
 
 COOLDOWN = 20 * 60
+STALE = 4.0     # the watcher normally checks once a second
+MAX_HOLD = 9.0  # includes the six seconds for the lock screen to settle
 _OFF = re.compile(r"(?:stop welcoming me back|(?:don't|do not) welcome me back)(?: any ?more)?")
 _ON = re.compile(r"(?:welcome me back|(?:start|resume) welcoming me back)(?: again)?")
 
@@ -29,31 +31,28 @@ def on_call() -> bool:
 
 
 def decide(news, now, *, last=None, quiet=False, busy=False, playing=False):
-    """Only the game, the welcome or the answer to a later question gets each piece of news."""
-    if playing:
-        return [], [], choose(news, now, limit=0)[1]
-    recent = last is not None and now.timestamp() - last < COOLDOWN
-    top, more = choose(news, now, quiet=quiet, limit=0 if recent or busy else 3)
-    return top, more, []
+    """No sentence means no handoff, even to 'what did I miss?'."""
+    if playing or busy or (last is not None and now.timestamp() - last < COOLDOWN):
+        return [], []
+    top, more = choose(news, now, quiet=quiet)
+    return (top, more) if top else ([], [])
 
 
 class WelcomeBack:
-    def __init__(self, *, enabled=True, minutes=20, user="sir", path: Path | None = None, now=datetime.now,
+    def __init__(self, *, enabled=False, minutes=20, user="sir", path: Path | None = None, now=datetime.now,
                  quiet_from="23:00", quiet_until="07:00"):
         self.enabled, self.minutes, self.user, self.path, self.now = enabled, minutes, user, path, now
         self.quiet_from, self.quiet_until = headsup._clock(quiet_from), headsup._clock(quiet_until)
         self.last, self._override = None, None
         self._here: presence.Presence | None = None
         self._claiming = None
-        self._until = self._recent = 0.0
-        self._more: list[News] = []
-        self._game: list[News] = []
-        self._projects: dict[str, threading.Event] = {}
+        self._recent = 0.0
+        self._more: list[News] = []  # references only, checked against the owner's queue when asked
         self._lock = threading.RLock()
         self.brain = self.bus = self.announce = None
         self.requests = lambda: (0.0, 0.0)
         self.free = lambda: True
-        self.phone = lambda: False
+        self._shutdown = None
         try:
             saved = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
             if isinstance(saved.get("enabled"), bool):
@@ -79,9 +78,10 @@ class WelcomeBack:
             except OSError:
                 self._override = before
                 raise
-            self.enabled, self._here, self._until = on, None, 0.0
+            self.enabled, self._here = on, None
             if not on:
-                self._more.extend(self._answers())
+                self._more.clear()
+                self._recent = 0.0
 
     def handle(self, text: str, gaming=None) -> str | None:
         t = normalize(text.replace("’", "'")).removeprefix("please ").removesuffix(" please")
@@ -92,45 +92,59 @@ class WelcomeBack:
             except OSError:
                 return f"I couldn't save that setting, {self.user}."
             return f"I'll welcome you back when there's news, {self.user}." if on else f"I won't welcome you back, {self.user}."
-        if not asks_for_news(text):
+        if not self.enabled or not asks_for_news(text):
             return None
         with self._lock:
             here = self._here
-            if here and here.back is not None and here is not self._claiming:
-                self._more.extend(self._collect(here, self.now()))
-                self._finish(here)
-            if not self._more:
-                if self.now().timestamp() < self._recent and not (gaming and gaming.playing):
+            now = self.now()
+            returning = here and here.back is not None and self._live(here, now.timestamp()) and not self._claiming
+            if not returning and not self._more:
+                if now.timestamp() < self._recent and not (gaming and gaming.playing):
                     return (gaming and gaming.news()) or f"Nothing else, {self.user}."
                 return None  # let game mode answer as usual
+            if returning:
+                self._claiming = here
             rest, self._more = self._more, []
-        extra = self._answer(rest)
-        game = gaming.news() if gaming else None
-        return " ".join(filter(None, (extra, game))) or f"Nothing else, {self.user}."
+        try:
+            # An explicit question can win the race with the welcome. Older leftovers may already have been told.
+            if rest:
+                pending = away_news.pending(self.brain, 0, now)
+                rest = [i for i in rest if not i.owner or i in pending]
+            if returning:
+                rest += away_news.pending(self.brain, here.used, now)
+            extra = self._answer(rest, now)
+            game = gaming.news() if gaming else None
+            return " ".join(filter(None, (extra, game))) or f"Nothing else, {self.user}."
+        finally:
+            if returning:
+                self._finish(here)
 
-    def holds(self, phone=False) -> bool:
-        """Checked *before* removing news, even if a watcher wakes before this thread on the first keystroke."""
-        here = self._here
-        if not self.enabled:
-            return False
-        if not here:
-            return self.brain is not None and not phone  # first sample still to come
-        now = self.now().timestamp()
-        if here.back is not None or now < self._until:
-            return True
-        return not phone and (here.locked or here.remote or now - here.used >= min(headsup.AWAY_AFTER, 60 * self.minutes))
+    def _live(self, here, t) -> bool:
+        return bool(self.enabled and here and not (self._shutdown and self._shutdown.is_set())
+                    and 0 <= t - here.checked <= STALE and (here.back is None or 0 <= t - here.back < MAX_HOLD))
 
-    def project(self, name: str, stop: threading.Event) -> bool:
-        """The watcher is cancelled if they ask that project themselves in the meantime."""
-        if not self.holds():
+    def _observe(self, before, t):
+        locked, remote = self._session()
+        asked, elsewhere = self.requests()
+        return presence.observe(before, t, headsup.idle_seconds(unknown=None), after=self.minutes * 60, locked=locked,
+                                remote=remote, asked=asked, elsewhere=elsewhere)
+
+    def holds(self) -> bool:
+        """Never hold for absence itself. A watcher can see the first local keystroke just before our next poll."""
+        try:
+            here = self._here
+            if not self.enabled or here is None:
+                return False
+            t = self.now().timestamp()
+            if not self._live(here, t):
+                return False
+            if here.back is not None:
+                return not any(self._session())
+            if here.remote or t - here.used < 60 * self.minutes:
+                return False
+            return self._observe(here, t).back is not None
+        except Exception:
             return False
-        if self.phone() and not self.holds(True):
-            line = words([News("project", away_news.short_name(name, "Claude"))], self.now())
-            if self.announce(unkept(line), why="a project answered", urgent=False, retry=True) is not None:
-                return True
-        with self._lock:
-            self._projects[name] = stop
-            return True
 
     def _quiet(self, now: datetime) -> bool:
         t, a, b = now.time(), self.quiet_from, self.quiet_until
@@ -151,138 +165,116 @@ class WelcomeBack:
         lock = getattr(getattr(self.brain, "stage", None), "lock", None)
         return bool(locked or (lock and lock.up)), bool(remote or getattr(self.brain, "away_speaker", None))
 
-    def _still_here(self) -> bool:
-        return self.enabled and not any(self._session()) and self._safe()
+    def _may_say_game(self) -> bool:
+        """Game mode owns the retry. If this watcher isn't working, keep game mode's ordinary behaviour."""
+        try:
+            now = self.now()
+            if not self._live(self._here, now.timestamp()):
+                return True
+            return not (self.holds() or any(self._session())) and self._safe()  # at night too: they were just playing
+        except Exception:
+            return True
 
-    def _mark(self, items: list[News]):
-        h = getattr(self.brain, "headsup", None)
-        for i in items:
-            if h and i.at:
-                h._mark([i.key, f"last {i.key}"] if i.kind == "work" else [i.key])
-
-    def _current(self, item: News, now: datetime) -> bool:
-        """A notification can have been read on the phone, or a calendar warning given, since the welcome."""
-        if item.at:
-            h = getattr(self.brain, "headsup", None)
-            return bool(item.at > now and h and item.key not in h.said and f"last {item.key}" not in h.said)
-        if item.kind in away_news.WRITERS:
-            chats, mail = away_news.messages(self.brain)
-            source = chats if item.kind == "whatsapp" else mail
-            return bool(source and source.still_unread(item.key))
-        if item.kind == "asking" and item.key:
-            attr, _, asked = item.key.partition(" ")
-            jobs = getattr(self.brain, attr, None)
-            return bool(jobs and jobs.still_asking(asked))
-        if item.kind in ("missed", "waiting") and item.key:
-            return self.brain.later.still_due(item.key)
-        projects = getattr(self.brain, "projects", None)
-        if item.kind == "project" and item.key and projects:
-            return projects.waiting_for(item.key)
-        return True
-
-    def _answer(self, items: list[News]) -> str:
-        now = self.now()
-        valid = choose([i for i in items if self._current(i, now)], now, limit=0)[1]
-        self._mark(valid)
-        return unkept(words(valid, now)) if valid else ""
-
-    def _game_news(self) -> str:
-        with self._lock:
-            news, self._game = self._game, []
-        return self._answer(news)
-
-    def _answers(self) -> list[News]:
-        with self._lock:
-            projects, self._projects = self._projects, {}
-        return [News("project", away_news.short_name(name, "Claude"), key=name) for name, stop in projects.items() if not stop.is_set()]
-
-    def _collect(self, here, now):
-        nxt = away_news.coming(self.brain, now)
-        items = away_news.take(self.brain, here.used) + self._answers()
-        return items + ([nxt] if nxt else [])
+    def _answer(self, items, now):
+        chosen = choose(items, now, limit=0)[1]
+        if not chosen:
+            return ""
+        delivery = away_news.Delivery(self.brain, away_news.covered(chosen, items))
+        answer = ""
+        try:
+            if delivery.begin(now):
+                answer = unkept(words(chosen, now))
+            return answer
+        finally:
+            delivery.finish(bool(answer))
 
     def _return(self, here, now):
-        items = self._collect(here, now)
-        if not items:
+        items = away_news.pending(self.brain, here.used, now)
+        top, rest = decide(items, now, last=self.last, quiet=self._quiet(now), busy=not self._safe() or not self.free(),
+                           playing=self._playing())
+        if not top:
             return
-        top, rest, game = decide(items, now, last=self.last, quiet=self._quiet(now), busy=not self._safe() or not self.free(),
-                                 playing=self._playing())
-        said = words(top, now, welcome=self.user, more=len(rest))
-        with self._lock:
-            self._more.extend(rest)
-            self._game.extend(game)
-        if not said:
-            return
+        delivery = away_news.Delivery(self.brain, away_news.covered(top, items))
+
+        def ready():
+            # The announcer calls this under the speaker lock, after any other answer has finished.
+            at = self.now()
+            if self._here is not here or not self._live(here, at.timestamp()) or any(self._session()) or not self._safe():
+                return False
+            if self._quiet(at) and choose(top, at, quiet=True)[1]:
+                return False
+            return delivery.begin(at)
+
         heard = False
         try:
-            def ready():
-                return self._still_here() and all(self._current(i, self.now()) for i in top)
-            heard = self.announce(unkept(said), why="news on returning", here=True, check=ready)
-            if heard:
-                self._mark(top)
-                with self._lock:
-                    self.last = now.timestamp()
-                    try:
-                        self._save()
-                    except OSError:
-                        pass  # the cooldown still applies until he restarts
+            line = words(top, now, welcome=self.user, more=len(rest))
+            heard = self.announce(unkept(line), why="news on returning", here=True, check=ready)
         finally:
-            if not heard:
-                with self._lock:
-                    (self._game if self._playing() else self._more).extend(top)
+            delivery.finish(heard)
+        if heard:
+            with self._lock:
+                self._more = away_news.covered(rest, items)
+                self.last = now.timestamp()
+                try:
+                    self._save()
+                except OSError:
+                    pass  # the cooldown still applies until he restarts
 
     def _finish(self, here):
-        now = self.now().timestamp()
-        self._until = now + (0 if self._playing() else presence.SETTLE)
-        self._recent = now + 300
-        self._here = replace(here, used=max(here.back, here.input_at), back=None)
+        with self._lock:
+            self._claiming = None
+            if self._here is here:
+                self._recent = self.now().timestamp() + 300
+                self._here = replace(here, used=max(here.back, here.input_at), back=None)
 
     def check(self):
-        """One pass of the watcher. Nothing here runs on the voice loop."""
+        """Drop the reservation immediately on a bad sample, even when called outside the watch loop."""
         if not self.enabled:
             return
+        try:
+            self._check()
+        except Exception:
+            self._here = None
+            raise
+
+    def _check(self):
         now = self.now()
         t = now.timestamp()
-        locked, remote = self._session()
-        asked, elsewhere = self.requests()
-        idle = headsup.idle_seconds(unknown=None)
+        before = self._here
+        here = self._observe(before, t)
         with self._lock:
-            before = self._here
-            self._here = here = presence.observe(before, t, idle, after=self.minutes * 60, locked=locked, remote=remote,
-                                                 asked=asked, elsewhere=elsewhere)
+            if not self.enabled or self._here is not before or self._claiming:
+                return
+            self._here = here
         if here.back is None:
-            if self._projects and not self.holds() and self.free() and self._safe() and not self._quiet(now):
-                # A short lock doesn't earn a welcome, but a project still deserves its ordinary notice.
-                if line := words(self._answers(), now):
-                    self.announce(unkept(line), why="a project answered", here=True, check=self._still_here)
+            return
+        if not self._live(here, t) or not self._safe() or not self.free() or (self.last is not None and t - self.last < COOLDOWN):
+            self._finish(here)
+            return
+        if before.back is None and self._quiet(now) and not choose(away_news.pending(self.brain, here.used, now), now, quiet=True)[0]:
+            self._finish(here)
             return
         _, mail = away_news.messages(self.brain)
         if before.back is None and mail:
             mail.check_held()
-        phone = getattr(getattr(self.brain, "phone", None), "alerts", None)
-        sending = getattr(phone, "sending", lambda: False)
-        if t - here.back < presence.SETTLE or (t - here.back < 45 and (sending() or (mail and mail.checking) or (not self.free() and self._safe()))):
+        if t - here.back < presence.SETTLE or (mail and mail.checking):
             return
         with self._lock:
-            if self._here is not here:
-                return  # just asked "what did I miss?" or switched off
+            if self._here is not here or self._claiming:
+                return  # already asked, or switched off
             self._claiming = here
         try:
             self._return(here, now)
         finally:
-            with self._lock:
-                self._claiming = None
-                if self._here is here:
-                    self._finish(here)
+            self._finish(here)
 
-    def run(self, brain, bus, announce, *, requests, free, phone, shutdown):
+    def run(self, brain, bus, announce, *, requests, free, shutdown):
         self.brain, self.bus, self.announce = brain, bus, announce
-        self.requests, self.free, self.phone = requests, free, phone
+        self.requests, self.free, self._shutdown = requests, free, shutdown
         if brain.headsup:
-            brain.headsup.reserved = lambda: self.holds(phone()) or (self._playing() and any(i.at for i in self._game))
+            brain.headsup.reserved = self.holds
         if brain.gaming:
-            brain.gaming.more_news = self._game_news
-            brain.gaming.may_say = lambda: not self.enabled or (not self.holds() and self._safe() and not self._quiet(self.now()))
+            brain.gaming.may_say = self._may_say_game
 
         def loop():
             while not shutdown.is_set():
@@ -291,7 +283,10 @@ class WelcomeBack:
                 except Exception as e:
                     print(f"[welcome back] {e.__class__.__name__}")
                 shutdown.wait(1)
-        threading.Thread(target=loop, name="welcome-back", daemon=True).start()
+        try:
+            threading.Thread(target=loop, name="welcome-back", daemon=True).start()
+        except RuntimeError:
+            self._here = None  # no watcher, no reservations
 
 
 def make_welcome_back(cfg, keep=True) -> WelcomeBack:

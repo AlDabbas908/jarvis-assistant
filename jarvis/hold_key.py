@@ -108,7 +108,12 @@ class HoldKey:
 
     def run(self, stop):
         while not stop.wait(LOOK):
-            self.look()
+            try:
+                self.look()
+            except Exception as e:  # once mustn't be the end of it
+                self._doing, self._since = "ignored", None
+                print(f"[hold key] {e.__class__.__name__}: {e}")
+                stop.wait(1)
 
 
 class HoldToType:

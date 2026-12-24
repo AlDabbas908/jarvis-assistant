@@ -32,6 +32,7 @@ class Background:
         self.announce = None            # says something later, set by main: announce(text, card=...)
         self.card: dict | None = None   # what goes with the last answer
         self.jobs: list[dict] = []      # oldest first
+        self._reporting = set()         # results in a welcome being spoken
         self._stop = None               # stops the running job's Claude
         self._closing = False
         self._worker: threading.Thread | None = None
@@ -125,45 +126,49 @@ class Background:
         t, a, b = self.now().time(), self.quiet_from, self.quiet_until
         return a <= t or t < b if a > b else a <= t < b
 
-    def take_results(self, since: float) -> list[tuple[str, str, str]]:
-        """Reserve the status alone. _tell would quote the result or open a question for an immediate answer."""
+    @staticmethod
+    def _result(job):
+        return id(job), job["state"], job.get("ended") or job.get("began") or job.get("asked")
+
+    def pending_results(self, since: float):
+        """Preview the status alone. Only _tell can open a question for an answer."""
         with self._lock:
             found = []
             for job in self.jobs:
                 if job["state"] not in self.TO_SAY or job.get("told"):
                     continue
-                at = job.get("ended") or job.get("began") or job.get("asked")
+                key = self._result(job)
+                at = key[2]
                 try:
                     old = at and datetime.fromisoformat(at).timestamp() < int(since)
                 except (ValueError, TypeError, OverflowError, OSError):
                     continue
                 if old and not (job["state"] == "asking" and job.get("permit")):  # a live permission request has no end time
                     continue
-                found.append((job["state"], job.get("name") or "", job.get("asked") or ""))
-                job["told"] = True
-            if found:
-                self._save()
+                found.append((key, job["state"], job.get("name") or ""))
             return found
 
-    def still_asking(self, asked: str) -> bool:
+    def welcomed(self, keys):
+        """Saying that there is a question doesn't ask it or start the time for a yes."""
         with self._lock:
-            return any(j.get("asked") == asked and j["state"] == "asking" for j in self.jobs)
+            finished = [j for j in self.jobs if j["state"] in ("done", "failed") and self._result(j) in keys]
+            for job in finished:
+                job["told"] = True
+            if finished:
+                self._save()
 
     def tell(self):
         """Say how one finished job went, if this is a good moment."""
         if not self.announce or self._late() or self.away() or self.muted() or self.hold():
             return
         with self._lock:
-            job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"]), None)
+            job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"] and self._result(j) not in self._reporting), None)
             if not job:
                 return
             before, self.card = self.card, None
             text, card = self._tell(job), self.card
             self.card = before
-        if self.announce(text, card=card) is False:  # failed phone delivery: leave it for the return
-            with self._lock:
-                job["told"] = False
-                self._save()
+        self.announce(text, card=card)
 
     def watch(self, every: float = 5):
         """Pick up where he left off, then speak up as each one is done, for ever, on a thread of its own."""

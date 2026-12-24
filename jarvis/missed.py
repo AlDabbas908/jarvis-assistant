@@ -244,7 +244,7 @@ class Missed:
         if not want:
             return None
         if self.mac:
-            return f"I can't do that on a Mac, {self.user}: it doesn't let me hear what it plays. On the PC I can."
+            return f"I can't do that on a Mac, {self.user}: it doesn't let me hear what it plays. On your Windows PC I can."
         if want == "off":
             return self.stop()
         if want == "status":

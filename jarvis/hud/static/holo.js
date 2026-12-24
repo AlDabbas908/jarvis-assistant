@@ -2,7 +2,7 @@
 /* Jarvis's body: a hologram of thin gold light. A few thousand short strokes on discs at different
    depths, laid out once from a fixed seed (so he always looks the same) and moved by the graphics card.
    One small canvas and one draw call: it costs next to nothing.
-   The lock screen (integrations/maclock) draws the same figure from the same numbers. */
+   A lock screen (jarvis/hud/lock.py) can draw the same figure from the same numbers. */
 
 const Holo = (() => {
   // How each disc lies (tilt round x and y, in radians), how far forward it is, and its turning speed.

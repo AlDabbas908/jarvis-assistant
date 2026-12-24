@@ -1,6 +1,6 @@
 """How the PC is doing: what counts as asking, what he says, closing a program after a yes, and speaking up once."""
 import json
-
+import sys
 import types
 from datetime import datetime, timedelta
 
@@ -427,6 +427,16 @@ def test_reading_this_very_machine():
     h.look()
     h.look()
     assert len(h.looks) == 1
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asks Windows")
+def test_all_programs_in_one_question():
+    import os
+
+    from jarvis.readings import _snapshot
+
+    name, parent, spent, memory = _snapshot()[os.getpid()]
+    assert name.lower().startswith("python") and parent == os.getppid() and spent > 0 and memory > 1e6
 
 
 def test_sizes():

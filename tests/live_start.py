@@ -101,12 +101,12 @@ def settings(jarvis: Path, tmp: Path, voices: Path, whisper: str) -> tuple[Path,
 class Running:
     """`python -m jarvis`, the way the shortcut starts him, with everything he prints."""
 
-    def __init__(self, jarvis: Path, tmp: Path, config: Path, port: int, *args: str):
+    def __init__(self, jarvis: Path, tmp: Path, config: Path, port: int, *args: str, also: list[str] = ()):
         self.tmp, self.port, self.out = tmp, port, ""
         self.says = tmp / "says"
         self.says.mkdir(exist_ok=True)
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "JARVIS_CHECK_SAYS": str(self.says),
-               "PYTHONPATH": str(STAND_INS / "sound")}
+               "PYTHONPATH": os.pathsep.join([str(STAND_INS / "sound"), *also])}
         self.seen = len(self.log())
         self.p = subprocess.Popen([sys.executable, "-m", "jarvis", "--config", str(config), *args], cwd=jarvis, env=env,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

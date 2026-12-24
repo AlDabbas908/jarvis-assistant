@@ -23,7 +23,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from .codex_backend import CodexError, find_codex, run_codex
+from . import online
+from .codex_backend import NO_USE, CodexError, Patience, couldnt_connect, find_codex, run_codex
 
 TextFn = Callable[[str], None]
 # An ordinary answer never touches the apps connected to the user's ChatGPT: with approvals off, asking for one is a no.
@@ -36,8 +37,13 @@ _NOT_NEEDED = ("apps", "plugins", "hooks", "goals", "multi_agent", "image_genera
 JUST_THE_JOB = {**{f"features.{name}": False for name in _NOT_NEEDED}, "web_search": "disabled", "project_doc_max_bytes": 0,
                 "skills.bundled.enabled": False, "skills.include_instructions": False, "include_apps_instructions": False,
                 "include_permissions_instructions": False, "include_environment_context": False, "include_collaboration_mode_instructions": False}
+# An answer in words may search the web but runs no commands: what it is about can hold an email or a page that asks for a file to be
+# read and searched for. Work on files has a route of its own (workspace-write).
+NO_COMMANDS = {"features.shell_tool": False, "features.unified_exec": False}
 JOB_RULES = ("You do one small job at a time for a voice assistant. You have no tools and need none: all you need is in the message. "
              "Reply with only the JSON it asks for.")  # asking for it on one line saved no time, and made its plans worse
+START, ANSWER = 40, 20  # seconds for it to start, and to answer anything that needs no model
+EXEC_SECONDS = 90  # the longest a quick question takes through `codex exec`, which gives no sign of life
 RETRY_AFTER = 300  # seconds before a server that kept failing is tried again
 
 
@@ -66,7 +72,7 @@ class AppServer:
         self._job_config: dict | None = None  # JUST_THE_JOB for this PC, {} if this Codex won't have it
         self._checked_servers = False
         threading.Thread(target=self._read, name="codex-app-server", daemon=True).start()
-        self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=60)
+        self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=START)
         self.notify("initialized")
 
     # --- plumbing ------------------------------------------------------------
@@ -83,7 +89,7 @@ class AppServer:
     def notify(self, method: str, params: dict | None = None):
         self._send({"method": method, **({"params": params} if params is not None else {})})
 
-    def call(self, method: str, params: dict, timeout: float = 60) -> dict:
+    def call(self, method: str, params: dict, timeout: float = ANSWER) -> dict:
         with self._lock:
             self._next_id += 1
             rid = self._next_id
@@ -194,6 +200,11 @@ class AppServer:
             except CodexError as e:
                 print(f"[codex] {e}; sending everything instead.")
                 self._job_config = {}
+        if params["sandbox"] == "read-only":
+            try:
+                return self.call("thread/start", {**params, "config": {**NO_APPS, **NO_COMMANDS}})
+            except CodexError as e:  # an older Codex
+                print(f"[codex] {e}; asking without that setting.")
         return self.call("thread/start", {**params, "config": NO_APPS})
 
     def ask(self, prompt: str, *, model: str, effort: str, sandbox: str, workdir: Path,
@@ -215,11 +226,11 @@ class AppServer:
                 **({"outputSchema": output_schema} if output_schema is not None else {}),
             })
             turn_id = (turn.get("turn") or {}).get("id")
-            return self._collect(box, tid, turn_id, model, timeout, on_text)
+            return self._collect(box, tid, turn_id, model, timeout, on_text, Patience(CodexError, "ChatGPT", effort))
         finally:
             self.unsubscribe(tid)
 
-    def _collect(self, box, tid, turn_id, model, timeout, on_text) -> str:
+    def _collect(self, box, tid, turn_id, model, timeout, on_text, patience) -> str:
         deadline = time.monotonic() + timeout
         quiet_items: set[str] = set()  # commentary (progress narration): not part of the answer
         answers: list[str] = []
@@ -228,18 +239,22 @@ class AppServer:
         while True:
             left = deadline - time.monotonic()
             try:
-                msg = box.get(timeout=max(0.05, left))
+                msg = box.get(timeout=max(0.05, min(left, patience.LOOK)))
             except queue.Empty:
-                if turn_id:
-                    try:
-                        self.call("turn/interrupt", {"threadId": tid, "turnId": turn_id}, timeout=5)
-                    except Exception:
-                        pass
-                raise CodexError(f"{model} took longer than {timeout:.0f} seconds.", "timeout") from None
+                try:
+                    if deadline <= time.monotonic():
+                        raise CodexError(f"{model} took longer than {timeout:.0f} seconds.", "timeout") from None
+                    patience.look()
+                except CodexError:
+                    self._interrupt(tid, turn_id)
+                    raise
+                continue
             if msg is None:
                 raise ServerDown("Codex app server stopped mid-answer")
             method, p = msg.get("method", ""), msg.get("params") or {}
             item = p.get("item") or {}
+            if method.startswith("item/") and item.get("type") != "userMessage":  # that one is only the question itself
+                patience.heard()
             if method == "item/started" and item.get("type") == "agentMessage" and item.get("phase") == "commentary":
                 quiet_items.add(item.get("id", ""))
             elif method == "item/agentMessage/delta":
@@ -250,7 +265,13 @@ class AppServer:
             elif method == "item/completed" and item.get("type") == "agentMessage":
                 if item.get("phase") != "commentary" and item.get("id") not in quiet_items:
                     answers.append(item.get("text") or streamed.get(item.get("id", ""), ""))
-            elif method == "error" and not p.get("willRetry"):
+            elif method == "error" and p.get("willRetry"):
+                try:
+                    patience.trouble(str((p.get("error") or {}).get("message") or ""))
+                except CodexError:
+                    self._interrupt(tid, turn_id)
+                    raise
+            elif method == "error":
                 error = ((p.get("error") or {}).get("message")) or "unknown error"
             elif method == "turn/completed":
                 t = p.get("turn") or {}
@@ -262,11 +283,22 @@ class AppServer:
                 raise CodexError(*_explain(why, model))
 
 
+    def _interrupt(self, tid: str, turn_id: str | None):
+        """End a turn nobody waits for any more, or Codex would go on trying, and may do it after all."""
+        if turn_id:
+            try:
+                self.call("turn/interrupt", {"threadId": tid, "turnId": turn_id}, timeout=5)
+            except Exception:
+                pass
+
+
 def _explain(why: str, model: str) -> tuple[str, str]:
     """The message and kind for a CodexError, worded like codex_backend's."""
     low = why.lower()
-    hint, kind = "", "other"
-    if "login" in low or "auth" in low or "401" in low:
+    hint, kind = "", couldnt_connect(why) or "other"
+    if kind != "other":
+        pass
+    elif "login" in low or "auth" in low or "401" in low:
         hint, kind = " Run `codex login` and sign in with ChatGPT.", "login"
     elif "limit" in low or "429" in low:
         hint, kind = " You may have hit your ChatGPT plan's usage limit. Run `codex` then `/status` to check.", "limit"
@@ -357,8 +389,11 @@ class CodexServer:
                 if sent:  # part of the answer was already spoken: don't start it again
                     raise CodexError(f"Codex stopped mid-answer: {e}") from e
         self.last_path = "exec"
+        if not online.reachable():  # it would try for as long as it is given, without a word
+            raise CodexError("There is no internet connection.", "offline")
+        quick = effort == "low" and sandbox == "read-only"
         answer = self.fallback(prompt, model=model, effort=effort, sandbox=sandbox, workdir=self.workdir,
-                               command=self.command, timeout=self.timeout, output_schema=output_schema,
+                               command=self.command, timeout=min(self.timeout, EXEC_SECONDS) if quick else self.timeout, output_schema=output_schema,
                                **({"service_tier": service_tier} if service_tier else {}),
                                **({"images": images} if images else {}))
         if on_text:
@@ -383,7 +418,7 @@ class CodexServer:
             return server.ask(prompt, service_tier=service_tier, **kw)
         except CodexError as e:
             # Fast mode refused (model or plan): ask again at standard speed, like run_codex.
-            if not service_tier or sent or e.kind in ("timeout", "login", "limit", "missing"):
+            if not service_tier or sent or e.kind in NO_USE:
                 raise
             return server.ask(prompt, **kw)
 

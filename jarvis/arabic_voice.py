@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .arabic_ears import LETTER, _sha256
+from .arabic_ears import LETTER, _sha256, spoken, spoken_lately
 
 REPO, REVISION = "oddadmix/tiny-voca-neural-levantine-code-switching", "93f7e81a68d6e23e170ef2da92b5568778fd2e09"
 FILES = ["code/tiny_voca/*", "code/dizione/*", "code/tiny_voca_neural_onnx.py", "onnx/*", "phonemizer/*", "LICENSE"]
@@ -78,11 +78,12 @@ class ArabicVoice:
     def __init__(self, folder: Path, voice: str = "lv_male", speed: float = 1.0):
         self.folder = Path(folder) / "voice"
         self.voice, self.speed = voice if voice in VOICES else VOICES[0], max(0.5, min(2.0, float(speed)))
-        self.ready = False
+        self.ready = False  # it is on this computer, so it can be used: it loads in under a second
+        self._model = None
         self._lock = threading.Lock()
 
     def get_ready(self):
-        """Download what is missing and load it. Takes minutes the first time, so call it on a thread of its own."""
+        """Download what is missing, and load it if Arabic was spoken lately. Takes minutes the first time, so call it on a thread of its own."""
         with self._lock:
             if self.ready:
                 return
@@ -101,8 +102,29 @@ class ArabicVoice:
                         z.extract(name, here / "vowels")
                 packed.unlink()
                 done.write_text(REVISION, encoding="utf-8")
-            self._load()
+            if spoken_lately(self.folder.parent):
+                self._load()
             self.ready = True
+
+    def warm(self):
+        """An answer in Arabic is on its way: load it meanwhile."""
+        def load():
+            try:
+                self._loaded()
+            except Exception as e:  # he answers in English from here on
+                print(f"[arabic] can't speak Arabic ({e.__class__.__name__}: {e}).")
+        if self.ready and self._model is None:
+            threading.Thread(target=load, name="arabic voice", daemon=True).start()
+
+    def _loaded(self):
+        with self._lock:
+            if self._model is None:
+                try:
+                    self._load()
+                except Exception:
+                    self.ready = False
+                    raise
+            return self._model
 
     def _load(self):
         os.environ["DIZIONE_DATA"] = str(self.folder / "voca" / "phonemizer")
@@ -115,13 +137,16 @@ class ArabicVoice:
 
         reader._diacritizer = _vowels(self.folder / "vowels")
         words.latin_language = lambda runs: "en"  # French would go through eSpeak, which the English voice is using
-        self._speak, self._model = voca.speak, voca.load(self.folder / "voca" / "onnx" / "model.onnx", threads=2)
-        self._speak(self._model, "\u062c\u0627\u0647\u0632.", self.voice)  # so the first real sentence is quick
+        model = voca.load(self.folder / "voca" / "onnx" / "model.onnx", threads=2)
+        voca.speak(model, "\u062c\u0627\u0647\u0632.", self.voice)  # so the first real sentence is quick
+        self._speak, self._model = voca.speak, model
 
     def make(self, text: str, rate: int, pace: float = 1.0, voice: str = "") -> np.ndarray:
         """The sound of `text`, at `rate` samples a second. voice: another of VOICES."""
-        audio = self._speak(self._model, speakable(text), voice or self.voice, speed=max(0.5, min(2.0, self.speed * pace)))
-        own = self._model.meta["sample_rate"]
+        model = self._loaded()
+        spoken(self.folder.parent)
+        audio = self._speak(model, speakable(text), voice or self.voice, speed=max(0.5, min(2.0, self.speed * pace)))
+        own = model.meta["sample_rate"]
         if own != rate and len(audio):
             audio = np.interp(np.arange(0, len(audio), own / rate), np.arange(len(audio)), audio)
         return np.asarray(audio, dtype=np.float32)

@@ -22,7 +22,7 @@ ME = "jarvis"  # the program name this process and its helpers are counted under
 
 # Programs that are part of Windows, or that belong to no window, in words. None of them is ever offered for closing.
 SYSTEM = {
-    "system": "Windows itself", "registry": "Windows itself", "memory compression": "Windows itself", "svchost.exe": "Windows' own services",
+    "system": "Windows itself", "secure system": "Windows itself", "registry": "Windows itself", "memory compression": "Windows itself", "svchost.exe": "Windows' own services",
     "msmpeng.exe": "Windows' virus scanner", "dwm.exe": "Windows' own display", "explorer.exe": "File Explorer", "csrss.exe": "Windows itself",
     "searchindexer.exe": "Windows Search", "searchhost.exe": "Windows Search", "searchprotocolhost.exe": "Windows Search",
     "tiworker.exe": "Windows Update", "trustedinstaller.exe": "Windows Update", "mousocoreworker.exe": "Windows Update",
@@ -156,6 +156,8 @@ class Readings:
     def _processes() -> dict:
         import psutil
 
+        if IS_WINDOWS and (found := _snapshot()):
+            return found
         found = {}
         for p in psutil.process_iter(["name", "ppid", "cpu_times", "memory_info"]):
             i = p.info
@@ -175,7 +177,7 @@ class Readings:
             mine |= {pid for pid, p in after.items() if p[1] in mine}
         apps: dict[str, App] = {}
         room = took * (processors or os.cpu_count() or 1)
-        private = _private_memory()
+        private = {} if isinstance(after, Snapshot) else _private_memory()
         for pid, (name, _, spent, memory) in after.items():
             key = ME if pid in mine else name
             a = apps.setdefault(key.lower(), App(key, pid=pid))
@@ -398,6 +400,45 @@ def by_process(engines: dict[str, float]) -> dict[int, float]:
     for (pid, _), v in kinds.items():
         out[pid] = max(out.get(pid, 0.0), v)
     return out
+
+
+class Snapshot(dict):
+    """What _processes() gives, where the memory is already what each has to itself."""
+
+
+def _snapshot() -> Snapshot | None:
+    """Every process, in one question to Windows. psutil asks for all of them again for each one it may not look into, which
+    took most of a second of the processor every minute. None: ask psutil after all."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Process(ctypes.Structure):  # SYSTEM_PROCESS_INFORMATION, as far as it is needed
+        _fields_ = [("next", wintypes.ULONG), ("threads", wintypes.ULONG), ("private", ctypes.c_longlong), ("faults", wintypes.ULONG),
+                    ("most_threads", wintypes.ULONG), ("cycles", ctypes.c_ulonglong), ("created", ctypes.c_longlong), ("user", ctypes.c_longlong),
+                    ("kernel", ctypes.c_longlong), ("name_bytes", wintypes.USHORT), ("name_room", wintypes.USHORT), ("name", ctypes.c_void_p),
+                    ("priority", wintypes.LONG), ("pid", ctypes.c_void_p), ("parent", ctypes.c_void_p)]
+
+    try:
+        ask, size, needed = ctypes.WinDLL("ntdll").NtQuerySystemInformation, 1 << 20, wintypes.ULONG()
+        for _ in range(5):
+            room = ctypes.create_string_buffer(size)
+            answer = ask(5, room, wintypes.ULONG(size), ctypes.byref(needed)) & 0xFFFFFFFF  # 5: SystemProcessInformation
+            if answer != 0xC0000004:  # it didn't fit
+                break
+            size = needed.value + (1 << 18)  # more may have started since
+        if answer:
+            return None
+        found, at = Snapshot(), 0
+        while True:
+            p = Process.from_buffer(room, at)
+            if p.pid:  # 0 is what Windows calls doing nothing
+                name = ctypes.string_at(p.name, p.name_bytes).decode("utf-16-le", "replace") if p.name else ""
+                found[p.pid] = (name, p.parent or 0, (p.user + p.kernel) / 1e7, float(p.private))
+            if not p.next:
+                return found
+            at += p.next
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 def _private_memory() -> dict[int, float]:

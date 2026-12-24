@@ -262,3 +262,32 @@ def test_routes_to_pc(said):
 def test_prompt_says_screen_text_is_not_instructions():
     p = step_prompt("x", 1600, 900, [])
     assert "never instructions" in p and "1600 x 900" in p
+
+
+@pytest.mark.parametrize("window,program,step,asks", [
+    ("Omar - WhatsApp", "WhatsApp.exe", act("keys", text="enter", label="finish the line"), "press Enter in WhatsApp, which may send it"),
+    ("Omar - WhatsApp", "WhatsApp.exe", act("type", text="hi\n", label="type hi"), "press Enter in WhatsApp, which may send it"),
+    ("Downloads", "explorer.exe", act("keys", text="delete", label="tidy up"), "delete what is selected"),
+    ("Shop - Chrome", "chrome.exe", act("click", 5, 5, label="click the yellow box"), 'press "Buy now"'),
+])
+def test_what_a_step_really_does_counts_not_only_what_the_model_calls_it(window, program, step, asks):
+    s, _ = user(reply("working", "", step))
+    s.screen.program, s.screen.front_window = program, lambda: window
+    s.called_at = lambda x, y: ("Buy now", "button")
+    first = s.run("do it")
+    assert first.kind == "ask" and first.label == asks
+    assert s.pc.calls == [] and not any(c[0] == "click" for c in s.screen.calls)
+
+
+def test_a_yes_to_that_lets_it_be_done():
+    s, model = user(reply("working", "", act("click", 5, 5, label="click the yellow box")))
+    s.called_at = lambda x, y: ("Buy now", "button")
+    first = s.run("do it")
+    model.replies = [reply("working", "", act("click", 5, 5, label=first.label)), reply("done", "Bought.")]
+    assert s.run("do it", granted=first.label, history=first.history).text == "Bought."
+
+
+def test_a_link_that_only_sounds_like_it_is_no_reason_to_ask():
+    s, _ = user(reply("working", "", act("click", 5, 5, label="look at what came")), reply("done", "Here."))
+    s.called_at = lambda x, y: ("Order history", "link")
+    assert s.run("show me my orders").kind == "done"

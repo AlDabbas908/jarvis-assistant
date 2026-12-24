@@ -5,6 +5,7 @@ brings it back, and does it again with a window that fills the screen standing i
 scratch folder. On Windows it also makes the two shortcuts, in a scratch folder. It takes about a minute, and moves nothing of yours.
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,11 @@ WIN, MAC = sys.platform == "win32", sys.platform == "darwin"
 FULL = ("import ctypes, sys; sys.platform == 'win32' and ctypes.windll.shcore.SetProcessDpiAwareness(2); import tkinter as t; r=t.Tk(); r.title('Stand-in game'); r.configure(bg='#305030');"
         "r.overrideredirect(True); r.geometry(f'{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0'); r.after(300, r.focus_force);"
         "r.after(40000, r.destroy); r.mainloop()")
+LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+# A Mac puts tkinter's a few dots off the edge, which no game is.
+MAC_FULL = ("import AppKit as A; a=A.NSApplication.sharedApplication(); a.setActivationPolicy_(0); w=A.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(A.NSScreen.mainScreen().frame(), 0, 2, False);"
+            "w.setBackgroundColor_(A.NSColor.darkGrayColor()); w.makeKeyAndOrderFront_(None); a.setPresentationOptions_(10); a.activateIgnoringOtherApps_(True);"
+            "A.NSTimer.scheduledTimerWithTimeInterval_repeats_block_(40, False, lambda t: a.terminate_(None)); a.run()")  # 10: no Dock, no menu bar
 wrong, pictures = [], Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 
 
@@ -136,8 +142,12 @@ def main():
             press_f11()
             check("F11 fills it again", until(lambda: w.full and filling(w)))
             time.sleep(1)
-        press_escape()
-        check("Escape leaves full screen", until(lambda: not w.full and not filling(w)))
+        if MAC and not may_press():
+            print("      (this program may not press keys on this Mac, so Escape is left out)")
+            hud.stage.command("leave full screen")
+        else:
+            press_escape()
+        check("Escape leaves full screen" if not MAC or may_press() else "he leaves it again", until(lambda: not w.full and not filling(w)))
         time.sleep(1)
 
         # Opened afresh with a game on.
@@ -145,7 +155,7 @@ def main():
         check("his window closes", until(lambda: not hud.bus.watched(), 40))
         if not (WIN or MAC):
             return
-        game = subprocess.Popen([sys.executable, "-c", FULL])
+        game = subprocess.Popen([sys.executable, "-c", MAC_FULL if MAC else FULL])
         time.sleep(3)
         if w.covered():
             hud.reopen()
@@ -153,11 +163,12 @@ def main():
             keep("game")
             check("but nothing of him covers it", screen_and_window(w)[1] is None and not w.full)
             check("and it still has the screen", w.covered())
+            check("and he is still there", w.by_app or not MAC)
             game.terminate()
             check("once it is over, his window opens" + ("" if MAC else ", minimised"), until(hud.bus.watched, 40) and until(lambda: w.due and not screen_and_window(w)[1], 10))
             time.sleep(3)
             keep("game-over")
-            check("and stays out of the way", w.due and screen_and_window(w)[1] is None)
+            check("and stays out of the way", w.mine() and w.due and screen_and_window(w)[1] is None)
             hud.stage.command("show yourself")
             check("looked at afterwards, he fills the screen", until(lambda: w.full and filling(w)))
         else:
@@ -182,7 +193,13 @@ def main():
     finally:
         if game:
             game.terminate()
+        if MAC:
+            close(w)
         hud.stop()
+        if MAC:
+            time.sleep(2)
+            subprocess.run([LSREGISTER, "-u", os.environ["JARVIS_APP"]], capture_output=True)
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def press_f11():
@@ -204,10 +221,21 @@ def press_escape():
         subprocess.run(["xdotool", "key", "Escape"])
 
 
+def may_press() -> bool:
+    from jarvis.mac import native
+
+    return native.may_control()
+
+
 def close(w):
-    if MAC:
-        subprocess.run(["osascript", "-e", 'tell application id "local.jarvis.window" to quit'], capture_output=True)
-        subprocess.run(["pkill", "-f", "Jarvis.app/Contents/MacOS/Jarvis"])
+    if MAC:  # only the one made for this test, by where it is: the user's own Jarvis has the same name. Asked this way macOS has no question
+        from AppKit import NSRunningApplication
+
+        name = Path(os.environ["JARVIS_APP"]).parent.parent.name  # the scratch folder's, which nothing else has
+        for pid in subprocess.run(["pgrep", "-f", name], capture_output=True, text=True).stdout.split():
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+            if app:
+                app.terminate()
     else:
         from jarvis.hud.window import _Browser
 

@@ -89,7 +89,8 @@ class MailAlerts:
         self.playing = lambda: False     # true during a game
         self.may_start = lambda: True    # false when Outlook shouldn't be started
         self._waiting: list[dict] = []   # emails not said yet, oldest first
-        self._unread: set[str] = set()   # ids at the last look, including any held for "what did I miss?"
+        self._reporting = set()          # ids in a welcome being spoken
+        self._verified = True
         self._watching = self._verify = self.checking = False
         self._last = ("", 0.0)           # whose email was said, and when
         self._lock = threading.RLock()
@@ -169,7 +170,7 @@ class MailAlerts:
         with self._lock:
             if self._watching and self._waiting and not self.playing():
                 self._verify = self.checking = True
-                self._waiting = []  # nobody may speak from the stale list if Outlook is unavailable
+                self._verified = False  # a failed check mustn't empty the owner's queue
                 self._wake.set()
 
     def look(self) -> bool:
@@ -184,36 +185,40 @@ class MailAlerts:
             if found is None:
                 return False
             with self._lock:
-                if not self._verify:  # otherwise this earlier look was still running when they came back
-                    self._unread = {m["id"] for m in found}
-                    self._waiting = [m for m in reversed(found) if m["id"] not in self.told and self._wants(m)]
+                # Even a look that started before the return belongs to the ordinary watcher.
+                self._waiting = [m for m in reversed(found) if m["id"] not in self.told and self._wants(m)]
+                self._verified = not self._verify
             return True
         finally:
             if verify:
-                self.checking = False
+                with self._lock:
+                    self.checking = self._verify
 
-    def take_names(self, since: float) -> list[tuple[str, str, bool]]:
-        """Claim only the held alerts, without a trip to Outlook or quoting a subject."""
+    def pending_names(self, since: float) -> list[tuple[str, str, bool]]:
+        """Read the watcher's current list without a trip to Outlook or quoting a subject."""
         with self._lock:
+            if not self._verified:
+                return []
             start = datetime.fromtimestamp(since).replace(second=0, microsecond=0)
-            mails = [m for m in self._waiting if m["at"] >= start and m["id"] not in self.told]
-            if mails:
-                self._waiting = [m for m in self._waiting if m["at"] < start]
-                self.told = [*self.told, *(m["id"] for m in mails)][-KEEP_TOLD:]
-                self._save()
-            return [(m["id"], m["sender"], bool(m.get("important"))) for m in mails]
+            return [(m["id"], m["sender"], bool(m.get("important"))) for m in self._waiting if m["at"] >= start and m["id"] not in self.told]
 
-    def still_unread(self, key: str) -> bool:
-        return key in self._unread
+    def welcomed(self, keys):
+        with self._lock:
+            self._waiting = [m for m in self._waiting if m["id"] not in keys]
+            self.told = [*self.told, *(k for k in keys if k not in self.told)][-KEEP_TOLD:]
+            self._save()
 
     def due(self) -> list[dict]:
         """The emails to speak up about now, all from one person. Each is returned once."""
         with self._lock:
             if not self._waiting or self.quiet() or self.playing():
                 return []
-            sender = self._waiting[0]["sender"]
-            mails = [m for m in self._waiting if m["sender"] == sender]
-            self._waiting = [m for m in self._waiting if m["sender"] != sender]
+            ready = [m for m in self._waiting if m["id"] not in self._reporting]
+            if not ready:
+                return []
+            sender = ready[0]["sender"]
+            mails = [m for m in ready if m["sender"] == sender]
+            self._waiting = [m for m in self._waiting if m["sender"] != sender or m["id"] in self._reporting]
             self.told = [*self.told, *(m["id"] for m in mails)][-KEEP_TOLD:]
             self._last = (sender, self.clock())
             self._save()
@@ -257,14 +262,8 @@ class MailAlerts:
         while not self._stop.wait(1):
             try:
                 mails = self.due() if self.say else []
-                if mails and self.say(self.words(mails), f"{mails[0]['sender']} emailed the user") is False:
-                    # The phone couldn't take it. The next look can still strike out mail read meanwhile.
-                    with self._lock:
-                        ids = {m["id"] for m in mails}
-                        self.told = [key for key in self.told if key not in ids]
-                        self._waiting[:0] = [m for m in mails if self.still_unread(m["id"]) and self._wants(m)]
-                        self._last = ("", 0.0)
-                        self._save()
+                if mails:
+                    self.say(self.words(mails), f"{mails[0]['sender']} emailed the user")
             except Exception as e:
                 print(f"[email heads-ups] {e.__class__.__name__}")
 

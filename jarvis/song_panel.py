@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import subprocess
 import threading
@@ -24,7 +25,7 @@ MAC_EVERY = 3.0
 _PLAYERS = re.compile(r"spotify|music|itunes|tidal|deezer|foobar|winamp|musicbee", re.IGNORECASE)
 
 # One line of JSON a second: every player, with the cover only for a second or two after its song changes (it can come late).
-# When Jarvis is gone there is nobody to write to, and it ends.
+# It ends when Jarvis has. Writing to nobody is no sign of that: PowerShell takes it as written, and stayed behind each time he restarted.
 _SCRIPT = r"""
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -38,7 +39,8 @@ $null = [Windows.Storage.Streams.IInputStream,Windows.Storage.Streams,ContentTyp
 $open = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream]))
 $m = Await ($Manager::RequestAsync()) $Manager
 $seen = @{}
-while ($true) {
+$his = Get-Process -Id HIS_ID
+while ($his -and -not $his.HasExited) {
   $all = @(foreach ($s in $m.GetSessions()) { try {
     $p = Await ($s.TryGetMediaPropertiesAsync()) $Properties
     $app = [string]$s.SourceAppUserModelId; $line = $s.GetTimelineProperties(); $on = [string]$s.GetPlaybackInfo().PlaybackStatus
@@ -205,7 +207,7 @@ class SongPanel:
 def windows_songs():
     if not IS_WINDOWS:
         return
-    ps = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    ps = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SCRIPT.replace("HIS_ID", str(os.getpid()))], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
     covers: dict = {}
     try:

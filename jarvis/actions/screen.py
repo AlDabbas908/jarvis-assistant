@@ -7,7 +7,8 @@ Codex, carry out the few steps it asks for, look again. Works in any app on the 
 What keeps it safe:
 - Move the mouse or press Esc and it stops at once. So does "Hey Jarvis", or "stop" on the HUD.
 - Anything hard to undo (send, buy, delete, post...) waits for a spoken "yes", which covers
-  that one step only. The model flags those steps, and RISKY catches ones it forgets.
+  that one step only. The model flags those steps, RISKY catches ones it forgets, and what the button is really called
+  (or Enter in a chat) counts whatever the model said.
 - It never clicks or types in a terminal, the registry editor or a password manager.
 - It gives up after max_steps looks at the screen or max_seconds.
 
@@ -246,6 +247,7 @@ class ScreenUser:
         self._left_at: tuple[int, int] | None = None  # where Jarvis left the pointer
         self.on_start = lambda resuming: None  # called as a job starts, or carries on after a yes
         self.watch = lambda what, **data: None  # each look, thought and move, for the HUD (see hud/stage.py)
+        self.called_at = lambda x, y: ("", "")  # (name, kind) of what is at a point on the real screen, as in Guide
         self.log = lambda entry: None  # each look and step, for the debug log
 
     def stop(self) -> bool:
@@ -300,9 +302,9 @@ class ScreenUser:
                     continue
                 for step in steps:
                     self._check()
-                    commits = self._guided(guide, step, size, real) if guide else ""
+                    commits = self._guided(guide, step, size, real) if guide else self._commits(step, size, real)
                     if step.needs_yes or commits:
-                        label = commits or step.label or f"{step.tool.replace('_', ' ')} {step.text}".strip()
+                        label = (commits if guide or not step.needs_yes else "") or step.label or f"{step.tool.replace('_', ' ')} {step.text}".strip()
                         if not (granted and _same(label, granted)):
                             return Result("ask", f"I'm about to {_lower_first(label)}. Shall I go ahead?", label, history)
                         granted = ""  # a yes covers one step, once
@@ -317,6 +319,15 @@ class ScreenUser:
                 self._sleep(self.settle)
         return Result("done", f"I've run out of time on that one, {self.user}. I've left the screen where I got to.",
                       history=history, stuck=True)
+
+    def _commits(self, step: Step, size, real) -> str:
+        """What a step of any other job would send, buy or delete, going by what is really there: the model may have been misled
+        by what is on the screen. Only buttons, as many a link is called "Order history"."""
+        def button(x, y):
+            name, kind = self.called_at(x, y)
+            return (name, kind) if kind == "button" else ("", "")
+        at = _on_screen(step.x, step.y, size, real) if step.tool in POINTER else None
+        return Guide(called_at=button).commits(step, "" if at else self.screen.front_program(), "" if at else self.screen.front_window(), at)
 
     def _guided(self, guide: Guide, step: Step, size, real) -> str:
         """Before a step of a job he was shown: Strayed if it is somewhere he wasn't shown, else what it would send, buy or delete."""

@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from . import online
 from .codex_backend import CodexError
 from .config import Config, Route
 from .usage import Meter
@@ -22,7 +23,7 @@ from .usage import Meter
 CHATGPT, CLAUDE = "ChatGPT", "Claude"
 REFRESH_SECONDS = 600
 # How long to leave a service alone after it fails this way. (After a limit, its meters take over.)
-_REST = {"limit": 900, "login": 300, "missing": 3600, "model": 3600}
+_REST = {"limit": 900, "login": 300, "missing": 3600, "model": 3600, "down": 90}
 
 _CLAUDE = r"(?:claude|claud|clawd|cloud(?=\s+(?:to|what|who|why|how|if|for|about)\b))"  # Whisper hears "cloud"
 _GPT = r"(?:chat ?gpt|chat g ?p ?t|gpt|codex)"
@@ -106,6 +107,9 @@ class Services:
         self._lock = threading.Lock()
         self.only = ""  # "use ChatGPT from now on", until they say otherwise or Jarvis is closed
         self.answered = ""  # which one gave the last answer
+        self.trouble: dict[str, tuple[str, float]] = {}  # service -> (what is wrong with it, since when), until it answers again
+        self.offline_since = 0.0  # when the internet was found to be gone, 0 while it is there
+        self.on_offline = lambda: None  # called when that is found out
         self.on_usage = lambda: None  # called once the usage has been read, as that can change which one is picked
 
     # --- choosing ------------------------------------------------------------
@@ -217,8 +221,46 @@ class Services:
             kw["on_text"] = on_text
         return ask(prompt, model=r.model, effort=r.effort, **kw)
 
+    def still_offline(self) -> bool:
+        """Whether there is no internet, looked at again if there was none before. False costs nothing."""
+        if self.offline_since and online.reachable():
+            self.offline_since = 0.0
+        return bool(self.offline_since)
+
+    def _worked(self, service: str):
+        self.offline_since = 0.0
+        self.trouble.pop(service, None)
+        self._resting.pop((service, ""), None)
+
+    def _failed(self, chosen: Route, e: CodexError):
+        """Remember what is wrong, so the next request doesn't have to find out again."""
+        if e.kind == "offline":
+            if not self.offline_since:
+                self.offline_since = time.time()
+                self.on_offline()
+            return
+        if e.kind not in _REST:
+            return
+        # Fable's own weekly limit leaves the rest of the Claude plan as it was.
+        only_it = e.kind == "model" or (e.kind == "limit" and chosen.model.startswith(FABLE) and self.used(CLAUDE) < 100)
+        self._resting[(chosen.service, chosen.model if only_it else "")] = time.time() + _REST[e.kind]
+        if only_it:
+            self._keep_waiting()
+            return
+        was = self.trouble.get(chosen.service)
+        self.trouble[chosen.service] = (e.kind, was[1] if was and was[0] == e.kind else time.time())
+        if e.kind == "limit":
+            e.resets_at = self.resets_at(chosen.service)
+
+    def resets_at(self, service: str) -> float | None:
+        """When a plan that is used up can be used again: the last of its full limits to start over. None if that isn't known."""
+        meters = list(self.claude.meters.values()) if service == CLAUDE and self.claude else self.meters[service]
+        return max((m.resets_at for m in meters if not m.model and m.resets_at and m.now() >= 99), default=None)
+
     def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, **kw) -> Answer:
         """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
+        if self.still_offline():
+            raise CodexError("There is no internet connection.", "offline")
         sent = []
 
         def relay(piece: str):
@@ -227,22 +269,18 @@ class Services:
 
         try:
             text = self._send(chosen, prompt, relay if on_text else None, **kw)
+            self._worked(chosen.service)
             self._refresh_if_old()
             return Answer(text, chosen)
         except CodexError as e:
-            if e.kind in _REST:
-                # Fable's own weekly limit leaves the rest of the Claude plan as it was.
-                only_it = e.kind == "model" or (e.kind == "limit" and chosen.model.startswith(FABLE) and self.used(CLAUDE) < 100)
-                self._resting[(chosen.service, chosen.model if only_it else "")] = time.time() + _REST[e.kind]
-                if only_it:
-                    self._keep_waiting()
+            self._failed(chosen, e)
             options = self.options(route)
             other = next((r for s, r in options.items() if s != chosen.service), None)
             same = options.get(chosen.service)
             if same and same.model != chosen.model and not self.resting(same):  # a lighter model of the same plan
                 other = same
             # A timeout has already kept the user waiting, and a job that writes files may be half done.
-            unsafe = e.kind == "timeout" or (e.kind == "other" and kw.get("sandbox") == "workspace-write")
+            unsafe = e.kind in ("timeout", "offline") or (e.kind in ("other", "down") and e.begun and kw.get("sandbox") == "workspace-write")
             if sent or unsafe or other is None:
                 raise
             on_plan = other.service == chosen.service
@@ -253,7 +291,13 @@ class Services:
             stream = on_text if on_text and self.can_stream(other) else None
             if stream and note:
                 stream(note)
-            text = self._send(other, prompt, stream, **kw)
+            try:
+                text = self._send(other, prompt, stream, **kw)
+            except CodexError as again:
+                self._failed(other, again)
+                again.before = None if on_plan else e
+                raise
+            self._worked(other.service)
             if on_text and not stream:
                 on_text(note + text)
             self._refresh_if_old()

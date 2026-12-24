@@ -48,6 +48,7 @@ class AppWindow:
         self.url = ""
         self.full = self.away = self.front = False  # as his page or his app last said
         self.by_app = False   # it is his own app that has it
+        self._told_at = 0.0
         self._waiting = False  # for a game to be over, to open
         self.due = False      # it is to fill the screen as soon as the user looks at it
         self._open, self._work = open_, threading.Lock()
@@ -172,6 +173,11 @@ class AppWindow:
         do = sent.get("do")
         if do is not None:
             return bool({"full": lambda: self.fill(True), "leave": lambda: self.fill(False), "minimise": lambda: self.move("minimise")}.get(do, bool)())
+        at = sent.get("at")
+        if isinstance(at, (int, float)):
+            if at < self._told_at:  # sent before what is known already: two on their way at once can change places
+                return True
+            self._told_at = at
         for key in ("full", "away", "front"):
             if isinstance(sent.get(key), bool):
                 setattr(self, key, sent[key])
@@ -239,6 +245,8 @@ class AppWindow:
             if app:
                 self.tell_app()
                 return subprocess.run(["open", "-a", str(app)], capture_output=True).returncode == 0
+        elif what in ("front", "restore") and self.url and self.app() and not self.mine():  # his app has been closed
+            return self.open(self.url)
         return hud_window(what)
 
     def in_front(self) -> bool:

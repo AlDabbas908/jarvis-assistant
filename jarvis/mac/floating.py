@@ -22,7 +22,12 @@ def hud_minimised() -> bool:
 
 def something_fills_the_screen() -> bool:
     front = next(iter(native.on_screen()), None)
-    return bool(front and any(tuple(front["rect"]) == tuple(s["full"]) for s in native.screens()))
+    return bool(front and any(_covers(front["rect"], s["full"]) for s in native.screens()))
+
+
+def _covers(window, screen) -> bool:
+    """All of the screen, to the dot or a little over, menu bar included. A window made as large as it goes leaves that free."""
+    return window[0] <= screen[0] and window[1] <= screen[1] and window[2] >= screen[2] and window[3] >= screen[3]
 
 
 def _panel_class():

@@ -1341,6 +1341,8 @@ class ActionRunner:
         return [Action("lights", more[0], more[1], count=more[2])] if more else None
 
     def _lights(self, a: Action) -> tuple[str, str]:
+        if self.lights and IS_MAC and not self.lights.offered and not (self.lights.open() and self.lights.ready()):
+            raise ActionError(f"I can't work any lights from this Mac, {self.user}. The ones I know how to are a Windows PC's, so ask me there.")
         if self.lights is None or not self.lights.offered:
             raise ActionError("I don't have a switch for any lights on this computer.")
         how = a.target.strip().lower().replace("color", "colour")

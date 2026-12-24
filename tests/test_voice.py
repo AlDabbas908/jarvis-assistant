@@ -187,6 +187,45 @@ def test_wakeword_wait_returns_when_barge_in_fires():
     assert ww.wait(Mic(), stop=stop) is False
 
 
+def test_a_second_wake_word_hears_for_itself_with_the_same_models():
+    from collections import deque
+
+    class Sound:
+        def __init__(self):
+            self.raw_data_buffer, self.session = deque([1], maxlen=160000), object()
+
+        def reset(self):
+            self.raw_data_buffer.clear()
+
+    class Model:
+        def __init__(self):
+            self.preprocessor, self.session = Sound(), object()
+
+        def reset(self):
+            self.preprocessor.reset()
+
+    one = voice_in.WakeWord.__new__(voice_in.WakeWord)
+    one.model, one.threshold, one.lead = Model(), 0.4, deque()
+    two = one.twin()
+    assert two.threshold == 0.4 and two.model.session is one.model.session and two.model.preprocessor.session is one.model.preprocessor.session
+    assert list(one.model.preprocessor.raw_data_buffer) == [1] and not two.model.preprocessor.raw_data_buffer
+    two.model.preprocessor.raw_data_buffer.append(2)
+    assert list(one.model.preprocessor.raw_data_buffer) == [1] and two.model.preprocessor.raw_data_buffer.maxlen == 160000
+
+
+def test_the_voice_gives_the_graphics_card_its_memory_back(monkeypatch):
+    from jarvis import voice_out
+
+    class Options(dict):
+        add_run_config_entry = dict.__setitem__
+
+    monkeypatch.setitem(sys.modules, "onnxruntime", types.SimpleNamespace(RunOptions=Options))
+    asked = []
+    s = voice_out._GivesBack(types.SimpleNamespace(run=lambda *a: asked.append(a), get_providers=lambda: ["CUDAExecutionProvider"]))
+    s.run(None, {"tokens": 1})
+    assert asked == [(None, {"tokens": 1}, {"memory.enable_memory_arena_shrinkage": "gpu:0"})] and s.get_providers() == ["CUDAExecutionProvider"]
+
+
 class _FakeInput:
     """sounddevice.InputStream stand-in: we push frames into the callback ourselves."""
     def __init__(self, callback, **_):

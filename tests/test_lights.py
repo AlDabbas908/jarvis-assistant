@@ -213,7 +213,9 @@ def test_good_night_only_when_taught(brain):
     assert s.now == "off"
 
 
-def test_where_there_is_no_switch_it_is_not_there(brain):
+def test_where_there_is_no_switch_it_is_not_there(brain, monkeypatch):  # what a Mac says instead is in test_open_rgb.py
+    monkeypatch.setattr(lights_py, "IS_MAC", False)
+    monkeypatch.setattr("jarvis.actions.runner.IS_MAC", False)
     use(brain, Switch(here=False))
     assert say(brain, "turn off my lights") is None
     assert "lights" not in {f.key for f in brain.guide.features()}

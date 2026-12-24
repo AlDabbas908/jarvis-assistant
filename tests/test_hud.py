@@ -416,3 +416,18 @@ def test_the_weathers_labels_leave_the_whiteboard_alone():
     """Both call their parts .mark. The weather's rules once moved the whole drawing off its card."""
     css = (Path(__file__).parent.parent / "jarvis/hud/static/hud.css").read_text(encoding="utf-8")
     assert re.search(r"\.curve \.mark\b", css) and not re.search(r"(?m)(?:^|[},]\s*)\.mark\b", css)
+
+
+@pytest.mark.parametrize("path", ["/", "/api/info", "/api/nothing"])
+def test_no_other_site_can_put_his_display_in_a_frame(path):
+    hud = Hud(CFG, port=0)
+    url = hud.start(open_window=False)
+    try:
+        try:
+            got = urllib.request.urlopen(url.rstrip("/") + path, timeout=5)
+        except urllib.error.HTTPError as e:
+            got = e
+        assert got.headers["X-Frame-Options"] == "SAMEORIGIN"
+        assert "frame-ancestors 'self'" in ", ".join(got.headers.get_all("Content-Security-Policy"))
+    finally:
+        hud.stop()

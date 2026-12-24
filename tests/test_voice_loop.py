@@ -71,6 +71,9 @@ def talk(monkeypatch, heard, one_breath=(), cut_at=None, actions=None, bus=None,
         def __init__(self, *a):
             pass
 
+        def twin(self):
+            return Wake()
+
         lead = [frame_at(0.2)]
         named, asked, greeted = bool(name), name in ("asked", "greeted"), name == "greeted"
 

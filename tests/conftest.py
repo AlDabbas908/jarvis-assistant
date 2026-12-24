@@ -25,6 +25,12 @@ def no_real_vaults(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def the_internet_is_there(monkeypatch):
+    """Whether there is internet mustn't depend on where the tests run, nor cost them a second to find out."""
+    monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: True)
+
+
+@pytest.fixture(autouse=True)
 def nothing_to_download(monkeypatch):
     """What hears Arabic is 300 MB, and he would fetch it as soon as the voice loop starts."""
     monkeypatch.setattr("jarvis.main._arabic_ears", lambda brain: None)

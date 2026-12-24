@@ -138,8 +138,6 @@ class PhoneAlerts:
         self._key = None
         self._passes: dict[str, tuple[float, str]] = {}
         self._trouble = 0.0            # until when he speaks instead, as sending failed
-        self._sending = 0
-        self._settled = 0.0
         self._lock = threading.Lock()
 
     # ---------- what is kept, in the phone's file ----------
@@ -205,25 +203,13 @@ class PhoneAlerts:
         return self.ready() and bool(self.left())
 
     # ---------- sending ----------
-    def sending(self) -> bool:
-        """A return waits for the result, including a moment for the owner to put a failed alert back."""
-        with self._lock:
-            return bool(self._sending or self.clock() < self._settled)
-
     def send(self, text: str, short: str = "", lasts: int = KEEP_TRYING) -> bool:
         """Whether a phone was sent it: one is enough. short: what to say where others may see it."""
         text = short or (text if self.words else f"I have something for you, {self.phone.user}. Open me to see it.")
-        with self._lock:
-            self._sending += 1
-        try:
-            if any(self._to(p, text, lasts) for p in self._phones()[:2]):
-                return True
-            self._trouble = self.clock() + AFTER_TROUBLE
-            return False
-        finally:
-            with self._lock:
-                self._sending -= 1
-                self._settled = self.clock() + 1
+        if any(self._to(p, text, lasts) for p in self._phones()[:2]):
+            return True
+        self._trouble = self.clock() + AFTER_TROUBLE
+        return False
 
     def _to(self, phone: dict, text: str, lasts: int = KEEP_TRYING) -> bool:
         push = phone.get("push")

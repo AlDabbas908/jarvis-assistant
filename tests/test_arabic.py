@@ -116,6 +116,65 @@ def test_silence_and_a_failure_change_nothing(monkeypatch, tmp_path):
     assert t(np.zeros(16000, dtype=np.float32)) == "Shoe Lisa."
 
 
+def test_the_ears_wait_until_arabic_is_wanted_and_go_again_if_it_was_not(monkeypatch, tmp_path):
+    from jarvis import arabic_ears
+
+    made, says = [], [""]
+    monkeypatch.setattr(arabic_ears, "Nano", lambda folder: made.append(1) or (lambda audio: says[0]))
+    monkeypatch.setattr(arabic_ears, "LET_GO", 0.05)
+    (tmp_path / "ears").mkdir()
+    (tmp_path / "ears" / "config.json").write_text("{}")
+    e = ArabicEars(tmp_path)
+    e.get_ready()
+    assert e.ready and not made
+    assert e(np.zeros(16000, dtype=np.float32)) == "" and made == [1]
+    e._leaving.join(5)
+    assert e._model is None
+    says[0] = "شو الساعة"
+    assert e(np.zeros(16000, dtype=np.float32)) == "شو الساعة" and made == [1, 1]
+    e(np.zeros(16000, dtype=np.float32))
+    assert e._leaving is None and e._model  # someone who speaks Arabic keeps it
+    again = ArabicEars(tmp_path, light=None)
+    monkeypatch.setattr("psutil.virtual_memory", lambda: types.SimpleNamespace(total=32e9))
+    again.get_ready()
+    assert again._model  # and has it from the start the next time
+
+
+def test_the_arabic_voice_loads_when_an_answer_in_arabic_is_coming(monkeypatch, tmp_path):
+    from jarvis import arabic_voice
+    from jarvis.arabic_ears import spoken_lately
+
+    def load(self):
+        self._speak, self._model = lambda model, text, voice, speed: np.ones(3), types.SimpleNamespace(meta={"sample_rate": 24000})
+    monkeypatch.setattr(arabic_voice.ArabicVoice, "_load", load)
+    (tmp_path / "voice").mkdir()
+    (tmp_path / "voice" / "done").write_text("")
+    v = arabic_voice.ArabicVoice(tmp_path)
+    v.get_ready()
+    a = arabic()
+    a.voice = v
+    assert v.ready and v._model is None
+    a.dress("what's the time?", None, None)
+    assert v._model is None
+    a.dress(quickly("شو الساعة"), None, None)
+    assert len(v.make("مرحبا", 24000)) == 3 and spoken_lately(tmp_path)
+    again = arabic_voice.ArabicVoice(tmp_path)
+    again.get_ready()
+    assert again._model
+
+
+def test_an_arabic_voice_that_will_not_load_leaves_him_english(monkeypatch, tmp_path):
+    from jarvis import arabic_voice
+
+    monkeypatch.setattr(arabic_voice.ArabicVoice, "_load", lambda self: 1 / 0)
+    v = arabic_voice.ArabicVoice(tmp_path)
+    v.ready, a = True, arabic()
+    a.voice = v
+    with pytest.raises(ZeroDivisionError):
+        v.make("مرحبا", 24000)
+    assert not v.ready and not a.wants(quickly("شو الساعة"))
+
+
 def test_his_own_arabic_is_an_echo():
     said = ["الساعة ستة إلا ربع سيدي.", "حاضر سيدي."]
     assert is_echo("الساعه سته الا ربع", said) and not is_echo("شغل موسيقى لو سمحت", said)

@@ -111,7 +111,7 @@ _SKIP = {"dictation", "copied", "selection", "quiz", "debate", "chess", "note_ad
          "research", "page_watch", "shown",  # a question to look up
          "lesson",
          "trackers",  # trackers.py keeps those
-         "school_bag", "agreed"}  # school_bag.py keeps that
+         "school_bag", "agreed", "trouble"}  # school_bag.py keeps that
 
 
 def _plain(text: str) -> str:

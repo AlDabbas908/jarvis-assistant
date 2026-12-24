@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -170,7 +171,7 @@ class Supervisor:
             job["replaced"] = self._install(job.get("install") or [], job)
             self._save()
             self._put(job["to"], self.dir / "next", job.get("next") or [])
-            self._reinstall(job.get("packages") or [])
+            self._put_back(job.get("packages") or [], job, "to")
             self._check()
         except Exception as e:  # anything at all: he must come back
             self._undo(str(e) if isinstance(e, Failed) else f"{e.__class__.__name__}: {e}")
@@ -231,7 +232,7 @@ class Supervisor:
         news = {"kind": "failed", "do": job.get("do"), "why": why, "from": job.get("from"), "to": job.get("to")}
         try:
             self._put(job["from"], self.dir / "saved" / str(job.get("saved")), job.get("mine") or [])
-            self._reinstall(job.get("replaced") or [])
+            self._put_back(job.get("replaced") or [], job, "from")
         except Exception as e:  # start whatever is there: he may well work, and can say what happened
             news["stuck"] = str(e)
             print(f"That didn't go to plan either: {e}")
@@ -277,20 +278,44 @@ class Supervisor:
         if not wanted:
             return []
         print(f"Installing {', '.join(wanted)}...")
-        plan = json.loads(self._pip("install", "--dry-run", "--quiet", "--report", "-", *wanted))
-        new = {i["metadata"]["name"]: i["metadata"]["version"] for i in plan.get("install", [])}
+        if job.get("release"):  # all of them are in its list, each with what its files must hash to
+            new, listed = dict(x.split("==") for x in wanted), self._listed(job, "to")
+            if missing := [x for x in wanted if "--hash=" not in listed.get(x, "")]:
+                raise Failed(f"Its list doesn't say what {missing[0]} should be, so I didn't install it.")
+        else:
+            plan = json.loads(self._pip("install", "--dry-run", "--quiet", "--report", "-", *wanted))
+            new, listed = {i["metadata"]["name"]: i["metadata"]["version"] for i in plan.get("install", [])}, {}
         have = self._installed()
         if "onnxruntime-gpu" in have:
             new = {n: v for n, v in new.items() if _plain(n) != "onnxruntime"}
         replaced = [f"{n}=={have[_plain(n)]}" for n in new if _plain(n) in have]
         job["replaced"] = replaced  # known before anything changes, in case it is cut off
         self._save()
-        self._reinstall([f"{n}=={v}" for n, v in new.items()])
+        self._reinstall([f"{n}=={v}" for n, v in new.items()], listed)
         return replaced
 
-    def _reinstall(self, exact: list[str]):
-        if exact:
+    def _put_back(self, exact: list[str], job: dict, which: str):
+        """What was there with the version in job[which]. By name if its list doesn't have it, as he was working with it."""
+        listed = self._listed(job, which) if exact and job.get("release") else {}
+        self._reinstall([x for x in exact if x in listed], listed)
+        self._reinstall([x for x in exact if x not in listed])
+
+    def _reinstall(self, exact: list[str], listed: dict | None = None):
+        if exact and listed:
+            path = self.dir / "packages.txt"
+            path.write_text("\n".join(listed[x] for x in exact) + "\n", encoding="utf-8")
+            self._pip("install", "--quiet", "--no-deps", "--only-binary", ":all:", "--require-hashes", "-r", str(path))
+            path.unlink(missing_ok=True)
+        elif exact:
             self._pip("install", "--quiet", "--no-deps", *exact)
+
+    def _listed(self, job: dict, which: str) -> dict[str, str]:
+        """The packages of the version in job[which] as its own list has them, hashes and all: {"numpy==2.1.0": its lines}."""
+        try:
+            text = (self.dir / "versions" / str(job.get(which)) / str(job.get("lock"))).read_text(encoding="utf-8")
+        except OSError:
+            return {}
+        return {m[1]: m[0].rstrip() for m in re.finditer(r"^([A-Za-z0-9][\w.-]*==[\w.!+-]+)[^\n]*(?:\n[ \t]+[^\n]*)*", text, re.M)}
 
     @staticmethod
     def _installed() -> dict[str, str]:

@@ -112,7 +112,7 @@ class Alerts:
         self._seen: dict[str, tuple] | None = None  # each chat's (unread, last, at), as last looked at
         self._waiting: dict[str, dict] = {}  # chat id -> {row, texts, count, at}: not said yet
         self._live = False             # whether the list is being watched now
-        self._held: set[str] = set()   # drop a name from "what did I miss?" if it is read meanwhile
+        self._reporting = set()        # individual alerts currently being spoken in a welcome
         self._told: list[tuple[float, str]] = []  # when, and whose message was said
         self._lock = threading.RLock()
         self._stop, self._wake = threading.Event(), threading.Event()
@@ -259,7 +259,6 @@ class Alerts:
                         p["id"] = r["id"]
                         self._save()
                 if not r["unread"] or r["mine"]:  # read on the phone, or answered
-                    self._held.discard(r["id"])
                     self._waiting.pop(r["id"], None)
                     continue
                 if first or was == now or not self._wants(r):
@@ -267,7 +266,7 @@ class Alerts:
                 more = r["unread"] - (was[0] if was else 0)
                 if more <= 0 and not (again and r["last"] != was[1] and not _NO_MESSAGE.match(r["last"])):
                     continue
-                w = self._waiting.setdefault(r["id"], {"row": r, "texts": [], "count": 0, "at": 0.0})
+                w = self._waiting.setdefault(r["id"], {"row": r, "texts": [], "count": 0, "at": 0.0, "batch": object()})
                 w["row"], w["at"] = r, self.clock()
                 w["count"] += max(1, more)
                 w["texts"].append(r["last"])
@@ -279,38 +278,57 @@ class Alerts:
         """The user has just been told of these another way."""
         with self._lock:
             for r in rows:
-                self._held.discard(r["id"])
                 self._waiting.pop(r["id"], None)
                 if self._seen is not None:
                     self._seen[r["id"]] = (r["unread"], r["last"], r["at"])
 
-    def take_names(self, since: float) -> list[tuple[str, str]]:
-        """For a return. Only the live list knows what is still unread. Never open a chat or arm a reply."""
+    @staticmethod
+    def _notice(w):
+        return w["row"]["id"], w["batch"], w["count"], len(w["texts"])
+
+    def _in_welcome(self, w):
+        # The same batch can grow during speech. Only after we subtract the part heard is the rest ready.
+        return any(batch is w["batch"] for _, batch, _, _ in self._reporting)
+
+    def pending_names(self, since: float):
+        """Preview only the live list. No opening a chat, arming a reply or using up a one-off alert."""
         with self._lock:
             if not self._live:
                 return []
-            rows = [w["row"] for w in self._waiting.values() if w["at"] >= since]
+            names = []
+            for w in self._waiting.values():
+                if w["at"] >= since and not self._in_welcome(w):
+                    r = w["row"]
+                    name = r.get("who") if r["group"] and w["count"] == 1 else None
+                    names.append((self._notice(w), name or r["name"]))
+            return names
+
+    def welcomed(self, keys):
+        with self._lock:
+            rows = []
+            for chat, batch, count, texts in keys:
+                w = self._waiting.get(chat)
+                if not w or w["batch"] is not batch:
+                    continue
+                rows.append(w["row"])
+                if w["count"] == count:
+                    del self._waiting[chat]
+                else:  # another message arrived while speaking
+                    w["count"] -= count
+                    del w["texts"][:texts]
             if rows:
-                self.heard(rows)
-                self._held.update(r["id"] for r in rows)
                 self.people = [p for p in self.people if not (p["once"] and any(self._is(p, r) for r in rows))]
                 self._save()
-            return [(r["id"], (r.get("who") or r["name"]) if r["group"] else r["name"]) for r in rows]
-
-    def still_unread(self, key: str) -> bool:
-        with self._lock:
-            return key in self._held
 
     def due(self) -> dict | None:
         """The next chat to speak up about, or None. Each is returned once."""
         with self._lock:
             if not (self._live and self._waiting) or self.quiet() or self.playing():
                 return None
-            key = next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE), None)
+            key = next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE and not self._in_welcome(w)), None)
             if key is None:
                 return None
             w = self._waiting.pop(key)
-            self._held.discard(key)
             self.people = [p for p in self.people if not (p["once"] and self._is(p, w["row"]))]
             self._told = [t for t in self._told if self.clock() - t[0] < TOGETHER and t[1] != w["row"]["name"]] + [(self.clock(), w["row"]["name"])]
             w["teach"] = self.taught < TEACH and not w["row"]["group"]

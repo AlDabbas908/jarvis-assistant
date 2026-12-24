@@ -9,7 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from ..actions.outlook import Outlook, _when
+from ..actions.outlook import NOT_DONE, Outlook, _when
 from ..actions.pc import ActionError
 from . import ask_to_allow
 
@@ -197,6 +197,7 @@ class MacCalendar(Outlook):
             e.AllDayEvent = True
         if until:
             e.weekly(until)
+        self._acting()
         e.Save()
         return e
 
@@ -210,7 +211,7 @@ class MacCalendar(Outlook):
             until = datetime.fromisoformat(e["until"]) if e.get("until") else None
             self._made(e["subject"], datetime.fromisoformat(e["start"]), e["minutes"], e["location"], e["all_day"], until)
             return f"{e['subject']} is back on your calendar. I had to add it afresh" + (", so the notes that were in it are lost." if e["notes"] else ".")
-        return self._call(back)
+        return self._call(back, undone=NOT_DONE)
 
     # ---------- email ----------
     def _mail(self):

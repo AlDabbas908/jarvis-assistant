@@ -8,22 +8,95 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+from . import online
 
 
 class CodexError(RuntimeError):
     """kind says what went wrong, so Jarvis can say it plainly: "timeout", "login" (signed out),
-    "limit" (ChatGPT usage limit), "model" (not on this plan), "missing" (no Codex CLI) or "other"."""
+    "limit" (ChatGPT usage limit), "model" (not on this plan), "missing" (no Codex CLI), "offline" (no internet),
+    "down" (there is internet, but the service doesn't answer) or "other"."""
 
     service = "ChatGPT"
+    begun = True      # False when the model never got as far as starting, so nothing can be half done
+    before = None     # the CodexError of the other service, if that was asked first and failed too
+    resets_at = None  # for a limit: when it is over (unix time), if that is known
 
     def __init__(self, message: str, kind: str = "other"):
         super().__init__(message)
         self.kind = kind
+
+
+NO_USE = ("timeout", "login", "limit", "missing", "offline", "down")  # asking the same service once more wouldn't help
+# How Codex words a connection that failed. Looked for before "auth", as the address it couldn't reach may have that in it.
+_NO_CONNECTION = re.compile(r"error sending request|waiting for network|connection (?:failed|refused|reset|closed|timed out)|dns error|failed to lookup|network (?:error|is unreachable)|"
+                            r"stream disconnected|os error 1(?:00\d\d|1\d)|timed out", re.I)
+
+
+def couldnt_connect(why: str) -> str:
+    """The kind of a failure to get through, or "" if it was something else."""
+    if not _NO_CONNECTION.search(why) or re.search(r"\blimit|\b4(?:01|29)\b", why, re.I):
+        return ""
+    return "down" if online.reachable() else "offline"
+
+
+class Patience:
+    """How long a model that says nothing is waited for. Its own program doesn't say that there is no internet: it tries again
+    and again, for minutes or for ever, and he would be saying "still on it" all that while."""
+
+    LOOK = 3.0          # seconds between looks
+    QUIET = 6.0         # this long without a word from it, and he looks whether there is internet
+    RETRYING = 8.0      # this long after its first failed try, it is given up on
+    BEGIN = {"low": 25.0, "medium": 45.0}  # to begin at all, by effort. Usually it takes a few
+    BEGIN_HARD = 90.0
+
+    def __init__(self, error, service: str, effort: str = "low", job: bool = False):
+        """error: the exception to raise, CodexError or one like it. job: one that may be quiet for long, as it waits for the
+        user's yes or works with an app, so it is only given up on when its program says for a minute that it can't get through."""
+        self.error, self.service, self.first = error, service, self.BEGIN.get(effort, self.BEGIN_HARD)
+        self.job = job
+        if job:
+            self.first, self.QUIET, self.RETRYING = float("inf"), float("inf"), 60.0
+        self.begun, self._gone = False, 0
+        self._started = self._heard = time.monotonic()
+        self._trouble_since: float | None = None
+
+    def heard(self):
+        """Something came from the model itself."""
+        self.begun, self._gone, self._heard, self._trouble_since = True, 0, time.monotonic(), None
+
+    def trouble(self, why: str = "", kind: str = "down"):
+        """Its program says that it couldn't get through and is trying again."""
+        now = time.monotonic()
+        first, self._trouble_since = self._trouble_since is None, self._trouble_since or now
+        given_long_enough = not first and now - self._trouble_since >= self.RETRYING
+        if (given_long_enough or not self.job) and not online.reachable():
+            self._give_up("offline", why)
+        if given_long_enough:
+            self._give_up(kind, why)
+
+    def look(self):
+        """Call it whenever nothing came for LOOK seconds. Raises once there is no use in waiting."""
+        now = time.monotonic()
+        if now - self._heard >= self.QUIET:
+            self._gone = 0 if online.reachable() else self._gone + 1
+            if self._gone >= 2:  # twice, as a connection can blink
+                self._give_up("offline")
+        if not self.begun and now - self._started >= self.first or self._trouble_since and now - self._trouble_since >= 2 * self.RETRYING:
+            self._give_up("down")
+
+    def _give_up(self, kind: str, why: str = ""):
+        said = "There is no internet connection." if kind == "offline" else f"{self.service} isn't answering."
+        e = self.error(f"{said} {why}".strip(), kind)
+        e.begun = self.begun
+        raise e
 
 
 def _installed_at() -> Path:
@@ -72,7 +145,7 @@ def run_codex(
                           command=command, timeout=timeout, output_schema=output_schema,
                           service_tier=service_tier, images=images)
     except CodexError as e:
-        if not service_tier or e.kind in ("timeout", "login", "limit", "missing"):
+        if not service_tier or e.kind in NO_USE:
             raise  # standard speed wouldn't help, and would only double the wait
         return _run_codex(prompt, model=model, effort=effort, sandbox=sandbox, workdir=workdir,
                           command=command, timeout=timeout, output_schema=output_schema, images=images)
@@ -94,6 +167,7 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             "-c", f"model_reasoning_effort={effort}",
             *(["-c", f"service_tier={service_tier}"] if service_tier else []),
             "-c", "apps._default.default_tools_approval_mode=prompt",  # as in codex_server.NO_APPS
+            *(x for f in ("shell_tool", "unified_exec") if sandbox == "read-only" for x in ("-c", f"features.{f}=false")),  # and NO_COMMANDS
             "--sandbox", sandbox,
             "--skip-git-repo-check",
             "--ephemeral",
@@ -128,7 +202,10 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()[-5:]
             hint, kind = "", "other"
             joined = "\n".join(detail).lower()
-            if "login" in joined or "auth" in joined or "401" in joined:
+            kind = couldnt_connect(joined) or kind
+            if kind != "other":
+                pass
+            elif "login" in joined or "auth" in joined or "401" in joined:
                 hint, kind = " Run `codex login` and sign in with ChatGPT.", "login"
             elif "limit" in joined or "429" in joined:
                 hint, kind = " You may have hit your ChatGPT plan's usage limit. Run `codex` then `/status` to check.", "limit"

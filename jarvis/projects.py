@@ -144,7 +144,10 @@ class Projects:
         self.model, self.confirm, self.report_back = model, confirm, report_back
         self.published = published
         self.announce = None  # says a line out loud unprompted; set by main
-        self.hold_answer = lambda name, stop: False  # a return needs only the name, never the answer
+        self.hold_answer = lambda: False  # only during the short pause on return
+        self._lock = threading.RLock()
+        self._reporting = set()
+        self._answers: dict[str, threading.Event] = {}  # the answer itself stays on the watching thread
         self.meanwhile = None  # says that he is going ahead, while a message is on its way; set by main
         self._last: tuple[Project, float] | None = None  # the project last talked about
         self._mention: tuple[Project, float] | None = None  # and the one last mentioned
@@ -466,8 +469,7 @@ class Projects:
                 if stop.is_set():
                     return
                 if NOT_YET not in said.upper():
-                    if not self.hold_answer(p.name, stop):
-                        self.announce(f"The {p.name} project has answered. {said}")
+                    self._answer(p.name, stop, said)
                     return
             if stop.is_set():
                 return
@@ -485,10 +487,30 @@ class Projects:
         if stop:
             stop.set()
 
-    def waiting_for(self, name: str) -> bool:
-        """A reply held for later is no longer news after a direct question about the project."""
-        stop = self._watching.get(name)
-        return stop is not None and not stop.is_set()
+    def _answer(self, name, stop, said):
+        """Keep the usual announcement unless the user actually hears the project's name another way."""
+        if self.hold_answer():
+            with self._lock:
+                self._answers[name] = stop
+            while True:
+                with self._lock:
+                    if stop.is_set() or (id(stop) not in self._reporting and not self.hold_answer()):
+                        if self._answers.get(name) is stop:
+                            del self._answers[name]
+                        break
+                stop.wait(0.1)
+        if not stop.is_set():
+            self.announce(f"The {name} project has answered. {said}")
+
+    def pending_answers(self):
+        with self._lock:
+            return [(id(stop), name) for name, stop in self._answers.items() if not stop.is_set()]
+
+    def welcomed(self, keys):
+        with self._lock:
+            for stop in self._answers.values():
+                if id(stop) in keys:
+                    stop.set()
 
 
 def _gone(e: CodexError) -> bool:

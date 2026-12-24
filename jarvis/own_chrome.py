@@ -22,6 +22,9 @@ KEEP_SECONDS = 180  # how long a page asked to be kept stays open for the next r
 OPEN_ALREADY = "My own Chrome window is open, and I can't look while it is. Close it, then ask me again."
 
 
+BUSY_SECONDS = 150  # the longest anything waits for its turn: more than any one thing in it takes
+
+
 class ChromeError(RuntimeError):
     """Something Jarvis can say out loud."""
 
@@ -112,7 +115,8 @@ class OwnChrome:
             with self._count:
                 self._asking += 1
         try:
-            self._lock.acquire()
+            if not self._lock.acquire(timeout=-1 if patient else BUSY_SECONDS):
+                raise ChromeError("My own Chrome has been busy with something else for minutes, so I haven't done that. Try again in a moment.")
         finally:
             if not patient:
                 with self._count:

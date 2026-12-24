@@ -1,5 +1,5 @@
 # Makes a release: the installers for Windows and Mac, tried out on a real Windows machine, and put on the releases page as a DRAFT.
-# Friends see it, and their Jarvis offers it as an update, only once someone presses Publish on that draft.
+# People see it, and their Jarvis offers it as an update, only once someone presses Publish on that draft.
 #
 # Actions, release, Run workflow, with a version like 1.0.0. Free in a public repository. In a private one it costs about 10 cents of
 # the monthly allowance, and with the Mac ticked about 50.

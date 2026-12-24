@@ -55,7 +55,6 @@ class GameMode:
         self.on_change: list = []        # called with `playing` whenever it changes; use watch() to add one
         self.say = None                  # says a line out loud unprompted; set by main
         self.may_say = lambda: True      # ending a game can coincide with locking or leaving the PC
-        self.more_news = lambda: ""      # things held on returning during a game
         self.captions = None             # his answers over the game (hud/captions.py); set by main
         self._forced: bool | None = None  # the user said on or off
         self._game: tuple[str, int] | None = None  # the game noticed, and its process
@@ -97,6 +96,7 @@ class GameMode:
 
     def _set(self, playing: str | None):
         if playing == self.playing:
+            self._tell_news()  # a game that ended during a call or at night gets another chance every look
             return
         self.playing = playing
         print(f"(game mode on: {playing})" if playing else "(game mode off)")
@@ -105,10 +105,21 @@ class GameMode:
                 fn(playing)
             except Exception as e:
                 print(f"[game mode] {e.__class__.__name__}: {e}")
-        if not playing and self.say and self.may_say():
-            news = self.news()
-            if news:
-                self.say(news)
+        self._tell_news()
+
+    def _tell_news(self):
+        if self.playing or not self._news or not self.say or not self.may_say():
+            return
+        with self._lock:
+            if self.playing or not self._news:
+                return  # they may just have asked for it
+            kept, self._news = self._news, []
+        try:
+            self.say(self._words(kept))
+        except Exception:
+            with self._lock:
+                self._news[:0] = kept
+            raise
 
     def off_limits(self) -> str | None:
         """The game on the screen, if an anti-cheat watches over it: some report any window on top of the game, and a ban can't be
@@ -140,10 +151,9 @@ class GameMode:
         """What was kept, as one thing to say, and forget it."""
         with self._lock:
             kept, self._news = self._news, []
-        if more := self.more_news():
-            kept.append(more)
-        if not kept:
-            return None
+        return self._words(kept) if kept else None
+
+    def _words(self, kept: list[str]) -> str:
         return f"While you were playing, {self.user}: {' '.join(kept)}"
 
     def rule(self) -> str:

@@ -208,6 +208,7 @@ class Receipt:
     who: str
     result: str
     words: str
+    key: object = field(default_factory=object, repr=False, compare=False)
 
 
 class Marks:
@@ -282,6 +283,8 @@ class Later:
         self.free = lambda: True            # nothing else is going on
         self.away = lambda: False
         self.reached = lambda: False        # though away, what he says goes to their phone
+        self.reserved = lambda: False       # a short pause in telling, never in sending
+        self._reporting = set()
         # And shared.py, with a second computer:
         self.linked = lambda: False
         self.where = lambda home: ""        # "your Mac", if that is where it is sent from
@@ -599,60 +602,54 @@ class Later:
         self._tell_news()
         return held or bool(self._news)
 
-    def take_results(self, since: float) -> list[tuple[str, str, str]]:
-        """Only names and outcomes, never the draft. A missed time still needs a separate, explicit yes."""
+    def pending_results(self, since: float):
+        """Only names and outcomes. A missed time still needs a separate, explicit yes."""
         with self._lock:
             now = self.now()
             slept = now - self._ticked > SLEPT  # a return can beat the first tick after waking
-            receipts = [r for r in self._news if r.who and r.at.timestamp() >= since]
-            self._news = [r for r in self._news if r not in receipts]
-            found = [(r.result, r.who, "") for r in receipts]
-            changed = False
+            found = [(r.key, r.result, r.who) for r in self._news if r.who and r.at.timestamp() >= since]
             for item in self.items:
                 if not item.mine or item.at > now or item.at.timestamp() < since or item.asked or item.asked_at:
                     continue
                 if item.ask or item.app == "discord" or item.at < self._since or now - item.at > LATE_OK or (slept and item.at < now):
                     if item.id not in self._told:
-                        found.append(("missed", item.who, item.id))
-                    item.asked_at = now.isoformat()  # don't follow the welcome by reading it aloud
-                    changed = True
+                        found.append((item.id, "missed", item.who))
                 elif item.tried:
-                    found.append(("waiting", item.who, item.id))
-            if changed:
-                self._save()
+                    found.append((item.id, "waiting", item.who))
             return found
 
-    def still_due(self, key: str) -> bool:
+    def welcomed(self, keys):
+        """Only a receipt can be finished here. Leave every unsent item and its ask time alone."""
         with self._lock:
-            item = self.get(key)
-            return bool(item and item.mine and not item.asked and item.at <= self.now())
+            self._news = [r for r in self._news if r.key not in keys]
 
     def _tell_news(self):
         """How it went: aloud, on their phone when they are out, or else once they are back."""
-        if not self._news or self.tell is None or (self.away() and not self.reached()):
+        if not self._news or self.tell is None or self.reserved() or (self.away() and not self.reached()):
             return
         with self._lock:
-            news, self._news = self._news, []
-        if news and self.tell(" ".join(r.words for r in news)) is False:
-            with self._lock:
-                self._news[:0] = news
+            news = [r for r in self._news if r.key not in self._reporting]
+            self._news = [r for r in self._news if r.key in self._reporting]
+        if news:
+            self.tell(" ".join(r.words for r in news))
 
     def _overdue_there(self, item: Item, now: datetime):
         """One the other computer was to send. It alone does so, or asks, but the user should know when it seems to be off."""
-        if item.id in self._told or now - item.at < LATE_OK / 3 or self.hears(item.home) or self.tell is None or (self.away() and not self.reached()):
+        if item.id in self._told or now - item.at < LATE_OK / 3 or self.hears(item.home) or self.tell is None or self.reserved() or (self.away() and not self.reached()):
             return
-        line = (f"Your {item.called} was to go {_was(item.at, now)} from {self.where(item.home) or 'your other computer'}, {self.user}, and I can't reach that one, "
-                "so I can't tell whether it went. If it wasn't running, I'll ask you there once it is.")
-        if self.tell(line) is not False:
-            self._told.add(item.id)
+        self._told.add(item.id)
+        self.tell(f"Your {item.called} was to go {_was(item.at, now)} from {self.where(item.home) or 'your other computer'}, {self.user}, and I can't reach that one, "
+                  "so I can't tell whether it went. If it wasn't running, I'll ask you there once it is.")
 
     def _ask_about(self, item: Item, now: datetime) -> bool:
         """It didn't go at its time: read it out and ask. Returns whether that is still to be done."""
         if item.asked >= ASKS or item.asked_at and now - datetime.fromisoformat(item.asked_at) < ASK_AGAIN:
             return False
+        if self.reserved() or item.id in self._reporting:
+            return True
         if self.tell and self.away() and self.reached() and item.id not in self._told:
-            if self.tell(f"{self._why(item, now)} I'll ask you about it when you're back.") is not False:
-                self._told.add(item.id)
+            self._told.add(item.id)
+            self.tell(f"{self._why(item, now)} I'll ask you about it when you're back.")
         if self.tell is None or self.away() or not self.free() or self.runner.awaiting():
             return True
         with self._lock:

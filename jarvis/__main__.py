@@ -1,6 +1,8 @@
 import os
 import sys
 
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")  # before numpy: it sets aside 32 MB for each thread, and nothing here is quicker with more
+
 from . import release, supervisor
 
 release.get_ready()

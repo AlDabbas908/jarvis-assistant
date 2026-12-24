@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 
 mode = os.environ.get("FAKE_CLAUDE", "ok")
 
@@ -34,6 +35,11 @@ elif mode == "limit":
 elif mode == "login":
     out(type="result", subtype="success", is_error=True, result="Not logged in · Please run /login")
 elif mode == "hang":
+    sys.stdin.read()
+elif mode == "retry":  # it can't get through, and says so before each new try
+    for n in range(1, 11):
+        out(type="system", subtype="api_retry", attempt=n, max_retries=10, retry_delay_ms=500, error_status=None, error=os.environ.get("FAKE_ERROR", "unknown"))
+        time.sleep(0.1)
     sys.stdin.read()
 elif mode == "asks":  # may I use these tools?
     if os.environ.get("MCP_CONNECTION_NONBLOCKING") != "false":

@@ -1,5 +1,7 @@
 """A made-up Downloads and a made-up bin. Nothing reaches the owner's files or the Shell."""
 import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -535,6 +537,21 @@ def test_mac_uses_finders_trash_api_with_no_fallback(folder, monkeypatch):
     with pytest.raises(OSError):
         recycle(f)
     assert f.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS itself")
+def test_mac_leaves_open_and_invisible_files_alone(folder):
+    from jarvis.mac.downloads import available, finder_info
+
+    f = put(folder, "name.pdf")
+    assert finder_info(f) == b"" and available(f) is None
+    with open(f, "rb"), pytest.raises(OSError):
+        available(f)
+    subprocess.run(["xattr", "-wx", "com.apple.FinderInfo", "00" * 8 + "40" + "00" * 23, str(f)], check=True)
+    with pytest.raises(OSError):
+        available(f)
+    with pytest.raises(OSError):
+        finder_info(folder / "gone.pdf")
 
 
 def test_wrong_files_cannot_be_restored_from_a_damaged_journal(brain, folder, tmp_path):
