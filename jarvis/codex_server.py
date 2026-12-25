@@ -41,6 +41,7 @@ JUST_THE_JOB = {**{f"features.{name}": False for name in _NOT_NEEDED}, "web_sear
 # read and searched for. Work on files has a route of its own (workspace-write).
 NO_COMMANDS = {"features.shell_tool": False, "features.unified_exec": False}
 JOB_RULES = ("You do one small job at a time for a voice assistant. You have no tools and need none: all you need is in the message. "
+             "Actions it lists are carried out for you on the user's own computer, with their own apps, so never answer that you would need access, a plugin or a file for one. "
              "Reply with only the JSON it asks for.")  # asking for it on one line saved no time, and made its plans worse
 START, ANSWER = 40, 20  # seconds for it to start, and to answer anything that needs no model
 EXEC_SECONDS = 90  # the longest a quick question takes through `codex exec`, which gives no sign of life

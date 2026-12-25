@@ -311,9 +311,14 @@ def test_the_limit_is_reached_and_it_goes_on_later(tmp_path, notes):
     it, model, _ = make(tmp_path)
     model.fail = [None, None, CodexError("limit", "limit")]
     it.handle("build me a vault for biology from my bio notes folder")
-    assert done(it)["state"] == "failed" and it.library.vaults() == ["Biology"]
-    said = it._tell(it.jobs[-1])
-    assert "has reached its limit" in said and "1 of 4 topics" in said and "carry on with the Biology vault" in said
+    end = time.time() + 20
+    while not it.jobs[-1].get("put_off") and time.time() < end:
+        time.sleep(0.01)
+    assert it.jobs[-1]["state"] == "waiting" and it.library.vaults() == ["Biology"]
+    said, it._late = [], lambda: False  # whatever the hour is here
+    it.announce = lambda text, card=None: said.append(text)
+    it.tell()
+    assert "used up for now" in said[0] and "your Biology vault waits" in said[0]
     shutil.rmtree(notes)  # what it needs is in the vault by now
     again, model, _ = make(tmp_path)
     assert "Carrying on with your Biology vault" in again.handle("carry on with the biology vault")

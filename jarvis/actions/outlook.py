@@ -24,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from .pc import IS_WINDOWS, ActionError, NotSent
+from .. import corrections
+from .pc import IS_WINDOWS, ActionError, NotSent, WhichOne
 
 DELETED, OUTBOX, SENT, INBOX, CALENDAR, DRAFTS = 3, 4, 5, 6, 9, 16
 MAIL_ITEM, APPOINTMENT_ITEM = 0, 1
@@ -79,6 +80,15 @@ def _clean_body(text: str, limit: int = 700) -> str:
     text = re.sub(r"<[^>]+>|https?://\S+", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "..."
+
+
+def _address(entry) -> str:
+    """The address as others know it: one in the school's own system is kept under another name."""
+    if getattr(entry, "Type", "") == "EX":
+        person = entry.GetExchangeUser()
+        if person is not None and person.PrimarySmtpAddress:
+            return person.PrimarySmtpAddress
+    return entry.Address
 
 
 def _sender(mail) -> str:
@@ -360,6 +370,10 @@ class Outlook:
         except Exception:
             return False
 
+    def connection(self) -> int:
+        """How Outlook stands with the mail server, starting it if it is closed: 100 and 200 are set to work offline, 300 and 400 not connected."""
+        return int(self._call(lambda: self._outlook().GetNamespace("MAPI").ExchangeConnectionMode))
+
     # ---------- reading ----------
     def unread(self, count: int = 5) -> str:
         return self._call(self._unread, max(1, min(count or 5, 10)))
@@ -427,27 +441,11 @@ class Outlook:
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         """Emails that came after `since` and weren't replied to, the newest of each conversation, newest first, as {id, sender,
         address, subject, at, body}. Without mailing lists and senders that take no reply. None is marked as read."""
-        def prop(m, name):
-            try:
-                return m.PropertyAccessor.GetProperty(name)
-            except Exception:  # how Outlook says there isn't one
-                return None
-
-        def talk(m) -> str:
-            return getattr(m, "ConversationID", "") or re.sub(r"^(?:(?:re|fw|fwd)\s*:\s*)+", "", (m.Subject or "").strip().lower())
+        prop, talk = self._prop, self._talk
 
         def get():
             self._catch_up()
-            answered, seen, found = {}, set(), []
-            sent = self._folder(SENT).Items
-            sent.Sort("[SentOn]", True)
-            for i in range(1, min(sent.Count, FAR_BACK) + 1):
-                m = sent.Item(i)
-                if getattr(m, "Class", 43) != 43:
-                    continue
-                if _naive(m.SentOn) < since:
-                    break
-                answered.setdefault(talk(m), _naive(m.SentOn))
+            answered, seen, found = self._written(since), set(), []
             items = self._folder(INBOX).Items
             items.Sort("[ReceivedTime]", True)
             for i in range(1, min(items.Count, FAR_BACK) + 1):
@@ -466,6 +464,160 @@ class Outlook:
                 found.append(self._whole(m, at))
             return found
         return self._call(get)
+
+    @staticmethod
+    def _prop(m, name: str):
+        try:
+            return m.PropertyAccessor.GetProperty(name)
+        except Exception:  # how Outlook says there isn't one
+            return None
+
+    @staticmethod
+    def _talk(m) -> str:
+        """Which conversation an email belongs to."""
+        return getattr(m, "ConversationID", "") or re.sub(r"^(?:(?:re|fw|fwd)\s*:\s*)+", "", (m.Subject or "").strip().lower())
+
+    def _written(self, since: datetime) -> dict:
+        """The conversations the user has written in after `since`, and when they last did."""
+        last, sent = {}, self._folder(SENT).Items
+        sent.Sort("[SentOn]", True)
+        for i in range(1, min(sent.Count, FAR_BACK) + 1):
+            m = sent.Item(i)
+            if getattr(m, "Class", 43) != 43:
+                continue
+            if _naive(m.SentOn) < since:
+                break
+            last.setdefault(self._talk(m), _naive(m.SentOn))
+        return last
+
+    # ---------- the whole inbox in one go (inbox.py) ----------
+    def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
+        """The emails that came after `since`, newest first, as `unanswered` gives them and with {bulk, important, unread, answered, mine, newest, elsewhere}.
+        bulk: from a mailing list. important: the sender or the user marked it so. mine: the user has written in that conversation.
+        newest: nothing newer came in it. elsewhere: the address a reply would go to, if it isn't the sender's. None is marked as read."""
+        def get():
+            self._catch_up()
+            wrote, seen, found = self._written(since), set(), []
+            items = self._folder(INBOX).Items
+            items.Sort("[ReceivedTime]", True)
+            for i in range(1, min(items.Count, FAR_BACK) + 1):
+                m = items.Item(i)
+                if getattr(m, "Class", 43) != 43:
+                    continue
+                at, about = _naive(m.ReceivedTime), self._talk(m)
+                if at < since or len(found) >= most:
+                    break
+                found.append({**self._whole(m, at), "bulk": bool(self._prop(m, LIST_UNSUBSCRIBE)), "important": getattr(m, "Importance", 1) == 2 or getattr(m, "FlagStatus", 0) == 2,
+                              "unread": bool(getattr(m, "UnRead", False)), "answered": wrote.get(about, datetime.min) >= at or self._prop(m, LAST_VERB) in REPLIED,
+                              "mine": about in wrote, "newest": about not in seen, "elsewhere": self._elsewhere(m)})
+                seen.add(about)
+            return found
+        return self._call(get)
+
+    @staticmethod
+    def _elsewhere(m) -> str:
+        own = (getattr(m, "SenderEmailAddress", "") or "").lower()
+        try:
+            to = [m.ReplyRecipients.Item(i).Address or "" for i in range(1, m.ReplyRecipients.Count + 1)]
+        except Exception:
+            return ""  # _write_answer looks again
+        return next((a for a in to if a.lower() != own), "")
+
+    def _still_in_inbox(self, mail: dict):
+        """The very email that was shown to the user, if it is still there."""
+        m = self._by_id(mail["id"])
+        if m.Parent.EntryID != self._folder(INBOX).EntryID or (m.Subject or "") != mail["subject"] or _naive(m.ReceivedTime) != mail["at"]:
+            raise ActionError("it isn't in your inbox any more")
+        return m
+
+    def answer(self, mail: dict, body: str) -> str:
+        """Send this as the reply to that email, and to nobody but its sender: "sent", "waiting" (in the Outbox) or "" (not known).
+        Another email being written is left alone. Raises ActionError when nothing has gone."""
+        try:
+            kept = self._call(self._write_answer, mail, body)
+        except ActionError:
+            raise
+        except Exception as e:  # nothing goes before send_kept
+            raise ActionError("Outlook wouldn't let me write it") from e
+        try:
+            return self.send_kept(kept)
+        except NotSent as wrong:
+            try:
+                self._call(lambda: self._kept_mail(kept).Delete())  # one of his left in Drafts would look half-written by the user
+            except Exception as e:
+                print(f"[outlook] a reply that didn't go is still in Drafts: {e.__class__.__name__}")
+                raise wrong
+            raise NotSent("Outlook wouldn't send it, so I threw my draft away", again=False) from wrong
+
+    def _write_answer(self, mail: dict, body: str) -> dict:
+        m = self._still_in_inbox(mail)
+        if self._prop(m, LAST_VERB) in REPLIED:
+            raise ActionError("you've answered it since")
+        r = m.Reply()
+        to = [(r.Recipients.Item(i).Address or "").lower() for i in range(1, r.Recipients.Count + 1)]
+        if to != [(m.SenderEmailAddress or "").lower()]:
+            r.Close(1)
+            raise ActionError("the reply would go to another address than it came from")
+        self._above(r, body, r.HTMLBody if r.BodyFormat == 2 else r.Body)
+        self._acting()
+        r.Save()
+        return {"kept": [r.EntryID, r.Parent.StoreID], "to": r.To or "", "subject": r.Subject or "", "all": r.Body or ""}
+
+    def _place(self, name: str, make: bool = False):
+        """The user's folder of this name, in the inbox or beside it. make: in the inbox, if there is none."""
+        inbox = self._folder(INBOX)
+        for folders in (inbox.Folders, inbox.Parent.Folders):
+            for i in range(1, folders.Count + 1):
+                if folders.Item(i).Name.strip().lower() == name.lower():
+                    return folders.Item(i)
+        return inbox.Folders.Add(name) if make else None
+
+    def put_away(self, mails: list[dict], folder: str, go_on=lambda: True) -> tuple[list[dict], list[tuple[dict, str]], str]:
+        """Move these out of the inbox, one by one while go_on(). Returns what put_back() needs for each one moved, (email, why) for each that wasn't,
+        and where they are, in words. Nothing is deleted or marked as read."""
+        def move(mail):
+            m = self._still_in_inbox(mail)
+            to = self._place(folder, make=True)
+            self._acting()
+            there = m.Move(to)
+            return {"id": there.EntryID, "subject": mail["subject"], "at": mail["at"].isoformat(), "sender": mail["sender"]}
+        moved, left = [], []
+        for mail in mails:
+            if not go_on():
+                left.append((mail, "you stopped me"))
+                continue
+            if self.is_stuck:  # no use waiting for it once for each
+                left.append((mail, "Outlook isn't answering"))
+                continue
+            try:
+                moved.append(self._call(move, mail))
+            except Exception as e:
+                left.append((mail, "Outlook stopped answering, so I can't tell whether it moved" if self.is_stuck and not isinstance(e, NotSent) else
+                             str(e) if isinstance(e, ActionError) else "Outlook wouldn't move it"))
+        return moved, left, f"your {folder} folder"
+
+    def put_back(self, moved: list[dict], folder: str) -> list[dict]:
+        """Back into the inbox. Returns those that aren't where he put them any more."""
+        def back(e):
+            place = self._place(folder)
+            fits = lambda x: _naive(x.ReceivedTime).isoformat() == e["at"] and _sender(x) == e["sender"]  # an id can change when Outlook syncs
+            item = self._among(place, e["subject"], 43, fits) if place else None
+            if item is None:
+                return False
+            self._acting()
+            item.Move(self._folder(INBOX))
+            return True
+        left, done = [], 0
+        for e in moved:
+            try:
+                there = self._call(back, e, undone=NOT_DONE)
+            except ActionError:
+                if not done:
+                    raise
+                there = False
+            done += bool(there)
+            left += [] if there else [e]
+        return left
 
     def _find(self, query: str, count: int, which: int = INBOX):
         items = self._folder(which).Items
@@ -669,12 +821,7 @@ class Outlook:
             r = m.ReplyAll() if everyone else m.Reply()
             self._reply_of, self._files = (m.EntryID, r.HTMLBody if r.BodyFormat == 2 else r.Body, bool(everyone)), self._carry(other, r) if other is not None else []
         quoted = self._reply_of[1]
-        if r.BodyFormat == 2:  # HTML: put the reply above the quoted email
-            text = html.escape(body).replace("\n", "<br>")
-            r.HTMLBody = re.sub(r"(?i)(<body[^>]*>)", lambda b: f"{b.group(1)}<div>{text}</div><br>", quoted, count=1) \
-                if re.search(r"(?i)<body", quoted) else f"<div>{text}</div><br>" + quoted
-        else:
-            r.Body = body + "\n\n" + quoted
+        self._above(r, body, quoted)
         self._put(r, show or (other is not None and self._kept is None))
         if other is not None:
             self._acting()
@@ -682,6 +829,16 @@ class Outlook:
         if self._kept is None:
             return f"Your reply to {_sender(m)} is open on screen. Shall I send it?"
         return f"Your reply{' to everyone' if everyone else ''} to {_sender(m)}{f', about {m.Subject}' if m.Subject else ''}. {_gist(body)} Shall I send it?"
+
+    @staticmethod
+    def _above(r, body: str, quoted: str):
+        """Put the reply above the email it answers."""
+        if r.BodyFormat == 2:  # HTML
+            text = html.escape(body).replace("\n", "<br>")
+            r.HTMLBody = re.sub(r"(?i)(<body[^>]*>)", lambda b: f"{b.group(1)}<div>{text}</div><br>", quoted, count=1) \
+                if re.search(r"(?i)<body", quoted) else f"<div>{text}</div><br>" + quoted
+        else:
+            r.Body = body + "\n\n" + quoted
 
     def _carry(self, old, new) -> list[str]:
         """Put the files Jarvis attached to one email on another. Returns their names."""
@@ -822,7 +979,8 @@ class Outlook:
     def _read_address(self) -> dict | None:
         try:
             mail = self._still_open() if self._kept and self._draft is self._shown else self._draft
-            return {"to": mail.To or "", "subject": mail.Subject or ""}
+            copies = getattr(mail, "CC", "") or ""
+            return {"to": mail.To or "", "subject": mail.Subject or "", **({"cc": copies} if isinstance(copies, str) and copies else {})}
         except Exception:  # as it was when he wrote it
             d = self._drafted
             return {"to": d.to, "subject": d.subject} if d else None
@@ -1020,6 +1178,55 @@ class Outlook:
             self._push(sending)
         return {"sent": "sent", "outbox": "waiting"}.get(sending.state, "")
 
+    # ---------- written and sent by himself (errand_post.py) ----------
+    def whose(self, name: str) -> tuple[str, str]:
+        """(address, name) of someone, from the address book or the emails they have sent. Raises WhichOne when several fit."""
+        return self._call(self._whose, name.strip())
+
+    def _whose(self, name: str) -> tuple[str, str]:
+        if "@" in name:
+            return name, name
+        space = self._outlook().GetNamespace("MAPI")
+        if name.lower() in ("me", "myself"):
+            return space.Accounts.Item(1).SmtpAddress, "you"
+        who = space.CreateRecipient(name)
+        if who.Resolve():
+            return _address(who.AddressEntry), who.Name
+        words = _TITLE.sub("", name).lower().split()
+        people = {}
+        for m in self._find(name, 10):
+            if all(w in _sender(m).lower() for w in words) and not NO_REPLY.search(getattr(m, "SenderEmailAddress", "") or ""):
+                people.setdefault(_address(m.Sender).lower(), _sender(m))
+        if not people:
+            raise ActionError(f"I couldn't find {name} in your contacts or emails. What is their address?")
+        if len(people) > 1:
+            raise WhichOne(name, list(people.items()))
+        return next(iter(people.items()))
+
+    def compose(self, to: tuple[str, str], subject: str, body: str, files=(), reply_to: str = "") -> dict:
+        """An email in Drafts, for send_kept, that leaves the one being written with the user alone. reply_to: the id of the email it answers."""
+        return self._call(self._compose, to, subject, body, files, reply_to)
+
+    def _compose(self, to, subject, body, files, reply_to) -> dict:
+        if reply_to:
+            answered = self._by_id(reply_to)
+            mail = answered.Reply()
+            quoted = mail.HTMLBody if mail.BodyFormat == 2 else mail.Body
+            self._above(mail, body, quoted)
+            reply_of = [answered.EntryID, quoted, False]
+        else:
+            mail, reply_of = self._outlook().CreateItem(MAIL_ITEM), ["", ""]
+            mail.Recipients.Add(to[0])
+            mail.Subject, mail.Body = subject, body
+        bad = self._resolve(mail)
+        if bad:
+            raise ActionError(f"Outlook can't find {' or '.join(bad)}.")
+        for path in files:
+            self._put_on(mail, Path(path))
+        self._acting()
+        mail.Save()
+        return {"kept": [mail.EntryID, mail.Parent.StoreID], "to": mail.To or "", "subject": mail.Subject or "", "all": mail.Body or "", "body": body, "reply_of": reply_of}
+
     def take_back(self, kept: dict):
         """Make it the email being written again, to be changed in place."""
         def back():
@@ -1174,9 +1381,9 @@ class Outlook:
         return self._call(get)
 
     def _several(self, start: datetime, end: datetime, label: str) -> str:
-        events = self._events(start, end, most=40)
+        events = corrections.without(self._events(start, end, most=40), lambda e: e.Subject or "")
         if not events:
-            return f"Nothing on your calendar {label}."
+            return f"Nothing {'else ' if events.left_out else ''}on your calendar {label}."
         days: dict = {}
         for e in events:
             days.setdefault(max(_naive(e.Start), start).date(), []).append(
@@ -1189,12 +1396,12 @@ class Outlook:
         if d in _SPANS:
             return self._several(*_SPANS[d](_day("today"), (self.weekend() + 1) % 7), d)
         start = _day(day)
-        events = self._events(start + timedelta(hours=17 if d == "tonight" else 0), start + timedelta(days=1))
+        events = corrections.without(self._events(start + timedelta(hours=17 if d == "tonight" else 0), start + timedelta(days=1)), lambda e: e.Subject or "")
         label = "tonight" if d == "tonight" else "today" if start.date() == datetime.now().date() else \
             "tomorrow" if start.date() == datetime.now().date() + timedelta(days=1) else \
             f"on {start.strftime('%A')} the {start.day}"
         if not events:
-            return f"Nothing on your calendar {label}."
+            return f"Nothing {'else ' if events.left_out else ''}on your calendar {label}."
         parts = []
         for e in events:
             when = "all day" if e.AllDayEvent else \
@@ -1373,7 +1580,11 @@ class Outlook:
 
     def _deleted(self, subject: str, kind: int, fits):
         """The one in Deleted Items with this subject that fits, or None. kind: Outlook's Class, 43 an email, 26 an event."""
-        items = self._folder(DELETED).Items
+        return self._among(self._folder(DELETED), subject, kind, fits)
+
+    @staticmethod
+    def _among(folder, subject: str, kind: int, fits):
+        items = folder.Items
         items = items.Restrict(f"@SQL=\"urn:schemas:httpmail:subject\" = '{_quoted(subject)}'") if subject else items
         for i in range(items.Count, 0, -1):
             item = items.Item(i)

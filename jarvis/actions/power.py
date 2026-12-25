@@ -121,11 +121,22 @@ class Power:
             raise ActionError("That time has already gone.")
         old = self._set()
         instead = f" That's instead of the one {say_when(old.at, now)}." if old else ""
-        return "ask", self.hands._ask(f"{DOES[what]} {say_when(due, now)}, in {say_length(due - now + timedelta(seconds=30)) if due - now < timedelta(hours=1) else say_length(due - now)}?{instead}",
-                                      lambda: self._later(what, due))
+        return "ask", self.hands._ask(f"{DOES[what]} {say_when(due, now)}, in {say_length(due - now + timedelta(seconds=30)) if due - now < timedelta(hours=1) else say_length(due - now)}?{instead}{self._job_lost(what)}",
+                                      lambda: self._later(what, due), allow="power")
 
     def ask_now(self, what: str) -> str:
-        return self.hands._ask(f"{DOES[what]}? Save anything you need first.", lambda: self._go(what))
+        return self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._job_lost(what)}", lambda: self._go(what), allow="power")
+
+    def _job_lost(self, what: str) -> str:
+        """What to say of a job set for later that this would leave undone (one_job.py)."""
+        jobs = getattr(self.hands, "one_jobs", None)
+        coming = [i for i in jobs.coming() if i.state == "waiting"] if jobs and what != "restart" else []
+        wakes = bool(coming and jobs.waker and jobs.waker.way() == "wake")
+        if not coming or wakes and what in ("sleep", "hibernate"):
+            return ""
+        from ..one_job import at_time
+
+        return f" The job you set for {at_time(coming[0].at, self.now()).removeprefix('at ')} can't run then.{' It can if the PC only sleeps.' if wakes else ''}"
 
     def _go(self, what: str) -> str:
         if self.hands.lights:

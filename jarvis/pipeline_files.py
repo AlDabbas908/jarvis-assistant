@@ -23,6 +23,7 @@ LARGEST = 20_000    # bytes, and far more than one needs
 MOST_STEPS, MOST_PHRASES = 12, 6
 
 _NAME = r"(?P<name>(?!(?:last|latest|new|next|that|this|a|an)\b).+?)"
+FROM_A_FILE = "from a file someone shared"  # what is kept as how it was taught, as nobody here said it
 SHARE = re.compile(rf"(?:share|export|send|give) (?:me )?(?:the |my |your )?{_NAME} {KIND}(?: (?:with|to) (?:a friend|my friends?|someone|others|[\w' ]{{1,30}}))?(?: (?:as|in|to) a file)?|"
                    rf"(?:make|save|turn) (?:the |my |your )?(?P<other>.+?) {KIND} (?:into |as |to )?a file(?: (?:to share|for .+))?", re.I)
 _FROM = r"(?:(?:that )?(?:i|we)(?:'ve)?(?: have)?(?: just)? (?:downloaded|got|was sent)|from (?:my |the )?downloads(?: folder)?|from (?:a |my |the )?(?:friend|file)|(?:that )?[\w']+ (?:just )?sent(?: me)?|in (?:my |the )?downloads(?: folder)?)"
@@ -224,7 +225,7 @@ class PipelineFiles:
         return said, card, lambda: self._add(called, phrases, steps)
 
     def _add(self, name: str, phrases: list[str], steps: list[dict]) -> str:
-        said = self.pipelines._add(name, steps, how="from a file someone shared", triggers=phrases)
+        said = self.pipelines._add(name, steps, how=FROM_A_FILE, triggers=phrases)
         return said.replace(f'Say "{name}"', f'Say "{phrases[0]}"').replace("Learned.", "Added.")
 
 

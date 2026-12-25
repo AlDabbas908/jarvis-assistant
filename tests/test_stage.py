@@ -4,6 +4,7 @@ import subprocess
 import time
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -332,3 +333,13 @@ console.log(JSON.stringify(out));"""
     figure = Path(__file__).parent.parent / "jarvis/hud/static/figure.js"
     got = json.loads(subprocess.run(["node", "-e", code, str(figure)], capture_output=True, text=True, check=True).stdout)
     assert got["bad"] == 0 and 5000 < got["fewest"] and got["most"] < 40000 and got["wide"] < 1.35 and got["near"] > 0.35, got
+
+
+def test_a_pause_on_the_screen_is_shown_with_how_to_stop_him():
+    said = []
+    s = stage(overlay=SimpleNamespace(say=lambda *a, **k: said.append((a[0], k.get("hint", ""))), hide=lambda: None))
+    s.watch_screen("look", path="none.png")
+    s.watch_screen("wait")
+    assert s.view["say"] == said[-1][0] == "Paused while you use the mouse" and "Esc stops me" in said[-1][1]
+    s.watch_screen("back")
+    assert s.view["say"] == "Carrying on in a moment"

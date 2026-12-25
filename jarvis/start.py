@@ -28,7 +28,9 @@ from . import supervisor
 ROOT = Path(__file__).resolve().parent.parent
 SLOW = 10           # seconds before the small window comes. Most starts are over by then
 LINES = 200
+SLOW_WITH_COMPUTER = 180  # when it was the computer that started him: everything is slow then, and nobody is waiting
 CUT_OFF = (0xC000013A, 0x40010004)  # Ctrl+C, and Windows ending him as the PC shuts down
+WITH_COMPUTER = "--with-computer"   # from the shortcut in Windows' Startup folder (with_computer.py)
 _NOISE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -58,17 +60,23 @@ class Tail:
 
 def why(lines: list[str], code: int, was_up: bool) -> str:
     """What to keep of an error. Once he has been up, his last lines are a conversation, so of those only an error of Python's is."""
+    before = max((n for n, x in enumerate(lines) if x.startswith(supervisor.CAME_BACK)), default=-1)
+    lines = lines[before + 1:]  # an earlier error would bring along all that was said since
     at = max((n for n, x in enumerate(lines) if x.startswith("Traceback (most recent call last)")), default=None)
     if at is not None:
         return "\n".join(lines[at:])
     if lines and not was_up:
         return "\n".join(lines[-15:])
-    return f"He was gone without a word (code {code})."
+    often = [x for x in lines[-3:] if x.startswith(supervisor.STAYS_CLOSED)]
+    return "\n".join([f"He was gone without a word (code {code}).", *often])
 
 
 def short(reason: str) -> str:
     lines = reason.splitlines()
-    return (lines[-1] if reason.startswith("Traceback") else "\n".join(lines[-3:]))[-400:]
+    if not reason.startswith("Traceback"):
+        return "\n".join(lines[-3:])[-400:]
+    often = len(lines) > 1 and lines[-1].startswith(supervisor.STAYS_CLOSED)
+    return "\n".join(lines[-2:] if often else lines[-1:])[-400:]
 
 
 def settings() -> tuple[str, bool, Path]:
@@ -212,12 +220,14 @@ def tell(name: str, reason: str, logs: Path):
 def main() -> int:
     python = Path(sys.executable).with_name("python.exe")
     name, typed, logs = settings()
+    by_computer = WITH_COMPUTER in sys.argv[1:]
     if typed:  # the window stays after an error, as it does from run_jarvis.bat
-        subprocess.Popen(f'cmd.exe /d /s /c ""{python}" -m jarvis || pause"', cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        subprocess.Popen(f'cmd.exe /d /s /c ""{python}" -m jarvis || pause"', cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE,
+                         env={**os.environ, **({supervisor.WITH_COMPUTER: "1"} if by_computer else {})})
         return 0
     closed_file().unlink(missing_ok=True)
     tail = Tail()
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8:replace", "PYTHONUNBUFFERED": "1"}  # to a pipe he would else write in Windows' old alphabet, and late
+    env = {**os.environ, **({supervisor.WITH_COMPUTER: "1"} if by_computer else {}), "PYTHONIOENCODING": "utf-8:replace", "PYTHONUNBUFFERED": "1"}  # to a pipe he would else write in Windows' old alphabet, and late
     child = subprocess.Popen([str(python), "-m", "jarvis"], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              creationflags=subprocess.CREATE_NO_WINDOW)
     reader = threading.Thread(target=tail.read, args=(child.stdout,), daemon=True)
@@ -233,7 +243,7 @@ def main() -> int:
         threading.Thread(target=close, args=(child,)).start()
 
     began = time.monotonic()
-    while not over() and time.monotonic() - began < SLOW:
+    while not over() and time.monotonic() - began < (SLOW_WITH_COMPUTER if by_computer else SLOW):
         time.sleep(0.2)
     if not over():
         try:

@@ -61,6 +61,7 @@ class Recovery:
         self.mic_lost = False       # set by the voice loop
         self.speaker = None         # the one he speaks with, for its `lost`
         self.outlook = None         # for its `stuck`
+        self.found = lambda: []     # what the morning check found wrong (morning_check.py), a sentence each
         self.waiting_for = lambda: None  # what "try again" would ask again
         self._told_at = 0.0         # when the user was told that there is no internet
         self._mentioned: set[tuple[str, str, float]] = set()  # what has been said of ChatGPT and Claude after an answer
@@ -98,6 +99,8 @@ class Recovery:
             found.append("I can't find a speaker, so my answers are only on screen")
         if getattr(self.outlook, "is_stuck", False):
             found.append("Outlook isn't answering. It may be showing a window or a question")
+        said = " ".join(found).lower()
+        found += [f for f in self.found() if f.split()[0].lower() not in said]
         return found
 
     def handle(self, text: str) -> str | None:

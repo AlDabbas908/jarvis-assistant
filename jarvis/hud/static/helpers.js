@@ -2,8 +2,8 @@
 /* Little pieces of the hologram. The core's own clock moves the threads and brings a finished job home. */
 const Helpers = (() => {
   const box = $("helpers"), threads = box.querySelector("svg"), buttons = $("helper-buttons"), panel = $("helper-info"), self = document.querySelector(".self");
-  const kinds = { research: "Research", document: "Document", skill: "Skill", plugin: "Plugin", lesson: "Lesson", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault" };
-  const states = { running: "Running", waiting: "Waiting", asking: "Needs you", failed: "Failed", done: "Done" };
+  const kinds = { research: "Research", document: "Document", skill: "Skill", plugin: "Plugin", lesson: "Lesson", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", watch: "Watching" };
+  const states = { running: "Running", waiting: "Waiting", paused: "Paused", asking: "Needs you", failed: "Failed", done: "Done" };
   const nodes = new Map(), limit = 6, more = "more";
   let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null;
 

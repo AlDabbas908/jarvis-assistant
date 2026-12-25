@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime
 
 from .weather_advice import advise
 
@@ -173,6 +174,18 @@ def spoken_summary(w: dict | None) -> str:
             if coming["detail"]:
                 s += f" ({coming['detail']})"
     return s + "."
+
+
+def week_ahead(w: dict) -> str:
+    """The days after today in a few words each, for a plan that depends on one of them ("if it rains on Sunday, ...")."""
+    days = []
+    for d in (w.get("days") or [])[1:]:
+        try:
+            on = datetime.fromisoformat(str(d["date"]))
+            days.append(f"{on:%A} {on.day}: {str(d.get('text', '')).lower()}, {round(d['min'])} to {round(d['max'])} degrees" + (f", {d['rain']} percent chance of rain" if d.get("rain") is not None else ""))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return f" After today: {'; '.join(days)}." if days else ""
 
 
 class WeatherService:

@@ -135,4 +135,9 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 What has no page of its own yet.
 
 - [His name, voice and colours](more.md#his-name-voice-and-colours)
+- [One job at a time you name](more.md#one-job-at-a-time-you-name)
+- [Always there](more.md#always-there)
 - [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)
+- [Work he does for you](more.md#work-he-does-for-you)
+- [A whole job while you're away](more.md#a-whole-job-while-youre-away)
+- [Watching a window for you](more.md#watching-a-window-for-you)

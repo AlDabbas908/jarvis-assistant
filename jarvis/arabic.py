@@ -206,6 +206,7 @@ STOCK = {  # by the list in personality.py that the English is picked from
     "ENDINGS": ["تمام {user}.", "أنا هون إذا احتجتني {user}.", "على راحتك {user}."],
     "HOW_ARE_YOU": ["كل شي ماشي تمام {user}. وإنت كيفك؟", "ممتاز {user}، شكراً. وإنت؟"],
     "GOING_AHEAD": ["ماشي {user}.", "حاضر {user}، عم بعملها."],
+    "WAITS_FOR_YOU": ["بكمّل بس تخلص {user}."],
     "BACK_TO_IT": ["نرجع لموضوعنا.", "وين كنا."],
 }
 SCENE_LINES = {  # when one makes way for another (cast.SCENES): by who comes, what the one who goes says (0) and the one who comes (1)
@@ -229,6 +230,7 @@ PLAIN_STOCK = {  # the same, for wherever else he is
     "ENDINGS": ["تمام {user}.", "أنا هنا إذا احتجت إليّ {user}.", "كما تحب {user}."],
     "HOW_ARE_YOU": ["كل شيء على ما يرام {user}. وأنت كيف حالك؟", "ممتاز {user}، شكراً. وأنت؟"],
     "GOING_AHEAD": ["تمام {user}.", "حاضر {user}، سأفعل ذلك الآن."],
+    "WAITS_FOR_YOU": ["سأكمل عندما تنتهي {user}."],
     "BACK_TO_IT": ["نعود إلى موضوعنا.", "أين كنا."],
 }
 PLAIN_SCENE_LINES = {

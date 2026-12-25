@@ -20,8 +20,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from live_install import HOME, KEPT, PYTHON, ROOT, WINDOWS, install, right, say
 
-THE_PUBLIC_ONE = "AlDabbas908/jarvis-assistant"  # for a try in the private repository, which has no releases
-
 # Run by the old version's own Python, in his folder.
 UPDATE = r'''
 import hashlib, json, sys
@@ -64,7 +62,7 @@ def main():
         sys.exit(f"There is a Jarvis on this computer already ({HOME} or {KEPT}). This is only for a computer without one.")
     old = Path(tempfile.mkdtemp())
     say("installing the version people have")
-    if not (fetched(to["repository"], old) or fetched(THE_PUBLIC_ONE, old)):
+    if not fetched(to["repository"], old):
         return print("Nothing has been released yet, so there is nothing to update from.")
     right(install(old) == 0, "it was installed")
     print("version", json.loads((HOME / "release.json").read_text(encoding="utf-8"))["version"])

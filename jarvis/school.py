@@ -55,6 +55,7 @@ def fix_commands(text: str) -> str:
     text = re.sub(r"\b(?:backs?|mac?ks?|maxed|max'?s|wax|mask|packs?) (?:it )?out (the volume|the sound|spotify)\b", r"max out \1", text, flags=re.I)
     text = re.sub(r"^((?:\W*(?:jarvis|yeah|ok(?:ay)?|al+ ?right|now)\b)*\W*)go ?f\w{1,6} ?scr?ee(?:d|n|m|t)s?(?=\W*$)", r"\1go full screen", text, flags=re.I)  # "GoFundScreed"
     text = re.sub(r"^my music(?=\W*$)", "Play my music", text, flags=re.I)  # "play" was said while "Hey Jarvis" was still being noticed
+    text = re.sub(r"^((?:\W*(?:jarvis|yeah|ok(?:ay)?|al+ ?right|now|go|switch to)\b)*\W*)ultra (?=mode\W*$)", r"\1Ultron ", text, flags=re.I)
     text = _SHUT_DOWN.sub(lambda m: f"{m['lead']}shut down", text)
     text = re.sub(r"^Vol\. (?=\d)", "Volume ", text)
     text = re.sub(r"^Cancelled(?=\W*$)", "Cancel", text)

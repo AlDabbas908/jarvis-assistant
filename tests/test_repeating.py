@@ -160,7 +160,7 @@ def test_two_questions_in_one_request(tmp_path):
     say(brain, "Email Abbas well done, close Spotify and mute the sound")
     assert "Close Spotify?" in say(brain, "Yes, send it")
     say(brain, "Yes")
-    assert [c[0] for c in brain.actions.pc.calls] == ["close", "volume"]
+    assert [c[0] for c in brain.actions.pc.calls] == ["volume", "close"]  # what needs no yes wasn't held up by the question
 
 
 def test_talking_about_something_else_keeps_the_steps(tmp_path):

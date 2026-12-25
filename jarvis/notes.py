@@ -397,6 +397,8 @@ def parse_remember(text: str) -> tuple[str, str | None, str] | None:
     if not m:
         return None
     rest = m.group("rest").strip()
+    if re.search(r"\band (?:also |then |please )*remind me\b", rest, re.I):
+        return None  # two requests in one
     if _NOT_A_NOTE.match(rest):
         return None
     link = _LINK.match(rest)

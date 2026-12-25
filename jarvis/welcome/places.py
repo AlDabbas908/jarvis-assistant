@@ -178,6 +178,16 @@ class Spotify(App):
                 pass
         return None
 
+    def kept(self) -> bool:
+        """Whether its settings can be read, so that no sign-in in them means that there is none."""
+        for p in filter(None, map(_at, self.mac_prefs if MAC else self.prefs)):
+            try:
+                if p.read_text(encoding="utf-8", errors="replace").strip():
+                    return True
+            except OSError:
+                pass
+        return False
+
 
 class Discord(App):
     key, name, confirms = "discord", "Discord", True

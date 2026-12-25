@@ -293,7 +293,7 @@ _ELSEWHERE = re.compile(
     r"amazon|outlook|teams|whatsapp|instagram|github|screen|display|wikipedia)\b|\bonline\b|"
     r"\band (?:print|save|delete|copy|move|rename|convert|share|send|summari[sz]e|translate|zip) (?:it|them|that)\b")  # a second step
 _DID = re.compile(r"\b(?:that |which )?i(?:'ve| have| was| had| am|'m)?(?: been)?(?P<just> just| last| recently)? ?"
-                  r"(?P<did>downloaded|saved|made|created|wrote|written|edited|changed|worked on|working on|writing|editing|got)\b(?: last)?")
+                  r"(?P<did>downloaded|saved|made|created|wrote|written|edited|changed|worked on|working on|writing|editing|got)\b(?: (?:last|lately|recently))?")
 _LATEST = re.compile(r"\b(?:latest|newest|most recent|last|recent)\b")
 _PLACES = {"downloads": "download", "download": "download", "documents": "document", "desktop": "desktop", "pictures": "picture",
            "videos": "video", "music": "music", "screenshots": "screenshot", "onedrive": "onedrive"}

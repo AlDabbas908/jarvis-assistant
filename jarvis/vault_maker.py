@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 import time
 from datetime import datetime
 from math import ceil
@@ -21,8 +20,8 @@ from pathlib import Path
 
 from .background import Background
 from .codex_backend import CodexError
-from .files import _PLACES, usual_folders, words_in
 from .focus import _SUBJECTS
+from .given_files import find
 from .vault_files import COURSE, READ, Vault, clean_name, gather, link, read_apart
 from .vault_index import passages, vaults_made
 
@@ -92,11 +91,7 @@ _OPEN = re.compile(rf"(?:open|show me|show|bring up|pull up)(?: up)? (?:my |the 
 _LIST = re.compile(rf"(?:what|which) (?:obsidian )?vaults (?:do i have|have i got|have you (?:made|built)(?: me| for me)?|are there)|(?:list|show me) (?:all )?my vaults", re.I)
 _DELETE = re.compile(rf"(?:delete|remove|throw (?:away|out)|get rid of|bin|erase|wipe) (?:my |the )?(?P<a>{_NAME}) {_VAULT}", re.I)
 _OPEN_IT = re.compile(r"(?:open|show me|show|let me see|let's see) (?:it|that|the vault|my vault)(?: in obsidian| up)?", re.I)
-_THIS = re.compile(r"(?:(?:this|these|that|those|the) )?(?:(?:selected|highlighted|open) )?(?:files?|folders?|documents?|pdfs?|notes|slides?|presentations?|ones?)?(?: (?:here|(?:that )?i(?:'ve| have)? (?:selected|highlighted|got open)))?|what i(?:'ve| have) (?:selected|highlighted)", re.I)
 _NOT_THIS = re.compile(r"(?:the |my )?(?:files?|folders?|notes|documents?|)", re.I)  # which ones?
-_FOLDER = re.compile(r"(?:(?:the |a )?folder (?:called|named) (?P<x>.+?)|(?:my |the )?(?P<y>.+?) folder)(?: (?:in|on|from|inside) (?:my |the )?(?P<at>[\w ]+?)(?: folder)?)?", re.I)
-_STUFF = re.compile(r"(?:my |the )?(?P<y>.+?) (?:files|notes|stuff|documents|material|things)", re.I)
-_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|[\\/~])")
 _SPARE = re.compile(r"^(?:my|the|our|a|an|this|some)\s+|\s+(?:class|course|lessons?|subject|exams?|notes|stuff|revision|studies)$", re.I)
 _NO_SUBJECT = {"", "me", "it", "this", "that", "them", "my files", "files", "new", "folder", "vault", "obsidian", "myself", "school", "notes", "yes", "yeah", "ok", "okay", "sure", "thanks"}
 
@@ -244,6 +239,12 @@ class VaultMaker(Background):
             return self._begin(subject_of(t), which[0], here)
         return None
 
+    @staticmethod
+    def builds(text: str) -> bool:
+        """Whether this asks for a vault, or for more in one."""
+        t = _plain(text)
+        return any(rx.fullmatch(t) for rx in (_TURN, _MAKE, _UPDATE, _ADD))
+
     def act(self, subject: str, where: str = "", here: bool = True) -> str:
         """The planner's `make_vault` action."""
         self.card = None
@@ -280,56 +281,8 @@ class VaultMaker(Background):
     # ---------- which files ----------
     def _find(self, src: str, here: bool) -> tuple[list[Path], str | None]:
         """(the files and folders meant, or [], what to say if he knows why there are none)."""
-        said = src.strip().strip("'\"")
-        if _PATH.match(said):
-            paths = [Path(p.strip().strip("'\"")).expanduser() for p in said.split(";") if p.strip()]
-            gone = [p for p in paths if not p.exists()]
-            return (paths, None) if not gone else ([], f"There's nothing at {gone[0]}, {self.user}.")
-        if _THIS.fullmatch(said):
-            paths = [Path(p) for p in self.selected()] if here else []
-            return paths, None if paths else f"Select the files or their folder in its window first, {self.user}, then ask me again."
-        place = re.fullmatch(rf"(?:my |the )?(?P<at>{'|'.join(_PLACES)})(?: folder)?", said, re.I)
-        if place:
-            at = next((f for f in usual_folders() if _PLACES[place["at"].lower()] in f.name.lower() and f.is_dir()), None)
-            return ([at], None) if at else ([], None)
-        if not self.files:
-            return [], None
-        m = _FOLDER.fullmatch(said) or _STUFF.fullmatch(said)
-        if m:
-            asked = m.groupdict()
-            found = self._folders(asked.get("x") or asked["y"], asked.get("at") or "")
-            if len(found) > 1:
-                return [], f"There are {len(found)} folders like that, {self.user}: {_listed([f'one in {p.parent.name}' for p in found[:3]])}. Select the right one in its window and say build a vault from this folder."
-            if found:
-                return found, None
-        from .files import parse
-
-        want = parse(re.sub(r"^(?:my|the) ", "", said), self.now(), told=True)
-        if want is None or want.kind == "folder" or not want.words:
-            return [], None
-        fits = [f for f in self.files.matching(want) if not f.folder and Path(f.path).suffix.lower() in READ and self.folder not in Path(f.path).parents]
-        if len(fits) > 1:
-            return [], f"I found {len(fits)} files like that, {self.user}. Select the ones you mean in their window and say build a vault from these files."
-        return [Path(f.path) for f in fits], None
-
-    def _folders(self, name: str, at: str = "") -> list[Path]:
-        """The folders that go by this name, those called just that before those with it in their name."""
-        want, near = words_in(name), words_in(at)
-        if not want:
-            return []
-        exact, partly = [], []
-        for f in self.files.index.files():
-            if not f.folder or f.code or self.folder in (p := Path(f.path)).parents or p == self.folder:
-                continue
-            have = words_in(p.name)
-            if near and not all(any(w in part.lower() for part in p.parts[:-1]) for w in near):
-                continue
-            if have == want:
-                exact.append(p)
-            elif set(want) <= set(have):
-                partly.append(p)
-        found = exact or partly
-        return [p for p in found if not any(q in p.parents for q in found)]
+        return find(src, here, files=self.files, selected=self.selected, user=self.user, now=self.now, kinds=READ, not_in=self.folder,
+                    again=lambda one: f"say build a vault from {'this folder' if one == 'folder' else 'these files'}")
 
     # ---------- a folder to put them in ----------
     def _from_drop(self, subject: str, here: bool) -> str:
@@ -388,8 +341,12 @@ class VaultMaker(Background):
     def _start(self, subject: str, paths) -> str:
         with self._lock:
             going = [j for j in self.jobs if j["state"] in ("waiting", "running")]
+            before = [j for j in going if not self.held(j)]
             paths = [str(Path(p).absolute()) for p in paths]
-            if any(j["subject"] == subject and j["paths"] == paths for j in going):
+            same = next((j for j in going if j["subject"] == subject and j["paths"] == paths), None)
+            if same and self.held(same):
+                return f"That's set for later already, {self.user}: I start {self._until(same)}. Say do the {subject.lower()} job now, if you'd rather not wait."
+            if same:
                 return f"I'm already on that, {self.user}."
             if len(going) > _QUEUE:
                 return f"I've {len(going)} vaults to see to already, {self.user}. Ask me again once one is done."
@@ -400,7 +357,7 @@ class VaultMaker(Background):
             self._go()
         self._dropping = None
         what = f"Adding that to your {subject} vault" if there else f"Building your {subject} vault"
-        return f"{what}, {self.user}" + (", as soon as the last one is done." if going else ". I'll tell you when it's done, and you can ask about each topic as I finish it.")
+        return f"{what}, {self.user}" + (", as soon as the last one is done." if before else ". I'll tell you when it's done, and you can ask about each topic as I finish it.")
 
     # ---------- and the rest ----------
     def _going(self, said: str) -> dict | None:
@@ -409,6 +366,8 @@ class VaultMaker(Background):
 
     def _status(self, said: str) -> str | None:
         job = self._going(said)
+        if job and self.held(job):
+            return f"I start on your {job['subject']} vault {self._until(job)}, {self.user}."
         if job:
             left = f" I've written {job['done']} of {job['of']} topics." if job.get("of") else " I'm still reading the files." if job["state"] == "running" else " It's next in line."
             return f"I'm on your {job['subject']} vault, {self.user}.{left}"
@@ -438,9 +397,11 @@ class VaultMaker(Background):
 
     def _go_on(self, said: str) -> str | None:
         with self._lock:
+            name = subject_of(said).lower()
+            if job := self._hurry(lambda j: name in ("", j["subject"].lower())):
+                return f"Carrying on with your {job['subject']} vault, {self.user}."
             if self._going(said):
                 return f"I'm still on it, {self.user}."
-            name = subject_of(said).lower()
             job = next((j for j in reversed(self.jobs) if j["state"] in ("failed", "stopped") and name in ("", j["subject"].lower())), None)
             if job:
                 job.update(state="waiting", told=False, tries=0)
@@ -715,10 +676,13 @@ There is a note on this already, below. Give only what the passages add to it: l
 </passages>"""
 
     # ---------- how it went ----------
+    def _subject(self, job: dict) -> str:
+        return f"your {job['subject']} vault"
+
     def _failed(self, job: dict, e: Exception):
         print(f"[vault] {e.__class__.__name__}: {e}")
         with self._lock:
-            if self._gone(job):
+            if self._gone(job) or self._wait_out(job, e):
                 return
             job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or ("gone" if isinstance(e, FileNotFoundError) else "full" if getattr(e, "errno", 0) == 28 else "other"))
             self._save()

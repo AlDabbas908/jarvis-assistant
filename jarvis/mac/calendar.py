@@ -254,6 +254,18 @@ class MacCalendar(Outlook):
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         return self._mail().unanswered(since, most)
 
+    def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
+        return self._mail().whole_inbox(since, most)
+
+    def answer(self, mail: dict, body: str) -> str:
+        return self._mail().answer(mail, body)
+
+    def put_away(self, mails: list[dict], folder: str, go_on=lambda: True):
+        return self._mail().put_away(mails, folder, go_on)
+
+    def put_back(self, moved: list[dict], folder: str) -> list[dict]:
+        return self._mail().put_back(moved, folder)
+
     def newest_email(self, query: str = "") -> dict | None:
         return self._mail().newest_email(query)
 
@@ -302,6 +314,12 @@ class MacCalendar(Outlook):
         if self.mail is None:
             raise NotSent(NO_MAIL, again=False)
         return self.mail.send_kept(kept)
+
+    def whose(self, name: str) -> tuple[str, str]:
+        return self._mail().whose(name)
+
+    def compose(self, to, subject: str, body: str, files=(), reply_to: str = "") -> dict:
+        return self._mail().compose(to, subject, body, files, reply_to)
 
     def take_back(self, kept: dict):
         self._mail().take_back(kept)

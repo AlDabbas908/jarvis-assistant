@@ -68,6 +68,8 @@ def asked(text: str, known=lambda: (), playing=lambda: False):
     if _SIMILAR.fullmatch(t):
         return Action("spotify", "similar")
     keep = lambda m, g: said[m.start(g):m.end(g)].strip(" ,.'\"")  # with its capitals: lower() doesn't move anything
+    if (m := re.fullmatch(r"(?:(?:nah|no|actually|ok|okay) )*(?:something|some(?:thing)? more) (\w+) instead", t)) and (found := occasion(m[1])) and playing():
+        return Action("spotify", "mood", text=found)  # said of the music that is on
     if (m := _QUEUE.fullmatch(t)):
         g = next(g for g in "abc" if m[g])
         song = keep(m, g)

@@ -6,6 +6,12 @@ const names = ['getUserCourses', 'getStudentTasks', 'getCalendarEventTags', 'get
 const m = {};
 names.forEach((n, i) => { m[i] = new Function('return {kind:"Document",definitions:[{kind:"OperationDefinition",operation:"query",name:{kind:"Name",value:"' + n +
   '"},variableDefinitions:[],directives:[],selectionSet:{kind:"SelectionSet",selections:[{kind:"Field",name:{kind:"Name",value:"node"},arguments:[],directives:[]}]}}]}'); });
+// Those for handing in and for marks say which variables they take.
+const more = {getAssignmentDetails: ['query', 'id'], getConversations: ['query', 'id'], getIsTurnitinEulaRequired: ['query', 'input'], signS3URL: ['mutation', 'fileMimeType'],
+  createAttachmentGroups: ['mutation', 'input'], deleteAttachmentGroups: ['mutation', 'attachmentGroupIds'], editStudentAssignmentSubmission: ['mutation', 'id']};
+Object.keys(more).forEach(n => { m['x' + n] = new Function('return {kind:"Document",definitions:[{kind:"OperationDefinition",operation:"' + more[n][0] + '",name:{kind:"Name",value:"' + n +
+  '"},variableDefinitions:[{kind:"VariableDefinition",variable:{kind:"Variable",name:{kind:"Name",value:"' + more[n][1] + '"}},type:{kind:"NonNullType",type:{kind:"NamedType",name:{kind:"Name",value:"ID"}}}}],' +
+  'directives:[],selectionSet:{kind:"SelectionSet",selections:[{kind:"Field",name:{kind:"Name",value:"node"},arguments:[],directives:[]}]}}]}'); });
 const req = id => ({ d: m[id]() }); req.m = m;
 window.webpackChunkapp = { push: ([, , run]) => run(req) };
 </script>

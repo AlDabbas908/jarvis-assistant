@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import known_as
+from . import corrections, known_as
 from .mac import IS_MAC
 
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
@@ -161,7 +161,7 @@ class StreamingSpeaker:
         if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)
             return sentence.sound(self.sample_rate)
         if type(sentence) is str:  # his own words. What he reads out, or passes on, is left as it was written
-            sentence = known_as.said(sentence)
+            sentence = known_as.said(corrections.addressed(sentence))
         elif getattr(sentence, "by", None) is not None:  # the same in another language, which it still has to know
             sentence = type(sentence)(known_as.said(str(sentence)), sentence.by)
         guise = self.guise
@@ -506,7 +506,7 @@ class SystemSpeaker:
                     if began:
                         began(sentence)
                     try:
-                        self.engine.say(known_as.said(sentence) if type(sentence) is str else sentence)
+                        self.engine.say(known_as.said(corrections.addressed(sentence)) if type(sentence) is str else sentence)
                         self.engine.runAndWait()
                     except Exception as e:  # no sound device: the answer is still shown
                         print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")

@@ -76,8 +76,8 @@ def _make_screen(cfg, a, pc, codex=None, services=None):
         from ..mac.screen import MacScreen
 
         eyes = MacScreen()
-    user = ScreenUser(pc, ask, eyes, user=cfg.raw.get("user_name", "sir"), about=about, max_steps=int(s.get("max_steps", 25)),
-                      max_seconds=float(s.get("max_seconds", 300)))
+    user = ScreenUser(pc, ask, eyes, user=cfg.raw.get("user_name", "sir"), about=about, max_steps=int(s.get("max_steps", 150)),
+                      max_seconds=float(s.get("max_seconds", 1800)), patience=int(s.get("patience", 8)), wait_seconds=float(s.get("wait_seconds", 600)))
     if IS_MAC:
         from ..mac.watching import called_at
 

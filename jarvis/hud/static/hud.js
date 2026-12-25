@@ -112,7 +112,7 @@ function mutedText(rest) {
 }
 function renderMic() {
   const m = hud.mic;
-  let text = { off: "Microphone off", wake: `Say “Hey ${m.named ? here() : hud.name}”`, interrupt: "Talk to interrupt" }[m.mode] || "Microphone off";
+  let text = { off: "Microphone off", wake: `Say “Hey ${m.named ? here() : hud.name}”`, interrupt: "Talk to interrupt", after: "Still listening" }[m.mode] || "Microphone off";
   if (m.mode === "off" && m.why === "press Enter") text = "Press Enter to talk";
   if (m.mode === "off" && m.why === "typing mode") text = "Typing only";
   if (m.mode === "off" && m.why === "no microphone") text = "No microphone. Type to me";
@@ -162,6 +162,8 @@ function setHands(h) {
   b.title = "Turn hand gestures off";
 }
 /* The last minute of what the PC plays is kept, for "what did he just say?" (missed.py). Never hidden either. */
+/* He does things without asking first (always_allow.py). Never hidden, and one press ends it. */
+function setUnasked(a) { $("unasked").hidden = !(a && a.on); }
 function setMissed(m) { $("hearing").hidden = !(m && m.on); }
 /* Short sounds so the state is clear without looking: a rising chime when the mic
    opens, a falling one when Jarvis has heard you, a low note when it stops listening. */
@@ -342,6 +344,7 @@ function handle(ev) {
     case "recording": setRecording(ev); break;
     case "watching": setWatching(ev); break;
     case "missed": setMissed(ev); break;
+    case "always_allow": setUnasked(ev); break;
     case "leaving": setLeaving(ev); break;
     case "game": setGame(ev.on ? ev.name || "a game" : ""); break;
     case "alert": earcon("alert"); break;
@@ -404,7 +407,7 @@ async function catchUp(first) {
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
   setLesson(info.lesson || {}); setWatching(info.watching || {}); if (!WALL) setRecording(info.recording || {});
-  setState(info.state); character(info.character || "jarvis", false); setMuted(info.muted); setHands(info.hands); setMissed(info.missed);
+  setState(info.state); character(info.character || "jarvis", false); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setUnasked(info.always_allow);
   if (info.stage) setStage(info.stage);
   Easy.typed(info.can_mute.mic === false);
   if (!WALL) Helpers.set(info.helpers || []);
@@ -450,6 +453,7 @@ function mute(what) {
   post("/api/mute", { what, on }).catch(() => linked(false));
 }
 $("camera").addEventListener("click", () => DEMO ? setHands(null) : post("/api/hands", {}).catch(() => linked(false)));
+$("unasked").addEventListener("click", () => DEMO ? setUnasked(null) : post("/api/always-allow", {}).catch(() => linked(false)));
 $("hearing").addEventListener("click", () => DEMO ? setMissed(null) : post("/api/missed", {}).catch(() => linked(false)));
 const asked = []; let back = 0;
 for (const b of document.querySelectorAll("[data-mute]")) b.addEventListener("click", () => mute(b.dataset.mute));
@@ -475,7 +479,7 @@ function setLeaving(ev) {
   const box = $("leaving");
   box.hidden = !(ev.on && ev.page);
   if (box.hidden) return;
-  $("leaving-who").textContent = ev.who ? `Sending to ${ev.who}` : `Sending your ${ev.app === "email" ? "email" : "message"}`;
+  $("leaving-who").textContent = ev.app === "Toddle" ? `Handing in ${ev.who || "your work"}` : ev.who ? `Sending to ${ev.who}` : `Sending your ${ev.app === "email" ? "email" : "message"}`;
   $("leaving-words").textContent = ev.words ? `“${ev.words}”` : ev.app;
   $("leaving-undo").disabled = false;
   $("leaving-left").getAnimations().forEach((a) => a.cancel());

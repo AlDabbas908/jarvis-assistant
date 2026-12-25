@@ -3,13 +3,17 @@ does it.
 
 ## New in this version
 
-- **No black window any more:** he starts with his own screen only.
-- **A power button:** after a goodbye, his screen keeps a button that brings him back, piece by piece.
-- **Files without the mouse:** he moves, copies, sorts, zips and deletes them himself while you go on working, and "undo that" puts them back.
-- **Your own games:** say "open" and a game's name, and he starts it, if you have it on Steam or Epic Games.
-- **Friday and Ultron:** either can be there every time you start him ("always be Friday"), can stand up, and has an ending of their own.
-- **He tells you about updates:** he reminds you now and then of a new version, and installs it once you say so.
-- **More from your plan:** Claude Opus gets the hard work first, and he moves to your other account only when one is nearly used up.
+- **Whole jobs while you're away:** "While I'm out, put my receipts in a spreadsheet and email it to Dad." He asks what he needs first, works through it, and tells you how it went.
+- **Finished files:** ask for a document, slides, a spreadsheet or a filled-in form, and he makes one in your Documents folder.
+- **Easier to talk to:** he answers sooner, you can add to a request while he thinks, and "never mind" drops it.
+- **Jobs for later:** "At 1 tonight, research electric bikes for me." He does it once, at that time, and has it ready in the morning. Leave the computer plugged in.
+- **Answers from people:** "Ask Omar if he has the notes, and chase him tomorrow." He asks on WhatsApp, follows up if you agreed to that, and tells you the answer.
+- **He remembers corrections:** say "stop showing me that" or "always use the other one" once, and it holds.
+- **Sort my inbox:** one card with replies he has written and newsletters to put away, one yes, and nothing is deleted.
+- **The mouse is yours:** touch it and he pauses instead of giving up. With two monitors on Windows, he can work on one while you use the other.
+- **Always there:** say "start with my computer" and he does. After a crash he comes back and says what was cut off.
+- **Always allow:** if you turn it on, he stops asking before each step, until you turn it off or he restarts.
+- **For Toddle schools:** he hands work in after your yes, and tells you when marks and feedback arrive.
 
 Already have him? Say "update yourself". What is yours stays.
 
@@ -32,7 +36,7 @@ about ten minutes, most of it downloading. You sign in on each maker's own page,
 
 ## What he can do
 
-+ **Email, calendar and WhatsApp:** he writes, reads out and sums up, and waits for your yes before he sends.
++ **Email, calendar and WhatsApp:** he writes, reads out and sums up, and waits for your yes before he sends, unless you turn on "always allow".
 + **Your day:** a morning briefing, reminders, timers, and jobs that repeat.
 + **Your computer:** finds files, opens and arranges windows, plays your music, tidies your Downloads, or uses the mouse himself.
 + **Studying:** quizzes you, answers from your own notes, and draws while he explains.

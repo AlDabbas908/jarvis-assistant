@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .. import known_as
+from .. import corrections, known_as
 from ..song_panel import picture_type
 from .easy import Easy
 from .floating import Floating
@@ -298,6 +298,7 @@ class Hud:
             "muted_until": self.bus.muted_until,
             "hands": hands.state() if (hands := getattr(self.brain, "hands", None)) else None,
             "missed": missed.state() if (missed := getattr(self.brain, "missed", None)) else {"on": False},
+            "always_allow": allow.shown() if (allow := getattr(self.brain, "always_allow", None)) else {"on": False},
             "can_mute": self.can_mute,
             "can_call": self.can_call,
             "home": self.home,
@@ -372,7 +373,7 @@ class Hud:
                 finally:
                     self._reading.release()
             threading.Thread(target=read, name="calendar", daemon=True).start()
-        return self._events if self._events_day == date.today() else None
+        return corrections.without(self._events, lambda e: e["title"] or "") if self._events_day == date.today() else None
 
     def usage(self) -> list[dict]:
         """How much of each plan is used, for the meters that count for every model."""
@@ -509,7 +510,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/undo", "/api/missed", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/undo", "/api/missed", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -577,6 +578,11 @@ class Hud:
                     if hands:
                         hands.turn_off()
                     return self._json({"ok": bool(hands)})
+                if self.path == "/api/always-allow":  # nor can it turn that on: only off
+                    allow = getattr(hud.brain, "always_allow", None)
+                    if allow:
+                        allow.turn_off()
+                    return self._json({"ok": bool(allow)})
                 if self.path == "/api/missed":  # likewise, it can only stop him hearing this PC
                     missed = getattr(hud.brain, "missed", None)
                     if missed:

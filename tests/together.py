@@ -15,12 +15,14 @@ import test_workspaces
 from test_trips import AMMAN, TUESDAY, Sky
 
 from jarvis import my_games
+from jarvis.cut_off import Doing
 from jarvis.gaming import GameMode
 from jarvis.hud import EventBus
 from jarvis.headsup import make_headsup
 from jarvis.hud.captions import Captions
 from jarvis.mail_alerts import MailAlerts
 from jarvis.messages import understand
+from jarvis.morning_check import Check, MorningCheck
 from jarvis.research import Research
 from jarvis.update_reminders import UpdateReminders
 from jarvis.weather import WeatherService
@@ -48,6 +50,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     desk.add("Spotify.exe", "Spotify")
     ws.focus, ws.toddle = brain.focus, hands.toddle
     brain.workspaces = hands.workspaces = ws
+    from jarvis.own_monitor import OwnMonitor
+
+    hands.screen.own = OwnMonitor(desk, hands.pc, file=folder / "own_monitor.json", pick=ws._pick)
     from jarvis.hud.easy import Easy
 
     brain.stage.easy = Easy(EventBus())
@@ -66,6 +71,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     (folder / "mem").mkdir()
     memory, _ = test_memory.taught(folder / "mem", *facts)
     brain.use_memory(memory)
+    from jarvis.corrections import Corrections
+
+    brain.use_corrections(Corrections(folder / "corrections.json", no_model))
     reading = test_aloud.aloud(folder, files=brain.files, vault=brain.vault)
     brain.use_aloud(reading)
     reading.show = brain.stage.reading
@@ -106,6 +114,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.use_vault_maker(test_vault_maker.make(folder / "vault maker")[0])
     brain.vault_maker._go = lambda: None  # never gets going
+    import test_maker
+
+    brain.use_maker(test_maker.make(folder / "maker")[0])
+    brain.maker._go = lambda: None
     import test_shown
 
     brain.use_shown(test_shown.make(folder / "shown.json")[0])
@@ -137,12 +149,17 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     hands.updates = test_updates.FakeUpdates()
     brain.update_reminders = UpdateReminders(hands.updates, brain.cfg.raw)
     brain.update_reminders.switch = lambda on: brain.settings.change("updates.remind", on)
+    brain.doing = Doing(folder / "doing.json")
+    brain.morning = MorningCheck([], brain.cfg.raw, path=folder / "morning.json")
+    brain.morning.checks = [Check("toddle", "Toddle", lambda: None)]
+    brain.morning.switch = lambda on: brain.settings.change("morning_check.enabled", on)
     import test_hands
 
     brain.hands = test_hands.gestures(folder / "hands")[0]
     import test_missed
 
     brain.missed = test_missed.live()[0]
+    import test_on_watch
     import test_page_watch
 
     import test_reports
@@ -173,6 +190,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_file_jobs
 
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
+    brain.on_watch = hands.on_watch = test_on_watch.Watch(folder)
     import test_file_moves
 
     test_file_moves.stand_in(brain, folder / "moves")

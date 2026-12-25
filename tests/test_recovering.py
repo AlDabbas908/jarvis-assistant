@@ -262,8 +262,8 @@ def test_music_on_the_speaker_is_not_a_song_called_that():
 
     r = runner("play some music on the speaker")
     r.sound, _ = test_sound.sound()
-    assert r.quick("play some music on the speaker") is None
-    assert not [c for c in r.pc.calls if c[0] == "play_music"]
+    assert r.quick("play some music on the speaker")
+    assert [c[0] for c in r.pc.calls if c[0] in ("media", "play_music")] == ["media"]  # moved there, and playing
 
 
 # ---------- starting up ----------

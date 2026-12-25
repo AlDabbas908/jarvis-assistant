@@ -130,6 +130,8 @@ class Skills(Background):
         super().__init__(path=path, user=user, quiet_from="23:00", quiet_until="07:00", **kw)
         self.claude, self.folder, self.model, self.effort, self.minutes = claude, Path(folder), model, effort, minutes
         self.used, self.opener, self.highlighted, self.draft, self.home = used, opener, highlighted, draft, home or Path.home()
+        self.own_words = lambda: []               # the user's own words of the request being dealt with, for always_allow.py
+        self.unasked = lambda what, said: False  # whether that may be done without asking them, likewise
         self.theirs = dict                   # those phrases with their skills
         self.phrases = lambda text: []       # the skills a phrase of the user's own stands for (a SkillMaker's `meant`)
         self.device = f"{'Windows' if sys.platform == 'win32' else 'Mac' if sys.platform == 'darwin' else 'Linux'}, called {platform.node() or 'this PC'}"
@@ -346,7 +348,7 @@ class Skills(Background):
             if re.search(r"\b(?:this|these|highlighted|selected|selection)\b", request, re.I):
                 this = self.highlighted() or ""
             self.jobs.append({"request": request, "name": name, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False,
-                              "about": [list(x) for x in list(about)[-3:]], "this": this[:60_000], "with": list(names), "draft": self._draft(request)})
+                              "about": [list(x) for x in list(about)[-3:]], "this": this[:60_000], "with": list(names), "draft": self._draft(request), "said": self.own_words()})
             self._save()
             self._go()
         using = f"Using your {spoken(name)} {self.ONE}" if name else f"Using your {' and '.join(map(spoken, names))} {self.ONE}s" if names else f"Using your {self.ONE}s for that"
@@ -414,6 +416,8 @@ class Skills(Background):
             if job is None or job["state"] in self.TO_SAY:
                 job = job or next((j for j in reversed(self.jobs) if self._age(j) < RECENT), None)
                 return self._tell(job) if job else f"None of your {self.ONE}s is running, {self.user}."
+            if job.get("put_off"):
+                return f"Your {self.SERVICE} plan is used up for now, {self.user}. I'll carry on with {self._called(job)} {self._until(job)}."
             since = round((self.now() - self._began(job)).total_seconds() / 60)
             more = sum(j["state"] == "waiting" for j in self.jobs if j is not job)
             return f"Still working with {self._called(job)}, {self.user}" + (f", {since} minute{'s' * (since != 1)} in" if since >= 1 else "") + "." + (f" {more} more after that." if more else "")
@@ -432,6 +436,8 @@ class Skills(Background):
         return f"Stopped, {self.user}. Anything it had already made is still there."
 
     def again(self) -> str:
+        if self._hurry():
+            return f"Trying it again now, {self.user}."
         with self._lock:
             job = next((j for j in reversed(self.jobs) if j["state"] in ("failed", "done")), None)
             if not job:
@@ -510,8 +516,8 @@ class Skills(Background):
         return "\n\n".join(parts)
 
     def _do(self, job: dict):
-        answer, session = job.pop("answer", None), job.get("session")
-        carry_on = bool(answer and session)
+        cut, answer, session = job.pop("cut", False), job.pop("answer", None), job.get("session")
+        carry_on = bool((answer or cut) and session)
         if not carry_on:
             self.names()  # fails here if Claude can't be reached
             job["name"] = job["name"] or ("" if job.get("with") else self._first_named(job["request"]))
@@ -519,7 +525,7 @@ class Skills(Background):
             job["folder"] = str(self.folder / f"{self.now():%Y-%m-%d %H%M%S} {spoken(job['name'])[:40] if job['name'] else self.ONE}")
             with self._lock:
                 self._save()
-        got = self._ask(job, f"The user's answer: {answer}" if carry_on else self._prompt(job), session, carry_on)
+        got = self._ask(job, f"The user's answer: {answer}" if answer and carry_on else "You were cut off because the plan was used up. It can be used again: look at what is done already, and carry on." if carry_on else self._prompt(job), session, carry_on)
         from .brain import clean_for_speech
 
         question, say = (clean_for_speech(str(got.get(k) or "")) for k in ("question", "say"))
@@ -542,11 +548,24 @@ class Skills(Background):
         m = self.SAYS.WITH.search(_tidy(request))
         return self.find(m["name"]) if m else ""
 
+    def _subject(self, job: dict) -> str:
+        return self._called(job)
+
     def _failed(self, job: dict, e: Exception):
         with self._lock:
             if job not in self.jobs or self._closing:
                 return
             print(f"[{self.NAME}] {e.__class__.__name__}: {e}")
+            if "no conversation found" in str(e).lower() and not job.get("afresh"):  # it was cut off before it had begun
+                for k in ("session", "cut"):
+                    job.pop(k, None)
+                job.update(state="waiting", afresh=True)
+                self._save()
+                return
+            if self.SERVICE == "Claude" and self._wait_out(job, e):
+                job["cut"] = bool(job.get("session"))
+                self._save()
+                return
             job.update(state="failed", told=False, ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
             self._save()
 
@@ -568,7 +587,7 @@ class Skills(Background):
         """After a restart. One that was cut off may have done half of what it does, so it isn't started again unasked."""
         with self._lock:
             for j in self.jobs:
-                if j["state"] in ("waiting", "running"):
+                if j["state"] in ("waiting", "running") and not j.get("put_off") and not self.held(j):  # one that waits for the plan is only begun or carried on then
                     j.update(state="failed", why="closed", told=self._age(j) > RECENT, ended=self.now().isoformat(timespec="seconds"))
             self._save()
         self.look()

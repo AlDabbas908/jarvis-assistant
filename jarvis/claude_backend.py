@@ -154,6 +154,7 @@ class ClaudeCode:
         self._ready: dict[tuple, _Process | None] = {}  # the kinds of request kept ready
         self._lock = threading.Lock()
         self._closed = False
+        self.rules = lambda: ""  # what the user has corrected, for the front of the longer jobs (corrections.py). Set by Brain
 
     # --- processes -----------------------------------------------------------
     def _args(self, model: str, effort: str, sandbox: str, output_schema: dict | None) -> tuple:
@@ -254,7 +255,7 @@ class ClaudeCode:
         try:
             if on_start:
                 on_start(p.close)
-            result = self._collect(p, prompt, model, timeout, on_message=on_message)
+            result = self._collect(p, f"{self.rules()}{prompt}", model, timeout, on_message=on_message)
         finally:
             p.close()
         found = result.get("structured_output")
@@ -275,13 +276,14 @@ class ClaudeCode:
 
     # --- the user's own skills (skills.py) -------------------------------------
     @staticmethod
-    def _own_args(model: str, effort: str, connected: bool) -> tuple:
+    def _own_args(model: str, effort: str, connected: bool, asks: bool = False) -> tuple:
         """Claude Code as the user has it, with their skills and plugins, unlike _args. Its auto mode decides what may be done:
-        it runs scripts and works on files, and holds back what is risky or wasn't asked for. Nobody is there to ask."""
+        it runs scripts and works on files, and holds back what is risky or wasn't asked for. Nobody is there to ask.
+        asks: whatever is to be done with a connector is put to Jarvis first (see `may` in work)."""
         return ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                "--permission-mode", "auto", "--permission-prompts", "none",
+                "--permission-mode", "auto", *(("--permission-prompts", "host", "--permission-prompt-tool", "stdio") if asks else ("--permission-prompts", "none")),
                 # Their hooks are for when they work in Claude Code themselves.
-                "--settings", json.dumps({"disableAllHooks": True}),
+                "--settings", json.dumps({"disableAllHooks": True} | ({"permissions": {"ask": ["mcp__*"]}} if asks else {})),
                 "--model", _model(model), "--effort", effort,
                 *(["--chrome"] if connected else ["--strict-mcp-config", "--no-chrome"]))
 
@@ -296,17 +298,22 @@ class ClaudeCode:
         return found
 
     def work(self, prompt: str, *, folder: Path, model: str, effort: str, timeout: float, schema: dict | None = None, connected: bool = False,
-             session: str = "", carry_on: bool = False, on_message=None, on_start=None) -> dict | str:
+             session: str = "", carry_on: bool = False, on_message=None, on_start=None, servers: dict | None = None, may=None, without: tuple = (),
+             env: dict | None = None) -> dict | str:
         """A job for the user's own Claude Code, skills and all, starting in `folder`. connected: with their Chrome and connectors too.
-        session: keep the conversation under this id; carry_on: the prompt is the next thing said in it."""
-        args = self._own_args(model, effort, connected)
+        session: keep the conversation under this id; carry_on: the prompt is the next thing said in it.
+        servers: tools of Jarvis's own, as MCP servers by name. may(tool, input) is asked before each use of those and of the user's
+        connectors, and gives "" to let it through, or why not. without: tools of Claude Code it doesn't get."""
+        args = self._own_args(model, effort, connected, asks=may is not None)
+        args += ("--mcp-config", json.dumps({"mcpServers": servers})) if servers else ()
+        args += ("--disallowedTools", ",".join(without)) if without else ()
         args += ("--json-schema", json.dumps(schema)) if schema else ()
         args += (("--resume" if carry_on else "--session-id"), session) if session else ("--no-session-persistence",)
-        p = self._start(args, Path(folder))
+        p = self._start(args, Path(folder), env)
         try:
             if on_start:
                 on_start(p.stop)
-            result = self._collect(p, prompt, model, timeout, on_message=on_message)
+            result = self._collect(p, f"{self.rules()}{prompt}", model, timeout, on_message=self._asking(p, may, on_message) if may else on_message)
             if session:
                 p.finish()
         except BaseException:
@@ -319,6 +326,17 @@ class ClaudeCode:
             raise ClaudeError(f"{model} gave no answer.")
         return found
 
+    @staticmethod
+    def _asking(p: _Process, may, on_message=None):
+        """What sees each message, and answers those that ask whether a tool may be used."""
+        def each(msg: dict):
+            if msg.get("type") == "control_request":
+                asked = msg.get("request") or {}
+                p.permit(msg, may(str(asked.get("tool_name", "")), asked.get("input") or {}) if asked.get("subtype") == "can_use_tool" else "Not here.")
+            elif on_message:
+                on_message(msg)
+        return each
+
     # --- the connectors on the user's Claude account ---------------------------
     def with_connectors(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, may, on_message=None) -> dict:
         """A job with what is connected to the user's Claude account (Spotify...), and nothing else: no files, no commands, no web.
@@ -329,15 +347,8 @@ class ClaudeCode:
                          "--system-prompt", SYSTEM, "--model", _model(model), "--effort", effort,
                          "--tools", "ToolSearch", "--json-schema", json.dumps(schema)),
                         env={"MCP_CONNECTION_NONBLOCKING": "false"})  # else it starts before the connectors are there, and sees none
-
-        def each(msg: dict):
-            if msg.get("type") == "control_request":
-                asked = msg.get("request") or {}
-                p.permit(msg, may(str(asked.get("tool_name", "")), asked.get("input") or {}) if asked.get("subtype") == "can_use_tool" else "Not here.")
-            elif on_message:
-                on_message(msg)
         try:
-            result = self._collect(p, prompt, model, timeout, on_message=each)
+            result = self._collect(p, f"{self.rules()}{prompt}", model, timeout, on_message=self._asking(p, may, on_message))
         finally:
             p.close()
         found = result.get("structured_output")

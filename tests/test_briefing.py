@@ -84,7 +84,14 @@ def briefing(now=NOW, weather=WEATHER, **kw):
     ("run me through my day", ""), ("what does my day look like", ""), ("How's my day looking?", ""),
     ("what does tomorrow look like?", "tomorrow"), ("what's tomorrow looking like", "tomorrow"), ("catch me up", ""),
     ("what do I need to know today", "today"), ("Good morning Jarvis, what does my day look like?", ""),
-    ("morning briefing", ""), ("today's briefing", "today"), ("Good morning.", "morning"), ("Morning, Jarvis", "morning")])
+    ("morning briefing", ""), ("today's briefing", "today"), ("Good morning.", "morning"), ("Morning, Jarvis", "morning"),
+    ("Show me my morning briefing.", ""), ("I need my briefing", ""), ("I'm ready for my morning briefing", ""), ("begin the briefing", ""),
+    ("go ahead with the briefing", ""), ("Repeat the briefing", ""), ("briefing time", ""), ("put my briefing on the screen", ""),
+    ("show me my briefing on the screen", ""), ("can you start my morning briefing for today", "today"), ("I want to hear my briefing", ""),
+    ("morning brief", ""), ("give me my daily brief", ""), ("give me a brief for today", "today"), ("let's get the briefing going", ""),
+    ("could I hear tomorrow's briefing please", "tomorrow"), ("another briefing", ""), ("brief me again", ""), ("Can you quickly brief me on today?", "today"),
+    ("give me a summary of my day", ""), ("summarise today", "today"), ("what's the plan for tomorrow?", "tomorrow"), ("start my day", ""),
+    ("update me on today", "today"), ("anything important today?", "today"), ("How does my morning look?", "")])
 def test_asking_for_one(said, day):
     assert asked_for(said) == day
 
@@ -92,9 +99,21 @@ def test_asking_for_one(said, day):
 @pytest.mark.parametrize("said", [
     "good evening", "catch me up on the Website project", "what's on my calendar today", "what's the weather",
     "good morning Vietnam", "write a briefing on the Suez crisis", "what's a debrief", "open Spotify", "run", "brief",
-    "what does this look like", "what's today", "give me", "tomorrow", "what do I need to know for the physics test", "play"])
+    "what does this look like", "what's today", "give me", "tomorrow", "what do I need to know for the physics test", "play",
+    "what is a briefing", "do I have a briefing today", "I have a briefing tomorrow", "is there a briefing today", "when is my briefing",
+    "move my briefing to 8", "put a briefing on my calendar", "email my briefing to Omar", "turn off the morning briefing", "stop the briefing",
+    "give me my briefing every day at 7", "I need to write a briefing", "read this briefing", "show me my brief", "read me the design brief",
+    "open the briefing document", "how was my briefing", "summarise this", "summarise yesterday", "what's the plan for the party", "what's the plan",
+    "I have to do a briefing", "add a briefing tomorrow", "cancel the briefing", "I'm run down", "I'm so run down today", "good briefing", "Good briefing, Jarvis", "the briefing is over",
+    "I like the briefing", "the morning brief is good", "I'm going to a briefing", "would I like a briefing", "I'm over the briefing", "print the briefing", "a briefing for the board"])
 def test_not_asking_for_one(said):
     assert asked_for(said) is None
+
+
+def test_a_summary_of_the_day_in_the_evening_is_of_the_day_that_was():
+    asked = "give me a summary of my day"
+    assert briefing(NOW).wanted(asked) == "" and briefing(NOW.replace(hour=21)).wanted(asked) is None
+    assert briefing(NOW.replace(hour=21)).wanted("summarise tomorrow") == "tomorrow"
 
 
 def test_only_the_first_good_morning_of_the_day(tmp_path):
@@ -171,7 +190,8 @@ def test_talking_over_it_ends_the_wait():
     b = briefing(outlook=Outlook(delay=5), wait=5)
     b.say = lambda text: False
     started = time.monotonic()
-    b.give("today", aloud=True)
+    _, rest, _ = b.give("today", aloud=True)
+    assert rest == ""  # nor is anything more said
     assert time.monotonic() - started < 1
 
 
@@ -233,6 +253,28 @@ def test_the_model_can_ask_for_one_among_other_steps():
     assert said.count("Good morning") == 1 and "Padel at 7 PM" in said and r.pc.calls and stage.card["kind"] == "briefing"
     r.briefing = None
     assert "switched off" in r.run(Plan(actions=[Action("briefing")]))
+
+
+def test_one_that_a_model_planned_begins_at_once_too(tmp_path):
+    brain, model = jarvis(tmp_path, plan(act("briefing", "today"), say="Good morning, sir."))
+    brain.briefing = brain.actions.briefing = briefing(outlook=Outlook([event("Padel", NOW.replace(hour=19, minute=0))], delay=0.4))
+    said = []
+    brain.briefing.say = said.append
+    from jarvis.router import Decision
+
+    reply = brain.answer("do the usual run through for me", Decision("pc", "test"))
+    assert said[0].startswith("Good morning, sir. It's Tuesday") and "Padel" not in said[0]
+    assert reply.text == " ".join([*said, reply.spoken]) and reply.text.count("Good morning") == 1 and reply.text.count("Padel") == 1
+    assert reply.details["began_s"] < 0.3
+
+
+def test_only_the_emails_worth_a_look(tmp_path):
+    brain, model = jarvis(tmp_path)
+    brain.briefing = briefing(outlook=Outlook([], [mail("Dina", "IA draft"), mail("Shop", "Sale", "deals@shop.com", bulk=True)]))
+    reply = brain.instant("any important emails?")
+    assert reply.text == "One email worth a look: Dina, about IA draft." and reply.card["text"] == "- Dina: IA draft" and not model.prompts
+    brain.briefing = briefing(outlook=Outlook(error=RuntimeError("gone")))
+    assert brain.instant("any important emails?") is None  # a model can say what is wrong
 
 
 def test_the_voice_hears_the_rest_once(tmp_path):
@@ -353,7 +395,8 @@ def test_what_was_prepared_is_said_at_once_when_looking_again_is_slow():
     early, started = [], time.monotonic()
     b.say = early.append
     said, rest, _ = b.give("today", aloud=True)
-    assert time.monotonic() - started < 1 and not early and said == rest
+    assert time.monotonic() - started < 1 and b.began < 0.3
+    assert early[0].startswith("Good morning, sir. It's Tuesday") and " ".join([*early, rest]) == said
     assert "Padel" in said and "Due today: Physics, Lab" in said and "as of" not in said
 
 
@@ -400,6 +443,11 @@ def test_it_only_looks_when_a_briefing_is_likely():
     b.give("today")
     looks = src.looks
     assert b.prepare() == {} and src.looks == looks  # had it already
+    clock[0] += timedelta(minutes=30)
+    assert set(b.prepare()) == {"outlook"} and not src.launched[-1]  # now and then, for a second one
+    assert b.prepare(away=True) == {}
+    clock[0] += timedelta(minutes=40)
+    assert set(b.prepare()) == {"weather", "outlook", "school"}
     clock[0] = NOW.replace(hour=19)
     assert b.prepare() and not b.likely(clock[0], away=True)
     b.give()
@@ -428,6 +476,46 @@ def test_outlook_is_not_started_over_and_over():
     b, src, _ = prepared()
     b.prepare(launch=False)
     assert src.launched == [False]
+
+
+def test_the_greeting_waits_for_nothing():
+    b, src, _ = prepared(wait=2)
+    b.weather = types.SimpleNamespace(latest=lambda: time.sleep(0.5) or WEATHER)
+    src.delay, early = 0.4, []
+    b.say = early.append
+    said, rest, card = b.give("today", aloud=True)
+    assert early[0] == "Good morning, sir. It's Tuesday the 22nd." and b.began < 0.2
+    assert "9 degrees" in said and " ".join([*early, rest]) == said
+    assert card["text"].index("## Weather") == 0  # the display keeps its order
+
+
+def test_what_is_ready_is_said_before_what_is_slow():
+    b = briefing(outlook=Outlook([event("Padel", NOW.replace(hour=19, minute=0))], delay=0.6), school=School(
+        due=[{"title": "Lab", "subject": "Physics", "due": NOW.replace(hour=23), "overdue": False}]))
+    b.say = lambda text: None
+    said, _, card = b.give("today", aloud=True)
+    assert said.index("Physics, Lab") < said.index("No new email") and card["text"].index("Padel") < card["text"].index("Lab")
+
+
+def test_a_long_wait_is_explained_once_and_isnt_part_of_it(monkeypatch):
+    monkeypatch.setattr("jarvis.briefing.STILL", 0.1)
+    b = briefing(school=School())
+    b.school.due_items = lambda days: time.sleep(0.6) or []
+    early = []
+    b.say = early.append
+    said, _, _ = b.give("today", aloud=True)
+    assert early.count("I'm still waiting for Toddle.") == 1 and "waiting" not in said and "Nothing is due" in said
+
+
+def test_earlier_today_will_do_when_a_look_takes_long(monkeypatch):
+    monkeypatch.setattr("jarvis.briefing.SETTLE", 0.2)
+    b, src, clock = prepared(wait=5)
+    src.on = [event("Padel", NOW.replace(hour=19, minute=0))]
+    b.prepare()
+    clock[0] += timedelta(hours=2)
+    src.delay, started = 2, time.monotonic()
+    said = b.give("today")[0]
+    assert time.monotonic() - started < 1.5 and "Padel" in said and "as of 7:30 AM" in said
 
 
 def test_nothing_is_looked_up_during_a_game():

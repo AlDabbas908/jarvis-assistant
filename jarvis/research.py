@@ -148,6 +148,35 @@ def _words(text: str) -> set[str]:
     return {w.rstrip("s") for w in re.findall(r"[a-z0-9]{3,}", text.lower())} - {"the", "best", "for", "and", "about", "report", "under"}
 
 
+# ---------- keeping an eye on a look-up ----------
+def follow(most: int, looked=lambda what: None):
+    """(on_message, links) for claude.research(): it counts what is looked up, telling looked("searches" or "pages"), ends it after `most`, and
+    gathers the addresses that really came up."""
+    links, counted = set(), set()
+
+    def on_message(msg: dict):
+        content = (msg.get("message") or {}).get("content")
+        for part in content if isinstance(content, list) else ():
+            if msg.get("type") == "assistant" and part.get("type") == "tool_use" and part.get("id") not in counted and part.get("name") in ("WebSearch", "WebFetch"):
+                counted.add(part.get("id"))
+                looked("searches" if part["name"] == "WebSearch" else "pages")
+            elif msg.get("type") == "user" and part.get("type") == "tool_result":
+                links.update(_same_page(u) for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", json.dumps(part.get("content"), ensure_ascii=False)))
+        if len(counted) > most:
+            raise CodexError("It looked up more than it is allowed to.", "too_much")
+    return on_message, links
+
+
+def confirmed(sources, links: set) -> list[dict]:
+    """The sources with only the links that turned up in the search."""
+    out = []
+    for s in (sources or [])[:30]:
+        url = str(s.get("url") or "").strip()
+        real = re.fullmatch(r"https?://[^\s\"'<>]+", url) and _same_page(url) in links
+        out.append({"title": re.sub(r"\s+", " ", str(s.get("title") or "")).strip()[:160] or _site(url) or "Untitled", "url": url if real else ""})
+    return out
+
+
 # ---------- the report as a page ----------
 _STYLE = """:root{color-scheme:light dark}body{font:17px/1.6 "Segoe UI",system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1.25rem;color:#1b2429;background:#fbfaf7}
 h1{font-size:1.9rem;line-height:1.2;margin:0 0 .4rem}h2{font-size:1.2rem;margin:2rem 0 .5rem}.about{color:#5d6a70;margin:0 0 1.6rem}.answer{font-size:1.15rem;border-top:1px solid #cfd6d8;border-bottom:1px solid #cfd6d8;padding:1rem 0}
@@ -319,6 +348,8 @@ class Research(Background):
             untold = next((j for j in self.jobs if j["state"] in ("done", "failed") and not j["told"]), None)
             if untold:
                 return self._tell(untold)
+            if job and job.get("put_off"):
+                return f"Your Claude plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
             if job:
                 since = round((self.now() - datetime.fromisoformat(job.get("began") or job["asked"])).total_seconds() / 60)
                 so_far = f"{_count(job['searches'], 'search')} and {_count(job['pages'], 'page')} so far" if job["searches"] or job["pages"] else "only just started"
@@ -341,6 +372,8 @@ class Research(Background):
         return f"Stopped looking into {_named(job['topic'])}, {self.user}." + (f" {_named(rest[0]['topic'])[:1].upper()}{_named(rest[0]['topic'])[1:]} is next." if rest else "")
 
     def again(self) -> str:
+        if job := self._hurry():
+            return f"Trying {job['topic']} again now, {self.user}."
         with self._lock:
             job = next((j for j in reversed(self.jobs) if j["state"] == "failed"), None)
             if not job:
@@ -398,21 +431,10 @@ class Research(Background):
         self._finish(job, *self._look_up(job))
 
     def _look_up(self, job: dict) -> tuple[dict, set]:
-        links, counted = set(), set()
-
-        def on_message(msg: dict):
-            content = (msg.get("message") or {}).get("content")
-            for part in content if isinstance(content, list) else ():
-                if msg.get("type") == "assistant" and part.get("type") == "tool_use" and part.get("id") not in counted:
-                    counted.add(part.get("id"))
-                    name = part.get("name")
-                    if name in ("WebSearch", "WebFetch"):
-                        job["searches" if name == "WebSearch" else "pages"] += 1
-                        self.on_jobs()
-                elif msg.get("type") == "user" and part.get("type") == "tool_result":
-                    links.update(_same_page(u) for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", json.dumps(part.get("content"), ensure_ascii=False)))
-            if job["searches"] + job["pages"] > self.lookups:
-                raise CodexError("It looked up more than it is allowed to.", "too_much")
+        def looked(what: str):
+            job[what] += 1
+            self.on_jobs()
+        on_message, links = follow(self.lookups, looked)
         return self.ask(self._prompt(job["topic"]), on_message, self._stopper(job)), links
 
     def _prompt(self, topic: str) -> str:
@@ -432,11 +454,7 @@ Then write it up:
 - sources: only pages you really found, with their exact addresses."""
 
     def _finish(self, job: dict, got: dict, links: set):
-        sources = []
-        for s in (got.get("sources") or [])[:30]:
-            url = str(s.get("url") or "").strip()
-            real = re.fullmatch(r"https?://[^\s\"'<>]+", url) and _same_page(url) in links
-            sources.append({"title": re.sub(r"\s+", " ", str(s.get("title") or "")).strip()[:160] or _site(url) or "Untitled", "url": url if real else ""})
+        sources = confirmed(got.get("sources"), links)
         answer = _short(str(got.get("answer") or ""))
         if not answer or not str(got.get("report") or "").strip():
             raise CodexError("It came back with nothing.")
@@ -461,11 +479,16 @@ Then write it up:
         path.write_text(page(job), encoding="utf-8")
         return path
 
+    def _subject(self, job: dict) -> str:
+        return f"looking into {_named(job['topic'])}"
+
     def _failed(self, job: dict, e: Exception):
         with self._lock:
             if job not in self.jobs or self._closing:
                 return  # cancelled, or Jarvis is closing: it is picked up next time
             print(f"[research] {e.__class__.__name__}: {e}")
+            if self._wait_out(job, e):
+                return
             job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
             self._save()
 
@@ -489,7 +512,7 @@ Then write it up:
         with self._lock:
             for j in self.jobs:
                 if j["state"] in ("waiting", "running"):
-                    if j["tries"] < TRIES and self._age(j) < timedelta(days=1):
+                    if self.held(j) or j.get("put_off") or j["tries"] < TRIES and self._age(j) < timedelta(days=1):
                         j["state"] = "waiting"
                     else:
                         j.update(state="failed", why="closed", ended=self.now().isoformat(timespec="seconds"))

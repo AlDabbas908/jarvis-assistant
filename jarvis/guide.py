@@ -1,9 +1,10 @@
 """What Jarvis can do, in the user's own terms: "what can you do?", "what can you do with music?".
 
 FEATURES is the one list. The guide on the HUD, what he says aloud and his occasional tips all come from it,
-and tests/test_guide.py keeps it honest: it fails when an action, a config.yaml section or a kind of answer made on
-the PC is in neither FEATURES nor NOT_SHOWN, and when an example isn't understood the way FEATURES says it is.
-A feature that is switched off or not set up is left out while he runs.
+and so does what every model is told he can do (abilities.py). tests/test_guide.py keeps it honest: it fails when an
+action, a config.yaml section or a kind of answer made on the PC is in neither FEATURES nor NOT_SHOWN, and when an
+example isn't understood the way FEATURES says it is.
+A feature that is switched off or not set up is left out of the guide while he runs.
 
 He also keeps track of which features have been used (their names and nothing else, in workspace/.jarvis_guide.json), so
 that a tip is only ever about something new. No model calls.
@@ -53,12 +54,16 @@ FEATURES = (
     # School
     F("toddle", "school", "read Toddle", ("What's due this week?", "What lessons do I have tomorrow?", "Any tests coming up?"),
       ("tool:school",), "Homework, lessons and tests. I only read it.", ("actions.toddle",), "toddle", r"toddle|deadlines|timetable|lessons"),
+    F("hand_in", "school", "hand your work in on Toddle", ("Hand in my economics IA", "Submit my TOK essay on Toddle", "Hand in the lab report PDF for the momentum lab"),
+      ("tool:hand_in", "local:hand_in"), "I find the file and the assignment and ask before it goes, every time. Then I look whether it's really in.", ("actions.hand_in",), "toddle", r"handing (?:work |things |homework )?in|submitting(?: work)?", ("tool:school",)),
+    F("marks", "school", "tell you when marks and feedback arrive", ("Any marks back?", "How did I do on my economics IA?", "Tell me when I get feedback", "Stop telling me about marks"),
+      ("tool:school/mark", "tool:school/feedback", "tool:school/grade", "tool:school/how did i do"), "I look on Toddle every hour, and leave the mark itself out until you ask.", ("actions.marks",), "marks", r"marks?|grades?|feedback", ("tool:school",)),
     F("school_bag", "school", "tell you what to pack for school", ("What do I need for school tomorrow?", "I need to bring my calculator for maths", "I need my PE kit on Sundays", "Put my poster in my bag for tomorrow"),
       ("local:school_bag",), "Tell me once what goes with a lesson or a day. It's in “wrap up my day” too.", ("bag",), "school_bag", r"(?:school ?)?bag|packing for school|what to (?:bring|pack|take)(?: to school)?", ("local:briefing", "tool:school")),
     F("cite", "school", "write the reference for the web page you're on", ("Cite this page", "Cite this in APA", "Use Harvard for my citations"),
       ("local:cite",), "MLA, APA, Harvard or Chicago, on your clipboard. Then “now in APA” for another.", ("citer",), "citations", r"citations?|citing|references?|referencing|bibliograph(?:y|ies)"),
     F("word_count", "school", "count your words", ("How many words is this?", "What's the word count of my physics IA?", "Am I over the word limit?"),
-      ("local:word_count",), "What's highlighted, else the document in front, with the IB's limit where I know it.", ("word_count",), names=r"word ?counts?|counting(?: my)? words|word limits?"),
+      ("local:word_count", "tool:own_job"), "What's highlighted, else the document in front, with the IB's limit where I know it.", ("word_count",), names=r"word ?counts?|counting(?: my)? words|word limits?"),
     F("ia", "school", "keep track of your IAs", ("How are my IAs going?", "What's next for my physics IA?", "Let's work on my economics IA"),
       ("local:ia", "route:ia", "tool:ia"), "Where each one is, what to do next, and opening the draft.", ("ias",), "ia", r"ias?|internal assessments?",
       ("tool:school",)),
@@ -75,6 +80,9 @@ FEATURES = (
     F("make_vault", "school", "build you a vault of notes from your own files", ("Build me a vault for biology", "Turn my chemistry folder into a vault", "How's my vault coming along?"),
       ("local:make_vault", "tool:make_vault"), "Word, PowerPoint, PDF and text. Every point says which file it came from. Later, “add this folder to my biology vault”.", ("vault_maker",), "vaults",
       r"(?:building|making) (?:a )?(?:vaults?|notes)|my files", ("local:vault", "route:vault", "tool:open_file", "local:file")),
+    F("make_file", "school", "make you documents, slides and spreadsheets", ("Make me slides about the water cycle", "Compare three tumble dryers and write it up as a document", "Make me a spreadsheet for a monthly budget"),
+      ("local:make_file", "tool:make_file"), "Finished, in the background. Give me files too: “go through these invoices and put them in a spreadsheet”. Then “make it shorter” or “make it a PDF”. I fill in PDF and Word forms as well.", ("maker",), "making",
+      r"(?:word )?documents?|slides?|presentations?|power ?points?|spreadsheets?|excel|reports?", ("local:research", "tool:research")),
     F("stars", "school", "show your notes as a sky of stars", ("Show my notes as stars", "Hide the stars"), ("local:display/star", "tool:display/star"),
       "A star for every note. When I answer from your notes, the ones I used light up.", ("vault", "stage"), "vaults", r"(?:my )?(?:stars|star ?map|sky)", ("local:vault", "route:vault")),
     F("lesson", "school", "listen to a lesson and turn it into notes", ("Take notes on this physics lesson", "Open my lesson notes"), ("local:lesson",),
@@ -135,14 +143,20 @@ FEATURES = (
       r"repl(?:y|ies)|who needs a reply", ("tool:whatsapp_read", "tool:email_unread", "local:briefing")),
     F("reply_ideas", "messages", "suggest what to say back", ("What should I say back?", "What should I say back to Dad?", "How should I reply to this email?"),
       ("tool:reply_ideas",), "Pick one, ask for something funnier, or tell me what to say instead.", ("actions.replies",), "replies", r"(?:suggested |suggesting )repl(?:y|ies)|what to say(?: back)?", ("tool:whatsapp_read", "tool:email_read")),
+    F("inbox_sort", "messages", "sort your whole inbox at once", ("Sort my inbox", "Clean up my emails", "Get my inbox under control"),
+      ("tool:inbox_sort",), "One card: replies I've written, newsletters to put away, and what needs you. One yes does it. Or say “only the newsletters” or “not the newsletters”. “Undo that” brings the newsletters back. I never delete any.",
+      ("inbox",), "inbox", r"(?:sort(?:ing)?|clean(?:ing)?(?: up)?) (?:my )?(?:inbox|e-?mails?)|inbox|newsletters?", ("tool:email_unread", "tool:reply_owed", "tool:email_delete")),
     F("find_time", "messages", "find a time that suits you and your friends", ("Find a time for dinner with Mum and Dad this week", "When can Mum, Dad and I go shopping?", "Get Mum and Dad together for lunch this weekend"),
       ("tool:find_time", "local:find_time"), "I look at when you're free, ask each of them on WhatsApp once you say yes, read the answers and put it on your calendar. “Any news on dinner?” tells you who has answered.",
       ("actions.gather",), "find_time", r"(?:finding |find )?(?:a )?times?(?: for everyone| with (?:people|friends))|getting (?:everyone|people) together", ("tool:message", "tool:calendar_free", "tool:calendar_add")),
+    F("get_answer", "messages", "get an answer from someone, and chase them for it", ("Ask Mum if she has my charger, and chase her tomorrow", "Ask Dad when he's home and tell me what he says", "Find out from Mum if she needs anything"),
+      ("tool:get_answer", "local:get_answer"), "On WhatsApp. One yes covers the question and up to two follow-ups, which I read to you first. Then you only hear the answer. “Stop chasing Mum” ends it.",
+      ("actions.answers",), "get_answers", r"(?:getting |get )?(?:an )?answers?(?: (?:from|out of) (?:people|someone|friends))|(?:chasing|following up with) (?:people|someone|friends)", ("tool:message", "tool:whatsapp_alerts")),
     F("whatsapp_alerts", "messages", "speak up when someone you pick messages you on WhatsApp", ("Tell me when Mum messages me", "Tell me when Dad replies", "Stop the WhatsApp heads-ups"),
       ("tool:whatsapp_alerts",), "Then say “reply that I'm on my way”. I keep it for later while you're in a game or away.", ("actions.messages.chats.alerts",), "messages",
       r"whats ?app (?:heads.?ups?|alerts|notifications)", ("tool:whatsapp_read", "tool:message")),
     F("inbox", "messages", "read your email", ("Check my email", "Read the latest email from my physics teacher", "Search my emails for the school trip"),
-      ("tool:email_unread", "tool:email_read", "tool:email_search"), "", ("actions.outlook",), "", r"outlook"),
+      ("tool:email_unread", "tool:email_read", "tool:email_search", "local:important_mail"), "“Any important emails?” leaves the newsletters out.", ("actions.outlook",), "", r"outlook"),
     F("email", "messages", "write and send email", ("Email my tutor and say I'll be ten minutes late", "Reply to the email from my tutor saying Thursday works"),
       ("tool:email_draft", "tool:email_reply", "tool:email_send", "tool:email_show"), "I write it out of sight and read it back. Say “make it shorter” or “show me the email”. It goes five seconds after you say yes, and until then “undo” or Escape stops it.", ("actions.outlook",), "",
       r"(?:writing |sending )e-?mails?", ("tool:email_read", "tool:email_unread")),
@@ -169,13 +183,16 @@ FEATURES = (
     F("free", "day", "tell you when you're free", ("When am I free tomorrow?", "Am I free on Friday at 6?"), ("tool:calendar_free",), "From your calendar and your lessons.",
       ("actions.outlook",), "", r"free time", ("tool:calendar", "tool:calendar_find")),
     F("reminders", "day", "set timers, alarms and reminders", ("Remind me to call mum at six", "Set a pasta timer for 8 minutes", "Wake me up at 7"),
-      ("local:reminder", "tool:reminder"), "I have to be running to speak up.", ("reminders",), "", r"timers?|alarms?|reminders?"),
+      ("local:reminder", "tool:reminder", "tool:reminder_change"), "I have to be running to speak up.", ("reminders",), "", r"timers?|alarms?|reminders?"),
     F("wake_up", "day", "wake you up like in the films", ("Wake me up like Tony Stark at 7", "Wake me up like in the films every weekday at 6:30", "Wake me up at 7 like Tony Stark to AC/DC"),
       ("has:wake_up", "local:wake_up"), "A sunrise on the screen, your music fading in, then the time, the weather and what's first. “Five more minutes” works, and “good morning” ends it. Leave me running, with the lid open.",
       ("wake_up",), "wake_up", r"(?:being woken|waking(?: me)?|wake[- ]?ups?|sunrise)(?: up)?", ("local:reminder",)),
     F("repeats", "day", "do a job again and again, by myself", ("Every Sunday at 6, check my Gmail", "Remind me every day at 9 PM to take my medicine", "What jobs do you have?"),
-      ("local:schedule", "tool:repeat"), "Anything you can ask me for. “Move the Gmail job to 7”, “skip it this week” and “stop the Gmail job” work. I ask each time before sending anything.",
+      ("local:schedule", "tool:repeat", "tool:do_later"), "Anything you can ask me for, and once is fine too: “pause the music in ten minutes”. “Move the Gmail job to 7”, “skip it this week” and “stop the Gmail job” work. I ask each time before sending anything.",
       ("repeats",), "repeats", r"(?:repeating |regular |scheduled )?jobs?|repeating(?: things)?|schedules", ("local:reminder", "tool:reminder", "tool:use_plugin")),
+    F("one_jobs", "day", "do a job once at a time you name, even at night", ("At 1 tonight, build my chemistry vault", "Overnight, research the best padel rackets", "What have you got set for tonight?"),
+      ("local:one_job", "tool:one_job"), "I ask what I need when you set it, wake the computer if it sleeps, keep quiet, and tell you in the morning. “Make it 2” and “cancel that” work. Don't shut the computer down.",
+      ("one_jobs",), "one_jobs", r"(?:one[- ]time jobs?|jobs? (?:at night|for later|overnight)|overnight(?: jobs?)?)", ("local:make_vault", "tool:errand", "local:schedule")),
     F("habits", "day", "notice your habits and offer to do them for you", ("What habits have you noticed?", "Stop noticing my habits", "Forget my habits"), ("local:habits",),
       "Programs, well-known sites and what you ask me for, kept on this computer only. I always ask first, and a no is for good.", ("habits",), "habits", r"(?:my )?habits?|habit spotting",
       ("local:schedule",)),
@@ -202,7 +219,7 @@ FEATURES = (
     F("orders", "day", "keep an eye on your parcels and subscriptions", ("Where's my parcel?", "What subscriptions do I have?", "When does my Spotify subscription renew?", "How much do I spend on subscriptions?"),
       ("local:orders", "tool:orders"), "From the order emails in the mailbox you pick, which I only read. I speak up before one arrives or renews, and leave out what looks like a scam.", ("orders",), "orders",
       r"parcels?|packages?|deliver(?:y|ies)|orders|subscriptions?|renewals", ("tool:use_plugin", "tool:email_unread")),
-    F("weather", "day", "tell you the weather", ("Will it rain tomorrow?", "Show me the weather hour by hour", "What's the weather in London?"), ("local:instant_answer/weather", "local:instant_answer/rain"),
+    F("weather", "day", "tell you the weather", ("Will it rain tomorrow?", "Show me the weather hour by hour", "What's the weather in London?", "What's the weather this week?"), ("local:instant_answer/weather", "local:instant_answer/rain"),
       "The day goes up as a curve, with one line on what to wear or when it will rain.", ("weather",), "", r"(?:the )?weather|forecasts?"),
     # This PC
     F("open", "pc", "open and close things", ("Open Spotify", "Open my downloads", "Close Chrome"),
@@ -224,12 +241,15 @@ FEATURES = (
     F("windows", "pc", "arrange your windows", ("Put Chrome and Word side by side", "Save this layout as homework", "Clean up my windows"),
       ("local:windows", "tool:arrange_windows"), "“Put my windows back” undoes it.", ("workspaces",), "workspaces", r"(?:my )?(?:windows|layouts?|screens|monitors)",
       ("tool:switch_to", "tool:show_desktop")),
+    F("own_monitor", "pc", "work on a monitor of my own", ("Use my left monitor for your work", "Which monitor is yours?"), ("local:own_monitor",),
+      "You keep the mouse and keyboard on the other one. Click on mine to stop me, or say “give me my left monitor back”.", ("actions.screen.own",), "", r"(?:your own |two |second )(?:screens?|monitors?)",
+      ("tool:use_screen", "local:windows")),
     F("health", "pc", "find out why the PC is slow", ("Why is my PC slow?", "What's using my storage?", "Is my internet down?"), ("local:health", "tool:pc_health"),
       "Heat, storage and internet too. I never delete anything.", ("actions.health",), "health", r"(?:my )?(?:storage|internet|wi-?fi)", ("tool:close_app",)),
     F("recycle_bin", "pc", "empty the recycle bin", ("Empty the recycle bin",), ("tool:recycle_bin",), "I say how much is in it and ask first.", ("actions",), "", r"(?:the )?recycle bin",
       ("tool:pc_health",)),
     F("screen_job", "pc", "use the mouse and keyboard for you", ("Fill in this form with my details", "Click the blue button on my screen"), ("tool:use_screen",),
-      "Move the mouse or say “Hey Jarvis” to stop me.", ("actions.screen",), "", r"(?:the )?(?:mouse|keyboard)"),
+      "I pause while you use the mouse. Press Esc or say “Hey Jarvis” to stop me.", ("actions.screen",), "", r"(?:the )?(?:mouse|keyboard)"),
     F("shown", "pc", "learn a job by watching you do it once", ("Watch me submit my CAS reflection", "What have I shown you?"), ("local:shown", "tool:shown_task"),
       "Do it once, then say “Hey Jarvis, done”. After that, ask for it by name. I leave out passwords, and ask before I send, buy or delete.", ("shown",), "shown",
       r"watch(?:ing)? me|show(?:ing)? you(?: how)?|teach(?:ing)? you|new (?:jobs|tricks)", ("tool:use_screen", "local:schedule")),
@@ -309,6 +329,9 @@ FEATURES = (
     F("research", "answers", "research something in the background", ("Look into the best padel rackets under 100 dinars", "How's the research going?"),
       ("local:research", "tool:research"), "A few minutes on the web, then I tell you. “Open the report” shows the sources.", ("research", "services.claude"), "research", r"research(?:ing)?|(?:the )?(?:web|internet)",
       ("tool:search_web",)),
+    F("errands", "answers", "do a whole job while you're away", ("While I eat, compare three padel rackets under 100 dinars and put them in a table", "How's the job going?", "What's waiting for my yes?"),
+      ("local:errand", "tool:errand"), "I ask what I need first, check my own work, and tell you how it went when you're back. Nothing goes out that you didn't agree to.", ("errands", "services.claude"), "errands",
+      r"(?:long(?:er)?|big) jobs?|errands?|(?:jobs|work) while i'?m (?:away|out|gone)", ("local:research", "tool:research")),
     F("skills", "answers", "run your own Claude skills", ("Use my flashcards skill on this", "Humanize my history essay", "What skills can you use?"),
       ("local:skill", "tool:use_skill"), "They run as they do in Claude. I tell you when it's done, and pass on any question it has.", ("skills",), "skills", r"(?:my )?(?:claude )?skills?",
       ("tool:open_file", "local:file")),
@@ -320,12 +343,18 @@ FEATURES = (
       ("tool:email_search",)),
     F("sums", "answers", "do sums, dates and time zones on the spot", ("What's 15 percent of 240?", "How many days until Christmas?", "What time is it in London?"),
       ("local:instant_answer/percent", "local:instant_answer/how many days", "local:instant_answer/time is it in"), "", (), "", r"(?:sums|calculations|dates|time zones)"),
+    F("screen_watch", "pc", "watch a window and answer it for you", ("Watch the Claude tab and press Allow whenever it asks", "Watch this window and tell me when it's finished", "Are you still watching it?", "Stop watching"),
+      ("local:screen_watch", "tool:watch_screen"), "I go on for hours if you like. I answer only what you told me to, leave the rest for you, and say so if I ever stop.", ("on_watch",), "screen_watch",
+      r"prompts?|permissions?|(?:watching )?windows?", ("tool:use_screen", "tool:errand")),
     F("page_watch", "answers", "watch a price or a page and tell you when it changes", ("Tell me when this drops below 50", "Tell me when tickets go on sale", "What are you watching?", "Stop watching that page"),
       ("local:page_watch", "tool:watch_page"), "Open the page first, or name the thing and I'll find it. I only look, now and then, and never buy.", ("pages",), "page_watch",
       r"prices?|tickets?|shopping|web ?pages?|(?:web ?)?sites?", ("tool:search_web", "local:research", "tool:research")),
     # Making me yours
     F("memory", "jarvis", "remember what you tell me about yourself", ("What do you know about me?", "Stop learning about me"),
       ("local:memory",), "“Forget that” drops something.", ("memory",), "memory", r"(?:my )?memory|remembering", ("local:note_added",)),
+    F("corrections", "jarvis", "do it your way for good once you've corrected me", ("Stop showing me that", "Always use the other one", "What have I corrected?", "Forget the second one"),
+      ("local:correction", "route:correction", "tool:take_correction"), "One time is enough, wherever it comes up. Say “forget that” and I go back to how I did it. I still ask before I send, delete or buy anything.",
+      ("corrections",), "corrections", r"(?:my )?corrections?|(?:being )?corrected|learning from (?:my )?(?:mistakes|corrections)", ("local:memory",)),
     F("known", "jarvis", "show you everything I know about you, and delete any of it", ("Show me what you know about me", "What data do you have on me?", "What leaves my computer?"),
       ("local:known",), "All I keep, where each thing goes when it leaves this computer, and a delete button for each.", (), "", r"(?:my )?(?:data|privacy|personal data)|what (?:you know|leaves)", ("local:memory",)),
     F("sharing", "jarvis", "know the same things on both your computers", ("Share your memory with my other computer", "Is your memory shared?", "Stop sharing your memory"),
@@ -343,6 +372,9 @@ FEATURES = (
     F("own_sound", "jarvis", "mute my voice or my microphone", ("Mute yourself", "Unmute yourself", "Mute your microphone for 10 minutes"), ("local:own_sound", "tool:own_sound"),
       "With my microphone off I can't hear you ask, so press Unmute mic on my screen or type “unmute”. The computer's sound and other apps stay as they are.",
       ("own_sound",), "", r"mut(?:e|ing)|(?:your )?(?:mic|microphone)"),
+    F("always_allow", "jarvis", "stop asking you before I do things", ("Always allow", "Always allow for an hour", "Always allow off", "What did you do without asking?"), ("local:always_allow",),
+      "I warn you first, and you have to say “I accept”. Then I send, delete, close and buy what you ask for without checking. A sign on my screen shows it's on, and it ends when you close me.",
+      ("actions",), "", r"always allow|(?:bypass(?:ing)?|asking(?: for)?) (?:my )?permissions?|bypass(?: mode)?"),
     F("routines", "jarvis", "learn a routine", ("When I say school time, open Toddle and Outlook", "What routines do you have?"),
       ("local:pipeline_command", "local:pipeline"), "I also pick them up from what you repeat.", ("pipelines",), "pipelines", r"routines?|pipelines?"),
     F("routine_files", "jarvis", "swap routines with your friends", ("Share my movie time pipeline", "Add the pipeline I downloaded"), ("local:pipeline_file",),
@@ -405,6 +437,12 @@ FEATURES = (
       "If ChatGPT or Claude fails, the other one answers. When the internet is back I tell you, and “try again” asks what failed once more.", (), "", r"(?:problems|trouble|being offline)"),
     F("updates", "jarvis", "update myself", ("Is there an update?", "Update yourself", "Go back to the last version", "Stop reminding me about updates"), ("local:version", "tool:own_version"),
       "I mention a new version every few days, and never update without your word. Your settings stay, and if a new version doesn't start I go back by myself.", ("actions.updates",), "updates", r"updates?|updating|versions?"),
+    F("always", "jarvis", "start with your computer", ("Start with my computer", "Don't start with my computer", "Do you start with my computer?"), ("local:always",),
+      "Quietly, with my window closed, and only once you ask for it. If I stop because of an error I come back by myself.", (), "", r"starting up|start ?up"),
+    F("cut_off", "jarvis", "say what was cut off when I stopped by myself", ("Did you crash?", "What was cut off?"), ("local:cut_off",),
+      "“Try again” does what I was in the middle of. I never send a message again by myself.", ("doing",), "", r"crash(?:es|ing)?"),
+    F("morning_check", "jarvis", "check that everything you use is still signed in", ("Check my sign-ins", "What did the morning check find?", "Stop the morning check"), ("local:morning_check",),
+      "I look each morning at WhatsApp, Toddle, Outlook and Spotify, and only speak up when one doesn't work.", ("morning",), "morning_check", r"sign-?ins|morning checks?"),
     F("settings", "jarvis", "change how I work, on my own screen", ("Show me your settings", "Open your privacy settings", "Set your pace to 1.3", "Restart yourself"), ("local:settings",),
       "The gear at the top opens them too. Most count at once, and updates leave them alone.", ("stage",), "", r"(?:your |jarvis )?(?:settings|preferences|options)"),
     F("setup", "jarvis", "go through your setup again", ("Run your setup", "Sign in to Claude again", "How do I remove you?"), ("local:version",),
@@ -414,6 +452,7 @@ FEATURES = (
 # Everything else test_guide.py finds, and why the guide doesn't list it.
 NOT_SHOWN = {
     "local:left_out": "what he says about something they left out in the setup",
+    "tool:own_feature": "how a plan reaches those that have no action of their own (abilities.py)",
     "tool:type_text": "a step in other jobs", "tool:press_keys": "a step in other jobs", "tool:own_chrome": "set-up, offered when it's needed",
     "local:cache": "an ordinary answer, remembered", "local:repeat": "goes without saying", "local:agreed": "goes without saying", "local:screen": "a picture of the screen that failed",
     "local:confirmation": "a yes or no to something else", "local:quick_command": "its steps say what it was",
@@ -536,15 +575,19 @@ class Guide:
         return [f for f in FEATURES if (not topic or f.topic == topic or (topic == UNTRIED and f.key not in self.used)) and self._there(f)]
 
     def _there(self, f: Feature) -> bool:
+        return self.missing(f) is None
+
+    def missing(self, f: Feature) -> str | None:
+        """The part of him it can't do without that isn't there, "" if they left it out in the setup, or None: he can do it."""
         if f.key in (getattr(getattr(self.brain, "cfg", None), "raw", None) or {}).get("not_used", ()):  # they said so in the setup
-            return False
+            return ""
         for need in f.needs:
             at = self.brain
             for part in need.split("."):
                 at = getattr(at, part, None)
             if at is None or at is False:
-                return False
-        return True
+                return need
+        return None
 
     def starters(self, most: int = 4) -> list[str]:
         """Things to say, for his home screen."""

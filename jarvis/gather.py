@@ -591,7 +591,10 @@ class Gather:
         if not g.guests:
             raise ActionError("I didn't catch who that's with.")
         note = "I'm guessing at when school ends, as I haven't got your lessons to hand. " if guess else ""
-        return self._next(g, near + note)
+        said = self._next(g, near + note)
+        if near and self.runner.pending:
+            self.runner.pending.allow = ""  # whom it is for is a guess
+        return said
 
     def _choose(self, g, who, names, again, guess, near, people: list[Person], left=None) -> str:
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
@@ -636,8 +639,9 @@ class Gather:
             question = f'To {p.shown} on WhatsApp: "{words}" {then}Shall I send it?'
         self.messages.whatsapp.get_ready()
         self.runner._ask(question, lambda: self._send(g, p, words), sending=True, leaving=lambda: Leaving(p.shown, words, "WhatsApp"),
-                         about=f"A WhatsApp message to {p.shown}, not sent yet, {'to say when it is' if g.chosen else 'to find a time for ' + g.what}: {words}")
+                         about=f"A WhatsApp message to {p.shown}, not sent yet, {'to say when it is' if g.chosen else 'to find a time for ' + g.what}: {words}", allow="message")
         asked_ = self.runner.pending
+        asked_.plain = False  # "any news on padel?" gets here too, and doesn't ask for anything to be sent
         asked_.answer = lambda said: self._changed(g, p, asked_, said)
         return f"{before}{question}"
 
@@ -1035,5 +1039,5 @@ def make_gather(cfg, runner, ask, weekend=lambda: 4, keep: bool = True) -> Gathe
     if not made.chats or runner.outlook is None:
         return None
     if made.alerts:
-        made.alerts.also = made
+        made.alerts.also.append(made)
     return made

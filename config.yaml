@@ -202,7 +202,7 @@ actions:
   # Using the screen: Jarvis looks at your main monitor and clicks, types and scrolls in any app.
   # Claude Opus does this, however much of the plan is used; ChatGPT (`model`) steps in only if Claude can't answer.
   # Each look sends it a screenshot of the whole screen and uses some of your allowance.
-  # Move the mouse, press Esc or say "Hey Jarvis" to stop him. He asks before sending, buying or deleting.
+  # Press Esc or say "Hey Jarvis" to stop him. Move the mouse and he pauses until you are done with it. He asks before sending, buying or deleting.
   screen:
     enabled: true
     claude: {model: opus, effort: low}
@@ -210,8 +210,10 @@ actions:
     model: gpt-6.2-sol
     effort: low
     fast: true
-    max_steps: 25         # looks at the screen before he gives up
-    max_seconds: 300
+    patience: 8           # looks in a row that get him nowhere before he gives up,
+    max_steps: 150        # or this many looks,
+    max_seconds: 1800     # or this long, whatever came of them
+    wait_seconds: 600     # how long in one job he waits while you use the mouse or keyboard yourself; 0 = moving the mouse ends the job
   # Your own browser profiles, for a PC with several people's. Give each a name you'd say and the email address it
   # is signed in to: "open my school profile", "open Toddle in my school profile". Its sites always open in it.
   # If that profile isn't on this PC, Jarvis says so rather than opening someone else's.
@@ -234,9 +236,18 @@ needle:
 
 # Toddle, your school site: "what's due this week?", "what lessons do I have tomorrow?", "any tests coming up?".
 # Say "sign in to Toddle" once and sign in, by hand, in the window he opens. That is Jarvis's own Chrome, kept apart
-# from yours (in workspace/chrome). He can only read there: he never submits, marks as done or posts anything.
+# from yours (in workspace/chrome). He reads there, and never posts or takes anything back. "Hand in my economics IA" is the one thing
+# he changes: he says which file and which assignment, always asks first, and then checks that it is in.
 toddle:
   enabled: true
+  hand_in: true
+
+# "Your TOK feedback is in. Two things to fix.": he looks on Toddle now and then, once you are signed in there. He says that a mark has arrived but
+# not what it is until you ask ("what did I get?"). Longer feedback goes to ChatGPT or Claude to be summed up. Quiet in the hours set under headsup.
+# "Stop telling me about marks" switches it off by voice.
+marks:
+  enabled: true
+  check_minutes: 60
 
 # Highlighted text: "explain this", "translate this", "read this to me", "fix the grammar in this".
 # The highlighted text goes to ChatGPT or Claude with the request, except for reading aloud. The clipboard
@@ -329,6 +340,17 @@ memory:
   claude: {model: sonnet, effort: low}
   prefer: claude
 
+# What you've corrected: "stop showing me the orals", "always use the other one", "don't call me sir". Said once, it holds from then on in
+# everything he does, on both computers if you share his memory. Only what you say to him yourself counts, never what he reads somewhere.
+# "What have I corrected?" lists them and "forget the second one" takes one back. They never do away with his question before
+# something is sent, deleted or bought. Kept in workspace/.jarvis_corrections.json.
+corrections:
+  enabled: true
+  model: gpt-6-luna       # works out what is meant, once for each correction
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude
+
 # The same memory on your two computers: what he knows about you, notes.md, your spoken notes, timers, reminders and repeating
 # jobs. Off until you say "share your memory with my other computer" to him on each. It goes straight between the two through
 # Syncthing, in a private folder shared with that one computer and nobody else (workspace/shared-memory). A reminder goes off
@@ -360,10 +382,23 @@ replies:
   enabled: true
   days: 4                 # how far back someone can be waiting
 
+# "Sort my inbox". One card: replies he has written, newsletters to put away and what needs you. Nothing is sent or moved until you say
+# yes, nothing is ever deleted, and "undo that" brings the newsletters back.
+inbox:
+  enabled: true
+  days: 7                 # how far back he looks, at most 40 emails
+  folder: Newsletters     # where newsletters go, made in your inbox if there is none. On a Mac they go to Outlook's Archive
+
 # "Find a time for padel with Omar and Sara this week". He looks at when you are free, asks each of them on WhatsApp after your yes to
 # each message, and has ChatGPT or Claude work out from their answers which time suits everyone. Then he offers to put it on your
 # calendar and to tell them. Their words are not kept, only who can come when, in the workspace folder of this computer.
 find_time:
+  enabled: true
+
+# "Ask Omar if he has the notes, and chase him tomorrow if he hasn't said". He reads back the WhatsApp question and any follow-ups (two at the
+# most) with their times, and one yes covers them all. ChatGPT or Claude says from what they write whether it's the answer. Kept in the
+# workspace folder of this computer: whom he asked, what he sent and when, never what they wrote.
+get_answers:
   enabled: true
 
 # Email heads-ups: "watch for an email from Mr Tamer", and he says so when one comes. Nobody is watched until you pick them.
@@ -572,6 +607,15 @@ welcome_back:
 repeats:
   enabled: true
 
+# One job at a time you name: "at 1 tonight, build my chemistry vault", "overnight, research padel rackets", "at 5, open Spotify". He asks
+# what he needs when you set it. He wakes a sleeping PC for it and lets it go back to sleep, or, where that can't be relied on (a Mac, and many newer
+# laptops), keeps the computer awake until it is done, as long as it is plugged in. Quiet during the hours under headsup:, and told
+# afterwards. If he wasn't running at that time he asks whether to do it now. "What have you got set for tonight?", "make it 2", "cancel
+# that", "do it now". Kept in the workspace folder.
+one_jobs:
+  enabled: true
+  night_at: "01:00"       # when "tonight" and "overnight" are, if you give no time
+
 # Messages that go later: "message Omar on WhatsApp tomorrow at 9 that ...", or "send it at 6" once one is read back. He reads
 # out who, when and every word, and sends it by himself then only after your yes, from the computer you set it on, once. If he
 # wasn't running at that time he asks first. "What's waiting to go?", "make it 8", "cancel the message to Omar". Discord can't
@@ -638,6 +682,18 @@ updates:
   remind: true            # look once a day, say when there is a new version, and ask. "Stop reminding me about updates" ends that
   remind_days: 3          # at least this many days between reminders. Never in a game, while you're away, or in the quiet hours above
   claude_model: sonnet    # puts the changes in plain words, one short question per update
+
+# Being there when you need him. "Start with my computer" and "don't start with my computer" switch that; it is off until you ask, and it
+# isn't kept here but in Windows' Startup folder or the Mac's login items. "Did you crash?" tells what happened.
+always:
+  come_back: true         # started again by himself after an error, and he says what was cut off. After the fourth in half an hour he stays closed
+  window: false           # when the computer starts him: true = with his window and his entrance; false = quietly, until his icon is clicked
+
+# Once each morning he looks whether WhatsApp, Toddle, Outlook, Spotify, ChatGPT and Claude are still signed in, as far as you use them.
+# He says nothing unless one isn't. No ChatGPT or Claude call. "Check my sign-ins" does it now, "stop the morning check" ends it.
+morning_check:
+  enabled: true
+  at: "07:00"             # or the first time he is running after that, once you aren't in a game
 
 # "What can you do?" and "what can you do with music?" bring up a guide on the display. Now and then, after something you ask, he
 # mentions one thing that goes with it and that you haven't used, never the same one twice. "Stop giving me tips" ends that.
@@ -752,6 +808,39 @@ research:
   minutes: 20             # the longest one may take
   per_day: 8              # after this many he asks before starting another. He also asks once 90% of the plan is used
 
+# Finished files: "make me slides about the water cycle", "compare three tumble dryers and write it up", "go through these invoices and
+# put them in a spreadsheet", "turn my biology notes folder into a study guide". A Word document, slides or a spreadsheet, made in the
+# background. He looks up what he needs, reads what you give him, reads his work over, and tells you what to check. Then "open it",
+# "make it shorter", "add a slide about costs", "make it a PDF". Always a new file, and he never sends one.
+making:
+  enabled: true
+  folder: ""              # where they go. Empty = a folder called Made for you in your Documents
+  pictures: true          # photographs in slides, free to use, from Wikipedia and Openverse, with their maker's name
+  model: gpt-6.3-astra
+  effort: medium
+  claude: {model: opus, effort: medium}
+  prefer: claude
+  minutes: 12             # the longest one may look things up (that part needs Claude)
+# Longer jobs, done while you are away: "while I eat, find the three best rackets under 100 dinars, put them in a table and email it to my
+# dad". He says back what he will do and asks what he needs to know, then works through it by himself, checks it, and tells you how it went
+# when you are back. A question that comes up goes to your phone. He sends only what you asked for, to whom you named, and only if you say he
+# may do it unseen: anything else is written and waits for your yes. Closing him, no internet or a used-up plan only make it take longer.
+errands:
+  enabled: true
+  model: opus             # opus or sonnet
+  effort: medium
+
+# Watching a window: "watch the Claude tab and press Allow whenever it asks", "watch this and tell me when it's done, until 6". He looks at it
+# once a second on this computer, for nothing, and shows a model a picture only when something has changed. He goes on until you say stop
+# watching, the time you gave, or what you were waiting for, and tells you if it ends any other way. He answers only the kind of thing you
+# named, and takes the mouse for a second once you have left it alone. Whatever else comes up is left for you. Needs `actions: screen:`.
+screen_watch:
+  enabled: true
+  claude: {model: opus, effort: low}
+  prefer: claude          # chatgpt = the other way round
+  model: gpt-6.2-sol
+  effort: low
+
 # Your own Claude skills: "use my humanizer skill on this", "humanize my essay", "what skills can you use?". None comes with Jarvis. Teach
 # him one with "let me teach you a skill" (it goes in .claude/skills in your home folder, where Claude Code keeps yours), or give a skill a
 # phrase of your own: "when I say polish my essay, use my humanizer skill and then my grader skill".
@@ -834,7 +923,10 @@ voice:
   conversation_seconds: 20  # after a reply, keep listening this long for a follow-up, no "Hey Jarvis" (0 = off)
   whisper_model: small.en # tiny.en, base.en, small.en, medium.en, large-v3 (bigger = better, slower)
   whisper_device: auto    # auto (NVIDIA GPU if set up, else CPU), cuda or cpu. GPU setup: install_gpu.bat
-  silence_seconds: 1.2    # pause length that ends your sentence
+  silence_seconds: 1.2    # pause length that ends your sentence, when he can't tell whether you have finished
+  notice_the_end: true    # he hears whether you have finished or are only thinking: about half a second when you have, twice the
+                          # usual pause when you haven't. A small model (9 MB, downloaded once) that runs on this computer. false = always silence_seconds
+  listen_while_thinking: true  # what you add while he is still thinking counts: "... on my headset", "never mind"
   max_record_seconds: 20
   # Text-to-speech. kokoro = most natural British voice (Kokoro-82M, open source).
   # piper = quickest on a weak CPU, more robotic. system = Windows built-in voice.

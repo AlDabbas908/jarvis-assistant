@@ -132,7 +132,7 @@ class Setup:
     def start(self):
         self.g = self.r.gather = Gather(self.r, self.model, self.path, now=lambda: self.now, clock=lambda: self.time)
         if self.r.messages.chats.alerts:
-            self.r.messages.chats.alerts.also = self.g
+            self.r.messages.chats.alerts.also = [self.g]
 
     def model(self, prompt, schema):
         self.prompts.append(prompt)

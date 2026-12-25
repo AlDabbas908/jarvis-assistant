@@ -149,12 +149,35 @@ def test_highlighted_text_goes_along_only_when_meant(tmp_path):
 
 
 def test_failures_are_said_and_can_be_tried_again(tmp_path):
+    claude = FakeClaude(error=ClaudeError("x", "login"))
+    s = skills(tmp_path, claude)
+    s.handle("use my humanizer skill on my essay")
+    assert "I've been signed out of Claude" in finish(s)
+    claude.error = None
+    assert s.handle("try the skill again").startswith("Using your humanizer ultra skill")
+    assert finish(s) == "The slides are ready."
+
+
+def test_a_used_up_plan_is_waited_out(tmp_path):
     claude = FakeClaude(error=ClaudeError("x", "limit"))
     s = skills(tmp_path, claude)
     s.handle("use my humanizer skill on my essay")
-    assert "your Claude plan's limit was reached" in finish(s)
+    said = finish(s)
+    assert said.startswith("Your Claude plan is used up for now") and "by myself" in said
+    assert s.jobs[-1]["state"] == "waiting"
     claude.error = None
-    assert s.handle("try the skill again").startswith("Using your humanizer ultra skill")
+    s.jobs[-1]["not_before"] = datetime.now().isoformat()
+    s._due()
+    assert finish(s) == "The slides are ready."
+
+
+def test_one_put_off_can_be_asked_for_sooner(tmp_path):
+    claude = FakeClaude(error=ClaudeError("x", "limit"))
+    s = skills(tmp_path, claude)
+    s.handle("use my humanizer skill on my essay")
+    finish(s)
+    claude.error = None
+    assert s.handle("try the skill again") == "Trying it again now, sir."
     assert finish(s) == "The slides are ready."
 
 

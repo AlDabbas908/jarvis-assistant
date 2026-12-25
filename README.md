@@ -76,8 +76,8 @@ Each page of the [guide](docs/README.md) says what a feature reads, keeps and se
 - **He's a hobby project and he's new.** He has been used most on Windows. The Mac version does less and has been tried less.
 - **He uses up your plan.** Every request to ChatGPT or Claude counts towards your own limits.
 - **He makes mistakes.** He can mishear, and models get facts wrong. Listen to what he reads back before you say yes.
-- **Watch him when he uses the mouse and keyboard himself.** There, asking before he sends or buys relies partly on the model noticing. Move the
-  mouse or press Esc to stop him.
+- **Watch him when he uses the mouse and keyboard himself.** There, asking before he sends or buys relies partly on the model noticing. Press
+  Esc to stop him, or move the mouse and he waits until you are done with it.
 - **English first.** He also speaks Spanish, French, German, Italian, Portuguese and Arabic once you switch them on, though he mishears
   Portuguese and Arabic more.
 - **Some things need a certain app.** On Windows, email and the calendar need the classic Outlook, not the new one. Timetables and

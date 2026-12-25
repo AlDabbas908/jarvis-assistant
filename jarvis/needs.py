@@ -14,6 +14,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import corrections
 from .conversation import shown
 from .personality import normalize
 
@@ -65,6 +66,7 @@ class Needs:
         self._school = None             # Toddle, for as long as its answers are worth showing
         self._tried = -1e9
         self._last: tuple[float, list[dict]] = (-1e9, [])
+        self._left_out = 0  # of what the user told him not to bring up
         self._lock = threading.RLock()
         self._gone: dict[str, str] = {}  # what was waved away: key -> the day
         try:
@@ -81,7 +83,7 @@ class Needs:
             at, found = self._last
             if time.monotonic() - at < GOOD_FOR:
                 return found
-            found = []
+            found, self._left_out = [], 0
             for look in (self._waiting, self._schoolwork, self._tracked, self._people):
                 try:
                     found += look()
@@ -160,6 +162,19 @@ class Needs:
             self._school._data, self._school.now = t._data, self.now
         return self._school if self._school.fresh() else None
 
+    def _look_now(self) -> bool:
+        """Read Toddle there and then if it never was: "nothing needs you" is worth a few seconds. True if there is something new."""
+        t = getattr(getattr(self.brain, "actions", None), "toddle", None)
+        if t is None or not t.connected or self._read_at():
+            return False
+        try:
+            t.due_items(1)
+        except Exception as e:  # the answer then says that it couldn't be looked at
+            print(f"[needs] {e}")
+        with self._lock:
+            self._last = (-1e9, [])
+        return self._read_at() is not None
+
     def _read_at(self) -> datetime | None:
         t = self._toddle()
         return datetime.fromtimestamp(t._data["at"]) if t else None
@@ -177,6 +192,9 @@ class Needs:
             if any(day == d and (about <= w or w <= about) for d, w in known):
                 return  # the school calendar and the assignment, for the same thing
             known.append((day, about))
+            if corrections.leaves_out(f"{subject} {title}"):
+                self._left_out += 1
+                return
             called = title if not subject or subject.lower() in title.lower() else f"{subject}, {title}"
             when = "today" if day == now.date() else "tomorrow"
             hot = verb == "due" and bool(timed) and at - now <= PRESSING
@@ -203,7 +221,7 @@ class Needs:
                     add("ia", name, x["title"], x["when"], f"Next step: {step[:1].lower() + step[1:]}" if step else "From your school calendar", "due", 0)
             for name, plan in ias.plan.plans.items():
                 step = next((s for s in plan["steps"] if not s["done"] and s.get("by") == now.date().isoformat()), None)
-                if step and name not in done:
+                if step and name not in done and not corrections.leaves_out(ias.plan.called(name)):
                     called = ias.plan.called(name)
                     out.append({"key": f"step {step['by']} {name}", "kind": "ia", "title": f"This week's {called} step", "note": step["do"], "when": "by tonight", "hot": False,
                                 "due": "", "said": f"this week's {called} step is for today", "order": (5, now)})
@@ -219,7 +237,9 @@ class Needs:
         """What he tracks for the user (trackers.py) that is due by tomorrow night."""
         it, today = getattr(self.brain, "trackers", None), self.now().date()
         out = []
-        for x in it.due_by(today + timedelta(days=1)) if it else []:
+        found = corrections.without(it.due_by(today + timedelta(days=1)) if it else [], lambda x: f"{x['list']} {x['name']}")
+        self._left_out += found.left_out
+        for x in found:
             when = "today" if x["due"] == today else "tomorrow"
             out.append({"key": f"track {x['due']} {x['list']} {x['name']}", "kind": "work", "title": x["name"], "note": x["step"] or f"One of your {x['list']}", "when": f"due {when}", "hot": False, "due": "",
                         "said": f"{x['name']} is due {when}", "order": (2 if when == "today" else 4, datetime(x["due"].year, x["due"].month, x["due"].day, 23, 59))})
@@ -242,8 +262,10 @@ class Needs:
     # ---------- asked ----------
     def answer(self, user: str = "sir") -> str:
         found = self.items()
+        if not found and self._look_now():
+            found = self.items()
         if not found:
-            return f"Nothing needs you just now, {user}." + ("" if self._read_at() else " I haven't been able to look at Toddle, though.")
+            return f"Nothing {'else ' if self._left_out else ''}needs you just now, {user}." + ("" if self._read_at() else " I haven't been able to look at Toddle, though.")
         first = "One thing needs" if len(found) == 1 else f"{('Two', 'Three', 'Four', 'Five', 'Six')[len(found) - 2] if len(found) < 7 else len(found)} things need"
         listed = [i["said"][:1].upper() + i["said"][1:] for i in found[:MOST_SPOKEN]]
         more = len(found) - MOST_SPOKEN

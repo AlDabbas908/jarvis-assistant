@@ -137,6 +137,10 @@ body:has(.showing) .song :is(.song-on, .song-album, .song-time) { display: none;
 .camera.done { color: var(--bg); background: var(--hear); font-weight: 600; }
 .camera.done svg { color: var(--bg); }
 
+/* he does things without asking first: a warning for as long as it lasts */
+.camera.risk { color: #fff; border-color: var(--fail); background: color-mix(in srgb, var(--fail) 30%, rgba(4, 6, 11, .6)); font-weight: 600; }
+.camera.risk svg { color: var(--fail); }
+
 /* a line missed in a film, told again */
 .missed p { font-size: clamp(22px, 2vw, 32px); line-height: 1.35; margin: 4px 0 20px; }
 
@@ -338,6 +342,12 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .aloud .read { color: var(--soft); } .aloud .here { color: var(--theme); }
 .aloud-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; background: linear-gradient(transparent, #150f0a 30%); }
 .aloud-foot .span { flex: 1; }
+.inbox h3 { font-size: 18px; font-weight: 600; margin: 20px 0 8px; }
+.inbox section:first-child h3 { margin-top: 0; }
+.inbox p { margin: 6px 0; }
+.inbox .reply { margin: 0 0 18px; }
+.inbox .reply small, .inbox .reply > b { display: block; }
+.inbox .reply .letter { margin-top: 6px; }
 .letter { white-space: pre-wrap; max-width: 68ch; user-select: text; }
 
 /* weather (forecast.js) */
@@ -436,6 +446,7 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 @media (max-width: 1000px) { .top:has(.frame:not([hidden])) .mute { min-width: 0; } .top:has(.frame:not([hidden])) .mute span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 1500px) { body:has(#recording:not([hidden])) .top .mute { min-width: 0; } body:has(#recording:not([hidden])) .top .mute span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }  /* room for its sign */
 @media (max-width: 720px) { .top:has(.frame:not([hidden])) :is(#gwx-text, .song-text) { display: none; } }
+@media (max-width: 860px) { .top:has(#unasked:not([hidden])) :is(#gwx-text, .song-text, #gt-what) { display: none; } }  /* the warning has to fit */
 @media (max-width: 640px) {
   .showing .stage { grid-template-columns: minmax(0, 1fr); }
   .panel, .panel.wide { grid-column: auto; } [data-panel="weather"] header small { display: none; } .days button { flex-direction: column; flex-wrap: nowrap; }

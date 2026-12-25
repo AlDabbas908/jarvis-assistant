@@ -1,5 +1,6 @@
 """Things that went wrong in real conversations, each kept from coming back. Names are made up."""
 import os
+import re
 import signal
 import threading
 import time
@@ -319,6 +320,7 @@ def test_a_closed_window_is_in_the_log(monkeypatch):
 
 @pytest.mark.parametrize("heard, meant", [
     ("Alright, chop down.", "Alright, shut down."), ("Chop down", "shut down"), ("Jarvis, GoFundScreed", "Jarvis, go full screen"), ("My Music.", "Play my music."),
+    ("Ultra mode.", "Ultron mode."), ("Alright, go ultra mode", "Alright, go Ultron mode"), ("What's ultra mode on my watch?",) * 2, ("Turn on ultra mode in the game",) * 2,
     ("How do I chop down a tree?",) * 2, ("Chop down the onions",) * 2, ("Go to screen two",) * 2, ("What's in my music?",) * 2,
 ])
 def test_misheard_words_of_the_third_audit(heard, meant):
@@ -343,3 +345,35 @@ def test_windows_closing_his_window_is_in_the_log():
     jmain._when_the_window_closes(stopped.append, kernel, hold=0)
     assert kept[0](0) == 0 and not stopped  # Ctrl+C is Python's own
     assert kept[0](2) and kept[0](2) and stopped == ["SIGHUP"]
+
+
+@pytest.mark.parametrize("said, again", [
+    ("Wait Jarvis, can you repeat?", True), ("can you repeat that?", True), ("Hang on, say that again", True), ("Could you please repeat yourself", True), ("Sorry, what was that?", True),
+    ("can you repeat this song?", False), ("repeat", False), ("can you repeat it every Friday", False), ("wait", False),
+])
+def test_what_he_said_is_said_again_without_a_model(said, again):
+    from jarvis.brain import REPEAT
+    from jarvis.personality import normalize
+
+    assert bool(REPEAT.fullmatch(normalize(said))) is again
+
+
+@pytest.mark.parametrize("said", ["can you run as my background", "run as my wallpaper", "work as the wallpaper on both screens"])
+def test_he_runs_as_the_background(said):
+    from jarvis.hud import wallpaper
+
+    assert wallpaper.ON.fullmatch(said) and wallpaper._ASKS.search(said)
+
+
+@pytest.mark.parametrize("said", ["play some music", "put on some music", "Play me some tunes", "put some music on"])
+def test_some_music_needs_no_model(said):
+    from jarvis.actions.runner import quick_actions
+
+    assert [(a.tool, a.target) for a in quick_actions(said)] == [("media", "play")]
+    assert not quick_actions("play some music for studying")
+
+
+def test_show_me_how_a_project_is_going_needs_no_model(brain):  # noqa: F811
+    for said in ("can you show me how the Jarvis project's going?", "show me how the Jarvis project is going"):
+        a = brain.projects.understand(said)
+        assert a and a.tool == "project_ask", said

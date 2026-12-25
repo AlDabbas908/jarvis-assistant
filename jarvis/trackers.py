@@ -17,6 +17,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import corrections
 from .ia_plan import spread
 from .trips import _DAY, _day
 
@@ -619,7 +620,7 @@ class Trackers:
 
     def brief(self) -> str:
         """For the briefing: what is due in the next days, or ""."""
-        soon = self.due_by(self.now().date() + timedelta(days=SOON))
+        soon = corrections.without(self.due_by(self.now().date() + timedelta(days=SOON)), lambda x: f"{x['list']} {x['name']}")
         return _and([f"{x['name']} is due {self._on(x['due'])}" for x in soon[:3]]) + "." if soon else ""
 
 

@@ -77,6 +77,7 @@ LINES = {
               "What's a computer's favourite snack? Microchips. Sorry. I'm not sorry."],
     "BACK_TO_IT": ["Okay, where were we?", "Back to it.", "Anyway, as I was saying."],
     "GOING_AHEAD": ["Doing it now.", "Okay, going ahead.", "On it."],
+    "WAITS_FOR_YOU": ["Go ahead, I'll wait.", "All yours. I'll finish after."],
 }
 ACKS = ["On it.", "Sure.", "Yep, doing that now.", "Okay, one sec.", "You got it.", "No problem, {friend}.", "Got it. Give me a moment.", "Sure, let me sort that."]
 # In front of "Opened Spotify." now and then. They have to fit "Spotify isn't on this PC" as well.

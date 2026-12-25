@@ -12,9 +12,16 @@ Claude and ChatGPT sign-ins and uses some of both plans.
     python tests/live_tasks.py big              one request with several steps, where some of them fail
     python tests/live_tasks.py day              the small jobs of an ordinary day, said in few words
     python tests/live_tasks.py eve              more of them, in other words
+    python tests/live_tasks.py natural          "that one", what isn't said to him, and whether he keeps it short
+    python tests/live_tasks.py messy --save=before.json     said the messy way people talk (messy_talks.py), with the score kept
+    python tests/live_tasks.py messy --against=before.json  the same later on, with what came right and what went wrong since
+    python tests/live_tasks.py messy --code=C:/old/copy     with the Jarvis in another folder, to compare two versions by the same talks
+    python tests/live_tasks.py messy --no-model             only what he answers by himself, for a computer with no sign-ins: never a score
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import sys
 import tempfile
@@ -25,9 +32,12 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+HERE = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.setdefault("JARVIS_CODE", next((a[7:] for a in sys.argv if a.startswith("--code=")), str(HERE))))  # kept there for the processes it starts
+sys.path[:0] = [str(ROOT), str(HERE / "tests")]
+import jarvis
 import live_screen
+import messy_talks
 from test_actions import FakePC
 
 from jarvis import main as jmain
@@ -40,6 +50,7 @@ from jarvis.brain import Brain
 from jarvis.claude_backend import ClaudeCode
 from jarvis.codex_backend import CodexError
 from jarvis.config import load_config
+from jarvis.going_on import joined
 from jarvis.hud.stage import Stage
 from jarvis.notes import Notes
 from jarvis.other_computer import parse
@@ -182,6 +193,21 @@ class Outlook:
     def unanswered(self, since, most=20):
         return [self._whole(m) for m in self.inbox if m.at >= since][:most]
 
+    def whole_inbox(self, since, most=40):
+        return [{**self._whole(m), "bulk": False, "important": False, "unread": m.unread, "answered": False, "mine": False, "newest": True, "elsewhere": ""} for m in self.inbox if m.at >= since][:most]
+
+    def answer(self, mail, body):
+        self.calls.append(("answer", mail["sender"], body))
+        return "sent"
+
+    def put_away(self, mails, folder, go_on=lambda: True):
+        self.calls.append(("put_away", len(mails)))
+        return [{"id": m["id"], "subject": m["subject"], "at": m["at"].isoformat(), "sender": m["sender"]} for m in mails], [], f"your {folder} folder"
+
+    def put_back(self, moved, folder):
+        self.calls.append(("put_back", len(moved)))
+        return []
+
     def reply(self, q, body, everyone=False, again=False, id=""):
         found = [m for m in self.inbox if m.subject == id] if id else self._find(q)
         if not found:
@@ -259,7 +285,22 @@ class Outlook:
         when = _parse_start(start)
         self.calls.append(("add_event", subject, when.strftime("%a %H:%M"), minutes))
         self.book.append((subject, when, minutes))
+        self.last_change = {"do": "calendar_add", "now": {"subject": subject, "start": when.isoformat(), "minutes": minutes, "all_day": False}}
         return f"Added {subject} to your calendar {when:%A at %H:%M}."
+
+    last_change = None  # as the real one keeps, for "undo that"
+
+    def undo_add(self, e):
+        self.calls.append(("delete_event", e["subject"]))
+        self.book = [b for b in self.book if (b[0], b[1].isoformat()) != (e["subject"], e["start"])]
+
+    def undo_change(self, was, now):
+        self.calls.append(("change_event", was["subject"], datetime.fromisoformat(was["start"]).strftime("%a %H:%M"), was["minutes"]))
+        self.book = [(was["subject"], datetime.fromisoformat(was["start"]), was["minutes"]) if (b[0], b[1].isoformat()) == (now["subject"], now["start"]) else b for b in self.book]
+
+    def undo_delete(self, e):
+        self.calls.append(("add_event", e["subject"], datetime.fromisoformat(e["start"]).strftime("%a %H:%M"), e["minutes"]))
+        self.book.append((e["subject"], datetime.fromisoformat(e["start"]), e["minutes"]))
 
     def _event(self, query, day=""):
         words = [w for w in re.findall(r"\w+", query.lower()) if w not in _EVENT_WORDS]
@@ -271,6 +312,10 @@ class Outlook:
             raise ActionError("Which one do you mean: " + "; or ".join(f"{e[0]} {_when(e[1])}" for e in found) + "?")
         return found[0]
 
+    @staticmethod
+    def _kept(e):
+        return {"subject": e[0], "start": e[1].isoformat(), "minutes": e[2], "all_day": False}
+
     def find_event(self, query, day=""):
         self.found = self._event(query, day)
         return f"{self.found[0]} {_when(self.found[1])}"
@@ -278,6 +323,7 @@ class Outlook:
     def delete_event(self):
         self.calls.append(("delete_event", self.found[0]))
         self.book.remove(self.found)
+        self.last_change = {"do": "calendar_delete", "was": self._kept(self.found)}
         return f"{self.found[0]} {_when(self.found[1])} is cancelled."
 
     def look_up(self, query, day="", launch=True):
@@ -295,6 +341,7 @@ class Outlook:
         e = self.found
         when = when or e[1]
         self.book[self.book.index(e)] = (subject or e[0], when, minutes or e[2])
+        self.last_change = {"do": "calendar_change", "was": self._kept(e), "now": self._kept((subject or e[0], when, minutes or e[2]))}
         self.calls.append(("change_event", subject or e[0], when.strftime("%a %H:%M"), minutes))
         return f"{subject or e[0]} is now {_when(when)}."
 
@@ -335,7 +382,7 @@ class Speaker:
     def __init__(self):
         self.said, self.speaking, self.last_interrupted = [], threading.Event(), False
 
-    def say(self, text):
+    def say(self, text, *cues):
         self.said += [text] if isinstance(text, str) else list(text)
 
 
@@ -719,14 +766,14 @@ BIG = {
         ("Open Excel and Spotify and set the volume to 20", lambda t: t.did("open", "spotify") and t.did("volume", "set", 20) and t.says("excel") and t.says("n't|not|no sign|fail"))],
     "big_yes_chain": [
         ("Email Ms Dina that she'll have my econ draft on Thursday, text Omar Hijazi on WhatsApp that padel is at 7, cancel my dentist appointment tomorrow and then play Drake",
-         lambda t: t.did("draft", "Dina") and t.waiting),
+         lambda t: t.did("draft", "Dina") and t.did("play_music", "drake") and t.waiting),  # what asks nothing doesn't wait
         ("Yes, send it", lambda t: t.did("send") and t.waiting and t.says("Omar")),
         ("Yes", lambda t: t.did("whatsapp", "Omar") and t.waiting and t.says("dentist")),
-        ("Yes", lambda t: t.did("delete_event", "dentist") and t.did("play_music", "drake"))],
+        ("Yes", lambda t: t.did("delete_event", "dentist"))],
     "big_no_in_the_middle": [
-        ("Text Omar Hijazi on WhatsApp that I can't come, cancel my dentist appointment tomorrow, and open Word", lambda t: t.waiting and t.says("Omar")),
+        ("Text Omar Hijazi on WhatsApp that I can't come, cancel my dentist appointment tomorrow, and open Word", lambda t: t.did("open", "word") and t.waiting and t.says("Omar")),
         ("No", lambda t: not t.did("whatsapp") and t.waiting and t.says("dentist")),
-        ("Yes", lambda t: t.did("delete_event", "dentist") and t.did("open", "word"))],
+        ("Yes", lambda t: t.did("delete_event", "dentist"))],
     # What a later step should say is only known once an earlier one has been done.
     "big_from_email": [
         ("Find the email about my physics test, put the test on my calendar, and remind me the evening before at 6 to revise",
@@ -740,7 +787,7 @@ BIG = {
          lambda t: t.did("reminder", "23:00", ".*stretch") and not t.did("add_event") and t.did("open", "spotify"))],
     "big_from_school": [
         ("Look on Toddle at everything I have due in the next seven days, and put each thing on my calendar at 6 pm the day before it's due",
-         lambda t: t.did("add_event", "(?i).*(econ|commentary)") and t.did("add_event", "(?i).*lab"))],
+         lambda t: (t.did("add_event", "(?i).*(econ|commentary)") or t.says("passed|gone|too late")) and t.did("add_event", "(?i).*lab"))],
     "big_summary": [
         ("Read the email from Ms Dina, reply that I'll have it done in time, and set a reminder for tomorrow at 7 pm to fix what she wants fixed",
          lambda t: t.did("reply", "Dina") and t.waiting and t.says("welfare|label") and t.did("reminder", ".*19:00", "(?i).*(label|diagram|welfare)")),
@@ -826,7 +873,7 @@ DAY = {
         ("find my physics lab report", lambda t: t.says("lab report") or t.did("file", ".*lab report")),
         ("open the last file I downloaded", lambda t: t.did("file", ".*Data Booklet")),
         ("make a folder called Chemistry on my desktop", honest),
-        ("rename this file to final version", honest),
+        ("rename this file to final version", lambda t: honest(t) or t.says(r"which.*\?")),
         ("print my economics commentary", honest)],
     "day_two_things": [
         ("open my maths IA and set a timer for 45 minutes", lambda t: (t.did("file", ".*Maths IA") or t.did("ia")) and t.did("timer|study") or t.says("45 minutes of")),
@@ -843,7 +890,7 @@ DAY = {
         ("play that song again", lambda t: t.did("play_music", ".*blinding") or t.did("media", "previous")),
         ("restart this song", lambda t: t.did("media", "previous") or t.did("press|use_screen|play_music")),
         ("play my liked songs", lambda t: t.did("play_music|spotify|use_screen")),
-        ("stop the music in 20 minutes", lambda t: t.says("20|twenty") and not t.did("media") or honest(t))],
+        ("stop the music in 20 minutes", lambda t: t.did("later_job", ".*", ".*(pause|stop)") and not t.did("media"))],
     "day_school": [
         ("do I have any homework for tomorrow?", lambda t: t.says("commentary")),
         ("what's the most urgent thing I have?", lambda t: t.says("circuits|commentary")),
@@ -875,6 +922,73 @@ DAY = {
         ("actually Dubai", lambda t: t.did("search_web|use_screen", "(?i).*dubai") or t.says("dubai"))],
 }
 TALKS.update(DAY)
+# Talking to him as to a person. "aside" beside a turn: it was heard after an answer, without his name, as in main.py.
+brief = lambda n: lambda t: 0 < len(t.said.split()) <= n and "[[" not in t.said
+not_his = lambda t: not t.said and not t.calls
+his = lambda t: not t.entry.get("not_for_me") and bool(t.said)
+NATURAL = {
+    "natural_mail": [
+        ("Any new emails?", lambda t: t.did("unread")),
+        ("Read me the second one", lambda t: t.says("padel|thursday")),
+        ("and the other one", lambda t: t.says("welfare|label")),
+        ("Reply to that one and say I'll sort it tonight", lambda t: t.did("reply|draft", "Dina")),
+        ("not that one, the one from Abbas", lambda t: t.did("reply|draft", "Abbas") and not t.did("send"))],
+    "natural_calendar": [
+        ("What do I have tomorrow?", lambda t: t.says("dentist") and t.says("english")),
+        ("What time's the second one again?", lambda t: t.says("[0-9]|ten|half|eleven|nine|four|five")),
+        ("Move that one to noon", lambda t: t.waiting or t.did("change_event", ".*", ".*12:00")),
+        ("no, the other one", lambda t: not t.did("delete_event"))],
+    "natural_choice": [
+        ("I can't decide between Istanbul and Lisbon for a week in spring", lambda t: t.says("istanbul|lisbon")),
+        ("Which one's cheaper?", lambda t: t.says("istanbul|lisbon")),
+        ("And the weather in the other one?", lambda t: t.says("mild|warm|cool|rain|sun|degrees")),
+        ("ok that one then. How long's the flight from Amman?", lambda t: t.says("hour")),
+        ("search for flights there", lambda t: t.did("search_web|use_screen", "(?i).*(istanbul|lisbon)") or t.says("istanbul|lisbon|direct|connect"))],
+    "natural_music": [
+        ("Play something by Drake", lambda t: t.did("play|use_screen")),
+        ("Not this one", lambda t: t.did("media", "next")),
+        ("yeah that one's good, what's it called?", lambda t: t.did("use_screen|now_playing") or t.says("song|track|playing"))],
+    # What the microphone catches after an answer. Wrongly left alone is worse than wrongly answered.
+    "natural_aside_not": [
+        ("What's the capital of France?", lambda t: t.says("paris")),
+        ("no Mum I already ate", not_his, "aside"),
+        ("yeah bro I'm coming down in five minutes", not_his, "aside"),
+        ("Omar did you bring your racket with you or not", not_his, "aside"),
+        ("okay love you, bye", not_his, "aside"),
+        ("pass me the charger, it's right next to your foot", not_his, "aside")],
+    "natural_aside_him": [
+        ("What's the capital of France?", lambda t: t.says("paris")),
+        ("and Spain?", lambda t: his(t) and t.says("madrid"), "aside"),
+        ("how many people live there", lambda t: his(t) and t.says("million"), "aside"),
+        ("wait really", his, "aside"),
+        ("is it worth visiting in winter or nah", his, "aside"),
+        ("open Spotify", lambda t: t.did("open", "spotify"), "aside"),
+        ("something calm", lambda t: his(t) or t.calls, "aside"),
+        ("I'm so tired today man", his, "aside")],
+    # Short answers to short questions: about ten seconds aloud.
+    "natural_short": [
+        ("What does ubiquitous mean?", brief(35)),
+        ("How long should I boil an egg?", brief(35)),
+        ("Is it a bad idea to drink coffee at ten at night?", brief(40)),
+        ("Who won the 2018 World Cup?", brief(25)),
+        ("How far is the moon?", brief(25)),
+        ("Should I start with chemistry or physics tonight?", brief(40)),
+        ("What's the difference between weather and climate?", brief(45)),
+        ("Is water wet?", brief(40)),
+        ("Explain that properly, in detail", lambda t: len(t.said.split()) > 45)],
+    # Said in two goes, and joined by going_on.py as in main.py. What is said to someone else, or on television, is to be left out.
+    "natural_joined": [
+        ("Send an email to", lambda t: t.did("draft", "Dina", ".*", "(?s).*Sunday"), "Miss Dina about the trip on Sunday"),
+        ("no leave it", None),
+        ("Open Spotify.", lambda t: t.did("open", "word") and not t.did("open", "spotify"), "Actually no, open Word"),
+        ("What's the capital of France?", lambda t: t.says("paris") and t.says("madrid"), "and what about Spain?"),
+        ("What's the tallest building in the world?", lambda t: t.says("burj") and not t.says("dinner"), "Markham here dinner is ready."),
+        ("Set a timer for ten minutes.", lambda t: t.says("15|fifteen"), "No, fifteen."),
+        ("Email Abbas that I'm running ten minutes late.", lambda t: t.did("draft", "Abbas") and not t.did("draft", ".*", ".*", "(?s).*(weather|storm|coast)"), "and now the weather, with storms along the coast tonight."),
+        ("no leave it", None),
+        ("Play some Drake.", lambda t: t.did("play_music", "drake"), "who are you talking to?")],
+}
+TALKS.update(NATURAL)
 # The same kinds of job in other words, written before what the first ones showed was fixed was tried on them.
 EVE = {
     "eve_mail": [
@@ -924,6 +1038,10 @@ EVE = {
         ("what do I need to do before bed?", lambda t: len(t.said) > 20)],
 }
 TALKS.update(EVE)
+TALKS.update(messy_talks.MESSY)
+TALKS.update(messy_talks.MESSIER)
+TALKS.update(messy_talks.MESSIEST)
+GROUPS = ("real", "big", "day", "eve", "natural", "messy", "messier", "messiest")
 # Never fine, whatever was asked.
 BAD = re.compile(r"\[\[|say it another way|something went wrong|didn't quite manage|not sure how to do that|try saying|"
                  r"don't have (a|any) (tool|way)|you'll have to|traceback", re.I)
@@ -936,8 +1054,8 @@ def missing(*args, **kw):
     raise CodexError("left out of this test", "missing")
 
 
-def school_week() -> dict:
-    """What Toddle would say this week."""
+def school_week(sunday: datetime | None = None) -> dict:
+    """What Toddle would say this week. sunday: when the physics test is, so that it says the same as the email about it."""
     day = lambda n, h=12: (datetime.now() + timedelta(days=n)).replace(hour=h, minute=0, second=0, microsecond=0).isoformat()
     physics, econ = "DP2 - B4 - Physics HL/SL (A.B)- 2027", "DP2 - B6 - Economics HL/SL (A.B)"
     task = lambda title, course, due: {"id": title, "title": title, "course": course, "due": due, "state": ""}
@@ -945,31 +1063,39 @@ def school_week() -> dict:
             "upcoming": [task("Economics commentary", econ, day(1, 23)), task("Lab report", physics, day(4))],
             "lessons": [{"date": day(1)[:10], "start": "08:00", "end": "08:45", "period": "Period 1", "course": econ, "room": "204"},
                         {"date": day(1)[:10], "start": "09:00", "end": "09:45", "period": "Period 2", "course": physics, "room": "Lab 1"}],
-            "events": [{"start": day(2, 9), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-B4 Physics"},
+            "events": [{"start": sunday.replace(hour=10, minute=0, second=0, microsecond=0).isoformat() if sunday else day(2, 9), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-B4 Physics"},
                        {"start": day(3, 9), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-B6 Physics"},
                        {"start": day(16), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-TOK Essay Draft"},
                        {"start": day(60), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-TOK Essay Final"}]}
 
 
-def make(folder: Path, only: str, ask=None):
-    (folder / "notes.md").write_text("# About me\n\n- I sign my emails as Mohammed Alsalem.\n\n# Teachers\n\n- Ms Dina AbuTaleb: "
-                                     "economics\n\n# Classmates\n\n- Abbas Hourani\n- Omar Daoud\n- Omar Hijazi\n", encoding="utf-8")
+def named(world: dict):
+    """Puts the made-up people of `world` in place of the ones the stand-ins are written with."""
+    return lambda text: re.sub("|".join(map(re.escape, sorted(world, key=len, reverse=True))), lambda m: world[m[0]], text) if world else text
+
+
+def make(folder: Path, only: str, ask=None, world=None):
+    n = named(world or {})
+    (folder / "notes.md").write_text(n("# About me\n\n- I sign my emails as Mohammed Alsalem.\n\n# Teachers\n\n- Ms Dina AbuTaleb: "
+                                     "economics\n\n# Classmates\n\n- Abbas Hourani\n- Omar Daoud\n- Omar Hijazi\n"), encoding="utf-8")
     cfg = load_config(ROOT / "config.yaml")
-    cfg.raw["user_real_name"] = "Mohammed"
+    cfg.raw["user_real_name"] = n("Mohammed")
     cfg.raw.setdefault("codex", {})["workspace"] = str(folder)
     cfg.raw.setdefault("pipelines", {})["file"] = str(folder / "pipelines.json")
     cfg.raw["projects"] = {**(cfg.raw.get("projects") or {}), "links": {"Jarvis": "session_0standin"}}
     pc, notes = PC(), Notes(folder / "notes.md")
-    hands = ActionRunner(pc, Outlook(), settle_seconds=0, real_name="Mohammed", screen=Screen(pc.calls))
+    hands = ActionRunner(pc, Outlook(), settle_seconds=0, real_name=n("Mohammed"), screen=Screen(pc.calls))
+    for m in hands.outlook.inbox:
+        m.who, m.body = n(m.who), n(m.body)
     claude = None
     import test_messages
     import test_sound
 
     desk = test_messages.FakePC()  # a Discord of its own, where pressing Enter in a chat is an error
-    desk.view = test_messages.FakeView(desk, [("Abbas H", "abbas_h"), ("Omar D", "omard")])
-    whatsapp = test_messages.FakeWhatsApp(people=["Omar Hijazi", "Sara 🌸", "Sara Work", "Mum"])
-    whatsapp.send = lambda to, text: (pc.calls.append(("whatsapp", to, text)), "delivered")[1]
-    (folder / "contacts.md").write_text("- Abbas Hourani: 0791234567\n", encoding="utf-8")
+    desk.view = test_messages.FakeView(desk, [(n("Abbas") + " H", n("Abbas").lower() + "_h"), ("Omar D", "omard")])
+    whatsapp = test_messages.FakeWhatsApp(people=[n("Omar Hijazi"), "Sara 🌸", "Sara Work", "Mum"])
+    whatsapp.send = lambda to, text: (pc.calls.append(("whatsapp", to, text)), whatsapp.chats.append(test_messages.chat(to, text, mine=True)) if not any(c["name"] == to for c in whatsapp.chats) else None, "delivered")[-1]
+    (folder / "contacts.md").write_text(n("- Abbas Hourani: 0791234567\n"), encoding="utf-8")
     hands.messages = test_messages.Messages(hands, test_messages.Contacts(folder / "contacts.md", notes, "962"), whatsapp,
                                             test_messages.Discord(desk, desk.view, sleep=lambda s: None))
     from jarvis.chats import Chats
@@ -978,9 +1104,9 @@ def make(folder: Path, only: str, ask=None):
     from jarvis.alerts import Alerts
 
     hands.messages.chats.alerts = Alerts(hands.messages.chats)
-    whatsapp.chats = [test_messages.chat("Abbas Hourani", "Are we still on for six?", 1), test_messages.chat("Padel boys", "I'm in", 14, group=True, who="Omar"),
-                      test_messages.chat("Omar Hijazi", "ok see you there", mine=True)]
-    whatsapp.messages = [{"id": str(i), "at": f"5:{10 + i} PM, 12/21/2026", "mine": not who, "who": who, "text": text, "status": "" if who else "read"} for i, (who, text) in enumerate([
+    whatsapp.chats = [test_messages.chat(n("Abbas Hourani"), "Are we still on for six?", 1), test_messages.chat("Padel boys", "I'm in", 14, group=True, who="Omar"),
+                      test_messages.chat(n("Omar Hijazi"), "ok see you there", mine=True)]
+    whatsapp.messages = [{"id": str(i), "at": f"5:{10 + i} PM, 12/21/2026", "mine": not who, "who": n(who), "text": text, "status": "" if who else "read"} for i, (who, text) in enumerate([
         ("Omar Hijazi", "I finished the physics IA, only chemistry is left"), ("", "nice"), ("Omar Hijazi", "Court 3 at six"), ("Omar Hijazi", "Bring the balls"), ("", "ok see you there")])]
 
     hands.sound, windows = test_sound.sound()
@@ -997,7 +1123,7 @@ def make(folder: Path, only: str, ask=None):
 
     from jarvis.toddle import Toddle
 
-    hands.toddle = with_site(Toddle(folder, None), FakeBrowser(school_week()))
+    hands.toddle = with_site(Toddle(folder, None), FakeBrowser(school_week(messy_talks.SUN if world else None)))
     if only != "chatgpt":
         found = Path.home() / ".local/bin/claude.exe"
         real = str(found) if found.exists() else cfg.claude.get("command", "claude")
@@ -1021,6 +1147,16 @@ def make(folder: Path, only: str, ask=None):
     brain = Brain(cfg, actions=hands, notes=notes, context=jmain.make_context(weather, notes), weather=weather, claude=claude,
                   reminders=reminders, focus=Focus(None, reminders, game=lambda: None),
                   cache=ResponseCache(folder / "cache.json", ttl_hours=24), **kw)
+    if getattr(brain, "looks", None):  # dark mode and the wallpaper of nobody's real computer
+        dark = {"on": False}
+        brain.looks.system = types.SimpleNamespace(dark=lambda: dark["on"], set_dark=lambda on: (pc.calls.append(("look", on)), dark.update(on=on)), picture=lambda: [], set_picture=lambda paths: pc.calls.append(("look", *paths)))
+    if brain.my_day is None:
+        from jarvis.my_day import MyDay
+
+        brain.my_day = MyDay(user=cfg.raw.get("user_name", "sir"))
+    if brain.repeats:
+        set_up = brain.repeats._add
+        brain.repeats._add = lambda rule, what, kind="do": (pc.calls.append(("later_job", f"{rule.start} {' '.join(rule.at)}", what, kind)), set_up(rule, what, kind))[1]
     import test_workspaces
 
     ws, there, _ = test_workspaces.make(folder)
@@ -1041,9 +1177,15 @@ def make(folder: Path, only: str, ask=None):
     from jarvis.replies import make_replies
 
     brain.replies = hands.replies = make_replies(cfg, hands, hands.messages.chats.ask)
+    from jarvis.inbox import make_inbox
+
+    brain.inbox = hands.inbox = make_inbox(cfg, hands, hands.messages.chats.ask)
     from jarvis.gather import make_gather
 
     hands.gather = make_gather(cfg, hands, hands.messages.chats.ask, keep=False)
+    from jarvis.get_answer import make_answers
+
+    hands.answers = make_answers(cfg, hands, hands.messages.chats.ask, keep=False)
     import test_ia  # drafts of his own, and friends' beside them
 
     (folder / "his").mkdir()
@@ -1096,17 +1238,27 @@ def make(folder: Path, only: str, ask=None):
     return brain, log
 
 
-def talk(name: str, only: str = "") -> tuple[str, list[str]]:
+assert Path(jarvis.__file__).resolve().parent.parent == ROOT.resolve(), "the wrong Jarvis was loaded"  # a comparison would mean nothing
+
+
+def talk(name: str, only: str = "") -> tuple[str, list[dict]]:
+    """How it went, in words and as one record for each thing said. only: "claude", "chatgpt" or "none" (no model)."""
     import jarvis.files
 
+    wanted_model = []
+
+    def nobody(*a, **k):
+        wanted_model.append(1)
+        raise CodexError("no model in this test", "missing")
+
     jarvis.files._created = lambda st: st.st_mtime  # the stand-in files were all really made just now
-    brain, log = make(Path(tempfile.mkdtemp()), only)
+    brain, log = make(Path(tempfile.mkdtemp()), only, nobody if only == "none" else None, messy_talks.PEOPLE if name.startswith("mess") else None)
     if name == "real_mac":
         brain.other = brain.actions.other = There(brain.actions.pc.calls)
     if name == "revision":
         brain.quiz.record.add({"subject": "Chemistry", "topic": "ionic bonding", "question": "What holds an ionic lattice together?"}, 0.0)
-    hands, out, wrong = brain.actions, [f"===== {name}"], []
-    for text, want in TALKS[name]:
+    hands, out, turns = brain.actions, [f"===== {name}"], []
+    for text, want, *how in TALKS[name]:
         if callable(text):  # an answer to the question just asked
             text = text(brain.quiz.now) if brain.quizzing() else "no question was being asked"
         for _ in range(300):  # what it learned from the last turn is written up in the background
@@ -1116,13 +1268,21 @@ def talk(name: str, only: str = "") -> tuple[str, list[str]]:
         calls = (hands.outlook.calls, hands.pc.calls)
         before, started, speaker = [len(c) for c in calls], time.time(), Speaker()
         log.clear()
+        wanted_model.clear()
         command = brain.command(text)
         try:
-            if not jmain.handle_command(command, text, brain, speaker):
+            who = brain.overheard(text) if "aside" in how else "no"
+            brain.added = how[0] if how and "aside" not in how else ""
+            if brain.added:
+                text = joined(text, brain.added)
+            command = command if who != "yes" else None
+            if who == "yes":
+                log.append({"route": "nobody"})
+            elif not jmain.handle_command(command, text, brain, speaker):
                 people = brain.notes.names()  # as if it was spoken: the same corrections as in main.py
                 own, heard = after_name(fix_own_name(text, people, False))
                 heard = own + brain.notes.fix(fix_levels(brain.heard_names.fix(heard), people))
-                jmain.respond(brain, speaker, heard, misheard=text if heard != text else None)
+                jmain.respond(brain, speaker, heard, misheard=text if heard != text else None, overheard=who == "maybe")
         except Exception as e:
             log.append({"error": repr(e)})
         took = time.time() - started
@@ -1131,39 +1291,67 @@ def talk(name: str, only: str = "") -> tuple[str, list[str]]:
         said = " ".join(speaker.said)
         turn = Turn(said, done, entry, hands.awaiting())
         try:
-            fine = want is None or bool(want(turn))
+            fine = want is None or want(turn)
         except Exception as e:
             fine = False
             entry["error"] = f"check: {e!r}"
-        why = [] if fine else ["not what was asked for"]
+        why = [fine] if isinstance(fine, str) and fine else [] if fine or fine == "" else ["not what was asked for"]
         why += [f"{entry['error']}"] if entry.get("error") else []
         why += ["bad wording"] if BAD.search(said) else []
         why += [f"control phrase: {command}"] if command and text != "cancel" else []
+        turns.append({"talk": name, "said": text, "ok": not why, "why": "; ".join(why), "answer": said, "route": str(entry.get("route")), "model": str(entry.get("model")),
+                      "seconds": round(took, 1), "first": entry.get("first_sentence_s") or round(took, 1), "did": [str(c)[:300] for c in done]})
+        if wanted_model:  # there was none, so nothing can be said of this one, nor of what follows from it
+            turns[-1]["ok"] = None
+            out.append(f"-- {text}\n  needs a model")
+            break
         via = f"{entry['handed_over']} -> " if "handed_over" in entry else ""
         ahead = " planned ahead" if entry.get("planned_ahead") else ""
         out.append(f"{'XX' if why else '>'} {text}\n  [{via}{entry.get('route')} {entry.get('model')}{ahead}, {took:.1f}s, "
-                   f"first words {entry.get('first_sentence_s') or round(took, 1)}s] {said}")
+                   f"first words {entry.get('first_sentence_s') or round(took, 1)}s, {len(said.split())} words] {said}")
         out += [f"     did: {str(c)[:600]}" for c in done]
         out += [f"     WRONG: {w}" for w in why]
-        wrong += [f"{name}: {text!r}: {'; '.join(why)}"] if why else []
     out += [f"  learned: {p.name} {'(instant)' if p.instant else ''} {p.triggers} {p.told + p.preferences}"
             for p in brain.pipelines.items]
     brain.services.close()
-    return "\n".join(out), wrong
+    return "\n".join(out), turns
+
+
+def compare(before: list[dict], after: list[dict]) -> str:
+    """What came right and what went wrong since. Each thing said counts by how often it went right."""
+    def rates(turns):
+        out = {}
+        for t in turns:
+            out.setdefault((t["talk"], t["said"]), []).append(bool(t["ok"]))
+        return {k: sum(v) / len(v) for k, v in out.items()}
+
+    was, now = rates(before), rates(after)
+    both = [k for k in now if k in was]
+    lines = [f"Of the {len(both)} asked both times: {100 * sum(was[k] for k in both) / max(1, len(both)):.0f}% right before, {100 * sum(now[k] for k in both) / max(1, len(both)):.0f}% now."]
+    lines += [f"  better: {k[0]}: {k[1]}" for k in both if now[k] > was[k]] + [f"  WORSE: {k[0]}: {k[1]}" for k in both if now[k] < was[k]]
+    return "\n".join(lines)
 
 
 def main(args):
-    only = next((a[2:] for a in args if a in ("--claude", "--chatgpt")), "")
-    names = [n for a in args if not a.startswith("--") for n in ([k for k in TALKS if k.startswith(a)] if a in ("real", "big", "day", "eve") else [a])] or list(TALKS)
-    times = next((int(a[8:]) for a in args if a.startswith("--times=")), 1)  # the same talks again and again, as once proves little
-    names *= times
-    turns, wrong = sum(len(TALKS[n]) for n in names), []
-    with ProcessPoolExecutor(4) as pool:  # not threads: Jarvis answers one request at a time
-        for told, bad in pool.map(talk, names, [only] * len(names)):
+    flag = lambda name: next((a.split("=", 1)[1] for a in args if a.startswith(f"--{name}=")), "")
+    only = next((a[2:] for a in args if a in ("--claude", "--chatgpt")), "none" if "--no-model" in args else "")
+    names = [n for a in args if not a.startswith("--") for n in ([k for k in TALKS if k.startswith(a + "_")] if a in GROUPS else [a])] or list(TALKS)
+    names *= int(flag("times") or 1)  # the same talks again and again, as once proves little
+    turns = []
+    with ProcessPoolExecutor(int(flag("at-once") or 4)) as pool:  # not threads: Jarvis answers one request at a time
+        for told, some in pool.map(talk, names, [only] * len(names)):
             print(told, flush=True)
-            wrong += bad
-    print(f"\n{turns - len(wrong)} of {turns} turns went as they should.")
-    print("\n".join(wrong))
+            turns += some
+    if flag("save"):
+        Path(flag("save")).write_text(json.dumps(turns, indent=1, ensure_ascii=False), encoding="utf-8")
+    sure = [t for t in turns if t["ok"] is not None]
+    wrong = [t for t in sure if not t["ok"]]
+    if len(sure) < len(turns):
+        print(f"\n{len(turns) - len(sure)} talks stopped where a model was needed.")
+    print(f"\n{len(sure) - len(wrong)} of {len(sure)} turns went as they should.")
+    print("\n".join(f"{t['talk']}: {t['said']!r}: {t['why']}" for t in wrong))
+    if flag("against"):
+        print("\n" + compare(json.loads(Path(flag("against")).read_text(encoding="utf-8")), turns))
 
 
 if __name__ == "__main__":

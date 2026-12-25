@@ -77,6 +77,7 @@ _NEW = [re.compile(p, re.I) for p in (
     rf"(?:any|do i have any|have i got any|read(?: me)?(?: my)?|show me(?: my)?|check(?: for)?(?: my)?)(?: (?:new|unread|latest))* (?:messages?|texts?) (?:on|from|in) {_WA}",
     rf"(?:what'?s|anything|is there anything|what is) (?:new|happening) (?:on|in) (?:my )?{_WA}",
     rf"(?:who|has (?:anyone|anybody|someone)|did (?:anyone|anybody|someone))(?:'s| has)? (?:messaged?|text(?:ed)?|written?|write|wrote)(?: to)? me on {_WA}(?: (?:since|today|tonight|recently|lately|yet|this (?:morning|afternoon|evening)|in the last)\b.{{0,25}})?",
+    r"(?:who|(?:has|did) (?:anyone|anybody|someone))(?:'s| has)? (?:just )?(?:messaged?|text(?:ed)?)(?: me)(?: (?:today|tonight|recently|lately|yet|back|this (?:morning|afternoon|evening)))?",
     rf"(?:check|read)(?: me)?(?: my)? {_WA}(?: for me| for (?:new )?messages)?",
 )]
 _CHAT = [re.compile(p, re.I) for p in (
@@ -519,7 +520,7 @@ class Chats:
             question = (f"{_dot(_wrote(({**r, 'group': False} if kind == 'words' else self._summed([{**r, 'group': False}])[0])))} To {what} I'd have to open the chat, which shows "
                         f"{'them' if r['group'] else name} you've read it. Shall I?")
             self.runner._ask(hidden(question), lambda: self._try(lambda: self._tell(r, kind, self.whatsapp.read(r, self._enough(kind, r["unread"]))))[1],
-                             about=f"Opening the WhatsApp chat with {name} to read it to the user.")
+                             about=f"Opening the WhatsApp chat with {name} to read it to the user.", allow="read")
             return "ask", question
         return self._tell(r, kind, self.whatsapp.read(r, self._enough(kind)) if messages is None else messages)
 

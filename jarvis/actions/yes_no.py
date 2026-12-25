@@ -49,9 +49,11 @@ _UNDOES = {"delete": {"delete", "discard", "bin", "get", "rid"}, "cancel": {"can
 _LITTLE = {"the", "a", "an", "that", "this", "it", "i", "you", "to", "of", "for", "on", "in", "and", "do", "go", "about", "your", "my"}
 
 # ---------- the many ways people say it ----------
-_SURE = r"(?:yes|yeah|yep|yup|yea|yah|ya|ye|yessir|aye|sure thing|sure|ok|okay|absolutely|definitely|certainly|of course|affirmative|correct|confirmed|confirm|i'm sure|i am sure|i confirm)"
-_GO = r"(?:go ahead|go for it|go on then|please do|let's do it|do it|do that|ship it|fire away)"
+_SURE = r"(?:(?:yes|yeah|yep|yup|sure|ok|okay) go|yes|yeah|yep|yup|yea|yah|ya|ye|yessir|aye|sure thing|sure|ok|okay|absolutely|definitely|certainly|of course|affirmative|correct|confirmed|confirm|i'm sure|i am sure|i confirm)"
+_GO = r"(?:go ahead|go for it|go on then|please do|let's do it|do it|do that|ship it|fire away|off it goes|off you go|away you go|fire it off|get (?:it|that) sent)"
 _FILL = r"(?:sir|jarvis|please|now|then|just|already|thanks|thank you|bro|man|mate|dude|well|uh+|um+|oh|ah|eh|er|erm|hmm+|so|and|right|alright|all right|perfect|great|nice|cool|good|lovely|fine|right away|for me|i said|go ahead and|go on)"
+# "That's it, send it", "yep, that one too". Only for sending: "okay, that's it" to "Shut down the PC?" is being finished with him.
+_THAT_ONE = r"(?:that's it|that's the one|(?:(?:and|to) )?(?:that|this|the other)(?: one)? (?:too|as well|also)|and (?:that|this|the other) one)"
 _THEM = r"(?:him|her|them)"
 _WHAT = r"(?:it|that|this|them|the (?:e ?mail|mail|message|text|draft|reply|whatsapp))"
 _SEND = (rf"(?:(?:you|we) (?:can|may|should|could) |(?:i want|i'd like|i would like|i need) you to |(?:can|could|would|will) you |let's )?(?:just |please |go ahead and )*"
@@ -59,7 +61,7 @@ _SEND = (rf"(?:(?:you|we) (?:can|may|should|could) |(?:i want|i'd like|i would l
 _FINE = (r"(?:(?:it|that|this|all|everything)(?:'s| is| looks| sounds| seems)?(?: (?:all|really|pretty|just))? (?:good to go|good|fine|great|perfect|right|correct|okay|ok)(?: to (?:me|go))?"
          r"|(?:looks|sounds) (?:good|great|fine|perfect)(?: to me)?|good to go|(?:it|that|this) works|that'll do|that will do|it is|as it is|like that)")
 _AS_ASKED = r"(?:close it|shut (?:it )?down|shut it|send it|send)"  # to "Close Word?", "Shut down the PC?" and other questions
-_YES_SEND = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_SEND}|{_FINE}|{_FILL}) )+")
+_YES_SEND = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_SEND}|{_FINE}|{_FILL}|{_THAT_ONE}) )+")
 _A_YES = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_AS_ASKED}|{_FILL}) )+")
 _SAYS_YES = re.compile(rf"\b(?:{_SURE}|{_GO}|{_AS_ASKED})\b")
 _SAYS_SEND = re.compile(rf"\b(?:{_SURE}|{_GO}|{_SEND}|{_FINE})\b")
@@ -73,11 +75,22 @@ _A_NO = re.compile(
 _THROW_AWAY = re.compile(rf"(?:(?:{_FILL}|actually|no|nope|nah) )*(?:scrap|bin|delete|discard|drop|trash|cancel|get rid of) (?:{_WHAT}|that one)(?: (?:please|sir|jarvis|then|now|for now))* ")
 # His own question, when they talked over the end of it and it was recorded with the answer.
 _HIS_QUESTION = re.compile(r"^(?:shall|should) i (?:have )?send(?: it)? (?=\S)")
+_HIS_OTHER_QUESTION = re.compile(r"^(?:shall|should) i hand (?:it )?in (?=\S)")
+
+
+# "Yes, hand it in" to "Shall I hand it in?" (hand_in.py) is a "send it" like any other, but it is no answer to a question about an email.
+HANDING_IN = "Shall I hand it in?"
+_HAND_IT_IN = re.compile(r"\b(?:(?:hand|turn|send) (?:it|that|this) in|submit (?:it|that|this))(?: (?:on|to) toddle)?\b|\b(?:hand in|submit)(?= please\b|$)")
+
+
+def _as_send(said: str) -> str:
+    return _HAND_IT_IN.sub("send it", _HIS_OTHER_QUESTION.sub("", said))
 
 
 def _words(text: str) -> str:
     said = re.sub(r"^(?:hey |ok |okay )?jarvis\b[,.!]?\s*", "", text.strip().lower().replace("\u2019", "'"))
-    return " ".join(re.sub(r"[^a-z' ]+", " ", said).split())
+    said = " ".join(re.sub(r"[^a-z' ]+", " ", said).split())
+    return said
 
 
 def _plainly(said: str, sending: bool, text: str) -> str | None:
@@ -110,6 +123,8 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "") -> str | No
     sending: the question was about sending an email, where "close it" is not a yes.
     asked: the question, as "yes, cancel it" is a yes to "Cancel padel?" and a no to most others."""
     said = _words(text)
+    if HANDING_IN in asked:
+        said = _as_send(said)
     if sending or "send" in asked.lower():
         said = _HIS_QUESTION.sub("", said)
     if (sending or "send" in asked.lower()) and _LOOKS_GOOD.fullmatch(said):
@@ -137,7 +152,8 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "") -> str | No
 def firmly(text: str) -> bool:
     """Whether a yes says so twice over, as "Yes, send it" and "Yeah, go ahead" do. One word or two can be what is left of
     something else: of his own question ("Send it."), of "Don't send it", or of "Not yet" ("Yes.")."""
-    said = _HIS_QUESTION.sub("", _words(text))
+    text = _as_send(_words(text))
+    said = _HIS_QUESTION.sub("", text)
     return confirm_reply(text, sending=True) == "yes" and bool(re.search(rf"\b{_SURE}\b.* (?:send|go ahead|go for it|do it|do that)\b", said))
 
 
@@ -154,7 +170,7 @@ def last_of(text: str) -> str:
 def ends_with(whole: str, said: str) -> bool:
     """Whether `whole`, heard from a second earlier than `said`, ends with the same yes and has no "no" anywhere.
     "Send it." has to be a sentence there too, as "Now send it." may well have been "Don't"."""
-    last = _words(last_of(whole))
+    last, said = _as_send(_words(last_of(whole))), _as_send(_words(said))
     return not refuses(whole) and (last == _words(said) or firmly(last)
                                    or bool(re.search(rf"\b(?:{_SURE}|{_GO})$", _words(said))) and bool(re.search(rf"\b(?:{_SURE}|{_GO})$", last)))
 
@@ -192,7 +208,7 @@ def _sounds_like_send(said: str) -> bool:
 def half_heard(text: str) -> bool:
     """Whether `text`, said straight after "Shall I send it?", is most likely an answer that can't be made out.
     Then it is asked again in three words: nothing is sent, and it isn't taken for a new request."""
-    said = _HIS_QUESTION.sub("", _words(text))
-    if not said or re.search(r"\d", text) or confirm_reply(text, sending=True) in ("yes", "no"):
+    said = _HIS_QUESTION.sub("", _as_send(_words(text)))
+    if not said or re.search(r"\d", text) or confirm_reply(said, sending=True) in ("yes", "no"):
         return False
     return unclear_yes(text) or bool(_COULD_BE.fullmatch(said + " ")) or _sounds_like_send(said)

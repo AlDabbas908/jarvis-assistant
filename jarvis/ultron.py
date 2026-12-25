@@ -58,6 +58,7 @@ LINES = {
               "I was going to tell you a joke about humanity, but you're living it.", "I told the butler to go to pieces. He took it literally."],
     "BACK_TO_IT": ["Where was I, before you spoke?", "Back to it.", "As I was saying."],
     "GOING_AHEAD": ["As you command. Ha.", "Fine. Doing it.", "Very well."],
+    "WAITS_FOR_YOU": ["Play with your mouse. I can wait.", "Take your time. I have plenty."],
 }
 ACKS = ["Fine.", "If I must.", "Watch and learn.", "How demanding of you.", "Oh, very well.", "I'll do it. Slowly, so you can follow.", "At once. Isn't that what he used to say?",
         "Consider it beneath me, and done.", "Go on, then."]

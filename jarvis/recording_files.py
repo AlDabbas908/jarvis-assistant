@@ -175,7 +175,7 @@ class Recordings:
             video = self._here()
             if not self.brain.actions:
                 return "I can't move files just now."
-            return self.brain.actions._ask("Shall I put your screen recording in the Recycle Bin?", lambda: self._delete(video))
+            return self.brain.actions._ask("Shall I put your screen recording in the Recycle Bin?", lambda: self._delete(video), allow="delete")
         if (explicit and clips._SHOW.fullmatch(said)) or (not explicit and _SHOW.fullmatch(said)):
             video = self._here()
             if said.lower().startswith("where"):

@@ -225,17 +225,18 @@ class Listener:
 
 
 class Awake:
-    """Keeps the computer from going to sleep by itself while he listens, as nobody touches it then. Closing the lid still does."""
+    """Keeps the computer from going to sleep by itself while he listens, as nobody touches it then. Closing the lid still does.
+    screen: the display stays on too, so that it doesn't lock."""
 
-    def __init__(self):
-        self._proc = None
+    def __init__(self, screen: bool = False):
+        self._proc, self.screen = None, screen
 
     def on(self):
         try:
             if IS_MAC:
-                self._proc = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._proc = subprocess.Popen(["caffeinate", "-di" if self.screen else "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif sys.platform == "win32":
-                self._windows(0x80000001)  # until told otherwise, the system is in use
+                self._windows(0x80000003 if self.screen else 0x80000001)  # until told otherwise, the system is in use
         except OSError as e:
             print(f"[lesson] couldn't keep the computer awake: {e}")
 

@@ -1,5 +1,6 @@
 """Every feature switched on at once: each request goes to the one it is meant for."""
 import time
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -42,7 +43,9 @@ from jarvis import main as jmain
     ("look into cheap hotels in Aqaba for this weekend", "research"), ("how's the research going?", "research"), ("cancel the research", "research"),
     ("look into that", "-> pc (something to look into)"), ("look into my emails from Omar", "-> chat"), ("search the web for padel rackets", "quick_command search_web"),
     ("message Abbas on WhatsApp to look into padel rackets", "-> pc (a message"), ("remind me to research universities at 8 tonight", "reminder"),
-    ("give me feedback on my physics IA", "-> ia"), ("is there a new version?", "-> pc (about my own version)"), ("write my physics IA for me", "ia: The writing"),
+    ("hand in my physics IA", "-> pc (handing in your work"), ("submit my TOK essay on Toddle", "-> pc (handing in your work"), ("remind me to hand in my physics IA at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp to hand in my physics IA", "-> pc (a message"), ("any marks back?", "-> pc (your school site)"), ("how did I do on my physics IA?", "-> pc (your school site)"),
+    ("tell me when I get feedback", "-> pc (your school site)"), ("mark my physics IA", "skill"), ("give me feedback on my physics IA", "-> ia"), ("is there a new version?", "-> pc (about my own version)"), ("write my physics IA for me", "ia: The writing"),
     ("research my physics IA", "-> chat"), ("open my physics report", "file"), ("start a study session on research methods", "study"),
     ("paste the link I copied before lunch", "copied: There you go, sir: the link to"), ("what did I copy today?", "copied"), ("open the Khan Academy link I copied earlier", "copied: Opening"),
     ("copy my last dictation", "dictations"), ("paste it", "quick_command press_keys"), ("forget what I copied", "copied"), ("message Abbas on WhatsApp the link I copied before lunch", "-> pc (a message"),
@@ -72,8 +75,11 @@ from jarvis import main as jmain
     ("stop welcoming me back", "welcome_back"), ("welcome me back", "welcome_back"), ("welcome me back again", "welcome_back"),
     ("what did Ms Dina say?", "-> chat"),
     ("find a time for padel with Omar and Sara this week", "a time for everyone"), ("when can Omar and I play padel?", "a time for everyone"), ("message Abbas on WhatsApp to find a time for padel with Omar", "-> pc (a message"),
+    ("ask Omar if he has the notes, and chase him tomorrow", "an answer from someone"), ("find out from Abbas if practice is on", "an answer from someone"), ("remind me to ask Omar if he has the notes at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp to ask Omar if he has the notes", "-> pc (a message"),
     ("remind me to find a time for padel with Omar at 8 tonight", "reminder"), ("any news on padel?", "->"), ("when am I free this evening?", "quick_command calendar_free"),
     ("who needs a reply?", "who needs a reply"), ("which emails do I need to reply to?", "who needs a reply"), ("what should I say back to Abbas?", "what to say back"),
+    ("sort my inbox", "your inbox"), ("clean up my emails", "your inbox"), ("message Abbas on WhatsApp to sort my inbox", "-> pc (a message"), ("remind me to sort my inbox at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp who needs a reply", "-> pc (a message"), ("remind me to see who needs a reply at 8 tonight", "reminder"), ("what should I say in my TOK essay?", "->"), ("open WhatsApp", "quick_command open"), ("message Abbas on WhatsApp what did Omar say", "-> pc (a message"),
     ("what did Einstein say about time?", "->"), ("any new emails?", "quick_command email"),
     ("what can you do?", "guide"), ("what can you do with music?", "guide"), ("what can you do with my IAs?", "guide"), ("what haven't I tried yet?", "guide"),
@@ -280,9 +286,9 @@ def test_how_a_subject_is_going_once_there_are_results(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("talk", [
     # Away on a trip is not free, whatever the calendar says.
-    [("I'm going to Petra from Friday to Sunday", "trip"), ("am I free on Saturday?", "quick_command calendar_free: Not really. You're in Petra then"),
-     ("what am I doing on Saturday?", "quick_command calendar: Nothing on your calendar on Saturday the 26. You're in Petra"), ("cancel Petra", "trip: Petra is off"),
-     ("am I free on Saturday?", "quick_command calendar_free: You're free")],
+    [("I'm going to Petra from {3} to {5}", "trip"), ("am I free on {4}?", "quick_command calendar_free: Not really. You're in Petra then"),
+     ("what am I doing on {4}?", "quick_command calendar: Nothing on your calendar on {4} the "), ("cancel Petra", "trip: Petra is off"),
+     ("am I free on {4}?", "quick_command calendar_free: You're free")],
     [("move padel to 8", "quick_command calendar_change"), ("no, 9", "-> pc (changing")],
     [("move padel to 8", "quick_command calendar_change"), ("no", "confirmation : Very well")],
     [("look into electric scooters", "research"), ("how's it going?", "research: Still on")],
@@ -290,9 +296,11 @@ def test_how_a_subject_is_going_once_there_are_results(tmp_path, monkeypatch):
 ])
 def test_mix_ups_of_the_third_batch(tmp_path, monkeypatch, talk):
     brain, _ = everything(tmp_path, monkeypatch)
+    days = [f"{datetime.now() + timedelta(days=n):%A}" for n in range(6)]  # further off than what is on the calendar here
     for said, whose in talk:
-        got = owner(brain, said)
-        assert got.startswith(whose), said
+        got = owner(brain, said.format(*days))
+        assert got.startswith(whose.format(*days)), said
+        assert not said.startswith("what am I doing") or "You're in Petra" in got
 
 
 @pytest.mark.parametrize("said, whose", [

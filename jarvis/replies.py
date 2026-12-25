@@ -444,6 +444,7 @@ class Replies:
             said = run.messages._check(person, t.draft)[1].replace(run.messages.quoted(t.draft), f'"{unkept(t.draft)}"')
         p = run.pending
         if p is not None:
+            p.allow = ""  # he wrote it, so the user has to hear it first
             send = p.run
 
             def go() -> str:

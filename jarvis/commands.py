@@ -90,7 +90,7 @@ def _matches(words: list[str], phrase: str, name: str = "jarvis") -> bool:
     # as near to "exit" as "shot" is to "shut", and so are "tonight" to "goodnight" and "what" to "wait".
     if len(core) == len(pwords) == 1:
         return len(phrase) > 5 and SequenceMatcher(None, core[0], phrase).ratio() >= 0.9
-    if len(core) == len(pwords) <= 4 and phrase != "night night" and not {"file", "files"} & set(core):  # "night light" is a setting, and "delete that file" isn't "that's fine"
+    if len(core) == len(pwords) <= 4 and phrase != "night night" and not {"file", "files", "something", "anything"} & set(core):  # "night light" is a setting, and "delete that file" isn't "that's fine", nor "something else" "nothing else"
         return all(a == b or (len(b) > 3 and SequenceMatcher(None, a, b).ratio() >= 0.75)
                    for a, b in zip(core, pwords))
     return False
@@ -127,6 +127,9 @@ _JUST_YOU = re.compile(r"\b(just|only|mean|meant|not the (pc|computer|laptop)|no
 ANOTHER_STEP = re.compile(r"\b(then|and (also |please )?(open|launch|start|close|play|pause|mute|unmute|turn|set|lock|email|"
                           r"e-mail|send|reply|draft|write|type|remind|add|put|show|read|check|tell|search|google|switch|go to|"
                           r"take a|restart|shut|quiz me))\b", re.IGNORECASE)
+# The same where words are taken as they come (a reminder, a message, a note): there a second thing would end up inside the first.
+ONE_MORE = re.compile(ANOTHER_STEP.pattern + r"|\band (?:also |then |please )*(?:text|message|whatsapp|ask|wake|call off|cancel|stop|skip|make me|give me|let|"
+                      r"what|what's|when|when's|where|where's|who|who's|how|how's|is there|are there|do i|am i|have i)\b|\b(?:and also|also),? (?:what|when|where|who|how|is|are|do|am|have)\b", re.IGNORECASE)
 TAIL_WORDS = 7  # only short utterances count, so a real request isn't mistaken for a command
 
 

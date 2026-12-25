@@ -47,7 +47,7 @@ FORK_SECONDS = 120
 TOLD = "OFFER.json"              # where the model says what it did
 ALWAYS = ("tests/test_guide.py", "tests/test_together.py")
 _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURITY|LICENSE|NOTICE|CODEOWNERS)(?:\.\w+)?$|(?:requirements[\w.-]*\.txt|release\.json|project_links\.yaml|\.git\w+)$|[^/]+\.(?:bat|command|sh|ps1|toml|cfg|ini)$|"
-                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|phone|known|pipeline_files)(?:\.py$|/)|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
+                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|known|pipeline_files|hand_in)(?:\.py$|/)|jarvis/toddle_hand_in\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
 _TEXT = {".py", ".js", ".css", ".html", ".yaml", ".yml", ".md", ".json", ".txt", ".svg"}
 
 _SELF = r"(?:yourself|you|jarvis|your(?: own)? (?:code|program(?:ming)?|source(?: code)?))"
@@ -238,7 +238,7 @@ PROMPT = """You are changing Jarvis, a voice assistant written in Python. The fo
 Read the code it concerns first, then make the smallest change that does it well, in the style the code around it has. Add or adjust a test in tests/ for it. If it adds something the user can ask for, list it in jarvis/guide.py, as tests/test_guide.py checks, and on the page of docs/ it belongs to.
 
 - Work only inside this folder. You can't run anything here; the tests are run after you.
-- These are not yours to change: .github, installer, tools, CLAUDE.md, licence and requirements files, start-up scripts, tests/conftest.py, jarvis/welcome, and in jarvis/ the files updates, release, release_updates, supervisor, removal, github, changes, reports, report_writer, suggestions, in_public, plain_words and secrets_out. If it can't be done without them, or not at all, change nothing and say so.
+- These are not yours to change: .github, installer, tools, CLAUDE.md, licence and requirements files, start-up scripts, tests/conftest.py, jarvis/welcome, and in jarvis/ the files updates, release, release_updates, supervisor, removal, github, changes, reports, report_writer, suggestions, in_public, plain_words, secrets_out and always_allow. If it can't be done without them, or not at all, change nothing and say so.
 - Send nothing anywhere that isn't sent already, and add no new packages.
 - All of it becomes public. Put nothing in it about the person who asked: no names, places, addresses or folders of theirs. In tests use made-up things.
 

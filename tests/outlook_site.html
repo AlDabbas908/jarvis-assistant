@@ -5,19 +5,24 @@
 const P = location.pathname, Q = new URLSearchParams(location.search), $ = (t, a = {}, ...c) => { const e = document.createElement(t);
   for (const [k, v] of Object.entries(a)) k.startsWith('on') ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v); e.append(...c); return e; };
 const post = (...x) => fetch('/', {method: 'POST', body: JSON.stringify(x)});
-const pad = n => String(n).padStart(2, '0'), ago = h => new Date(Date.now() - h * 36e5);
+const pad = n => String(n).padStart(2, '0'), began = +(localStorage.began ||= Date.now()), ago = h => new Date(began - h * 36e5);  // an email keeps its time when the page is opened again
 const long = d => `Mon ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
 const MAILS = [['Sara Haddad', 'sara.haddad@school.edu', 'Re: Lab report', 1, true, 'Friday works. Bring the graphs.', ['Lab graphs.txt']], ['Omar Khalil', 'omar.k@school.edu', 'Padel', 2, true, 'Court at six?', []],
   ['Omar Nasser', 'omar.n@school.edu', 'Notes', 5, false, 'Here they are', []], ...Array.from({length: 24}, (_, i) => ['School News', 'news@school.edu', 'Bulletin ' + i, 30 + i, i === 20, 'Bulletin text ' + i, []]),
   ['School Office', 'office@school.edu', 'Pinned', 2000, false, 'Kept on top', []], ['Lina Odeh', 'lina@school.edu', 'Trip money', 900, false, 'Please pay by Sunday.', []], ['Lin Barakat', 'lin@school.edu', 'Chess', 950, false, 'Board two is free.', []]].map((m, i) => ({id: 'c' + i, who: m[0], address: m[1], subject: m[2], at: ago(m[3]), unread: m[4], text: m[5], files: m[6]}));
 const sent = JSON.parse(localStorage.sent || '[]').map(s => ({...s, at: new Date(s.at)})).concat([{id: 's0', who: 'Omar Khalil', address: 'omar.k@school.edu', subject: 'Old one', at: ago(50), unread: false, text: 'x', files: []}]);
 MAILS.unshift(...MAILS.splice(MAILS.findIndex(m => m.subject === 'Pinned'), 1));
-const inbox = P.includes('sentitems') ? sent : P.includes('drafts') ? [] : MAILS, count = () => MAILS.filter(m => m.unread).length;
+const away = JSON.parse(localStorage.away || '[]'), inbox = P.includes('sentitems') ? sent : P.includes('drafts') ? [] : MAILS.filter(m => away.includes(m.id) === P.includes('archive')), count = () => MAILS.filter(m => m.unread).length;
 let query = '', only = false;
 const list = $('div', {role: 'listbox', 'aria-label': 'Message list No items selected', id: 'list'}), pane = $('div', {role: 'main', 'aria-label': 'Reading Pane', class: 'pane'}), tree = $('div', {role: 'tree'});
-const row = m => { const r = $('div', {role: 'option', 'data-convid': m.id, tabindex: 0, 'aria-label': `${m.unread ? 'Unread ' : ''}${m.files.length ? 'Has attachments ' : ''}${m.who} ${m.subject} Mon 9:00 AM ${m.text}`, onmousedown: () => open_(m)},
+const row = m => { const r = $('div', {role: 'option', 'data-convid': m.id, tabindex: 0, 'aria-label': `${m.unread ? 'Unread ' : ''}${m.files.length ? 'Has attachments ' : ''}${m.who} ${m.subject} Mon 9:00 AM ${m.text}`, onmousedown: e => e.button ? menu(m) : open_(m)},
   $('button', {title: m.unread ? 'Mark as read' : 'Mark as unread', onclick: () => setTimeout(() => { m.unread = !m.unread; post('marked', m.subject, m.unread ? 'unread' : 'read'); draw(); }, 1000)}), $('div', {}, $('span', {title: m.address}, ...marked(m.who))), $('button', {'aria-label': 'Flag this message'}), $('div', {}, $('span', {}, ...marked(m.subject)), $('span', {title: long(m.at)}, 'Mon 9:00')),
   $('div', {}, $('span', {}, m.text)), $('div', {title: 'Delete'})); return r; };
+// Right click: this menu was never seen on the real page.
+const item = (name, then) => $('button', {role: 'menuitem', onclick: then}, name), shut = () => document.querySelectorAll('[role=menu]').forEach(x => x.remove());
+const go = (m, out) => { shut(); const now = JSON.parse(localStorage.away || '[]'); localStorage.away = JSON.stringify(out ? [...now, m.id] : now.filter(x => x !== m.id)); inbox.splice(inbox.indexOf(m), 1); post(out ? 'archived' : 'back', m.subject); setTimeout(draw, 200); };
+const menu = m => { shut(); document.body.append($('div', {role: 'menu', style: 'position:fixed;left:600px;top:300px'}, item('Reply'), item('Delete', () => post('deleted', m.subject)), ...(Q.has('bare') || P.includes('archive') ? [] : [item('Archive', () => go(m, true))]),
+  item('Move', () => document.body.append($('div', {role: 'menu', style: 'position:fixed;left:750px;top:300px'}, item('Inbox', () => go(m, false)), item('Archive'), item('Move to a different folder...')))))); };
 let most = 12;
 // Each word looked for gets a span of its own in the results.
 const marked = s => query ? s.split(/( )/).map(w => query.split(' ').some(q => w.toLowerCase().includes(q)) && w.trim() ? $('span', {}, w) : w) : [s];

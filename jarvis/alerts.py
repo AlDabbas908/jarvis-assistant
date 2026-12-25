@@ -108,7 +108,7 @@ class Alerts:
         self.people: list[dict] = []   # {name, id, once}: whom to speak up for. id is "" until they are seen in the list
         self.anyone = False            # everyone who isn't muted, except groups
         self.taught = 0
-        self.also = None               # a Gather (gather.py), which waits for answers of its own from the same list
+        self.also = []                 # a Gather (gather.py) and an Answers (get_answer.py), which wait for answers of their own from the same list
         self.say = None                # say(text, why), which speaks; set by main
         self.quiet = lambda: False     # true while he should keep it to himself
         self.playing = lambda: False   # true during a game, when Chrome is closed too
@@ -144,7 +144,7 @@ class Alerts:
 
     @property
     def on(self) -> bool:
-        return bool(self.people or self.anyone or (self.also and self.also.waiting()))
+        return bool(self.people or self.anyone or any([w.waiting() for w in self.also]))
 
     # ---------- by voice ----------
     def act(self, a: Action) -> tuple[str, str]:
@@ -276,8 +276,8 @@ class Alerts:
                 w["count"] += max(1, more)
                 w["texts"].append(r["last"])
             self._seen, self._live = seen, True
-        if self.also:
-            self.also.saw(rows)
+        for w in self.also:
+            w.saw(rows)
 
     def heard(self, rows: list[dict]):
         """The user has just been told of these another way."""
@@ -329,7 +329,8 @@ class Alerts:
         """Which chat is next, if this is a moment to speak."""
         if not (self._live and self._waiting) or self.quiet() or self.playing():
             return None
-        return next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE and not self._in_welcome(w)), None)
+        return next((k for k, w in self._waiting.items() if self.clock() - w["at"] >= SETTLE and not self._in_welcome(w)
+                     and not any(o.holds(w["row"]) for o in self.also if hasattr(o, "holds"))), None)
 
     def sum_up(self):
         """Get the next one ready. It keeps waiting meanwhile: it may be read on the phone, or another may come."""
@@ -429,10 +430,10 @@ class Alerts:
                 w = self.due() if self.say else None
                 if w:
                     self.say(self.words(w), f"{w['row']['name']} wrote to the user on WhatsApp")
-                elif self.say and self.also:
-                    said = self.also.due(lambda: self.quiet() or self.playing())
+                for also in self.also if self.say and not w else ():
+                    said = also.due(lambda: self.quiet() or self.playing())
                     if said:
-                        self.say(said, "the people asked for a time have answered")
+                        self.say(said, "someone who was asked something on WhatsApp has answered, or hasn't")
             except Exception as e:
                 print(f"[whatsapp heads-ups] {e.__class__.__name__}")
 

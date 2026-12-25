@@ -74,6 +74,13 @@ const PANEL = {
     if (c.kind === "email") {
       return { title: c.title, tool: turn, html: `<dl class="mail"><dt>To</dt><dd>${esc(c.to || "")}</dd><dt>Subject</dt><dd>${esc(c.title)}</dd></dl><div class="letter">${esc(c.text)}</div>` };
     }
+    if (c.kind === "inbox") {
+      const part = (name, rows) => rows.length ? `<section><h3>${name}</h3>${rows.join("")}</section>` : "";
+      const line = (r) => `<p dir="auto"><b>${esc(r.who)}</b> ${esc(r.what)}</p>`;
+      return { title: c.title, tool: turn, key: c.key, html: `<div class="inbox">${c.note ? `<p class="done">${esc(c.note)}</p>` : ""}` +
+        part(c.replies.length === 1 ? "The reply I'd send" : `The ${c.replies.length} replies I'd send`, c.replies.map((r) => `<div class="reply"><small dir="auto">To ${esc(r.to)}</small><b dir="auto">${esc(r.about)}</b><div class="letter" dir="auto">${esc(r.text)}</div></div>`)) +
+        part("Needs you", c.yours.map(line)) + part(`Newsletters I'd put away`, c.away.map(line)) + (c.note || c.replies.length + c.yours.length + c.away.length ? "" : '<p class="empty">Nothing needs you.</p>') + "</div>" };
+    }
     if (c.kind === "phone") {
       const n = c.qr.length, dark = c.qr.map((row, y) => [...row].map((on, x) => on === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "").join("")).join("");
       return { title: c.title, tool: turn, html: `<div class="scan"><svg viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Code for your phone's camera"><path d="${dark}"/></svg><div class="md">${md(c.text)}</div></div>` };

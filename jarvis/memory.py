@@ -23,6 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .actions.runner import _LEAD, confirm_reply
+from .meaning import about as _about, stem as _stem  # noqa: F401 (used from here too)
 from .notes import ABOUT_ME, add_note, parse_remember
 from .personality import normalize
 
@@ -75,11 +76,6 @@ _NOT_ABOUT_ME = re.compile(r"\b(i|we)( just| already| never| only)? (said|say|me
 _MY_IS = re.compile(r"^(my|our) (\w+'?\w* ){1,5}(is|are|was|has|have|starts?|ends?)\b|^(my|our) \w+'s\b")
 _CALL_ME = re.compile(r"\bcall me \w+|\bfrom now on\b")
 
-# Words that say nothing about what a fact is about.
-_SMALL = set("i i'm i've i'd i'll me my mine we we're our you your am is are was were be been a an the this that it its it's and or but so to of "
-             "in on at for from with by as if do does did don't doesn't not no never have has had got get really very just too also about like "
-             "any more anymore now still always usually would will can when what how because know remember said".split())
-
 _WHAT = re.compile(r"(?:(?:so |and )?what (?:else )?(?:do|did|have) you (?:know|remember|learn(?:ed|t)?|got|have) (?:about|on) me|"
                    r"(?:tell me |list |show me )(?:what|everything|all) you(?:'ve| have)? (?:know|remember|learn(?:ed|t)|got) about me|"
                    r"(?:do|have) you (?:know|remember|learn(?:ed|t)?) (?:anything|something|much) about me|"
@@ -108,9 +104,10 @@ _ON = re.compile(r"(?:you can )?(?:start |resume |carry on |go back to |keep )?(
 _SKIP = {"dictation", "copied", "selection", "quiz", "debate", "chess", "note_added", "my_note", "suggestion", "memory", "confirmation", "pipeline_command",
          "trip",  # trips.py keeps those, and drops them when they are called off
          "leave",  # leaving.py keeps the places
-         "research", "page_watch", "shown",  # a question to look up
+         "research", "page_watch", "screen_watch", "shown",  # a question to look up
          "lesson",
          "trackers",  # trackers.py keeps those
+         "correction",  # corrections.py keeps those
          "school_bag", "agreed", "trouble"}  # school_bag.py keeps that
 
 
@@ -137,19 +134,6 @@ def disclosure(text: str) -> bool:
 
 def private(text: str) -> bool:
     return bool(_PRIVATE.search(text) or _DIGITS.search(text))
-
-
-def _stem(word: str) -> str:
-    for end in ("ing", "ed", "es", "s"):
-        if word.endswith(end) and len(word) - len(end) >= 3 and not word.endswith("ss"):
-            return word[:-len(end)]
-    return word
-
-
-def _about(text: str) -> set[str]:
-    """What a sentence is about: its meaningful words, less their endings."""
-    words = re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower().replace("’", "'"))
-    return {_stem(re.sub(r"'s$", "", w)) for w in words if w not in _SMALL} - {""}
 
 
 def _same(a: str, b: str) -> bool:

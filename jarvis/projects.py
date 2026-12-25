@@ -87,7 +87,7 @@ _CHANGE = re.compile(r"(?:add|build|implement|fix|create|remove|improve|redesign
 _SELF = re.compile(r"(?:give yourself .+|(?:add|build|implement|fix|create|remove|improve|redesign) .*\byourself)", re.IGNORECASE)
 _WANT = re.compile(r"^(?:i want you to|i'd like you to|i need you to|let's|go ahead and) ", re.IGNORECASE)
 _QUESTION = re.compile(r"(?:what|whether|if|how|why|when|which|who|where|is|are|has|have|did|does|do)\b", re.IGNORECASE)
-_ABOUT = re.compile(r"(?:how|what|any|is|are|did|does|has|have|which|who|where|when|why|check|update me|catch me up|"
+_ABOUT = re.compile(r"(?:(?:show|tell) me how|how|what|any|is|are|did|does|has|have|which|who|where|when|why|check|update me|catch me up|"
                     r"give me|summari[sz]e|status)\b.*", re.IGNORECASE)
 _ALL = re.compile(r"(?:how are|how're|check(?: on)?|what's (?:happening|new|the latest) (?:with|on|in)|"
                   r"(?:are there )?any (?:updates|news) (?:on|from)|update me on|catch me up on|"
@@ -188,7 +188,7 @@ class Projects:
         """The project in "what's new in the shop app project today": the words before or after "project"."""
         words = re.sub(r"[^\w'&.-]", " ", said).split()
         for i, w in enumerate(words):
-            if w == "project":
+            if w in ("project", "project's"):
                 near = [words[max(0, i - n):i] for n in range(1, 5)] + [words[i + 1:i + 1 + n] for n in range(1, 4)]
                 found = next((p for p in (self.find(" ".join(x)) for x in near if x) if p), None)
                 if found:

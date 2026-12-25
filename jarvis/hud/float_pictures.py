@@ -152,7 +152,7 @@ def _strip(who: str, words: str, app: str, scale: float, key: str) -> np.ndarray
     d = ImageDraw.Draw(img)
     who, words, big, small = drawable(who), drawable(words), font(px(20), 450), font(px(17))
     room = px(UNDO[0] - 108 - 16)
-    top = f"Sending to {who}" if who else f"Sending your {'email' if app == 'email' else 'message'}"
+    top = (f"Handing in {who}" if who else "Handing in your work") if app == "Toddle" else f"Sending to {who}" if who else f"Sending your {'email' if app == 'email' else 'message'}"
     d.text((px(108), px(31)), fit(top, big, room), font=big, fill=WHITE, anchor="lm")
     d.text((px(108), px(57)), fit(f"“{words}”" if words else app, small, room), font=small, fill=SOFT, anchor="lm")
     x, y, w, h = (px(v) for v in UNDO)

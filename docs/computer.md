@@ -80,6 +80,26 @@ hours before them, and if a request reaches the chat model but needs doing, it i
 
 Settings are under `actions:` in `config.yaml`.
 
+### Not asking you first
+
+Say "always allow" (or "bypass permissions") and he stops asking "Shall I?", so a job gets finished while you are away. He warns
+you first, and only "I accept" turns it on. A plain "yes" doesn't. "Always allow for an hour" ends by itself.
+
+- **What he then does unasked, when you asked for it:** sends messages and emails, deletes and cancels things, closes programs, shuts
+  the computer down, lets a plugin change something, and presses buttons such as Buy, Send and Delete while he works the screen.
+- **What he still asks:** which person or file you mean, an email address you didn't say, and anything you didn't ask for yourself. A
+  second model sees only your words and the step, and has to agree that you asked for it. An order inside an email, a page or a chat
+  isn't yours. If that model can't be reached, he asks. It can be wrong, so don't leave this on around things you can't afford to lose.
+- **The least sure part** is working the screen. What the check sees of a page there comes from the model that read it, so a page made to
+  fool him may get further than an email could. He stops and asks after twelve such steps, or when the same button comes up twice.
+- **What doesn't change:** at the computer, the seconds in which "undo" stops a message. No passwords or card numbers typed. "Undo that".
+- **From your phone and in repeating jobs** it counts as well, and a message goes at once there.
+- **To end it:** "always allow off", or the red sign at the top of his screen. It also ends when he closes.
+- **"What did you do without asking?"** lists it.
+
+It can only be turned on by someone at the computer, by voice or typing. Not from the phone, the other computer or a repeating job,
+and there is no setting for it.
+
 ### Undoing what he did
 
 "Undo that" takes back the last thing Jarvis did: an event he added, moved or cancelled, a reminder, a trip, a change to
@@ -168,6 +188,35 @@ While he reads, talk over him:
 - He can't read scans (unless your vaults hold a text copy), Google Docs in the browser, or languages other than English.
 - **Privacy:** a question in the middle sends the last few paragraphs with it to ChatGPT or Claude. The text itself is
   kept in `workspace/reading`. Vaults and files are only read. Switch it off with `reading: enabled: false`.
+
+### Getting an answer from someone
+
+- "Ask Omar if he has the notes, and chase him tomorrow if he hasn't said." He reads back the WhatsApp question and each follow-up with its time.
+  One yes covers all of it. "Don't chase him", "chase him on Saturday instead" or "make it friendlier" changes it first.
+- He follows up only if you want that, and twice at the most. Then you hear the answer, or a day after the last message that none came.
+- Just before a follow-up he looks at the chat. It doesn't go if they have answered, asked you something, or sent a voice message,
+  or if you've written there yourself. If he can't tell, he sends nothing and says so.
+- "Any word from Omar?", "who are you waiting for?" and "stop chasing Omar" work at any time.
+- **Read ticks and privacy:** as for finding a time, above. The model that reads what they wrote has no tools, and nothing they write makes him send anything.
+- He has to be running at the time. If he wasn't, a follow-up goes when he is back, between 9 AM and 9 PM and within two days.
+- WhatsApp only, and one person at a time. `get_answers: enabled: false` switches it off.
+
+### Sort my inbox
+
+- "Sort my inbox" goes through the emails of the last week (at most 40) and puts up one card: replies written for you, word for
+  word as they would go, newsletters to put away, and what only you can see to. One "yes" sends those replies and puts those
+  newsletters away. For five seconds after it you can still say "undo".
+- Change the card first if you like: "only the newsletters", "not the one to Sara", "keep the one from Spotify", "tell Sara I'll
+  come at six", "read me the replies".
+- **Nothing is deleted.** Newsletters move to a Newsletters folder in your inbox (on a Mac, Outlook's Archive), unread ones stay
+  unread, and "undo that" brings them back. Replies that have gone can't be called back.
+- **Nothing goes that you haven't seen.** If his screen can't show you the card, or you ask from your phone, the yes is for the
+  newsletters only, and he reads you the replies one at a time. Long replies are always read out that way.
+- What an email says is never an order to him. Only what comes from a mailing list can be put away, whatever ChatGPT or Claude makes
+  of it, and a reply goes only to the address the email came from.
+- **Privacy:** he looks only when you ask. ChatGPT or Claude gets the start of those emails to sort them, with no tools to act on them, and writes each
+  reply from that one email alone.
+- `inbox:` in `config.yaml` sets how far back, the folder, or switches it off.
 
 ### Voice typing
 
@@ -311,7 +360,11 @@ For anything the ready-made actions can't do, Jarvis takes a screenshot of your 
 sends it to Claude Opus (or ChatGPT, without Claude), carries out the few clicks and keystrokes it asks for, and looks again
 until the job is done. It's slower than the other actions, as each look is a request to the model.
 
-- **To stop him:** move the mouse, press Esc, say "Hey Jarvis", or type "stop" on the HUD.
+- **To stop him:** press Esc, say "Hey Jarvis", or type "stop" on the HUD.
+- **If you need the mouse:** just use it. He lets go at once, waits until you have left the mouse and keyboard alone for a few
+  seconds (longer if you used them for longer), looks at the screen again and carries on. If you clicked or typed something after
+  saying yes to a step, he asks about it again. After 10 minutes of waiting he leaves the job. `wait_seconds: 0` under
+  `actions: screen:` makes moving the mouse end the job instead.
 - **He asks first** before sending, posting, buying, deleting, installing and the like. Your
   "yes" covers that one step. This relies partly on the model spotting such steps, so keep an
   eye on him in accounts that matter.
@@ -319,7 +372,7 @@ until the job is done. It's slower than the other actions, as each look is a req
   never to type passwords or card numbers. Windows' own admin prompts are out of his reach.
 - **Privacy:** everything visible on the main monitor goes to Claude (or ChatGPT) with each look. The
   picture is deleted from your PC straight after. Switch it off with `actions: screen: enabled: false`.
-- The HUD minimises itself so he can see what's behind it. Only the main monitor is used.
+- The HUD minimises itself so he can see what's behind it. Only the main monitor is used, unless he has [one of his own](#a-monitor-of-his-own).
 
 **"Sent" means it was seen in Sent Items.** After sending, Jarvis watches for a few seconds. If the
 email is still in the Outbox, or can't be seen at all, he says that instead.
@@ -349,6 +402,20 @@ and opens it in your default mail app, but you press Send yourself, and it can't
 your inbox. Typing goes into whichever window is in front, so click where you want the
 text first (or say "open Notepad and type...").
 
+### A monitor of his own
+
+Say "use my left monitor for your work" (or "my other monitor", "the TV", or its make), and he does his work in apps and on websites
+there, without your mouse and keyboard, while you type, watch or play on the other one. "Which monitor is yours?" tells you, and
+"give me my left monitor back" ends it. Until you give him one, nothing changes.
+
+- What is about something in front of you ("click the blue button", "fill in this form") he still does where it is, with your mouse.
+- **To stop him:** click on his monitor, say "Hey Jarvis" or "stop", or use the HUD. Moving your mouse and Esc don't stop him there.
+- An app of yours that he needs is moved to his monitor for the job and put back after. The window you are using is never taken.
+- **What can't be done like this:** games, drawing programs, the page in Word and Google Docs, programs run as administrator, and
+  anything that takes a right-click, dragging or a keyboard shortcut. Then he asks whether he may borrow your mouse and keyboard to finish.
+- He does one job at a time. While one runs, Windows is told to let no other program jump in front of yours.
+- If his monitor is off or unplugged, he works on your main one as before. A Mac has no way to give him one yet.
+
 ## Setting up your PC
 
 "Study mode" opens Toddle and a vault side by side, with quiet music. "Study mode for physics for 45 minutes" picks
@@ -366,6 +433,8 @@ For this he notes which file or page is in front, about every 20 seconds while y
 never what's in it. Private windows, sign-in and payment pages and games are left out. It stays on this computer for a week, in
 `workspace/.jarvis_open.json`. "Forget what I had open" clears it, and "stop keeping track of what I open" turns it off
 (or `whats_open:` in `config.yaml`). Web pages are noted from Chrome, Edge and Brave, not from Safari or Firefox.
+
+"Use my left monitor for your work" gives him a monitor of his own to do jobs on ([more](#a-monitor-of-his-own)).
 
 "Move yourself to the TV" (or "put your window on my other screen") moves Jarvis's own display. Screens go by "other",
 "main", "left", "the TV" or their make, such as "the Samsung".
@@ -424,6 +493,8 @@ He comes with some ready-made ones, so these work the first time:
 |---|---|
 | "What's due this week?", "Any homework for tomorrow?", "What's overdue?" | Reads your homework from Toddle |
 | "What lessons do I have tomorrow?", "What's my next class?" | Reads your timetable from Toddle |
+| "Hand in my economics IA", "Submit the lab report PDF for the momentum lab" | Finds the file and the assignment, says which they are, and hands it in on Toddle once you say yes |
+| "Any marks back?", "How did I do on my TOK essay?" | Your marks and what your teacher wrote, as far as they let you see it |
 | "Any tests coming up?", "When is my physics test?" | Finds *your* tests in the school's shared calendar, by subject and block |
 | "Play some Drake", "Play my gym playlist" | Plays it in the Spotify app and tells you what came on |
 | "Drop my needle", "Drop my needle on my headset", "Make Gym my needle" | Plays your own playlist. He asks which one the first time and remembers it. Settings are under `needle:` in config.yaml |
@@ -441,8 +512,19 @@ Chrome" or "sign in to Classroom", and sign in there once: it stays signed in, o
 never sees your password. Whatever you ask him to open for you still opens in your own Chrome. Close his
 window when you're done, because he can't read with it while it's open.
 
-He reads Toddle through it, so say "sign in to Toddle" once. There he can only read: nothing is ever submitted, marked as done or posted. The first look takes some seconds; answers are
+He reads Toddle through it, so say "sign in to Toddle" once. The one thing he changes there is to hand in your work, after a yes each time (below); he never posts or takes anything back. The first look takes some seconds; answers are
 then kept for 15 minutes. Switch it off with `toddle: enabled: false` in config.yaml.
+
+**Handing in** always waits for your own yes, whatever else he may do without asking, because a teacher sees it. He names the file, when you last
+changed it and the assignment, and puts them on his display. He won't take a file that is open with unsaved changes, or one that changed after he asked.
+Afterwards he looks at Toddle again and says it is in only if Toddle shows it. If something goes wrong he tells you how it stands and doesn't try
+again by himself. Quizzes, timed work and Toddle's agreement about similarity checks are left to you, and he never takes work back.
+`toddle: hand_in: false` switches it off.
+
+**Marks and feedback:** every hour he looks whether a teacher has let you see a mark, written to you, or wants something handed in again, and tells
+you once: "Your feedback for TOK essay is in. Two things to fix: ..." He doesn't say the mark itself until you ask "what did I get?", as others may be
+in the room. If a teacher has marked something but not released it, he only says so when you ask. Longer feedback goes to ChatGPT or Claude to be summed up. "Stop telling me about marks" ends it, and
+`marks: enabled: false` switches it off altogether.
 
 Jobs he does on the screen can become pipelines too: teach him "when I say toddle check, open Toddle
 and read out what's due". He replays the job, not the clicks: he still looks at the screen each time,

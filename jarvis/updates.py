@@ -475,7 +475,7 @@ class Updates:
 
 
 def mark(what: str, root: Path = supervisor.ROOT):
-    """Tell the supervisor how he is doing: "started" or "left"."""
+    """Tell the supervisor how he is doing: "started", "left" or "crashed"."""
     if supervisor.kept:
         try:
             at = folder(root) / "started"

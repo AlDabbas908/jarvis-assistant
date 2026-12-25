@@ -68,6 +68,7 @@ STOCK = {
     "ENDINGS": ["Molto bene, {user}.", "Resto qui, {user}.", "Come desidera, {user}.", "Sono qui se ha bisogno di me, {user}."],
     "HOW_ARE_YOU": ["Tutti i sistemi funzionano, {user}. E lei?", "Molto bene, {user}, grazie. E lei come sta?"],
     "GOING_AHEAD": ["Molto bene, {user}.", "D'accordo, {user}. Lo faccio subito."],
+    "WAITS_FOR_YOU": ["Continuo quando ha finito, {user}."],
     "BACK_TO_IT": ["Riprendiamo.", "Dove eravamo."],
 }
 ACKS = ["Subito, {user}.", "Certamente, {user}.", "Me ne occupo io.", "Senz'altro, {user}.", "Ci penso io."]

@@ -196,7 +196,7 @@ class VoiceMessages:
         if row["unread"]:
             who = "them" if row["group"] else row["name"]
             return self.chats.runner._ask(f"Opening {row['name']}'s chat shows {who} you've read it. Shall I open it?", go,
-                                          about="Opening a WhatsApp chat to listen to a voice message.")
+                                          about="Opening a WhatsApp chat to listen to a voice message.", allow="read")
         return go()
 
     def _get(self, job, row, kind, before, sender, ids=(), allowed=()):
@@ -260,7 +260,7 @@ class VoiceMessages:
         def approved():
             return self._start(lambda job: self._get(job, {**row, "unread": 0}, kind, "", sender, ids, need), "I'll try that now.")[1]
         return self.chats.runner._ask(f"Getting {what} from WhatsApp may mark {'them' if len(need) > 1 else 'it'} as played and show a blue microphone. Shall I try?", approved,
-                                      about="Fetching WhatsApp audio that may show as played.")
+                                      about="Fetching WhatsApp audio that may show as played.", allow="read")
 
     def _present(self, row, kind, sender, notes):
         if not any(n.text for n in notes):

@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from .. import corrections
 from ..actions.power import DOES
 from ..conversation import hidden, shown
 from ..mac import IS_MAC
@@ -79,9 +80,9 @@ MOST = 4  # panels at once; opening another closes the oldest that wasn't asked 
 # Which part of the ring round the core lights up for each action.
 FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "close_app": "apps", "close_window": "apps", "type_text": "apps", "press_keys": "apps",
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
-           "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "shown_task": "screen",
+           "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "repeat": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "find_time": "calendar", "trip": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -142,25 +143,31 @@ def describe(a) -> str:
         "calendar_change": f"Change {t} in the calendar", "calendar_delete": f"Take {t} off the calendar",
         "play_music": f"Play {t} on Spotify", "spotify": {"like": "Like this song", "add": f"Add {a.text or 'this song'} to {who}", "queue": f"Queue {a.text}", "next": "See what's next",
                                                              "shuffle": f"Shuffle {a.text}", "similar": "Play more like this", "mood": f"Find something for {a.text}"}.get(t, "Spotify"), "sound_output": f"Move the sound to {t}", "school": "Look at Toddle", "own_chrome": f"Open {t or 'it'} in my own Chrome",
+        "take_correction": "Learn from your correction",
         "track": f"See to {who or 'what I track for you'}",
         "briefing": "Look over the day", "orders": {"subscriptions": "Look at your subscriptions", "cost": "Look at your subscriptions", "look": "Look for parcels in your email"}.get(t, "Look at your parcels"), "trip": {"weather": "Check the weather for your trip", "cancel": "Drop the trip"}.get(t, "See to your trip"), "leave": f"Look at the traffic{f' to {who}' if who else ''}",
         "own_version": {"update": "Update myself", "back": "Go back a version", "new": "Look at what's new in me"}.get(t, "Check for an update"),
         "pc_health": "Check on this PC", "read_aloud": f"Read {t or 'this'} aloud",
         "use_plugin": {"status": "See how the plugin is going", "cancel": "Stop the plugin", "list": "Look at your plugins"}.get(t, "Use one of your ChatGPT plugins"),
         "document": {"status": "See how the new version is going", "cancel": "Stop the new version", "open": "Open the new version", "changes": "Show what changed"}.get(t, "Work on your document"),
+        "errand": {"status": "See how the job is going", "stop": "Stop the job", "pause": "Pause the job", "resume": "Carry on with the job", "add": "Add that to the job"}.get(t, "Plan the job"),
         "use_skill": {"status": "See how the skill is going", "cancel": "Stop the skill", "list": "Look at your skills"}.get(t, "Run one of your Claude skills"),
+        "make_file": {"slides": "Make your slides", "sheet": "Make your spreadsheet"}.get(t, "Write your document"),
         "newspaper": {"print": "Print your newspaper", "away": "Put the paper away", "follow": f"Follow {a.text} in your paper", "unfollow": f"Drop {a.text} from your paper"}.get(t, "Get your newspaper"),
         "research": {"status": "See how the research is going", "cancel": "Stop the research", "open": "Open the report"}.get(t, "Look into it on the web"),
+        "watch_screen": {"stop": "Stop watching", "status": "See what I'm watching"}.get(t, f"Watch {t or 'this window'}"),
         "watch_page": {"stop": "Stop watching pages", "list": "See what I'm watching"}.get(a.text, f"Watch {t or 'this page'}"),
         "pictures": f"Find {'a video about' if a.text == 'video' else 'pictures of'} {t}",
         "model_3d": f"Show you {t} in 3D",
         "globe": f"Get the news from {t}" if a.text == "news" else f"Find {t} on the globe" if t else "Show you the globe",
+        "get_answer": {"news": f"See whether {who} has answered", "stop": f"Stop asking {who}", "list": "See whose answers I'm waiting for"}.get(t, f"Get an answer from {who}"),
+        "inbox_sort": "Sort your inbox",
         "find_time": {"news": "See what they answered", "stop": "Stop finding a time"}.get(t, f"Find a time for {a.text.removeprefix('to ')}"),
-        "message": f"Message {who}" if who else "Send a message",
+        "message": f"Message {who}" if who else "Send a message", "hand_in": f"Hand in {t}" if t else "Hand in your work",
         "whatsapp_alerts": "Stop WhatsApp heads-ups" if a.text == "off" else "See whose messages I tell you about" if a.text == "list" else f"Listen for {t or 'messages'} on WhatsApp",
         "whatsapp_read": f"Look at your WhatsApp with {t}" if t else "Look at your WhatsApp",
         "send_later": {"cancel": "Cancel a message set for later", "change": "Change a message set for later", "now": "Send it now"}.get(t, "Look at what is waiting to go"),
-        "saved_check": f"Check that {t or 'it'} is saved", "use_screen": "Use the screen", "shown_task": {"done": "Write down what you showed me", "do": f"{a.text[:1].upper()}{a.text[1:]}", "forget": f"Forget how to {a.text}"}.get(t, "Look at what you've shown me"), "reminder": "Set a reminder", "repeat": {"list": "Look at your repeating jobs", "add": "Set a repeating job"}.get(t, "See to a repeating job"), "study": f"{t.capitalize()} the study session",
+        "saved_check": f"Check that {t or 'it'} is saved", "use_screen": "Use the screen", "shown_task": {"done": "Write down what you showed me", "do": f"{a.text[:1].upper()}{a.text[1:]}", "forget": f"Forget how to {a.text}"}.get(t, "Look at what you've shown me"), "reminder": "Set a reminder", "do_later": f"Later: {a.text}", "one_job": "Look at what is set for later" if t == "list" else "See to a job for later", "reminder_change": "Look at your reminders" if t == "list" else f"{t.capitalize() or 'Change'} a reminder", "repeat": {"list": "Look at your repeating jobs", "add": "Set a repeating job"}.get(t, "See to a repeating job"), "study": f"{t.capitalize()} the study session",
         "other_computer": f"Ask your other computer to {a.text[:1].lower()}{a.text[1:]}",
         "display": "Arrange the display", "own_sound": f"{t.capitalize()} my {({'mic': 'microphone', 'both': 'voice and microphone'}).get(a.text, 'voice')}",
         "project_ask": "Look at your projects" if t in ("", "all", "list") else f"Look at the {t} project",
@@ -190,11 +197,17 @@ def party_request(text: str) -> bool | None:
     return None
 
 
+# While he works on the screen and the user takes the mouse: what is shown, and the hint beside it on the strip over other windows.
+WAITING = {"wait": ("Paused while you use the mouse", "I carry on when you're done. Esc stops me"),
+           "back": ("Carrying on in a moment", "Move the mouse to keep it. Esc stops me")}
+
+
 class Stage:
     def __init__(self, bus, show_work: bool = True, start: tuple | list = (), overlay=None, window=None):
         """show_work: open panels by themselves while Jarvis works. start: panels open from the start.
         overlay shows progress over other windows while the HUD is out of the way; window moves the HUD's own."""
         self.bus, self.show_work, self.overlay = bus, show_work, overlay
+        self.aside = False  # whether what he does with the screen is on a monitor of his own (own_monitor.py)
         self.window = window or hud_window
         self.open: dict[str, dict] = {p: {"by": "user"} for p in start if p in PANELS}  # in order of opening
         self.focus: str | None = None
@@ -296,7 +309,7 @@ class Stage:
     def show(self, panel: str, by: str = "user", seconds: float | None = None, focus: bool = False, forecast: dict | None = None):
         """Open a panel. One that opened by itself (by="jarvis") can leave after `seconds`."""
         with self._lock:
-            if self.presenting:
+            if self.presenting or (by == "jarvis" and corrections.quiet(f"panel {panel}")):
                 return
             if panel == "weather":
                 self.forecast = {"place": "", "day": "", **(forecast or {})}
@@ -960,13 +973,14 @@ class Stage:
             self.put_up(title, message if a.tool == "email_read" else _listed(message))
 
     def watch_screen(self, what: str, **d):
-        """Progress from ScreenUser: look (path, size, window), think (say), move (step, size)."""
+        """Progress from ScreenUser: look (path, size, window), think (say), move (step, size). wait: the user has the mouse. back: he is about to carry on."""
         with self._lock:
             if self.presenting:
                 return
             step = next((s for s in (self.task or {}).get("steps", []) if s["tool"] in ("use_screen", "shown_task")
                          and s["state"] in ("doing", "waiting")), None)
             if what == "look":
+                self.aside = bool(d.get("aside"))
                 try:
                     self.frame = shrink(d["path"])
                 except Exception:  # no picture is no reason to stop the job
@@ -979,6 +993,10 @@ class Stage:
                 self.view["say"] = d["say"]
                 if step and d["say"]:
                     step["note"] = d["say"]
+            elif what in WAITING and self.view:
+                self.view["say"], self.view["marks"] = WAITING[what][0], []
+                if step:
+                    step["note"] = WAITING[what][0]
             elif what == "move" and self.view:
                 s, (w, h) = d["step"], d["size"]
                 label = s.label or s.tool.replace("_", " ")
@@ -989,11 +1007,13 @@ class Stage:
                 if step:
                     step["moves"] = (step["moves"] + [label[:120]])[-30:]
             self._changed()
-        if self.overlay:  # outside the lock: starting it takes a moment
+        if self.overlay and not self.aside:  # outside the lock: starting it takes a moment. On his own monitor it would only be in the user's way
             if what == "look":
                 self.overlay.say((self.view or {}).get("say") or "Looking at the screen")
             elif what == "think" and d["say"]:
                 self.overlay.say(d["say"])
+            elif what in WAITING:
+                self.overlay.say(WAITING[what][0], hint=WAITING[what][1])
             elif what == "move":
                 mark = (self.view or {}).get("marks", [{}])[-1]
                 self.overlay.say(mark.get("label", ""), mark.get("x"), mark.get("y"))

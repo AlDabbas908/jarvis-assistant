@@ -319,7 +319,7 @@ class Paper:
         if timed:
             said.append(f"{'After that, the' if lessons and not events[0]['all_day'] and lessons[-1]['end'] and events[0]['start'] >= lessons[-1]['end'] else 'The'} diary has {_join(timed[:4])}{f', and {_n(len(timed) - 4, 'more thing')}' if len(timed) > 4 else ''}.")
         elif "calendar" in got:
-            said.append("The diary is clear.")
+            said.append("The diary is otherwise clear." if getattr(got["calendar"], "left_out", 0) else "The diary is clear.")
         if due:
             said.append(f"{_NUMBERS[min(len(due), 10)]} piece{'' if len(due) == 1 else 's'} of schoolwork {'is' if len(due) == 1 else 'are'} due in the next two days, and {'it is' if len(due) == 1 else 'they are'} listed here so that you needn't go looking.")
         elif "due" in got:

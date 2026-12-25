@@ -19,11 +19,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .actions.outlook import _TITLE, NO_REPLY, PLACES, Sending, _clean_body, _downloads, _file_name, _free, _gist, _plural, _when
-from .actions.pc import ActionError, NotSent
+from .actions.pc import ActionError, NotSent, WhichOne
 from .own_chrome import ChromeError, PageError
 
 SITE = "https://outlook.office.com"
-FOLDERS = {"inbox": "/mail/", "sent": "/mail/sentitems", "drafts": "/mail/drafts"}
+FOLDERS = {"inbox": "/mail/", "sent": "/mail/sentitems", "drafts": "/mail/drafts", "archive": "/mail/archive"}
 LOAD_SECONDS = 40
 SEND_SECONDS = 20
 KEPT = 150       # seconds that a look at what is unread stays good: the heads-ups ask every minute
@@ -78,6 +78,9 @@ ROW = "((id) => {" + _JS + r"""
   const row = mails().find(r => r.dataset.convid === id); if (!row) return null;
   row.scrollIntoView({block: 'nearest'}); const b = row.getBoundingClientRect(); const x = b.left + b.width * 0.6, y = b.top + b.height / 2;
   return row.contains(document.elementFromPoint(x, y)) ? {x, y} : null; })"""
+# Where that row is, whatever lies over it.
+WHERE = "((id) => {" + _JS + r"""
+  const row = mails().find(r => r.dataset.convid === id); if (!row) return null; const b = row.getBoundingClientRect(); return {x: b.left + b.width * 0.6, y: b.top + b.height / 2}; })"""
 # The email in the reading pane, without the older ones quoted under it. In a conversation, the newest that is open.
 OPENED = "(() => {" + _JS + r"""
   const pane = document.querySelector('[role=main][aria-label="Reading Pane" i], #ReadingPaneContainerId'); if (!pane) return null;
@@ -191,16 +194,18 @@ class WebMail:
 
     # ---------- the page ----------
     @contextmanager
-    def _page(self, folder: str = "inbox", patient: bool = False, path: str = ""):
-        """The page, with the list of emails there."""
+    def _page(self, folder: str = "inbox", patient: bool = False, path: str = "", ask: bool = True):
+        """The page, with the list of emails there. ask: open a window to sign in in, if that is needed."""
         try:
-            with self.chrome.page(patient=patient) as page:
+            with self.chrome.page(patient=patient, **({} if ask else {"spare": True})) as page:
                 page.call("Emulation.setDeviceMetricsOverride", width=1400, height=1600, deviceScaleFactor=1, mobile=False)
                 page.go(self.site + (path or FOLDERS[folder]))
                 if not path:
                     self._ready(page)
                 yield page
         except _SignedOut:
+            if not ask:
+                raise
             if not patient:
                 self.chrome.open(self.site + "/mail/", sign_in=True)
             raise ActionError(SIGN_IN) from None
@@ -340,6 +345,14 @@ class WebMail:
         """Whether the user has ever used his Chrome, so that there may be a sign-in."""
         return Path(self.chrome.folder).is_dir()
 
+    def check(self) -> bool:
+        """Whether he is still signed in, with no window opened for it. Raises where there is no telling."""
+        try:
+            with self._page(ask=False):
+                return True
+        except _SignedOut:
+            return False
+
     def _said(self, r: dict) -> str:
         return f"{r['who'] or 'someone'}, about {r['subject'] or 'nothing in particular'}, {_when(_at(r))}"
 
@@ -435,19 +448,23 @@ class WebMail:
                 found[0]["start"] = self._open(page, found[0])["text"] or found[0]["start"]
         return self._whole(found[0]) if found else None
 
+    @staticmethod
+    def _talk(r: dict) -> str:
+        return re.sub(r"^(?:(?:re|fw|fwd)\s*:\s*)+", "", r["subject"].strip().lower())
+
+    def _recent(self, page, since: datetime) -> list[dict]:
+        """The rows of the open folder that came after `since`, newest first."""
+        old = lambda rows: len(rows) > 3 and all(_at(r) < since for r in rows[-3:])  # noqa: E731  not a pinned one at the top
+        rows = page.eval(STATE)["rows"]
+        return newest([r for r in self._more(page, rows, old) if r["at"] and _at(r) >= since])
+
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         """As in outlook.py, with only the start of each email, which the list shows. None is opened."""
-        def talk(r: dict) -> str:
-            return re.sub(r"^(?:(?:re|fw|fwd)\s*:\s*)+", "", r["subject"].strip().lower())
-
-        def recent(page) -> list[dict]:
-            old = lambda rows: len(rows) > 3 and all(_at(r) < since for r in rows[-3:])  # noqa: E731  not a pinned one at the top
-            rows = page.eval(STATE)["rows"]
-            return newest([r for r in self._more(page, rows, old) if r["at"] and _at(r) >= since])
+        talk = self._talk
         with self._page() as page:
-            came = recent(page)
+            came = self._recent(page, since)
             self._go(page, "sent")
-            sent = recent(page)
+            sent = self._recent(page, since)
         found, seen = [], set()
         for r in came:
             if talk(r) in seen:
@@ -457,6 +474,100 @@ class WebMail:
                 continue
             found.append(self._whole(r))
         return found[:most]
+
+    # ---------- the whole inbox in one go (inbox.py) ----------
+    def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
+        """As in outlook.py, with only the start of each email, which the list shows. None is opened. The list doesn't say what is from a mailing list."""
+        with self._page() as page:
+            came = self._recent(page, since)
+            self._go(page, "sent")
+            sent = self._recent(page, since)
+        found, seen = [], []
+        for r in came[:most]:
+            same = lambda x: x["id"] == r["id"] or (self._talk(x) == self._talk(r) and (x["address"] or x["who"]).lower() == (r["address"] or r["who"]).lower())  # noqa: E731,B023
+            mine = [s["at"] for s in sent if same(s)]
+            found.append({**self._whole(r), "bulk": False, "important": r["important"], "unread": r["unread"], "answered": any(at >= r["at"] for at in mine),
+                          "mine": bool(mine), "newest": not any(same(x) for x in seen), "elsewhere": ""})
+            seen.append(r)
+        return found
+
+    def answer(self, mail: dict, body: str) -> str:
+        """As in outlook.py. send_kept makes sure that it goes to the sender alone."""
+        row = self._rows.get(mail["id"])
+        if row is None:
+            raise ActionError("I can't find it any more")
+        return self.send_kept({"people": [(row["address"], row["who"])], "subject": row["subject"], "body": body, "reply": row, "everyone": False})
+
+    def _menu(self, page, row: dict, *names: str) -> bool:
+        """Right click on that email, and press these in the menu, one after the other. The email isn't opened."""
+        rows = page.eval(STATE)["rows"]
+        same = lambda all_: next((r for r in all_ if (r["id"], r["subject"], r["at"]) == (row["id"], row["subject"], row["at"])), None)  # noqa: E731
+        if not same(rows) and not same(self._more(page, rows, same)):
+            raise ActionError("it isn't there any more")
+        where = self._until(lambda: page.eval(f"{ROW}({json.dumps(row['id'])})"), 5)
+        if not where:
+            raise ActionError("I couldn't reach it on the page")
+        for kind in ("mousePressed", "mouseReleased"):
+            page.call("Input.dispatchMouseEvent", type=kind, x=where["x"], y=where["y"], button="right", clickCount=1)
+        self.sleep(0.2)
+        still = page.eval(f"{WHERE}({json.dumps(row['id'])})")  # the list moves when an email comes in, and the menu may be another one's
+        if still and max(abs(still["x"] - where["x"]), abs(still["y"] - where["y"])) < 3 and all(self._press(page, name, "[role=menu]") for name in names):
+            return bool(self._until(lambda: not same(page.eval(STATE)["rows"]), 8))
+        for kind in ("keyDown", "keyUp"):  # close the menu again
+            page.call("Input.dispatchKeyEvent", type=kind, key="Escape", code="Escape", windowsVirtualKeyCode=27)
+        return False
+
+    def put_away(self, mails: list[dict], folder: str, go_on=lambda: True) -> tuple[list[dict], list[tuple[dict, str]], str]:
+        """As in outlook.py, but into Outlook's own Archive, which is one press there and needs no folder to be made."""
+        gone, left, there = [], [], None
+        try:
+            there = self._to_archive(mails, go_on, gone, left)
+        except (ActionError, ChromeError, OSError) as e:
+            if not gone:
+                raise
+            print(f"[mail] couldn't look in the Archive: {e}")
+        except Exception as e:
+            if not gone:
+                raise ActionError("Outlook didn't answer") from e
+            print(f"[mail] couldn't look in the Archive: {e.__class__.__name__}")
+        self._unread = None
+        done = [m for m, _ in [*gone, *left]]
+        left += [(m, "Outlook stopped answering") for m in mails if not any(m is x for x in done)]
+        # All that left the inbox can be looked for again, also what wasn't seen there.
+        sure = there is not None and all(r["id"] in there for _, r in gone)
+        return [{**{k: r[k] for k in ("id", "subject", "at")}, "sender": m["sender"]} for m, r in gone], left, "your Archive" if sure else "your Archive, though I couldn't see all of it there"
+
+    def _to_archive(self, mails: list[dict], go_on, gone: list, left: list) -> set:
+        """Archive these, filling in `gone` and `left` on the way. The ids then seen in the Archive."""
+        with self._page() as page:
+            for mail in mails:
+                row = self._rows.get(mail["id"])
+                why = "you stopped me" if not go_on() else "I can't find it any more" if row is None else ""
+                try:
+                    if not why and not self._menu(page, row, "^archive$"):
+                        why = "Outlook wouldn't move it"
+                except (ActionError, PageError) as e:
+                    why = str(e) if isinstance(e, ActionError) else "Outlook wouldn't move it"
+                left.append((mail, why)) if why else gone.append((mail, row))
+            if not gone:
+                return set()
+            self.sleep(1)
+            self._go(page, "archive")
+            want = {r["id"] for _, r in gone}
+            return {r["id"] for r in self._more(page, page.eval(STATE)["rows"], lambda all_: want <= {r["id"] for r in all_})}
+
+    def put_back(self, moved: list[dict], folder: str) -> list[dict]:
+        left = []
+        with self._page("archive") as page:
+            for e in moved:
+                try:
+                    if self._menu(page, e, "^move( to)?$", "^inbox$"):
+                        continue
+                except (ActionError, PageError) as x:
+                    print(f"[mail] {x}")
+                left.append(e)
+        self._unread = None
+        return left
 
     def _mark_read(self, page, row: dict):
         """Opening an email isn't enough. Every unread row has this button, and closing the page before Outlook has saved it undoes it."""
@@ -522,7 +633,7 @@ class WebMail:
         if not people:
             raise ActionError(f"I couldn't find {name} in your emails. What is their address?")
         if len(people) > 1:
-            raise ActionError(f"Which {name} do you mean: {' or '.join(f'{who}, at {a}' for a, who in list(people.items())[:3])}?")
+            raise WhichOne(name, list(people.items()))
         return next(iter(people.items()))
 
     def draft(self, to: str, subject: str, body: str, again: bool = False, show: bool = False) -> str:
@@ -673,6 +784,22 @@ class WebMail:
                 raise NotSent(str(e) if isinstance(e, ActionError) else LOST, again=str(e) != SIGN_IN) from e
             print(f"[mail] {e.__class__.__name__}: {e}")
         return "sent" if gone or sending.state == "sent" else ""
+
+    # ---------- written and sent by himself (errand_post.py) ----------
+    def whose(self, name: str) -> tuple[str, str]:
+        """(address, name) of someone, from the emails they have sent. Raises an ActionError that asks when nobody or several fit."""
+        if name.strip().lower() in ("me", "myself"):
+            raise ActionError("What is your own address?")
+        return self._address(name)
+
+    def compose(self, to: tuple[str, str], subject: str, body: str, files=(), reply_to: str = "") -> dict:
+        """An email for send_kept, that leaves the one being written with the user alone. reply_to: the id of the email it answers."""
+        if files:
+            raise ActionError("I can't attach a file from here.")
+        if reply_to and reply_to not in self._rows:
+            raise ActionError("I can't find that email any more.")
+        row = self._rows[reply_to] if reply_to else None
+        return {"asked": [], "people": [(row["address"], row["who"]) if row else tuple(to)], "subject": row["subject"] if row else subject, "body": body, "reply": row, "everyone": False}
 
     def take_back(self, kept: dict):
         """Make it the email being written again, to be changed."""

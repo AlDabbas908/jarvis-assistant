@@ -312,6 +312,13 @@ class FileJobs:
             self._front = self._front()
         return self._front
 
+    def in_front_now(self) -> list[str]:
+        """The files selected in the folder in front, or the document that is open there."""
+        try:
+            return [str(p) for p in self._these("this")]
+        except ActionError:
+            return []
+
     def _selected(self) -> list[str]:
         """What is selected in the folder in front."""
         try:

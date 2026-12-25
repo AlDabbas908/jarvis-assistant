@@ -16,7 +16,7 @@ FINDS = {"email_unread", "email_search", "email_read", "email_status", "calendar
 # What the user's chats say is read out to them and never shown to the model that plans.
 PRIVATE = {"whatsapp_read"}
 # These wait for a yes, or end what he can do, so with a second plan to come they go after it.
-_LAST = {"email_draft", "email_reply", "email_send", "email_delete", "message", "project_send", "calendar_change", "calendar_delete", "close_app",
+_LAST = {"email_draft", "email_reply", "email_send", "email_delete", "inbox_sort", "message", "project_send", "calendar_change", "calendar_delete", "close_app",
          "recycle_bin", "file_move", "power", "other_computer", "own_sound", "own_version", "read_aloud", "lock_pc"}
 _OPENS = {"open", "open_url", "open_file", "own_chrome", "search_web", "search_youtube", "switch_to"}
 _IN_FRONT = {"type_text", "press_keys", "close_window", "use_screen"}  # they act on whatever is in front
@@ -68,6 +68,38 @@ def with_files(actions: list) -> list:
     return [a for i, a in enumerate(actions) if i not in files]
 
 
+# These need no yes, and nothing that waits for one changes them.
+_MEANWHILE = {"volume", "media", "play_music", "spotify", "sound_output", "reminder", "reminder_change", "do_later", "study", "calendar", "calendar_add", "calendar_find", "calendar_free",
+              "email_unread", "email_search", "school", "whatsapp_read", "own_job", "open", "open_url", "show_card", "keep_awake", "lights", "desktop_look"}
+_SOUND = {"volume", "media", "play_music", "spotify", "sound_output"}
+
+
+def asking_last(actions: list, tied=()) -> list:
+    """The steps, with those that wait for a yes after the ones that needn't: "close Chrome, open Steam and set the volume to 70" is all
+    done but for the question, and not held up by it. Whatever may rest on another step leaves the order as it was."""
+    if not any(a.tool in _LAST for a in actions) or any(a.tool not in _MEANWHILE | _LAST or any(a is t for t, _ in tied) for a in actions):
+        return actions
+    first = next(i for i, a in enumerate(actions) if a.tool in _LAST)
+    if {a.tool for a in actions[:first]} & {a.tool for a in actions[first:]} - _LAST:
+        return actions  # "pause it, read this to me, and play it again"
+    if any(a.tool == "read_aloud" for a in actions) and any(a.tool in _SOUND for a in actions):
+        return actions
+    named = lambda a: {w for w in re.findall(r"\w+", f"{a.target} {a.subject}".lower()) if len(w) > 2}
+    asks = [a for a in actions if a.tool in _LAST]
+    if any(named(a) & named(b) for a in asks for b in actions if b.tool not in _LAST):
+        return actions  # "close Chrome and open it again", "cancel gym and put gym in on Friday"
+    if any(a.tool in ("email_draft", "email_reply") for a in asks) and any(a.tool in _OPENS for a in actions):
+        return actions  # whatever is opened would be under the email, or over it
+    tools = {a.tool for a in asks}
+    held = set()
+    if tools & {"close_app", "power", "lock_pc"}:  # a page opened in the browser that is to be closed, music in the Spotify that is
+        held |= _OPENS | _SOUND - {"volume", "sound_output"}
+    if tools & {"calendar_change", "calendar_delete"}:  # what the day looks like once that is done
+        held |= {"calendar", "calendar_find", "calendar_free"}
+    now = [a for i, a in enumerate(actions) if a.tool not in _LAST and (i < first or a.tool not in held)]
+    return now + [a for a in actions if not any(a is b for b in now)]
+
+
 def split(actions: list) -> tuple[list, list]:
     """(to do now, to do after the second plan) of a plan whose rest depends on what is found out."""
     first = next((i for i, a in enumerate(actions) if a.tool in _LAST), len(actions))
@@ -85,7 +117,9 @@ def found(done: list, missed: list) -> str:
 
     lines = []
     for a, said in done:
-        said = "(read out to the user; what it says isn't for you)" if a.tool in PRIVATE else framed(said[:MOST_FOUND])
+        from ..conversation import hidden
+
+        said = "(read out to the user; what it says isn't for you)" if a.tool in PRIVATE else framed((hidden(said) if a.tool == "own_job" else said)[:MOST_FOUND])
         lines.append(f"- {describe(a)}: {said}")
     lines += [f"- {describe(m.a)}: NOT DONE. {m.why}".rstrip() for m in missed if m.a is not None]
     return "\n".join(lines)

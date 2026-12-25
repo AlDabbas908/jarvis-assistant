@@ -105,7 +105,7 @@ class Floating:
             mood = "talk"
         elif state in ("routing", "thinking", "transcribing"):
             mood, title, text = "work", "Working on it", doing["label"] if doing else self.stage.request
-            if doing and doing["tool"] == "use_screen":
+            if doing and doing["tool"] == "use_screen" and not getattr(self.stage, "aside", False):
                 title = text = ""  # the strip at the top says it (overlay.py)
         elif task.get("state") == "waiting":
             title, text = "Waiting for you", _last_question(task.get("question", ""))

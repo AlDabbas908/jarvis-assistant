@@ -32,9 +32,9 @@ _WALL = r"(?:(?:live|desktop|animated|moving|computer|pc) )*(?:wallpaper|(?:desk
 _MY = r"(?:(?:my|the|a|your) )?"
 _WHERE = (r"(?: (?:on|across|for) (?:(?P<all>(?:both|all|every|each)(?: of)?(?: (?:my|the))?)|(?:my |the )?(?P<other>other|second|2nd|left|right|side)|(?:my |the )?(?P<main>main|first|this))"
           r" (?:screens?|monitors?|displays?))?")
-ON = re.compile(rf"{_ME}(?:(?:be|become|turn (?:yourself )?into|act as|go back to being|switch to being|(?:make|set|use) yourself(?: as| to)?|(?:put|show) yourself(?: up)? (?:on|as|in)|live (?:on|in)|go (?:on|in))? ?"
+ON = re.compile(rf"{_ME}(?:(?:be|become|turn (?:yourself )?into|(?:act|run|work) as|go back to being|switch to being|(?:make|set|use) yourself(?: as| to)?|(?:put|show) yourself(?: up)? (?:on|as|in)|live (?:on|in)|go (?:on|in))? ?"
                 rf"{_MY}{_WALL}|(?:put yourself|live|go and live) (?:on|behind) {_MY}(?:desktop|desktop icons)|(?:turn|switch) on {_MY}{_WALL}|(?:turn|switch) {_MY}{_WALL} on|{_MY}{_WALL} on){_WHERE}")
-_ASKS = re.compile(r"\b(?:be|become|turn|act|being|yourself|live|go|switch|on|you)\b")  # "my wallpaper" on its own asks for nothing
+_ASKS = re.compile(r"\b(?:be|become|turn|act|run|work|being|yourself|live|go|switch|on|you)\b")  # "my wallpaper" on its own asks for nothing
 OFF = re.compile(rf"(?:(?:stop|quit) being|don't be|do not be|you're not|(?:get|come|go) (?:off|away from)|leave|(?:take|remove) yourself (?:off|from)|(?:turn|switch) off|no longer be) (?:of )?{_MY}{_WALL}"
                  rf"|(?:turn|switch) {_MY}{_WALL} off|{_MY}{_WALL} off|(?:take yourself|get) off {_MY}desktop"
                  rf"|(?P<own>(?:(?:give me|put|bring|i want|can i have) (?:back )?{_MY}(?:(?:old|normal|usual|own|real|other|last) )?{_WALL} back"

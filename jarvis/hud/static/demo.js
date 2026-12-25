@@ -133,6 +133,7 @@ const DEMO_SETTINGS = () => {
       pick("hud.form", "Shape", "sphere", [["sphere", "Sphere"], ["figure", "Standing figure"]])] },
     { key: "voice", title: "Listening", about: "When he listens, and how long he waits for you.", rows: [pick("voice.input_mode", "Talk to him by", "wakeword", [["wakeword", "Saying his name"], ["push_to_talk", "Pressing Enter"], ["text", "Typing only"]]),
       on("voice.wake_on_name", "His name without “hey”", "“Jarvis, what's the time?” The first moment of what is said near him becomes text on this computer, and is forgotten."), slide("voice.silence_seconds", "Waits when you pause", "Longer if he cuts you off, shorter if he is slow to start.", 1.2, 0.6, 3, 0.1, "seconds"),
+      on("voice.notice_the_end", "Hears when you have finished", "He answers sooner then, and waits longer while you look for a word."), on("voice.listen_while_thinking", "Listens while he thinks", "What you add before he answers counts, and “never mind” ends it."),
       on("voice.barge_in", "Talk over him to stop him"), on("hud.sounds", "Tones when the microphone opens")] },
     { key: "alerts", title: "Speaking up", about: "What he brings up by himself.", rows: [on("headsup.events", "Before calendar events"), slide("headsup.event_minutes", "How long before", "", 10, 1, 60, 1, "minutes"),
       row("headsup.quiet_from", "Quiet from", "Nothing about news or your PC between these.", "time", "23:00"), row("headsup.quiet_until", "Quiet until", "", "time", "07:00"), on("guide.tips", "Tips", "One thing you haven't tried, now and then.", false)] },
@@ -485,6 +486,14 @@ const SCENES = {
   leaving() { SCENES.idle(); handle({ event: "leaving", on: true, page: true, who: "Omar", words: "Running ten minutes late", app: "WhatsApp", seconds: 5 }); },
   hand() { SCENES.idle(); setHands({ on: true, live: true, seen: true, text: "Camera on" }); },
   missed() { SCENES.idle(); setMissed({ on: true }); demoStage({ panels: ["card"], card: { title: "What you missed", kind: "missed", key: "missed", when: "12 seconds ago", text: "“If the bridge is out, we take the old road north.”" } }); },
+  unasked() { SCENES.idle(); setUnasked({ on: true }); },
+  inbox() {
+    heard("Sort my inbox"); SCENES.idle();
+    demoStage({ panels: ["card"], card: { title: "Your inbox", kind: "inbox", key: "inbox", text: "", note: "",
+      replies: [{ to: "Sara Haddad, sara@example.com", about: "Trip on Sunday", text: "Hi Sara,\n\nYes, I'll be there. See you at nine by the gate." }, { to: "Omar Khalil, omar@example.com", about: "Chemistry notes", text: "Hi Omar,\n\nI'll send them tonight." }],
+      yours: [{ who: "School Office", what: "wants the consent form by Thursday" }], away: [{ who: "Game Shop", what: "The big winter sale" }, { who: "Daily Digest", what: "Ten stories for your morning" }] } });
+    handle({ event: "reply", text: "Shall I send those 2 replies and put those 2 newsletters away?", model: "instant", seconds: 4 });
+  },
   palm() { SCENES.idle(); setHands({ on: true, live: true, seen: true, done: true, text: "Music paused" }); },
   weather() { SCENES.idle(); demoStage({ panels: ["weather"] }); },
   full() { SCENES.idle(); [["you", "You", "Good evening"], ["him", "Jarvis", "Good evening, sir. All quiet here."], ["you", "You", "Set a timer for ten minutes"], ["him", "Jarvis", "10 minutes, starting now."]].forEach(([kind, who, text]) => data.log.push({ kind, who, text, meta: "" })); demoStage({ panels: ["log", "models", "system", "weather"] }); },

@@ -203,6 +203,11 @@ class WhatsApp:
         """Show WhatsApp's code, for the user to scan with their phone."""
         self.chrome.open(self.site, sign_in=True)
 
+    def check(self):
+        """Load the list of chats and nothing more: raises NotLinked, or another ChromeError where it doesn't come. A sign-in window is left alone."""
+        with self._page(spare=True) as page:
+            self._home(page)
+
     def find(self, queries: list[str], fits) -> tuple[int, list[str]]:
         """Search WhatsApp's chats and contacts for each of `queries` until one finds somebody. Returns which one
         did, and the names just as WhatsApp shows them: twice if two people have the same one. fits(name, query)
@@ -520,9 +525,9 @@ class WhatsApp:
         page.call("Emulation.setDeviceMetricsOverride", width=1300, height=3000, deviceScaleFactor=1, mobile=False)  # a tall page has more of a list or a chat filled in at once
 
     @contextmanager
-    def _page(self, patient: bool = False):
+    def _page(self, patient: bool = False, spare: bool = False):
         try:
-            with self.chrome.page(keep=KEPT, **({"patient": True} if patient else {})) as page:
+            with self.chrome.page(keep=KEPT, **({"patient": True} if patient else {}), **({"spare": True} if spare else {})) as page:
                 self._size(page)
                 yield page
                 if not patient or self.chrome.wanted:  # what waits for Chrome may well be a question about WhatsApp

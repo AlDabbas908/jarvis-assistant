@@ -95,6 +95,13 @@ def _a_photo(b):
     b.photos.take(test_photo.picture())
 
 
+def _two_corrections(b):
+    from jarvis.corrections import Correction
+
+    b.corrections.items = [Correction(f"I won't show you the {x}.", f"stop showing me the {x}", 1.0) for x in ("orals", "lyrics")]
+    b.instant("What have I corrected?")
+
+
 # What has to be so for an example to mean anything.
 FIRST = {
     "Read my notes": lambda b: b.instant("Note this down: buy milk"),  # with none of his own it may be a school one
@@ -110,6 +117,10 @@ FIRST = {
     "Where were we?": lambda b: b.instant("Read this page to me"),
     "Read this page to me": lambda b: setattr(b.selection.desk, "text", ""),
     **{said: lambda b: b.instant("Track my uni applications: UCL and Leeds") for said in ("How are my uni applications going?", "What's next for UCL?", "UCL is due on 15 January")},
+    "Forget the second one": _two_corrections,
+    **{said: lambda b: setattr(b.actions.toddle, "on_page", lambda *a, **k: None) for said in ("Any marks back?", "How did I do on my economics IA?")},
+    **{said: lambda b: b.on_watch.act("the Claude tab", "press Allow whenever it asks") for said in ("Are you still watching it?", "Stop watching")},
+    **{said: lambda b: setattr(b.inbox, "ask", lambda prompt, schema: '{"reply": [], "yours": [], "away": []}') for said in ("Sort my inbox", "Clean up my emails", "Get my inbox under control")},
     "How's the research going?": lambda b: b.instant("Look into electric scooters"),
 }
 

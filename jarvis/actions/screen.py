@@ -2,15 +2,19 @@
 
 Codex's own Computer Use needs the ChatGPT desktop app on Windows (the Codex CLI can't use
 it), so Jarvis runs the loop himself: take a screenshot, send it to a ChatGPT model through
-Codex, carry out the few steps it asks for, look again. Works in any app on the main monitor.
+Codex, carry out the few steps it asks for, look again. Works in any app on the main monitor,
+or on a monitor of Jarvis's own, without the mouse and keyboard (his_monitor.py).
 
 What keeps it safe:
-- Move the mouse or press Esc and it stops at once. So does "Hey Jarvis", or "stop" on the HUD.
+- Esc, "Hey Jarvis" or "stop" on the HUD ends it at once.
+- Move the mouse, click or press a key and it lets go at once. It waits until the user has been still for a moment, then looks
+  at the screen afresh and carries on from there. What it was about to do is dropped, never done late.
 - Anything hard to undo (send, buy, delete, post...) waits for a spoken "yes", which covers
   that one step only. The model flags those steps, RISKY catches ones it forgets, and what the button is really called
   (or Enter in a chat) counts whatever the model said.
 - It never clicks or types in a terminal, the registry editor or a password manager.
-- It gives up after max_steps looks at the screen or max_seconds.
+- It gives up once `patience` looks in a row found nothing it hadn't seen before, however long it has been at it: a long job goes on
+  while it is getting somewhere. max_steps looks and max_seconds are only the outer limit.
 
 Each screenshot goes to ChatGPT, like the rest of the request, and is then deleted from the PC.
 """
@@ -71,7 +75,10 @@ STEP_SCHEMA = {
 # A second check on steps the model didn't flag, going by what it says the step does.
 RISKY = re.compile(r"\b(send|submit|post|publish|tweet|buy|purchase|pay|order|checkout|check out|subscribe|transfer|"
                    r"delete|remove|erase|discard|uninstall|install|format|reset|sign out|log out|unfriend|block|"
-                   r"accept|agree|confirm|place (the |my |an )?(order|bid|call))\b", re.IGNORECASE)
+                   r"accept|agree|confirm|place (the |my |an )?(order|bid|call)|mark as done|(turn|hand) (it |this )?in)\b", re.IGNORECASE)
+_HANDS_IN = re.compile(r"\b(?:mark(?:ing)? (?:it |this )?as done|(?:turn|hand)(?:ing)? (?:\w+ ){0,4}in)\b", re.IGNORECASE)
+_SUBMITS = re.compile(r"\bsubmit(?:ting)?\b", re.IGNORECASE)
+_AT_SCHOOL = re.compile(r"\b(?:toddle|classroom|managebac|turnitin|assignments?|homework|coursework|essay|worksheet|ia|ee|tok|teacher)\b", re.IGNORECASE)
 # Programs Jarvis keeps his hands off: ones that run commands, change Windows itself or hold passwords.
 OFF_LIMITS = {"cmd", "powershell", "powershell_ise", "pwsh", "windowsterminal", "wt", "openconsole", "conhost", "wsl",
               "bash", "mintty", "regedit", "mmc", "1password", "bitwarden", "keepass", "keepassxc", "lastpass",
@@ -81,7 +88,19 @@ BLOCKED_KEYS = re.compile(r"^(win|windows)\s*\+\s*[rx]$", re.IGNORECASE)
 COMMAND_LINE = re.compile(r"^\s*\"?(\S*\\)?(cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|reg|msiexec)(\.exe\b|\"?\s+[/-])",
                           re.IGNORECASE)
 
+BORROW = "borrow the mouse and keyboard"  # what a yes gives him, for one job on his own monitor
 MOVED = 40       # pixels: the user has taken the mouse
+SLIPPED = 8      # pixels: the pointer isn't where Jarvis has just put it, so the user is moving it
+STILL = 3.0      # seconds without a touch before he carries on after a nudge, and
+MOST_STILL = 60.0  # the longest that grows to: after longer use, or if he came back too soon
+TOO_SOON = 10.0  # seconds: the user needing the mouse again within this means that he did
+SOON = 1.5       # seconds before he carries on that the strip over the other windows says so
+SAY_SO = 4.0     # seconds of use before he says aloud that he is waiting
+PIECE = 40       # letters typed at a time, with a look at the user's hands in between
+ENTER = 0x0D
+CELLS = (160, 90)  # what a screenshot is shrunk to, to tell on this computer whether anything has changed
+STIRS, FEW = 10, 3  # how much lighter or darker a cell gets when it has, of 255; and fewer cells than this are a cursor or a clock
+WAITS = (5, 10, 20, 40, 60)  # seconds he waits for a change by himself before he asks again, if all there is to do is wait
 MAX_WIDTH = 1600  # screenshots are shrunk to this, so the model sees every pixel it is told about
 
 
@@ -154,6 +173,11 @@ class Guide:
         return ""
 
 
+def hands_in(label: str, goal: str = "", window: str = "") -> bool:
+    """Whether a step may hand work in to a teacher, which only the user themselves says yes to (Pending.themselves)."""
+    return bool(_HANDS_IN.search(label) or _SUBMITS.search(label) and _AT_SCHOOL.search(f"{label} {goal} {window}"))
+
+
 @dataclass
 class Result:
     kind: str                # done, stopped, or ask (label is the step waiting for a yes)
@@ -167,14 +191,22 @@ class Stopped(Exception):
     """The user stopped it. The message is what Jarvis says."""
 
 
+class Nudged(Exception):
+    """The user has touched the mouse or keyboard. He lets go until they are done."""
+
+
 class Strayed(Exception):
     """A job he was shown has led somewhere he wasn't shown. The message is what Jarvis says."""
 
 
+USED_IT = "(the user used the computer themselves"  # how that is put in the history
+
+
 def step_prompt(goal: str, width: int, height: int, history: list[str], *, user: str = "sir", window: str = "",
-                granted: str = "", steps_left: int = 0, about: str = "", shown: bool = False) -> str:
-    """about: who the user is, so their own account or profile is picked over anyone else's.
-    shown: the job is one the user has shown him, to be done the same way or not at all."""
+                granted: str = "", steps_left: int = 0, about: str = "", shown: bool = False, how: str = "", nowhere: int = 0) -> str:
+    """nowhere: how many looks in a row have shown nothing new. about: who the user is, so their own account or profile is picked over anyone else's.
+    shown: the job is one the user has shown him, to be done the same way or not at all.
+    how: what is different on a monitor of his own."""
     lines = [
         f"You are operating {user}'s {'Mac' if IS_MAC else 'Windows PC'} to do one job. The attached image is the screen right now,",
         f"{width} x {height} pixels. x and y are pixels in that image, from the top left corner.",
@@ -201,6 +233,8 @@ def step_prompt(goal: str, width: int, height: int, history: list[str], *, user:
         "  or the answer, or what stopped you. While working, a few words on what you're doing.",
         "",
     ]
+    if how:
+        lines += [how, ""]
     if about:
         lines += [about, ""]
     if window:
@@ -209,9 +243,14 @@ def step_prompt(goal: str, width: int, height: int, history: list[str], *, user:
         lines += ["What you have done so far:", *[f"{i}. {h}" for i, h in enumerate(history, 1)],
                   "If the same step has no effect twice, stop there with status stuck." if shown else
                   "If the same step keeps having no effect, try another way."]
+    if any(h.startswith(USED_IT) for h in history):
+        lines.append("Where the user used the computer themselves, what is on the screen may have changed: go by the screenshot. "
+                     "What they did is what they want, so don't undo it or do it again. Click a box again before you type in it.")
     if granted:
         lines.append(f"The user has just said yes to this one step: {granted}. Do it now if the screen is still "
                      "ready for it, with the same label.")
+    if nowhere >= 3:
+        lines.append(f"Your last {nowhere} looks showed nothing new: what you are doing gets you nowhere. Try another way, or answer stuck and say what stops you.")
     if steps_left and steps_left <= 3:
         lines.append(f"Only {steps_left} more looks at the screen are left, so finish or say where things stand.")
     lines += ["", f"The job: {goal}", "", "Reply with JSON only."]
@@ -235,20 +274,31 @@ def parse_step(reply: str) -> tuple[str, str, list[Step]]:
 
 
 class ScreenUser:
-    def __init__(self, pc, ask, screen=None, *, user: str = "sir", max_steps: int = 25, max_seconds: float = 300,
-                 settle_seconds: float = 0.8, about: str = ""):
+    def __init__(self, pc, ask, screen=None, *, user: str = "sir", max_steps: int = 150, max_seconds: float = 1800,
+                 settle_seconds: float = 0.8, about: str = "", wait_seconds: float = 600, patience: int = 8):
         """ask(prompt, images=[path], output_schema=...) returns the model's reply.
-        pc opens apps and types; screen is a WindowsScreen (or a stand-in for tests)."""
+        pc opens apps and types; screen is a WindowsScreen (or a stand-in for tests).
+        wait_seconds: how long in one job he waits for the user to be done with the mouse. 0: moving it ends the job."""
         self.pc, self.ask, self.user, self.about = pc, ask, user, about
         self.screen = screen or WindowsScreen()
-        self.max_steps, self.max_seconds, self.settle = max_steps, max_seconds, settle_seconds
+        self.max_steps, self.max_seconds, self.settle, self.wait_seconds = max_steps, max_seconds, settle_seconds, wait_seconds
+        self.patience = patience
         self.running = threading.Event()
         self._stop = threading.Event()
         self._left_at: tuple[int, int] | None = None  # where Jarvis left the pointer
+        self._waited = 0.0       # seconds of this job spent waiting for the user
+        self._still = STILL      # how long they had to be still the last time
+        self._resumed = float("-inf")  # when he last carried on
+        self._told = False       # whether he has said in this job that he waits
+        self._pressed = False    # the user has pressed a key or button since he last let go of the mouse
+        self._asking: threading.Thread | None = None  # the model, still busy with an answer that is no longer wanted
+        self.on_wait = lambda: None  # called once in a job, when the user goes on using the mouse
         self.on_start = lambda resuming: None  # called as a job starts, or carries on after a yes
         self.watch = lambda what, **data: None  # each look, thought and move, for the HUD (see hud/stage.py)
         self.called_at = lambda x, y: ("", "")  # (name, kind) of what is at a point on the real screen, as in Guide
         self.log = lambda entry: None  # each look and step, for the debug log
+        self.own = None  # an OwnMonitor (own_monitor.py): which monitor is his to work on, if one is
+        self._on = self.screen  # the one this job is done on
 
     def stop(self) -> bool:
         """Stop the job that's running. False if there wasn't one."""
@@ -257,43 +307,87 @@ class ScreenUser:
         self._stop.set()
         return True
 
-    def run(self, goal: str, granted: str = "", history: list[str] | None = None, guide: Guide | None = None) -> Result:
+    def run(self, goal: str, granted: str = "", history: list[str] | None = None, guide: Guide | None = None, aside: bool = False) -> Result:
         """Work on `goal` until it's done, stopped, or needs a yes. To carry on after a yes,
-        call again with the Result's label as `granted` and its history. guide: it is a job the user has shown him."""
+        call again with the Result's label as `granted` and its history. guide: it is a job the user has shown him.
+        aside: do it on his own monitor, if he has one."""
         history = list(history or [])
         self.on_start(bool(granted))
         self._stop.clear()
+        self._waited, self._still, self._resumed, self._told = 0.0, STILL, float("-inf"), False
         self.running.set()
+        lent = granted == BORROW or bool(granted) and getattr(self._on, "hands", False)  # lent for the whole of the job
+        self._on, self._left_at, over = self.screen, None, True
         try:
-            self.screen.prepare()
-            self._left_at = self.screen.pointer()
-            return self._loop(goal, granted, history, guide)
+            self._on = aside and self.own and self.own.place(hands=lent) or self.screen
+            if self._aside:
+                self._on.stopping = self._stop.is_set
+            self._on.prepare()
+            self._hands_off()
+            with tempfile.TemporaryDirectory(prefix="jarvis-screen-") as tmp:
+                r = self._loop(goal, "" if granted == BORROW else granted, history, guide, tmp)
+            over = r.kind != "ask"
+            return r
         except Stopped as e:
             return Result("stopped", str(e), history=history)
         except Strayed as e:
             return Result("done", str(e), history=history, stuck=True)
         finally:
             self.running.clear()
+            if self._aside:
+                try:
+                    self._on.finish(over)
+                except Exception as e:  # the job is over either way
+                    print(f"(couldn't leave my monitor tidily: {e})")
 
-    def _loop(self, goal, granted, history, guide=None) -> Result:
+    @property
+    def _aside(self) -> bool:
+        """Whether this job is done on his own monitor."""
+        return self._on is not self.screen
+
+    @property
+    def _shared(self) -> bool:
+        """Whether he uses the mouse and keyboard that are the user's too. On his own monitor he doesn't, unless they have lent him theirs."""
+        return not self._aside or self._on.hands
+
+    def _pointer(self):
+        """Where the pointer is, or None if the user is using it for their own work."""
+        return self._on.still() if self._aside else self._on.pointer()
+
+    def _loop(self, goal, granted, history, guide, tmp) -> Result:
         deadline = time.monotonic() + max(self.max_seconds, guide.seconds if guide else 0)
         max_steps = max(self.max_steps, guide.looks if guide else 0)
-        with tempfile.TemporaryDirectory(prefix="jarvis-screen-") as tmp:
-            for n in range(max_steps):
+        seen, nowhere, waits = [], 0, 0  # every screen so far, and how long there has been no new one
+        n = 0  # answers so far
+        while n < max_steps:
+            try:
                 self._check()
                 if time.monotonic() > deadline:
                     break
+                self._last_answer()
                 shot = Path(tmp) / f"screen-{n}.png"
-                size, real = self.screen.capture(shot, MAX_WIDTH)
-                window = self.screen.front_window()
-                self.watch("look", path=shot, size=size, window=window)
+                size, real = self._on.capture(shot, MAX_WIDTH)
+                grid = shrunk(shot)
+                if grid is None or not any(alike(grid, g) for g in seen):
+                    nowhere, waits = 0, 0
+                    seen.append(grid)
+                elif not waits:
+                    nowhere += 1
+                    if nowhere >= self.patience:
+                        return Result("done", f"I've stopped there, {self.user}. Nothing I tried was getting me any further, so I've left the screen as it is.", history=history, stuck=True)
+                window = self._on.top_window() if self._aside else self._on.front_window()
+                self.watch("look", path=shot, size=size, window=window, **({"aside": True} if self._aside else {}))
                 prompt = step_prompt(goal, *size, history, user=self.user, window=window,
-                                     granted=granted, steps_left=max_steps - n, about=self.about, shown=guide is not None)
+                                     granted=granted, steps_left=max_steps - n, about=self.about, shown=guide is not None,
+                                     how=self._on.how if self._aside else "", nowhere=nowhere)
                 status, say, steps = parse_step(self._think(prompt, shot))
+                n += 1
                 shot.unlink(missing_ok=True)
                 self.log({"screen": status, "say": say, "steps": [str(s) for s in steps]})
                 self.watch("think", say=say)
                 print(f"  [screen] {say or status}")
+                if status == "stuck" and getattr(self._on, "refused", ""):
+                    return Result("ask", f"I can't {self._on.refused} on my own monitor without your mouse and keyboard. Shall I borrow them to finish?", BORROW, history)
                 if status != "working":
                     return Result("done", say or ("Done." if status == "done" else "I couldn't get any further."),
                                   history=history, stuck=status != "done")
@@ -302,6 +396,7 @@ class ScreenUser:
                     continue
                 for step in steps:
                     self._check()
+                    given = granted
                     commits = self._guided(guide, step, size, real) if guide else self._commits(step, size, real)
                     if step.needs_yes or commits:
                         label = (commits if guide or not step.needs_yes else "") or step.label or f"{step.tool.replace('_', ' ')} {step.text}".strip()
@@ -310,15 +405,40 @@ class ScreenUser:
                         granted = ""  # a yes covers one step, once
                     self.watch("move", step=step, size=size)
                     try:
-                        self._do(step, size, real)
-                        history.append(str(step))
+                        history.append(self._do(step, size, real) or str(step))
                     except ActionError as e:
                         history.append(f"{step}: not done. {e}")
                         break
-                    self._sleep(0.15)
+                    except Nudged:  # before it had pressed anything, so the yes still stands
+                        granted = given
+                        raise
+                    self._sleep(1.5 if step.tool == "open" else 0.15)
                 self._sleep(self.settle)
+                if all(s.tool == "wait" for s in steps):  # something is loading, which can take minutes
+                    self._wait_for_change(grid, WAITS[min(waits, len(WAITS) - 1)], deadline, Path(tmp) / "wait.png")
+                    waits += 1
+                else:
+                    waits = 0
+            except Nudged:
+                if not self.wait_seconds:
+                    raise Stopped(f"You've taken the mouse, {self.user}, so I've stopped.") from None
+                waited, used = self._wait_for_the_user()
+                deadline += waited
+                if used:
+                    granted = ""  # they may have changed what they said yes to
+                history.append(f"{USED_IT} for a moment)" if waited < 15 else f"{USED_IT} for {round(waited)} seconds)")
         return Result("done", f"I've run out of time on that one, {self.user}. I've left the screen where I got to.",
                       history=history, stuck=True)
+
+    def _wait_for_change(self, grid, seconds: float, deadline: float, shot: Path):
+        """Wait until the screen looks different, without asking the model again and again."""
+        end = min(deadline, time.monotonic() + seconds)
+        while grid is not None and time.monotonic() < end:
+            self._on.capture(shot, MAX_WIDTH)
+            now = shrunk(shot)
+            if now is None or not alike(now, grid):
+                return
+            self._sleep(1)
 
     def _commits(self, step: Step, size, real) -> str:
         """What a step of any other job would send, buy or delete, going by what is really there: the model may have been misled
@@ -326,29 +446,97 @@ class ScreenUser:
         def button(x, y):
             name, kind = self.called_at(x, y)
             return (name, kind) if kind == "button" else ("", "")
-        at = _on_screen(step.x, step.y, size, real) if step.tool in POINTER else None
-        return Guide(called_at=button).commits(step, "" if at else self.screen.front_program(), "" if at else self.screen.front_window(), at)
+        at = self._spot(step.x, step.y, size, real) if step.tool in POINTER else None
+        return Guide(called_at=button).commits(step, "" if at else self._on.front_program(), "" if at else self._on.front_window(), at)
 
     def _guided(self, guide: Guide, step: Step, size, real) -> str:
         """Before a step of a job he was shown: Strayed if it is somewhere he wasn't shown, else what it would send, buy or delete."""
         if step.tool in ("wait", "open"):
             return ""
-        at = _on_screen(step.x, step.y, size, real) if step.tool in POINTER else None
-        program = self.screen.program_at(*at) if at else self.screen.front_program()
+        at = self._spot(step.x, step.y, size, real) if step.tool in POINTER else None
+        program = self._on.program_at(*at) if at else self._on.front_program()
         if guide.strays(program):
             name = program.removesuffix(".exe")
             raise Strayed(f"I've stopped, {self.user}. This has brought me to {name[:1].upper() + name[1:]}, which you didn't show me.")
-        return guide.commits(step, program, self.screen.front_window(), at)
+        return guide.commits(step, program, self._on.front_window(), at)
+
+    def _spot(self, x: int, y: int, size, real) -> tuple[int, int]:
+        """A point in the picture, among all the monitors."""
+        x, y = _on_screen(x, y, size, real)
+        left, top = self._on.origin if self._aside else (0, 0)
+        return x + left, y + top
 
     # ---------- stopping ----------
     def _check(self):
+        self._told_to_stop()
+        self._feel()
+        at = self._pointer()
+        if self._pressed or self._left_at and at and _apart(at, self._left_at) > MOVED:
+            raise Nudged
+
+    def _feel(self, *but: int):
+        """Note whether the user has pressed something. Where he doesn't wait for them, only moving the mouse counts."""
+        self._pressed = bool(self.wait_seconds) and self._shared and self._on.pressed(*but) or self._pressed
+
+    def _told_to_stop(self):
         if self._stop.is_set():
             raise Stopped(f"Stopped, {self.user}.")
-        if self.screen.escape_pressed():
+        if self._on.escape_pressed():
             raise Stopped(f"Stopped, {self.user}. Hands off.")
-        at = self.screen.pointer()
-        if self._left_at and max(abs(at[0] - self._left_at[0]), abs(at[1] - self._left_at[1])) > MOVED:
-            raise Stopped(f"You've taken the mouse, {self.user}, so I've stopped.")
+        if self._aside and (why := self._on.touched()):
+            raise Stopped(why)
+
+    def _hands_off(self):
+        """Whatever was pressed up to now is dealt with. From here on it is news."""
+        if self._shared:
+            self._on.pressed()
+        self._pressed = False
+        self._left_at = self._pointer()
+
+    def _was_me(self):
+        """After a press of Jarvis's own. Where that can't be told from the user's, it is taken to be his."""
+        if not self._shared:
+            return
+        if self._on.sees_his_own:
+            self._on.pressed()
+        else:
+            self._feel()
+
+    def _wait_for_the_user(self) -> tuple[float, bool]:
+        """Until nobody has touched the mouse or keyboard for a moment. Returns the seconds that took, and whether they pressed anything."""
+        began = time.monotonic()
+        # Back too soon the last time: they were only reading, or thinking.
+        least = min(MOST_STILL, self._still * 2) if began - self._resumed < TOO_SOON else STILL
+        shown = ""
+        while True:
+            self._told_to_stop()
+            self._feel()
+            now, still = time.monotonic(), self._on.idle()
+            busy = max(0.0, now - began - still)  # from the first touch to the last
+            need = min(MOST_STILL, max(least, busy / 2))
+            if still >= need:
+                self._on.clear()
+                self._told_to_stop()
+                if not self._on.pressed():
+                    break
+                self._pressed = True  # in the last moment: they aren't done after all
+                continue
+            if self._waited + now - began > self.wait_seconds:
+                raise Stopped(f"You've been busy with the computer for a while, {self.user}, so I've left that job where it was.")
+            if busy > SAY_SO and not self._told:
+                self._told = True
+                self.on_wait()
+            state = "back" if need - still <= SOON else "wait"
+            if state != shown:
+                self.watch(state)
+                shown = state
+            time.sleep(0.05)
+        used = self._pressed
+        self._hands_off()
+        self._still, self._resumed = need, time.monotonic()
+        waited = self._resumed - began
+        self._waited += waited
+        return waited, used
 
     def _sleep(self, seconds: float):
         end = time.monotonic() + seconds
@@ -358,6 +546,12 @@ class ScreenUser:
             if left <= 0:
                 return
             time.sleep(min(0.05, left))
+
+    def _last_answer(self):
+        """Wait for the model to be done with a question that is no longer wanted, before a new look: one at a time, and none with an old picture."""
+        while self._asking and self._asking.is_alive():
+            self._check()
+            self._asking.join(0.05)
 
     def _think(self, prompt: str, shot: Path) -> str:
         """Ask the model, still watching for the user wanting to stop."""
@@ -369,7 +563,7 @@ class ScreenUser:
             except Exception as e:
                 box["error"] = e
 
-        t = threading.Thread(target=work, daemon=True)
+        t = self._asking = threading.Thread(target=work, daemon=True)
         t.start()
         while t.is_alive():
             self._check()
@@ -379,22 +573,25 @@ class ScreenUser:
         return box["reply"]
 
     # ---------- doing ----------
-    def _do(self, s: Step, size: tuple[int, int], real: tuple[int, int]):
-        scr = self.screen
+    def _do(self, s: Step, size: tuple[int, int], real: tuple[int, int]) -> str:
+        """Returns what was done, if that isn't the whole step."""
+        scr = self._on
         if s.tool == "wait":
             self._sleep(max(0.5, min(5, s.amount or 1)))
-            return
+            return ""
         if s.tool == "open":
-            self.pc.open(s.text)
-            self._sleep(1.5)
-            return
+            (scr if self._aside else self.pc).open(s.text)
+            self._left_at = self._pointer()
+            self._was_me()
+            return ""
         if s.tool in POINTER:
             points = [(s.x, s.y)] + ([(s.x2, s.y2)] if s.tool == "drag" else [])
             if any(not (0 <= x < size[0] and 0 <= y < size[1]) for x, y in points):
                 raise ActionError("That point is off the screen.")
-            points = [_on_screen(x, y, size, real) for x, y in points]
+            points = [self._spot(x, y, size, real) for x, y in points]
             for p in points:
                 self._allowed(scr.program_at(*p))
+            self._check()  # finding out what is there takes a moment
             if s.tool == "drag":
                 scr.drag(*points[0], *points[1])
             elif s.tool == "scroll":
@@ -402,24 +599,66 @@ class ScreenUser:
             else:
                 scr.click(*points[0], button="right" if s.tool == "right_click" else "left",
                           times=2 if s.tool == "double_click" else 1)
+            self._left_at = self._pointer()
         else:
             self._allowed(scr.front_program())
+            self._check()
             if s.tool == "type":
                 if COMMAND_LINE.match(s.text):
                     raise ActionError("I don't type command lines.")
-                self.pc.type_text(s.text)
+                return self._type(s)
             else:
                 if BLOCKED_KEYS.match(s.text.strip()):
                     raise ActionError("That shortcut is off limits.")
-                self.pc.press(s.text)
+                (scr if self._aside else self.pc).press(s.text)
                 scr.escape_pressed()  # forget an Esc that Jarvis pressed himself
-        self._left_at = scr.pointer()
+        self._was_me()
+        return ""
+
+    def _type(self, s: Step) -> str:
+        """In pieces, so that he lets go in the middle of a long text too, and none of it lands where the user has just clicked."""
+        text = s.text.replace("\r\n", "\n")
+        types = self._on if self._aside else self.pc
+        if not self._shared:
+            types.type_text(text)
+            return ""
+        for at in range(0, len(text), PIECE):
+            if at:
+                try:
+                    self._check()
+                except Nudged:  # raised again at the next look at their hands
+                    return f"{s}: only the first {at} of its {len(text)} letters, as the user needed the keyboard"
+            types.type_text(text[at:at + PIECE])
+            self._feel(ENTER)  # letters he types aren't key presses, but his Enter is
+        return ""
 
     @staticmethod
     def _allowed(program: str):
         name = program.lower().removesuffix(".exe").replace(" ", "")
         if name in OFF_LIMITS:
             raise ActionError(f"{program} is off limits, so I leave it alone.")
+
+
+def _apart(a: tuple[int, int], b: tuple[int, int]) -> int:
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+def shrunk(shot):
+    """A picture (or the file it is in) as a grid of greys, or None if it can't be read."""
+    import numpy as np
+    from PIL import Image
+
+    try:
+        if isinstance(shot, Path):
+            with Image.open(shot) as img:
+                return shrunk(img)
+        return np.asarray(shot.convert("L").resize(CELLS, 2), dtype=np.int16)
+    except OSError:
+        return None
+
+
+def alike(a, b) -> bool:
+    import numpy as np
+
+    return a is not None and b is not None and int((np.abs(a - b) > STIRS).sum()) < FEW
 
 
 def _on_screen(x: int, y: int, size: tuple[int, int], real: tuple[int, int]) -> tuple[int, int]:
@@ -434,6 +673,10 @@ def _same(a: str, b: str) -> bool:
 def _lower_first(s: str) -> str:
     s = s.rstrip(".")
     return s[:1].lower() + s[1:]
+
+
+# Every key and button but Esc (which stops him), the browser, volume and media keys, and what stands for typed letters.
+_KEYS = [k for k in range(1, 0xFF) if k not in (0x1B, 0xE7) and not 0xA6 <= k <= 0xB7]
 
 
 class WindowsScreen:
@@ -453,16 +696,22 @@ class WindowsScreen:
             getattr(u, f).restype = ctypes.c_void_p
         return u
 
+    sees_his_own = True  # pressed() can't tell Jarvis's own presses from the user's
+    _down: set = frozenset()  # the keys and buttons that were held at the last look
+
     def prepare(self):
         """Get Jarvis's own HUD window out of the way, and forget old Esc presses."""
+        self.clear()
+        self.escape_pressed()
+
+    def clear(self):
         import ctypes
 
         u = self._user32()
         hud = u.FindWindowW(None, "Jarvis")
-        if hud and self._on_main_monitor(u, hud):  # on a second monitor it can stay, and show the work
+        if hud and not u.IsIconic(ctypes.c_void_p(hud)) and self._on_main_monitor(u, hud):  # on a second monitor it can stay, and show the work
             u.ShowWindow(ctypes.c_void_p(hud), 6)  # minimise: the window behind comes to the front
             time.sleep(0.4)
-        self.escape_pressed()
 
     @staticmethod
     def _on_main_monitor(u, hwnd) -> bool:
@@ -499,6 +748,27 @@ class WindowsScreen:
     def escape_pressed(self) -> bool:
         """Whether Esc is down, or was pressed since the last call."""
         return bool(self._user32().GetAsyncKeyState(0x1B) & 0x8001)
+
+    def pressed(self, *but: int) -> bool:
+        """Whether a key or mouse button has gone down since the last call. Not Esc, nor the volume and media keys. but: nor these."""
+        state = self._user32().GetAsyncKeyState
+        down, new = set(), False
+        for key in _KEYS:
+            now = state(key)
+            if now & 0x8000:
+                down.add(key)
+            if now & 0x8001 and key not in self._down and key not in but:
+                new = True
+        self._down = down
+        return new
+
+    def idle(self) -> float:
+        """Seconds since the mouse or keyboard was touched, the wheel too. Jarvis's own presses count."""
+        from ..headsup import idle_seconds
+
+        if any([self._user32().GetAsyncKeyState(button) & 0x8000 for button in (1, 2, 4)]):
+            return 0.0  # held still, in the middle of a drag
+        return idle_seconds()
 
     # ---------- which window ----------
     def front_window(self) -> str:
@@ -547,16 +817,24 @@ class WindowsScreen:
         self._user32().SetCursorPos(x, y)
         time.sleep(0.05)  # let the app notice the pointer (hover states, menus)
 
+    def _point(self, x: int, y: int):
+        """The same before pressing there. Nudged if the user moved it off in that moment, as the press would land where they went."""
+        self._user32().SetCursorPos(x, y)
+        put = self.pointer()  # not always x, y: a game may keep it in its window
+        time.sleep(0.05)
+        if _apart(self.pointer(), put) > SLIPPED and self.idle() < 0.1:  # else a program did that, as some games do
+            raise Nudged
+
     def click(self, x: int, y: int, button: str = "left", times: int = 1):
         down, up = (0x08, 0x10) if button == "right" else (0x02, 0x04)
-        self._move(x, y)
+        self._point(x, y)
         for _ in range(times):
             self._mouse(down)
             self._mouse(up)
             time.sleep(0.05)
 
     def drag(self, x: int, y: int, x2: int, y2: int):
-        self._move(x, y)
+        self._point(x, y)
         self._mouse(0x02)
         try:
             for i in range(1, 11):
@@ -565,7 +843,7 @@ class WindowsScreen:
             self._mouse(0x04)
 
     def scroll(self, x: int, y: int, notches: int):
-        self._move(x, y)
+        self._point(x, y)
         for _ in range(abs(notches)):
             self._mouse(0x0800, -120 if notches > 0 else 120)
             time.sleep(0.02)

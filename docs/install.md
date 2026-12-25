@@ -85,7 +85,7 @@ about `codex` and `claude` below are for running him from the code.
 | Usage limit | Wait for the reset shown in `/status`, or point routes at `gpt-6-luna` |
 | He wakes when you talk about him | Set `voice.wake_on_name: false`, so only "Hey Jarvis" does it |
 | Wake word never triggers | Lower `voice.wakeword_threshold` to `0.3`, or use `--mode push_to_talk` |
-| Cuts you off mid-sentence | Raise `voice.silence_seconds` to `1.8` |
+| Cuts you off mid-sentence | Go on talking: he takes both parts together. If it happens a lot, raise `voice.silence_seconds` to `1.8`, or set `voice.notice_the_end: false` |
 | Mishears you | Set `voice.whisper_model: medium.en` (slower, more accurate) |
 | No voice / Kokoro error | Set `voice.tts_engine: piper`, or `system` for the Windows voice |
 | Jarvis stops talking by himself | On a Windows laptop's own speaker: `pip install livekit` and set `voice.echo_cancel: true`. Otherwise raise `voice.barge_in_sensitivity` to `5`, or set `barge_in_mode: wakeword` |

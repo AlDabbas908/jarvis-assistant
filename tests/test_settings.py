@@ -54,6 +54,9 @@ def test_every_setting_is_one_that_config_yaml_has():
         if s.kind in ("action", "open"):
             assert s.say and s.button, s.key
             continue
+        if s.key == "always.with_computer":  # what counts is what the computer starts, not a file of his
+            assert s.read and s.default is False
+            continue
         at = raw
         for part in s.key.split("."):
             at = at.get(part, {}) if isinstance(at, dict) else {}

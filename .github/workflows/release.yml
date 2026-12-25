@@ -108,4 +108,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
         run: |
-          gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes/notes.md
+          # A release shows whoever made its draft. So the owner makes an empty one (README, Making a release), and this fills it in.
+          has="$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          case "$has" in
+            true)
+              gh release upload "v$VERSION" dist/* --clobber
+              gh release edit "v$VERSION" --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes/notes.md ;;
+            false)
+              echo "::error::Jarvis $VERSION is out already, so nothing was changed. Use a higher version."
+              exit 1 ;;
+            *)
+              gh release create "v$VERSION" dist/* --draft --target "$GITHUB_SHA" --title "Jarvis $VERSION" --notes-file notes/notes.md
+              echo "::warning::There was no draft to fill in, so this one says that github-actions released it." ;;
+          esac

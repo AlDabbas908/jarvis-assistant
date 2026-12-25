@@ -67,6 +67,7 @@ class Deed:
     alone: bool = False      # done in the background, not in answer to a request
     tag: str = ""            # a later deed can take this one's place ("wrote an email" becomes "sent an email")
     undone: bool = False
+    unasked: bool = False    # done without the question he would have asked, as the user had told him not to (always_allow.py)
     kept: bool = True        # False: `how` holds something not to be written down, so it lasts until he is closed
 
     @property
@@ -89,6 +90,7 @@ class Deeds:
         self._turn, self._turns = 0, {}         # which request of this run each group was
         self._in = threading.local()
         self._lock = threading.RLock()
+        self.unasked = 0          # the thread where what is being done now, he was not to ask about
         self._busy = False        # taking something back, which isn't itself a deed
         self._last_undone: tuple[list[Deed], datetime] | None = None
         self._question = ""       # his own "Shall I undo it?"
@@ -139,7 +141,7 @@ class Deeds:
 
     # ---------- writing them down ----------
     def did(self, what: str, how: dict | None = None, *, back: str = "", why: str = "", small: bool = False, alone: bool = False,
-            tag: str = "", kept: bool = True, group: str = ""):
+            tag: str = "", kept: bool = True, group: str = "", unasked: bool = False):
         """Something has been done. what: finishes "I ...". Never raises: a job that worked mustn't fail over this."""
         if self._busy or not what:
             return
@@ -148,7 +150,7 @@ class Deeds:
                 if tag:
                     self.supersede(tag)
                 group = group or (uuid.uuid4().hex[:8] if alone or not self.group else self.group)
-                self.items.append(Deed(self.now().isoformat(), re.sub(r"\s+", " ", what).strip(), group, how, back, why, small, alone, tag, kept=kept))
+                self.items.append(Deed(self.now().isoformat(), re.sub(r"\s+", " ", what).strip(), group, how, back, why, small, alone, tag, kept=kept, unasked=unasked or self.unasked == threading.get_ident()))
                 if alone or not getattr(self._in, "it", None):
                     self._save()
         except Exception as e:
@@ -274,6 +276,9 @@ class Deeds:
             tidy = getattr(self.brain, "downloads", None)
             if tidy and tidy.busy:
                 return f"I'm still working on {tidy.called}. You can undo it when I'm done."
+            inbox = getattr(self.brain, "inbox", None)
+            if inbox and inbox.busy:
+                return inbox.stop()
             if t in ("undo", "reverse", "revert") and not self._just_did():
                 return None  # Ctrl+Z, in whatever is in front
             hands = self.brain.actions
@@ -560,9 +565,9 @@ def _infinitive(did: str) -> str:
 
 
 _CALLED = {"calendar_add": "event appointment calendar meeting", "calendar_delete": "event appointment calendar meeting cancellation", "calendar_change": "event appointment calendar meeting move change",
-           "reminders": "reminder timer alarm", "later": "message email text whatsapp discord schedule scheduled later", "repeat": "job reminder alarm schedule repeating", "windows": "windows layout", "mode_off": "mode", "files": "file document screenshot attachment", "trip": "trip packing list", "leave": "leave leaving traffic alert plan", "place": "place address", "orders": "parcel order subscription", "trackers": "tracker tracking list step date",
+           "reminders": "reminder timer alarm", "later": "message email text whatsapp discord schedule scheduled later", "repeat": "job reminder alarm schedule repeating", "one_job": "job task schedule scheduled later", "windows": "windows layout", "mode_off": "mode", "files": "file document screenshot attachment", "trip": "trip packing list", "leave": "leave leaving traffic alert plan", "place": "place address", "orders": "parcel order subscription", "trackers": "tracker tracking list step date",
            "note": "note", "unlike": "song like", "screen": "song playlist", "volume": "volume sound", "sound": "sound speaker headset", "own_sound": "voice microphone mic", "draft": "email draft mail", "ia": "ia list", "ia_plan": "ia step plan",
-           "selection": "text rewrite edit change", "copied": "paste text link", "email_restore": "email mail", "whatsapp_alerts": "alert heads-up", "mail_alerts": "alert heads-up email", "page_watch": "page price watch alert", "shown": "lesson task steps"}
+           "selection": "text rewrite edit change", "copied": "paste text link", "email_restore": "email mail", "inbox": "email mail inbox newsletter", "whatsapp_alerts": "alert heads-up", "mail_alerts": "alert heads-up email", "page_watch": "page price watch alert", "shown": "lesson task steps"}
 
 
 def _mentions(d: Deed, word: str, loosely: bool) -> bool:

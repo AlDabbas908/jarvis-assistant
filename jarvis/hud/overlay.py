@@ -248,7 +248,7 @@ def windows():
     def say(m):
         text, parts, x = m.get("text") or "", [], pad
         for piece, f, colour, after in (("Jarvis", bold, GOLD, pad), (text[:90] + ("..." if len(text) > 90 else ""), plain, WHITE, pad * 2),
-                                        (m.get("hint") or "Move the mouse or press Esc to stop", small, GREY, pad)):
+                                        (m.get("hint") or "Esc stops me. Move the mouse to pause me", small, GREY, pad)):
             width, height = size_of(piece, f)
             parts.append((piece, f, colour, [x, 0, x + width, height], how(piece, 0) | 0x4))  # in the middle, up and down
             x += width + after

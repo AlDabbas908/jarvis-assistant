@@ -199,14 +199,29 @@ def test_cancelling_stops_claude_and_says_nothing_later(make):
 
 
 def test_failing_is_said_and_can_be_tried_again(make):
-    web = Web(error=CodexError("You've hit your session limit", "limit"))
+    web = Web(error=CodexError("signed out", "login"))
     r = make(web)
     r.handle(f"research {RACKETS}")
     settle(r)
     (text, _), = spoken(r)
-    assert "limit" in text and RACKETS in text
+    assert "signed out" in text and RACKETS in text
     web.error = None
     assert RACKETS in r.handle("try the research again")
+    settle(r)
+    assert "Metalbone" in spoken(r)[0][0]
+
+
+def test_a_used_up_plan_is_waited_out(make):
+    web = Web(error=CodexError("You've hit your session limit", "limit"))
+    r = make(web)
+    r.handle(f"research {RACKETS}")
+    end = time.time() + 5
+    while not r.jobs[-1].get("put_off") and time.time() < end:
+        time.sleep(0.01)
+    (text, _), = spoken(r)
+    assert "used up for now" in text and RACKETS in text and not spoken(r)
+    web.error = None
+    assert "again now" in r.handle("try the research again")
     settle(r)
     assert "Metalbone" in spoken(r)[0][0]
 

@@ -239,6 +239,16 @@ def main() -> int:
         print("There is nothing to do on this computer: this is for Windows and Macs.")
         return 0
     said = install(remove)
+    if remove:  # what starts him with the computer would be left starting nothing
+        from . import with_computer
+
+        try:
+            was = with_computer.on()
+            with_computer.turn(False)  # also when it was only switched off in Task Manager
+            if was:
+                said.append("He no longer starts with the computer")
+        except with_computer.Cannot as e:
+            said.append(str(e))
     print("\n".join(said) or ("There was nothing to remove." if remove else "Nothing was made."))
     return 0 if said or remove else 1
 

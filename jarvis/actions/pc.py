@@ -24,6 +24,14 @@ class ActionError(RuntimeError):
     """Something Jarvis can say out loud, e.g. "I couldn't find an app called Zoom"."""
 
 
+class WhichOne(ActionError):
+    """Several people fit the name. people: [(address, name)]."""
+
+    def __init__(self, name: str, people: list):
+        super().__init__(f"Which {name} do you mean: {' or '.join(f'{who}, at {address}' for address, who in people[:3])}?")
+        self.people = people
+
+
 class NotSent(ActionError):
     """A message that was to go hasn't, for certain. again: whether trying once more in a minute may help."""
 

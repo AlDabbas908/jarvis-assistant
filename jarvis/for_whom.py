@@ -17,6 +17,8 @@ NOT_ME = re.compile(r"\[\[\s*not me\s*\]\]", re.I)
 ASIDE = ("The microphone was still open from your last answer when this was heard, and the user didn't say your name, so it may have been said to someone else "
          "in the room or on a call. Only if it clearly was (it speaks to somebody by another name, answers somebody you can't hear, or makes no sense as something to "
          "say to an assistant), your whole reply{where} must be exactly [[not me]]. If it could be meant for you, however short or odd, take it as meant for you.")
+ADDED = ("The last part of the request, “{more}”, was heard a moment after the rest. It mostly adds to it or corrects it. If it clearly was someone else in the room, "
+         "the television, or said to another person, leave that part out and don't mention it.")
 ON_SCREEN = "I took that as meant for someone else. If it was for me, say “I was talking to you”."
 LEFT_FOR = 120.0   # seconds "I was talking to you" still means it
 STRAYS = 2         # this many in a row, and they are talking to each other: back to waiting for his name
@@ -31,17 +33,27 @@ _MEANT_YOU = re.compile(r"(?:(?:no|hey|oh|but|yes|jarvis|sorry|well|hello) )*(?:
                         r"(?:that|it) was (?:for|meant for) you|i meant you|that was a question for you|i was asking you|i'm asking you)(?: (?:jarvis|though|not (?:him|her|them)|please|mate|man))*")
 
 
+# The end of a call. "Bye" alone is still for him, and shuts him down.
+_BYE = r"(?:good ?)?bye(?: ?bye)?|see (?:you|ya)(?: \w+){0,3}|talk (?:to you )?(?:later|soon|tomorrow)|good ?night|take care|later"
+_WITH_LOVE = re.compile(rf"(?:.* )?(?:love|miss) (?:you|ya|u)(?: (?:too|so much|lots|more))?(?: (?:{_FAMILY}|{_BYE}))*")
+# Whisper seldom writes the comma: "Omar come here dinner is ready."
+_CALLED = re.compile(r"\W*(?:(?i:hey|yo|ok|okay|yes|yeah|no|wait)\W+)?(?!(?:Jarvis|Friday|Ultron|Please|Can|Now|Just|Then|And|Let|When|If|To)\b)[A-Z][a-z]+,? come (?:here|down|downstairs|upstairs|inside|and eat|eat)\b")
+
+
 def to_someone_else(text: str, people=(), last: str = "") -> bool:
     """Whether this can't be for him. people: the names he knows. last: his last answer: someone it was about may well come first
     in what the user says to him next ("Omar, can you message him?")."""
     t = _plain(text)
-    if about_him(text) or _ABOUT_HIM.fullmatch(t):
+    if about_him(text) or _ABOUT_HIM.fullmatch(t) or _CALLED.match(text):
+        return True
+    known = {w for p in people for w in _plain(p).split()} - {"mr", "mrs", "ms", "miss", "dr"}
+    if not re.search(r"\b(?:jarvis|friday|ultron)\b", t) and (_WITH_LOVE.fullmatch(t) and re.search(rf"\b(?:{_BYE})$", t) or
+                                                            (b := re.fullmatch(rf"{_LEAD}(?:{_BYE}) (?P<who>\w+)", t)) and (b["who"] in known or re.fullmatch(_FAMILY, b["who"]))):
         return True
     m = re.match(r"\W*(?P<lead>(?:\w+\W+){0,2}?)(?P<name>[\w'’-]+)\s*,\s*(?P<rest>.+)", text, re.S)
     if not m or (m["lead"].strip() and not re.fullmatch(_LEAD, _plain(m["lead"]) + " ")):
         return False
     name, rest = _plain(m["name"]), _plain(m["rest"])
-    known = {w for p in people for w in _plain(p).split()} - {"mr", "mrs", "ms", "miss", "dr"}
     if not name or re.search(rf"\b{re.escape(name)}\b", _plain(last)) or not (name in known or re.fullmatch(_FAMILY, name)):
         return False
     return len(rest.split()) > 1 and bool(_TO_THEM.match(rest))

@@ -339,3 +339,58 @@ def test_brain_counts_to_the_weekend_of_the_place_he_lives(monkeypatch):
     monkeypatch.setattr(brain, "_weekend", lambda: 5)
     monkeypatch.setattr(reckon, "answer", lambda text, user, now, weekend=4: seen.append(weekend) or "Two days, sir.")
     assert brain.instant("how many days until the weekend").text == "Two days, sir." and seen == [5]
+
+
+# ---------- what used to go to a model though the answer was here ----------
+@pytest.mark.parametrize("text,reply", [
+    ("what's 100 fahrenheit in celsius", "37.8 degrees Celsius."), ("Convert 5 miles to kilometres", "About 8.05 kilometres."), ("5000 metres in km", "5 kilometres."),
+    ("how many minutes in 3 hours", "180 minutes."), ("how many centimetres are in a foot?", "About 30.5 centimetres."), ("60 minutes in hours", "1 hour."),
+    ("how many grams in a kilo", "1,000 grams."), ("convert 12 inches to feet", "1 foot."), ("half of 250", "125."), ("double 45", "90."), ("add 5 and 7", "12."),
+    ("how many litres in a gallon", None), ("how many kilometres in a kilogram", None), ("how many days in February", None), ("how many days in a month", None),
+    ("add milk and eggs", None), ("half of my class", None), ("half 8", None), ("1 mm in km", None), ("double it", None), ("how many km in a kilometre", None)])
+def test_units_and_small_sums(text, reply):
+    assert reckon.answer(text) == reply
+
+
+@pytest.mark.parametrize("text", ["who messaged me?", "Who texted me today?", "did anyone message me", "has anyone texted me"])
+def test_who_wrote_is_looked_up_on_whatsapp(text):
+    from jarvis.chats import asked
+
+    a = asked(text)
+    assert (a.tool, a.target) == ("whatsapp_read", "")
+
+
+@pytest.mark.parametrize("text", ["did anyone message Omar", "who messaged Omar", "message me", "any messages from the bank"])
+def test_who_wrote_to_someone_else_isnt(text):
+    from jarvis.chats import asked
+
+    assert asked(text) is None
+
+
+@pytest.mark.parametrize("text,tool,target", [
+    ("tell me what's on today", "calendar", "today"), ("what's the agenda tomorrow", "calendar", "tomorrow"), ("what's on the agenda for today", "calendar", "today"),
+    ("turn the music down", "volume", "down"), ("turn my music up a bit", "volume", "up"), ("too loud", "volume", "down"), ("that's too loud", "volume", "down")])
+def test_other_words_for_the_calendar_and_the_volume(text, tool, target):
+    from jarvis.actions import quick_actions
+
+    a, = quick_actions(text)
+    assert (a.tool, a.target) == (tool, target)
+
+
+def test_more_words_for_school():
+    assert understand("when does my next lesson start") == ("next", "") and understand("what am I missing on Toddle") == ("overdue", "")
+
+
+def test_the_weather_tonight_needs_no_model():
+    from test_weather_curve import sky
+
+    from jarvis.weather_advice import local_now
+
+    w = sky()
+    today = local_now(w).date()
+    w["days"] = [{**w["days"][0], "date": str(today + timedelta(days=n))} for n in range(3)]
+    brain = talk()
+    brain.weather = types.SimpleNamespace(latest=lambda: w, at=lambda place: {**w, "place": place.title()})
+    reply = brain.instant("What's the weather tomorrow evening?")
+    assert reply.text.startswith("Tomorrow evening in Amman") and reply.details["weather"] == {"place": "", "day": str(today + timedelta(days=1))}
+    assert "London" in said(brain, "what's the weather in London") and "London" in said(brain, "will it rain tomorrow evening?")

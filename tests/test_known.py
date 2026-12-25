@@ -64,6 +64,7 @@ def full(folder: Path, monkeypatch):
     day = (now - timedelta(hours=5)).date().isoformat()
     kept = {
         "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
+        "corrections": {"corrections": [{"id": "k1", "will": "I'll leave out zqcorrections.", "said": "stop showing me zqcorrections", "at": secs}, {"id": "k2", "will": "I'll say zqcorrections two.", "said": "always say zqcorrections two", "at": secs + 1}]},
         "leaving": {"places": {"home": {"label": "12 zqplaces Street", "lat": 31.9, "lon": 35.9}, "school": {"label": "zqplaces School", "lat": 31.8, "lon": 35.8}}},
         "heard_names": {"zqheard": "Omar"}, "heard_as": {"zqheard two": "Spotify"},
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
@@ -74,12 +75,15 @@ def full(folder: Path, monkeypatch):
         "deeds": [{"at": then, "did": "added zqdeeds to your calendar", "group": "a"}, {"at": now.isoformat(), "did": "made zqdeeds two", "group": "b"}],
         "dictations": [{"at": then, "text": "zqdictations one", "into": "Word"}, {"at": now.isoformat(), "text": "zqdictations two", "into": "Word"}],
         "reminders": [{"due": soon, "kind": "reminder", "what": "ring zqreminders"}, {"due": soon, "kind": "alarm", "what": ""}],
+        "one_jobs": [{"id": "o1", "what": "build my zqone_jobs vault", "due": soon, "made": then, "how": "plain"}, {"id": "o2", "what": "compare zqone_jobs two", "due": soon, "made": then, "how": "plain"}],
         "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
         "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
         "trips": [{"id": "t1", "place": "zqtrips", "start": soon[:10], "end": soon[:10], "items": [], "where": "", "said": "", "made": then, "offered": False}],
         "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
+        "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
         "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
+        "own_monitor": {"name": "D1", "label": "zqown_monitor", "said": "the zqown_monitor one"},
         "layouts": {"zqlayouts": [], "zqlayouts b": []},
         "mail_watch": {"people": [{"name": "zqwatches Omar", "since": then}], "told": ["1"], "taught": 0},
         "page_watch": {"items": [{"id": "p1", "kind": "page", "url": "https://example.com/zqwatches", "next": 0, "what": "zqwatches page"}], "news": []},

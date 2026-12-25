@@ -6,13 +6,14 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from . import corrections
 from .headsup import CALENDAR_TOO_OLD, _due_when, _event_key, _in, _work_key
 
 SOON = timedelta(minutes=30)
 PRESSING = timedelta(minutes=10)
 TONIGHT = timedelta(hours=6)
 WRITERS = ("whatsapp", "email")
-JOBS = {"research": "research", "skills": "skill", "plugins": "plugin", "lessons": "lesson notes", "vault_maker": "vault"}
+JOBS = {"errands": "longer job", "research": "research", "skills": "skill", "plugins": "plugin", "lessons": "lesson notes", "vault_maker": "vault", "maker": "file"}
 ORDER = ("missed", "unsent", "unknown", "asking", "failed", *WRITERS, "done", "project", "waiting", "sent", "event", "lesson", "work")
 
 
@@ -208,9 +209,9 @@ def coming(brain, now: datetime) -> News | None:
     if not h:
         return None
     candidates = []
-    if h.settings["events"] and h.events_at and timedelta() <= now - h.events_at <= CALENDAR_TOO_OLD:
+    if h.settings["events"] and not corrections.quiet("events") and h.events_at and timedelta() <= now - h.events_at <= CALENDAR_TOO_OLD:
         for e in h.events:
-            if e.get("all_day") or not e.get("start") or not now < e["start"] <= now + SOON or re.match(r"cancell?ed\b", e.get("subject") or "", re.I):
+            if corrections.leaves_out(e.get("subject") or "") or e.get("all_day") or not e.get("start") or not now < e["start"] <= now + SOON or re.match(r"cancell?ed\b", e.get("subject") or "", re.I):
                 continue
             candidates.append(News("event", short_name(e.get("subject"), "your next event"), e["start"], _event_key(e)))
     needs = getattr(brain, "needs", None)
@@ -229,7 +230,7 @@ def coming(brain, now: datetime) -> News | None:
         work += [{**x, "due": x["when"]} for x in _cached(getattr(school, "deadlines", None), 0) if x.get("when")]
         for item in work:
             due = item.get("due")
-            if not isinstance(due, datetime) or item.get("overdue") or due.date() != now.date() or not now < due <= now + TONIGHT:
+            if corrections.leaves_out(f"{item.get('subject') or ''} {item.get('title') or ''}") or not isinstance(due, datetime) or item.get("overdue") or due.date() != now.date() or not now < due <= now + TONIGHT:
                 continue
             name = short_name(item.get("subject"), "")
             candidates.append(News("work", f"your {name} work" if name else "an assignment", due, _work_key(item)))

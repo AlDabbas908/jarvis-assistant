@@ -156,6 +156,8 @@ class Plugins(Skills):
         from .brain import clean_for_speech
 
         doing = re.sub(r"[_-]+", " ", tool).strip() or "change something"
+        if self.unasked(f"{app}: {doing}\n{json.dumps(details, ensure_ascii=False)}", job.get("said") or []):
+            return True, ""
         shown = {str(k).replace("_", " "): v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in details.items() if v not in (None, "", [], {})}
         short = [f"{k}: {v}" for k, v in shown.items() if len(v) <= 80 and not re.search(r"\bids?$", k, re.I) and not re.search(r"https?:|[\w-]{25,}", v)][:4]
         with self._lock:

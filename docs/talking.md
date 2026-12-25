@@ -31,6 +31,13 @@ or kind of answer is listed there, and checks that every example in the guide is
   listening for a follow-up for 20 seconds (`voice.conversation_seconds`), then goes back
   to standby. Say "that's all" to end the conversation sooner. You can also ask in one breath:
   "Hey Jarvis, what's the time?"
+- **He notices when you have finished.** He used to wait 1.2 seconds after everything. Now a small open model
+  ([Smart Turn v3](https://huggingface.co/pipecat-ai/smart-turn-v3) by Pipecat, BSD 2-Clause, 9 MB, downloaded once) listens to how you said it, on your
+  computer: after about half a second he answers when you have finished, and he waits twice as long when you are looking for a word
+  (`voice.notice_the_end`).
+- **You can add to it.** "Open something calm" ... "on my headset." What you add while he is still thinking counts as part of the
+  request, and "never mind" ends it. You needn't wait for his "Yes, sir?" either. Once he has begun to do something, what you say is
+  the next request (`voice.listen_while_thinking`).
 - **Just his name works too.** "Jarvis", "yo Jarvis", "what's up Jarvis" or "Jarvis, what's the time?". His name has to
   come first, or right after a greeting, so "I was telling Omar about Jarvis" and "Jarvis is really cool" are left alone.
   For this he turns the first second and a half of what anyone near him says into text, on your computer, and forgets it:
@@ -172,6 +179,27 @@ answer) picks out what will still matter in a few weeks. Requests that say nothi
 - Forgetting also clears it from the current conversation and saved answers. The debug log keeps what you said until it's
   deleted after `keep_days` (14).
 - Settings are under `memory:` in `config.yaml`.
+
+### What you've corrected
+
+Correct him once and it stays corrected, in everything he does. One short call to Claude works out what you meant from the last
+things you both said, he says what he'll do from now on, and then he puts right what it was about.
+
+| Say | What happens |
+|---|---|
+| "Stop showing me that", "stop bringing up the orals" | Gone from his lists, briefing, heads-ups, home screen and answers |
+| "Always use the other one", "from now on open that in my school profile" | He does it that way whenever it comes up |
+| "Don't call me sir", "no more jokes", "stop saying one moment" | He stops |
+| "What have I corrected?" | He tells you, newest first, and lists them on his display |
+| "Forget that", "forget the second one", "forget the correction about the orals" | He goes back to how he did it. "Put that back" undoes it if you say it straight after |
+
+- **It has to be meant to last.** "No, the other one" is only about now. "Always the other one" is a correction. If he can't tell
+  what you mean, he asks once.
+- **Only what you say to him yourself counts.** Nothing he reads in an email, a message or a page can change what he does.
+- **He still asks before he sends, deletes or buys anything.** No correction switches that off.
+- What you told him to leave out is still there when you ask for it by name.
+- Your two computers share them if they share his memory. They are in `workspace/.jarvis_corrections.json`, with settings under
+  `corrections:` in `config.yaml`, and on the page below.
 
 ### All of it on one page
 

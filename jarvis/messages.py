@@ -17,9 +17,9 @@ from datetime import datetime
 from pathlib import Path
 
 from .actions.discord import Discord
-from .actions.pc import ActionError, NotSent
+from .actions.pc import ActionError, NotSent, WhichOne
 from .actions.runner import Action, confirm_reply, normalize, plain
-from .commands import ANOTHER_STEP
+from .commands import ANOTHER_STEP, ONE_MORE
 from .last_moment import Leaving
 from .later import say, time_of, timed
 from .notes import TITLES, _letters
@@ -55,6 +55,7 @@ _ABOUT = re.compile(rf"(?:{_VERB}|tell|ask|send|write|drop|let|say|reply|remind)
 _VAGUE = re.compile(r"\b(him|her|them|he|she|they|it|someone|everyone|everybody|both|and|group|chat|channel|server|back|the)\b", re.I)
 # "That he should bring the ball": to be said to him as "you should", which takes the model.
 _REWORD = re.compile(r"\b(he|he's|he'll|he'd|she|she's|she'll|she'd|him|her|his|hers|they|they're|they'll|them|their)\b", re.I)
+_ANOTHER_PERSON = re.compile(r"\band (?:my )?(?!(?:say|i|we|it|he|she|they|you|so|not|is|was|hope|think|know|now)\b)[\w']+ (?:that|to say|saying)\b", re.I)  # "tell Adam I'm late and mum that I'm fine"
 _ASKS = re.compile(r"(?:are|is|do|does|did|can|could|will|would|shall|should|have|has|what|when|where|who|why|how|which)\b", re.I)
 
 
@@ -72,7 +73,7 @@ def about_message(text: str) -> bool:
 def understand(text: str) -> Action | None:
     """The message, when it was given word for word and needs no model to write it."""
     said = plain(text)
-    if ANOTHER_STEP.search(said):
+    if ONE_MORE.search(said) or _ANOTHER_PERSON.search(said):
         return None
     m = next(filter(None, (rx.fullmatch(said) for rx in (*_LATE, *_FORMS))), None)
     if not m or _VAGUE.search(m["who"]) or _REWORD.search(m["text"]):
@@ -404,9 +405,36 @@ class Messages:
         later, at = self.runner.later, time_of(text)
         about = f"A {APPS[app]} message to {person.name}, not sent yet, to go at {at:%Y-%m-%dT%H:%M} (keep that as the message action's subject, unless they change the time), saying: {text}"
         asked = self._ask(f"{near}To {shown}{number} on {APPS[app]}, {say(at, later.now())}: {self.quoted(text)} Shall I send it then?",
-                          lambda: later.add_message(app, person, text, at), about)
+                          lambda: later.add_message(app, person, text, at), about, allow="" if near else "message")
         self.runner.pending.keep = lambda new: later.add_message(app, person, text, new)
         return asked
+
+    def whose(self, name: str) -> dict:
+        """Who on WhatsApp is meant, as send_kept takes them, with nothing asked or sent. Raises WhichOne, or an ActionError when nobody fits."""
+        if not self.whatsapp:
+            raise ActionError("WhatsApp is switched off in my settings.")
+        phone = phone_said(name, self.contacts.country)
+        if phone:
+            return {"name": name, "phone": phone, "whatsapp": ""}
+        known = self.contacts.find(name)
+        if len(known) > 1:
+            raise WhichOne(name, [(p.name, p.name) for p in known])
+        person = known[0] if known else Person(name)
+        if not (person.phone or person.whatsapp):
+            said = _spoken(person.name)
+            try:
+                found = list(dict.fromkeys(self.whatsapp.find([" ".join(said)], named)[1]))
+            except NotLinked as e:
+                raise ActionError("WhatsApp isn't linked to me yet.") from e
+            except ChromeError as e:
+                raise ActionError(str(e)) from e
+            found = [n for n in found if _words(n) == _words(" ".join(said))] or found
+            if not found:
+                raise ActionError(f"I can't find {name} in your WhatsApp. What name are they saved under, or what's their number?")
+            if len(found) > 1:
+                raise WhichOne(name, [(n, n) for n in found])
+            person = replace(person, whatsapp=found[0])
+        return {"name": person.name, "phone": person.phone, "whatsapp": person.whatsapp}
 
     @staticmethod
     def as_person(kept: dict) -> Person:
@@ -436,8 +464,8 @@ class Messages:
         except OSError as e:
             print(f"(contacts.md couldn't be changed: {e})")
 
-    def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None) -> tuple[str, str]:
-        said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving)
+    def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None, allow: str = "") -> tuple[str, str]:
+        said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving, allow=allow)
         p = self.runner.pending
         p.answer, p.needs = answer, needs
         if seconds:
@@ -540,7 +568,7 @@ class Messages:
             if got in ("read", "delivered", "sent", "waiting"):
                 self._did(person.name, "whatsapp", got != "waiting")
             return _GOT[got].format(shown)
-        asked = self._ask(f"{near}To {shown}{number} on WhatsApp: {self.quoted(text)} Shall I send it?", go, about, leaving=leaving)
+        asked = self._ask(f"{near}To {shown}{number} on WhatsApp: {self.quoted(text)} Shall I send it?", go, about, leaving=leaving, allow="" if near else "message")  # near: whom it is for is a guess
         if self.can_wait and self.runner.later:
             self.runner.pending.keep = lambda at: self.runner.later.add_message("whatsapp", person, text, at)
         return asked

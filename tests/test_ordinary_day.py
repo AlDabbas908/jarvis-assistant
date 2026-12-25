@@ -266,3 +266,12 @@ def test_how_many_words(day):
 # ---------- IAs ----------
 def test_what_to_work_on_asks_nothing_back(day):
     assert "Which one" not in day.ias.act("next", "")
+
+
+def test_a_search_that_points_back_is_not_taken_word_for_word():
+    from jarvis.actions.runner import quick_actions
+
+    for said in ("search for flights there", "search for hotels near that one", "look up the other one on youtube"):
+        assert quick_actions(said) is None
+    for said in ("search for flights to Lisbon", "search for what's out there", "google is there life on mars"):
+        assert quick_actions(said)[0].tool == "search_web"

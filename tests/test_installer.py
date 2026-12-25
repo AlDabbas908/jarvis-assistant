@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 from jarvis import release
 
@@ -198,3 +199,18 @@ def test_what_a_release_says():
     assert _changes(notes) and all(len(line) < 200 and "http" not in line for line, _ in _changes(notes))
     new = notes.split("## New in this version")[1].split("\n## ")[0]
     assert _changes(notes) == _changes(new)  # what he could do before is listed with "+", which looks the same on the page and isn't read out as new
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="GitHub runs it on Linux")
+@pytest.mark.parametrize("there, does, fails", [("true", ["view", "upload", "edit"], False), ("false", ["view"], True), ("", ["view", "create"], False)])
+def test_a_release_goes_into_the_owners_own_draft(tmp_path, there, does, fails):
+    """GitHub shows whoever made the draft. One that is out already is never changed."""
+    steps = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))["jobs"]["draft"]["steps"]
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/bash\necho "$*" >> asked\nif [ "$2" = view ]; then [ -n "{there}" ] && echo "{there}" || exit 1; fi\n')
+    gh.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "VERSION": "1.2.0", "GITHUB_SHA": "abc"}
+    done = subprocess.run(["bash", "-e", "-c", steps[-1]["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    asked = (tmp_path / "asked").read_text().splitlines()
+    assert [a.split()[1] for a in asked] == does and bool(done.returncode) == fails
+    assert all("--draft" in a for a in asked if a.split()[1] in ("edit", "create"))

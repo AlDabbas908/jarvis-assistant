@@ -24,6 +24,9 @@ _PLAY = re.compile(r"(?:play|put on|stick on)(?: me)? (?P<what>.+?)(?P<where> (?
 _NOT_MUSIC = re.compile(r"\b(youtube|videos?|movie|film|episode|netflix|game|games|chess|with me|again|next|previous|last|it|that|this|and|then|"
                         r"pause|on the tv|trailer|twitch|chrome)\b", re.I)
 
+# How, where or whether to play it, which isn't part of a name: "Drake but quietly", "Drake on my phone".
+_NOT_ITS_NAME = re.compile(r"\b(?:but|quietly|softly|loudly|(?:on|from) my (?:phone|iphone|mac|laptop|computer|ipad|tablet)|if (?:nothing|there's|it's|you)|unless|for (?:a bit|a while|(?:about )?(?:\w+ ){1,3}(?:minutes?|hours?)|(?:half )?an hour)|until|in the background|instead)\b", re.I)
+
 # Said in full, these are something else to play or to put on, and hardly ever a song.
 _ELSE = re.compile(r"(?:(?:a|another|the|some|my) )?(?:round of .+|trivia(?: .+)?|quiz(?: .+)?|charades|(?:twenty|20) questions|voice ?mails?|recordings?|.+ recording|voice (?:notes?|messages?)|"
                    r"(?:first|second|third|fourth|fifth|other) one|message from .+)|from (?:the )?(?:beginning|start|where .+)|against (?:me|you)|as (?:white|black)|"
@@ -128,7 +131,7 @@ def wanted(text: str) -> str | None:
     if (m := _PLAYLIST.fullmatch(text.strip(" .!?"))) and not re.search(r"\b(?:and|then|youtube)\b", m["what"], re.I):
         return m["what"]
     m = _PLAY.fullmatch(text.strip())
-    if not m or len(m["what"].split()) > 10 or (not m["where"] and (_NOT_MUSIC.search(m["what"]) or _ELSE.fullmatch(m["what"].strip(" .")))):
+    if not m or len(m["what"].split()) > 10 or len(m["what"].split()) > 1 and _NOT_ITS_NAME.search(m["what"]) or (not m["where"] and (_NOT_MUSIC.search(m["what"]) or _ELSE.fullmatch(m["what"].strip(" .")))):
         return None
     what = re.sub(r"^(?:some|a bit of|a little|the song|the album|the artist|songs? by|music by|(?:some|something) by) ", "", m["what"], flags=re.I)
     what = re.sub(r"^(?:songs?|music|something) by ", "", what, flags=re.I)

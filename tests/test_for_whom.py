@@ -39,3 +39,17 @@ def test_the_model_may_say_it_was_not_for_him():
     prompts.clear()
     b.answer("What is a neutrino?")
     assert not any("[[not me]]" in p for p in prompts)  # with his name, there is no doubt
+
+
+@pytest.mark.parametrize("text", ["okay love you, bye", "Love you too, bye bye", "miss you, talk to you later", "Bye Mum", "see you tomorrow Omar", "good night baba"])
+def test_the_end_of_a_call_does_not_shut_him_down(text):
+    from jarvis.for_whom import to_someone_else
+
+    assert to_someone_else(text, ["Omar Hijazi"])
+
+
+@pytest.mark.parametrize("text", ["bye", "goodbye", "bye bye", "good night", "see you tomorrow", "bye Jarvis, love you", "see you later", "bye bro", "I love you", "I'd love you to open Spotify", "bye now"])
+def test_but_his_own_goodbye_does(text):
+    from jarvis.for_whom import to_someone_else
+
+    assert not to_someone_else(text, ["Omar Hijazi"])

@@ -1,6 +1,7 @@
 // Runs inside a web.toddleapp.com page (see toddle.py). Toddle has no public API, so this asks the
 // questions the student site asks, with the sign-in that page already has. The sign-in never leaves
 // the page: only the answers go back to Jarvis. It can only read: T.send refuses anything but a query.
+// Handing work in, after the user's yes, is in toddle_hand_in.js, which is only loaded for that.
 (() => {
   if (window.__jarvis) return;
   const T = (window.__jarvis = { mods: null, req: null, cache: {} });
@@ -148,11 +149,8 @@
     return T.send(op, T.queries[op], variables);
   };
 
-  // Everything Jarvis reads out, in one go. want: { queries, now, until, past, lessonsFrom, lessonsTo, eventsTo }
-  T.gather = async want => {
-    T.endpoint = want.endpoint;  // only set by the tests
-    Object.assign(T.queries, want.queries || {});
-    const me = T.me();
+  // The user's classes, the school year, and what every question about their work has to name.
+  T.classes = async me => {
     const all = (await T.ask('getUserCourses', { id: me.userId, type: 'STUDENT',
       filters: { curriculumProgramIds: [me.program], archivalState: 'ACTIVE' },
       enabledModulesFilters: { moduleNames: ['CLASS_STREAM', 'CLASS_FLOW'], userType: 'student' } })).courses;
@@ -160,6 +158,15 @@
     const year = courses.flatMap(c => c.academicYears || []).find(a => a.isCurrentAcademicYear).id;
     const base = { academicYearId: year, courseIds: courses.map(c => c.id), entityTypes: ['PROJECT_DEADLINE', 'STUDENT_ASSIGNMENT'],
       searchText: '', excludedAssessmentTypes: ['dp_pa', 'dp_ep'], curriculumProgramIds: [me.program], projectGroupIds: me.groups };
+    return { courses, year, base };
+  };
+
+  // Everything Jarvis reads out, in one go. want: { queries, now, until, past, lessonsFrom, lessonsTo, eventsTo }
+  T.gather = async want => {
+    T.endpoint = want.endpoint;  // only set by the tests
+    Object.assign(T.queries, want.queries || {});
+    const me = T.me();
+    const { courses, year, base } = await T.classes(me);
     const tasks = async more => (await T.ask('getStudentTasks', { userId: me.userId, type: 'STUDENT', first: 100,
       orderByDirection: 'ASC', filters: { ...base, completionStatus: 'TODO', ...more } })).tasks.edges.map(e => {
       const i = e.item || {}, a = i.assignment || i;
@@ -190,5 +197,80 @@
     const val = i => (got[i].status === 'fulfilled' ? got[i].value : null);
     return { name: me.name, courses: courses.map(c => c.title), overdue: val(0), upcoming: val(1), lessons: val(2), events: val(3),
       failed, queries: failed.length ? {} : T.queries };
+  };
+
+  // ---- for handing in and for marks (hand_in.py, marks.py) ----
+  // want: { queries, lists: [filters of the to-do page], most }. One row for each piece of work, with the ids the other questions need.
+  T.work = async want => {
+    T.endpoint = want.endpoint;
+    Object.assign(T.queries, want.queries || {});
+    const me = T.me(), { base } = await T.classes(me), rows = new Map(), failed = [];
+    for (const list of want.lists) {
+      try {
+        let after = null;
+        for (let page = 0; page < (want.pages || 5); page++) {
+          const got = (await T.ask('getStudentTasks', { userId: me.userId, type: 'STUDENT', first: 100, orderByDirection: list.completionStatus === 'COMPLETED' ? 'DESC' : 'ASC',
+            filters: { ...base, ...list }, ...(after ? { after } : {}) })).tasks;
+          for (const e of got.edges || []) {
+            const i = e.item || {}, a = i.assignment, d = i.deadline && typeof i.deadline === 'object' ? i.deadline : null, talk = i.conversation || (i.project || {}).conversation || {};
+            const row = a ? { kind: 'work', id: i.id, assignment: a.id, state: (i.submission || {}).statusV2 || i.status || '', title: ((a.content || {}).title || {}).value || (a.content || {}).label || a.label || '',
+              due: a.deadline || null, course: (a.course || {}).title || '', takes: a.isStudentSubmissionEnabled !== false, marked: !!i.isEvaluated, shared: !!i.isSharedWithStudent } : { kind: 'project', id: i.id, state: '',
+              title: ((i.project || {}).projectGroup || {}).name || (d || {}).title || '', due: (d || {}).deadlineDate || null,
+              course: ((((((i.project || {}).projectGroup || {}).courses || {}).edges || [])[0] || {}).node || {}).title || '' };
+            Object.assign(row, { talk: talk.id || '', unread: talk.unreadMessageCount || 0, done: list.completionStatus === 'COMPLETED' });
+            if (row.id && !rows.has(row.id)) rows.set(row.id, row);
+          }
+          const on = got.pageInfo || {};
+          if (!on.hasNextPage || !on.endCursor) break;
+          after = on.endCursor;
+        }
+      } catch (e) { failed.push(String(e.message || e)); }
+    }
+    if (failed.includes('SIGNED_OUT')) throw new Error('SIGNED_OUT');
+    if (failed.length === want.lists.length) throw new Error(failed[0]);
+    return { rows: [...rows.values()], failed, queries: T.queries };
+  };
+
+  const files = s => [...(s.attachmentGroups || []).flatMap(g => (g.attachments || []).map(a => ({ group: g.id, name: a.title || a.name || '', type: a.type || '' }))),
+    ...(s.attachments || []).map(a => ({ group: '', name: a.title || a.name || '', type: a.type || '' }))];
+
+  // Every label in the marking tools by its id, so that "row 12, column 7" is a criterion and what was given for it.
+  const labels = (x, out, deep) => {
+    if (!x || typeof x !== 'object' || deep > 12) return out;
+    if (Array.isArray(x)) { x.forEach(y => labels(y, out, deep + 1)); return out; }
+    const name = x.label || x.title || x.value || x.abbreviation;
+    if (x.id && typeof name === 'string' && !out[x.id]) out[x.id] = name;
+    for (const k of Object.keys(x)) if (k !== 'createdBy' && k !== 'updatedBy') labels(x[k], out, deep + 1);
+    return out;
+  };
+
+  // One piece of work as it stands now: what it takes, what is on it, whether it is in, and any marks the teacher has let the user see.
+  T.one = async id => {
+    const n = await T.ask('getAssignmentDetails', { id, studentIds: [T.me().userId], userFilter: 'ALL', showOnlySubmitted: false });
+    const mine = (n.assignedStudents || [])[0] || {}, s = mine.submission || {}, shared = !!mine.isSharedWithStudent;
+    const tools = (((n.content || {}).assessmentTools || {}).edges || []).map(e => e.node || {});
+    const name = labels(tools, {}, 0), theirs = r => r && !r.isDeleted && !/student|family/i.test(r.creatorType || '');
+    const most = {};
+    for (const t of tools) { const i = t.assessmentToolItem || {}; most[i.id] = most[t.id] = (i.scoreToolData || {}).maxScore; }
+    const given = !shared ? [] : (mine.toolResponses || []).flatMap(t => (t.toolResponses || []).filter(theirs).map(r => (
+      { tool: t.toolType || '', of: name[r.rowId] || '', got: r.subjectiveResponse || name[r.columnId] || '', most: most[t.toolId] || null, why: (r.evaluationJustification || {}).message || '' })))
+      .concat((mine.ibPYPElementRatings || []).filter(theirs).map(r => ({ tool: 'rating', of: name[r.ibPYPElementId] || '',
+        got: (r.academicCriteriaValue || {}).label || String(r.value || ''), most: null, why: (r.evaluationJustification || {}).message || '' })));
+    return { id: n.id, title: ((n.content || {}).title || {}).value || (n.content || {}).assignmentTitle || '', course: (n.course || {}).title || '', program: (n.curriculumProgram || {}).id || '', due: n.deadline || null,
+      closes: n.closeSubmissionDate || null, state: (n.state || {}).state || '', gone: !!n.isDeleted, takes: n.isStudentSubmissionEnabled !== false,
+      similarity: !!n.isSimilarityCheckEnabled, type: n.contentType || '',
+      special: !!(n.isTimedTestEnabled || n.isSafeBrowserEnabled || n.isLockScreenEnabled || (s.questionSubmissions || {}).totalQuestionCount),
+      mine: mine.id || '', locked: (mine.lockingState || {}).state === 'LOCKED', talk: (mine.conversation || {}).id || '', marked: !!mine.isEvaluated, shared, marked_at: mine.evaluatedAt || null,
+      submission: s.id || '', response: s.response || '', status: s.status || '', in: /^TURNED_IN/.test(s.statusV2 || '') || (s.status === 'SUBMITTED' && !/RESUBMISSION/.test(s.statusV2 || '')), late: s.statusV2 === 'TURNED_IN_LATE', at: s.submittedAt || null, files: files(s),
+      given, remarks: shared ? (mine.elementRemarks || []).filter(theirs).map(r => r.message || '').filter(Boolean) : [] };
+  };
+
+  // What teachers have written about one piece of work, newest last: comments only, not the notes Toddle adds by itself.
+  T.talk = async id => {
+    const n = await T.ask('getConversations', { id, first: 30, filters: { showInstructionMessage: false, includeDeletedMessage: false } });
+    const line = m => ({ id: m.id, at: m.createdAt, text: String(m.label || '').trim(), who: [(m.createdBy || {}).prefix, (m.createdBy || {}).preferredName || (m.createdBy || {}).firstName, (m.createdBy || {}).lastName].filter(Boolean).join(' '),
+      staff: /staff|teacher/i.test((m.createdBy || {}).type || ''), files: (((m.item || {}).attachments) || []).length });
+    return ((n.messages || {}).edges || []).map(e => e.node || {}).filter(m => !m.isDeleted && m.type === 'NORMAL')
+      .flatMap(m => [line(m), ...(((m.messageReplies || {}).edges) || []).map(e => line(e.node || {}))]).filter(m => m.staff && (m.text || m.files)).sort((a, b) => (a.at < b.at ? -1 : 1));
   };
 })();

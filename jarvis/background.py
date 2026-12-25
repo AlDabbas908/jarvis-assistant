@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -20,7 +21,12 @@ class Background:
     START: dict = {}                    # what a job begins with
     TO_SAY = ("done", "failed")         # states the user is to hear about
 
+    SLOW_TELL = False                   # telling how it went waits for other programs, so the queue isn't held meanwhile
+    PAUSES = ("limit",)                 # what is waited out rather than counted as a failure (see _put_off)
+
     did = staticmethod(lambda what, files: None)  # told of a job that is done, and the files it made (deeds.py), set by Brain
+    held = staticmethod(lambda job: False)  # whether a job is for later, and not to be begun yet (one_job.py)
+    hush = staticmethod(lambda job: False)  # and whether how it went waits for the morning
     on_jobs = staticmethod(lambda: None)  # the display can take another look at the queue (helpers.py)
 
     def __init__(self, *, path: Path | None, user: str, quiet_from, quiet_until, now=datetime.now, away=lambda: False, muted=lambda: False):
@@ -30,6 +36,7 @@ class Background:
         self.quiet_from, self.quiet_until = _clock(quiet_from), _clock(quiet_until)
         self.hold = lambda: False       # true while the user has something else to answer, or would take this for part of it
         self.announce = None            # says something later, set by main: announce(text, card=...)
+        self.resets = lambda: None      # when a used-up Claude plan can be used again (a time as time.time() gives it), set by Brain
         self.card: dict | None = None   # what goes with the last answer
         self.jobs: list[dict] = []      # oldest first
         self._reporting = set()         # results in a welcome being spoken
@@ -54,6 +61,10 @@ class Background:
         """How it went, which then counts as said."""
         raise NotImplementedError
 
+    def _subject(self, job: dict) -> str:
+        """What a job is called in the middle of a sentence."""
+        return "what you asked for"
+
     def resume(self):
         """After a restart: see to what was cut off."""
 
@@ -62,7 +73,7 @@ class Background:
 
     def busy(self) -> bool:
         with self._lock:
-            return any(j["state"] in ("waiting", "running") for j in self.jobs) or bool(self._worker and self._worker.is_alive())
+            return any(j["state"] == "running" or j["state"] == "waiting" and not self.held(j) for j in self.jobs) or bool(self._worker and self._worker.is_alive())
 
     def _go(self):
         if not self._worker:
@@ -72,18 +83,62 @@ class Background:
     def _work(self):
         while True:
             with self._lock:
-                job = next((j for j in self.jobs if j["state"] == "waiting"), None)
+                job = next((j for j in self.jobs if self._ready(j)), None)
                 if not job or self._closing:
                     self._worker = None
                     return
                 job.update(state="running", tries=job["tries"] + 1, began=self.now().isoformat(timespec="seconds"), **self.START)
-                job.pop("ended", None)
+                for k in ("ended", "not_before", "put_off", "said_off"):
+                    job.pop(k, None)
                 self._stop = None
                 self._save()
             try:
                 self._do(job)
             except Exception as e:
                 self._failed(job, e)
+
+    # ---------- waiting for a better time ----------
+    def _ready(self, job: dict) -> bool:
+        return job["state"] == "waiting" and not self.held(job) and (not job.get("not_before") or datetime.fromisoformat(job["not_before"]) <= self.now())
+
+    def _put_off(self, job: dict, until: datetime, why: str):
+        """Have it wait until then, and go on by itself. The time it has had so far doesn't count as a try."""
+        with self._lock:
+            job.update(state="waiting", not_before=until.isoformat(timespec="seconds"), put_off=why, tries=max(0, job.get("tries", 1) - 1))
+            job.setdefault("said_off", False)
+            self._save()
+
+    def _wait_out(self, job: dict, e: Exception) -> bool:
+        """Whether this only means that the plan is used up for now. The job is then kept until it starts again."""
+        if getattr(e, "kind", "") not in self.PAUSES:
+            return False
+        at = self.resets()
+        until = datetime.fromtimestamp(at) + timedelta(minutes=1) if at else self.now() + timedelta(minutes=30)
+        self._put_off(job, max(until, self.now() + timedelta(minutes=2)), "limit")
+        return True
+
+    def _hurry(self, wanted=lambda job: True) -> dict | None:
+        """Start the job that was put off now, as the user has asked for it again. None if there is none."""
+        with self._lock:
+            job = next((j for j in reversed(self.jobs) if j["state"] == "waiting" and j.get("not_before") and not self.held(j) and wanted(j)), None)
+            if job:
+                for k in ("not_before", "put_off", "said_off"):
+                    job.pop(k, None)
+                self._save()
+                self._go()
+            return job
+
+    def _until(self, job: dict) -> str:
+        """ "at 3:30 AM", for a job that has been put off."""
+        from .later import say
+
+        return say(datetime.fromisoformat(job["not_before"]), self.now())
+
+    def _due(self):
+        """Start whatever was put off until now."""
+        with self._lock:
+            if not self._closing and any(j.get("not_before") and self._ready(j) for j in self.jobs):
+                self._go()
 
     def _stopper(self, job: dict):
         """For Claude to hand over the function that stops it."""
@@ -162,8 +217,16 @@ class Background:
         if not self.announce or self._late() or self.away() or self.muted() or self.hold():
             return
         with self._lock:
-            job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"] and self._result(j) not in self._reporting), None)
-            if not job:
+            job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"] and not self.hush(j) and self._result(j) not in self._reporting), None)
+            off = None if job else next((j for j in self.jobs if j.get("put_off") == "limit" and j["state"] == "waiting" and not j.get("said_off") and not self.hush(j)), None)
+            if off:
+                off["said_off"] = True
+                self._save()
+        if off:
+            self.announce(f"Your Claude plan is used up for now, {self.user}, so {self._subject(off)} waits. I'll carry on with it by myself {self._until(off)}.", card=None)
+            return
+        with self._lock if not self.SLOW_TELL else nullcontext():
+            if not job or job not in self.jobs:
                 return
             before, self.card = self.card, None
             text, card = self._tell(job), self.card
@@ -176,6 +239,7 @@ class Background:
             self.resume()
             while True:
                 try:
+                    self._due()
                     self.tell()
                 except Exception as e:
                     print(f"[{self.NAME}] {e.__class__.__name__}: {e}")

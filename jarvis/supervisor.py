@@ -8,13 +8,17 @@ the swap, so a broken new version can't break it, and it uses nothing but Python
                 that his window stays open with a power button in it (off.py)
 - state.json    what is going on, so a power cut halfway is put right at the next start; earlier versions; a bad one
 - news.json     what he should say about it when he is back
-- started       written by him: "started" once he is up, "left" when he was told to close
+- started       written by him: "started" once he is up, "left" when he was told to close, "crashed" when an error is ending him
 - saved, next   the user's changed files, as they were and as they should be in the other version
 - running       held by this for as long as he runs, so that opening him again shows him and doesn't start a second one
 - pid           the number of the program that holds it, by which one that has hung can be ended (start.py)
 - versions      in a copy from the installer, which has no git: the other versions themselves (release_updates.py)
 
 A version counts as good once he is up and has stayed up for a bit. Otherwise everything goes back as it was.
+
+When he stops because of an error, or is gone without a word, he is started again (`always: come_back:` in the settings), and says what was cut off
+(cut_off.py). Not if he had never got up, as he would only fail again, and not for ever: after the third time in half an hour he stays closed.
+- fell.json     that it happened, for him to tell
 """
 from __future__ import annotations
 
@@ -42,6 +46,15 @@ rests = False                   # and whether it stays when he is shut down, to 
 START_SECONDS = 300             # a new version that isn't up by then won't be
 SETTLE_SECONDS = 45             # and one that breaks this soon after isn't any good either
 CHECK_SECONDS = 120
+FELL = "JARVIS_FELL"                    # tells him that he stopped by himself, and is back
+WITH_COMPUTER = "JARVIS_WITH_COMPUTER"  # tells him that nobody opened him: the computer did, as it started (with_computer.py)
+fell = with_computer = False            # the same two, inside Jarvis
+COME_BACK_AFTER = (2, 15, 60)           # seconds before he is started again: the first time, the second and the third
+FALLS_WITHIN = 1800                     # as long as they come within so many seconds. After that it counts as the first again
+CAME_BACK = "Jarvis stopped by himself"  # how the line begins between one of him and the next (start.py)
+STAYS_CLOSED = "He stopped by himself"  # how the line begins that says it was once too often
+# Ctrl+C, and Windows ending him as the PC shuts down; on a Mac the same, and his window closing. Nobody wants him back after those.
+TOLD_TO_GO = (0xC000013A, 0x40010004, -signal.SIGINT, -signal.SIGTERM, -1, -9)  # -9: "Force Quit"
 INSTALL_SECONDS = 900
 KEEP = 5                        # earlier versions to go back to
 SETUP = "--setup"
@@ -84,14 +97,17 @@ def last_line(text: str) -> str:
 
 class Supervisor:
     def __init__(self, argv: list[str], root: Path = ROOT, start_seconds: float = START_SECONDS,
-                 settle_seconds: float = SETTLE_SECONDS, tick: float = 0.2):
+                 settle_seconds: float = SETTLE_SECONDS, tick: float = 0.2, come_back=lambda: False, waits=COME_BACK_AFTER):
+        """come_back: whether he is to be started again if he stops by himself, asked when that happens."""
         self.argv, self.root = list(argv), Path(root)
         self.start_seconds, self.settle_seconds, self.tick = start_seconds, settle_seconds, tick
         self.dir = folder(root)
         self.state_file, self.request_file = self.dir / "state.json", self.dir / "request.json"
         self.news_file, self.started_file = self.dir / "news.json", self.dir / "started"
         self.state = read(self.state_file)
-        self.returning = False
+        self.returning = self.fell = False
+        self.come_back, self.waits, self._falls = come_back, waits, []
+        self.with_computer = bool(os.environ.pop(WITH_COMPUTER, None))  # said once: started again later, he was asked for
 
     # ---------- running him ----------
     def run(self) -> int:
@@ -119,13 +135,41 @@ class Supervisor:
                 self.returning = False  # he makes his entrance
                 continue
             if not job:  # told to close, he hasn't failed, however Python itself then ended: his window may go (start.py, run_jarvis.bat)
-                return 0 if self._marked() == "left" else code
+                if self._marked() == "left":
+                    return 0
+                if not self._again(code):
+                    return code
+                self.returning = self.fell = True
+                continue
             self.returning = True
             trying = self._change(job)
 
+    def _again(self, code: int) -> bool:
+        """Whether to start him again, now that he has stopped by himself. Waits a little first: if it is the computer shutting down, this ends too."""
+        mark = self._marked()
+        # Ended in Task Manager he leaves a 1 too, as after an error of Python's, but then he had no time to say that it was one.
+        if not code or code in TOLD_TO_GO or mark != "crashed" and (mark != "started" or code == 1) or not self.come_back():
+            return False
+        now = time.time()
+        self._falls = [at for at in self._falls if 0 <= now - at < FALLS_WITHIN] + [now]
+        times = len(self._falls)
+        stays = times > len(self.waits)
+        try:
+            write(self.dir / "fell.json", {"at": now, "code": code, "times": times, "stayed": stays})
+        except OSError as e:  # he can come back without it
+            print(f"What happened couldn't be noted: {e}")
+        if stays:
+            print(f"\n{STAYS_CLOSED} {times} times in {FALLS_WITHIN // 60} minutes, so he stays closed now.")
+            return False
+        print(f"\n{CAME_BACK} (code {code}). Starting him again...")
+        time.sleep(self.waits[times - 1])
+        return not _shutting_down()
+
     def _start(self) -> subprocess.Popen:
         self.started_file.unlink(missing_ok=True)
-        env = {**os.environ, KEPT: "3", **({RETURNING: "1"} if self.returning else {})}
+        said = {KEPT: "3", RETURNING: self.returning, FELL: self.fell, WITH_COMPUTER: self.with_computer}
+        self.fell = self.with_computer = False
+        env = {**os.environ, **{k: "1" if v is True else v for k, v in said.items() if v}}
         return subprocess.Popen([sys.executable, "-m", "jarvis", *self.argv], env=env)
 
     def _try(self) -> int | None:
@@ -342,6 +386,47 @@ class Supervisor:
         return {_plain(d.metadata["Name"]): d.version for d in distributions() if d.metadata["Name"]}
 
 
+def _shutting_down() -> bool:
+    if os.name != "nt":
+        return False  # there this has been ended by then
+    import ctypes
+
+    return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))
+
+
+def comes_back() -> bool:
+    """What the settings say. Read when it is needed, as it can be changed while he runs."""
+    from .config import load_config
+
+    try:
+        return bool((load_config().raw.get("always") or {}).get("come_back", True))
+    except Exception:  # a typing mistake in them mustn't keep him away
+        return True
+
+
+def login_mark(root: Path) -> Path:
+    """On a Mac: put there as the computer starts him, as nothing can be handed to what Terminal opens. In the folder for temporary files, for
+    macOS keeps what starts with the computer out of Documents and the desktop, where he may live."""
+    import hashlib
+    import tempfile
+
+    try:
+        place = os.confstr("CS_DARWIN_USER_TEMP_DIR")
+    except (ValueError, OSError, AttributeError):
+        place = None
+    return Path(place or tempfile.gettempdir()) / f"jarvis-with-computer-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}"
+
+
+def _by_the_computer(root: Path) -> bool:
+    mark = login_mark(root)
+    try:
+        fresh = 0 <= time.time() - mark.stat().st_mtime < START_SECONDS
+        mark.unlink()
+        return fresh
+    except OSError:
+        return False
+
+
 def _plain(name: str) -> str:
     return name.lower().replace("_", "-").replace(".", "-")
 
@@ -447,9 +532,12 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, lambda *a: None)  # Ctrl+C is for him; this closes when he does
     if any(a.split("=")[0] in JUST_LOOKING for a in argv):
         return subprocess.run([sys.executable, "-m", "jarvis", *argv], env={**os.environ, KEPT: "1"}).returncode
-    if not any(a.split("=")[0] in ("--config", "--no-hud") for a in argv) and _open_already(ROOT):  # those are for trying things out beside him
+    trying = any(a.split("=")[0] in ("--config", "--no-hud") for a in argv)  # those are for trying things out beside him
+    if not trying and sys.platform == "darwin" and _by_the_computer(ROOT):
+        os.environ[WITH_COMPUTER] = "1"
+    if not trying and _open_already(ROOT):
         return 0
-    code = Supervisor(argv).run()
+    code = Supervisor(argv, come_back=(lambda: False) if trying else comes_back).run()
     if _held:
         _held.close()  # he is gone, though what is said below may stand there for a while
     if code and code != 0xC000013A and sys.platform == "win32" and os.environ.get("JARVIS_ICON"):  # not when Ctrl+C ended him

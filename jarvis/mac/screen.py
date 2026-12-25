@@ -61,6 +61,9 @@ def close_old() -> bool:
 
 
 class MacScreen:
+    sees_his_own = False
+    _presses = None
+
     def prepare(self):
         """Get Jarvis's own display out of the way if it is on the main screen."""
         native.ax()
@@ -68,6 +71,9 @@ class MacScreen:
             subprocess.Popen(["caffeinate", "-u", "-t", "5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
+        self.clear()
+
+    def clear(self):
         main = next(s["full"] for s in native.screens() if s["main"])
         for window, _ in hud_windows():
             x, y = native.rect_of(window)[:2]
@@ -88,6 +94,14 @@ class MacScreen:
 
     def escape_pressed(self) -> bool:
         return native.esc_down()
+
+    def pressed(self, *but: int) -> bool:
+        """Whether a real key or mouse button has gone down since the last call. Jarvis's own don't count here, so `but` isn't needed."""
+        before, self._presses = self._presses, native.presses()
+        return before is not None and self._presses != before
+
+    def idle(self) -> float:
+        return 0.0 if native.button_down() else idle_seconds()
 
     def _front(self) -> dict | None:
         return next(iter(native.on_screen()), None)

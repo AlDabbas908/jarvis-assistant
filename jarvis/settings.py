@@ -21,7 +21,7 @@ from datetime import datetime
 
 import yaml
 
-from . import style
+from . import style, with_computer
 from .config import ROOT, drop_settings, on_top, save_settings  # noqa: F401  (ROOT: tests/conftest.py)
 from .personality import normalize
 from .welcome.choices import CALLED
@@ -77,9 +77,9 @@ def _on_stage(name: str):
 
 
 def _humour(s, v):
-    from . import personality
+    from . import corrections, personality
 
-    s.brain.humour = personality.HUMOUR_RATE = v
+    s.brain.humour, personality.HUMOUR_RATE = v, 0 if corrections.quiet("jokes") else v
 
 
 def _voice(what: str):
@@ -130,7 +130,7 @@ def _quiet(name: str):
     """The hours in which nothing is brought up, for everything that goes by them."""
     def apply(s, v):
         at = datetime.strptime(v, "%H:%M").time()
-        for it in (getattr(s.brain, "headsup", None), getattr(s.brain, "welcome_back", None)):
+        for it in (getattr(s.brain, "headsup", None), getattr(s.brain, "welcome_back", None), getattr(s.brain, "marks", None)):
             if hasattr(it, name):
                 setattr(it, name, at)
     return apply
@@ -166,6 +166,13 @@ def _wallpaper(s, v):
     said = s.brain.stage.wallpaper.turn(v)
     if v and not s.brain.stage.wallpaper.on:
         raise Refused(said)
+
+
+def _with_computer(s, v):
+    try:
+        with_computer.turn(v)
+    except with_computer.Cannot as e:
+        raise Refused(str(e)) from e
 
 
 def _corner(s, v):
@@ -244,6 +251,10 @@ PAGES = (
           names=r"(?:follow[- ]?up|conversation) (?:time|seconds|window)"),
         S("voice.silence_seconds", "Waits when you pause", "Longer if he cuts you off, shorter if he is slow to start.", "slider", low=0.6, high=3, step=0.1, unit="seconds", apply=AT_ONCE,
           names=r"(?:pause|silence)(?: (?:time|length|seconds))?"),
+        S("voice.notice_the_end", "Hears when you have finished", "He answers sooner then, and waits longer while you look for a word.", apply=AT_ONCE,
+          names=r"(?:noticing|hearing|knowing) when (?:i(?:'m| am|'ve| have)|you(?:'re| are|'ve| have)?) (?:finished|done)(?: talking)?"),
+        S("voice.listen_while_thinking", "Listens while he thinks", "What you add before he answers counts, and “never mind” ends it.", apply=AT_ONCE,
+          names=r"listening while (?:he(?:'s| is)? |you(?:'re| are)? )?think(?:s|ing)?"),
         S("voice.barge_in", "Talk over him to stop him", "", names=r"(?:barge[- ]?in|interrupting(?: you)?|talking over you)"),
         S("voice.barge_in_mode", "What stops him", "Loud speakers can make him hear himself. His name alone is safer there.", "choice", (("voice", "Anything you say"), ("wakeword", "Only his name"))),
         S("voice.whisper_model", "Hearing", "The first start with another one downloads it.", "choice", (("tiny.en", "Quickest"), ("base.en", "Quick"), ("small.en", "Balanced"), ("medium.en", "Careful"), ("large-v3", "Most careful"))),
@@ -276,7 +287,8 @@ PAGES = (
         S("messages.discord", "Discord", "He types the message, you press Enter.", there=lambda s: s.value_of("messages.enabled")),
         S("messages.undo_seconds", "Time to undo a message", "After your yes, before it goes. 0 sends at once.", "slider", low=0, high=30, step=1, unit="seconds", apply=_last_moment, there=_has("actions.last_moment"),
           names=r"(?:the )?undo (?:time|seconds)"),
-        S("toddle.enabled", "Toddle", "Your school site. He can only read it."),
+        S("toddle.enabled", "Toddle", "Your school site. He reads it, and hands in a file when you say yes."),
+        S("toddle.hand_in", "Handing in on Toddle", "He always asks first.", there=lambda s: s.value_of("toddle.enabled")),
         S("sound.music_to_speaker", "Music goes to the speaker", "Even when your headset is on.", apply=lambda s, v: setattr(s.brain.actions.sound, "music_to_speaker", v),
           there=lambda s: hasattr(getattr(s.brain.actions, "sound", None), "music_to_speaker")),
         S("game_mode.enabled", "Game mode", "Short answers and less work for your computer while you play."),
@@ -285,11 +297,14 @@ PAGES = (
         S("headsup.events", "Before calendar events", "", **_headsup("events")),
         S("headsup.event_minutes", "How long before", "", "slider", low=1, high=60, step=1, unit="minutes", **_headsup("minutes")),
         S("headsup.schoolwork", "Schoolwork nearly due", "Once in the evening, and once more two hours before.", **{**_headsup("school"), "there": lambda s: getattr(s.brain, "headsup", None) and s.value_of("toddle.enabled")}),
+        S("marks.enabled", "Marks and feedback on Toddle", "When a teacher lets you see one. He never says the mark until you ask.", read=lambda b: b.marks.on, apply=lambda s, v: s.brain.marks.switch(v), there=_has("marks")),
         S("headsup.quiet_from", "Quiet from", "Nothing about schoolwork, news or your PC between these.", "time", apply=_quiet("quiet_from"), names=r"quiet (?:hours )?(?:from|start)"),
         S("headsup.quiet_until", "Quiet until", "", "time", apply=_quiet("quiet_until"), names=r"quiet (?:hours )?(?:until|end)"),
         S("welcome_back.enabled", "Welcomes you back", "With what happened while you were away.", read=lambda b: b.welcome_back.enabled, apply=lambda s, v: s.brain.welcome_back.switch(v), there=_has("welcome_back")),
         S("habits.enabled", "Offers to do your habits", "When you do the same thing at the same time again and again.", **_kept("habits", "noticing")),
         S("guide.tips", "Tips", "One thing you haven't tried, now and then.", read=lambda b: b.guide.tips_on, apply=lambda s, v: s.brain.guide._tips(v)),
+        S("morning_check.enabled", "Morning check", "Whether WhatsApp, Toddle, Outlook and Spotify are still signed in. He speaks up only if one isn't.", apply=AT_ONCE, there=_has("morning"), names=r"(?:the |my |your )?morning checks?"),
+        S("morning_check.at", "Morning check from", "", "time", default="07:00", apply=AT_ONCE, there=_has("morning")),
         S("updates.remind", "New versions of him", "He looks once a day, tells you, and asks before he updates.", apply=lambda s, v: None, there=_has("update_reminders"), names=r"updates? reminders?"),
         S("updates.remind_days", "How often he reminds you of one", "", "slider", low=1, high=14, step=1, unit="days", default=3, apply=lambda s, v: None, there=_has("update_reminders")),
         S("health.warnings", "Trouble with your computer", "A full drive, or a hot graphics card.", read=lambda b: b.actions.health.warn, apply=lambda s, v: s.brain.actions.health.answer(f"warnings {'on' if v else 'off'}"), there=_has("actions.health")),
@@ -308,6 +323,10 @@ PAGES = (
         S("phone.alert_text", "Words in phone alerts", "Off, an alert only says that he has something for you.", there=_has("phone")),
     ), r"privacy|private|security"),
     Page("about", "About", "", (
+        S("always.with_computer", "Starts with your computer", "Quietly, with his window closed. Off until you turn it on.", default=False, read=lambda b: with_computer.on(), apply=_with_computer,
+          there=lambda s: sys.platform in ("win32", "darwin"), names=r"starting with (?:my |the )?(?:computer|pc|mac)"),
+        S("always.window", "Opens his window then", "", default=False, apply=WHEN_HE_OPENS, there=lambda s: sys.platform in ("win32", "darwin")),
+        S("always.come_back", "Comes back after an error", "He starts again by himself, and says what was cut off.", apply=AT_ONCE),
         S("update", "Updates", "He never updates without your word, and your settings stay.", "action", say="Is there an update?", button="Look for one", there=_has("actions.updates")),
         S("guide", "What he can do", "Everything, with things to say.", "action", say="What can you do?", button="Show me"),
         S("phone", "Your phone", "Talk to him from anywhere.", "action", say="Connect my phone", button="Connect", there=_has("phone")),

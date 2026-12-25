@@ -23,7 +23,7 @@ from . import release
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
 # What he keeps for them under names of his own, and what each is called in their Documents.
 KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
-    "memory": "what he knew about me", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
+    "memory": "what he knew about me", "corrections": "what I corrected him on", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
     "reminders": "my reminders", "trips": "my trips"}.items()}
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.
 HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", "skills", "shared-memory", "reading", "bin", "clips", "changes", "window", "wallpaper", "setup.json"}

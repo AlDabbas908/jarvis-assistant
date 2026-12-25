@@ -123,6 +123,20 @@ class Facts(Part):
         return self.it.settled()
 
 
+class Corrected(Part):
+    """What the user has corrected (corrections.py)."""
+    name = "corrections"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+    def ready(self):
+        return self.it.settled()
+
+
 class NoteLines(Part):
     """The lines of notes.md, each with its heading. Its comments and the order of the lines aren't shared."""
     name = "notes"

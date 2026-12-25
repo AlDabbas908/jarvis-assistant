@@ -236,7 +236,7 @@ def _desktop(hands, a, said, was):
 
 def on_screen(hands, goal: str, job: str, steps: list[str]):
     """After a job with the mouse and keyboard, also one that stopped to ask. job: the same for all of its parts."""
-    if not any(not re.match(r"\(looked|(?:scroll|wait|move)\b", s) and ": not done." not in s for s in steps):
+    if not any(not re.match(r"\((?:looked|the user)|(?:scroll|wait|move)\b", s) and ": not done." not in s for s in steps):
         return  # it only looked
     # Not the words to be typed: they may be a message, or a password.
     what = re.sub(r"[\"“'‘].*|\b(?:saying|that says|with the text|the text|type)\b.*", "", goal, flags=re.S).strip(" ,:.")
@@ -247,6 +247,13 @@ def on_screen(hands, goal: str, job: str, steps: list[str]):
 def _sent_to_project(hands, a, said, was):
     if not re.search(r"\b(?:couldn't|didn't|can't|not)\b", said):
         hands.deeds.did(f"sent a message to your {a.target} project", why="it has been delivered. You can send another to put it right")
+
+
+def _handed_in(hands, a, said, was):
+    if hands.hand_in.last:
+        title, name = hands.hand_in.last
+        hands.deeds.did(f"handed in {title} on Toddle{f' with {_short(name, 60)}' if name else ''}", why="your teacher may have seen it. You can take it back on Toddle yourself")
+        hands.hand_in.last = None
 
 
 # ---------- email and calendar ----------
@@ -353,6 +360,7 @@ _NOTES = {
     "email_draft": _draft, "email_reply": _draft, "calendar_add": _added,
 }
 _AGREED = {
+    "hand_in": _handed_in,
     "lights": _lights, "close_app": _closed, "project_send": _sent_to_project, "email_delete": _email_deleted, "calendar_delete": _deleted, "calendar_change": _changed,
     "recycle_bin": lambda hands, a, said, was: hands.deeds.did("emptied the recycle bin", why="what was in it is gone for good"),
     "pc_health": lambda hands, a, said, was: hands.deeds.did("closed a program that was slowing the PC down", why="I can't bring back what was open in it. Ask me to open it again"),

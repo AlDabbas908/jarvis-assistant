@@ -35,6 +35,16 @@ def no_real_settings(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def nothing_corrected():
+    """The parts that make their own lists ask the Jarvis that is running what was corrected, and the last test's still would be."""
+    from jarvis import corrections
+
+    corrections.use(None)
+    yield
+    corrections.use(None)
+
+
+@pytest.fixture(autouse=True)
 def the_internet_is_there(monkeypatch):
     """Whether there is internet mustn't depend on where the tests run, nor cost them a second to find out."""
     monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: True)

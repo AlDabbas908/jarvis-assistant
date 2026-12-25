@@ -22,19 +22,22 @@ MOST_OVER = 9.0             # however long someone goes on talking, it isn't hel
 class Leaving:
     who: str = ""    # "Omar"; "" when that can't be told
     words: str = ""  # what it says, or an email's subject
-    app: str = ""    # WhatsApp, or email
+    app: str = ""    # WhatsApp, or email; Toddle for work being handed in, and `who` is then what it is for
 
     @property
     def line(self) -> str:
+        if self.app == "Toddle":
+            return "Handing it in."
         return f"Sending it to {self.who}." if self.who else "Sending it."
 
 
 # "Wait, ..." and "no, ..." stop it whatever comes next; "stop" and "cancel" only if it is this that they are about ("stop the music" isn't).
-_THIS = r"(?:it|that|this|sending|(?:the|my|that|this) (?:message|e ?mail|whats ?app|text|reply|send))"
+_THIS = r"(?:it|that|this|sending|submitting|uploading|handing (?:it |this |that )?in|(?:(?:the|my|that|this) )?(?:submission|upload|hand ?in)|(?:the|my|that|this) (?:message|e ?mail|whats ?app|text|reply|send))"
 _FIRST = re.compile(r"(?:(?:oh|ah|uh+|um+|sorry|actually|well|yes|yeah|jarvis|hey|please|okay|ok) )*(?:no|nope|nah|wait|hold on|hold up|hang on|not yet|never ?mind|undo)\b")
 _THAT = re.compile(rf"\b(?:(?:undo|un ?send|stop|cancel|abort|hold|scrap|forget|delete|discard|bin) {_THIS}|(?:take|pull|call) {_THIS} (?:back|off)|"
-                   r"(?:don't|do not|didn't|did not|shouldn't|should not)(?: \w+){0,2} (?:send|sent)|(?:don't|do not) (?:do|want) (?:it|that|to))\b")
+                   r"(?:don't|do not|didn't|did not|shouldn't|should not)(?: \w+){0,2} (?:send|sent|hand|submit)|(?:don't|do not) (?:do|want) (?:it|that|to))\b")
 _ALONE = re.compile(r"(?:(?:stop|cancel|abort|don't|undo|unsend|un send|jarvis|please|now|sir|sorry|oh|just|quick|quickly) ?)+")
+_WRONG = re.compile(r"\b(?:wrong|not the right|isn't the right|not that|not this)\b", re.I)  # "that's the wrong file", of work being handed in
 _STOPS = re.compile(r"\b(?:stop|cancel|abort|don't|undo|unsend|un send)\b")
 
 
@@ -56,6 +59,7 @@ class LastMoment:
         self._lock = threading.Lock()
         self._over: threading.Event | None = None
         self._undone = False
+        self._leaving = Leaving()  # what is going now
 
     def get_ready(self):
         """He has just asked "Shall I send it?": what is needed should be up by the time of the answer."""
@@ -73,7 +77,7 @@ class LastMoment:
         if self.seconds <= 0 or not self._ways():
             return True
         with self._lock:
-            self._over, self._undone = threading.Event(), False
+            self._over, self._undone, self._leaving = threading.Event(), False, leaving
         over, until = self._over, time.monotonic() + self.seconds
         try:
             if self.bus:
@@ -125,13 +129,17 @@ class LastMoment:
         """Something said or typed meanwhile. "undo" or "go" if that settled it, "change" if it stopped it and has to be done as
         well ("no, make it six"), and "" if it is about something else."""
         from .actions.runner import confirm_reply, revises
+        from .actions.yes_no import HANDING_IN
         from .later import sending_at
 
         if not self.on:
             return ""
-        answer = confirm_reply(text, sending=True)
+        handing = self._leaving.app == "Toddle"
+        answer = confirm_reply(text, sending=True, asked=HANDING_IN if handing else "")
+        if handing and answer != "yes" and _WRONG.search(text.replace("’", "'")) and self.undo():
+            return "undo"
         # "Actually, send it at six" and "send it to Sarah" are about this one too, and are done once it has been stopped.
-        changes = revises(text) or sending_at(text, datetime.now()) or answer == "change" and re.search(r"\bsend\b", text, re.I)
+        changes = revises(text) or sending_at(text, datetime.now()) or answer == "change" and re.search(r"\b(?:send|hand|submit|upload)\b" if handing else r"\bsend\b", text, re.I) and not (handing and _THAT.search(text.lower()))
         if changes or answer == "no" or takes_back(text):
             if not self.undo():
                 return ""

@@ -24,6 +24,9 @@ class Coll:
     def Add(self, x): self.all.append(x)
 
     def Restrict(self, test):
+        exact = re.search(r"subject\" = '(.*)'$", test)
+        if exact:
+            return Coll([m for m in self.all if m.Subject == exact.group(1).replace("''", "'")])
         words = re.findall(r"LIKE '%(.*?)%'", test)
         fields = ("SenderName", "Subject") if "fromname" in test else ("To", "Subject")
         return Coll([m for m in self.all if any(words[0].lower() in getattr(m, f).lower() for f in fields)])
@@ -39,9 +42,24 @@ class Table:
         return types.SimpleNamespace(Item=lambda name: getattr(m, name))
 
 
+class Folders(Coll):
+    """The folders in a folder."""
+    def __init__(self, office): self.office, self.all = office, []
+    def Add(self, name):
+        f = self.office.folders[len(self.office.folders) + 100] = Folder(self.office, len(self.office.folders) + 100)
+        f.Name = name
+        self.all.append(f)
+        return f
+
+
+def address(name):
+    return f"{name.lower().replace(' ', '.')}@school.edu"
+
+
 class Folder:
     def __init__(self, office, which):
         self.office, self.which, self.mails, self.EntryID, self.StoreID = office, which, [], f"f{which}", "store"
+        self.Name, self.Folders, self.Parent = "", Folders(office), types.SimpleNamespace(Folders=Coll([self]))
     @property
     def Items(self):
         assert self.which != ol.OUTBOX, "opening Outbox items can stop them being sent"
@@ -59,7 +77,7 @@ class People:
     def __init__(self, names): self.names, self.Add = names, names.append
     @property
     def Count(self): return len(self.names)
-    def Item(self, i): return types.SimpleNamespace(Resolved=True, Name=self.names[i - 1])
+    def Item(self, i): return types.SimpleNamespace(Resolved=True, Name=self.names[i - 1], Address=address(self.names[i - 1]))
     def Remove(self, i): del self.names[i - 1]
     def ResolveAll(self): pass
 
@@ -90,6 +108,11 @@ class Mail:
     def Parent(self):
         f = next((f for f in self.office.folders.values() if self in f.mails), None)
         return types.SimpleNamespace(StoreID="store", EntryID=f and f.EntryID, Store=types.SimpleNamespace(GetDefaultFolder=self.office.folders.__getitem__))
+    def Move(self, to):
+        self.leave()
+        self.EntryID = f"id{self.office.next_id()}"
+        to.mails.append(self)
+        return self
     def Delete(self): self.leave(); self.Close(1)
     def Close(self, how):
         if self in self.office.windows: self.office.windows.remove(self)
@@ -141,7 +164,7 @@ class App:
         o = self.office
         if not o.open or o.starts != self.run:
             raise AttributeError(f"Outlook.Application.{name}")
-        return {"GetNamespace": lambda _: types.SimpleNamespace(
+        return {"GetNamespace": lambda _: types.SimpleNamespace(ExchangeConnectionMode=700,
                     GetDefaultFolder=o.folders.__getitem__, SendAndReceive=lambda show: o.push(),
                     GetItemFromID=lambda i, store=None: next(m for f in o.folders.values() for m in f.mails if m.EntryID == i),
                     GetFolderFromID=lambda i, store: o.folders[int(i[1:])]),

@@ -179,7 +179,7 @@ def moved(name: str, start: datetime, now: datetime, new: datetime | None = None
     return f"Rename {name} to {subject}?"
 
 
-def found_said(found: list[dict], now: datetime, how_long: bool = False) -> str:
+def found_said(found: list[dict], now: datetime, how_long: bool = False, lasting: bool = False) -> str:
     """ "Padel is tomorrow at 7 PM, in Abdoun." """
     e = found[0]
     said = f"{e['subject']} is {when_said(e, now)}{', in ' + e['location'] if e['location'] else ''}"
@@ -187,6 +187,8 @@ def found_said(found: list[dict], now: datetime, how_long: bool = False) -> str:
         left = e["start"] - now
         days = (e["start"].date() - now.date()).days
         said += f", {say_length(left)} from now" if left < timedelta(hours=20) else f", {days} day{'' if days == 1 else 's'} from now"
+    if lasting and not e.get("all_day"):
+        said += f", for {say_length(e['end'] - e['start'])}"
     later = [when_said(x, now) for x in found[1:3]]
     return f"{said}{', and again ' + ' and '.join(later) if later else ''}."
 

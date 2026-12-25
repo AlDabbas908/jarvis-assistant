@@ -7,6 +7,7 @@ Nothing on the real screen is looked at. Not run by pytest: it needs the Claude 
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -15,7 +16,8 @@ from contextlib import nullcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT)]
+if not os.environ.get("JARVIS_CODE"):  # else live_tasks.py has said which Jarvis it is about
+    sys.path[:0] = [str(ROOT)]
 from PIL import Image, ImageDraw, ImageFont
 
 from jarvis.brain import Brain

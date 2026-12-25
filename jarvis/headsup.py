@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import corrections
 from .mac import IS_MAC
 from .reminders import _SPAN, say_length, span, tidy
 
@@ -140,14 +141,14 @@ class HeadsUp:
 
     def event_line(self) -> str | None:
         """What to say about events starting soon, or None. Each is returned once."""
-        if not self.settings["events"]:
+        if not self.settings["events"] or corrections.quiet("events"):
             return None
         self._read_calendar()
         now, lead = self.now(), timedelta(minutes=self.settings["minutes"])
         if self.events_at is None or now - self.events_at > CALENDAR_TOO_OLD:
             return None
         soon = [e for e in self.events if not e.get("all_day") and now < e["start"] <= now + lead
-                and _event_key(e) not in self.said and self.turn(_event_key(e), e["start"] - lead) == "now"]
+                and _event_key(e) not in self.said and not corrections.leaves_out(e.get("subject") or "") and self.turn(_event_key(e), e["start"] - lead) == "now"]
         with self._lock:
             soon = [e for e in soon if _event_key(e) not in self.said and _event_key(e) not in self._reporting]
             if soon and self.reserved():  # don't lose one that starts before the next look
@@ -183,14 +184,14 @@ class HeadsUp:
             return None
         self._tries = 0
         return [i for i in items if i.get("due") and not i.get("overdue") and i["due"] > now
-                and i["due"].date() <= now.date() + timedelta(days=1)]
+                and i["due"].date() <= now.date() + timedelta(days=1) and not corrections.leaves_out(_work(i))]
 
     def _tests_tomorrow(self) -> str:
         """ "You have a test tomorrow: Chemistry, Unit 4." or ""."""
         tomorrow = self.now().date() + timedelta(days=1)
         try:
             found = [_work(t) for t in (self.tests() if self.tests else [])
-                     if t.get("when") and (t["when"].date() if isinstance(t["when"], datetime) else t["when"]) == tomorrow]
+                     if t.get("when") and (t["when"].date() if isinstance(t["when"], datetime) else t["when"]) == tomorrow and not corrections.leaves_out(_work(t))]
         except Exception as e:
             print(f"[headsup] tests: {e}")
             return ""
@@ -199,7 +200,7 @@ class HeadsUp:
     def school_line(self) -> str | None:
         """What to say about schoolwork, or None. Slow when it asks Toddle, so call it on its own thread."""
         now = self.now()
-        if not (self.settings["school"] and self.due_items) or self._quiet(now) or now < self._next_school:
+        if not (self.settings["school"] and self.due_items) or corrections.quiet("schoolwork") or self._quiet(now) or now < self._next_school:
             return None
         evening = f"evening {now:%Y-%m-%d}"
         first = now.time() >= self.school_time and evening not in self.said and self.turn(evening, datetime.combine(now.date(), self.school_time)) == "now"

@@ -3,8 +3,8 @@
 
 Toddle has no public API. Jarvis has a Chrome of his own (own_chrome.py) where you sign in
 once, by hand, and he asks the site's own questions from inside it with no window showing. He never
-sees your password, the sign-in stays in that browser, and toddle.js can only read: nothing is ever
-submitted, marked as done or posted.
+sees your password, the sign-in stays in that browser, and toddle.js can only read. The one thing he can
+change there is to hand in a file, after a yes each time (hand_in.py).
 
 due_items(), lessons() and tests() return plain data for other parts of Jarvis (the daily briefing).
 """
@@ -17,6 +17,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import corrections
 from .own_chrome import ChromeError, OwnChrome, Page, PageError, own_chrome
 
 SITE = "https://web.toddleapp.com"
@@ -121,13 +122,13 @@ _DUE = re.compile(rf"(?:what(?:'s| is|'ve i got| have i got| do i have)(?: (?:st
 _CHECK = re.compile(rf"(?:check|toddle check|check my|what's on|what is on|anything on|anything new on|look at) toddle{_FOR}|toddle check", re.I)
 _OVERDUE = re.compile(rf"(?:what(?:'s| is| do i have| have i got)|(?:do i have|have i got|is there|are there)(?: any| anything)?|anything|any)(?: {_WORK})? "
                       rf"(?:overdue|late|missing)(?: {_WORK})?(?: (?:on|in) toddle)?|what (?:{_WORK}) (?:is|are) (?:overdue|late|missing)|"
-                      r"what (?:have i|haven't i) (?:not )?(?:handed in|submitted)", re.I)
+                      r"what (?:have i|haven't i) (?:not )?(?:handed in|submitted)|what am i missing (?:on|in) toddle", re.I)
 _LESSONS = re.compile(rf"(?:what(?:'s| is)|read(?: me)?|tell me|show me|check) my (?:school )?(?:time ?table|lessons|classes){_FOR}|"
                       rf"(?:what|which) (?:lessons?|class(?:es)?|periods?)(?: do i have| have i got| am i in)?{_FOR}|"
                       rf"(?:do i have|have i got) (?:any )?(?:school|lessons?|class(?:es)?){_FOR}|time ?table{_FOR}|"
                       rf"(?:and )?what (?:about|are) (?P<day>today|tomorrow|\w+day)'s (?:lessons|classes|time ?table)", re.I)
 _NEXT = re.compile(r"(?:what(?:'s| is)|when(?:'s| is)|where(?:'s| is)) my next (?:lesson|class|period)|"
-                   r"what (?:lesson|class|period) (?:do i have|have i got|is) next|what do i have next|which room am i in(?: next)?", re.I)
+                   r"what (?:lesson|class|period) (?:do i have|have i got|is) next|(?:when|what time) (?:does|do) my next (?:lesson|class|period) (?:start|begin)|what do i have next|which room am i in(?: next)?", re.I)
 _TESTS = re.compile(rf"(?:what|which|do i have(?: any)?|have i got(?: any)?|are there(?: any)?|any|when(?:'s| is| are)(?: my)?(?: next)?|what(?:'s| are| is) my(?: next)?) "
                     rf"(?:upcoming )?(?:tests?|exams?|quiz(?:zes)?|assessments?|mocks?)(?: do i have| have i got)?(?: coming up)?{_FOR}(?: coming up)?", re.I)
 _SIGN_IN = re.compile(r"(?:sign|log)(?: me)? ?in(?:to)? (?:to )?(?:my )?toddle|connect (?:to )?toddle|link toddle", re.I)
@@ -253,8 +254,8 @@ class Toddle:
     def fresh(self) -> bool:
         return bool(self._data) and 0 <= time.time() - self._data.get("at", 0) < self.keep
 
-    def data(self, wait: bool = True, again: bool = False) -> dict:
-        """again: look now, even if what is saved is still good."""
+    def data(self, wait: bool = True, again: bool = False, spare: bool = False) -> dict:
+        """again: look now, even if what is saved is still good. spare: not if the user has his Chrome's window open."""
         if self.fresh() and not again:
             return self._data
         if not wait:
@@ -269,7 +270,7 @@ class Toddle:
             got = self._read({"queries": _load(self.queries_file) or {}, "now": iso(now),
                                      "until": iso(midnight + timedelta(days=self.ahead + 1)), "lessonsFrom": today.isoformat(),
                                      "lessonsTo": (today + timedelta(days=AHEAD_DAYS)).isoformat(),
-                                     "eventsTo": (today + timedelta(days=self.ahead)).isoformat()})
+                                     "eventsTo": (today + timedelta(days=self.ahead)).isoformat()}, **({"spare": True} if spare else {}))
             queries = got.pop("queries", None)
             if queries:
                 _save(self.queries_file, queries)
@@ -277,9 +278,9 @@ class Toddle:
             _save(self.file, self._data)
             return self._data
 
-    def _read(self, want: dict) -> dict:
+    def _read(self, want: dict, spare: bool = False) -> dict:
         try:
-            with self.chrome.page() as page:
+            with self.chrome.page(**({"spare": True} if spare else {})) as page:
                 return self._gather(page, want)
         except ToddleError:
             raise
@@ -323,6 +324,80 @@ class Toddle:
         if "SIGNED_OUT" in why:
             raise NotSignedIn("Toddle has signed me out.")
         raise ToddleError("Toddle didn't answer properly just now.")
+
+    def on_page(self, do, need: tuple[str, ...], *, patient: bool = False, whole: bool = False, keep: str = ""):
+        """What do(page) gives, on a page of Toddle that is signed in and has toddle.js. need: the questions it will ask there.
+        whole: with the site itself loaded, which handing in needs. Otherwise a bare page of it is tried first, and `do` may run twice.
+        patient: it's for something in the background. keep: see OwnChrome.page."""
+        try:
+            with self.chrome.page(patient=patient, **({"keep": keep} if keep else {})) as page:
+                saved = _load(self.queries_file) or {}
+                if not whole and all(op in saved for op in need):
+                    try:
+                        page.go(self.site + "/robots.txt")
+                        self._prepare(page, saved)
+                        if page.eval("window.__jarvis.signedIn()"):
+                            return do(page)
+                    except PageError as e:  # signed out for the moment, or Toddle changed: load it properly
+                        print(f"[toddle] the short way failed: {e}")
+                if not (keep and page.kept and self._still_there(page, need)):
+                    self._load_site(page, need)
+                got = do(page)
+                _save(self.queries_file, {**(_load(self.queries_file) or {}), **(page.eval("window.__jarvis.queries") or {})})
+                if keep:
+                    page.keep = True
+                return got
+        except ToddleError:
+            raise
+        except PageError as e:
+            if "SIGNED_OUT" in str(e):
+                raise NotSignedIn("Toddle has signed me out.") from e
+            print(f"[toddle] {e}")
+            raise ToddleError("Toddle didn't answer properly just now.") from e
+        except ChromeError as e:
+            raise ToddleError(str(e)) from e
+
+    def _prepare(self, page: Page, queries: dict):
+        page.eval(Path(__file__).with_name("toddle.js").read_text(encoding="utf-8"))
+        at = json.dumps(self.site + "/graphql") if self.site != SITE else "undefined"
+        page.eval(f"(window.__jarvis.endpoint = {at}, Object.assign(window.__jarvis.queries, {json.dumps(queries)}), true)")
+
+    @staticmethod
+    def _ready(page: Page, need: tuple[str, ...]) -> bool:
+        """Whether the site has loaded the code for these questions."""
+        return bool(page.eval(f"(window.__jarvis.mods = null, window.__jarvis.cache = {{}}, {json.dumps(need)}.every(op => window.__jarvis.doc(op, {{}})))"))
+
+    def _still_there(self, page: Page, need: tuple[str, ...]) -> bool:
+        try:
+            return bool(page.eval("!!window.__jarvis && window.__jarvis.signedIn()")) and self._ready(page, need)
+        except PageError:
+            return False
+
+    def _load_site(self, page: Page, need: tuple[str, ...]):
+        page.go(self.site)
+        began, why = time.time(), "its code never came"
+        while time.time() - began < LOAD_SECONDS:
+            time.sleep(0.7)
+            try:
+                self._prepare(page, {})
+                if not page.eval("window.__jarvis.signedIn()"):
+                    if time.time() - began > 12:
+                        raise NotSignedIn("I'm not signed in to Toddle.")
+                elif self._ready(page, need):
+                    return
+            except PageError as e:  # the site is still loading its code
+                why = str(e)
+        print(f"[toddle] {why}")
+        raise ToddleError("Toddle didn't load properly just now.")
+
+    def handed_in(self, id: str):
+        """This piece of work went in a moment ago, so what was read before it is put right."""
+        for t in filter(None, (self, self.far)):
+            rows = [r for kind in ("overdue", "upcoming") for r in (t._data or {}).get(kind) or [] if str(r.get("id")) == str(id)]
+            for r in rows:
+                r["state"] = "TURNED_IN_LATE" if (_when(r.get("due")) or datetime.max) < self.now() else "TURNED_IN_ON_TIME"
+            if rows:
+                _save(t.file, t._data)
 
     def refresh_soon(self):
         """Look now, in the background, so the first question is answered at once. Only once signed in."""
@@ -434,15 +509,18 @@ class Toddle:
         today = self.now().date()
         items = self.due_items((last - today).days)
         due = [x for x in items if not x["overdue"] and x["due"].date() >= first]
-        listed = {(x["subject"], x["due"].date()) for x in due}
+        found, due = due, corrections.without(due)
+        listed = {(x["subject"], x["due"].date()) for x in found}
         other = [x for x in self.deadlines((last - today).days) if x["when"].date() >= first and (x["subject"], x["when"].date()) not in listed] \
             if self._data.get("events") else []
+        every, other = len(found) + len(other), corrections.without(other)
+        nothing = "Nothing" if len(due) + len(other) == every else "Nothing else"
         tail = ""  # what's overdue is only said when asked for: much of that list was never real work
         one_day = first == last
         if other:
             tail = f" The school calendar {'also ' if due else ''}has {_and([_titled(x) + ('' if one_day else ' ' + _day(x['when'].date(), today)) for x in other[:3]])}.{tail}"
         if not due:
-            return f"No assignments are due {when}.{tail}" if other else f"Nothing is due {when}.{tail}"
+            return f"No {'' if len(due) == len(found) else 'other '}assignments are due {when}.{tail}" if other else f"{nothing} is due {when}.{tail}"
         said = [_titled(x) + (f" at {_time(x['due'])}" if one_day else f", {_day(x['due'].date(), today)}") for x in due[:5]]
         more = f" And {len(due) - 5} more." if len(due) > 5 else ""
         n = _count(len(due), "thing")
@@ -487,8 +565,9 @@ class Toddle:
 
     def _say_overdue(self, _day_said: str) -> str:
         late = [x for x in self.due_items(0) if x["overdue"]][::-1]  # newest first
+        every, late = len(late), corrections.without(late)
         if not late:
-            return "Nothing is overdue."
+            return "Nothing else is overdue." if every else "Nothing is overdue."
         said = "; ".join(_titled(x) for x in late[:4])
         n = _count(len(late), "thing")
         return f"{n[0].upper()}{n[1:]} {'is' if len(late) == 1 else 'are'} overdue. {'The newest are ' if len(late) > 4 else ''}{said}."
@@ -576,6 +655,9 @@ class Toddle:
                 found = [x for x in self.far.tests(self.far.ahead, wait=False) if x["when"].date() > last and x["subject"].startswith(about)]
             except Exception as e:
                 print(f"[toddle] no later tests: {e}")
+        every, found = len(found), found if about else corrections.without(found)
+        if every and not found:
+            return f"I see no other tests of yours {when}."
         if not found:
             return f"I see no {about + ' ' if about else ''}tests of yours {when}."
         if about:

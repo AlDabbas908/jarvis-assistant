@@ -19,6 +19,7 @@ from .shush import Shush
 
 SAMPLE_RATE = 16000
 FRAME = 1280  # 80 ms, the chunk size openWakeWord expects
+BEGAN_GAP = 3  # frames: a longer pause than this, and what came before it was something else
 NOISE_CAP = 600.0  # a noise floor above this is someone talking (or Jarvis), not the room
 
 
@@ -32,6 +33,8 @@ NAME_WITHIN = 20   # or once they have talked for 1.6 s
 NAME_QUIET = 8     # it was quiet for this long, so they are beginning, not carrying on
 NAME_LAST = 100    # "What do you think, Jarvis?": all of it is looked at once they stop, if it took less than 8 s
 NAME_AFTER = 8     # and was more than his name can have been alone
+
+RECENT = 40  # frames of sound kept, 3.2 s: enough for someone who began to talk before he had finished
 
 MIC_GONE = 3.0   # seconds without a frame (one comes every 80 ms, even in silence) before it is opened again
 MIC_RETRY = 3.0  # and between tries while there isn't one
@@ -55,7 +58,7 @@ class Microphone:
         self.lock = threading.Lock()  # held while a frame is handed out, so barge-in can hand over cleanly
         self._taps: list = []
         self._levels: deque[float] = deque(maxlen=75)   # loudness of the last 6 s, for the noise floor
-        self._recent: deque[np.ndarray] = deque(maxlen=4)  # the last 0.3 s, so a quick start isn't cut off
+        self._recent: deque[np.ndarray] = deque(maxlen=RECENT)  # so a quick start isn't cut off
         self.on_change = on_change or (lambda there: None)
         self._there, self._try_at, self._tries = True, 0.0, 0
         self.heard_anything = False  # a real microphone is never quite silent, but one macOS keeps from us is
@@ -155,8 +158,8 @@ class Microphone:
         if aside:
             aside(frame)
             frame = np.zeros_like(frame)
-        self._recent.append(frame)
         with self.lock:
+            self._recent.append(frame)
             for tap in self._taps:
                 try:
                     tap(frame)
@@ -221,7 +224,17 @@ class Microphone:
 
     def recent(self) -> list[np.ndarray]:
         """The last ~0.3 s of audio, including what flush() threw away."""
-        return list(self._recent)
+        return list(self._recent)[-4:]
+
+    def since(self, frame: np.ndarray, lead: int = 3) -> list[np.ndarray]:
+        """Everything from `frame` on, and a little before it, if that is still kept. What is recorded next carries on from there."""
+        with self.lock:
+            kept = list(self._recent)
+            at = next((i for i, f in enumerate(kept) if f is frame), None)
+            if at is None:
+                return []
+            self.flush()
+            return kept[max(0, at - lead):]
 
     def close(self):
         if self._stream:
@@ -235,7 +248,7 @@ def rms(frame: np.ndarray) -> float:
 
 def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds: float = 20,
                      start_timeout: float = 6, prefix: list[np.ndarray] | None = None,
-                     hold=None, keep: bool = False, stop=None) -> np.ndarray | None:
+                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0) -> np.ndarray | None:
     """Record from now until the speaker pauses. Returns float32 audio, or None if nobody spoke.
 
     prefix: audio already heard (the start of a barge-in). Recording then carries straight
@@ -253,8 +266,13 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
 
     stop: a function that is True once nobody needs to be listened to any more. It ends the wait, never someone's sentence.
 
+    ends: a TurnEnd, which hears whether they have finished or are only thinking, and so how long to wait (turn_end.py).
+    slack: seconds added to the pause, when people think longer.
+
     Muting the microphone ends it at once, and what was said so far is thrown away.
     """
+    if ends:
+        ends.begin()
     muted = getattr(mic, "muted", lambda: False)
     frames_per_sec = SAMPLE_RATE / FRAME
     threshold = max(300.0, min(NOISE_CAP, mic.noise_floor) * 3)
@@ -287,8 +305,13 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
                 audio = (audio + [frame])[-3:]  # keep a little lead-in
                 continue
         audio.append(frame)
+        if loud and quiet and ends:
+            ends.went_on()
         quiet = 0 if loud else quiet + 1
-        pause = min(silence_seconds, 0.4) if keep and len(audio) > max_seconds * frames_per_sec / 2 else silence_seconds
+        if ends:
+            pause = ends.wait(quiet, audio, len(audio) - quiet, silence_seconds, slack)
+        else:
+            pause = slack + (min(silence_seconds, 0.4) if keep and len(audio) > max_seconds * frames_per_sec / 2 else silence_seconds)
         if quiet > pause * frames_per_sec or len(audio) > max_seconds * frames_per_sec:
             break
     return np.concatenate(audio).astype(np.float32) / 32768.0
@@ -485,6 +508,7 @@ class BargeIn:
         self._heard: list[np.ndarray] = []
         self.before: list[np.ndarray] = []  # what came before that: mostly his own voice, but maybe a quiet "don't"
         self._votes = deque(maxlen=6)
+        self._over: deque[tuple[np.ndarray, bool]] = deque(maxlen=RECENT)  # the frames while he last talked, and whether each was louder than he can be
         self._new_stretch = True
         self._spoken_frames = 0       # frames since Jarvis started this stretch of speech
         self._frames: queue.Queue = queue.Queue(maxsize=50)
@@ -530,6 +554,7 @@ class BargeIn:
                 self._new_stretch = False
                 self._votes.clear()
                 self._lead.clear()
+                self._over.clear()
                 self._spoken_frames = 0
                 self._shush.reset()
             self._spoken_frames += 1
@@ -573,6 +598,7 @@ class BargeIn:
         self._levels.append((mic_level, out, needed))
         # Someone may be talking: the quieter bits between their loud ones aren't echo to learn from.
         self._since_loud = 0 if loud else self._since_loud + 1
+        self._over.append((frame, loud))
         if out > 0.01 and not settling and self._since_loud > 8:
             # Mostly Jarvis's own voice. Follow the loudest echo of the last second, not the average:
             # speech has gaps, and learning from those made his next loud word look like the user.
@@ -583,6 +609,21 @@ class BargeIn:
             elif len(self._ratios) == self._ratios.maxlen:
                 self.echo_gain += (max(peak, self._least_gain) - self.echo_gain) * 0.1
         return loud and not settling
+
+    def began(self) -> np.ndarray | None:
+        """The frame in which someone began to talk just before he had finished, too late or too quietly to cut in on him. None if nobody did.
+        Without this their first word was lost: "update yourself" came out as "yourself"."""
+        over = list(self._over)
+        self._over.clear()  # it is told once
+        first, loud, gap = None, 0, 0
+        for frame, hit in reversed(over):
+            if hit:
+                first, loud, gap = frame, loud + 1, 0
+            else:
+                gap += 1
+                if gap > BEGAN_GAP:
+                    break
+        return first if loud >= 2 else None
 
     def false_alarm(self):
         """The last interruption was Jarvis hearing himself: this room echoes more than it had learnt."""
@@ -627,9 +668,9 @@ class BargeIn:
 _ONE_ALEF = str.maketrans("أإآىة", "ااايه")  # letters that are written either way in Arabic
 
 
-def is_echo(text: str, said) -> bool:
+def is_echo(text: str, said, alike: float = 0.8) -> bool:
     """True if text is a piece of the sentences Jarvis was just saying: he heard himself.
-    Allows for small mishearings ("Righto" for "Right away")."""
+    Allows for small mishearings ("Righto" for "Right away"), and for bigger ones with a lower `alike`."""
     def words_of(t: str) -> list[str]:
         t = unicodedata.normalize("NFD", t.lower().translate(_ONE_ALEF)).replace("ß", "ss")
         t = re.sub("[\u0300-\u036f\u064b-\u065f\u0640]", "", t)  # accents, and the vowels of Arabic
@@ -642,7 +683,7 @@ def is_echo(text: str, said) -> bool:
         words = words_of(sentence)
         for i in range(len(words)):
             rest = "".join(words[i:])
-            if SequenceMatcher(None, joined, rest[:len(joined)], autojunk=False).ratio() >= 0.8:
+            if SequenceMatcher(None, joined, rest[:len(joined)], autojunk=False).ratio() >= alike:
                 return True
     return False
 

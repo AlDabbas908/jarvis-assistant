@@ -97,8 +97,8 @@ no sign-in and no microphone.
 ## Making a release
 
 Make it in the public repository, never in a private one with your own examples and names in it. First write what is new in `installer/release-notes.md`: it is the text of
-the release, and he tells people the lines that begin with `-` after an update, so what isn't new begins with `+`. Then on GitHub: Actions, release, Run workflow, with a version such as `1.0.0`. It makes the installers (`installer/build.py`), installs, starts, updates and removes
-him on a real Windows machine, lets the release people have now update itself to it (`tests/live_update.py`), and in a public repository tries it on Macs too, then leaves a **draft** on the releases page. People get it once you press Publish.
+the release, and he tells people the lines that begin with `-` after an update, so what isn't new begins with `+`. Then make an empty draft, so that the release is in your name and not in that of GitHub's robot: open `https://github.com/OWNER/NAME/releases/new?tag=v1.0.0&title=Jarvis%201.0.0` with the right names and version, and press Save draft. Then on GitHub: Actions, release, Run workflow, with a version such as `1.0.0`. It makes the installers (`installer/build.py`), installs, starts, updates and removes
+him on a real Windows machine, lets the release people have now update itself to it (`tests/live_update.py`), and in a public repository tries it on Macs too, then fills in that **draft**. People get it once you press Publish.
 
 The packages and their exact versions are in `installer/*.txt`. After changing `requirements.txt`, run `installer/lock.sh`; a test fails until you do.
 No package, voice or speech model is in a release: each comes from its own site, under its own licence, when he is installed.

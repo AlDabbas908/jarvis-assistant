@@ -22,10 +22,12 @@ _MIN_NEXT = 40    # later sentences are grouped up to about this length: fewer, 
 
 
 class SpeechStream:
-    def __init__(self, clean=None):
+    def __init__(self, clean=None, hold=None):
+        """hold(sentence): whether to say this one, and all after it, only once the whole answer has been looked at."""
         from .brain import clean_for_speech
 
         self.clean = clean or clean_for_speech
+        self.hold, self._held = hold, False
         self._buf = ""
         self._q: queue.Queue = queue.Queue()
         self._lock = threading.Lock()
@@ -38,7 +40,8 @@ class SpeechStream:
             if self.closed:
                 return
             self._buf += delta
-            self._drain(final=False)
+            if not self._held:
+                self._drain(final=False)
 
     @property
     def begun(self) -> bool:
@@ -68,6 +71,9 @@ class SpeechStream:
             else:
                 piece = self._take()
                 if piece is None:
+                    return
+                if self.hold and self.hold(piece):
+                    self._buf, self._held = piece + self._buf, True
                     return
             said = self.clean(piece)
             if said:

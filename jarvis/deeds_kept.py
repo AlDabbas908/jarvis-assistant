@@ -373,6 +373,31 @@ class PageWatches(Keyed):
         p._wake.set()
 
 
+class ScreenWatches(Keyed):
+    """The windows he watches (on_watch.py)."""
+    name = "screen_watch"
+    WHAT = ("id", "asked", "words", "heard", "called", "window", "exe", "title", "until", "acts", "each")
+
+    def read(self, brain):
+        w = getattr(brain, "on_watch", None)
+        return {x["id"]: {k: copy.deepcopy(x[k]) for k in self.WHAT if k in x} for x in w.going()} if w else None
+
+    def words(self, key, was, now):
+        called = (now or was)["called"]
+        return (f"started watching {called} for you", "I've stopped watching it.") if now else (f"stopped watching {called}", "I'm watching it again.")
+
+    @staticmethod
+    def same(now, left) -> bool:
+        return (now is None) == (left is None)
+
+    def write(self, brain, key, value):
+        w = brain.on_watch
+        if value:
+            w.again(value)
+        else:
+            w.forget(lambda x: x["id"] == key)
+
+
 class ShownTasks(Keyed):
     """What the user has shown him how to do."""
     name = "shown"
@@ -566,6 +591,34 @@ class RepeatList(Keyed):
         brain.repeats.put(key, value)
 
 
+class OneJobList(Keyed):
+    """Jobs set to be done once, at a later time (one_job.py)."""
+    name = "one_job"
+
+    def read(self, brain):
+        return brain.one_jobs.snapshot() if getattr(brain, "one_jobs", None) else None
+
+    def told(self, before, after, now):
+        return super().told({k: v for k, v in before.items() if k in after or datetime.fromisoformat(v["due"]) > now}, after, now)  # one that has begun wasn't cancelled
+
+    def words(self, key, was, now):
+        from .repeats import _said_back
+
+        is_ = now or was
+        called, at = _said_back(is_["what"]), _on(datetime.fromisoformat(is_["due"]), datetime.now())
+        if not was:
+            return f"set a job for later: {called}, {at}", "That job is off."
+        if not now:
+            return f"cancelled a job for later: {called}", f"That job is set again, {at}."
+        return f"moved a job to {re.sub(r'^at ', '', at)}: {called}", f"That job is {_on(datetime.fromisoformat(was['due']), datetime.now())} again."
+
+    def write(self, brain, key, value):
+        try:
+            brain.one_jobs.put(key, value)
+        except ValueError as e:
+            raise ActionError(str(e)) from e
+
+
 class LaterList(Keyed):
     """Messages set to go at a later time. What they say isn't written down here."""
     name, kept = "later", False
@@ -738,7 +791,7 @@ class Jobs(Kept):
 
     def read(self, brain):
         o = self.of(brain)
-        return {str(j.get("asked", "")) + str(j.get("topic") or j.get("name") or ""): j["state"] in ("waiting", "running") for j in list(o.jobs)} if o else None
+        return {str(j.get("asked", "")) + str(j.get("topic") or j.get("name") or ""): j["state"] in ("waiting", "running") for j in list(o.jobs) if not o.held(j)} if o else None
 
     def told(self, before, after, now):
         for key, going in after.items():
@@ -761,12 +814,14 @@ def _using(one: str):
 
 KEPT = [
     WelcomeSettings(),
-    ReminderList(), RepeatList(), LaterList(), TripList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
+    ReminderList(), RepeatList(), OneJobList(), LaterList(), TripList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
+    Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
+    Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
     Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
     Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
 ]
@@ -1045,10 +1100,20 @@ def _memory(brain, how):
     return said
 
 
+def _correction(brain, how):
+    if not brain.corrections or not brain.corrections.put(how["was"], [c["id"] for c in how["now"]]):
+        raise ActionError(CHANGED)
+def _inbox(brain):
+    if not brain.inbox:
+        raise ActionError("Sorting your inbox is switched off in my settings. They are in the folder I put them in.")
+    return brain.inbox
+
+
 HOW = {
     **{k.name: k.undo for k in KEPT},
     "helpers": lambda b, h: b.helpers.show(h["was"]),
     "downloads": lambda b, h: b.downloads.undo(h),
+    "inbox": lambda b, h: _inbox(b).undo(h),
     "restore_recording": lambda b, h: b.recordings.files.undo(h),
     "calendar_add": lambda b, h: _outlook(b).undo_add(h["now"]),
     "calendar_delete": lambda b, h: _outlook(b).undo_delete(h["was"]),
@@ -1056,7 +1121,7 @@ HOW = {
     "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
     "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
-    "selection": _selection, "copied": _copied, "memory": _memory,
+    "selection": _selection, "copied": _copied, "memory": _memory, "correction": _correction,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
     "forget_playlist": lambda b, h: _playlists(b).forget(h["uri"], h["name"]),
     "playlist_songs": lambda b, h: _playlists(b).put_back(h["uri"], h["was"], h["now"]),
@@ -1069,7 +1134,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "own_sound", "page_watch", "shown", "repeat", "later", "trip", "leave", "place", "orders", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "repeat", "one_job", "later", "trip", "leave", "place", "orders", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

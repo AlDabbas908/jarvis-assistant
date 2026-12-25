@@ -29,6 +29,10 @@ class ChromeError(RuntimeError):
     """Something Jarvis can say out loud."""
 
 
+class WindowOpen(ChromeError):
+    """The user has its window open, so there is no looking now."""
+
+
 class WindowClosed(ChromeError):
     """They closed the window they were to sign in in."""
 
@@ -240,9 +244,10 @@ class OwnChrome:
                     p.terminate()
 
     @contextmanager
-    def page(self, patient: bool = False, keep: str = ""):
+    def page(self, patient: bool = False, keep: str = "", spare: bool = False):
         """A tab to read with, in a Chrome that shows no window and closes again afterwards.
         patient: it's for something in the background, which leaves a sign-in window alone. See `wanted`.
+        spare: it takes its turn like anyone, but leaves a window the user has open alone: raises WindowOpen.
         keep: a name for the page, for whoever will want it again soon. If they set page.keep before they are done, it stays
         open for KEEP_SECONDS, and the next to ask by that name gets it as it was left, with page.kept true."""
         try:
@@ -250,8 +255,8 @@ class OwnChrome:
         except ImportError:
             raise ChromeError("I'm missing a part I need for that. Run pip install -r requirements.txt, then restart me.") from None
         with self._turn(patient):
-            if patient and self._open_now():
-                raise ChromeError(OPEN_ALREADY)
+            if (patient or spare) and self._open_now():
+                raise WindowOpen(OPEN_ALREADY)
             p, page = self._take(keep)
             if not page:
                 self._close_window()

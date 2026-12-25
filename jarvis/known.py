@@ -378,10 +378,13 @@ def _watch_rows(b):
     mail, chats, pages = _at(b, "actions.mail_alerts"), _at(b, "actions.messages.chats.alerts"), b.pages
     return [_row(_id("mail", p["name"]), f"Emails from {p['name']}", _day(p["since"].isoformat())) for p in (mail.people if mail else [])] + \
            [_row(_id("chat", p["name"]), f"WhatsApp messages from {p['name']}") for p in (chats.people if chats else [])] + \
-           [_row(_id("page", w["id"]), f"{w.get('what') or w.get('title') or 'A web page'} ({w['url']})") for w in (pages.items if pages else [])]
+           [_row(_id("page", w["id"]), f"{w.get('what') or w.get('title') or 'A web page'} ({w['url']})") for w in (pages.items if pages else [])] + \
+           [_row(_id("window", w["id"]), f"{w['called']}: {w['words']}", _day(w["asked"])) for w in (b.on_watch.items if b.on_watch else [])]
 
 
 def _drop_watches(b, ids):
+    if b.on_watch:
+        b.on_watch.forget(lambda w: _id("window", w["id"]) in ids)
     mail, chats, pages = _at(b, "actions.mail_alerts"), _at(b, "actions.messages.chats.alerts"), b.pages
     for it, kind in ((mail, "mail"), (chats, "chat")):
         if it and any(_id(kind, p["name"]) in ids for p in it.people):
@@ -420,11 +423,23 @@ def _drop_gatherings(g, ids):
         g._save()
 
 
+def _drop_answers(a, ids):
+    with a._lock:
+        a.items = [q for q in a.items if q.key not in ids]
+        a._save()
+
+
 def _drop_playlists(m, ids):
     for p in [p for p in m.made if _id(p.uri) in ids]:
         m.made.remove(p)
     if m.path:
         m.path.write_text(json.dumps([vars(p) for p in m.made], ensure_ascii=False), encoding="utf-8")
+
+
+def _drop_one_jobs(jobs, ids):
+    for i in [i for i in jobs.items if i.id in ids]:
+        jobs._cancel(i)
+        jobs._gone.pop(i.id, None)
 
 
 def _drop_later(later, ids):
@@ -475,10 +490,12 @@ def _wipe_school(b):
     for t in _toddles(b):
         t._data = None
         t.file.unlink(missing_ok=True)
+    if getattr(b, "marks", None):
+        b.marks.forget()
 
 
-JOBS = (("research", "Looked into", "topic"), ("reviser", "Worked on", "name"), ("lessons", "Lesson notes:", "subject"), ("skills", "Ran a skill:", "request"),
-        ("plugins", "Used a plugin:", "request"), ("vault_maker", "Made a vault:", "subject"))
+JOBS = (("research", "Looked into", "topic"), ("reviser", "Worked on", "name"), ("lessons", "Lesson notes:", "subject"), ("skills", "Ran a skill:", "request"), ("errands", "Did a job:", "title"),
+        ("plugins", "Used a plugin:", "request"), ("vault_maker", "Made a vault:", "subject"), ("maker", "Made a file:", "heard"))
 
 
 def _job_rows(b):
@@ -613,6 +630,9 @@ K = Kind
 KINDS = (
     K("facts", "you", "What I've picked up about you", "Lasting things you mentioned while talking to me, in your own words.", "", (".jarvis_memory.json",),
       _fact_rows, _drop_facts_or_waiting, _wipe_facts, part="facts", unit="thing"),
+    K("corrections", "you", "What you've corrected", "“Stop showing me that.” What I do differently since, and what you said.", "corrections", (".jarvis_corrections.json",),
+      lambda c: [_row(x.id, f"{x.spoken} (“{x.said}”)", _day(x.at)) for x in reversed(c.items)], lambda c, ids: c.remove(ids), part="corrections", unit="correction",
+      note="I go back to doing it as before."),
     K("notes", "you", "What you told me to remember", "Your notes.md: names, places and whatever you said “remember” about.", "", (),
       _note_rows, _drop_notes, at=lambda b: [b.notes.path], part="notes", unit="line"),
     K("people", "you", "People you message", "Numbers and usernames I found or you gave me, in contacts.md.", "actions.messages.contacts", (),
@@ -651,6 +671,9 @@ KINDS = (
     K("repeats", "asked", "Jobs that repeat", "What I do or say by myself at set times.", "repeats", (".jarvis_repeats.json",),
       lambda r: [_row(j.id, j.what, f"Next {_time(j.due)}" if j.due else "") for j in r.items], lambda r, ids: r.take_in(dict.fromkeys(ids)), part="jobs", unit="job",
       note="I stop doing these."),
+    K("one_jobs", "asked", "Jobs for later", "What I do by myself once, at a time you set, and what came of the last ones.", "one_jobs", (".jarvis_one_jobs.json",),
+      lambda o: [_row(i.id, i.what, _time(i.due) if i.state in ("asking", "waiting", "missed") else "Done" if i.state == "done" else "Not done" if i.state == "failed" else "On it now") for i in o.items], _drop_one_jobs, unit="job",
+      note="Those still to come won't be done."),
     K("later", "asked", "Messages waiting to go", "Set to be sent at a later time.", "later", (".jarvis_later.json",),
       lambda x: [_row(i.id, f"{i.called[:1].upper()}{i.called[1:]}: {i.text}", _time(i.due)) for i in x.items], _drop_later, part="later", unit="message", note="These won't be sent."),
     K("trackers", "asked", "What I track for you", "Lists such as your applications, with their dates and steps.", "trackers", (".jarvis_trackers.json",),
@@ -662,13 +685,17 @@ KINDS = (
       lambda t: [_row(x["id"], x["place"], _day(x["start"]) if x.get("start") else "") for x in t.trips], _drop_trips, unit="trip"),
     K("gatherings", "asked", "Times you're arranging", "Who you asked, and what they answered.", "actions.gather", (".jarvis_find_time.json",),
       lambda g: [_row(_id(x.what, x.asked_at, x.words), f"{x.name[:1].upper()}{x.name[1:]} with {', '.join(p.name for p in x.guests)}", _day(x.asked_at)) for x in g.items], _drop_gatherings, unit="plan"),
+    K("answers", "asked", "Answers I'm waiting for", "What I asked someone for you on WhatsApp, and when I follow up.", "actions.answers", (".jarvis_answers.json",),
+      lambda a: [_row(q.key, f"{q.name}, about {q.topic}", _day(q.sends[0].at) if q.sends[0].at else "") for q in a.items], _drop_answers, unit="question", note="I stop waiting and following up."),
     K("routines", "asked", "Routines", "Jobs I learned from you, or saw you ask for more than once.", "pipelines", (), _routine_rows, _drop_routines, _wipe_routines,
       at=lambda b: [b.pipelines.path], unit="routine"),
     K("shown", "asked", "Jobs you showed me", "The steps of what I watched you do.", "shown", (".jarvis_shown.json",),
       lambda s: [_row(t.id, t.name, _day(t.made)) for t in s.items], _drop_shown, _wipe_shown, unit="job"),
     K("layouts", "asked", "Window layouts", "Which windows went where, and the pages in them.", "workspaces", (".jarvis_layouts.json",),
       lambda w: [_row(_id(k), k) for k in w.layouts], _drop_layouts, unit="layout"),
-    K("watches", "asked", "Who and what I watch for", "People whose messages I speak up about, and web pages.", "", (".jarvis_mail_watch.json", ".jarvis_whatsapp.json", ".jarvis_page_watch.json"),
+    K("own_monitor", "asked", "My own monitor", "Which one you gave me to work on.", "actions.screen.own", (".jarvis_own_monitor.json",),
+      lambda o: [_row("monitor", o.kept.get("said") or o.kept["name"])] if o.kept else [], lambda o, ids: o.forget(), unit="monitor"),
+    K("watches", "asked", "Who and what I watch for", "People whose messages I speak up about, web pages and windows.", "", (".jarvis_mail_watch.json", ".jarvis_whatsapp.json", ".jarvis_page_watch.json", ".jarvis_screen_watch.json"),
       _watch_rows, _drop_watches, unit="watch"),
     K("topics", "asked", "What your newspaper follows", "Topics you asked for.", "paper", (".jarvis_paper.json",), lambda p: [_row(_id(t), t) for t in p.kept["topics"]], _drop_topics, unit="topic"),
     K("needle", "asked", "Your needle", "The playlist for “drop my needle”.", "needle", (".jarvis_needle.json",), lambda n: [_row(_id(n.playlist), n.playlist)] if n.playlist else [], _drop_needle, unit="playlist",
@@ -681,13 +708,13 @@ KINDS = (
 
     K("orders", "found", "Parcels and subscriptions", "From the order emails in your mailbox.", "orders", (".jarvis_orders.json",), _order_rows, _drop_orders, _wipe_orders, unit="order",
       note="Ask about a parcel again and I read your order emails again."),
-    K("school", "found", "Your schoolwork", "The last I read from Toddle: homework, lessons and tests.", "", (".jarvis_toddle.json", ".jarvis_ia_dates.json"), wipe=_wipe_school,
+    K("school", "found", "Your schoolwork", "The last I read from Toddle: homework, lessons and tests, and which marks and comments I have told you about.", "", (".jarvis_toddle.json", ".jarvis_ia_dates.json", ".jarvis_marks.json"), wipe=_wipe_school,
       note="I read it again when you next ask. Sign out below to stop that."),
     K("ias", "found", "Your IAs", "Topics, drafts, dates and steps.", "", (".jarvis_ias.json",), wipe=lambda b: _wipe_ias(b), count=lambda b: sum(map(len, b.ias.kept.values())) if b.ias else 0,
       note="Your documents stay where they are."),
     K("quiz", "found", "Quiz results", "How you did in each topic.", "quiz", (".jarvis_quiz.json",), wipe=_wipe_quiz, count=lambda q: sum(map(len, q.record.topics.values()))),
     K("jobs", "found", "Longer jobs", "What you had me research, write or run.", "",
-      (".jarvis_research.json", ".jarvis_revisions.json", ".jarvis_lessons.json", ".jarvis_skills.json", ".jarvis_plugins.json", ".jarvis_vault_jobs.json"), _job_rows, _drop_jobs, unit="job",
+      (".jarvis_research.json", ".jarvis_revisions.json", ".jarvis_lessons.json", ".jarvis_skills.json", ".jarvis_errands.json", ".jarvis_plugins.json", ".jarvis_vault_jobs.json", ".jarvis_making.json"), _job_rows, _drop_jobs, unit="job",
       note="The documents I made stay where they are."),
     K("projects", "found", "Your Claude projects", "The last I read of each, and the ideas I drew.", "", (".jarvis_projects.json",), wipe=_wipe_projects,
       count=lambda b: len(b.room.shots) + len(b.room.previews) if b.room else 0),
@@ -710,6 +737,7 @@ BY_KEY = {k.key: k for k in KINDS}
 PLAIN = {
     ".jarvis_app_icon.json": "where his icon was put", ".jarvis_carried.json": "that earlier settings were kept", ".jarvis_briefed": "the day of the last good morning", ".jarvis_captions.json": "a setting", ".jarvis_changes.json": "changes to himself",
     ".jarvis_chess.json": "the game on the board", ".jarvis_citations.json": "which style", ".jarvis_clips.json": "a setting", ".jarvis_gestures.json": "a setting",
+    ".jarvis_doing.json": "what he is doing at this moment, until it is done", ".jarvis_morning.json": "which sign-ins worked, and when",
     ".jarvis_guide.json": "which features were used, by name", ".jarvis_headsup.json": "settings, and which heads-ups were given: read again from the calendar",
     ".jarvis_health.json": "which trouble was mentioned", ".jarvis_lights.json": "how the lights were", ".jarvis_mapbox": "the key for the traffic",
     ".jarvis_microphone.json": "how loud the room is", ".jarvis_needs.json": "what was waved away today", ".jarvis_needle.json": "which playlist the record player starts", ".jarvis_project_messages.json": "whether to ask before a message",
@@ -741,7 +769,7 @@ LEAVES = (
          ("claude.ai", "code.claude.com"), _has("services.claude")),
     Goes("WhatsApp, Discord and Outlook", "Messages and emails you send, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "discord.com"),
          lambda b: bool(_at(b, "actions.messages") or _at(b, "actions.outlook"))),
-    Goes("Toddle", "Your sign-in there, as if you opened it yourself. I only read.", "When you ask about school, and to warn you before something is due.", ("web.toddleapp.com",), _has("actions.toddle")),
+    Goes("Toddle", "Your sign-in there, as if you opened it yourself, and a file you have me hand in.", "When you ask about school, every hour for new marks, and to warn you before something is due. A file only goes once you've said yes.", ("web.toddleapp.com",), _has("actions.toddle")),
     Goes("Your other computer", "What the page marks as shared. It goes there through Syncthing, encrypted.", "While your memory is shared.", (), _has("shared.link")),
     Goes("Your phone", "What we say to each other there, through Tailscale. Alerts pass through Apple or Google, who can't read them.", "While a phone is connected.", ("login.tailscale.com",), _has("phone.phones")),
     Goes("Open-Meteo", "Where you want the weather for, as a town or a point on the map.", "For the weather, a few times an hour.", ("api.open-meteo.com", "geocoding-api.open-meteo.com"), _has("weather")),
@@ -750,7 +778,7 @@ LEAVES = (
     Goes("OpenStreetMap and Mapbox", "Addresses you save, and where a drive starts and ends.", "When you ask when to leave.", ("nominatim.openstreetmap.org", "api.mapbox.com", "account.mapbox.com"), _has("leaving")),
     Goes("Google News and newspapers", "Topics your paper follows and countries you ask about.", "When you ask for your paper or the news.", ("news.google.com", "feeds.bbci.co.uk", "www.jordannews.jo"),
          lambda b: bool(_at(b, "paper") or _at(b, "globe"))),
-    Goes("Wikipedia, Openverse and YouTube", "What you want pictures or a video of.", "When you ask to see something.",
+    Goes("Wikipedia, Openverse and YouTube", "What you want pictures or a video of.", "When you ask to see something, or for slides with pictures.",
          ("en.wikipedia.org", "commons.wikimedia.org", "api.openverse.org", "www.youtube.com", "youtu.be", "www.youtube-nocookie.com"), _has("pictures")),
     Goes("LRCLIB", "The title and artist of the song that's on.", "When you ask for the lyrics.", ("lrclib.net",), _has("stage.lyrics")),
     Goes("Spotify", "Songs you ask for and playlists you want made. The app sends them, as when you press play.", "When you ask.", ("open.spotify.com", "www.spotify.com"), _has("actions")),
@@ -764,7 +792,7 @@ LEAVES = (
 OTHER_HOSTS = {
     **dict.fromkeys(("schemas.microsoft.com", "schemas.openxmlformats.org", "www.w3.org"), "a name inside a file format"),
     **dict.fromkeys(("learn.microsoft.com", "support.microsoft.com", "openrgb.org", "example.com"), "mentioned, or opened in the browser as help"),
-    **dict.fromkeys(("files.pythonhosted.org", "media.githubusercontent.com"), "where his voices and models are fetched from, once"),
+    **dict.fromkeys(("files.pythonhosted.org", "media.githubusercontent.com", "huggingface.co"), "where his voices and models are fetched from, once"),
     **dict.fromkeys(("classroom.google.com", "drive.google.com", "mail.google.com", "maps.google.com", "translate.google.com", "www.amazon.com", "www.facebook.com", "www.google.com", "www.instagram.com",
                      "www.linkedin.com", "www.netflix.com", "www.reddit.com", "www.tiktok.com", "www.twitch.tv", "www.wikipedia.org", "x.com"), "opened in the user's browser, when they say so"),
 }

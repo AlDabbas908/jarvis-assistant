@@ -7,6 +7,7 @@
 - He has to be running. What comes due during a game, a quiz or a conversation is done straight afterwards. Up to an hour
   late he just does it. Later than that, as after a night with the PC off, he asks whether to do it now, once however many
   times it was missed, and not at all once the next time is nearer than the one that was missed.
+- A job for one time only ("pause the music in ten minutes", "at eleven, turn everything off") is one of these too, and is gone once done.
 - Kept in workspace/.jarvis_repeats.json. Setting, listing, changing and stopping them needs no model, except for wordings
   that take one, which come back here as the `repeat` action (see act).
 """
@@ -24,7 +25,7 @@ from pathlib import Path
 from .commands import classify
 from .reminders import Reminder, _was, _yours, minutes_past, say_when, tidy
 from .wake_up import described, film
-from .schedule import FRIDAY, RECURS, SHORTEST, WHEN, Rule, adjust, following, in_words, read
+from .schedule import FRIDAY, RECURS, SHORTEST, WHEN, Rule, adjust, following, in_words, is_once, once, read
 
 LATE_OK = timedelta(hours=1)           # up to this late, a job is simply done
 LATE_ROUND = timedelta(minutes=10)     # one that goes on all day is left out when it is later than this: another is coming
@@ -97,6 +98,7 @@ class Job:
     paused: bool = False
     skip: str = ""            # days it is to be left out, as ISO dates, or single times of it
     ignored: int = 0          # offers in a row to do a missed one that got no yes
+    theirs: str = ""          # for "do": what the user said when they set it, word for word. `what` may be a model's version of that
     home: str = ""            # the computer it was set on, once the user's two computers share these (shared.py)
 
     @property
@@ -127,6 +129,8 @@ class Repeats:
         self.items: list[Job] = []
         self.on = None                    # the job being done now
         self.card: dict | None = None
+        self.own_words = lambda: ""       # what the user is saying now, for `theirs`. "" when it may not be them
+        self.unasked = lambda: False      # whether he may be sending without asking when it comes to that (always_allow.py)
         self.last_request = lambda: None  # what the user last asked for, for "do that every Sunday"
         self.single = None                # the Reminders that come once (reminders.py), for "cancel my alarm" with one of each
         # What main fills in, once there is a voice:
@@ -144,6 +148,7 @@ class Repeats:
         self.where = lambda home: ""        # the other computer, "your Mac", if that is where a job is done
         self.asking = lambda: None        # the question an action is waiting on (a Pending), if it's about sending something
         self._open: tuple[str, object, datetime] | None = None  # his own question: (kind, what it is about, when)
+        self._gone: dict[str, Job] = {}    # jobs for once that were missed, till he is told whether to do them now
         self._about: tuple[str, datetime] | None = None         # the job last talked about, for "make it 7"
         self._sending: tuple | None = None                      # (Pending, job, when asked, whether they were away)
         self._unheard: list[tuple[Job, str]] = []               # done while they were away, with what he said
@@ -242,7 +247,7 @@ class Repeats:
         """For the prompts."""
         if not self.items:
             return ""
-        return "What the user has asked you to do again and again, by yourself (the `repeat` action changes these): " + "; ".join(
+        return "What the user has asked you to do by yourself, again and again or once at a later time (the `repeat` action stops and changes these): " + "; ".join(
             f"{in_words(j.rule)}: {self._called(j)}{' (paused)' if j.paused else ''}" for j in self.items[:20]) + "."
 
     @staticmethod
@@ -347,18 +352,24 @@ class Repeats:
             return f"I have that one already, {self.user}: {in_words(rule)}."
         if len(self.items) >= MOST:
             return f"You have {MOST} of these already, {self.user}. Cancel one first."
-        job = Job(uuid.uuid4().hex[:8], what, rule, kind, due.isoformat(), self.now().isoformat())
+        job = Job(uuid.uuid4().hex[:8], what, rule, kind, due.isoformat(), self.now().isoformat(), theirs=self.own_words() if kind == "do" else "")
         alone = not self.items
         self.items.append(job)
         self._touch(job)
+        if is_once(rule):
+            said = f"{_cap(say_when(due, self.now()))}, I'll {_lower(_said_back(what))}." if re.match(rf"{_DO}\b", what, re.I) else f"{_cap(say_when(due, self.now()))}, I'll see to this: {_lower(_said_back(what))}."
+            return said + (f" I'll ask you before anything goes{self._unless()}." if sends(what) else "")
         words = in_words(rule) + ("" if rule.minutes else f", starting {self._first(due)}")
         said = f"I'll wake you {words}{described(what)}, {self.user}." if kind == "alarm" else f"I'll remind you {words}: {what}." if kind == "reminder" else \
             f"{_cap(words)}, I'll {_lower(_said_back(what))}." if re.match(rf"{_DO}\b", what, re.I) else f"{_cap(words)}, I'll answer this: {_lower(_said_back(what))}."
         if kind == "do" and sends(what):
-            said += " I'll ask you each time before anything goes."
+            said += f" I'll ask you each time before anything goes{self._unless()}."
         if alone:
             said += " I have to be running for it. If I'm not, I'll say so when I'm back."
         return said
+
+    def _unless(self) -> str:
+        return ", unless always allow is still on then" if self.unasked() else ""
 
     def take_on(self, rule: Rule, what: str) -> tuple[str, str]:
         """A job he offered himself (habits.py) and was told to do: what to say, and its id if it was set."""
@@ -409,6 +420,9 @@ class Repeats:
                 return None
             self._open = None
             there = [j for j in self.items if j.id in about]
+            for j in [self._gone[i] for i in about if i in self._gone and not any(x.id == i for x in there)]:
+                self.items.append(j)  # done now, and gone after it
+                there.append(j)
             for j in there:
                 j.ignored = 0
             self._due_now = [*self._due_now, *(j.id for j in there)]
@@ -601,9 +615,13 @@ class Repeats:
         if not due:
             return f"That's over already, {self.user}, so I've left it as it was."
         job.rule, job.due, job.what, job.ignored = rule, due.isoformat(), what or job.what, 0
+        if what:
+            job.theirs = self.own_words()
         self._touch(job)
+        if is_once(rule):
+            return f"Changed, {self.user}: {self._short(job, 20)}, {say_when(due, self.now())}."
         return f"Changed, {self.user}. {_cap(in_words(rule))}: {self._short(job, 20)}. Next is {self._first(due)}." + (
-            " I'll ask you each time before anything goes." if what and sends(what) else "")
+            f" I'll ask you each time before anything goes{self._unless()}." if what and sends(what) else "")
 
     def _listed(self, found: list[Job], kind: str = "job") -> str:
         if not found:
@@ -629,6 +647,16 @@ class Repeats:
                 raise NotUnderstood("That's one of my repeating jobs already, so I haven't set another.")
             do, now = do.strip().lower() or "add", self.now()
             t = minutes_past(tidy(when))
+            if do == "once":
+                try:
+                    at = datetime.fromisoformat(when.strip()).replace(tzinfo=None)
+                except ValueError:
+                    raise NotUnderstood("I didn't catch when to do that.") from None
+                if not what.strip():
+                    raise NotUnderstood("I didn't catch what to do then.")
+                if at <= now:
+                    raise NotUnderstood("That time has gone by already.")
+                return self._add(once(at), what)
             if do == "add":
                 what, style = film(what)
                 remind = _REMIND.fullmatch(tidy(what))
@@ -651,6 +679,14 @@ class Repeats:
                 return self._act_on(verb, found, all=everything)
             if len(found) != 1:
                 return self._act_on("stop", []) if not found else f"Which one, {self.user}: {_or([self._short(j) for j in found[:4]])}?"
+            if t and is_once(found[0].rule):
+                try:
+                    at = datetime.fromisoformat(when.strip()).replace(tzinfo=None)
+                except ValueError:
+                    raise NotUnderstood("I didn't catch when it should be instead.") from None
+                if at <= now:
+                    raise NotUnderstood("That time has gone by already.")
+                return self._put_right(found[0], once(at), what.strip())
             rule = adjust(found[0].rule, t, now, self.weekend(), found[0].kind == "alarm") if t else None
             if t and not rule:
                 raise NotUnderstood("I didn't catch when it should be instead.")
@@ -744,6 +780,7 @@ class Repeats:
         return f"While I was away, {self.user}, I was to remind you: {what}, {_was(due, self.now())}." if late else f"A reminder, {self.user}: {what}."
 
     def _offer(self, missed: list[tuple[Job, datetime]]):
+        self._gone = {j.id: j for j, _ in missed if is_once(j.rule)}  # these have no next time, so asking takes them off the list
         for job, _ in missed:
             job.ignored += 1
             self._advance(job)
@@ -763,7 +800,7 @@ class Repeats:
         """Have it done. The next time is set first, so one that brings him down isn't done again as he starts."""
         with self._lock:
             job.last, job.ignored = self.now().isoformat(), 0
-            if job.at and job.at <= self.now():
+            if job.at and job.at <= self.now() or not job.at and is_once(job.rule):
                 self._advance(job)
             else:
                 self._save()

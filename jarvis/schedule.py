@@ -207,6 +207,16 @@ def following(rule: Rule, after: datetime) -> datetime | None:
     return None
 
 
+def once(at: datetime) -> Rule:
+    """The rule of a job that is done one time only."""
+    at += timedelta(minutes=bool(at.second or at.microsecond))  # "in ten minutes" is never early
+    return Rule(at=[f"{at:%H:%M}"], days=list(range(7)), start=at.date().isoformat(), until=at.date().isoformat())
+
+
+def is_once(rule: Rule) -> bool:
+    return bool(rule.start and rule.start == rule.until and len(rule.at) == 1 and not rule.minutes)
+
+
 # ---------- words ----------
 def clock(at: str) -> str:
     if at in ("00:00", "23:59"):
@@ -226,6 +236,9 @@ def _th(n: int) -> str:
 
 def in_words(rule: Rule) -> str:
     """ "every Sunday at 6 PM"."""
+    if is_once(rule):
+        day = date.fromisoformat(rule.start)
+        return f"once, on {_WEEKDAYS[day.weekday()].capitalize()} {day.day} {day:%B} at {clock(rule.at[0])}"
     if rule.minutes:
         said = f"every {re.sub(r'^1 ', '', say_length(timedelta(minutes=rule.minutes)))}, between 7 AM and 11 PM"
     else:

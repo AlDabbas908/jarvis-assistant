@@ -21,6 +21,19 @@ class FakeScreen:
 
     def __init__(self):
         self.calls, self.at, self.esc, self.program = [], (10, 10), False, "chrome.exe"
+        self.last, self.new = float("-inf"), False  # when the user last did something, and whether it was a press not yet looked at
+
+    sees_his_own = True
+
+    def touch(self, at=None, press=False):
+        self.last, self.at, self.new = time.monotonic(), at or self.at, press or self.new
+
+    def pressed(self, *but):
+        was, self.new = self.new, False
+        return was
+
+    def idle(self): return time.monotonic() - self.last
+    def clear(self): self.calls.append(("clear",))
 
     def prepare(self): self.calls.append(("prepare",))
 
@@ -125,15 +138,196 @@ def test_a_yes_does_not_cover_a_different_step():
     assert not any(c[0] == "click" for c in s.screen.calls)
 
 
-def test_moving_the_mouse_stops_even_while_thinking():
-    s, _ = user(reply())
-    gate = threading.Event()
-    s.ask = lambda *a, **k: gate.wait(5) and reply("done", "x")
-    threading.Timer(0.1, lambda: setattr(s.screen, "at", (400, 400))).start()
+@pytest.fixture
+def quick(monkeypatch):
+    """The waits of a nudge, 20 times as short."""
+    for name in ("STILL", "MOST_STILL", "TOO_SOON", "SOON", "SAY_SO"):
+        monkeypatch.setattr(screen_mod, name, getattr(screen_mod, name) / 20)
+
+
+def nudged(s, *answers, how=lambda scr: scr.touch((400, 400))):
+    """The model, with the user at the mouse while it thinks about the first of its answers."""
+    model = Model(*answers)
+
+    def ask(*a, **k):
+        if not model.prompts:
+            how(s.screen)
+            time.sleep(0.1)
+        return model(*a, **k)
+    s.ask = ask
+    return model
+
+
+def test_a_nudge_pauses_and_he_looks_afresh(quick):
+    s, _ = user("")
+    seen = []
+    s.watch = lambda what, **d: seen.append(what)
+    model = nudged(s, reply("working", "", act("click", 5, 5, label="old")), reply("working", "", act("click", 9, 9, label="new")), reply("done", "There."))
+    r = s.run("anything")
+    assert (r.kind, r.text) == ("done", "There.")
+    assert [c for c in s.screen.calls if c[0] == "click"] == [("click", 19, 19, "left", 1)]  # what he was about to do is dropped
+    assert "the user used the computer themselves" in model.prompts[1] and "don't undo it" in model.prompts[1]
+    assert "the user used" not in model.prompts[0] and seen[:3] == ["look", "wait", "back"]
+    assert s.screen.calls.index(("clear",)) < s.screen.calls.index(("click", 19, 19, "left", 1))
+
+
+def test_he_does_nothing_while_the_user_is_busy_and_says_once_that_he_waits(quick):
+    s, _ = user("")
+    said, over = [], []
+    s.on_wait = lambda: said.append(1)
+
+    def busy(scr):
+        def go():
+            for i in range(20):
+                scr.touch((400 + i, 400), press=True)
+                time.sleep(0.03)
+            over.append(time.monotonic())
+        threading.Thread(target=go).start()
+    nudged(s, reply("working", "", act("click", 5, 5)), reply("working", "", act("click", 9, 9)), reply("done", "x"), how=busy)
+    click, at = s.screen.click, []
+    s.screen.click = lambda *a, **k: (at.append(time.monotonic()), click(*a, **k))
+    assert s.run("anything").kind == "done"
+    assert said == [1] and len(at) == 1 and at[0] - over[0] > screen_mod.STILL  # longer use, longer wait
+
+
+def test_taking_the_mouse_back_again_makes_him_wait_longer(quick):
+    s, _ = user("")
+    waits, wait = [], s._wait_for_the_user
+    s._wait_for_the_user = lambda: waits.append(wait()) or waits[-1]
+    looks = []
+
+    def ask(*a, **k):
+        looks.append(1)
+        if len(looks) < 4:
+            s.screen.touch((400 * (len(looks) % 2 + 1), 400))
+            time.sleep(0.1)
+        return reply("done", "x")
+    s.ask = ask
+    assert s.run("anything").kind == "done"
+    a, b, c = (w[0] for w in waits)
+    assert b > 1.5 * a and c > 1.5 * b
+
+
+def test_a_pause_costs_no_look_and_no_time(quick):
+    s, _ = user("", max_steps=1, max_seconds=0.2)
+    nudged(s, reply("done", "old"), reply("done", "new"))
+    assert s.run("anything").text == "new"
+
+
+def test_he_gives_up_when_the_user_goes_on_and_on(quick):
+    s, _ = user(reply("done", "x"), wait_seconds=0.3)
+    nudged(s, reply("done", "x"), how=lambda scr: setattr(scr, "idle", lambda: 0.0) or scr.touch((400, 400)))
+    r = s.run("anything")
+    assert r.kind == "stopped" and "left that job" in r.text and not s.running.is_set()
+
+
+@pytest.mark.parametrize("stop", [lambda s: setattr(s.screen, "esc", True), lambda s: s.stop()])
+def test_stopping_works_at_once_in_a_pause(stop):
+    s, _ = user("")
+    nudged(s, reply("done", "x"))
+    threading.Timer(0.3, lambda: stop(s)).start()
     started = time.monotonic()
     r = s.run("anything")
-    gate.set()
-    assert r.kind == "stopped" and "mouse" in r.text and time.monotonic() - started < 2
+    assert r.kind == "stopped" and r.text.startswith("Stopped") and time.monotonic() - started < 1
+
+
+def test_with_no_waiting_moving_the_mouse_ends_the_job():
+    s, _ = user("", wait_seconds=0)
+    nudged(s, reply("done", "x"))
+    r = s.run("anything")
+    assert r.kind == "stopped" and "taken the mouse" in r.text
+
+
+@pytest.mark.parametrize("press,kind", [(False, "done"), (True, "ask")])
+def test_a_yes_outlives_a_nudge_but_not_a_click(quick, press, kind):
+    s, _ = user("")
+    send = act("click", 5, 5, label="press Send to Omar")
+    nudged(s, reply("working", "", send), reply("working", "", send), reply("done", "Sent."), how=lambda scr: scr.touch((400, 400), press))
+    assert s.run("message Omar", granted="press Send to Omar").kind == kind
+    assert s.screen.calls.count(("click", 11, 11, "left", 1)) == (not press)
+
+
+def test_a_click_the_user_pulled_away_is_not_made_and_its_yes_stands(quick):
+    send = act("click", 5, 5, label="press Send to Omar")
+    s, model = user(reply("working", "", send), reply("working", "", send), reply("done", "Sent."))
+    click, tries = s.screen.click, []
+
+    def slips(*a, **k):
+        tries.append(a)
+        if len(tries) == 1:
+            s.screen.touch((400, 400))
+            raise screen_mod.Nudged
+        click(*a, **k)
+    s.screen.click = slips
+    r = s.run("message Omar", granted="press Send to Omar")
+    assert r.kind == "done" and len(tries) == 2 and sum("Send to Omar" in h for h in r.history) == 1
+
+
+def test_a_click_of_theirs_just_before_his_comes_first(quick):
+    send = act("click", 5, 5, label="press Send to Omar")
+    s, _ = user(reply("working", "", send))
+
+    def called_at(x, y):  # looking what is there takes a moment
+        s.screen.touch(press=True)
+        return "Send", "button"
+    s.called_at = called_at
+    assert s.run("message Omar", granted="press Send to Omar").kind == "ask"
+    assert not any(c[0] == "click" for c in s.screen.calls)
+
+
+def test_a_click_at_the_very_end_of_a_pause_counts(quick):
+    s, _ = user("")
+    send, clear = act("click", 5, 5, label="press Send to Omar"), s.screen.clear
+    s.screen.clear = lambda: (clear(), s.screen.calls.count(("clear",)) == 1 and s.screen.touch(press=True))
+    nudged(s, reply("working", "", send))
+    assert s.run("message Omar", granted="press Send to Omar").kind == "ask" and s.screen.calls.count(("clear",)) == 2
+
+
+@pytest.mark.parametrize("sees_his_own", [True, False])
+def test_a_press_during_his_own(quick, sees_his_own):
+    s, model = user(reply("working", "", act("keys", text="tab")), reply("working", "", act("wait")), reply("done", "x"))
+    s.screen.sees_his_own = sees_his_own
+    s.pc.press = lambda keys: s.screen.touch(press=True)
+    r = s.run("anything")
+    assert (screen_mod.USED_IT in " ".join(r.history)) is not sees_his_own
+
+
+def test_he_stops_in_the_middle_of_a_long_text(quick):
+    s, model = user(reply("working", "", act("type", text="word " * 40, label="write it"), act("click", 5, 5)), reply("done", "x"))
+    typed = s.pc.type_text
+
+    def type_text(text):
+        typed(text)
+        if len(s.pc.calls) == 2:
+            s.screen.touch(press=True)
+    s.pc.type_text = type_text
+    s.run("write")
+    assert [len(c[1]) for c in s.pc.calls] == [40, 40] and not any(c[0] == "click" for c in s.screen.calls)
+    assert "only the first 80 of its 200 letters" in model.prompts[1]
+
+
+def test_what_was_done_before_a_nudge_is_known(quick):
+    s, model = user(reply("working", "", act("open", text="Notepad", label="open Notepad")), reply("done", "x"))
+    opened = s.pc.open
+    s.pc.open = lambda what: (opened(what), threading.Timer(0.1, lambda: s.screen.touch((400, 400))).start())
+    r = s.run("write")
+    assert len(s.pc.calls) == 1 and r.history[0].startswith("open 'Notepad'") and r.history[1].startswith(screen_mod.USED_IT)
+
+
+def test_one_question_at_a_time_after_a_nudge(quick):
+    s, _ = user("")
+    going, most = [], []
+
+    def ask(*a, **k):
+        going.append(1)
+        most.append(len(going))
+        if len(most) == 1:
+            s.screen.touch((400, 400))
+            time.sleep(0.5)
+        going.pop()
+        return reply("done", "x")
+    s.ask = ask
+    assert s.run("anything").kind == "done" and most == [1, 1]
 
 
 def test_escape_and_stop():
@@ -157,6 +351,54 @@ def test_off_limits(program, step, ok):
     s.run("x")
     did = s.pc.calls or [c for c in s.screen.calls if c[0] == "click"]
     assert bool(did) is ok and ("not done" in model.prompts[1]) is not ok
+
+
+class Drawn(FakeScreen):
+    """A screen with something on it: `what()` says how far it has got."""
+    def __init__(self, what):
+        super().__init__()
+        self.what, self.looks = what, 0
+
+    def capture(self, path, max_width):
+        from PIL import Image, ImageDraw
+
+        self.looks += 1
+        img = Image.new("RGB", (1600, 900), "white")
+        n = self.what(self)
+        ImageDraw.Draw(img).rectangle((0, 0, 50 + 20 * n, 60), fill="black")
+        img.save(path)
+        return (1600, 900), (3200, 1800)
+
+
+def drawn(what, *replies, **kw):
+    s, model = user(*replies, **kw)
+    s.screen = Drawn(what)
+    return s, model
+
+
+def test_a_long_job_goes_on_while_it_gets_somewhere():
+    s, model = drawn(lambda screen: len([c for c in screen.calls if c[0] == "click"]), *[reply("working", "", act("click", 5, 5, label="next"))] * 60, reply("done", "All sixty are in."))
+    assert s.run("fill in sixty rows").text == "All sixty are in." and len(model.prompts) == 61
+
+
+def test_a_job_that_gets_nowhere_ends_soon():
+    s, model = drawn(lambda screen: 0, *[reply("working", "", act("click", 5, 5, label="next"))] * 60)
+    r = s.run("press next")
+    assert r.stuck and "getting me any further" in r.text and len(model.prompts) == 8
+    assert "gets you nowhere" in model.prompts[4] and "gets you nowhere" not in model.prompts[2]
+
+
+def test_waiting_for_something_to_load_asks_the_model_only_when_it_has(monkeypatch):
+    from jarvis.actions import screen as module
+
+    now = [0.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ScreenUser, "_sleep", lambda self, seconds: now.__setitem__(0, now[0] + seconds))
+    s, model = drawn(lambda screen: int(now[0] > 600), *[reply("working", "", act("wait", amount=5))] * 30)
+    s.max_steps = 16
+    s.run("wait for the export")
+    before = [p for p in model.prompts if "gets you nowhere" in p]
+    assert not before and now[0] > 600  # ten minutes of nothing, and he was still there
 
 
 def test_gives_up_after_max_steps():

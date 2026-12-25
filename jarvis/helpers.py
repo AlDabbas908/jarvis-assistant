@@ -13,8 +13,8 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "vault": "vault_maker"}
-LIVE = ("running", "waiting", "asking", "listening", "finishing")
+QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "errand": "errands", "vault": "vault_maker", "file": "maker"}
+LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
 
@@ -60,9 +60,18 @@ def _doing(kind, owner, j):
         return j.get("request") or name, f"Using {name}" if name else f"Choosing a {kind}", 0, 0
     if kind == "vault":
         return f"{j['subject']} vault", "Writing the notes" if j.get("of") else "Reading the files", j.get("done", 0), j.get("of", 0)
+    if kind == "file":
+        return j.get("title") or j["heard"], (at := j.get("at") or "getting started")[:1].upper() + at[1:], 0, 0
+    if kind == "errand":
+        now = next((p for p in j["parts"] if p["state"] == "doing"), None)
+        return j["title"], _brief(now["what"]) if now else "Checking it over" if all(p["state"] not in ("todo", "doing") for p in j["parts"]) else "Working on it", \
+            sum(p["state"] not in ("todo", "doing") for p in j["parts"]), len(j["parts"])
     if kind == "lesson":
         detail = {"listening": "Paused" if owner.paused else "Listening", "finishing": "Catching the last words"}.get(j["state"], "Writing up the notes")
         return j.get("subject") or "Lesson notes", detail, 0, 0
+    if kind == "watch":
+        n = len(j["done"])
+        return j["called"], f"Answered {n} time{'s' if n != 1 else ''}" if n else "Watching", 0, 0
     if kind == "page":
         return j.get("name"), "Checking the page" if j.get("checking") else "Finding the page", int(bool(j.get("checking"))), 2
     if kind == "storage":
@@ -75,6 +84,8 @@ def _doing(kind, owner, j):
 def _jobs(kind, owner):
     if kind in QUEUES:
         return owner.jobs
+    if kind == "watch":
+        return owner.items
     if kind == "page":
         searches = [j for j in owner.items if j.get("finding")]
         if owner.search and owner.search["state"] in LINGER:
@@ -106,7 +117,9 @@ def _view(kind, owner, job, now):
             duration = _usual(kind, job, owner.previews)
     progress = None
     if state == "waiting":
-        detail, progress = "Waiting for a turn", 0
+        detail, progress = {"limit": "Waiting for your Claude plan", "offline": "Waiting for the internet", "trouble": "Trying again soon"}.get(job.get("put_off"), "Waiting for a turn"), 0
+    elif state == "paused":
+        detail = "Paused"
     elif state == "asking":
         detail = "Waiting for permission" if job.get("permit") else "Waiting for your answer"
     elif state == "failed":
@@ -134,7 +147,7 @@ class Helpers:
 
     def _sources(self):
         b = self.brain
-        for kind, name in {**QUEUES, "page": "pages", "preview": "room"}.items():
+        for kind, name in {**QUEUES, "watch": "on_watch", "page": "pages", "preview": "room"}.items():
             source = getattr(b, name, None)
             if source and hasattr(source, "on_jobs"):
                 yield kind, source

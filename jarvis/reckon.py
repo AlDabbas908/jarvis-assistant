@@ -18,6 +18,22 @@ _PERCENT = re.compile(rf"{_ASK}(?P<a>{_N}) ?(?:%|percent|per cent) (?:of|off) (?
 _ROOT = re.compile(rf"{_ASK}(?:the )?square root of (?P<a>{_N})")
 _SQUARE = re.compile(rf"{_ASK}(?P<a>{_N}) (?P<p>squared|cubed)")
 
+_OF = re.compile(rf"{_ASK}(?P<how>double|twice|triple|(?:half|a (?:quarter|third)) of) (?P<a>{_N})")
+_ADD = re.compile(rf"add (?P<a>{_N}?) (?:and|to|plus) (?P<b>{_N})")
+_TIMES = {"half": 0.5, "double": 2, "twice": 2, "triple": 3, "a quarter": 0.25, "a third": 1 / 3}
+# What each is in the first of its kind.
+_UNITS = {unit: (kind, size) for kind, sizes in {
+    "length": {"metre meter m": 1, "kilometre kilometer km kilo": 1000, "centimetre centimeter cm": 0.01, "millimetre millimeter mm": 0.001,
+               "mile": 1609.344, "yard": 0.9144, "foot feet ft": 0.3048, "inch inches": 0.0254},
+    "weight": {"kilogram kg kilo": 1000, "gram g": 1, "milligram mg": 0.001, "pound lb": 453.59237, "ounce oz": 28.349523125, "stone": 6350.29318, "tonne": 1_000_000},
+    "volume": {"litre liter l": 1, "millilitre milliliter ml": 0.001},
+    "time": {"second sec": 1, "minute min": 60, "hour": 3600, "day": 86400, "week": 604800},
+    "size": {"megabyte mb": 1, "gigabyte gb": 1000, "terabyte tb": 1_000_000},
+    "heat": {"celsius centigrade": 0, "fahrenheit": 0},
+}.items() for names, size in sizes.items() for name in names.split() if name != "kilo" or kind == "weight" for unit in (name, f"{name}s")}
+_U = "|".join(sorted(_UNITS, key=len, reverse=True))
+_CONVERT = re.compile(rf"(?:{_ASK}|convert )(?P<n>{_N}) ?(?:degrees? )?(?P<a>{_U}) (?:in|to|into|as) (?:degrees? )?(?P<b>{_U})")
+_HOW_MANY = re.compile(rf"how many (?P<b>{_U}) (?:are |is )?(?:there )?(?:are )?(?:in|is|are) (?P<n>{_N}|an?|one) (?P<a>{_U})")
 _ORD = r"(?:the )?(?P<d>\d{1,2})(?:st|nd|rd|th)?"
 _MONTH = "|".join(_MONTHS)
 _ON = rf"(?:{_ORD}(?: (?:of )?(?P<m>{_MONTH}))?|(?P<m2>{_MONTH}) {_ORD.replace('?P<d>', '?P<d2>')})"
@@ -95,6 +111,33 @@ def _say(n: float) -> str:
     return s if math.isclose(float(s.replace(",", "")), n, rel_tol=1e-9) else f"about {s}"
 
 
+def _convert(n: float | None, a: str, b: str) -> str | None:
+    (kind, size), (other, into) = _UNITS[a], _UNITS[b]
+    if n is None or kind != other or size == into and kind != "heat" or a[:1] == b[:1] and kind == "heat":
+        return None
+    if kind == "heat":
+        got = (n - 32) / 1.8 if a.startswith("f") else n * 1.8 + 32
+        return f"{_say(round(got, 1))} degrees {b.capitalize()}."
+    got = n * size / into
+    if 0 < abs(got) < 0.001:
+        return None
+    near = float(f"{got:.3g}") if abs(got) < 100 else round(got)
+    exact = math.isclose(near, got, rel_tol=1e-9)
+    whole = f"{round(got):,}" if abs(got - round(got)) < 1e-9 * max(1, abs(got)) else f"{near:,.10g}"
+    return f"{'' if exact or whole == f'{round(got):,}' and abs(got - round(got)) < 1e-9 * max(1, abs(got)) else 'About '}{whole} {_unit(b, whole)}."
+
+
+_FULL = {"m": "metres", "km": "kilometres", "cm": "centimetres", "mm": "millimetres", "ft": "feet", "foot": "feet", "kg": "kilograms", "g": "grams", "mg": "milligrams",
+         "lb": "pounds", "oz": "ounces", "l": "litres", "ml": "millilitres", "sec": "seconds", "min": "minutes", "mb": "megabytes", "gb": "gigabytes",
+         "tb": "terabytes", "inch": "inches"}
+
+
+def _unit(b: str, count: str) -> str:
+    b = b if b in ("feet", "inches") else b.removesuffix("s")
+    many = _FULL.get(b) or (b if b in ("feet", "inches", "stone") else f"{b}s")
+    return {"feet": "foot", "inches": "inch"}.get(many, many.removesuffix("s")) if count == "1" else many
+
+
 def _sum(t: str) -> str | None:
     m = _PERCENT.fullmatch(t)
     if m:
@@ -110,6 +153,17 @@ def _sum(t: str) -> str | None:
     if m:
         a = number(m["a"])
         return None if a is None or abs(a) > 1e4 else f"{_say(a ** (2 if m['p'] == 'squared' else 3))}."
+    m = _CONVERT.fullmatch(t) or _HOW_MANY.fullmatch(t)
+    if m:
+        return _convert(1 if m["n"] in ("a", "an") else number(m["n"]), m["a"], m["b"])
+    m = _OF.fullmatch(t)
+    if m:
+        a = number(m["a"])
+        return None if a is None or abs(a) > 1e9 else f"{_say(a * _TIMES[m['how'].removesuffix(' of')])}."
+    m = _ADD.fullmatch(t)
+    if m:
+        a, b = number(m["a"]), number(m["b"])
+        return None if a is None or b is None else f"{_say(a + b)}."
     m = _SUM.fullmatch(t)
     if not m:
         return None

@@ -14,6 +14,10 @@ comtypes>=1.4; sys_platform == "win32"    # moves sound between the speaker and 
 cryptography>=42        # seals what goes to your phone, so that only the phone can read it
 websocket-client>=1.8   # talks to the Chrome that reads Toddle
 pypdfium2>=4.30         # reads the PDFs among your notes
+python-docx>=1.2         # writes Word documents
+python-pptx>=1.0         # writes PowerPoint slides
+pypdf>=6.0                # fills in PDF forms
+XlsxWriter>=3.2          # writes Excel spreadsheets
 tzdata; sys_platform == "win32"   # "what time is it in London?"
 livekit>=1.4; sys_platform == "darwin"   # its echo canceller, so he doesn't hear himself through the Mac's own speaker
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"               # windows, keys and the mouse on a Mac

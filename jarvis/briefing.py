@@ -1,12 +1,12 @@
 """The day in under a minute: "good morning" or "brief me" gets the weather, the calendar, school,
 email worth reading and reminders, with no model call.
 
-Everything is looked up at the same time. What is ready is said while the slower parts (Outlook
-starting, Toddle) are still coming, and a part that fails or takes too long is named rather than
-left out quietly, so silence about school never sounds like "nothing is due".
+It begins at once, with the greeting, which waits for nothing. Everything is looked up at the same time, and what is
+ready is said while the slower parts (Outlook starting, Toddle) are still coming, out of the usual order if need be. A part
+that fails or takes too long is named rather than left out quietly, so silence about school never sounds like "nothing is due".
 
 When a briefing is likely (the morning until one is given, and the evening), what it needs is looked up
-ahead in the background: see prepare(). Only what was read is kept, never the wording, so the greeting, what
+ahead in the background: see prepare(). The rest of the day it is looked up now and then, for a second one. Only what was read is kept, never the wording, so the greeting, what
 is already over and what is overdue are right for the moment it is given. A look-up is still made then:
 what was prepared stands in only if that is slow and it is recent, or if it fails, and then he says how old it is.
 WhatsApp is never looked at ahead, only for a briefing that was asked for, and nothing of it is kept.
@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import corrections
 from .actions.runner import plain
 from .chats import brief
 from .mac import IS_MAC
@@ -30,18 +31,24 @@ from .personality import _weather_line, normalize, part_of_day
 
 PARTS = ("weather", "calendar", "school", "email", "whatsapp", "reminders")
 WAIT_SECONDS = 25.0   # for the slowest part
-PATIENCE = 1.5        # with nothing new for this long, what is ready is said
+FIRST_WORD = 0.3      # seconds the first facts get to come along with the greeting
+PATIENCE = 0.7        # after that, with nothing new for this long, he goes on with whatever is ready
+STILL = 5.0           # seconds of silence before he says what he is waiting for, once
+SETTLE = 8.0          # and before he makes do with what was read earlier today, saying when
 EVENING = 18          # from this hour "my briefing" is about tomorrow
 GRACE = 0.5           # how long a fresh look-up gets when something recent is ready
-RECENT = {"weather": 30, "calendar": 10, "email": 10, "lessons": 20, "due": 20, "tests": 20}  # minutes
+RECENT = {"weather": 30, "calendar": 10, "email": 10, "lessons": 60, "due": 60, "tests": 60}  # minutes
 OLDEST = timedelta(hours=6)  # beyond this, what was read isn't worth saying even with its time
 READ_AGAIN = {"weather": 10, "outlook": 5, "school": 15}  # minutes between looks while a briefing is likely
 AFTER_FAILING = timedelta(minutes=15)
+BETWEEN = 4  # times as long between looks when none is likely, and Outlook is then never started for it
 START_OUTLOOK_EVERY = timedelta(hours=2)  # at most, if it's closed
 NO_EMAIL = "No new email."
 WRAP_UP = "wrap up"   # the "day" that asks for the night's version
 NIGHT, SMALL_HOURS = 19, 5  # "I'm going to bed" gets one between these; before 5 AM "tomorrow" is the day already begun
 ONE_NIGHT = timedelta(hours=8)
+_WHERE = {"weather": "the weather", "lessons": "Toddle", "due": "Toddle", "tests": "Toddle", "whatsapp": "WhatsApp", "ia": "your IAs",
+          "calendar": "your calendar" if IS_MAC else "Outlook", "email": "your email" if IS_MAC else "Outlook", "reminders": "your reminders"}
 MOST_SPOKEN = 3       # of anything; the rest is on the card
 
 _SORT = r"(?:quick |short |brief |full |daily |morning |evening |day's |today's |tomorrow's )*"
@@ -49,12 +56,35 @@ _FOR = r"(?: (?:for|of|on|about))?(?: (?:the|my))?(?: (?:day|morning|today|tomor
 _ASKED = re.compile(
     rf"(?:(?:give|read|tell|show|get)(?: me)?|(?:let's|can i|could i|may i) (?:have|hear|get)|i want|i'd like|i'll have|what's|what is|"
     rf"do|start|run|play|pull up|open|time for)? ?(?:the |my |a |your )?{_SORT}(?:briefing|rundown|run down){_FOR}|"
-    rf"brief me{_FOR}|"
+    rf"(?:quickly )?brief me(?: quickly| again| now)?{_FOR}(?: again| now)?|"
+    r"update me on (?:my day|the day|today|tomorrow)|"
     r"(?:run|walk|talk|take) me through (?:(?:my|the) (?:day|morning)(?: today| tomorrow)?|today|tomorrow)|"
     r"(?:what|how)(?:'s| is| does)? (?:(?:my|the) day|today|tomorrow|my day tomorrow) (?:look|looking|shaping up)(?: like)?(?: today| tomorrow)?|"
     r"what's my day like(?: today| tomorrow)?|"
     r"what do i need to know(?: (?:for |about )?(?:today|tomorrow))?|"
     r"(?:catch me up|(?:get|bring) me up to speed)(?: on (?:my day|today|tomorrow))?")
+# However else it is put, "briefing" among only these words is his own: "I'm ready for my briefing", "put the briefing on the screen".
+# Anything more ("write a briefing on Suez", "move my briefing to 8") is about something else.
+_ITS_NAME = re.compile(r"\b(?:briefings?|(?:(?<=the )|(?<=my )|(?<=a ))run ?down|(?:morning|daily|evening|day's|today's|tomorrow's) brief|brief(?= (?:for|of|on) (?:today|tomorrow|my day|the day)\b))\b")
+_AROUND = set("i i'd i'll i'm we we'll me my the a an your can could may will would please like want need get have hear see give tell read show do start begin run "
+              "play open pull bring put up go ahead with on of for about let's let us to ready time now again repeat quick quickly short full whole daily "
+              "morning evening day day's today today's tomorrow tomorrow's out loud aloud screen display another what's sir jarvis just so ok "
+              "okay and then right away hit next".split())
+_WANTED = re.compile(r"\b(?:want|need|give|tell|read|show|start|begin|run|play|open|pull|bring|put|go ahead|ready|time|again|repeat|another|hit|(?:let's|can i|could i|may i|i'd like(?: to)?|i'll|let me|let us|to|we|and then) "
+                     r"(?:have|get|hear|see|do)|(?:get|have|hear|see|do) (?:me )?(?:the|my)|on to|what's|now|please)\b")
+_BARE = re.compile(r"(?:the|my|a|today's|tomorrow's|this|short|full|quick|whole|daily|morning|evening|for|of|on|day|today|tomorrow|just|so|ok|okay|and|jarvis|sir| )*")
+_OF_ANOTHER = re.compile(r"(?:i|we) (?:have|do|need to|want to|can|could|may|will|would|get|see|hear)\b(?! (?:a |the |my |another )?(?:briefing|(?:hear|have|get|see|start|begin)\b))|"
+                         r"^(?:i|we) (?:have|do|get|see|hear|start)\b|^what(?:'s| is) an?\b|^do i\b|^is\b|^what's up\b|\bto do\b|\b(?:a|an|another) briefing (?:today|tomorrow)$")
+_THE_DAY = r"(?:my|the) (?:day|morning)|today|tomorrow"
+_IN_SHORT = re.compile(
+    rf"(?:(?:give|tell|read|show)(?: me)? |(?:can|could|may) i (?:have|get|hear) |i want |i'd like |i'll have |what's )?(?:a |an |the |my )?(?:quick |short |brief )?"
+    rf"(?:summary|overview|outline|run ?through) (?:of|for) (?:{_THE_DAY})|"
+    rf"summari[sz]e (?:{_THE_DAY})(?: for me)?|(?:my|today's|tomorrow's) summary")
+_THE_PLAN = re.compile(
+    rf"tell me about (?:my day|my morning|tomorrow)|(?:start|begin) my (?:day|morning)|(?:let's )?(?:start|begin|get started with) (?:the|my) (?:day|morning)|"
+    rf"what's the plan(?: for)? (?:{_THE_DAY})|what should i know (?:about|for)? ?(?:today|tomorrow)|"
+    r"(?:is there )?anything (?:important|i (?:should|need to) know)(?: about| for| on)? (?:today|tomorrow|this morning)|"
+    r"how(?:'s| is| does) my morning (?:look|looking|shaping up)")
 _MORNING = re.compile(r"(?:good )?morning(?: sir| there)?")
 _WRAP = r"(?:w?rap(?:ping)?[ -]?up|round[ -]?up)"
 _NIGHT = r"(?:(?:the|my|this) (?:day|night|evening)|(?:for )?(?:today|tonight|the (?:day|night|evening)))"
@@ -86,9 +116,28 @@ def asked_for(text: str) -> str | None:
     if _MORNING.fullmatch(t):
         return "morning"
     t = re.sub(r"^good morning (jarvis )?", "", t)
-    if not t or not _ASKED.fullmatch(t):
+    if not t or re.match(r"what(?:'s| is) an? (?:briefing|run ?down)$", t) or not (_ASKED.fullmatch(t) or _THE_PLAN.fullmatch(t) or _IN_SHORT.fullmatch(t) or _any_other_way(t)):
         return None
     return "tomorrow" if "tomorrow" in t else "today" if "today" in t else ""
+
+
+_MAIL = re.compile(r"(?:(?:do i have|have i got|did i get|are there|is there)(?: any)?|any)(?: new| unread)? (?:important|urgent) (?:new |unread )?(?:e ?mails?|mail)(?: today| from today)?|"
+                   r"(?:any|do i have any|did i get any|are there any) e ?mails? (?:worth reading|worth a look|i should (?:read|see|know about)|that matter)|"
+                   r"anything (?:important|urgent|worth reading) in my (?:e ?mails?|inbox|mail)")
+
+
+def asks_for_mail(text: str) -> bool:
+    return bool(_MAIL.fullmatch(normalize(plain(text))))
+
+
+def _any_other_way(t: str) -> bool:
+    name = _ITS_NAME.search(t)
+    if not name or len(t.split()) > 14 or _OF_ANOTHER.search(t):
+        return False
+    around = f"{t[:name.start()]} {t[name.end():]}"
+    if re.fullmatch(r"(?:let's )?(?:get|have) (?:the|my) (?:morning |daily )?briefing (?:going|started)", t):
+        return True
+    return set(around.split()) <= _AROUND and bool(_WANTED.search(t) or _BARE.fullmatch(around))
 
 
 @dataclass
@@ -149,6 +198,7 @@ class Briefing:
         self._next: dict[str, datetime] = {}  # when to look again, see prepare()
         self._next_start = datetime.min
         self.at: datetime | None = None  # when the last one was given
+        self.began: float | None = None  # seconds until its first words, if they were said before it was complete
         self._briefed = ""
         self._wrapped = datetime.min  # when the last wrap-up was given
 
@@ -159,7 +209,8 @@ class Briefing:
             late = now.hour >= NIGHT or now.hour < SMALL_HOURS
             return WRAP_UP if self.good_morning and late and now - self._wrapped > ONE_NIGHT else None
         if day != "morning":
-            return day
+            over = now.hour >= EVENING and day != "tomorrow" and _IN_SHORT.fullmatch(normalize(plain(text)))
+            return None if over else day  # "sum up my day" in the evening is about the day that was
         fresh = self.good_morning and 4 <= now.hour < 15 and self._last() != now.date().isoformat()
         return "today" if fresh else None
 
@@ -188,77 +239,130 @@ class Briefing:
         wrap = day == WRAP_UP
         ahead = now.hour >= SMALL_HOURS if wrap else day == "tomorrow" or (day != "today" and now.hour >= EVENING)
         focus = now.date() + timedelta(days=1 if ahead else 0)
-        parts = ((("calendar", "lessons"), self._next_day), (("due", "tests"), self._due_next), (("ia",), lambda got, *_: got.get("ia") or Section()),
-                 (("reminders",), self._alarms), ((), self._trouble)) if wrap else (
-            (("weather",), self._opening), (("calendar", "lessons"), self._day), (("due", "tests"), self._school),
-            (("reminders",), self._reminders), (("email", "whatsapp"), self._messages), ((), self._trouble))
+        parts = [(("calendar", "lessons"), self._next_day), (("due", "tests"), self._due_next), (("ia",), lambda got, *_: got.get("ia") or Section()),
+                 (("reminders",), self._alarms)] if wrap else [
+            (("weather",), self._outside), (("calendar", "lessons"), self._day), (("due", "tests"), self._school),
+            (("reminders",), self._reminders), (("email", "whatsapp"), self._messages)]
         midnight = datetime(focus.year, focus.month, focus.day)
         self.problems = {}
         self.on_start()
-        jobs = self._start(now, {name for names, _ in parts for name in names})
+        started = time.monotonic()
+        self.began = None
+        jobs = self._start(now, {name for names, _ in parts for name in names if not corrections.quiet(f"briefing {name}")})
         since = midnight if day == "tomorrow" else now
-        until = time.monotonic() + self.wait
-        grace = time.monotonic() + GRACE
+        until, grace = started + self.wait, started + GRACE
         missing, old = {}, {}  # what couldn't be read, and what is from earlier for that reason
-        said, ready, cards = [], [], []
+        said, ready, cards = [], [], {}
+        facts = 0    # sentences that tell him more than the hour and the weather
         cut = False  # the user talked over it: don't keep them waiting for the rest
+        quiet = started  # since when nothing has been said, or come
+        aloud = bool(aloud and self.say)
 
-        def add(section: Section):
+        def add(section: Section, place: int = -1):
             if section.said:
                 said.append(section.said)
                 ready.append(section.said)
             if section.lines:
-                cards.append(f"## {section.title}\n" + "\n".join(f"- {line}" for line in section.lines))
+                cards[place] = f"## {section.title}\n" + "\n".join(f"- {line}" for line in section.lines)
 
-        if wrap and greet:
-            add(Section(f"Wrapping up, {self.user}."))
-        for names, write in parts:
-            got = {}
+        def write_up(place: int, got: dict):
+            names, write = parts[place]
+            nonlocal facts
+            before = len(said)
+            try:
+                got = {n: _fit(n, value, now, focus, since) for n, value in got.items()}
+                got = {n: value for n, value in got.items() if value is not None}
+                if not cut or got:
+                    add(write(got, now, focus), place)
+            except Exception as e:  # something odd in it: say so and carry on with the rest
+                self.problems[names[0]] = missing[names[0]] = f"{e.__class__.__name__}: {e}"
+            facts += len(said) > before and names != ("weather",)
+
+        def settled(names) -> dict | None:
+            """What there is to say of these, or None while it is worth waiting for."""
+            got, lost, earlier, late, clock = {}, {}, {}, {}, time.monotonic()
             for name in names:
                 job = jobs.get(name)
                 if job is None:
                     continue
                 kept, at = self._kept.get(name, (None, None))
-                recent = at is not None and at.date() == now.date() and now - at <= timedelta(minutes=RECENT.get(name, 0))
-                if recent and (not job["done"].wait(max(0, grace - time.monotonic())) or "got" not in job):
-                    got[name] = kept
-                    continue
-                if not job["done"].is_set() and aloud and self.say and ready and not job["done"].wait(min(self.patience, max(0, until - time.monotonic()))):
-                    cut = self.say(" ".join(ready)) is False
-                    ready.clear()
-                if cut:
-                    until = 0.0
-                if not job["done"].wait(max(0, until - time.monotonic())):
-                    self.problems[name] = "late"
-                if "got" in job:
+                today = at is not None and at.date() == now.date()
+                recent = today and now - at <= timedelta(minutes=RECENT.get(name, 0))
+                done = job["done"].is_set()
+                if done and "got" in job:
                     got[name] = job["got"]
-                    continue
-                missing[name] = self.problems.get(name, "late")
-                if at is not None and at.date() == now.date() and now - at <= OLDEST and not cut:
-                    got[name], old[name] = kept, at
-            try:
-                got = {n: _fit(n, value, now, focus, since) for n, value in got.items()}
-                got = {n: value for n, value in got.items() if value is not None} if names else {"missing": missing, "old": old}
-                if not cut or got:
-                    add(write(got, now, focus))
-            except Exception as e:  # something odd in it: say so and carry on with the rest
-                self.problems[names[0] if names else "missing"] = missing[names[0] if names else "missing"] = f"{e.__class__.__name__}: {e}"
+                elif recent and (clock >= grace if not done else not self.problems.get(name, "").startswith("NotSignedIn")):
+                    got[name] = kept
+                elif done or cut or clock >= until or (today and now - at <= OLDEST and clock - quiet >= SETTLE):
+                    if not done:
+                        late[name] = "late"
+                    lost[name] = "late" if not done else self.problems.get(name, "late")
+                    if today and now - at <= OLDEST and not cut:
+                        got[name], earlier[name] = kept, at
+                else:
+                    return None
+            self.problems.update(late)
+            missing.update(lost)
+            old.update(earlier)
+            return got
+
+        if greet or not wrap:
+            add(Section(f"Wrapping up, {self.user}." if wrap else self._greeting(now, focus)))
+        waiting, waited_for = list(range(len(parts))), False
+        while waiting:
+            idle = time.monotonic() - quiet
+            here = waiting[:1] if not aloud or cut or idle < self.patience else waiting  # in the usual order, unless that means a silence
+            for place in here:
+                got = settled(parts[place][0])
+                if got is not None:
+                    break
+            else:
+                got = None
+            if aloud and ready and not cut and got is None and idle >= (self.patience if self.began is not None else min(self.patience, FIRST_WORD)):
+                cut = self._speak(" ".join(ready), started) is False
+                ready.clear()
+                quiet = time.monotonic()
+                continue
+            if got is not None:
+                waiting.remove(place)
+                before = len(said)
+                write_up(place, got)
+                if len(said) > before:
+                    quiet = time.monotonic()
+                continue
+            if aloud and not cut and not waited_for and idle >= STILL:
+                slow = dict.fromkeys(_WHERE[n] for place in waiting for n in parts[place][0] if n in jobs and not jobs[n]["done"].is_set())
+                waited_for = True
+                cut = self.say(f"I'm still waiting for {_join(list(slow)[:2])}.") is False  # not part of the briefing itself
+                quiet = time.monotonic()
+                continue
+            time.sleep(0.02)
+        try:
+            add(self._trouble({"missing": missing, "old": old}, now, focus), len(parts))
+        except Exception as e:
+            self.problems["missing"] = missing["missing"] = f"{e.__class__.__name__}: {e}"
         if wrap:
-            if not missing and not cut and len(said) <= bool(greet):
+            if not missing and not cut and not facts:
                 add(Section("There's nothing waiting for you tomorrow."))
             if not cut and greet:
                 add(Section("Say good night when you're done with me."))
             self.at = self._wrapped = now  # but the morning's is still to come, also when this was after midnight
         else:
-            if not missing and not cut and len(said) == 1 and len(self.include) > 1:
+            if not missing and not cut and not facts and len(self.include) > 1:
                 add(Section("Nothing else needs you. Enjoy the quiet."))
             self._done(now)
         whole = " ".join(said)
         title = f"{focus.strftime('%A')} {focus.day} {focus.strftime('%B')}"
         if not greet and not wrap:
             whole = whole.removeprefix(f"{part_of_day(now)}, {self.user}. ")
-        return whole, " ".join(ready) or f"That's everything, {self.user}.", \
-            {"title": title, "text": "\n\n".join(cards) or "Nothing on.", "kind": "briefing"}
+        return whole, "" if cut else " ".join(ready) or f"That's everything, {self.user}.", \
+            {"title": title, "text": "\n\n".join(cards[place] for place in sorted(cards)) or "Nothing on.", "kind": "briefing"}
+
+    def _speak(self, text: str, started: float):
+        """Say some of it before the rest is known. False if the user cut in."""
+        if self.began is None:
+            self.began = round(time.monotonic() - started, 2)
+        return self.say(text)
 
     def _sources(self, now: datetime, launch: bool = True) -> dict[str, list]:
         """How to look up each part, by where it comes from. launch: start Outlook if it's closed."""
@@ -339,6 +443,14 @@ class Briefing:
                 got[name] = value
         return got, missing
 
+    def mail(self, wait: float = 3.0) -> Section | None:
+        """Only the emails worth a look. None if they can't be read just now."""
+        now, self.problems = self.now(), {}
+        job = self._start(now, {"email"}).get("email")
+        if not job or not job["done"].wait(wait) or job.get("got") is None:
+            return None
+        return self._email({"email": job["got"]}, now, now.date())
+
     # ---------- having it ready ----------
     def likely(self, now: datetime, away: bool = False) -> bool:
         """Whether a briefing may well be asked for soon. away: nobody is at the PC, so only for
@@ -349,15 +461,20 @@ class Briefing:
         return EVENING <= now.hour < 23 and not away and not (self.at and self.at >= tonight)
 
     def prepare(self, away: bool = False, launch: bool = True) -> dict[str, float]:
-        """Look up again whatever is getting old, if a briefing is likely. Returns the seconds each took.
+        """Look up again whatever is getting old: often if a briefing is likely, now and then while someone is there and could
+        ask for another. Returns the seconds each took.
         Outlook is started at most every few hours, in case the user is closing it on purpose."""
         now = self.now()
-        if not self.likely(now, away):
+        likely = self.likely(now, away)
+        if not likely and (away or not 7 <= now.hour < 23):
             return {}
         took = {}
-        start = launch and now >= self._next_start
+        start = launch and likely and now >= self._next_start
         for source, parts in self._sources(now, launch=start).items():
             if source in ("reminders", "whatsapp", "ia") or now < self._next.get(source, datetime.min):
+                continue
+            kept = self._kept.get(parts[0][0])
+            if not likely and kept and now - kept[1] < timedelta(minutes=READ_AGAIN[source] * BETWEEN):
                 continue
             if source == "outlook" and start:
                 self._next_start = now + START_OUTLOOK_EVERY
@@ -390,17 +507,19 @@ class Briefing:
         threading.Thread(target=loop, daemon=True, name="briefing-ready").start()
 
     # ---------- the parts ----------
-    def _opening(self, got, now, focus) -> Section:
+    def _greeting(self, now, focus) -> str:
+        return f"{part_of_day(now)}, {self.user}. " + (f"Tomorrow is {focus.strftime('%A')}." if focus != now.date() else
+                                                       f"It's {focus.strftime('%A')} the {_ordinal(focus.day)}.")
+
+    def _outside(self, got, now, focus) -> Section:
         later = focus != now.date()
-        said = f"{part_of_day(now)}, {self.user}. " + (f"Tomorrow is {focus.strftime('%A')}." if later else
-                                                      f"It's {focus.strftime('%A')} the {_ordinal(focus.day)}.")
         line = _weather_line("weather tomorrow" if later else "weather", got.get("weather"), self.user)
         if not line:
-            return Section(said)
+            return Section()
         line = line.replace(f", {self.user}", "").replace(", 0 percent chance of rain", "")
         if later:
             line = line.replace("Tomorrow in", "In", 1)
-        return Section(f"{said} {line}", [line], "Weather")
+        return Section(line, [line], "Weather")
 
     def _day(self, got, now, focus) -> Section:
         said, lines = [], []
@@ -435,7 +554,7 @@ class Briefing:
                 said.append(f"On your calendar{' tomorrow' if focus != today else ''}: {_some([when(e) for e in there])}.")
             lines += [_capital(when(e, " today" if e in tonight else "")) + (f", {e['location']}" if e["location"] else "") for e in events]
         elif "calendar" in got:
-            said.append("Your calendar is clear.")
+            said.append(f"Your calendar is {_else(got['calendar'], 'clear')}.")
         return Section(" ".join(said), lines, "Calendar" if not lessons else "Your day")
 
     def _school(self, got, now, focus) -> Section:
@@ -458,7 +577,7 @@ class Briefing:
             said.append(f"Due {d}: {joined}.")
             lines += [f"{_capital(d)}: {t}" for t in titles]
         if "due" in got and not due:
-            said.append("Nothing is due at school in the next two days.")
+            said.append(f"{_else(got['due'])} is due at school in the next two days.")
         known = {x["title"].strip().lower() for x in due}
         tests = [x for x in got.get("tests") or [] if x["title"].strip().lower() not in known]
         if tests:
@@ -499,7 +618,7 @@ class Briefing:
         if there:
             said.append(f"On your calendar{'' if lessons is not None else ' ' + on}: {_some([when(e) for e in there])}.")
         elif events is not None:
-            said.append("Your calendar is clear." if lessons is not None else f"Your calendar is clear {on}.")
+            said.append(f"Your calendar is {_else(events, 'clear')}{'' if lessons is not None else ' ' + on}.")
         lines += [_capital(when(e)) + (" tonight" if e in tonight else "") + (f", {e['location']}" if e["location"] else "") for e in [*tonight, *there]]
         return Section(" ".join(said), lines, f"{focus:%A}")
 
@@ -519,7 +638,7 @@ class Briefing:
                 said.append(f"Due {word}: {'; '.join(titles[:MOST_SPOKEN])}{f'; and {len(titles) - MOST_SPOKEN} more' if len(titles) > MOST_SPOKEN else ''}.")
                 lines += [f"Due {word}: {t}" for t in titles]
         if "due" in got and not items:
-            said.append(f"Nothing is due {on}.")
+            said.append(f"{_else(got['due'])} is due {on}.")
         known = {x["title"].strip().lower() for x in items}
         tests = [x for x in got.get("tests") or [] if (x["when"].date() if isinstance(x["when"], datetime) else x["when"]) == focus and x["title"].strip().lower() not in known]
         if tests:
@@ -570,9 +689,9 @@ class Briefing:
     def _reminders(self, got, now, focus) -> Section:
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)
         found = [r for r in got.get("reminders") or [] if r.kind == "reminder" and now < r.at < end]
-        trip = self.trips.brief(focus) if self.trips and "reminders" in self.include else ""
-        orders = self.orders.brief(focus) if self.orders and "reminders" in self.include else ""
-        tracked = self.trackers.brief() if self.trackers and "reminders" in self.include else ""
+        trip = self.trips.brief(focus) if self.trips and not corrections.quiet("briefing trips") and "reminders" in self.include else ""
+        orders = self.orders.brief(focus) if self.orders and not corrections.quiet("briefing orders") and "reminders" in self.include else ""
+        tracked = self.trackers.brief() if self.trackers and not corrections.quiet("briefing trackers") and "reminders" in self.include else ""
         if tracked:
             orders = f"{orders} {tracked}".strip()
         if not found:
@@ -620,12 +739,20 @@ def _fit(name: str, value, now: datetime, focus, since: datetime):
         return value if not value.get("fetched") or time.time() - value["fetched"] < 3600 else None
     if name == "calendar":
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)
-        return [e for e in value if e["start"] < end and e["end"] > since]
+        return corrections.without([e for e in value if e["start"] < end and e["end"] > since])
     if name == "lessons":
         return value.get(focus)
     if name == "due":
-        return [{**x, "overdue": x["overdue"] or bool(x["due"] and x["due"] < now)} for x in value]
+        return corrections.without([{**x, "overdue": x["overdue"] or bool(x["due"] and x["due"] < now)} for x in value])
+    if name == "tests":
+        return corrections.without(value)
     return value
+
+
+def _else(found, nothing: str = "Nothing") -> str:
+    """"Nothing", or "Nothing else" where there is something he was told to leave out."""
+    left = getattr(found, "left_out", 0)
+    return ("otherwise clear" if nothing == "clear" else f"{nothing} else") if left else nothing
 
 
 def important(mail: list[dict], names=()) -> list[dict]:

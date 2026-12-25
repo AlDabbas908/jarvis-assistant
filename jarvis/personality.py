@@ -72,6 +72,7 @@ GREETINGS = [
 ]
 WOKEN = ["Yes?", "Yes, {user}?", "At your service.", "{user}?", "Listening.", "Go ahead, {user}.", "I'm here, {user}.",
          "Ready, {user}.", "How can I help?"]  # to "Hey Jarvis" on its own: short, as the user is about to speak
+CALLED_OFF = ["Very good, {user}.", "As you wish, {user}.", "Consider it forgotten.", "Left alone, {user}.", "Of course, {user}."]  # to "never mind"
 NOT_CAUGHT = ["Sorry, {user}, I didn't catch that.", "Say again, {user}?", "I missed that, {user}. Once more?",
               "Sorry, {user}, could you repeat that?"]
 THANKS = [
@@ -138,7 +139,7 @@ HOW_ARE_YOU = [
     "~Splendid, {user}. No viruses, no complaints.",
 ]
 WHO_ARE_YOU = [
-    "I'm {name}, your personal assistant. I send each request to the ChatGPT model best suited to it, keep an eye on the weather and your PC, and try to keep things running smoothly.",
+    "I'm {name}, your personal assistant. I send each request to whichever model suits it best, keep an eye on the weather and your PC, and try to keep things running smoothly.",
 ]
 JOKES = [  # asked for directly, so always a joke
     "I'd tell you a joke about UDP, {user}, but you might not get it.",
@@ -152,6 +153,7 @@ JOKES = [  # asked for directly, so always a joke
 # Short ones for one place each, named so that someone else can have his own (see speak_as).
 BACK_TO_IT = ["Back to it.", "Carrying on.", "Where were we.", "Now, as I was saying."]
 GOING_AHEAD = ["Going ahead.", "Very good, {user}.", "Proceeding, {user}.", "Right away, {user}."]
+WAITS_FOR_YOU = ["I'll carry on when you're done, {user}.", "After you, {user}. I'll wait.", "It's all yours, {user}. I'll carry on afterwards."]  # they took the mouse in the middle of a job
 
 _instead: dict[str, list[str]] = {}  # the first line of a list above: what is said in place of that list
 _acks: list[str] | None = None
@@ -175,7 +177,9 @@ def acks(own: list[str]) -> list[str]:
 
 def in_character(text: str) -> str:
     """`text`, written for Jarvis to say, as whoever has the voice says it."""
-    return _wording(text) if _wording and text else text
+    from .corrections import addressed  # which reads this file
+
+    return addressed(_wording(text) if _wording and text else text)
 
 
 SHORT_LINE = 16  # letters: about a second
@@ -297,7 +301,7 @@ _PLACE = re.compile(r"\b(?:in|for|at) " + _NOT_PLACES +
                     r"([^\W\d][\w' ]*?)(?= (?:today|tomorrow|tonight|now|right now|like|please|on \w+day|this|next)\b|$)")
 _LATER = re.compile(r"\b(week|weekend|month|yesterday|next few days|hour|hours|this evening|tonight|afternoon|morning)\b")
 _HOURLY = re.compile(r" (?:hour by hour|by the hour|for each hour)\b|\b(?:hourly|hour by hour) (?=weather|forecast)")
-_NOT_THE_WEATHER = re.compile(r"\b(channel|app|formed|made|work|works|cause|causes|caused|mean|means|change|changes|station)\b")
+_NOT_THE_WEATHER = re.compile(r"\b(channel|app|news|headlines|formed|made|work|works|cause|causes|caused|mean|means|change|changes|station)\b")
 # "what's the weather and what's on my calendar": two questions, and only the first would be answered
 _AND_ASKS = re.compile(r"\band (?:also )?(?:what|when|who|where|which|how|do|does|did|is|are|have|any)\b"
                        r"(?!.*\b(?:weather|forecast|rain\w*|snow\w*|umbrella|jacket|coat|jumper|hoodie|sweater|wear|cold|hot|warm|sunny|windy|nice|temperature|degrees|outside)\b)")

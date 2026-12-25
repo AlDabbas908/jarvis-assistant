@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
 
-from . import ia_plan
+from . import corrections, ia_plan
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .commands import ANOTHER_STEP
@@ -479,6 +479,10 @@ class IAs:
     def _name(subject: str) -> str:
         return f"{subject} {_CALLED.get(subject, 'IA')}" if subject in _HAVE_ONE else subject
 
+    def _left_out(self, subject: str) -> bool:
+        """Whether the user said not to bring this one up (corrections.py). Asked for by name, it still is."""
+        return corrections.leaves_out(f"{subject} {self._name(subject)}")
+
     def _where(self, subject: str, f: File | None, doubt: bool) -> str:
         if f is None:
             return "no draft that I can find"
@@ -495,14 +499,15 @@ class IAs:
             return f"I can't see which IAs you have, {self.user}. Sign me in to Toddle, or tell me which one you mean."
         rows, done = [], [s for s in subjects if s in self.kept["done"]]
         for s in subjects:
-            if s in done:
+            if s in done or self._left_out(s):
                 continue
             found = self._candidates(s, files)
             rows.append((s, found[0] if found else None, bool(found) and not self._sure(s, found[0]), due.get(s)))
         rows.sort(key=lambda r: (r[3]["when"] if r[3] else datetime.max, r[1] is None, -(r[1].modified if r[1] else 0)))
-        extra = [(name, self._next_date(name), self._named(name, files)) for name in self.extras()]
+        extra = [(name, self._next_date(name), self._named(name, files)) for name in self.extras() if not self._left_out(name)]
         if not rows and not extra:
-            return f"You've told me they're all done, {self.user}."
+            return f"You've told me to leave the rest out, {self.user}. Name one, and I'll still tell you about it." if any(s not in done for s in [*subjects, *self.extras()]) else \
+                f"You've told me they're all done, {self.user}."
         written = [r for r in rows if (r[1] or r[3]) and (r[3] or r[0] not in _CALLED)]
         said = [f"{s}: {self._where(s, f, doubt)}{f', and {self._titled(d)} is due ' + self._on(d['when']) if d else ''}." for s, f, doubt, d in written[:6]]
         rest = [f"the {self._name(s)}, last changed {self._on(datetime.fromtimestamp(f.modified))}" for s, f, _, d in rows if f and not d and s in _CALLED]
@@ -531,9 +536,9 @@ class IAs:
         for s in self.subjects(files):
             drafts = self._candidates(s, files) if s not in self.kept["done"] else []
             f = drafts[0] if drafts and self._sure(s, drafts[0]) else None
-            if s not in self.kept["done"] and (f or s in due):
+            if s not in self.kept["done"] and (f or s in due) and not self._left_out(s):
                 found.append((due[s]["when"] if s in due else None, s, f))
-        found += [(when, name, None) for name in self.plan.names(files) if name not in _HAVE_ONE and (when := self._next_date(name))]
+        found += [(when, name, None) for name in self.plan.names(files) if name not in _HAVE_ONE and not self._left_out(name) and (when := self._next_date(name))]
         if not found:
             return ""
         planned = {name: step for _, name, _ in found if (step := self.plan.tonight(name, files)) is not None}  # "" once this week's is done

@@ -72,6 +72,7 @@ def settings(answers: dict, chatgpt: bool, claude: bool, voice: dict | None = No
         "messages": {"enabled": messages, "whatsapp": on["whatsapp"], "discord": on["discord"], "default": "whatsapp" if on["whatsapp"] else "discord",
                      "country_code": int(a["country"]) if a["country"] else ""},
         "replies": {"enabled": on["whatsapp"] or on["email"]},
+        "inbox": {"enabled": on["email"]},
         "mail_alerts": {"enabled": on["email"]},
         "toddle": {"enabled": on["toddle"]},
         "ia": {"enabled": ib},
