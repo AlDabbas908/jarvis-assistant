@@ -3,19 +3,27 @@ does it.
 
 ## New in this version
 
-- **Whole jobs while you're away:** "While I'm out, put my receipts in a spreadsheet and email it to Dad." He asks what he needs first, works through it, and tells you how it went.
-- **Finished files:** ask for a document, slides, a spreadsheet or a filled-in form, and he makes one in your Documents folder.
-- **Easier to talk to:** he answers sooner, you can add to a request while he thinks, and "never mind" drops it.
-- **Jobs for later:** "At 1 tonight, research electric bikes for me." He does it once, at that time, and has it ready in the morning. Leave the computer plugged in.
-- **Answers from people:** "Ask Omar if he has the notes, and chase him tomorrow." He asks on WhatsApp, follows up if you agreed to that, and tells you the answer.
-- **He remembers corrections:** say "stop showing me that" or "always use the other one" once, and it holds.
-- **Sort my inbox:** one card with replies he has written and newsletters to put away, one yes, and nothing is deleted.
-- **The mouse is yours:** touch it and he pauses instead of giving up. With two monitors on Windows, he can work on one while you use the other.
-- **Always there:** say "start with my computer" and he does. After a crash he comes back and says what was cut off.
-- **Always allow:** if you turn it on, he stops asking before each step, until you turn it off or he restarts.
-- **For Toddle schools:** he hands work in after your yes, and tells you when marks and feedback arrive.
+- **Missions:** "Plan my weekend in Aqaba, 300 dinars." The whole screen becomes a board with a map, the days, the budget and his jobs, and it fills in while he works. It needs Claude.
+- **Walk me through it:** a recipe or a repair, one step at a time with your hands free. Say "next", "how much flour?" or "start the timer", with no need for his name.
+- **Little tools:** "Make me a grade calculator." He builds it and puts it on his screen, and you change it by asking.
+- **Design in 3D:** "Design me a phone stand." It appears as you talk, changes by voice, and is saved as a file for a 3D printer.
+- **Photos and videos:** "Trim this to 10 seconds and make it vertical", "remove the background". The original stays as it was, and he won't change people.
+- **The command centre:** a second monitor becomes a wall with your day, messages, music and his jobs. You move the parts by voice.
+- **Match day:** "Follow the Madrid game" puts the live score on his screen, and he calls out the goals.
+- **Ask the council:** Jarvis, Friday and Ultron argue a decision with you, each in their own voice, and one gives the verdict.
+- **When this happens, do that:** "When Omar replies, open my notes."
+- **Before you see someone:** "What do I need to know before I see Omar?" What you last talked about, what you promised, and birthdays.
+- **Older versions of your files:** "How did my essay look yesterday?", then "bring it back".
+- **What was that site?** "What was that site I saw on Tuesday?" He looks through what you had open in the last month, on your computer only.
+- **Where did my money go?** He adds up the receipts in one mailbox you choose. It needs ChatGPT with its Gmail plugin.
+- **Friends' Jarvises:** yours can ask theirs something, and you can swap tricks you have taught him.
+- **After a game:** "Break down my last clip." He plays it, stops at the moments that mattered, and tells you what to do better.
+- **Jobs that go on without your computer:** a long job can carry on in the cloud when you switch it off. It needs Claude.
+- **Your way of writing, and your mood:** he learns from how you change his drafts, and he keeps it short when you sound tired or in a hurry.
+- **He fixes himself:** when something in him breaks, he can work out a fix at night and test it. It goes in only after your yes. It needs Claude.
+- **Click him to stop listening**, as you click him to start.
 
-Already have him? Say "update yourself". What is yours stays.
+Already have him? Say "update yourself". What is yours stays. After this update, close him once and open him again, or he can't fix himself.
 
 ## Install him
 
@@ -37,6 +45,7 @@ about ten minutes, most of it downloading. You sign in on each maker's own page,
 ## What he can do
 
 + **Email, calendar and WhatsApp:** he writes, reads out and sums up, and waits for your yes before he sends, unless you turn on "always allow".
++ **Whole jobs while you're away:** he asks what he needs first, works through it, and tells you how it went. Documents, slides, spreadsheets and forms too.
 + **Your day:** a morning briefing, reminders, timers, and jobs that repeat.
 + **Your computer:** finds files, opens and arranges windows, plays your music, tidies your Downloads, or uses the mouse himself.
 + **Studying:** quizzes you, answers from your own notes, and draws while he explains.

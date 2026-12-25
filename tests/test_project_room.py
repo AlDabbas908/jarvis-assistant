@@ -82,7 +82,7 @@ class Clock:
 
 def settle():
     for t in list(threading.enumerate()):
-        if t.name.startswith("project-") and t.name != "project-reply":
+        if t.name.startswith("project-") and t.name not in ("project-reply", "project-link"):  # another test's may still look for links, for as long as it lives
             t.join(5)
 
 

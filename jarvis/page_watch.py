@@ -232,6 +232,7 @@ class PageWatch:
         self.search = None               # the one page he is finding, until the next search
         self.on_jobs = lambda: None
         self.news: list[dict] = []       # what is still to be said, oldest first
+        self.also = []                   # called with a watch and what he would say once it has happened; True if that is seen to (reactions.py)
         self.say = None                  # say(text, why, short=..., urgent=...), set by main
         self.quiet = lambda: False       # true while he should keep it to himself
         self.playing = lambda: False     # true during a game
@@ -640,6 +641,14 @@ class PageWatch:
             way = "gone up to" if kind == "above" else "down to"
             was = f" It was {money(w['first'], w['currency'])} when you asked" if w.get("first") and w["first"] != seen.price else ""
             text, short = f"{it[:1].upper()}{it[1:]} is {way} {now}, {self.user}.{was}", f"A price you're watching is {way} {now}, {self.user}."
+        with self._lock:
+            if not any(i["id"] == w["id"] for i in self.items):
+                return  # stopped while he was looking
+        if any([a(w, f"{text.rstrip('.')}.") for a in self.also]):  # something is done then (reactions.py), which says so
+            with self._lock:
+                self.items = [i for i in self.items if i["id"] != w["id"]]
+                self._save()
+            return
         self._tell(w, f"{text.rstrip('.')}. Say open it to see the page.", short, "sale" if kind in ("sale", "stock") else kind)
 
     # ---------- speaking up ----------

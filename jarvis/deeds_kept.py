@@ -19,6 +19,7 @@ from .actions.noted import _and, _on, _short
 from .actions.pc import ActionError
 from .ia_plan import ticks
 from .mac import IS_MAC
+from .media_jobs import undo_edit
 from .skills import spoken
 
 CHANGED = "It has changed since, so I've left it as it is."
@@ -123,6 +124,8 @@ class ReminderList(Kept):
             r.items = sorted([*(x for x in r.items if (x.kind, x.due, x.what) not in off), *(x for x in back if x not in late)], key=lambda x: x.due)
             r._save()
         r._changed.set()
+        if getattr(brain, "walk", None):
+            brain.walk.refresh()
 
 
 class TripList(Keyed):
@@ -164,6 +167,30 @@ class TripList(Keyed):
             trips.trips[at:at + 1] = [value] if value else []
         trips._save()
         trips._sync()
+
+
+class MissionList(Keyed):
+    """The board fills itself, so only what the user decided about one counts: that it is there, and its budget."""
+    name = "mission"
+
+    def read(self, brain):
+        return {m["id"]: copy.deepcopy(m) for m in brain.missions.missions} if getattr(brain, "missions", None) else None
+
+    def told(self, before, after, now):
+        for key, was in before.items():
+            is_, name = after.get(key), was["name"] or "your mission"
+            if is_ is None and was["state"] in ("planning", "asking") and not was["before"]:
+                continue  # called off before it began, which is told of the job itself
+            if is_ is None:
+                yield f"deleted {name}", {"key": key, "was": was, "now": None}, f"{name} is back. I've stopped working on it, so tell me if I should go on."
+            elif was["limit"] != is_["limit"] and is_.get("limit_theirs"):
+                yield f"changed the budget of {name}", {"key": key, "was": was, "now": is_}, f"The budget of {name} is what it was."
+
+    def same(self, now, left):
+        return now is left if now is None or left is None else now["limit"] == left["limit"]
+
+    def write(self, brain, key, value):
+        brain.missions.put_back(key, value)
 
 
 class LeavePlans(Keyed):
@@ -233,6 +260,24 @@ class OrderList(Keyed):
             else:
                 o.closed[key] = value
             o._save()
+
+
+class ReceiptChanges(Kept):
+    """Keep the means to undo a correction or permission only in memory, and never undo deletion."""
+    name, kept = "spending", False
+
+    def read(self, brain):
+        if getattr(brain, "spending", None):
+            return brain.spending.snapshot()
+
+    def told(self, before, after, now):
+        if before[0] == after[0]:
+            access = any(before[1][k] != after[1][k] for k in ("active", "declined", "mailbox"))
+            what = "changed which receipts I may check" if access else "corrected your spending list"
+            yield what, {"was": before, "now": after}, "I've put it back as it was."
+
+    def undo(self, brain, how):
+        brain.spending.restore(how["was"], how["now"])
 
 
 class IaList(Keyed):
@@ -409,13 +454,59 @@ class ShownTasks(Keyed):
     def words(self, key, was, now):
         how = f"how to {_lower((now or was)['name'])}"
         if not was:
-            return f"learned {how} by watching you", f"I've forgotten {how}."
+            return f"learned {how} from {now['friend']}" if now.get("friend") else f"learned {how} by watching you", f"I've forgotten {how}."
         if not now:
             return f"forgot {how}", f"I know {how} again."
         return f"changed what I know of {how}", f"I'm back to what I knew before of {how}."
 
     def write(self, brain, key, value):
         brain.shown.put(key, value)
+
+
+class LittleTools(Keyed):
+    """The tools he built for the user, each by its name and version. The tools themselves are kept in gadgets.py."""
+    name = "gadgets"
+
+    def read(self, brain):
+        it = getattr(brain, "gadgets", None)
+        return it.state() if it else None
+
+    def words(self, key, was, now):
+        name = f"your {_lower((now or was)['name'])}"
+        if not was:
+            return f"built {name}", f"{_cap(name)} is gone."
+        if not now:
+            return f"deleted {name}", f"{_cap(name)} is back, with what you had in it."
+        if was["rev"] == now["rev"]:
+            return f"renamed your {_lower(was['name'])} to {now['name']}", f"It's {was['name']} again."
+        return f"changed {name}", f"{_cap(name)} is as it was before."
+
+    def write(self, brain, key, value):
+        if not brain.gadgets.put_back(key, value):
+            raise ActionError("I don't have that version any more.")
+
+
+class Designs(Keyed):
+    """What he designed with the user in 3D, each by its name and version. The designs themselves are kept in workshop.py."""
+    name = "designs"
+
+    def read(self, brain):
+        it = getattr(brain, "workshop", None)
+        return it.state() if it else None
+
+    def words(self, key, was, now):
+        name = f"your {_lower((now or was)['name'])}"
+        if not was:
+            return f"designed {name}", f"{_cap(name)} is gone."
+        if not now:
+            return f"deleted {name}", f"{_cap(name)} is back."
+        if was["rev"] == now["rev"]:
+            return f"renamed your {_lower(was['name'])} to {now['name']}", f"It's {was['name']} again."
+        return f"changed {name}", f"{_cap(name)} is as it was before."
+
+    def write(self, brain, key, value):
+        if not brain.workshop.put_back(key, value):
+            raise ActionError("I don't have that version any more.")
 
 
 class WelcomeSettings(Keyed):
@@ -619,6 +710,33 @@ class OneJobList(Keyed):
             raise ActionError(str(e)) from e
 
 
+class ReactionList(Keyed):
+    """What he is to do when something happens (reactions.py)."""
+    name = "reaction"
+
+    def read(self, brain):
+        return brain.reactions.snapshot() if getattr(brain, "reactions", None) else None
+
+    def told(self, before, after, now):
+        for what, how, back in super().told(before, after, now):
+            if how["now"] or how["was"]["each"]:  # a "when" that is gone has mostly come
+                yield what, how, back
+
+    def words(self, key, was, now):
+        from .reactions import Reactions, Rule
+
+        r = Rule(**(now or was))
+        when = f"{'whenever' if r.each else 'when'} {Reactions._when(r)}: {Reactions._what(r)}"
+        return (f"set something to do {when}", "I won't do that.") if not was else (f"stopped what I was to do {when}", "I'll do that again.") if not now else (f"changed what I'm to do {when}", "That's as it was.")
+
+    @staticmethod
+    def same(now, left) -> bool:
+        return (now is None) == (left is None)
+
+    def write(self, brain, key, value):
+        brain.reactions.put(key, value)
+
+
 class LaterList(Keyed):
     """Messages set to go at a later time. What they say isn't written down here."""
     name, kept = "later", False
@@ -728,6 +846,29 @@ class Routines(Keyed):
             p._save()
 
 
+class Football(Kept):
+    """Keep no scores or names among his deeds. Ending by itself isn't a request to stop."""
+    name, kept = "match", False
+
+    def read(self, brain):
+        if follow := getattr(brain, "match", None):
+            return follow.undo_state()
+
+    def told(self, before, after, now):
+        was, left = before["settings"], after["settings"]
+        if before["forgot"] != after["forgot"] or before["turn"] == after["turn"] or was == left:
+            return
+        what, back = "changed how I follow football", "Back as it was."
+        if was["watch"] != left["watch"]:
+            what = "followed a football match" if left["watch"] else "stopped following a football match"
+            back = "I'll follow it again." if was["watch"] else "I've stopped following it."
+        yield what, {"was": before, "now": after}, back
+
+    def undo(self, brain, how):
+        if not brain.match.restore(how["was"], how["now"]):
+            raise ActionError(CHANGED)
+
+
 class Party(Kept):
     """Only for as long as this display is running."""
     name, kept = "party", False
@@ -813,15 +954,17 @@ def _using(one: str):
 
 
 KEPT = [
-    WelcomeSettings(),
-    ReminderList(), RepeatList(), OneJobList(), LaterList(), TripList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
+    WelcomeSettings(), ReceiptChanges(),
+    ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ScreenWatches(), ShownTasks(), Party(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
     Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
+    Jobs("gadget_job", lambda b: getattr(b, "gadgets", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
+    Jobs("design_job", lambda b: getattr(b, "workshop", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
     Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
     Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
 ]
@@ -1111,10 +1254,13 @@ def _inbox(brain):
 
 HOW = {
     **{k.name: k.undo for k in KEPT},
+    "walk": lambda b, h: b.walk.undo(h),
     "helpers": lambda b, h: b.helpers.show(h["was"]),
     "downloads": lambda b, h: b.downloads.undo(h),
+    "versions": lambda b, h: b.versions.undo(h),
     "inbox": lambda b, h: _inbox(b).undo(h),
     "restore_recording": lambda b, h: b.recordings.files.undo(h),
+    "edit_media": undo_edit,
     "calendar_add": lambda b, h: _outlook(b).undo_add(h["now"]),
     "calendar_delete": lambda b, h: _outlook(b).undo_delete(h["was"]),
     "calendar_change": lambda b, h: _outlook(b).undo_change(h["was"], h["now"]),
@@ -1134,7 +1280,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "repeat", "one_job", "later", "trip", "leave", "place", "orders", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

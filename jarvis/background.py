@@ -27,6 +27,7 @@ class Background:
     did = staticmethod(lambda what, files: None)  # told of a job that is done, and the files it made (deeds.py), set by Brain
     held = staticmethod(lambda job: False)  # whether a job is for later, and not to be begun yet (one_job.py)
     hush = staticmethod(lambda job: False)  # and whether how it went waits for the morning
+    went_wrong = staticmethod(lambda e: None)  # told of an error that ended a job (faults.py)
     on_jobs = staticmethod(lambda: None)  # the display can take another look at the queue (helpers.py)
 
     def __init__(self, *, path: Path | None, user: str, quiet_from, quiet_until, now=datetime.now, away=lambda: False, muted=lambda: False):
@@ -95,6 +96,10 @@ class Background:
             try:
                 self._do(job)
             except Exception as e:
+                try:
+                    self.went_wrong(e)
+                except Exception as odd:
+                    print(f"[faults] {odd.__class__.__name__}: {odd}")
                 self._failed(job, e)
 
     # ---------- waiting for a better time ----------
@@ -170,12 +175,14 @@ class Background:
                 return
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                part = self.path.with_suffix(".part")
-                rows = [{k: v for k, v in j.items() if k != "_helper"} for j in self.jobs]
-                part.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-                part.replace(self.path)
+                self._put_down([{k: v for k, v in j.items() if k != "_helper"} for j in self.jobs])
             except OSError as e:
                 print(f"({self.NOUN} couldn't be saved: {e})")
+
+    def _put_down(self, rows: list[dict]):
+        part = self.path.with_suffix(".part")
+        part.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        part.replace(self.path)
 
     def _late(self) -> bool:
         t, a, b = self.now().time(), self.quiet_from, self.quiet_until

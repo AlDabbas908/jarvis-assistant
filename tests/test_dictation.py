@@ -9,6 +9,7 @@ from jarvis import voice_in
 from jarvis.brain import Brain
 from jarvis.config import load_config
 from jarvis.dictation import Dictation, punctuate, starts
+from jarvis.hud import EventBus
 from jarvis.voice_in import record_utterance
 
 from test_actions import FakePC, runner
@@ -335,6 +336,15 @@ def test_start_is_instant():
     b = brain_with_doc()
     b.dictation.can_hear = True
     assert b.instant("start typing").details["local"] == "dictation" and b.dictation.on
+
+
+def test_clicking_him_stops_the_typing(monkeypatch):
+    acts, bus = runner(), EventBus()
+    acts.pc = Doc()
+    monkeypatch.setattr("jarvis.dictation._window", Window)
+    said, waits, brain = talk(monkeypatch, ["start typing", "Dear Omar comma", lambda *a, **k: bus.stop_listening() and None], one_breath=[True, True], actions=acts, bus=bus)
+    assert acts.pc.text.startswith("Dear Omar") and not brain.dictation.on
+    assert "Done typing" in said[-1] and len(waits) == 2
 
 
 def test_voice_loop_types_until_told_to_stop(monkeypatch):

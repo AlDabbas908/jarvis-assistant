@@ -108,12 +108,13 @@ class Alerts:
         self.people: list[dict] = []   # {name, id, once}: whom to speak up for. id is "" until they are seen in the list
         self.anyone = False            # everyone who isn't muted, except groups
         self.taught = 0
-        self.also = []                 # a Gather (gather.py) and an Answers (get_answer.py), which wait for answers of their own from the same list
+        self.also = []                 # a Gather (gather.py), an Answers (get_answer.py) and a Reactions (reactions.py), which wait for messages of their own in the same list
         self.say = None                # say(text, why), which speaks; set by main
         self.quiet = lambda: False     # true while he should keep it to himself
         self.playing = lambda: False   # true during a game, when Chrome is closed too
         self._seen: dict[str, tuple] | None = None  # each chat's (unread, last, at), as last looked at
         self._waiting: dict[str, dict] = {}  # chat id -> {row, texts, count, at}: not said yet
+        self.rows: list[dict] | None = None  # the list as it is now, while it is watched
         self._live = False             # whether the list is being watched now
         self._reporting = set()        # individual alerts currently being spoken in a welcome
         self._told: list[tuple[float, str]] = []  # when, and whose message was said
@@ -275,7 +276,7 @@ class Alerts:
                 w["row"], w["at"] = r, self.clock()
                 w["count"] += max(1, more)
                 w["texts"].append(r["last"])
-            self._seen, self._live = seen, True
+            self._seen, self._live, self.rows = seen, True, rows
         for w in self.also:
             w.saw(rows)
 
@@ -417,7 +418,7 @@ class Alerts:
                 print(f"[whatsapp heads-ups] {e.__class__.__name__}: {e}")
                 pause, wait = wait, min(wait * 2, LONGEST_RETRY)
             with self._lock:
-                self._live = False
+                self._live, self.rows = False, None
             if not self._done():
                 self._stop.wait(pause)
 

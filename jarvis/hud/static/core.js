@@ -63,7 +63,7 @@ let shown = 0;
 function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
   const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && (st === "thinking" || st === "routing" || st === "transcribing");
-  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && !solid.up() && !changing() && !filming() && !waking() && core.song < 0.01 && now - core.born > 4000;
+  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && !Council.up && !Council.on && !solid.up() && !changing() && !filming() && !waking() && core.song < 0.01 && now - core.born > 4000;
   const gap = frameGap(quiet), due = now - shown >= gap;
   /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
   if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);
@@ -81,7 +81,7 @@ function draw(now) {
   core.x = ease(core.x, bx, 24); core.y = ease(core.y, by, 24); core.r = ease(core.r, size, 5);
   core.moving = Math.abs(core.x - bx) + Math.abs(core.r - size) > 1;
   // The party always uses the hologram. Other characters' effects (including flicker) wait outside.
-  const end = room ? null : core.enter ? entrance(now, mic === "open" || busy || st === "error" || hud.stage.panels.length) : core.charge ? Power.pose(now) : core.fell ? ENDS[core.exit].scene((now - core.fell) / 1000) : core.change ? fight(now) : rested(t);
+  const end = room ? null : core.enter ? entrance(now, mic === "open" || busy || st === "error" || hud.stage.panels.length) : core.charge ? Power.pose(now) : core.fell ? ENDS[core.exit].scene((now - core.fell) / 1000) : core.change ? fight(now) : council(dt, ease) || rested(t);
   const reach = end ? end.reach || 4.2 : Holo.REACH, wide = size * 2 * reach, px = Math.min(1760, Math.round(wide * Math.min(devicePixelRatio || 1, 1.5) * (room ? room.detail : 1) / 20) * 20);
   if (px > 0 && px !== canvas.width && !core.moving) canvas.width = canvas.height = px;
   canvas.style.transform = `translate(${core.x - core.r * (reach + (end ? end.shift : 0))}px, ${core.y - core.r * reach}px) scale(${core.r * 2 * reach / 1000})`;
@@ -132,16 +132,19 @@ function draw(now) {
   }
   core.anger = ease(core.anger, busy ? 1 : mic === "open" ? 0.45 : 0, 3); core.stir += still.matches ? 0 : dt * (1 + 1.6 * core.anger);  // Ultron's own time: it runs on when he works
   const foe = end && end.foe && { voice: 0, ...end.foe, time: (core.stir + 40) % 1000 };
-  if (foe && core.host === "ultron" && !end.fight) {
+  const floor = end && end.floor, says = (who) => !floor || floor === who ? voice : 0;  // in the council only one of them talks at a time
+  if (foe && (core.host === "ultron" || floor) && !end.fight) {
+    const voice = says("ultron");
     foe.voice = Math.max(voice, 0.6 * ear) + 0.5 * kick; foe.size *= 1 + 0.02 * breath + 0.05 * voice + 0.07 * kick;
     foe.light *= (failing ? 0.55 : 1) * (1 + 0.5 * voice + 0.35 * core.anger + 0.5 * kick) * core.dim;
   }
   core.flow += still.matches ? 0 : dt * (1 + 2.2 * core.restless + 0.6 * voice + 2.5 * kick);  // Friday's: the light runs along her faster as she works
-  const her = end && end.her && { at: [0, 0, 0], fray: 0, ...end.her, light: 1.15 * (end.her.light ?? 1) * (1 + 0.35 * voice + 0.4 * kick), size: (end.her.size ?? HERS) * (1 + 0.018 * breath + 0.05 * voice + 0.06 * kick), wave,
-    time: t % 1000, flow: core.flow + 20, voice, hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
+  const hushed = wave.map((v, i) => Math.min(v, 0.3 + 0.1 * Math.sin(t * 1.3 + i * 0.4)));
+  const her = end && end.her && { at: [0, 0, 0], fray: 0, ...end.her, light: 1.15 * (end.her.light ?? 1) * (1 + 0.35 * says("friday") + 0.4 * kick), size: (end.her.size ?? HERS) * (1 + 0.018 * breath + 0.05 * says("friday") + 0.06 * kick), wave: says("friday") === voice ? wave : hushed,
+    time: t % 1000, flow: core.flow + 20, voice: says("friday"), hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
     tones: { low: core.hers[0], mid: core.hers[1], high: core.hers[2], cool: COOL } };
-  const figure = onFeet(t, dt, ease, { end, who: room ? "jarvis" : core.host, failing, wave, voice, aloud, busy, listening: mic === "open", at, kick, glow: room ? room.glow : 0.3 * kick }), held = figure && figure.held;
-  if (held) for (const [it, dimmer] of [[her, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
+  const figure = onFeet(t, dt, ease, { end, who: room ? "jarvis" : core.host, failing, wave, voice, aloud, busy, listening: mic === "open", at, kick, glow: room ? room.glow : 0.3 * kick }), held = figure ? figure.held : end && end.place;
+  if (figure && held) for (const [it, dimmer] of [[her, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
   const ember = (held ? held[3] : 1) * (end && end.ember != null ? end.ember : 1), lit = (tone) => ember === 1 ? tone : tone.map((v) => v * ember);
   const sway = [0.12 * Math.sin(t * 0.3), 0.16 * Math.cos(t * 0.23)], swayed = end ? end.sway || 0 : 1;
   const became = room ? 0 : solid.became;  // a thing in 3D waits outside the party
@@ -149,7 +152,7 @@ function draw(now) {
   if (became < 1) paint?.({
     solid: MAC,
     entry: end && end.entry, reach, torn: end ? end.torn : 0, wreck: end ? end.wreck : 0, after: end ? end.after % 3000 : 0, foe, her, figure, held, hidden: end && end.hidden,
-    turns: core.turns, lean: still.matches ? [0.08, 0.1] : [0.08, 0.1].map((v, i) => v + (sway[i] - v) * swayed), wave, scale: core.near * (1 + 0.02 * breath + 0.075 * kick) * (end && end.scale || 1), only: end && end.only, time: still.matches ? 0 : t,
+    turns: core.turns, lean: still.matches ? [0.08, 0.1] : [0.08, 0.1].map((v, i) => v + (sway[i] - v) * swayed), wave: says("jarvis") === voice ? wave : hushed, scale: (floor ? 1 : core.near) * (1 + 0.02 * breath + 0.075 * kick) * (end && end.scale || 1), only: end && end.only, time: still.matches ? 0 : t,
     grown: room || still.matches || end ? 1 : Math.min(1, (now - core.born) / 2400), rim: core.rim, chill: end && end.only === 0 ? 0 : core.chill, restless: core.restless, focus: core.focus, focused: core.focused,
     tones: { low: lit(core.tones[0]), mid: lit(core.tones[1]), high: lit(core.tones[ember !== 1 && end && end.only === 0 ? 1 : 2]), cool: COOL },
   });
@@ -166,7 +169,7 @@ function draw(now) {
    at once, and whoever is there afterwards stands up in turn. Shut down on their feet, each has an end of their own (ENDS). */
 const STAND = 3.4, HELD = { jarvis: 0.24, friday: 0.21, ultron: 0.25 };  // seconds it takes, and the size of what they hold
 const COLD = [[13, 51, 217], [77, 158, 255], [230, 247, 255]];  // Ultron's own light, as in ultron.js
-const standing = () => !solid.globe() && hud.stage.form === "figure";
+const standing = () => !solid.globe() && !Council.on && !Council.up && hud.stage.form === "figure";
 const changing = () => standing() ? core.up < 1 : core.up > 0;
 function onFeet(t, dt, ease, now) {
   const last = now.end && now.end.last, busy = core.fell || core.change || core.enter;  // last: how far their own end is
@@ -260,6 +263,14 @@ function character(who, scene) {
   coreButton(); renderMic();
   core.change = scene && paint && !calm() && !core.fell ? { from, to: who, at: performance.now(), hit: 0, last: LASTS[`${from} ${who}`] } : null;
   if (core.change) who === "friday" ? chimes(true) : from === "friday" && who === "jarvis" ? chimes(false) : who === "ultron" ? doom(from === "friday" ? 2 : 1.25, from === "friday" ? 6 : 7) : uprising();
+}
+/* The council: he, she and Ultron at once, each where council.js puts them. On his feet he first lets go of the figure. */
+function council(dt, ease) {
+  const c = Council.pose(dt, ease, !core.up && !hud.game && !solid.up());
+  if (!c) return null;
+  const { jarvis: j, friday: f, ultron: u } = c.all;
+  return { ...alone, reach: Council.REACH, floor: c.who || "nobody", place: [j.x, j.y, j.size, j.light],
+    her: { grow: c.k, at: [f.x, f.y, 0], size: HERS * f.size, light: f.light }, foe: { at: [u.x, u.y, 0], size: HOME * 1.06 * u.size, grow: 1.4 * (core.host === "ultron" ? 1 : c.k), hold: 1, clock: 9 + core.stir * 0.45, light: 0.62 * u.light } };
 }
 function rested(t) { return core.host === "ultron" ? lodged(t) : core.host === "friday" ? hers() : null; }
 function fight(now) {
@@ -506,7 +517,7 @@ function uprising() {
 
 /* The way he reaches: to the panel he is putting up or working on, else to the part of him in use. */
 function aim() {
-  const live = document.querySelector(".panel.live") || (Date.now() < core.reach && core.to && core.to.isConnected ? core.to : null);
+  const live = document.querySelector(".panel.live, .tile.live") || (Date.now() < core.reach && core.to && core.to.isConnected ? core.to : null);
   if (live) { const b = live.getBoundingClientRect(); return Math.atan2(b.top + b.height / 2 - core.y, b.left + b.width / 2 - core.x); }
   const key = hud.stage.faculty || (hud.fromMemory && Date.now() - hud.fromMemory < 2500 ? "memory" : "");
   const i = RING.findIndex(([k]) => k === key);
@@ -533,7 +544,7 @@ function absorb(el) {
   if (calm()) return;
   const r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
   if (!r.width) return;
-  ghost.inert = true; ghost.querySelector("iframe")?.remove(); ghost.removeAttribute("data-panel"); ghost.classList.add("ghost"); ghost.classList.remove("live");
+  ghost.inert = true; ghost.querySelector("iframe, video")?.remove(); ghost.removeAttribute("data-panel"); ghost.classList.add("ghost"); ghost.classList.remove("live");
   Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   document.body.append(ghost);
   ghost.animate([{ opacity: 1 }, { transform: toCore(r), opacity: 0, filter: "brightness(2.5)" }], { duration: 420, easing: "cubic-bezier(.6, 0, .8, .3)", fill: "forwards" });
@@ -548,9 +559,14 @@ function glide(el, from) {  // something that stays, but has moved
 /* Threads of light from him to what he is holding up. */
 function threads() {
   const box = $("threads"), [x, y] = spot(), R = $("core-spot").offsetWidth / 2 * (document.body.classList.contains("standing") ? 0.7 : 1);  // he is slimmer on his feet
-  const lines = innerWidth <= 1000 ? "" : [...document.querySelectorAll(".stage .panel")].map((el) => {
+  const lines = innerWidth <= 1000 ? "" : [...document.querySelectorAll(".stage .panel, .wall .tile")].filter((el) => el.offsetWidth).map((el) => {
     const b = place(el), right = b.left + b.width / 2 > x, tx = right ? b.left + 14 : b.left + b.width - 14;
     if (right ? tx < x + R * 0.8 : tx > x - R * 0.8) return "";
+    if (el.matches(".tile")) {  // the command centre has many: one each, which leaves him at the side and climbs in the gap between
+      const ty = b.top + Math.min(b.height / 2, 90), a = Math.max(-0.7, Math.min(0.7, (ty - y) / innerHeight * 2)), way = right ? 1 : -1;
+      const sx = x + way * Math.cos(a) * R * 0.98, sy = y + Math.sin(a) * R * 0.98, bend = sx + (tx - sx) * 0.86;
+      return `<path class="${el.classList.contains("live") ? "live" : ""}" pathLength="100" d="M${sx} ${sy}C${bend} ${sy} ${bend} ${ty} ${tx} ${ty}"/>`;
+    }
     return [0.16, 0.5, 0.84].map((part) => {
       const ty = b.top + b.height * part, a = Math.atan2(ty - y, tx - x), sx = x + Math.cos(a) * R * 0.98, sy = y + Math.sin(a) * R * 0.98, bend = (tx - sx) * 0.5;
       return `<path class="${el.classList.contains("live") ? "live" : ""}" pathLength="100" d="M${sx} ${sy}C${sx + bend} ${sy} ${tx - bend} ${ty} ${tx} ${ty}"/>`;

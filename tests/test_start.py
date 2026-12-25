@@ -1,5 +1,7 @@
 """Starting him with no window for his text (start.py), and the Terminal window on a Mac (mac/terminal.py). On real ones: tests/live_no_window.py."""
 import io
+import os
+import signal
 import subprocess
 import sys
 import types
@@ -118,11 +120,15 @@ def test_closing_ends_the_one_that_has_hung_too(tmp_path):
     code = "import sys\nfrom pathlib import Path\nfrom jarvis import supervisor\nprint(supervisor._alone(Path(sys.argv[1])), flush=True)\ninput()"
     hung = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     second = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
-    both = {p.pid: p for p in (hung, second)}
+    ended = []
+
+    def end(pid):  # by number, as it is Python's own that is noted, and in a Windows venv python.exe only starts that one
+        ended.append(pid)
+        os.kill(pid, signal.SIGTERM)
     try:
         assert hung.stdout.readline().strip() == b"True"
-        start.close(second, tmp_path, lambda pid: both.pop(pid).kill())
-        assert not both and hung.wait(10) and start.closed_file(tmp_path).exists()
+        start.close(second, tmp_path, end)
+        assert ended[0] == second.pid and len(ended) == 2 and hung.wait(10) and start.closed_file(tmp_path).exists()
     finally:
         for p in (hung, second):
             p.kill()

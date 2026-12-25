@@ -377,6 +377,29 @@ class ClaudeCode:
                 return answer
         raise ClaudeError(f"{model} gave no answer.")
 
+    def read_session(self, session: str, about: str = "") -> str:
+        """An exact copy of a cloud session's conversation, as JSON lines. It asks for /usage, which takes no model. If that brings no
+        copy, or one without `about` in it, a small answer does. The session itself isn't touched."""
+        got: list[str] = []
+        for prompt in ("/usage", "Reply with OK and nothing else."):
+            args = tuple(a for a in self._args("sonnet", "low", "read-only", None) if a != "--no-session-persistence")
+            p = self._start((*args[:args.index("--tools")], "--tools", "", "--teleport", session))
+            try:
+                result = self._collect(p, prompt, "sonnet", 90)
+                p.finish()
+            except ClaudeError as e:
+                if prompt == "/usage" and e.kind == "other" and "not found" not in str(e).lower():
+                    continue
+                raise
+            finally:
+                p.close()
+            self._take_copy(str(result.get("session_id") or ""), got.append)
+            if got and about in got[-1] and '"assistant"' in got[-1]:
+                break
+        if not got:
+            raise ClaudeError("The conversation left no copy to read.")
+        return got[-1]
+
     @staticmethod
     def _take_copy(session: str, on_copy):
         """Hand over what Claude Code wrote down of a conversation, and leave nothing of it behind."""

@@ -101,20 +101,21 @@ def restore(path: Path, item):
 
 
 class Recording(clips.Clip):
-    def __init__(self, path: Path, seconds: int):
+    def __init__(self, path: Path, seconds: int, *, what="screen recording"):
         super().__init__(path, "", seconds, time.time())
+        self.what = what
         self.stamp = _stamp(path)
         self.copy = self.small_stamp = None
 
     @property
     def called(self) -> str:
-        return "your screen recording"
+        return f"your {self.what}"
 
     def check(self):
         if not self.path.is_file():
-            raise ActionError("That recording isn't there any more.")
+            raise ActionError(f"That {self.what} isn't there any more.")
         if _stamp(self.path) != self.stamp or self.path.is_symlink():
-            raise ActionError("That recording has changed since I saved it, so I've left it.")
+            raise ActionError(f"That {self.what} has changed since I saved it, so I've left it.")
 
     def forget_copy(self):
         if self.copy:
@@ -228,27 +229,34 @@ class Recordings:
             return self._offer(video, who, app)
         self.preparing = threading.Thread(target=self._shrink, args=(video, who, app), name="smaller recording", daemon=True)
         self.preparing.start()
-        return "I'll make a smaller copy of your screen recording and ask before sending it."
+        return f"I'll make a smaller copy of {video.called} and ask before sending it."
 
     def _shrink(self, video, who, app):
         try:
             video.forget_copy()
             video.copy = tempfile.TemporaryDirectory(prefix="jarvis-send-", ignore_cleanup_errors=True)
             small = Path(video.copy.name) / video.path.name
-            clip_video.shrink_quietly(video.path, small, self.limit)
+            if video.what == "edited photo":
+                from .file_jobs import run_work, WAIT
+
+                result = run_work({"job": "shrink", "files": [str(video.path)], "to": str(small), "limit": int(self.limit * 1e6)}, WAIT)
+                if result.get("error") or not small.is_file() or small.stat().st_size > self.limit * 1e6:
+                    raise ValueError("too large")
+            else:
+                clip_video.shrink_quietly(video.path, small, self.limit)
             video.small, video.small_stamp = small, _stamp(small)
             if self.last is not video:
                 video.forget_copy()
-                said = "There's a newer recording now, so I left the old one unsent."
+                said = "There's a newer file now, so I left the old one unsent."
             elif self.brain.actions.awaiting() or self.brain.show_off.covered:  # with a visitor there, nobody would hear it
-                said = "The smaller copy is ready. Ask me to send the recording again."
+                said = f"The smaller copy is ready. Ask me to send {video.called} again."
             else:
                 said = self._offer(video, who, app)
         except ActionError as e:
             said = str(e)
         except Exception:
             video.forget_copy()
-            said = "I couldn't make the recording small enough to send."
+            said = f"I couldn't make {video.called} small enough to send."
         finally:
             self.preparing = None
         self.announce(said)

@@ -47,9 +47,9 @@ def file_of(url: str) -> str:
 
 
 class MacFrontText(FrontText):
-    def look(self) -> Found | None:
+    def look(self, page_only: bool = False) -> Found | None:
         native.ax()  # says what to allow, if it isn't
-        return super().look()
+        return super().look(page_only)
 
     def _window(self, number: int) -> tuple[Element | None, int]:
         pid = next((w["pid"] for w in native.on_screen() if w["id"] == number), 0)
@@ -75,13 +75,15 @@ class MacFrontText(FrontText):
         w = next((w for w in self.desktop.windows() if w.id == window), None)
         return (self._file(w) if w else None) or super()._seen(window, title)
 
-    def _browser(self, w) -> Found | None:
+    def _browser(self, w, page_only: bool = False) -> Found | None:
         address = self.desktop.addresses([w]).get(w.id, "")
         window, _ = self._window(w.id)
         shown = str(window.get("AXDocument") or "") if window else ""
         path = file_of(shown)
+        if page_only and (path or urlsplit(address or shown).scheme not in ("http", "https")):
+            return None
         title = re.sub(r" [-–] (?:Google Chrome|Brave|Microsoft Edge|Mozilla Firefox)(?: [-–] .+)?$", "", w.title).strip() or w.title
-        if not path and not address and re.search(r"\.pdf$", title, re.I):
+        if not page_only and not path and not address and re.search(r"\.pdf$", title, re.I):
             path = self.find(title) or ""
         if os.path.splitext(path)[1].lower() in READABLE:
             return file_text(path)
@@ -89,6 +91,7 @@ class MacFrontText(FrontText):
         if found and (address or shown):
             u = urlsplit(address or shown)
             found.key = f"{u.netloc}{u.path}?{u.query}".lower()
+            found.url = u._replace(query="", fragment="").geturl()
         return found
 
     def _parts(self, window: int) -> list:

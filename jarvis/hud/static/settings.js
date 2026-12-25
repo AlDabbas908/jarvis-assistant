@@ -138,6 +138,6 @@ addEventListener("DOMContentLoaded", () => {
 });
 /* Esc puts them away, once there is nothing to stop. */
 addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !Settings.up() || hud.click === "stop" || !$("leaving").hidden || document.querySelector("dialog[open], #paper")) return;
+  if (e.key !== "Escape" || !Settings.up() || hud.busy || !$("leaving").hidden || document.querySelector("dialog[open], #paper")) return;
   e.stopImmediatePropagation(); Settings.close(); $("gear").focus();
 }, true);

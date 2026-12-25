@@ -466,3 +466,67 @@ def test_an_open_email_is_found_when_outlook_is_not_listed(office, mailer, monke
     office.windows.append(Mail(office, "Sara", "Lunch"))
     monkeypatch.setattr(sys.modules["win32com.client"], "GetActiveObject", unlisted)
     assert mailer.open_draft()["to"] == "Sara" and office.starts == 1
+
+
+# ---------- what the user made of it (taste.py) ----------
+def teachable(mailer, *texts):
+    b, prompts = redrafting(mailer, *texts)
+    from jarvis.taste import Tastes
+
+    b.use_taste(Tastes(None, lambda *a, **k: "{}"))
+    b.actions.taste.wrote("email", "Abbas Hourani", "A 7 in Chemistry at CHAD")
+    return b, prompts
+
+
+def test_what_the_user_changes_in_the_window_before_a_yes_is_learned_from(office, mailer):
+    b, _ = teachable(mailer)
+    office.windows[0].Body = "A 7 in Chemistry!"
+    assert b.instant("send it").text == "Sent to Abbas Hourani."
+    (w,) = b.taste.waiting
+    assert (w["before"], w["after"], w["said"], w["who"]) == ("A 7 in Chemistry at CHAD", "A 7 in Chemistry!", "", "Abbas Hourani")
+
+
+def test_an_email_that_went_as_he_wrote_it_teaches_nothing(office, mailer):
+    b, _ = teachable(mailer)
+    b.instant("send it")
+    b.taste.tick(0, False)
+    assert not b.taste.waiting
+
+
+def test_what_the_user_says_to_change_is_learned_from(office, mailer):
+    b, _ = teachable(mailer, "A 7 in Chemistry")
+    say(b, "make it shorter")
+    (w,) = b.taste.waiting
+    assert w["after"] == "A 7 in Chemistry" and "shorter" in w["said"]
+
+
+def test_one_the_user_changes_and_sends_from_outlook_themselves(office, mailer):
+    b, _ = teachable(mailer)
+    now = b.taste.clock() + 200
+    b.taste.clock = lambda: now
+    b.taste.ask = lambda *a, **k: '{"tastes": [], "gone": []}'
+    noted, by_hand = [], b.taste.by_hand
+    b.taste.by_hand = lambda *a: (noted.append(a), by_hand(*a))
+    b.taste.tick(0, False)  # still open
+    m = office.windows[0]
+    m.Body = "A 7 in Chemistry!"
+    office.explorers.append(1)
+    m.Send()
+    b.taste.tick(0, False)
+    b.taste.tick(0, False)
+    assert [(a[2], a[3]) for a in noted] == [("A 7 in Chemistry at CHAD", "A 7 in Chemistry!")]
+    assert office.starts == 1
+
+
+def test_looking_for_one_the_user_sent_never_starts_outlook(office, mailer):
+    b, _ = teachable(mailer)
+    office.open = False
+    assert mailer.sent_by_hand() is None and office.starts == 1
+
+
+def test_one_put_by_for_later_is_learned_from_too(office, mailer):
+    b, _ = teachable(mailer)
+    office.windows[0].Body = "A 7 in Chemistry!"
+    mailer.keep_for_later()
+    b.actions.left_by_hand()
+    assert len(b.taste.waiting) == 1

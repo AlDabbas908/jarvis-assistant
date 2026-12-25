@@ -448,6 +448,19 @@ class WebMail:
                 found[0]["start"] = self._open(page, found[0])["text"] or found[0]["start"]
         return self._whole(found[0]) if found else None
 
+    def between(self, name: str, most: int = 4) -> list[dict]:
+        """As in outlook.py, with only the start of each email, which the list shows. None is opened."""
+        from .messages import named
+
+        out = []
+        with self._page() as page:
+            for folder in ("inbox", "sent"):
+                if folder != "inbox":
+                    self._go(page, folder)
+                found = [(r, [n for n in (n.strip() for n in r["who"].split(";")) if named(n, name)]) for r in self._find(page, name, 3 * most, folder)]
+                out += [{"mine": folder == "sent", "who": who, "subject": r["subject"], "at": _at(r), "body": _clean_body(r["start"], 1500)} for r, who in found if who and r["at"]][:most]
+        return out
+
     @staticmethod
     def _talk(r: dict) -> str:
         return re.sub(r"^(?:(?:re|fw|fwd)\s*:\s*)+", "", r["subject"].strip().lower())

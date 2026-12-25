@@ -47,7 +47,7 @@ FORK_SECONDS = 120
 TOLD = "OFFER.json"              # where the model says what it did
 ALWAYS = ("tests/test_guide.py", "tests/test_together.py")
 _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURITY|LICENSE|NOTICE|CODEOWNERS)(?:\.\w+)?$|(?:requirements[\w.-]*\.txt|release\.json|project_links\.yaml|\.git\w+)$|[^/]+\.(?:bat|command|sh|ps1|toml|cfg|ini)$|"
-                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|known|pipeline_files|hand_in)(?:\.py$|/)|jarvis/toddle_hand_in\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
+                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|known|pipeline_files|tricks|shown|friends|friend_talk|friend_tricks|cloud|reactions|hand_in|fixes|faults|fix_rules|fix_guard|gadgets|gadget_page)(?:\.py$|/)|jarvis/toddle_hand_in\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
 _TEXT = {".py", ".js", ".css", ".html", ".yaml", ".yml", ".md", ".json", ".txt", ".svg"}
 
 _SELF = r"(?:yourself|you|jarvis|your(?: own)? (?:code|program(?:ming)?|source(?: code)?))"
@@ -210,11 +210,13 @@ def _kill(p: subprocess.Popen):
     p.kill()
 
 
-def run_tests(folder: Path, tests: list[str], tools: Path, *, minutes: float = TEST_MINUTES, on_start=None) -> tuple[set[str], str]:
-    """(the tests that failed, the end of what pytest said)."""
+def run_tests(folder: Path, tests: list[str], tools: Path, *, minutes: float = TEST_MINUTES, on_start=None, guard: tuple = ()) -> tuple[set[str], str]:
+    """(the tests that failed, the end of what pytest said). guard: (strict or loose, his own folder), for a fix nobody has seen yet (fix_guard.py)."""
+    begin = [str(Path(__file__).with_name("fix_guard.py")), guard[0], str(folder.parent), str(guard[1]), str(Path.home()), "--"] if guard else ["-m", "pytest"]
+    calm = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if guard and sys.platform == "win32" else _quiet()
     with open(folder.parent / "tests.log", "w+", encoding="utf-8", errors="replace") as log:
-        p = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "--tb=short", "-rfE", "-p", "no:cacheprovider", *tests], cwd=folder, env=surroundings(folder.parent / "home", tools),
-                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **_quiet())
+        p = subprocess.Popen([sys.executable, *begin, "-q", "--tb=short", "-rfE", "-p", "no:cacheprovider", *tests], cwd=folder, env=surroundings(folder.parent / "home", tools),
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **calm)
         if on_start:
             on_start(lambda: _kill(p))
         try:
@@ -238,7 +240,7 @@ PROMPT = """You are changing Jarvis, a voice assistant written in Python. The fo
 Read the code it concerns first, then make the smallest change that does it well, in the style the code around it has. Add or adjust a test in tests/ for it. If it adds something the user can ask for, list it in jarvis/guide.py, as tests/test_guide.py checks, and on the page of docs/ it belongs to.
 
 - Work only inside this folder. You can't run anything here; the tests are run after you.
-- These are not yours to change: .github, installer, tools, CLAUDE.md, licence and requirements files, start-up scripts, tests/conftest.py, jarvis/welcome, and in jarvis/ the files updates, release, release_updates, supervisor, removal, github, changes, reports, report_writer, suggestions, in_public, plain_words, secrets_out and always_allow. If it can't be done without them, or not at all, change nothing and say so.
+- These are not yours to change: .github, installer, tools, CLAUDE.md, licence and requirements files, start-up scripts, tests/conftest.py, jarvis/welcome, and in jarvis/ the files updates, release, release_updates, supervisor, removal, github, changes, reports, report_writer, suggestions, in_public, plain_words, secrets_out, always_allow, fixes, faults, fix_rules and fix_guard. If it can't be done without them, or not at all, change nothing and say so.
 - Send nothing anywhere that isn't sent already, and add no new packages.
 - All of it becomes public. Put nothing in it about the person who asked: no names, places, addresses or folders of theirs. In tests use made-up things.
 
@@ -402,9 +404,45 @@ class Changes(Background):
         if not self.reports.waiting():  # one question at a time
             super().tell()
 
+    # ---------- one he made for himself ----------
+    def pass_on(self, title: str, summary: str, checked: str, by: str, files: dict[str, bytes], diff: str, version: str) -> str:
+        """Offer a fix he put in himself (fixes.py) to the page as well. version: a release's tag or a commit there, which it was made for."""
+        if self.busy():
+            return f"I'm still on the last change, {self.user}. Ask me again when that's done."
+        if self.reports._full():
+            return f"That's three for my GitHub page today, {self.user}, which is as many as I do in a day. Ask me again tomorrow."
+        if not self._can_offer():
+            return f"I can't offer changes from this version of me, {self.user}."
+        ref = uuid.uuid4().hex[:8]
+        for name, data in files.items():
+            at = self.folder / ref / "offer" / name
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_bytes(data)
+        (self.folder / ref / "change.diff").write_text(diff, encoding="utf-8")
+        with self._lock:
+            self.jobs.append({"state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "told": False, "tries": 0, "step": "own fix", "request": title, "ref": ref, "version": version, "by": by, "title": title,
+                              "summary": summary, "checked": checked, "files": {n: hashlib.sha256(d).hexdigest() for n, d in files.items()}})
+            self._save()
+            self._go()
+        return f"I'll get it ready for the people who make me, {self.user}, and show you first."
+
+    def _take_in(self, job: dict):
+        self._at(job, "getting my fix ready to offer")
+        page = self.reports.page.repository
+        branch = str(self._get(f"/repos/{page}")["default_branch"])
+        base = str(self._get(f"/repos/{page}/commits/{job['version']}")["sha"])
+        if not re.fullmatch(r"[0-9a-f]{40}", base):
+            raise GitHubError("other", "no version")
+        private = private_in(added((self.folder / job["ref"] / "change.diff").read_text(encoding="utf-8")), self.reports._names())
+        with self._lock:
+            if job not in self.jobs or self._closing:
+                raise Trouble("closed")
+            job.update(state="asking", told=False, ended=self.now().isoformat(timespec="seconds"), base=base, branch=branch, private=private)
+            self._save()
+
     # ---------- making it ----------
     def _do(self, job: dict):
-        self._send_it(job) if job.get("step") == "offer" else self._make(job)
+        {"offer": self._send_it, "own fix": self._take_in}.get(job.get("step"), self._make)(job)
 
     def _at(self, job: dict, doing: str):
         with self._lock:
@@ -532,7 +570,7 @@ class Changes(Background):
         if job["state"] == "failed":
             self._offer = (job, time.time() + OFFER_SECONDS)
             return f"{self._why(job)} Nothing has been sent. Shall I pass it on as an idea instead?"
-        trouble, first = job.pop("trouble", ""), "The change you asked for is ready"
+        trouble, first = job.pop("trouble", ""), "My fix is ready to offer" if job.get("version") else "The change you asked for is ready"
         if trouble:
             first = {"out": "Your GitHub sign-in has ended, so the change hasn't gone", "offline": "I couldn't reach GitHub, so the change may not have gone", "closed": "I was closed while I was sending your change",
                      "behind": "Your own copy of my page on GitHub is out of date. Press Sync fork on it, then I can offer the change"}.get(trouble, "GitHub didn't take the change")
@@ -548,8 +586,9 @@ class Changes(Background):
 
     def _pr(self, job: dict) -> dict[str, str]:
         """The pull request, word for word."""
+        why = "to put right an error of his own, and it runs in his copy now" if job.get("version") else "because someone who uses him asked for it"
         return {"title": job["title"], "body": f"### What changes\n\n{job['summary']}\n\n### How it was tested\n\n{job['checked']}\n\n### Where it comes from\n\n"
-                f"Written by Jarvis {self.version or '(version unknown)'} with {job['by']}, because someone who uses him asked for it. They were shown it before it was sent. No programmer has looked at it yet.\n\nReference: {job['ref']}"}
+                f"Written by Jarvis {self.version or '(version unknown)'} with {job['by']}, {why}. They were shown it before it was sent. No programmer has looked at it yet.\n\nReference: {job['ref']}"}
 
     def _card(self, job: dict) -> dict:
         pr, work = self._pr(job), self.folder / job["ref"]

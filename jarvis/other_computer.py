@@ -917,6 +917,10 @@ class OtherComputer:
             card = done.get("card")
             if isinstance(card, dict) and card.get("text"):
                 self.card = {"title": str(card.get("title") or "")[:80], "text": str(card["text"])[:4000]}
+                if card.get("private"):  # as it was there: off the lock screen, and no model is told what it says
+                    from .conversation import unkept
+
+                    self.card |= {"text": unkept(self.card["text"]), "private": True}
             self._last_there = (self.clock() + UNDO_FOR, self.done_here())
             a = power.asked(want.text)
             if a and a.target == "cancel":

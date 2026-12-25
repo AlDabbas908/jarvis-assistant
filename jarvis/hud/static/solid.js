@@ -120,7 +120,7 @@ const Solid = (() => {
 
   const VERTEX = `#version 300 es
   layout(location=0) in vec2 corner; layout(location=1) in vec3 a; layout(location=2) in vec3 b; layout(location=3) in vec3 n; layout(location=4) in vec3 look;
-  uniform mat3 turn, view; uniform vec3 about, gone, mid; uniform vec2 centre, size, from; uniform float swell, scale, reach, dpr, grown, time, ball, lens, glow, march;
+  uniform mat3 turn, view; uniform vec3 about, gone, mid; uniform vec2 centre, size, from; uniform float swell, scale, reach, dpr, grown, time, ball, glow, march, deep, level;
   out vec2 uv; out float lit; flat out float round_;
   vec4 put(vec3 p) {
     vec3 v = view * ((about + turn * ((p - about) * swell) + gone - mid) * scale); float near = 4.2 / (4.2 - v.z);
@@ -136,29 +136,52 @@ const Solid = (() => {
     if (ball > .5) light *= smoothstep(-.02, .22, z / scale) + .05;
     else { light *= mix(.3, 1.15, smoothstep(-1.1, 1., z)); if (dot(n, n) > .1) light *= .3 + 1.05 * pow(1. - abs((view * turn * n).z), 1.6); }
     if (march > .5) { float d = fract(look.z - time * .3); light *= .55 + 2.2 * exp(-pow(min(d, 1. - d) * 14., 2.)); }
-    if (lens > .5) light *= 1. - smoothstep(.94, 1.16, length(p.xy - centre) / reach);
+    if (deep > .5) { float up = level - .5 * (a.y + b.y); light *= step(0., up) * (1. + 2.6 * exp(-up * 22.) * step(level, 1.5)); }  // not there yet above the level it is built up to
     lit = light * glow * k * (1. + 1.6 * sin(k * 3.1416)); uv = vec2((corner.x * .5 + .5) * (far + 2. * wide) - wide, corner.y * wide); round_ = far;
     uv /= dpr * max(look.y * mix(1., p.w, .6), .9); round_ /= dpr * max(look.y * mix(1., p.w, .6), .9);
-    gl_Position = vec4(at / size * 2. - 1., 0., 1.); gl_Position.y *= -1.;
+    gl_Position = vec4(at / size * 2. - 1., deep > .5 ? clamp(.9985 - .5 * mix(p.w, q.w, corner.x * .5 + .5), -1., 1.) : 0., 1.); gl_Position.y *= -1.;
   }`;
   const FRAGMENT = `#version 300 es
-  precision highp float; in vec2 uv; in float lit; flat in float round_; uniform vec3 body, bright; uniform float solid; out vec4 colour;
+  precision highp float; in vec2 uv; in float lit; flat in float round_; uniform vec3 body, bright; uniform vec2 centre, size; uniform float solid, lens, reach; out vec4 colour;
   void main() {
     float d = length(vec2(uv.x - clamp(uv.x, 0., round_), uv.y)), core = smoothstep(1., .25, d), soft = exp(-d * d * .9) * .28;
     vec3 shown = mix(body, bright, clamp(core * lit * .75, 0., 1.)) * (core + soft) * lit * (round_ > .02 ? step(0., uv.x) * step(uv.x, round_) : 1.);  // square ends, or every joint would be a bead
+    if (lens > .5) shown *= 1. - smoothstep(.94, 1.16, length(vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) - centre) / reach);  // here and not for each stroke, as near by one coast is longer than the globe is wide
     colour = vec4(shown, solid * max(shown.r, max(shown.g, shown.b)));  // as in holo.js: it adds to whatever is behind
   }`;
+  /* Surfaces, for what is solid (workshop.js): dark glass that catches the light at its edges and hides what is behind it. */
+  const SKIN = `#version 300 es
+  layout(location=0) in vec3 a; layout(location=1) in vec3 n;
+  uniform mat3 turn, view; uniform vec3 gone, mid; uniform vec2 centre, size; uniform float scale, reach;
+  out vec3 way; out float up;
+  void main() {
+    vec3 v = view * ((turn * a + gone - mid) * scale); float near = 4.2 / (4.2 - v.z);
+    way = view * n; up = a.y; vec2 at = centre + vec2(v.x, -v.y) * near * reach;
+    gl_Position = vec4(at / size * 2. - 1., clamp(1. - .5 * near, -1., 1.), 1.); gl_Position.y *= -1.;
+  }`;
+  const GLASS = `#version 300 es
+  precision highp float; in vec3 way; in float up; uniform vec3 body, bright; uniform float solid, glow, level; out vec4 colour;
+  void main() {
+    if (up > level) discard;
+    vec3 n = normalize(way); float rim = pow(1. - abs(n.z), 2.6), lamp = max(0., dot(n, normalize(vec3(-.45, .75, .5)))), fresh = level < 1.5 ? exp(-(level - up) * 14.) : 0.;
+    vec3 shown = (body * (.05 + .26 * lamp + .42 * rim) + bright * (.09 * pow(lamp, 6.) + .55 * fresh)) * glow;
+    colour = vec4(shown, solid * max(shown.r, max(shown.g, shown.b)));
+  }`;
   function mount(canvas) {
-    const gl = canvas.getContext("webgl2", { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: "low-power", depth: false, stencil: false });
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: "low-power", depth: true, stencil: false });
     if (!gl) return null;
-    const program = gl.createProgram();
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-      const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(gl.getShaderInfoLog(s));
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-    const u = new Proxy({}, { get: (known, n) => known[n] ??= gl.getUniformLocation(program, n) }), quad = gl.createBuffer();
+    const linked = (...texts) => {
+      const program = gl.createProgram();
+      texts.forEach((text, i) => {
+        const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER); gl.shaderSource(s, text); gl.compileShader(s); gl.attachShader(program, s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error(gl.getShaderInfoLog(s));
+      });
+      gl.linkProgram(program);
+      return gl.getProgramParameter(program, gl.LINK_STATUS) ? [program, new Proxy({}, { get: (known, n) => known[n] ??= gl.getUniformLocation(program, n) })] : [null, null];
+    };
+    const [program, u] = linked(VERTEX, FRAGMENT); let skin, w;
+    if (!program) return null;
+    const quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 0);
     return {
@@ -171,21 +194,46 @@ const Solid = (() => {
         gl.bindVertexArray(null);
         return { set, buffer, count: data.length / SIZE };
       },
-      free(mesh) { if (mesh) { gl.deleteVertexArray(mesh.set); gl.deleteBuffer(mesh.buffer); } },
+      /* A surface: its points (where, which way it faces, as 16-bit numbers) and its triangles. */
+      surface(points, faces) {
+        const set = gl.createVertexArray(), buffer = gl.createBuffer(), index = gl.createBuffer();
+        gl.bindVertexArray(set); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+        for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12); }
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW); gl.bindVertexArray(null);
+        return { set, buffer, index, count: faces.length };
+      },
+      free(mesh) { if (mesh) { gl.deleteVertexArray(mesh.set); gl.deleteBuffer(mesh.buffer); if (mesh.index) gl.deleteBuffer(mesh.index); } },
       clear() { gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT); },
       /* f: what holds for all of it. each: { mesh, body, bright, glow } and, for a part, how it is posed. */
       draw(f, each) {
-        gl.useProgram(program); gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const skins = each.filter((p) => p.skin && p.skin.count && p.glow > 0.004);
+        if (skins.length) {
+          if (skin === undefined) [skin, w] = linked(SKIN, GLASS);
+          gl.enable(gl.DEPTH_TEST);
+          if (skin) for (const seen of [false, true]) {  // what is in front first, so that only that is lit
+            gl.useProgram(skin); gl.colorMask(seen, seen, seen, seen); gl.depthMask(!seen); gl.depthFunc(gl.LEQUAL);
+            gl.uniform2f(w.size, canvas.width, canvas.height); gl.uniform1f(w.solid, f.solid ? 1 : 0); gl.uniform2f(w.centre, ...f.centre); gl.uniform1f(w.reach, f.reach); gl.uniformMatrix3fv(w.view, false, f.view); gl.uniform1f(w.scale, f.scale); gl.uniform3f(w.mid, ...f.mid);
+            for (const p of skins) {
+              gl.uniformMatrix3fv(w.turn, false, p.turn || [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3f(w.gone, ...(p.gone || PLAIN)); gl.uniform1f(w.glow, p.glow * (f.skin ?? 1)); gl.uniform1f(w.level, p.level ?? 9);
+              gl.uniform3f(w.body, ...p.body.map((v) => v / 255)); gl.uniform3f(w.bright, ...p.bright.map((v) => v / 255));
+              gl.bindVertexArray(p.skin.set); gl.drawElements(gl.TRIANGLES, p.skin.count, gl.UNSIGNED_INT, 0);
+            }
+          }
+          gl.depthMask(false);
+        }
+        gl.useProgram(program); gl.uniform1f(u.deep, skins.length || f.deep ? 1 : 0);
         gl.uniform2f(u.size, canvas.width, canvas.height); gl.uniform1f(u.dpr, f.dpr); gl.uniform1f(u.solid, f.solid ? 1 : 0); gl.uniform1f(u.time, f.time % 1000);
         gl.uniform2f(u.centre, ...f.centre); gl.uniform2f(u.from, ...f.from); gl.uniform1f(u.reach, f.reach); gl.uniform1f(u.grown, f.grown); gl.uniform1f(u.ball, f.ball ? 1 : 0);
-        for (const p of each) {
+        for (const hidden of skins.length ? [false, true] : [false]) for (const p of each) {
+          if (skins.length) gl.depthFunc(hidden ? gl.GREATER : gl.LEQUAL);  // what is behind a surface is only just there
           if (!p.mesh || !p.mesh.count || p.glow <= 0.004) continue;
           gl.uniformMatrix3fv(u.view, false, p.view || f.view); gl.uniformMatrix3fv(u.turn, false, p.turn || [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform1f(u.scale, p.scale ?? f.scale); gl.uniform3f(u.mid, ...(f.mid || PLAIN));
-          gl.uniform3f(u.about, ...(p.about || PLAIN)); gl.uniform3f(u.gone, ...(p.gone || PLAIN)); gl.uniform1f(u.swell, p.swell || 1); gl.uniform1f(u.glow, p.glow); gl.uniform1f(u.march, p.march ? 1 : 0); gl.uniform1f(u.lens, p.lens ? 1 : 0);
+          gl.uniform3f(u.about, ...(p.about || PLAIN)); gl.uniform3f(u.gone, ...(p.gone || PLAIN)); gl.uniform1f(u.swell, p.swell || 1); gl.uniform1f(u.glow, p.glow * (hidden ? p.behind ?? 0.1 : 1)); gl.uniform1f(u.level, p.level ?? 9); gl.uniform1f(u.march, p.march ? 1 : 0); gl.uniform1f(u.lens, p.lens ? 1 : 0);
           gl.uniform3f(u.body, ...p.body.map((v) => v / 255)); gl.uniform3f(u.bright, ...p.bright.map((v) => v / 255));
           gl.bindVertexArray(p.mesh.set); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, p.mesh.count);
         }
-        gl.bindVertexArray(null);
+        gl.bindVertexArray(null); gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
       },
     };
   }

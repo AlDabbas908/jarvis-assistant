@@ -240,7 +240,7 @@ def clean(text: str, lately) -> str:
             if hi:
                 return "" if hi in ("hey", "hi", "hello", "yo") else text if hi.startswith("ok") else m["hi"] + re.sub(r"[^.!?]", "", m["stop"])
             return text if awaited or about_days(said) else ""  # "Which day?" "Friday."
-        if _asks(m["rest"], bool(m["stop"]) or hi in ("hey", "hi", "hello", "yo")):
+        if _once(m["rest"]) or _asks(m["rest"], bool(m["stop"]) or hi in ("hey", "hi", "hello", "yo")):
             keep = m["hi"] + ", " if hi.startswith(("thank", "good")) else ""
             return keep + m["rest"]
         return text
@@ -251,6 +251,14 @@ def clean(text: str, lately) -> str:
     if _WITHOUT_COMMA.fullmatch(rest) or m["comma"] and (re.fullmatch(r"\W*(?:yes|yeah|yep|sure|please|ok|okay)\b[\w\s,]*", rest, re.I) or _hers(rest) and not awaited):
         return rest + re.sub(r"[^.!?]", "", m["stop"])
     return text
+
+
+def _once(rest: str) -> bool:
+    """Whether it is "when Mum replies, open my calendar" (reactions.py), which no day begins."""
+    from .reactions import _DO
+
+    m = re.match(r"\W*when [^,]+, (?P<do>.+)", rest, re.I)
+    return bool(m and _DO.match(m["do"]))
 
 
 def _hers(rest: str) -> bool:

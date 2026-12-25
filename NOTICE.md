@@ -9,8 +9,8 @@ other people's.
 |---|---|---|
 | Saira, the display's font | The Saira Project Authors | SIL Open Font License 1.1, `jarvis/hud/static/saira-LICENSE.txt` |
 | Manufacturing Consent and Newsreader, the newspaper's fonts | Their project authors | SIL Open Font License 1.1, `jarvis/newsprint/LICENSE-fonts.txt` |
-| Coasts and borders on the globe, where there is one | Natural Earth | Public domain |
-| Places on the globe, where there is one | GeoNames, geonames.org | CC BY 4.0. Cut down and rounded |
+| Coasts, borders and roads on the globe and the map of a mission, where there is one | Natural Earth | Public domain |
+| Places on the globe and that map, where there is one | GeoNames, geonames.org | CC BY 4.0. Cut down and rounded |
 | Stars and constellations, where there are any | Hipparcos catalogue, by way of d3-celestial, (c) 2015 Olaf Frohn | BSD 3-Clause, beside the file |
 
 ## Fetched when you install or first use him, and not in this repository
@@ -25,6 +25,7 @@ other people's.
 | openWakeWord's "hey jarvis" model | **CC BY-NC-SA 4.0: not for commercial use** |
 | Whisper, by way of faster-whisper | MIT |
 | Hand tracking models, from OpenCV's model zoo | Apache 2.0 |
+| U²-Net, for removing photo backgrounds on this computer | Apache 2.0 |
 | Cohere Transcribe 2 Nano, which hears languages other than English | Apache 2.0 |
 | tiny-voca-neural, his voice in Arabic | Apache 2.0 |
 | Piper's French voice "upmc" (Pierre and Jessica), made from recordings of UPMC, by way of MaryTTS | CC BY-SA 4.0 |

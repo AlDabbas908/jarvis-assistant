@@ -2,7 +2,7 @@
 /* Little pieces of the hologram. The core's own clock moves the threads and brings a finished job home. */
 const Helpers = (() => {
   const box = $("helpers"), threads = box.querySelector("svg"), buttons = $("helper-buttons"), panel = $("helper-info"), self = document.querySelector(".self");
-  const kinds = { research: "Research", document: "Document", skill: "Skill", plugin: "Plugin", lesson: "Lesson", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", watch: "Watching" };
+  const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", design: "Design", tool: "Tool", watch: "Watching" };
   const states = { running: "Running", waiting: "Waiting", paused: "Paused", asking: "Needs you", failed: "Failed", done: "Done" };
   const nodes = new Map(), limit = 6, more = "more";
   let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null;
@@ -213,5 +213,7 @@ const Helpers = (() => {
     }
     if (selected) position();
   }
-  return { set, frame, get active() { return !!jobs.length; } };
+  /* The same jobs as a list, for the command centre: how far along each is, or null when that can't be told. */
+  const rows = () => jobs.map((j) => ({ title: j.title, detail: j.detail, state: j.state, fraction: j.state === "running" && j.duration && !j.steps ? Math.min(.95, (j.elapsed + (performance.now() - j.received) / 1000) / j.duration) : j.progress }));
+  return { set, frame, rows, get active() { return !!jobs.length; } };
 })();

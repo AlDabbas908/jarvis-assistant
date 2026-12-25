@@ -342,6 +342,12 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .aloud .read { color: var(--soft); } .aloud .here { color: var(--theme); }
 .aloud-foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 12px 0 2px; background: linear-gradient(transparent, #150f0a 30%); }
 .aloud-foot .span { flex: 1; }
+.person .gist { font-size: 21px; line-height: 1.35; margin: 0 0 20px; max-width: 60ch; }
+.person h3 { font-size: 18px; font-weight: 600; margin: 20px 0 6px; color: var(--theme); }
+.person section:first-child h3 { margin-top: 0; }
+.person ul { list-style: none; margin: 0; padding: 0; }
+.person li { margin: 6px 0; max-width: 68ch; }
+.person li small { color: var(--soft); margin-inline-start: 10px; white-space: nowrap; }
 .inbox h3 { font-size: 18px; font-weight: 600; margin: 20px 0 8px; }
 .inbox section:first-child h3 { margin-top: 0; }
 .inbox p { margin: 6px 0; }
@@ -621,6 +627,9 @@ body[data-game] *, body[data-game] *::before, body[data-game] *::after { animati
 @media (prefers-reduced-motion: reduce) { .board .up, .board .up path[pathLength] { animation: none; } }
 
 /* pictures and videos (pictures.js): each comes up as he sees things, in gold, and turns to its own colours */
+.media-edit { display: grid; justify-items: center; gap: 12px; margin: 0; }
+.media-edit :is(img, video) { max-width: 100%; max-height: 48vh; object-fit: contain; border-radius: 4px; background: repeating-conic-gradient(#fff1 0 25%, #0001 0 50%) 0 / 18px 18px; }
+.media-edit figcaption { max-width: 100%; overflow-wrap: anywhere; }
 .pics { --tall: 44vh; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .pic { position: relative; grid-column: span 2; min-width: 0; text-align: left; cursor: zoom-in; } .pic.large { cursor: zoom-out; }
 .pics:not(.one):is([data-n="2"], [data-n="4"]) .pic { grid-column: span 3; }
@@ -713,6 +722,15 @@ body[data-game] *, body[data-game] *::before, body[data-game] *::after { animati
 .solid-names button { position: absolute; left: 0; top: 0; max-width: 230px; text-align: left; line-height: 1.25; pointer-events: auto; text-shadow: 0 0 8px var(--bg), 0 0 3px var(--bg); }
 .solid-names b { display: block; font-weight: 500; font-size: 18px; } .solid-names small { color: var(--soft); font-size: 15px; }
 .solid-names button:hover b, .solid-names .on b { color: var(--theme); }
+/* what he designs (workshop.js): its measures stand along it, and its sizes down the right side */
+.design-marks { position: absolute; inset: 0; pointer-events: none; }
+.design-marks span { position: absolute; left: 0; top: 0; font-size: 16px; font-weight: 500; white-space: nowrap; opacity: 0; transition: opacity .3s; text-shadow: 0 0 8px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.design-side { position: absolute; right: 0; bottom: 0; width: 250px; pointer-events: none; text-shadow: 0 0 8px var(--bg), 0 0 3px var(--bg); }
+.design-side ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
+.design-side li { display: grid; grid-template-columns: 1fr 30px 66px 30px; align-items: center; min-height: 40px; border-bottom: 1px solid var(--rule); font-size: 15px; } .design-side li span { color: var(--soft); }
+.design-side li b { font-weight: 500; text-align: center; } .design-side li button { display: grid; place-items: center; height: 38px; color: var(--soft); pointer-events: auto; } .design-side li button:hover { color: var(--theme); } .design-side li svg { width: 16px; height: 16px; }
+.design-side p { margin: 12px 0 0; color: var(--soft); font-size: 15px; line-height: 1.4; } .design-side p.busy { color: var(--theme); }
+
 /* chess (chess.js) */
 .chess-marks { position: absolute; inset: 0; pointer-events: none; }
 .chess-marks span { position: absolute; left: 0; top: 0; color: var(--soft); font-size: 17px; font-weight: 500; text-shadow: 0 0 6px var(--bg); }

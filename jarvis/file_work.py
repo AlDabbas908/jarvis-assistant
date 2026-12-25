@@ -1,8 +1,8 @@
-"""The work behind file_jobs.py: joining and making PDFs, and making files smaller.
+"""The work behind file_jobs.py: joining and making PDFs, making files smaller and editing media.
 
 It runs as a program of its own, so that a damaged file can't take Jarvis down with it, and because the PDF library
 mustn't be used from two threads at once:
-    python -m jarvis.file_work   with {"job": "join" or "shrink", ...} on its input, and the outcome as JSON on its output
+    python -m jarvis.file_work   with {"job": "join", "shrink" or "edit", ...} on its input, and the outcome as JSON on its output
 It only ever writes the new file it is told to. What it was given is only read.
 """
 from __future__ import annotations
@@ -238,6 +238,10 @@ def _differs(a, b) -> bool:
 
 # ---------- the rest that can be smaller ----------
 def _shrink_picture(src: Path, dst: Path, limit: int | None):
+    if dst.suffix.lower() == ".png" and limit:
+        from .media_photo import smaller_png
+
+        return smaller_png(src, dst, limit)
     im = _flat(picture(src))
     exif = im.getexif().tobytes() if im.getexif() else b""
     for side, quality in PICTURE_SIZES if limit else PICTURE_SIZES[1:2]:
@@ -402,21 +406,69 @@ def _mac_office(src: Path, dst: Path, slides: bool):
 
 
 # ---------- as a program of its own ----------
+def publish(part: Path, dst: Path):
+    """Claim a new name atomically, even if somebody else saved a file while we were encoding."""
+    try:
+        if sys.platform == "win32":
+            part.rename(dst)
+        else:
+            os.link(part, dst)  # rename on a Mac would overwrite it. The temporary link goes in finally.
+    except FileExistsError as e:
+        raise CantDo(f"There's a file called {dst.name} there already") from e
+
+
+def edit(asked, dst, progress):
+    from .media_edits import MOVIES, check_size, checked, ending
+
+    paths = [Path(p) for p in asked["files"]]
+    ops = checked(asked["edits"])
+    if ending(paths, ops) != dst.suffix.lower():
+        raise CantDo("That file ending doesn't match the edit")
+    check_size(paths)
+    try:
+        from . import media_photo
+
+        progress("Reading the original")
+        if paths[0].suffix.lower() in MOVIES:
+            from . import media_video
+
+            return media_video.edit(paths, dst, ops, asked.get("model"), progress)
+        return media_photo.save(media_photo.photo(paths[0]), dst, ops, asked.get("model"), progress)
+    except ImportError as e:
+        raise CantDo(f"I need {'PyAV' if e.name == 'av' else 'Pillow' if e.name == 'PIL' else 'the media libraries'} on this computer for that edit") from e
+    except (CantDo, PermissionError, MemoryError):
+        raise
+    except Exception as e:
+        if getattr(e, "errno", None) == 28:
+            raise CantDo("The disk is full") from e
+        raise CantDo("I couldn't read or save that file. It may be damaged or have the wrong file ending") from e
+
+
 def main():
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     dst = Path(asked["to"])
-    part = dst.with_name(f".{dst.stem[:60]}.{os.getpid()}{dst.suffix}")  # nothing half made is ever seen under its name
+    part, last = None, 0.0
+
+    def progress(detail, fraction=None):
+        nonlocal last
+        if asked.get("watch") and (fraction is None or time.monotonic() - last >= .25):
+            last = time.monotonic()
+            sys.stdout.buffer.write(json.dumps({"progress": fraction, "detail": detail}).encode() + b"\n")
+            sys.stdout.flush()
+
     try:
-        if asked["job"] == "join":
+        with tempfile.NamedTemporaryFile(dir=dst.parent, prefix=".jarvis-", suffix=dst.suffix, delete=False) as f:
+            part = Path(f.name)
+        if asked["job"] == "edit":
+            done = edit(asked, part, progress)
+        elif asked["job"] == "join":
             done = join([Path(p) for p in asked["files"]], part)
         else:
             done = shrink(Path(asked["files"][0]), part, asked.get("limit"))
             if done["size"] >= os.path.getsize(asked["files"][0]) * 0.95:
                 done["same"] = True
         if not done.get("same"):
-            if dst.exists():
-                raise CantDo(f"There's a file called {dst.name} there already")
-            os.replace(part, dst)
+            publish(part, dst)
     except CantDo as e:
         done = {"error": str(e)}
     except PermissionError:
@@ -426,10 +478,14 @@ def main():
     except MemoryError:
         done = {"error": "It's too big for me to work on"}
     finally:
-        part.unlink(missing_ok=True)
+        if part:
+            part.unlink(missing_ok=True)
     sys.stdout.flush()  # what was printed on the way comes first: the outcome is the last line
     sys.stdout.buffer.write(b"\n" + json.dumps(done).encode("utf-8"))
 
 
 if __name__ == "__main__":
-    main()
+    # Use the same CantDo class as the editing modules which import jarvis.file_work.
+    from .file_work import main as worker
+
+    worker()

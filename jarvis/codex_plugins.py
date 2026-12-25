@@ -23,6 +23,7 @@ class JobServer(AppServer):
 
     def __init__(self, command: str = "codex", may: Callable | None = None, only: str = ""):
         self.may, self.only, self.turn = may, only.lower(), ("", "")  # (thread, turn) being worked on
+        self.reading = None
         self.begun = threading.Event()  # turn is known: Codex can ask before its own word that the job began has been read
         super().__init__(command)
 
@@ -43,7 +44,7 @@ class JobServer(AppServer):
                 self.call("turn/steer", {"threadId": self.turn[0], "expectedTurnId": self.turn[1],
                                          "input": [{"type": "text", "text": f"The user didn't allow that as it was. They said: {said}"}]}, timeout=20)
         except (ServerDown, CodexError) as e:
-            print(f"[plugins] {e}")
+            print(f"[plugins] {e.__class__.__name__ if self.only else e}")
 
     def _permission(self, p: dict) -> tuple[bool, str]:
         about = p.get("_meta") or {}
@@ -52,6 +53,9 @@ class JobServer(AppServer):
         app = str(about.get("connector_name") or p.get("serverName") or "A plugin")
         if self.only and self.only not in app.lower():
             return False, ""
+        if self.reading:
+            return (app.lower() == self.only and (about.get("tool_annotations") or {}).get("readOnlyHint") is True
+                    and self.reading.allows(about.get("tool_name") or "", about.get("tool_params") or {})), ""
         if (about.get("tool_annotations") or {}).get("readOnlyHint") is True:
             return True, ""
         if not self.may:
@@ -84,15 +88,23 @@ class CodexPlugins:
                 if p.get("installed") and p.get("enabled") and p.get("availability") != "DISABLED_BY_ADMIN" and not p.get("disabledReason")]
 
     def work(self, prompt: str, *, folder: Path, model: str, effort: str, timeout: float, schema: dict, use: dict | None = None, thread: str = "",
-             on_thread=lambda thread: None, on_start=lambda stop: None, may=None, only: str = "") -> dict:
+             on_thread=lambda thread: None, on_start=lambda stop: None, may=None, only: str = "", reading=None) -> dict:
         """One job, in `folder`. use: the plugin to use, from list_plugins. thread: carry on with this one, after a question.
         on_start gets a function that stops it. only: it may do nothing but read in this one app: it writes no files and runs nothing that needs leave. Raises CodexError."""
+        if reading and (not only or thread or may):
+            raise CodexError("A mailbox check needs a new read-only job.")
         folder.mkdir(parents=True, exist_ok=True)
         server = self._open(may, only)
         on_start(server.close)
         try:
             setup = {"model": model, "cwd": str(folder), "sandbox": "read-only" if only else "workspace-write", "approvalPolicy": "on-request", "approvalsReviewer": "user" if only else "auto_review", "config": WITH_APPS}
-            got = server.call("thread/resume", {"threadId": thread, "excludeTurns": True, **setup}, timeout=60) if thread else server.call("thread/start", {"ephemeral": False, **setup}, timeout=60)
+            if reading:
+                server.reading, server.on_tool = reading, reading.saw
+                lean = server._just_the_job()
+                if not server._checked_servers:
+                    raise CodexError("I couldn't turn off the other tools for this mailbox check.")
+                setup["config"] = {**WITH_APPS, **{k: v for k, v in lean.items() if k not in ("features.apps", "features.plugins")}}
+            got = server.call("thread/resume", {"threadId": thread, "excludeTurns": True, **setup}, timeout=60) if thread else server.call("thread/start", {"ephemeral": bool(only), **setup}, timeout=60)
             tid = (got.get("thread") or {}).get("id")
             if not tid:
                 raise ServerDown("Codex app server started no thread")
@@ -108,6 +120,8 @@ class CodexPlugins:
             raise CodexError(str(e)) from e
         finally:
             server.close()
+            if reading:
+                server.reading = server.on_tool = None
         try:
             return json.loads(answer)
         except ValueError as e:

@@ -28,7 +28,7 @@ _ORDER = re.compile(r"(?:(?:hey|ok|okay|please|now|jarvis|friday|ultron|just|go 
                     r"show|hide|clear|snooze|zoom|scroll|click|press|put|go|cancel|undo|repeat|connect|disconnect)\b")
 _PERSONAL = re.compile(r"\b(?:messag\w*|text(?:s|ed|ing)?|e ?mail\w*|mail|inbox|whatsapp|discord|gmail|outlook|send\w*|sent|repl(?:y|ies|ied)|tell|told|say|says|said|call(?:s|ed)?|write|wrote|writing|dictat\w*|type|"
                        r"remember|notes?|diary|calendar|appointment|meeting|meet|remind\w*|contacts?|he|she|him|her|his|hers|they|them|their|who|someone|friends?|family|mum|mom|dad|brother|sister|"
-                       r"teacher|doctor|dentist|sick|ill|feel\w*|money|bank|pay\w*|paid|password|passcode|pin|code|account|address|birthday|love|hate|private|secret|search|google|look up)\b")
+                       r"teacher|doctor|dentist|sick|ill|feel\w*|money|spend\w*|spent|purchases?|receipts?|expenses?|refunds?|bank|pay\w*|paid|password|passcode|pin|code|account|address|birthday|love|hate|private|secret|search|google|look up)\b")
 
 _LINK = re.compile(r"\b(?:https?|file|ftp)://\S+|\bwww\.\S+", re.I)
 _MAIL = re.compile(r"[\w.+-]+\s?@\s?[\w-]+(?:\.[\w-]+)+|\b[\w.+-]+ at [\w-]+ dot (?:com|net|org|edu|\w{2})\b", re.I)

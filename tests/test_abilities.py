@@ -75,7 +75,7 @@ def test_every_feature_has_a_way_into_a_plan(everything):  # noqa: F811
 def test_a_part_that_is_missing_has_a_reason_of_its_own():
     """A need in guide.py that isn't simply a section of config.yaml switched off says what it takes."""
     unexplained = {n for f in FEATURES for n in f.needs if not f.section} - set(abilities.NEEDS)
-    assert unexplained <= {"reminders", "notes", "weather", "own_sound", "my_day", "word_count", "gaming"}  # always there
+    assert unexplained <= {"reminders", "notes", "weather", "own_sound", "my_day", "word_count", "gaming", "match"}  # always there
     assert set(abilities.NEEDS) <= {n for f in FEATURES for n in f.needs}
 
 

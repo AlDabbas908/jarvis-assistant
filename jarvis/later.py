@@ -435,6 +435,7 @@ class Later:
         """The email that is waiting for "send it", after a yes."""
         self._check(at)
         mail = self.runner.outlook.keep_for_later()
+        self.runner.left_by_hand()
         return self._add(Item(uuid.uuid4().hex[:12], "email", mail["to"], mail["body"], "", "", subject=mail["subject"], mail=mail), at)
 
     def _check(self, at: datetime):

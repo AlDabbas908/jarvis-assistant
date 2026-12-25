@@ -268,6 +268,7 @@ class Orders:
         self.night = tuple(_clock(t) for t in night)
         self.every, self.days_before = timedelta(hours=every), days_before
         self.settings = {"mailbox": "", "warn": True}
+        self.spending = None              # the same read-only look can gather receipts, with separate leave
         self.parcels: list[dict] = []
         self.subs: list[dict] = []
         self.closed: dict[str, str] = {}  # id -> "arrived", "cancelled" or "forgotten", as the user said
@@ -316,32 +317,59 @@ class Orders:
                 print(f"(parcels couldn't be saved: {e})")
 
     # ---------- looking ----------
-    def _use(self) -> dict:
+    def _use(self, address: str) -> dict:
         """The plugin that opens this mailbox."""
-        wanted = "outlook" if re.search(r"@(?:outlook|hotmail|live|msn)\.", self.settings["mailbox"]) else "gmail"
+        wanted = "outlook" if re.search(r"@(?:outlook|hotmail|live|msn)\.", address) else "gmail"
         found = next((p for p in self.codex.list_plugins() if wanted in f"{p['id']} {p['name']}".lower()), None)
         if not found:
             raise _NoMailbox
         return found
 
-    def look(self) -> int:
+    def look(self, receipts=None) -> int:
         """Read what is new in the mailbox. How many emails were about something. Raises CodexError or _NoMailbox."""
         with self._looking:
             address, since, began = self.settings["mailbox"], self.looked, self.now()
             start = since - OVERLAP if since else began - FIRST_LOOK
             older = "" if since else f"For emails from before {began.date() - OLD_PARCEL}, only those about subscriptions matter, and of each subscription only the newest."
-            use = self._use()
-            got = self.codex.work(_PROMPT.format(address=address, since=start.date(), today=f"{began:%A %Y-%m-%d}", most=MOST_EMAILS, older=older), folder=self.folder, model=self.model,
-                                  effort=self.effort, timeout=60 * self.minutes, schema=SCHEMA, use=use, on_start=self._stopper, only=use["name"] or "gmail")
-            if not got.get("reached") or str(got.get("account", "")).strip().lower() != address:
-                raise _NoMailbox  # not connected, or it read another one: then none of it is used
+            reading = self.spending.window(receipts, began, address, since) if self.spending else None
+            if receipts and not reading:
+                return 0  # already covered by the other look, stopped, or out of allowance
+            if reading:
+                address, start = reading.address, reading.start
+            if not address:
+                raise _NoMailbox
+            use = self._use(address)
+            only = use["name"] or "gmail"
+            prompt, schema = _PROMPT.format(address=address, since=start.date(), today=f"{began:%A %Y-%m-%d}", most=MOST_EMAILS, older=older), SCHEMA
+            if reading:
+                if not reading.live():
+                    return 0
+                prompt, schema = reading.asking(only, began.date(), prompt)
+            try:
+                got = self.codex.work(prompt, folder=self.folder, model=self.model, effort=self.effort, timeout=60 * self.minutes, schema=schema,
+                                      use=use, on_start=self._stopper, only=only, **({"reading": reading} if reading else {}))
+                if not got.get("reached") or str(got.get("account", "")).strip().lower() != address:
+                    raise _NoMailbox  # not connected, or it read another one: then none of it is used
+                if reading:
+                    if not reading.live():
+                        return 0
+                    if not reading.profile or not reading.searched or not isinstance(got.get("receipts"), list):
+                        raise _NoMailbox
+                    self.spending.take(reading, got["receipts"])
+                    if not reading.both:
+                        return 0
+                    got["emails"] = reading.orders(got.get("emails") or [])
+            finally:
+                self._close = lambda: None
+                if reading:
+                    reading.mail.clear()  # no bodies left with the plugin job, even after a failure
             with self._lock:
                 if self.settings["mailbox"] != address:
                     return 0  # changed meanwhile
                 emails = [e for e in map(_checked, (got.get("emails") or [])[:MOST_EMAILS]) if e and e["at"] >= start.date().isoformat() and e["at"] <= (began + timedelta(days=1)).isoformat()]
                 for e in sorted(emails, key=lambda e: e["at"]):
                     self._take(e)
-                self.looked = began
+                self.looked = reading.end if reading else began
                 self._tidy()
                 self._save()
             return len(emails)
@@ -736,7 +764,7 @@ class Orders:
                 self.trouble = "ChatGPT can't get into that mailbox. In ChatGPT, open Plugins, then Gmail, and connect that account."
             else:
                 self.trouble = "I couldn't reach your mailbox through ChatGPT."
-                print(f"[orders] {e}")
+                print(f"[orders] {e.__class__.__name__}")
             if "asked" in self._news:
                 self._news[:] = [f"{self.trouble}{' Then say, check my email for parcels.' if isinstance(e, _NoMailbox) else ' I will try again by myself.'}"]
             return
@@ -755,7 +783,7 @@ class Orders:
                 if self.ready():
                     self.check()
             except Exception as e:  # never the end of it
-                print(f"[orders] {e.__class__.__name__}: {e}")
+                print(f"[orders] {e.__class__.__name__}")
                 self._next = self.now() + RETRY
             self._wake.wait(30)
 
@@ -771,7 +799,7 @@ class Orders:
                 if text:
                     self.say(text)
             except Exception as e:
-                print(f"[orders] {e.__class__.__name__}: {e}")
+                print(f"[orders] {e.__class__.__name__}")
 
 
 _PARCEL = {"id": "", "shop": "", "item": "", "order": "", "track": "", "carrier": "", "status": "ordered", "first": "", "last": "", "sure": False, "at": ""}

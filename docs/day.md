@@ -86,6 +86,15 @@ is left on the timer?", "cancel all reminders". They are kept on the PC with no 
 came due while he was closed is mentioned the next time he starts. An alarm is repeated a few
 times until you say something.
 
+### Walk me through it
+
+“Walk me through making pancakes”, “walk me through changing a bike tyre” or, with a recipe open in a browser,
+“help me cook this step by step”. Claude reads the page or looks up sources. Say “ready” after the list, then “next”,
+“back”, “repeat”, “how much butter?”, “how long?”, “start the timer”, “stop the timer”, “pause” or “carry on”.
+For other questions say his name first, as in “Jarvis, for six people” or “Jarvis, what can I use instead of eggs?”
+He uses US cups and keeps weights and volumes separate. After ten quiet minutes, a mute, a call, a game, a lesson or a
+restart, say “Jarvis, where were we?” the same day. “Stop” ends the walkthrough and leaves your timers running.
+
 ### Woken like in the films
 
 "Wake me up like Tony Stark at 7", "wake me up like in the films every weekday at 6:30", "... to AC/DC". At that time his window
@@ -238,6 +247,16 @@ address isn't passed on. If he can't place a sender he mentions it only when you
 He can be wrong either way, so check on the shop's own site before you pay anyone.
 
 What he finds is kept in `workspace/.jarvis_orders.json` on this computer. Settings are under `orders:` in `config.yaml`.
+
+### Where did my money go?
+
+Type “look for my receipts in me@example.com” or let him use your orders mailbox when he asks. “Show me my spending” puts this
+month's receipts on a private card, one total per currency. Cash, other cards and other mailboxes may be missing. Ask “how much
+did I spend on games in November?”, “compare it with last month” or “make that a spreadsheet”. If he takes a bare $ as US dollars,
+he says so on the card. **Not counted** lists uncertain receipts and why he left them out. Say “count row two” to confirm a
+verified total and remember its sender. Say “row two”, then “that's food” to remember the shop or “that wasn't mine” to leave
+just that purchase out. “Undo that” reverses a change. He only reads amounts aloud when asked.
+Delete **Spending** under **What I know about you** to stop checks and clear `workspace/.jarvis_spending.json`.
 
 ## Your week in 30 seconds
 

@@ -13,8 +13,8 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "errand": "errands", "vault": "vault_maker", "file": "maker"}
-LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing")
+QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets"}
+LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
 
@@ -62,6 +62,14 @@ def _doing(kind, owner, j):
         return f"{j['subject']} vault", "Writing the notes" if j.get("of") else "Reading the files", j.get("done", 0), j.get("of", 0)
     if kind == "file":
         return j.get("title") or j["heard"], (at := j.get("at") or "getting started")[:1].upper() + at[1:], 0, 0
+    if kind == "errand" and j["state"] == "cloud":
+        return j["title"], "In the cloud" if (j.get("cloud") or {}).get("sent") else "Going up to the cloud", 0, 0
+    if kind == "tool":
+        return j["name"], f"{'Changing it' if j['change'] else 'Building it'}: {j.get('at') or 'getting started'}", 0, 0
+    if kind == "design":
+        return j["name"], f"{'Changing it' if j['change'] else 'Designing it'}: {j.get('at') or 'getting started'}", 0, 0
+    if kind == "edit":
+        return j["title"], j["detail"], 0, 0
     if kind == "errand":
         now = next((p for p in j["parts"] if p["state"] == "doing"), None)
         return j["title"], _brief(now["what"]) if now else "Checking it over" if all(p["state"] not in ("todo", "doing") for p in j["parts"]) else "Working on it", \
@@ -69,6 +77,9 @@ def _doing(kind, owner, j):
     if kind == "lesson":
         detail = {"listening": "Paused" if owner.paused else "Listening", "finishing": "Catching the last words"}.get(j["state"], "Writing up the notes")
         return j.get("subject") or "Lesson notes", detail, 0, 0
+    if kind == "replay":
+        at = j.get("step", 0)
+        return j["title"][:1].upper() + j["title"][1:], ("Watching the clip", "Finding the moments that mattered", "Looking closer at those", "Working out what to say")[at], at, 4
     if kind == "watch":
         n = len(j["done"])
         return j["called"], f"Answered {n} time{'s' if n != 1 else ''}" if n else "Watching", 0, 0
@@ -82,7 +93,7 @@ def _doing(kind, owner, j):
 
 
 def _jobs(kind, owner):
-    if kind in QUEUES:
+    if kind in QUEUES or kind == "edit":
         return owner.jobs
     if kind == "watch":
         return owner.items
@@ -106,7 +117,7 @@ def _view(kind, owner, job, now):
     if since is None:
         return None
     title, detail, finished, total = _doing(kind, owner, job)
-    if state in ("listening", "finishing"):
+    if state in ("listening", "finishing", "cloud"):
         state = "running"
     elapsed = max(0, (ended if state in LINGER else now) - since)
     duration = None
@@ -127,6 +138,9 @@ def _view(kind, owner, job, now):
                   "closed": "Interrupted by a restart.", "little": "There was too little to hear."}.get(job.get("why"), "I couldn't finish this job.")
     elif state == "done":
         detail, progress = "Finished", 1
+    elif kind == "edit" and job.get("progress") is not None:
+        progress, total = min(.99, max(0, job["progress"])), 100
+        detail = f"{detail} · {int(progress * 100)}%"
     elif total:
         progress = min(.95, finished / total)
         detail = f"{detail} · Step {min(total, finished + 1)} of {total}" if finished < total else "Saving the result"
@@ -147,6 +161,8 @@ class Helpers:
 
     def _sources(self):
         b = self.brain
+        if edits := getattr(getattr(b, "file_jobs", None), "edits", None):
+            yield "edit", edits
         for kind, name in {**QUEUES, "watch": "on_watch", "page": "pages", "preview": "room"}.items():
             source = getattr(b, name, None)
             if source and hasattr(source, "on_jobs"):
@@ -192,7 +208,7 @@ class Helpers:
                 if state not in LIVE or state != "waiting" and confirmed is not True:
                     return False
                 stop = None
-                if kind in QUEUES:
+                if kind in QUEUES or kind == "edit":
                     stop = owner.stop_job(job)
                 elif kind == "page":
                     owner.items.remove(job)
@@ -203,6 +219,10 @@ class Helpers:
                     owner.on_jobs()
             if stop:
                 threading.Thread(target=_stop, args=(stop,), name="stop-helper", daemon=True).start()
+            if kind == "tool":
+                owner.stopped(job)
+            if kind == "design":
+                owner.stopped(job)
             if kind == "preview":
                 owner.stage.renew(f"preview:{job['key']}", state="stopped")
             deeds = getattr(self.brain, "deeds", None)

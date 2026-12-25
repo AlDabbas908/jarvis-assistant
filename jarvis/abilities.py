@@ -29,6 +29,7 @@ NEEDS = {
     "actions.messages.chats": f"WhatsApp, which isn't connected. {_SETUP}",
     "actions.messages.chats.alerts": f"WhatsApp, which isn't connected, or its heads-ups are off. {_SETUP}",
     "actions.replies": f"WhatsApp or your email, and neither is connected. {_SETUP}",
+    "actions.people": f"WhatsApp or your email, and neither is connected. {_SETUP}",
     "actions.gather": f"both WhatsApp and your calendar connected. {_SETUP}",
     "actions.toddle": f"Toddle, which isn't connected. {_SETUP}",
     "actions.screen.own": "a Windows PC with two monitors or more, and my use of the mouse and keyboard switched on.",
@@ -44,6 +45,7 @@ NEEDS = {
     "stage.own_window": "my own window, and I am in a browser just now.",
     "stage.wallpaper.available": "Windows, with Edge or Chrome installed.",
     "clips.here": "a Windows PC with an NVIDIA card and the NVIDIA app.",
+    "replays": "my going through clips, which is off in config.yaml (replays).",
     "recordings.here": _WINDOWS,
     "missed.here": _WINDOWS,
     "gaming.captions": "my display, which is off.",
@@ -52,8 +54,12 @@ NEEDS = {
     "shared": "Syncthing on both computers.",
     "vault": "a folder of notes. “Build me a vault” makes one from your files, or name yours in config.yaml (vaults: folders).",
     "vault_maker": "a place for vaults, and Claude signed in.",
+    "gadgets": "my building of little tools, which is off in config.yaml (little_tools).",
+    "workshop": "my workshop, which is off in config.yaml (workshop).",
     "maker": "my making of files, which is off in config.yaml (making).",
     "errands": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
+    "errands.cloud": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
+    "missions": "Claude, signed in, with mission mode and my longer jobs switched on (missions and errands in config.yaml).",
     "on_watch": "my use of the mouse and keyboard, which is off.",
     "doing": "my control of this computer, which is off.",
     "projects": "a Claude project I'm linked to.",
@@ -81,7 +87,7 @@ OWN = "own_feature"  # the action for one that has none of its own
 
 
 # What own_job does whole (own_jobs.py), with more of its sentences, so a plan needs to hear of it only once.
-_OWN_JOBS = {"word_count", "school_bag", "cite", "song", "needs", "my_day", "heavens", "headsup", "usage", "trouble"}
+_OWN_JOBS = {"word_count", "school_bag", "cite", "song", "needs", "my_day", "had_open", "heavens", "headsup", "usage", "trouble"}
 
 
 def known_words_only(f, tools=None) -> bool:
@@ -168,8 +174,8 @@ def for_plans(guide, tools=None) -> str:
 # A model reads more than the user's words: an email in the conversation, a page it looked up. So its wording alone starts only the known
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
-_HARMLESS = {"cite", "word_count", "school_bag", "quiz", "debate", "vault", "song", "party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "look",
-             "show_how", "circle", "photo", "whiteboard", "heavens", "selection", "dictations", "past", "arabic", "known", "style", "friday", "ultron", "project_screen", "helpers", "show",
+_HARMLESS = {"cite", "word_count", "school_bag", "quiz", "debate", "council", "vault", "song", "party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "had_open", "look",
+             "show_how", "circle", "photo", "whiteboard", "heavens", "selection", "dictations", "past", "arabic", "known", "style", "mood", "friday", "ultron", "project_screen", "helpers", "show",
              "fullscreen", "easy", "figure", "orb", "missed", "usage", "trouble", "settings", "weather", "welcome_back"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)
 _TO_LOSE = re.compile(r"\b(?:forget|delet\w+|eras\w+|clear\w*|remov\w+|wip\w+|empty|get rid|scrap|throw|drop|lose|bin|destroy|uninstall|take (?:it|that|them|this) (?:off|out|away))\b", re.I)

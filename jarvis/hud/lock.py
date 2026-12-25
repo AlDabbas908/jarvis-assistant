@@ -275,7 +275,7 @@ class LockScreen:
         stage = self.stage
         if name == "card" and stage.card:
             c, text = stage.card, stage.card["text"]
-            if c["kind"] == "voice":  # even with "show everything"
+            if c["kind"] in ("voice", "spending"):  # even with "show everything"
                 return None
             if not open_all:
                 if c["kind"] == "briefing":

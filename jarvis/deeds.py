@@ -198,9 +198,14 @@ class Deeds:
             if len(self.items) != count or [d.undone for d in self.items] != was:
                 self._save()
 
-    def finished(self, what: str, files: list):
-        """A job in the background is done, and these are the new files it made."""
-        self.did(what, files_how(self.brain, files) if files else None, back="That file is out of the way.", alone=True,
+    @property
+    def turn(self) -> int:
+        """Counts what is asked of him."""
+        return self._turn
+
+    def finished(self, what: str, files: list, group: str = ""):
+        """A job in the background is done. A direct export can still belong to the request just made."""
+        self.did(what, files_how(self.brain, files) if files else None, back="That file is out of the way.", alone=not group or self.group != group, group=group,
                  why="what it made may have been worked on since, so I leave that to you")
 
     def carry_on(self, group: str):
@@ -230,6 +235,8 @@ class Deeds:
                 continue
             try:
                 for what, how, back in kind.told(before[kind.name], after[kind.name], self.now()):
+                    if how and any(d.alone and not d.undone and d.how == {"do": kind.name, **how} for d in self.items):
+                        continue  # a job in the background did that meanwhile, and has said so
                     self.did(what, {"do": kind.name, **how} if how else None, back=back, kept=kind.kept, why="" if how else "that part I can't put back")
             except Exception as e:
                 self._say_once(kind.name, e)
@@ -273,6 +280,9 @@ class Deeds:
         if redo and _REDO.fullmatch(t):
             return self._redo()
         if _LAST.fullmatch(t):
+            versions = getattr(self.brain, "versions", None)
+            if versions and versions.busy:
+                return "I'm still checking a file version. You can undo it when I'm done."
             tidy = getattr(self.brain, "downloads", None)
             if tidy and tidy.busy:
                 return f"I'm still working on {tidy.called}. You can undo it when I'm done."
@@ -552,7 +562,7 @@ def _and(items: list[str]) -> str:
     return f"{', '.join(items[:-1])}{',' if len(items) > 2 or any(' and ' in i or ',' in i for i in items) else ''} and {items[-1]}"
 
 
-_VERBS = {"tidied": "tidy", "set": "set", "put": "put", "sent": "send", "wrote": "write", "rewrote": "rewrite", "made": "make", "took": "take", "read": "read", "shut": "shut", "told": "tell", "turned": "turn",
+_VERBS = {"tidied": "tidy", "designed": "design", "built": "build", "set": "set", "put": "put", "sent": "send", "wrote": "write", "rewrote": "rewrite", "made": "make", "took": "take", "read": "read", "shut": "shut", "told": "tell", "turned": "turn",
           "stopped": "stop", "planned": "plan", "forgot": "forget", "typed": "type", "noted": "note", "saved": "save", "moved": "move", "liked": "like", "muted": "mute",
           "unmuted": "unmute", "closed": "close", "changed": "change", "locked": "lock", "queued": "queue", "used": "use", "emptied": "empty", "deleted": "delete",
           "arranged": "arrange", "ticked": "tick", "started": "start", "switched": "switch", "finished": "finish", "cancelled": "cancel", "tried": "try", "joined": "join", "renamed": "rename", "restarted": "restart"}
@@ -565,9 +575,9 @@ def _infinitive(did: str) -> str:
 
 
 _CALLED = {"calendar_add": "event appointment calendar meeting", "calendar_delete": "event appointment calendar meeting cancellation", "calendar_change": "event appointment calendar meeting move change",
-           "reminders": "reminder timer alarm", "later": "message email text whatsapp discord schedule scheduled later", "repeat": "job reminder alarm schedule repeating", "one_job": "job task schedule scheduled later", "windows": "windows layout", "mode_off": "mode", "files": "file document screenshot attachment", "trip": "trip packing list", "leave": "leave leaving traffic alert plan", "place": "place address", "orders": "parcel order subscription", "trackers": "tracker tracking list step date",
+           "reminders": "reminder timer alarm", "later": "message email text whatsapp discord schedule scheduled later", "repeat": "job reminder alarm schedule repeating", "one_job": "job task schedule scheduled later", "reaction": "job trigger rule waiting when whenever", "windows": "windows layout", "mode_off": "mode", "files": "file document screenshot attachment", "trip": "trip packing list", "leave": "leave leaving traffic alert plan", "place": "place address", "orders": "parcel order subscription", "trackers": "tracker tracking list step date",
            "note": "note", "unlike": "song like", "screen": "song playlist", "volume": "volume sound", "sound": "sound speaker headset", "own_sound": "voice microphone mic", "draft": "email draft mail", "ia": "ia list", "ia_plan": "ia step plan",
-           "selection": "text rewrite edit change", "copied": "paste text link", "email_restore": "email mail", "inbox": "email mail inbox newsletter", "whatsapp_alerts": "alert heads-up", "mail_alerts": "alert heads-up email", "page_watch": "page price watch alert", "shown": "lesson task steps"}
+           "selection": "text rewrite edit change", "copied": "paste text link", "email_restore": "email mail", "inbox": "email mail inbox newsletter", "whatsapp_alerts": "alert heads-up", "mail_alerts": "alert heads-up email", "designs": "design model change", "gadgets": "tool gadget app change", "page_watch": "page price watch alert", "shown": "lesson task steps"}
 
 
 def _mentions(d: Deed, word: str, loosely: bool) -> bool:

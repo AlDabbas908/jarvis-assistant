@@ -1,5 +1,6 @@
 pyyaml>=6.0
 numpy>=1.26
+manifold3d>=4.0  # solid things for a 3D printer (workshop.py)
 sounddevice>=0.5
 faster-whisper>=1.2
 av>=14                # trims game clips; speech recognition brings it along anyway

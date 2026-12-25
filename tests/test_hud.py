@@ -343,6 +343,9 @@ def test_core_click_and_cards_over_http():
         assert post("api/talk", {}) == {"ok": False}
         hud.bus.mute("mic", False)
         assert post("api/talk", {}) == {"ok": True} and hud.bus.call.is_set()
+        assert post("api/talk", {"on": False}) == {"ok": False} and not hud.bus.enough.is_set()  # he isn't listening
+        hud.bus.publish("state", state="listening")
+        assert post("api/talk", {"on": False}) == {"ok": True} and hud.bus.enough.is_set() and not hud.bus.call.is_set()
         hud.stage.put_up("List", "- [ ] socks")
         assert post("api/card", {"do": "tick", "n": 0}) == {"ok": True} and hud.stage.card["text"] == "- [x] socks"
         assert post("api/card", {"do": "turn", "n": -1}) == {"ok": False}
@@ -587,7 +590,7 @@ def test_a_page_that_could_not_ask_at_first_asks_again(tmp_path):
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-@pytest.mark.parametrize("scene", ["model", "chess"])
+@pytest.mark.parametrize("scene", ["model", "chess", "mission"])
 def test_what_is_in_3d_comes_back_after_the_graphics_card_was_reset(tmp_path, scene):
     pytest.importorskip("websocket")
     hud = Hud(CFG, port=0)

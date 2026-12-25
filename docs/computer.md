@@ -201,6 +201,38 @@ While he reads, talk over him:
 - He has to be running at the time. If he wasn't, a follow-up goes when he is back, between 9 AM and 9 PM and within two days.
 - WhatsApp only, and one person at a time. `get_answers: enabled: false` switches it off.
 
+### Asking a friend's Jarvis
+
+- **Connecting, once:** "Connect me with Omar's Jarvis" makes an invitation and copies it. Send it to Omar on WhatsApp or wherever you talk. He copies
+  your message and tells his Jarvis "use the invitation I copied". It is for one person, works once and lasts three days. Both need this version
+  of Jarvis or a newer one, and a connection is between two computers: connect your other computer too if you want it there.
+- "Ask Omar's Jarvis when he's free this weekend", "find a time for padel with Omar's and Sara's Jarvis". Omar's Jarvis works out the hours from
+  Omar's calendar, tells him what it would say, and sends only that, and only after his yes. He can say "only Saturday after four", "say I'm
+  busy", or no, which tells you nothing. When you want to do something together, yours then offers to suggest a time you both have.
+- "Suggest padel to Omar's Jarvis on Saturday at 5": a yes there puts it on his calendar, and yours asks whether to put it on yours.
+- "Ask Omar's Jarvis if he has the physics notes" and "tell Omar's Jarvis I'm on my way" are read to him, and so is his answer to you.
+- "Any news from Omar's Jarvis?", "what did Omar's Jarvis ask?", "stop asking Omar's Jarvis", "whose Jarvis are you connected with?" and
+  "disconnect Omar's Jarvis" do what they say.
+- **Nothing goes without a yes** from whoever it is about, to those very words, each time. "Always allow" doesn't cover any of it. A friend's Jarvis
+  can only ask: nothing it sends does anything by itself, and no model gets to read it, except the steps of a [trick](#swap-tricks-with-friends) you added.
+- **How it gets there:** through [ntfy.sh](https://ntfy.sh), a free relay that needs no account. Every message is locked on your computer first, so that
+  only that friend's Jarvis can open it. The relay sees your internet address, and when something goes. A friend you're connected with can tell when your computer is on. It holds a message for 12 hours, and he hands it over
+  again for three days if the other computer is off. `friends: server:` takes an ntfy server of your own, and `friends: enabled: false` switches it all off.
+
+### Before you see someone
+
+- "What do I need to know before I see Omar?" puts up one card and tells you the main points: when you're seeing them, what you last talked
+  about on WhatsApp and by email, what you said you'd do, what they said they'd do, what they asked and you never answered, their birthday,
+  and any message, reminder or question he has waiting for them. "Brief me before my next meeting" takes the person from your calendar.
+- "What did I promise Omar?", "what did Omar promise me?", "when is Omar's birthday?" and "any birthdays coming up?" give just that part.
+  Birthdays come from your calendar and from what you've told him: "remember that Omar's birthday is 5 March".
+- **Read ticks:** he never opens a chat that has something new in it without asking, as that shows them you've read it. Emails stay unread.
+- **Two people of one name** are never mixed: he asks which one, or leaves out what may be the other's and says so.
+- **Privacy:** he looks only when you ask, and keeps none of it: not in his log, his memory or on the lock screen. ChatGPT or Claude gets that one
+  chat (about 80 messages) and at most eight emails, with no tools to act on them. Your calendar, notes and reminders aren't sent for this. Each
+  promise has to come from a message the right person wrote, or it is left out. He can still misread one, so check what matters.
+- Groups and Discord are left out. On a Mac he goes by the start of each email that Outlook's list shows. `people: enabled: false` switches it off.
+
 ### Sort my inbox
 
 - "Sort my inbox" goes through the emails of the last week (at most 40) and puts up one card: replies written for you, word for
@@ -263,6 +295,16 @@ English essay", "pull up the supply and demand slides", "open my economics folde
 It all happens on your PC. The names he reads out become part of the conversation, which ChatGPT or Claude sees with
 your next question. He looks in your user folder and OneDrive. Add other places under `files:` in `config.yaml`.
 
+### Older file versions
+
+Say **“Keep versions of my essay”** or **“Keep versions of everything in my Physics folder”**. Jarvis also watches IA drafts he knows
+are yours and documents he revises for you. He waits for a quiet save and skips games, battery saver and cloud-only files.
+Ask **“How did my IA look yesterday?”** for a dated read-only copy. **“What changed since yesterday?”** compares the text of
+modern Word, text and Markdown files on this computer. **“Bring it back”** asks first and saves the present file for **“Undo that”**.
+Ask what he's keeping, tell him to stop, or say **“Delete the old versions of my essay”** to remove saved copies after a check.
+In `workspace/versions` he keeps every save he catches for two days, then one a day for two months and one a week after that.
+He thins the oldest first at the space limit, initially 2 GB. You can change it in Privacy settings.
+
 ### Tidying Downloads
 
 Say **"Clean up my Downloads"** to see which loose files would go into each folder. He leaves recent and unfinished
@@ -291,6 +333,12 @@ Select files in their folder (or have one open), then tell him what to do with t
 
 Word documents need Word on the computer, and presentations PowerPoint (or Pages and Keynote on a Mac). iPhone photos (HEIC) need Windows' own HEIF
 extension. It all happens on your computer. Switch it off with `file_jobs: enabled: false`.
+
+**Photos and videos.** Select a file or open it, then say “crop this to a square and make it warmer” or “trim this to 10 seconds and make it vertical”.
+“Keep all of it” fits the whole video on a blurred background. “Now make it black and white” works on the last copy. Each request saves one file
+beside the original, without the camera's location. “Undo that” sends the copy to the Recycle Bin or Trash. Say “stop the edit” to cancel,
+or “send it to my brother” when it's ready. Background removal uses U²-Net (Apache 2.0) on your processor. He asks before downloading
+the model once (about 176 MB) and checks it before use. Your photo stays on your computer.
 
 ### Moving, copying and sorting files
 
@@ -353,6 +401,53 @@ On a Mac with Vorssaint (a menu bar tool) it is Vorssaint's own Keep Awake that 
 He can already open things, find files, lock it and work the screen with the mouse and keyboard. "Can you control my computer?" or "take control
 of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
 Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
+
+### Little tools
+
+"Make me a grade calculator", "build me a tool that splits a bill with a tip", "make me a random name picker for my class", "I want a unit converter".
+He builds it in a minute or two, and it comes up on his screen, working. It is kept, with what you typed into it.
+
+| Say | What happens |
+| --- | --- |
+| "Open my grade calculator", "show me my tools" | It comes back as you left it, or he tells you which there are |
+| "Add a box for the exam weight", "make it round up", "make the grade calculator show letters" | He changes it. You can go on using it meanwhile |
+| "Go back to how it was" | The version before the last change. Say it again for the newer one |
+| "It doesn't work", "fix my grade calculator" | He mends it, with the error it stopped with. The card has a button for that when something went wrong |
+| "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for two days, with what was in it |
+
+- Claude Opus writes the tool, or ChatGPT when Claude can't answer. Before you see it he opens it out of sight in Chrome or Edge without internet and has it
+  work out an example of its own. One that fails goes back to be put right, twice at most, and one that never works isn't kept. That catches a tool that is
+  broken, not every wrong formula, so check the first answer you rely on.
+- What a model wrote is code, so it runs in a sealed frame. It can't load or open anything on the internet, or reach your files, his other pages or anything you have open, and only the
+  code he read through may run in it. All it can do is ask him to keep what you type into it, up to 20,000 letters.
+- What is kept of what you type goes to no model. When you ask him to mend a tool, the error goes along, and an error can hold a word that you typed.
+- They can't fetch anything, so a currency converter asks you for the rate.
+- They work on his screen at the computer, not on the phone. Settings are under `little_tools:` in `config.yaml`.
+
+### The workshop
+
+"Design me a phone stand", "design a box with a lid", "design me a hook for my headphones", "I need something I can 3D print to hold my pens".
+It is built up in light on his screen, standing on a plate marked in centimetres, with its measures along its sides. It is a real solid in millimetres, so
+what you see is what a 3D printer makes.
+
+| Say | What happens |
+| --- | --- |
+| "Wider", "a bit taller", "make it 12 cm tall", "2 cm wider and a little deeper", "twice as big", "make the walls 3 mm", "make the handle thicker" | It changes at once. The list beside it has every size, with a minus and a plus |
+| "Add a handle", "round the corners more", "put my name on it", "make room for the cable" | Claude Opus draws the change, in about a minute. You can go on looking and changing sizes meanwhile |
+| "Go back to how it was", "go back to the first one", "go forward again" | An older version, or the newer one. He keeps the last 25 |
+| "Take it apart", "put it back together" | For what is printed in pieces, such as a box and its lid |
+| "Turn it left", "from the top", "zoom in" | Turns it. The mouse works too |
+| "How big is it?", "how much plastic does it need?", "will it print?" | He measures it |
+| "Save it for the printer", "open it in my slicer" | Writes a 3MF and an STL file into `3D designs` in your documents, lying the way it prints best |
+| "Open my phone stand", "show me my designs", "call it Desk stand", "delete the mug" | They are all kept. "Undo that" brings a deleted one back for two days |
+
+- Seven are ready and come up at once: a phone stand, a mug, a pen cup, a box with a lid, a plant pot with a saucer, a wall hook and a name tag. For
+  anything else Opus writes the shapes. It comes up only if it holds together, stands up, has no wall he finds too thin to print and no pieces in each other's way. If
+  not, it goes back to be put right, twice at most. That it fits your phone or bears the weight you hang on it is not checked, so look at the sizes first.
+- "Bigger" makes the design bigger. For a closer look say "zoom in".
+- He can't start a printer. The files open in PrusaSlicer, Cura, Bambu Studio and the others. How big your printer is goes under `workshop:` in `config.yaml`.
+- Printed plastic isn't safe for food or drinks. He designs no weapons.
+- The solids are made by [Manifold](https://github.com/elalish/manifold) (Apache License 2.0), on your computer.
 
 ### Using the screen
 
@@ -433,6 +528,24 @@ For this he notes which file or page is in front, about every 20 seconds while y
 never what's in it. Private windows, sign-in and payment pages and games are left out. It stays on this computer for a week, in
 `workspace/.jarvis_open.json`. "Forget what I had open" clears it, and "stop keeping track of what I open" turns it off
 (or `whats_open:` in `config.yaml`). Web pages are noted from Chrome, Edge and Brave, not from Safari or Firefox.
+
+### Finding something you had open
+
+| Say | What happens |
+|---|---|
+| "What was that site I saw on Tuesday?" | He names it, and "yes" opens it. If several fit, they are on his screen: "the second one" |
+| "Find the article I was reading last week about coral", "where did I read about sourdough?" | Found by any words you remember |
+| "Open the page about moles I had open on Monday" | Opens it at once |
+| "It was about bread", "it was in the morning", "not that one" | Looks again |
+| "Copy the link" | Puts its address on your clipboard |
+| "Forget that page", "forget what I had open" | Drops one, or all of it |
+
+- **Where from:** the same looks as for "where was I?", so web pages from Chrome, Edge and Brave, files, notes and folders. Something that was
+  in front for only a few seconds can be missed.
+- **Privacy:** names, addresses and times stay on this computer for a month, in `workspace/.jarvis_had_open.json`. Private windows, sign-in and
+  payment pages, games, mail and chat pages are never kept. If your words aren't in any name ("that thing about old water pipes"),
+  ChatGPT or Claude is shown the names and sites of what you had open then, without addresses, and picks. That happens only when you ask.
+- `whats_open: history_days` in `config.yaml` sets how long he keeps it. 0 turns it off.
 
 "Use my left monitor for your work" gives him a monitor of his own to do jobs on ([more](#a-monitor-of-his-own)).
 
@@ -563,6 +676,29 @@ reflection" does it.
 
 On a Mac he needs the Accessibility and Input Monitoring permissions, and it hasn't been tried on a real Mac yet. Settings are under `shown:` in config.yaml.
 
+## Swap tricks with friends
+
+Teach your Jarvis a job once, and a friend's can do it too. A trick is a job you showed him with "watch me", or a pipeline that only opens apps
+and sites or works the sound, music, lights and windows.
+
+| Say | What happens |
+|---|---|
+| "Share my CAS hours trick", "Share what I just showed you" | Puts it in your Downloads as a small file, and shows you everything that is in it. Send it any way you like |
+| "Send my CAS hours trick to Omar", "Teach Omar's Jarvis how to log my CAS hours" | Shows you everything that is in it, and once you say yes sends it straight to Omar's Jarvis, if the two are [connected](#asking-a-friends-jarvis). Otherwise it offers WhatsApp |
+| "Add the trick I downloaded", "Add the trick Omar sent me" | Shows you what it does, step by step, and adds it once you say yes. One that Omar's Jarvis sent he brings up by himself, at a good moment |
+| "Log my CAS hours with two hours of padel" | Does a friend's trick, with what you said where it had a blank |
+| "What tricks do you know?", "Forget the CAS hours trick" | Lists them, or drops one |
+
+- **What goes out:** the steps, never what you typed unless it is only everyday words. Names he knows, numbers, files and the part of a web address that is
+  yours become a blank, such as "the hours", which your friend fills in by saying it. Your ChatGPT or Claude finds those, then Jarvis checks it himself. He can't
+  know every private thing, so look at what he shows you before you send it.
+- **What can't come in:** a trick only holds steps from a short list, with the names of buttons and boxes, so it can't tell your Jarvis anything else. One that types an
+  address, presses Pay, Install, Allow or Share, or opens a terminal or the computer's settings is refused whole.
+- **When a friend's trick runs,** he stays in its programs, and asks you before he opens or types anything that is neither in it nor in what you said. He also asks
+  before each step that sends, submits or deletes, presses Enter, or presses something he has no word for, even with "always allow" on.
+
+A trick made on a computer in another language may not find its buttons on yours. He then stops and tells you, and you can show him your way with "watch me".
+
 ## How your PC is doing
 
 "Why is my PC slow?", "how hot is my graphics card?", "what's using my storage?", "is my internet down?", "how fast is my
@@ -638,6 +774,17 @@ keeps. "Show me the clip", then "send it to Omar on Discord" (he puts it in the 
 (after your yes). NVIDIA's app does the recording: Jarvis asks it to over the interface it has for assistants, so nothing
 touches the game. He turns its Instant Replay on when a game starts and off when it ends. "Clips off" stops that. It needs
 an NVIDIA card, the NVIDIA app, and In-Game Overlay switched on in that app (Settings, Features).
+
+**Clip breakdowns.** After a match, "break down my last clip", "what did I do wrong in that clip?" or, for any video of a game
+you've selected in a folder, "break down this video". It takes a few minutes. Then "take me through it", and he plays it on his
+screen, stops at the moments that mattered (each marked under the clip as well played, a mistake, a missed chance or a turning
+point), closes in on what he means and says what to do instead. "Next moment", "that again in slow motion", "show me the
+mistakes" and "show me the breakdown" work too, and you can ask about what he said. He sees still pictures from the clip, not the
+video, so take a close call with a pinch of salt. The pictures go to Claude or ChatGPT; the video and its sound don't leave the
+computer. He only looks at saved files: nothing runs while a game is on, and a breakdown that is under way waits until it's over.
+Of clips longer than ten minutes he takes the last ten. By himself he only picks clips he made or that NVIDIA's app keeps in
+a folder of their game's name, so that a private video never goes along by mistake. For others (OBS, Xbox, a Mac) set `folder:`
+under `replays:` in config.yaml, or select the file: he asks before he sends pictures from one that doesn't look like a clip.
 
 **Screen recordings.** On Windows 10 (2004 or later) or 11, say "record my screen for a minute" for the monitor under
 the pointer, "record this window" or "record Chrome". Add "with my voice" for the microphone. Otherwise it's silent.

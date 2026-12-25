@@ -278,7 +278,7 @@ class Replies:
 
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
-            got = self.ask(prompt, schema)
+            got = self.ask(f"{self.runner.taste.about()}{prompt}", schema)
             got = json.loads(got[got.index("{"):got.rindex("}") + 1])
             return got if isinstance(got, dict) else None
         except (CodexError, ActionError, ValueError, TypeError) as e:  # TypeError: there is no model
@@ -436,6 +436,7 @@ class Replies:
             noted.write_down(run, Action("email_reply", t.name, text=body), "ask", said, {})
             t.written = True
             run._wrote(f"A reply to the newest email matching: {t.name}\n\n{body}")
+            run.taste.wrote("email", t.name, body)
             said = run._maybe_send(said)[1]
             head, about, rest = said.partition(", about ")
             said = f"{head}{about}{unkept(rest.removesuffix('Shall I send it?').strip())} Shall I send it?" if about and rest.endswith("Shall I send it?") else unkept(said)
@@ -488,6 +489,8 @@ class Replies:
         draft, t.need = str(got.get("draft") or "").strip(), str(got.get("need") or "").strip()
         words = _worded(_SAYING.sub("", plain(how), count=1), how) if not draft and not t.need and (_TELLS.fullmatch(plain(how)) or not t.draft) else ""
         if draft or words:
+            if t.draft:
+                self.runner.taste.changed("email" if t.app == "email" else "message", t.name, t.draft, draft or words, how)
             t.draft = draft or words
             return self._read_back(t)
         if t.need:

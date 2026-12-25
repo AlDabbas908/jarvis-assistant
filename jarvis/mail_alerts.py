@@ -87,6 +87,7 @@ class MailAlerts:
         self.say = None                  # say(text, why), which speaks; set by main
         self.quiet = lambda: False       # true while he should keep it to himself
         self.playing = lambda: False     # true during a game
+        self.also = []                   # a Reactions (reactions.py), which waits for emails of its own from the same look
         self.may_start = lambda: True    # false when Outlook shouldn't be started
         self._waiting: list[dict] = []   # emails not said yet, oldest first
         self._reporting = set()          # ids in a welcome being spoken
@@ -160,12 +161,19 @@ class MailAlerts:
     def _fits(shown: str, name: str) -> bool:
         return named(shown, name)
 
-    def _wants(self, m: dict) -> bool:
-        """Whether an email is from someone picked: by the name it shows, or by its address."""
+    def is_from(self, m: dict, name: str) -> bool:
+        """Whether an email is from them: by the name it shows, or by its address."""
         address = m["address"] if "@" in m["address"] else ""  # inside a school or company it isn't one
         written = re.sub(r"[^\w]+", " ", address.split("@")[0])
-        return any(m["at"] >= p["since"] and (self._fits(m["sender"], p["name"]) or p["name"].lower() == address.lower() or
-                                              (written and self._fits(written, p["name"]))) for p in self.people)
+        return bool(self._fits(m["sender"], name) or name.lower() == address.lower() or (written and self._fits(written, name)))
+
+    def _wants(self, m: dict) -> bool:
+        """Whether an email is from someone picked."""
+        return any(m["at"] >= p["since"] and self.is_from(m, p["name"]) for p in self.people)
+
+    @property
+    def on(self) -> bool:
+        return bool(self.people or any(a.mail_since() for a in self.also))
 
     def check_held(self):
         """Ask the running watcher to check for mail read on the phone during sleep. Never start Outlook for this."""
@@ -178,7 +186,7 @@ class MailAlerts:
     def look(self) -> bool:
         """Read the inbox. What is new, unread and from someone picked waits to be said. False if Outlook wasn't there."""
         with self._lock:
-            since = min((p["since"] for p in self.people), default=None)
+            since = min((s for s in (*(p["since"] for p in self.people), *(a.mail_since() for a in self.also)) if s), default=None)
             verify, self._verify = self._verify, False
         try:
             if since is None:
@@ -190,6 +198,8 @@ class MailAlerts:
                 # Even a look that started before the return belongs to the ordinary watcher.
                 self._waiting = [m for m in reversed(found) if m["id"] not in self.told and self._wants(m)]
                 self._verified = not self._verify
+            for a in self.also:
+                a.mailed(found)
             return True
         finally:
             if verify:
@@ -250,7 +260,7 @@ class MailAlerts:
         wait = LOOK_EVERY
         while not self._stop.is_set():
             self._wake.clear()
-            if self.people and not self.playing():
+            if self.on and not self.playing():
                 try:
                     self.look()
                     wait = LOOK_EVERY

@@ -108,6 +108,7 @@ class Updates:
         self.git = shutil.which("git") or next((p for p in (r"C:\Program Files\Git\cmd\git.exe",) if os.path.exists(p)), None)
         self.job: dict | None = None    # what is to happen once this has been said
         self.card: dict | None = None   # the changes, for the display
+        self.with_fixes = lambda: supervisor.fixes  # whether the supervisor knows of fixes: it may be from before them
         self._told: dict[str, str] = {}  # what a version brings, once put into words
         self.told_at = datetime.min     # when the user last asked whether there is a newer one
         self._lock = threading.RLock()  # one look at GitHub at a time: git can't fetch twice at once
@@ -284,7 +285,7 @@ class Updates:
         versions = state.get("versions") or []
         if state.get("step") == "trying":  # only just updated: the supervisor is still watching how it goes
             job = state.get("job") or {}
-            versions = versions[:-1] if job.get("do") == "back" else [*versions, job]
+            versions = versions[:-1] if job.get("do") == "back" else versions if job.get("do") in supervisor.FIXES else [*versions, job]
         here = self._text("rev-parse", "HEAD")
         before = versions[-1] if versions else None
         if not before or before["from"] == here or not self._holds(before["from"], here):
@@ -377,30 +378,65 @@ class Updates:
         return f"What's new: {titles}"
 
     # ---------- the user's own changes ----------
-    def _prepare(self, do: str, here: str, to: str, before: dict | None = None) -> dict:
-        """Work out what each file the user has changed should be in the other version, without changing anything yet."""
+    def _put_aside(self, here: str) -> tuple[str, dict[str, bytes]]:
+        """Copy the files that aren't as they came, to put back if need be. (the folder in saved, {file: what is in it})"""
         self._run("update-index", "-q", "--refresh")
         name = f"{here[:12]}-{int(time.time())}"
-        saved, ahead = self.dir / "saved" / name, self.dir / "next"
-        shutil.rmtree(ahead, ignore_errors=True)
+        shutil.rmtree(self.dir / "next", ignore_errors=True)
         state = read(self.dir / "state.json")
         needed = {str(v.get("saved")) for v in [*(state.get("versions") or []), state.get("job") or {}]}
         for old in (self.dir / "saved").glob("*"):  # from an offer that wasn't taken up
             if old.name not in needed:
                 shutil.rmtree(old, ignore_errors=True)
-        mine, wanted, wrote = [], [], {}
         changed = [n for n in self._names("diff", "--name-only", "--no-renames", "-z", "HEAD") if (self.root / n).is_file()]
         contents = {n: (self.root / n).read_bytes() for n in changed}
+        for n, b in contents.items():
+            _put(self.dir / "saved" / name / n, b)
+        return name, contents
+
+    # ---------- fixes of his own (fixes.py) ----------
+    def with_files(self, do: str, files: dict[str, bytes]) -> dict:
+        """The job for the supervisor that puts these files in the place of his own, in the version he is. do: "fix" or "unfix"."""
+        self.can_fix()
+        here = self._text("rev-parse", "HEAD")
+        name, contents = self._put_aside(here)
+        wanted = []
+        for n, b in {**contents, **files}.items():
+            if _unix(b) != _unix(self._file(here, n) or b""):
+                wanted.append(n)
+                _put(self.dir / "next" / n, b)
+        return {"do": do, "git": self.git, "from": here, "to": here, "saved": name, "mine": list(contents), "next": wanted}
+
+    def can_fix(self):
+        """Raises when a fix couldn't be put in here."""
+        self._ready()
+        self._can_fix()
+
+    def _can_fix(self):
+        self._can_restart()
+        if not self.with_fixes():
+            raise Trouble(f"Close me and open me again first, {self.user}. The part of me that does this is still the one from before my last update.")
+
+    def note_fix(self, files: dict[str, bytes]):
+        """Remember that these are a fix of his own and no edits of the user's, so that an update puts its own files in their place."""
+        known = [x for x in read(self.dir / "fixes.json").get("files") or [] if isinstance(x, list)]
+        write(self.dir / "fixes.json", {"files": [*known, *([n, _hash(_unix(b))] for n, b in files.items())][-200:]})
+
+    def _own_fix(self, name: str, data: bytes) -> bool:
+        return [name, _hash(_unix(data))] in (read(self.dir / "fixes.json").get("files") or [])
+
+    def _prepare(self, do: str, here: str, to: str, before: dict | None = None) -> dict:
+        """Work out what each file the user has changed should be in the other version, without changing anything yet."""
+        name, contents = self._put_aside(here)
+        ahead = self.dir / "next"
+        wanted, wrote = [], {}
         # Nothing edited since the update that is being undone: his files as they were before it, to the letter.
         untouched = before and {n: _hash(b) for n, b in contents.items()} == before.get("wrote")
         if untouched:
             was = self.dir / "saved" / str(before.get("saved"))
             new = {n: (was / n).read_bytes() for n in before.get("mine") or []}
         else:
-            new = {n: self._moved(n, b, here, to) for n, b in contents.items()}
-        for n, b in contents.items():
-            mine.append(n)
-            _put(saved / n, b)
+            new = {n: None if self._own_fix(n, b) else self._moved(n, b, here, to) for n, b in contents.items()}
         for n, b in new.items():
             if b is not None:
                 wanted.append(n)
@@ -410,7 +446,7 @@ class Updates:
             at = self.root / n  # a file of the user's own, where the other version has one too
             if n not in contents and at.exists() and (not at.is_file() or _unix(at.read_bytes()) != _unix(self._file(to, n) or b"")):
                 raise Clash(n)
-        return {"do": do, "git": self.git, "from": here, "to": to, "saved": name, "mine": mine, "next": wanted, "wrote": wrote,
+        return {"do": do, "git": self.git, "from": here, "to": to, "saved": name, "mine": list(contents), "next": wanted, "wrote": wrote,
                 "install": self._missing(here, to), "packages": (before or {}).get("replaced") or []}
 
     def _moved(self, name: str, mine: bytes, here: str, to: str) -> bytes | None:
@@ -465,10 +501,14 @@ class Updates:
             return f"The update went well, {self.user}. {n.get('says', '')}".strip(), n.get("card")
         if n.get("kind") == "back":
             return f"I'm back on the earlier version, {self.user}. {n.get('says', '')}".strip(), None
+        if n.get("kind") in supervisor.FIXES.values():
+            return (f"The fix is in, {self.user}." if n["kind"] == "fixed" else f"My fix is out again, {self.user}.") + f" {n.get('says', '')}".rstrip(), n.get("card")
         card = {"title": "Why the change of version failed", "text": f"{n.get('why', '')}\n\n{n.get('stuck', '')}".strip()}
         if n.get("stuck"):
             return (f"The change of version went wrong, {self.user}, and so did putting it back, so I may not be quite myself. "
                     "The details are on your display."), card
+        if n.get("do") in supervisor.FIXES:
+            return (f"I didn't start properly {'with my fix in' if n['do'] == 'fix' else 'without my fix'}, {self.user}, so I'm back as I was before. The reason is on your display."), card
         which = "earlier" if n.get("do") == "back" else "new"
         return (f"The {which} version didn't work, {self.user}, so I've put this one back. Your settings are as they were. "
                 "The reason is on your display."), card

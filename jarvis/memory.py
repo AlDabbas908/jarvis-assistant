@@ -101,7 +101,7 @@ _OFF = re.compile(r"(?:stop|don't|quit) (?:learn(?:ing)?|remember(?:ing)?|pick(?
 _ON = re.compile(r"(?:you can )?(?:start |resume |carry on |go back to |keep )?(?:learn(?:ing)?|remember(?:ing)?) (?:things |stuff |facts |new things )?about me(?: again)?")
 
 # Exchanges whose words aren't the user talking about themselves, or are dealt with elsewhere.
-_SKIP = {"dictation", "copied", "selection", "quiz", "debate", "chess", "note_added", "my_note", "suggestion", "memory", "confirmation", "pipeline_command",
+_SKIP = {"taste", "dictation", "copied", "had_open", "selection", "quiz", "debate", "chess", "note_added", "my_note", "suggestion", "memory", "confirmation", "pipeline_command",
          "trip",  # trips.py keeps those, and drops them when they are called off
          "leave",  # leaving.py keeps the places
          "research", "page_watch", "screen_watch", "shown",  # a question to look up

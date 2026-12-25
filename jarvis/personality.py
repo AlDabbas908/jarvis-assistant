@@ -183,13 +183,15 @@ def in_character(text: str) -> str:
 
 
 SHORT_LINE = 16  # letters: about a second
+mood = None  # a Moods (mood.py): no jokes and only short lines for someone in a hurry
 _lately: deque[str] = deque(maxlen=16)  # the last lines picked, so he doesn't keep saying the same thing
 
 
 def pick(lines: list[str], humour: float | None = None, short: bool = False, **fmt) -> str:
     """Pick a line, not one said lately if there is another. Witty lines (starting with "~") come up
     only `humour` of the time. short: one that is over in a second, for when the answer is likely to come while he says it."""
-    rate = HUMOUR_RATE if humour is None else humour
+    rate = humour if humour is not None else mood.humour(HUMOUR_RATE) if mood else HUMOUR_RATE
+    short = short or bool(mood and mood.short)
     lines = _instead.get(lines[0], lines)
     lines = [l for l in lines if short and not l.startswith("~") and len(l.replace("{user}", "sir")) <= SHORT_LINE] or lines
     plain = [l for l in lines if not l.startswith("~")]

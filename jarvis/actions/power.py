@@ -125,7 +125,18 @@ class Power:
                                       lambda: self._later(what, due), allow="power")
 
     def ask_now(self, what: str) -> str:
-        return self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._job_lost(what)}", lambda: self._go(what), allow="power")
+        cloud = getattr(getattr(self.hands, "errands", None), "cloud", None)
+        offer = cloud.before_off() if cloud and what != "restart" else ""  # after a restart he carries on by himself
+        question = self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._job_lost(what)}{offer}", lambda: self._go(what), allow="" if offer else "power")
+        if offer:
+            going = cloud.going_up()  # just what the question names
+            self.hands.pending.answer = lambda said: (lambda: self._once_up(what, cloud, going)) if cloud.chosen(said) else (lambda: self.ask_now(what)) if "cloud" in said.lower() else None
+        return question
+
+    def _once_up(self, what: str, cloud, going: list) -> str:
+        """Hand the jobs over to the cloud, and only then do it."""
+        said, there = cloud.hand_over(going, wait=120)
+        return f"{said} {self._go(what)}" if there else f"{said} So I've left the PC on."
 
     def _job_lost(self, what: str) -> str:
         """What to say of a job set for later that this would leave undone (one_job.py)."""

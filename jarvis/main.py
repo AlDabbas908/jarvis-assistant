@@ -39,6 +39,7 @@ from .school import HINTS, fix_levels
 from .router import QUICK, Decision
 from .recovery import clock as time_of, reason
 from .services import SAME, asked_for
+from . import council
 from .stream import SpeechStream
 from .voice_out import PrivateLine, SilentSpeaker, make_speaker, split_sentences
 
@@ -48,6 +49,7 @@ class NullBus:
     state = "idle"
     muted = {"voice": False, "mic": False}
     call = threading.Event()  # the HUD's core was clicked: listen now, without "Hey Jarvis"
+    enough = threading.Event()  # and again: stop listening
 
     def publish(self, event, **data):
         pass
@@ -58,6 +60,8 @@ class NullBus:
 
 def _in_english(brain, text: str) -> str:
     """What was asked, in English if it was in another language (interpreter.py). That may take a call to a model."""
+    if getattr(brain, "match", None) and brain.match.request(text):
+        return text  # he knows these club names in Arabic too
     return brain.tongues.english(text)
 
 
@@ -109,6 +113,8 @@ def handle_command(command: str | None, text: str, brain: Brain, speaker, bus=Nu
         brain.aloud.pause()  # the place is kept: "carry on" goes on from there
     if getattr(brain, "pictures", None):
         brain.pictures.stop()  # the video
+    if getattr(brain, "replays", None):
+        brain.replays.stop()  # and their clip
     if getattr(brain, "week", None) and brain.week.on:
         brain.week.stop()
     log = brain.log
@@ -140,12 +146,17 @@ def handle_command(command: str | None, text: str, brain: Brain, speaker, bus=Nu
             " Your repeating jobs wait until I'm back." if any(j.kind == "do" for j in repeating) else "") + (
             " What you've set to send later won't go while I'm off." if getattr(brain, "later", None) and any(i.mine for i in brain.later.items) else "") + (
             " The job you set for later won't start while I'm off. I'll ask about it when I'm back." if getattr(brain, "one_jobs", None) and any(i.state == "waiting" for i in brain.one_jobs.coming()) else "") + (
+            " And I can't see things happen while I'm off, so what you've set for when they do waits until I'm back." if getattr(brain, "reactions", None) and brain.reactions.rules else "") + (
             f" And I won't {brain.actions.power.shutdown_set()} while I'm off." if brain.actions and brain.actions.power.shutdown_set() else "") + (
             " I'll write up your lesson when I'm back." if getattr(brain, "lessons", None) and brain.lessons.busy() else "") + (
             " I'll finish that research when I'm back." if getattr(brain, "research", None) and brain.research.busy() else "") + (
             " I'll carry on with your vault when I'm back." if getattr(brain, "vault_maker", None) and brain.vault_maker.busy() else "") + (
             " I'll finish what I'm making for you when I'm back." if getattr(brain, "maker", None) and brain.maker.busy() else "") + (
+            " I'll carry on with your clip when I'm back." if getattr(brain, "replays", None) and brain.replays.busy() else "") + (
+            " I'll finish the tool I'm building for you when I'm back." if getattr(brain, "gadgets", None) and brain.gadgets.busy() else "") + (
+            " I'll finish what I'm designing for you when I'm back." if getattr(brain, "workshop", None) and brain.workshop.busy() else "") + (
             " I'll carry on with your job when I'm back." if getattr(brain, "errands", None) and brain.errands.busy() else "") + (
+            " Your job in the cloud goes on without me." if getattr(brain, "errands", None) and any(j["state"] == "cloud" and (j.get("cloud") or {}).get("sent") for j in brain.errands.jobs) else "") + (
             " I'll go on watching when I'm back." if getattr(brain, "on_watch", None) and brain.on_watch.going() else "") + (
             " Your skill stops with me, so ask me for it again." if getattr(brain, "skills", None) and brain.skills.busy() else "") + (
             " Your plugin stops with me, so ask me for it again." if getattr(brain, "plugins", None) and brain.plugins.busy() else ""))
@@ -181,6 +192,8 @@ def left_unsaid(brain: Brain, speaker) -> str:
     if brain.failed or not brain.history:
         return ""
     answer, cut = shown(brain.history.last()), getattr(speaker, "now_saying", "")
+    if getattr(brain, "council", None) and (argued := brain.council.left(answer, cut)) is not None:
+        return argued
     answer = brain.tongues.as_said(answer)
     # Cut off during a "one moment": none of the answer was heard, so all of it is left.
     return answer[answer.rfind(cut):] if cut and cut in answer else answer
@@ -190,6 +203,10 @@ def finish(brain: Brain, speaker, bus, unsaid: str):
     """Say the rest of an answer that was cut off, and draw the rest of the drawing if it had one."""
     board = getattr(brain, "whiteboard", None)
     start = board.rest(unsaid) if board else None
+    argued = brain.council.rest(unsaid) if getattr(brain, "council", None) else None  # each of them in their own voice
+    if argued is not None:
+        bus.publish("state", state="speaking", text="")
+        return brain.council.last.give(speaker, getattr(brain, "stage", None), argued)
     bus.publish("state", state="speaking", text="" if start is not None else unsaid)
     if start is not None:
         board.last.give(speaker, getattr(brain, "stage", None), start)
@@ -245,7 +262,9 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
     in_english, heard_by = tongues.answers_in(text) is None, speaker
     speaker, bus = tongues.dress(text, speaker, bus)
     text = in_known_words(text)
-    with _floor(brain), _busy, _speaking_to(brain, heard_by if phone else None):  # what is being read aloud waits meanwhile
+    moods = getattr(brain, "moods", None)
+    felt = moods.hear(text) if moods and not own else None
+    with _floor(brain), _busy, _speaking_to(brain, heard_by if phone else None), _as_usual(brain) if own else nullcontext():  # what is being read aloud waits meanwhile
         if performance and not (own or phone or overheard):
             performance.back(brain.stage)
         log = brain.log
@@ -271,6 +290,8 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
             brain.rounds.now = going
             _respond(brain, speaker, text, bus, entry, clock, lead if own else learned)
             if entry.get("not_for_me"):  # nor to be learned from, or kept
+                if felt:
+                    moods.take_back(felt)
                 log.write("heard", note="not for me", route=entry.get("route"), model=entry.get("model"), total_s=clock())
                 return entry
             if not phone:
@@ -350,6 +371,7 @@ def _float(hud, brain: Brain):
         moment.bus, moment.strip, small.undo = hud.bus, small, moment.undo
     threading.Thread(target=small.run, args=(_shutdown,), name="small Jarvis", daemon=True).start()
     hud.wallpaper.game = small.game
+    hud.centre.begin()
     threading.Thread(target=hud.wallpaper.run, args=(_shutdown,), name="wallpaper", daemon=True).start()
 
 
@@ -567,6 +589,9 @@ def _give(brain: Brain, quick, text: str, started, speaker, bus, entry: dict, cl
             _show_week(brain, brain.week.film, speaker, bus, asked=True):
         quick.text = quick.spoken = shown(quick.text)
         return _finish_streamed(quick, "instant", started, bus, entry, clock)
+    if quick.details.get("local") == "replay" and brain.replays.tour and _show_replay(brain, brain.replays.tour, speaker, bus):
+        quick.text = quick.spoken = shown(quick.text)
+        return _finish_streamed(quick, "instant", started, bus, entry, clock)
     if stage:
         stage.answered(text, quick)
     if quick.details.get("to"):
@@ -601,7 +626,7 @@ def _respond(brain: Brain, speaker, text: str, bus, entry: dict, clock, first: s
     user = brain.cfg.raw.get("user_name", "sir")
     started = time.time()
     going = getattr(brain.rounds, "now", None)
-    over = None if brain.dictation and brain.dictation.on else brain.cast.calls_over(text)
+    over = None if brain.dictation and brain.dictation.on or brain.for_council(text) else brain.cast.calls_over(text)
     if over:  # "Hey Friday, open Spotify": she comes, and gets on with it
         entry["to"] = over[1]["to"]
         _change_places(brain, Reply(over[0], over[0], Decision("instant", "who has the PC"), "instant", details=over[1]), started, speaker, bus, {}, clock)
@@ -864,6 +889,26 @@ def _show_week(brain: Brain, film: dict, speaker, bus, asked: bool = False) -> b
     return True
 
 
+def _show_replay(brain: Brain, tour, speaker, bus) -> bool:
+    """Take the user through a clip on his screen (replays.py). False if there is no window in sight for it, and nothing has been said."""
+    stage, watched = getattr(brain, "stage", None), getattr(bus, "watched", None)
+    if not (stage and watched) or getattr(speaker, "far", False) or brain.replays.far() or (brain.gaming and brain.gaming.playing):
+        return False
+    try:
+        stage.window("front")
+    except Exception as e:
+        print(f"(couldn't bring my window up: {e.__class__.__name__}: {e})")
+    if not watched() or brain.replays.showing() is not tour.up:
+        return False
+    speaker.scene = True  # the clip has a sound of its own, which isn't the user cutting in
+    try:
+        brain.replays.show(tour, speaker, stopped=_shutdown.is_set,
+                           voiced=lambda: not bus.muted["voice"] and not isinstance(getattr(speaker, "inner", speaker), SilentSpeaker))
+    finally:
+        speaker.scene = False
+    return True
+
+
 def _shows_card(stage, text, job):
     """Puts the answer's card up as soon as it is written, while Jarvis is still talking. Call it often."""
     shown = []
@@ -879,6 +924,8 @@ def _shows_card(stage, text, job):
 def _speak_stream(stream, speaker, bus, check=lambda: None):
     """Say the answer sentence by sentence as ChatGPT writes it, showing it on the HUD as it grows."""
     bus.publish("state", state="speaking", text="")
+    if isinstance(stream, council.Stream):
+        return council.perform(stream, speaker, bus, check)
 
     def pieces():
         so_far = []
@@ -944,7 +991,8 @@ def _deliver(reply, route_name, started, speaker, bus, entry=None, clock=None, s
     # What people wrote to the user is said and shown, and kept nowhere: not in the window either, or in the log.
     kept, text, spoken = hidden(reply.text), shown(reply.text), _once(shown(reply.spoken), filled)
     private = kept != text
-    if isinstance(speaker, TongueSpeaker) and not getattr(reply, "board", None):  # a drawing's words were written in that language if they are to be (brain._draw)
+    figures = getattr(reply, "details", {}).get("local") == "spending" and hidden(reply.spoken) != shown(reply.spoken)
+    if isinstance(speaker, TongueSpeaker) and not figures and not getattr(reply, "board", None):  # a drawing's words were written in that language if they are to be (brain._draw)
         text, spoken = speaker.reply(reply.text, reply.spoken)
     lock = getattr(stage, "lock", None)
     if lock and private:
@@ -958,8 +1006,11 @@ def _deliver(reply, route_name, started, speaker, bus, entry=None, clock=None, s
     bus.publish("reply", text=text, model=reply.model, route=route_name,
                 seconds=round(time.time() - started, 1))
     # Leave "thinking" first, so the HUD shows the answer as speech, not as a filler line.
-    bus.publish("state", state="speaking", text="" if getattr(reply, "board", None) else spoken)
-    if getattr(reply, "board", None):
+    bus.publish("state", state="speaking", text="" if figures or getattr(reply, "board", None) else spoken)
+    if figures:
+        if not (lock and lock.up or getattr(bus, "showcase", None)):
+            speaker.say([PrivateLine(s) for s in split_sentences(spoken)])
+    elif getattr(reply, "board", None):
         reply.board.give(speaker, stage)  # the drawing goes up as he talks
     else:
         speaker.say(spoken)
@@ -971,7 +1022,8 @@ class _Answer:
 
     def __init__(self, brain: Brain, text: str, decision, remember: bool = True):
         self.decision = decision
-        self.stream = SpeechStream(hold=lambda said: brain.may_be_wrong(text, said)) if brain.can_stream(decision) else None
+        self.stream = None if not brain.can_stream(decision) else brain.council.stream() if decision.route == council.ROUTE else \
+            SpeechStream(hold=lambda said: brain.may_be_wrong(text, said))
         self.result: dict = {}
         going = getattr(brain.rounds, "now", None)
 
@@ -1455,8 +1507,11 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
     from .echo import make_canceller
     from .shush import only_a_shush
     from .voice_in import BargeIn, Microphone, carried_on, is_echo, record_utterance
+    from .walk_voice import Ear
 
     v = brain.cfg.voice
+    walk = getattr(brain, "walk", None)
+    kitchen = Ear(brain) if walk else None
     user = brain.cfg.raw.get("user_name", "sir")
     log = brain.log
     bus.publish("state", state="booting", text="Loading speech recognition")
@@ -1564,13 +1619,27 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
         text = in_character(text)
         bus.publish("state", state="speaking", text=text)
         speaker.say(text)
+
+    def stop_listening():
+        """He was clicked while he listened (EventBus.stop_listening): back to standby, as if nothing was said."""
+        nonlocal in_conversation
+        bus.enough.clear()
+        _offered.clear()
+        in_conversation = False
+        print("(stopped listening)")
+        log.write("command", command="stop", local="stopped listening", source="click")
+        bus.publish("mic", mode="off", why="stopped")
+        if typing and typing.on:
+            say_typing(typing.stop())
+        if walk and walk.on:  # its microphone stays open otherwise. "Where were we?" goes on
+            walk.interrupt()
     going_on = GoingOn(mic, speaker, lambda audio, over_him: _added(audio, over_him, brain, speaker, transcribe, notes, whose, fix_names > 0), barge,
-                       noisy=lambda: bool(sound and sound.noisy() or brain.pictures and brain.pictures.loud())) if hasattr(mic, "add_tap") else None
+                       noisy=lambda: bool(sound and sound.noisy() or any(it and it.loud() for it in (brain.pictures, getattr(brain, "replays", None))))) if hasattr(mic, "add_tap") else None
 
     def goes_on():
         """A Round, to hear what the user adds while he thinks (going_on.py), or None when that would hear something else."""
         if not going_on or not v.get("listen_while_thinking", True) or bus.muted["mic"] or (typing and typing.on) or (lessons and lessons.on) or \
-                brain.quizzing() or brain.debating() or brain.at_chess():
+                brain.quizzing() or brain.debating() or brain.at_chess() or (walk and walk.on):
             return None
         bus.publish("mic", mode="after", why="heard you")
         return going_on.begin()
@@ -1598,6 +1667,16 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 _dismissed.clear()
                 in_conversation = False
             in_lesson = bool(lessons and lessons.on)
+            walk_turn = walk.turn if walk else None
+            walking = bool(walk and walk.on)
+            if walking:
+                in_conversation = ask_again = False
+                _offered.clear()
+                if in_lesson or bus.muted["mic"] or bus.muted["voice"] or walk.blocked():
+                    walk.interrupt()
+                    continue
+            elif kitchen:
+                kitchen.first = None
             if in_lesson:  # nothing the teacher says is a follow-up or an answer
                 in_conversation = ask_again = False
                 _offered.clear()
@@ -1643,7 +1722,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                     barge.shushed = False
                     unsaid = left_unsaid(brain, speaker) if was_answer else ""  # "carry on" still finishes it
                     speaker.resume()
-                    if not (typing and typing.on):
+                    if not walking and not (typing and typing.on):
                         handle_command("stop", "shhh", brain, speaker, bus)
                     bus.publish("state", state="idle")
                     continue
@@ -1654,6 +1733,8 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 left_over.clear()
             elif typing and typing.on:
                 start_timeout = 1.0  # then round again, so it can stop by itself
+            elif walking:
+                start_timeout = 600.0  # the watchdog ends it, even if the room is noisy
             elif ask_again:
                 ask_again = False
             elif in_conversation:
@@ -1668,7 +1749,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                     sound.restore()
                 bus.publish("state", state="standby")
                 standing_by()
-                if not wake.wait(mic, stop=_any_set(barge.triggered if barge else None, _shutdown, typing, bus.call, _offered)):
+                if not wake.wait(mic, stop=_any_set(barge.triggered if barge else None, _shutdown, typing, bus.call, _offered, walk.listening if walk else None)):
                     continue  # clicked, or cut in over a typed request's answer: handled at the top
                 brain.woken_at = time.time()
                 _dismissed.clear()  # that was before he was called again
@@ -1712,22 +1793,30 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 print("Listening...")
                 kept = False
             if not (dictating and kept):  # it stays open between one piece and the next
-                bus.publish("state", state="listening", follow_up=(in_conversation or offered) and prefix is None, typing=dictating)
-                bus.publish("mic", mode="open", why="typing" if dictating else
+                bus.enough.clear()
+                bus.publish("state", state="listening", follow_up=(in_conversation or offered) and prefix is None, typing=dictating, walk=walking)
+                bus.publish("mic", mode="open", why="walk" if walking else "typing" if dictating else
                             "follow-up" if (in_conversation or offered) and prefix is None else "request",
-                            until=None if dictating or prefix is not None else time.time() + start_timeout)
-            slack = 0.0 if dictating else 0.4 if brain.debating() else 0.8 if brain.quizzing() or brain.noting() else 0.0  # people pause while working out an answer
-            finished = None if ended or dictating or in_lesson else ends
+                            until=None if walking or dictating or prefix is not None else time.time() + start_timeout)
+            slack = 0.0 if dictating else 0.4 if brain.debating() else 0.8 if brain.quizzing() or brain.noting() or brain.council_asks() else 0.0  # people pause while working out an answer
+            finished = None if ended or dictating or in_lesson or walking else ends
             audio = record_utterance(mic, 0.4 if ended else float(v.get("silence_seconds", 1.2)),
                                      28 if dictating else LESSON_CALL if in_lesson else float(v.get("max_record_seconds", 20)) * (2 if slack else 1),
                                      start_timeout=start_timeout, prefix=prefix,
-                                     hold=lambda: getattr(bus, "voice", False) and not bus.muted["voice"],
-                                     keep=dictating and kept and prefix is None, stop=_dismissed.is_set, ends=finished, slack=slack)
+                                     hold=lambda: walking and _busy.locked() or getattr(bus, "voice", False) and not bus.muted["voice"],
+                                     keep=dictating and kept and prefix is None, stop=lambda: _dismissed.is_set() or _shutdown.is_set(),
+                                     discard=lambda: walk and walk.turn != walk_turn,
+                                     ends=finished, slack=slack, cut_off=bus.enough.is_set)
             kept = dictating
             if barge and barge.triggered.is_set():  # it noticed them a moment after he had finished: it is what was just recorded
                 barge.take()
                 speaker.resume()
-            if not dictating:
+            if walk and walk.turn != walk_turn:
+                continue
+            if bus.enough.is_set() and not (dictating and audio is not None):  # what is being typed was said before the click
+                stop_listening()
+                continue
+            if not dictating and not walking:
                 bus.publish("mic", mode="off", why="heard you" if audio is not None else "nothing heard")
             if audio is None and dictating:
                 said = typing.tick() if typing.on else None
@@ -1739,6 +1828,9 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                     in_conversation = False
                 continue
             if audio is None:
+                if walking:
+                    walk.check()
+                    continue
                 if barge and barge.triggered.is_set():
                     continue  # cut in on something Jarvis was saying meanwhile: handled at the top
                 if clicked and not bus.muted["mic"] and getattr(mic, "silent_for", lambda: 0.0)() > 3:
@@ -1753,18 +1845,46 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 else:
                     print("(didn't hear anything)")
                 continue
-            if not dictating:
+            if not dictating and not walking:
                 bus.publish("state", state="transcribing")
             clock = Timer()
-            told_apart = whose.listening(audio) if whose and not dictating else None  # at the same time, so it costs no waiting
+            told_apart = None  # at the same time, so it costs no waiting
+            if whose and not dictating:
+                told_apart = whose.listening(audio, step=True) if walking else whose.listening(audio)
             try:
-                text = finished.text() if finished else None  # made out while they paused
+                text = getattr(transcribe, "careful", transcribe)(audio) if walking else finished.text() if finished else None
                 if text is None:
                     text = transcribe(audio, typing.context()) if dictating else transcribe(audio)
             except Exception as e:  # taken as not made out, so he asks again
+                if walking:
+                    continue
                 log.error("transcribe", e)
                 print(f"[error] speech recognition: {e.__class__.__name__}: {e}")
                 text = ""
+            in_the_sound = "" if ended or over_him or cut_in or dictating else text  # the words that go with it, for how fast they were said
+            if walk and walk.turn != walk_turn:
+                continue
+            if walking:
+                if bus.enough.is_set():  # clicked while he made it out
+                    stop_listening()
+                    continue
+                kind = kitchen.heard(text, audio, told_apart, cut_in or over_him, getattr(speaker, "recent", ()))
+                if kind != "named":
+                    if kind == "step":
+                        unsaid = ""
+                        # No route, confirmation, learned names or history of room talk. Recheck after a typed request.
+                        with _floor(brain), _busy, brain.deeds.request(new=True):
+                            if walk.turn == walk_turn and walk.accepts(text) and not walk.blocked():
+                                if reply := brain._about_walk(text):
+                                    _last_request[0] = time.time()
+                                    bus.publish("heard", text=text, source="voice")
+                                    _deliver(reply, "instant", time.time(), speaker, bus, stage=brain.stage)
+                                    just_answered, false_alarms = True, 0  # so that a clatter in the kitchen doesn't cost them the rest
+                    elif cut_in:
+                        barge.false_alarm()
+                        pick_up_again()
+                    continue
+                by_name = True
             heard = {"text": text, "transcribe_s": clock(), "follow_up": in_conversation,
                      "barged_in": cut_in}
             if finished and finished.told:
@@ -1792,6 +1912,9 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
             as_heard, quick = text, brain.tongues.quickly(text)  # "وقف" needn't wait for a model
             if not dictating or quick == "stop typing":
                 text = quick
+            if bus.enough.is_set() and not dictating:  # clicked while he made it out
+                stop_listening()
+                continue
             if cut_in:
                 heard["cut_in_levels"] = getattr(barge, "cut_in_levels", None) or None
             if cut_in and not dictating and brain.command(text) != "quit" and only_a_shush(audio, getattr(barge, "floor", 300.0)):
@@ -1894,6 +2017,8 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                         whose.leave(text, voice)
                     continue
             false_alarms = 0
+            if kitchen and not walking and voice is not None:
+                kitchen.first = getattr(voice, "print", None)
             print(f"You: {as_heard}")
             if unsure and brain.actions.awaiting():  # nothing is sent, and it isn't taken for a new request
                 log.write("heard", **heard, note="an unclear answer")
@@ -1933,13 +2058,15 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                     in_conversation = False
                     _end_conversation.clear()
                 continue
-            if unsaid and _CARRY_ON.fullmatch(normalize(text)) and not any(x and x.on_hold for x in (brain.quiz, brain.debate)):
+            if not walking and unsaid and _CARRY_ON.fullmatch(normalize(text)) and not any(x and x.on_hold for x in (brain.quiz, brain.debate)):
                 log.write("command", text=text, command="carry on", local="finished the interrupted answer")
                 bus.publish("heard", text=as_heard, source="voice")
                 finish(brain, speaker, bus, unsaid)
                 just_answered = True
                 continue
             unsaid = ""
+            if in_the_sound and not original(text) and (overheard != "maybe" or voice and voice.mine):
+                brain.moods.listen(audio, in_the_sound)
             for n in range(4):  # as often as they add to it, within reason
                 going = None if original(text) or n == 3 else goes_on()
                 done = _carefully(lambda: respond(brain, speaker, text, bus, misheard=heard.get("misheard"), **({"overheard": True} if overheard == "maybe" else {}),
@@ -1970,13 +2097,16 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 bus.publish("state", state="idle")
                 continue
             # Not a "yes" from before he asked.
-            if meanwhile is not None and not (asking(brain) or going.loud or typing and typing.on or lessons and lessons.on):
+            if meanwhile is not None and not (asking(brain) or going.loud or typing and typing.on or lessons and lessons.on or walk and walk.on):
                 left_over.append(meanwhile)
             if isinstance(done, dict) and done.get("not_for_me"):
                 strays += 1
                 in_conversation = strays < STRAYS
                 continue
             strays = 0
+            if walk and (walking or walk.on or isinstance(done, dict) and done.get("local") == "walk"):
+                in_conversation, just_answered = False, True
+                continue
             if isinstance(done, dict) and done.get("local") == "show":
                 in_conversation = False
                 continue
@@ -1990,7 +2120,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
             if sound and in_conversation and not asking(brain):
                 sound.restore()
                 in_conversation = not sound.noisy()  # or the lyrics would be taken for a follow-up
-            if in_conversation and brain.pictures and brain.pictures.loud():
+            if in_conversation and any(it and it.loud() for it in (brain.pictures, getattr(brain, "replays", None))):
                 in_conversation = False  # nor what is said in the video
     except KeyboardInterrupt:
         pass
@@ -2015,6 +2145,12 @@ def asking(brain: Brain) -> bool:
                 or (brain.history and brain.history[-1][1].rstrip().endswith("?")))
 
 
+def _as_usual(brain):
+    """For what nobody has just asked for: an alarm at night has to be heard, however the user sounded before (mood.py)."""
+    moods = getattr(brain, "moods", None)
+    return moods.as_usual() if moods else nullcontext()
+
+
 def _after_show(brain):
     """Wait for the room to be the user's again: a question nobody heard mustn't be open at their next yes."""
     while getattr(getattr(brain, "show_off", None), "covered", False) and not _shutdown.is_set():
@@ -2032,7 +2168,7 @@ def announcer(brain: Brain, speaker, bus=NullBus()):
     phone = getattr(getattr(brain, "phone", None), "alerts", None)
     performance = getattr(brain, "show_off", None)
 
-    def once(text: str, silent: bool = False, sound: bool = True, bell: str = "", check=None):
+    def once(text: str, silent: bool = False, sound: bool = True, bell: str = "", check=None, route="reminders"):
         if _shutdown.is_set():
             return False
         text = in_character(in_mac_words(text))
@@ -2042,7 +2178,7 @@ def announcer(brain: Brain, speaker, bus=NullBus()):
                 return False
             lessons.keep_back(text)
             silent = True
-        with _busy:
+        with _busy, _as_usual(brain):
             if check and performance and performance.covered:
                 return False  # it goes back to where it came from
             if performance and performance.covered and text != bell:  # the show may have started while this waited
@@ -2060,7 +2196,7 @@ def announcer(brain: Brain, speaker, bus=NullBus()):
                 return
             if sound:
                 bus.publish("alert", text=aloud)
-            bus.publish("reply", text=aloud, model="instant", route="reminders", seconds=0)
+            bus.publish("reply", text=aloud, model="instant", route=route, seconds=0)
             with _floor(brain):
                 if bell and performance and performance.covered:
                     show.public_voice(speaker)(bell)
@@ -2080,13 +2216,13 @@ def announcer(brain: Brain, speaker, bus=NullBus()):
 
     def announce(text: str, alarm: bool = False, why: str = "a timer or reminder came due", urgent: bool = True,
                  here: bool = False, short: str = "", lasts: int | None = None, keep: bool = False, sound: bool = True, timer: bool = False, reminder: bool = False,
-                 check=None) -> bool:
+                 check=None, route="reminders") -> bool:
         """urgent=False: it can wait until the user has finished their game (see gaming.py).
         For the phone: here=True never goes there; short is what it shows instead, when others wrote what this is made of;
         sound=False leaves out the chime before it. lasts, for how many seconds it is worth having; keep=True waits for the user to be back if it couldn't be sent.
         Whether he said it out loud here. A checked announcement is local and can be declined at the microphone."""
         if check:
-            if not once(text, check=check):
+            if not once(text, check=check, sound=sound, route=route):
                 return False
             brain.log.write("reminder", text=hidden(text), why=why)
             brain.history.append((f"({why})", text))
@@ -2383,6 +2519,8 @@ def _watch_orders(brain, bus, announce):
     short = f"Something about your parcels or subscriptions, {brain.cfg.raw.get('user_name', 'sir')}. Open me to see it."
     orders.say = lambda text: announce(text, why="the user's parcels and subscriptions", urgent=False, short=short, keep=True)
     orders.quiet, orders.hold = lambda: playing() or _bad_moment(brain, bus, phone=True), playing
+    if getattr(brain, "spending", None):
+        brain.spending.tell = lambda text: announce(text, why="your receipts", here=True, urgent=False, sound=False, check=brain.spending._private)
     orders.run()
 
 
@@ -2406,6 +2544,26 @@ def _watch_reports(brain, bus, announce):
     reports.say = lambda text: announce(text, why="something the user reported on GitHub", urgent=False, keep=True)
     reports.quiet = lambda: bool(brain.gaming and brain.gaming.playing) or _bad_moment(brain, bus, phone=True)
     reports.run()
+
+
+def _follow_match(brain, bus, announce):
+    """Recheck at the microphone. A goal mustn't wait in the game's news or in a lesson's notes."""
+    from . import welcome_back
+
+    def say(line, current):
+        def ready():
+            a, lock = brain.actions, getattr(brain.stage, "lock", None)
+            return current() and not (_shutdown.is_set() or bus.muted["voice"] or getattr(bus, "voice", False) or (lock and lock.up)
+                or bus.state in ("booting", "listening", "transcribing", "routing", "thinking", "speaking")
+                or (a and a.awaiting() and not a.pending.parked) or brain.quizzing() or (brain.dictation and brain.dictation.on)
+                or (brain.focus and brain.focus.phase) or (brain.aloud and brain.aloud.on) or (brain.lessons and (brain.lessons.on or brain.lessons.quiet()))
+                or (brain.gaming and brain.gaming.holding) or getattr(brain.stage, "party", False) or getattr(bus, "showcase", None)
+                or _reserved(brain) or _still_asking(brain) or _to_phone(brain) or welcome_back.on_call())
+        return announce(line, why="a football match", check=ready, sound=False, here=True, route="match")
+
+    brain.match.say = say
+    brain.match.publish = lambda **data: bus.publish("match", **data)
+    brain.match.run()
 
 
 def _watch_pages(brain, speaker, bus, announce):
@@ -2479,7 +2637,7 @@ def _phone_answers(brain, voice, bus, transcribe=None, notes=None):
         else:
             text = known_as.heard(text)
         text = _in_english(brain, text)
-        command = brain.command(text)
+        command = brain.command(text, far=True)
         if command == "quit" and not brain.confirms(text):  # there would be no way to wake him from there
             log.write("command", text=text, command="quit", local="stayed on, as it came from the phone", source="phone")
             return say(f"Goodbye, {user}. I'll stay on, so you can reach me.", text)
@@ -2552,7 +2710,7 @@ def _computer_answers(brain, bus):
     def do(text: str) -> dict:
         voice, heard = _CarriedBack(), _Overheard(bus)
         before = brain.stage.card if brain.stage else None
-        command = brain.command(text)
+        command = brain.command(text, far=True)
         if command == "quit" and not brain.confirms(text):  # there would be no way to wake him from there
             log.write("command", text=text, command="quit", local="stayed on, as it came from the other computer", source="computer")
             return {"said": f"I'll stay on here, {user}, so you can reach me."}
@@ -2570,8 +2728,8 @@ def _computer_answers(brain, bus):
             return {"said": (voice.lines[-1] if voice.lines else "something went wrong there").rstrip("."), "failed": True}
         out = {"said": heard.answers[-1] if heard.answers else voice.lines[-1] if voice.lines else ""}
         card = brain.stage.card if brain.stage else None
-        if card and card is not before and card.get("kind") not in ("phone", "reading", "pictures", "video"):
-            out["card"] = {"title": card["title"], "text": card["text"][:4000]}
+        if card and card is not before and card.get("kind") not in ("phone", "reading", "pictures", "video", "spending", "replay"):
+            out["card"] = {"title": card["title"], "text": card["text"][:4000], "private": bool(card.get("private"))}
         a = brain.actions
         out["asking"] = bool((a and a.awaiting() and not a.pending.parked) or out["said"].rstrip().endswith("?") or _still_asking(brain))
         out["private"] = "reply" in entry and entry["reply"] != out["said"]  # someone else's words, which are kept nowhere
@@ -2639,12 +2797,12 @@ def _still_asking(brain) -> bool:
     return bool(asked or (waking and waking.on) or (lessons and lessons.on) or (showing and showing.on) or (other and other.asking()) or (plugins and plugins.asking_leave()) or (notes and notes.waiting) or (repeats and repeats.waiting()) or (habits and habits.waiting()))
 
 
-def _free(brain, bus) -> bool:
-    """Whether he may start something by himself now: nothing is going on, and nobody is waiting for anything."""
+def _free(brain, bus, playing: bool = False) -> bool:
+    """Whether he may start something by himself now: nothing is going on, and nobody is waiting for anything. playing: a game may be."""
     a = brain.actions
     return not (_busy.locked() or _shutdown.is_set() or (getattr(brain, "show_off", None) and brain.show_off.covered) or bus.state in ("booting", "listening", "transcribing", "routing", "thinking", "speaking")
                 or (a and a.awaiting() and not a.pending.parked) or brain.quizzing() or (brain.dictation and brain.dictation.on)
-                or (brain.gaming and brain.gaming.playing) or _still_asking(brain))
+                or (not playing and brain.gaming and brain.gaming.playing) or _still_asking(brain))
 
 
 def _keep_projects(brain, speaker, announce):
@@ -2790,7 +2948,7 @@ def _run_one_jobs(brain, speaker, bus, announce):
 
     def do(what: str, lead: str, quiet: bool) -> dict | None:
         by, on = (SilentSpeaker(), NullBus()) if quiet else (speaker, bus)
-        entry = _carefully(lambda: respond(brain, by, what, on, source="schedule", lead=lead), brain, by, on)
+        entry = _carefully(lambda: respond(brain, by, what, on, source="schedule", lead=clean_for_speech(shown(lead))), brain, by, on)
         if not quiet:
             read_on(brain)
         elif getattr(brain, "aloud", None) and brain.aloud.on:
@@ -2813,6 +2971,28 @@ def _run_one_jobs(brain, speaker, bus, announce):
     jobs.free, jobs.clear = lambda: _free(brain, bus), lambda: _may_offer(brain, bus)
     jobs.away = lambda: min(idle_seconds(), time.time() - _last_request[0]) > AWAY_AFTER or _to_phone(brain)
     threading.Thread(target=jobs.run, name="one jobs", daemon=True).start()
+
+
+def _react(brain, bus, announce):
+    """Do what the user wants done when something happens (reactions.py). What it is goes to the jobs for later, which wait for a good moment."""
+    reactions = getattr(brain, "reactions", None)
+    if reactions is None:
+        return
+    from .actions.power import DOES, KIND
+    from .conversation import hidden
+    from .reminders import Reminder
+
+    short = f"Something you had me wait for has happened, {brain.cfg.raw.get('user_name', 'sir')}. Open me to see what."
+
+    def power(what: str, lead: str):
+        said = brain.actions.power.due(Reminder(datetime.now().isoformat(), KIND, DOES[what]))
+        announce(f"{lead} {said}", why="the user wanted the PC off once something had happened")
+    jobs = brain.one_jobs
+    jobs.power, jobs.playing = power, lambda: bool(brain.gaming and brain.gaming.playing) and _free(brain, bus, playing=True)
+    reactions.say = lambda text: announce(text, why="something the user was waiting for has happened", short=short if hidden(text) != text else "", urgent=False, keep=True)
+    reactions.quiet = lambda: _reserved(brain) or _bad_moment(brain, bus, phone=True)
+    reactions.attach()
+    reactions.run()
 
 
 def _send_later(brain, speaker, bus, announce):
@@ -2869,6 +3049,70 @@ def _remind_of_updates(brain, speaker, bus, announce):
     threading.Thread(target=reminders.run, name="updates", daemon=True).start()
 
 
+def _reach_friends(brain, speaker, bus, announce):
+    """Let friends' Jarvises be asked and ask (friend_talk.py), and have him bring up what comes from them."""
+    talk = getattr(brain, "friend_talk", None)
+    if talk is None:
+        return
+    from .headsup import AWAY_AFTER, idle_seconds
+
+    def still() -> bool:
+        """Once it is his turn to speak: a question the user has only just got keeps its place."""
+        return not (brain.actions.awaiting() or brain.quizzing() or _still_asking(brain) or (brain.dictation and brain.dictation.on))
+
+    def say(text: str, ask) -> bool:
+        aloud = announce(text, why="from a friend's Jarvis", urgent=False, here=True, check=still)
+        if aloud and ask and still() and not getattr(speaker, "last_interrupted", False):  # else he is being talked to already
+            ask()
+            _offered.set()
+        return aloud
+    # Only to someone who is there: a question said to an empty room would count as asked.
+    talk.free = lambda: _may_offer(brain, bus) and not brain.actions.awaiting() and not _reserved(brain) and min(idle_seconds(), time.time() - _last_request[0]) < AWAY_AFTER
+    talk.say = say
+    talk.friends.log = lambda **what: brain.log.write("friends", **what)
+    talk.start()
+
+
+def _put_himself_right(brain, speaker, bus, announce):
+    """Let him work on his own errors while nobody is there, and say when he has a fix (fixes.py)."""
+    fixes = getattr(brain, "fixes", None)
+    if fixes is None:
+        return
+    from .headsup import AWAY_AFTER, idle_seconds
+    from .wake_up import plugged_in
+
+    idle = lambda: min(idle_seconds(), time.time() - max(_last_request[0], _last_phone[0]))
+
+    def engaged() -> bool:
+        others = (getattr(brain, k, None) for k in ("errands", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "gadgets", "workshop", "replays"))
+        return _busy.locked() or bool(brain.gaming and brain.gaming.playing) or any(j.busy() for j in others if j)
+
+    def still() -> bool:
+        return not (brain.actions.awaiting() or brain.quizzing() or _still_asking(brain) or (brain.dictation and brain.dictation.on))
+
+    def say(text: str, card: dict | None, yes, no):
+        brain.log.write("fix", said=text)
+        if card and brain.stage:
+            brain.stage.put_up(**card)
+        aloud = announce(text, why="he worked on an error of his own", urgent=False, here=True, check=still)
+        if yes and aloud and still() and not getattr(speaker, "last_interrupted", False):  # else he is being talked to already
+            brain.actions._ask(text, yes)
+            brain.actions.pending.refused = no
+            _offered.set()
+        return bool(aloud)
+    fixes.idle, fixes.engaged, fixes.plugged, fixes.say = idle, engaged, plugged_in, say
+    # A draft that waits for its "send it" would lose its place to this question.
+    fixes.free = lambda: _may_offer(brain, bus) and not brain.actions.awaiting() and not _reserved(brain) and min(idle_seconds(), time.time() - _last_request[0]) < AWAY_AFTER  # not when only the phone was used
+    before = threading.excepthook
+
+    def unseen(args):  # an error that ends one of his threads is in no log
+        if isinstance(args.exc_value, Exception):
+            fixes.went_wrong(args.exc_value)
+        before(args)
+    threading.excepthook = unseen
+    fixes.watch(20)
+
+
 def _spot_habits(brain, speaker, bus, announce):
     """Let him notice what the user does again and again, and offer to do it (habits.py)."""
     habits = getattr(brain, "habits", None)
@@ -2920,14 +3164,16 @@ def _watch_copied(brain):
         threading.Thread(target=brain.copied.run, name="copied", daemon=True).start()
 
 
-def _tell_jobs(brain, bus, announce):
+def _tell_jobs(brain, bus, announce, speaker=None):
     """Let him say when some research (research.py), one of the user's skills or plugins (skills.py, plugins.py) is done."""
     from .headsup import AWAY_AFTER, idle_seconds
 
     def say(text: str, card: dict | None, what: str):
         if card and brain.stage:
             brain.stage.put_up(**card)
-        announce(text, why=f"news of {what} the user asked for", urgent=False, keep=True)
+        said = announce(text, why=f"news of {what} the user asked for", urgent=False, keep=True)
+        if said and card and card.get("kind") == "replay" and not getattr(speaker, "last_interrupted", False):
+            _offered.set()  # "yes" is heard without his name
 
     def hold(job) -> bool:
         """A plugin's "Shall I let it?" just after "Shall I send it?" would leave a yes meant for one to the other, and
@@ -2944,7 +3190,7 @@ def _tell_jobs(brain, bus, announce):
         return bool(_busy.locked() or (a and a.awaiting() and not a.pending.parked) or (getattr(brain, "quiz", None) and brain.quizzing()) or (dictation and dictation.on))
     if getattr(brain, "file_jobs", None):
         brain.file_jobs.announce = lambda text: announce(text, why="news of a video the user asked for", urgent=False, keep=True)  # it has no queue to go back to
-    for job in (getattr(brain, k, None) for k in ("errands", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "maker")):
+    for job in (getattr(brain, k, None) for k in ("errands", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "workshop", "gadgets", "replays")):
         if job:
             job.announce = lambda text, card=None, job=job: say(text, card, job.NOUN)
             job.muted = lambda: getattr(bus, "muted", {}).get("voice", False) and not _to_phone(brain)
@@ -3372,6 +3618,7 @@ def _run(args, cfg, log, welcomed=False):
     brain.settings.can_restart = lambda: supervisor.restarts
     if brain.cast.on and hasattr(speaker, "become"):
         speaker.become(brain.cast.voice)  # Friday or Ultron is there from the start
+    speaker.manner = brain.moods.manner
     _other_voices(brain, speaker)
     bus = NullBus()
     if hud_cfg.get("enabled", True) and not args.no_hud:
@@ -3423,6 +3670,7 @@ def _run(args, cfg, log, welcomed=False):
                 reply = Reply(said, clean_for_speech(said), Decision("instant", f"about {about}"), "instant")
                 _deliver(reply, "instant", time.time(), _speaking(brain, speaker), bus, stage=brain.stage)
     brain.downloads.ready = lambda finish: ready(finish, "Downloads")
+    brain.versions.start(lambda finish: ready(finish, "file versions"))
     if brain.inbox:
         brain.inbox.ready = lambda finish: ready(finish, "the inbox")
     _announce_sending(brain, speaker)
@@ -3458,6 +3706,8 @@ def _run(args, cfg, log, welcomed=False):
         if brain.clips:
             brain.gaming.watch(brain.clips.game)
             atexit.register(brain.clips.close)
+        if getattr(brain, "replays", None):
+            brain.gaming.watch(brain.replays.on_game)
         threading.Thread(target=brain.gaming.run, daemon=True).start()
     if not isinstance(bus, NullBus):  # both can be switched on and off while he runs, and do nothing while they are off
         from .music_pulse import MusicPulse
@@ -3485,25 +3735,32 @@ def _run(args, cfg, log, welcomed=False):
     if getattr(brain, "one_jobs", None):
         brain.one_jobs.attach()  # before any queue begins on what is for later
     brain.always_allow.changed = lambda on: bus.publish("always_allow", on=on)
-    _tell_jobs(brain, bus, announce)
+    _tell_jobs(brain, bus, announce, speaker)
     _be_shown(brain, bus, announce)
     _watch_messages(brain, speaker, bus, announce)
     _watch_orders(brain, bus, announce)
     _watch_marks(brain, bus, announce)
     _watch_pages(brain, speaker, bus, announce)
+    _follow_match(brain, bus, announce)
     _watch_screen(brain, bus, announce)
     _watch_reports(brain, bus, announce)
     _show_steps(brain, speaker, announce)
+    from . import walk_voice
+
+    walk_voice.attach(brain, bus, announce, _shutdown)
     _prepare_briefings(brain, log)
     _run_week(brain, speaker, bus, announce)
     _wake_like_a_film(brain, bus, announce)
     _run_repeats(brain, speaker, bus, announce)
     _run_one_jobs(brain, speaker, bus, announce)
+    _react(brain, bus, announce)
     _send_later(brain, speaker, bus, announce)
     _watch_open(brain)
     _watch_copied(brain)
     _spot_habits(brain, speaker, bus, announce)
     _remind_of_updates(brain, speaker, bus, announce)
+    _reach_friends(brain, speaker, bus, announce)
+    _put_himself_right(brain, speaker, bus, announce)
     _tell_cut_off(brain, bus, announce, log)
     _check_mornings(brain, bus, announce, log)
     _work_together(brain, speaker, bus, announce)
@@ -3511,6 +3768,9 @@ def _run(args, cfg, log, welcomed=False):
         _open_the_line(brain, speaker, bus, announce, ears[0] if ears else None, notes)
     if brain.memory:
         threading.Thread(target=brain.memory.run, daemon=True, args=(
+            lambda: _last_request[0], lambda: _busy.locked() or bool(brain.gaming and brain.gaming.playing))).start()
+    if brain.taste:
+        threading.Thread(target=brain.taste.run, name="taste", daemon=True, args=(
             lambda: _last_request[0], lambda: _busy.locked() or bool(brain.gaming and brain.gaming.playing))).start()
     if brain.vault:  # read what is new in the user's notes, now and every half an hour
         brain.vault.library.keep_fresh(hold=lambda: bool(brain.gaming and brain.gaming.playing))
@@ -3542,6 +3802,8 @@ def _run(args, cfg, log, welcomed=False):
         _shutdown.set()  # nothing more is said
         _gone_in()
         brain.recordings.close()
+        if brain.file_jobs:
+            brain.file_jobs.edits.close()
         if brain.whats_open:
             brain.whats_open.close()
         alerts = getattr(getattr(getattr(brain.actions, "messages", None), "chats", None), "alerts", None)
@@ -3550,7 +3812,8 @@ def _run(args, cfg, log, welcomed=False):
         own_chrome.let_go()
         if getattr(brain.actions, "mail_alerts", None):
             brain.actions.mail_alerts.close()
-        for job in (getattr(brain, k, None) for k in ("missed", "hands", "showing", "repeats", "one_jobs", "later", "habits", "on_watch", "update_reminders", "morning", "marks", "pages", "other", "shared", "orders", "errands", "research", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "shown", "wake_up", "copied")):
+        brain.match.close()
+        for job in (getattr(brain, k, None) for k in ("missed", "hands", "showing", "repeats", "reactions", "one_jobs", "later", "habits", "on_watch", "update_reminders", "friend_talk", "morning", "marks", "pages", "other", "shared", "orders", "errands", "research", "skills", "plugins", "lessons", "changes", "fixes", "vault_maker", "maker", "replays", "gadgets", "workshop", "shown", "wake_up", "copied")):
             if job:
                 job.close()
         if brain.phone:

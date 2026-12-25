@@ -12,7 +12,14 @@ from jarvis import main as jmain
 
 
 @pytest.mark.parametrize("said, whose", [
+    ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
+    ("How much did I spend on subscriptions?", "spending"), ("How much do I spend on subscriptions?", "orders"),
+    ("Show me my spending", "spending"), ("What was my biggest purchase?", "spending"), ("How much did I spend last month?", "spending"),
+    ("Am I spending more than last month?", "spending"), ("Add up my receipts", "spending"), ("How much did I spend on games in November?", "spending"),
     ("What are you working on?", "helpers"), ("show me your helpers", "helpers"), ("stop the research one", "helpers"),
+    ("walk me through making pancakes", "walk"), ("walk me through changing a bike tyre", "walk"),
+    ("help me cook this step by step", "walk"), ("walk me through this recipe", "walk"),
+    ("show me how to turn on dark mode", "-> show_how"), ("remind me to make pancakes at six", "reminder"),
     ("how long will it take?", "-> chat"), ("how's the research going?", "research"), ("how's the skill going?", "skill"),
     ("study mode for physics", "setting up your windows"), ("start a study session for physics", "study"), ("let's work on my physics IA", "ia"),
     ("open my physics IA", "ia"), ("what's next for my physics IA?", "-> ia"), ("quiz me on my physics IA", "-> quiz"),
@@ -23,6 +30,9 @@ from jarvis import main as jmain
     ("how much memory do I have left?", "quick_command pc_health"), ("how much time do I have left for my physics IA?", "ia"),
     ("what's due this week?", "-> pc (your school site)"), ("any tests coming up?", "-> pc (your school site)"), ("test my internet", "quick_command pc_health"),
     ("test me on physics", "-> quiz"), ("game mode", "gaming"), ("show your answers over my game", "gaming"), ("move your answers to the bottom left", "gaming"), ("game captions off", "gaming"), ("mute my PC", "quick_command volume"),
+    ("follow the Madrid game", "-> match"), ("follow Real Madrid tonight", "-> match"), ("when do Barcelona play?", "-> match"),
+    ("what's the score?", "match"), ("who scored?", "match"), ("hide the score", "match"), ("stop following the game", "match"),
+    ("don't call out the goals", "match"), ("don't tell me the score of the Madrid game", "match"), ("how's my revision going?", "quiz"),
     ("mute", "quick_command volume"), ("unmute", "quick_command volume"), ("mute the sound", "quick_command volume"), ("stop talking", "command: stop"), ("turn yourself off", "command: quit"),
     ("mute yourself", "own_sound: My voice is off"), ("mute Jarvis", "own_sound: My voice is off"), ("mute your microphone", "own_sound: My microphone is off"), ("mute your mic for ten minutes", "own_sound: My microphone is off for 10 minutes"),
     ("unmute yourself", "own_sound: I'm not muted"), ("message Abbas on WhatsApp to mute yourself", "-> pc (a message"), ("remind me to mute your mic at 8 tonight", "reminder"),
@@ -59,6 +69,8 @@ from jarvis import main as jmain
     ("message Abbas on WhatsApp stop the party", "-> pc (a message"), ("remind me to turn on party mode at 8 tonight", "reminder"),
     ("help me get ready for my physics test", "-> quiz"), ("I have a chemistry test on Thursday, can you help me revise?", "-> quiz"),
     ("what am I weak at in chemistry?", "quiz"), ("quiz me on my weak spots", "quiz"), ("how's my revision going?", "quiz"),
+    ("should I take this offer?", "-> council"), ("ask the council whether I should drop physics", "-> council"), ("what do Friday and Ultron think about zoos?", "-> council"), ("ask the council", "council"),
+    ("message Abbas on WhatsApp should I take this offer", "-> pc (a message"), ("remind me to ask the council at 8 tonight", "reminder"), ("should I bring an umbrella?", "instant_answer"), ("should I move the meeting to Friday?", "-> "),
     ("argue with me about zoos", "-> debate"), ("argue with me", "debate"), ("my physics IA is fine as it is, prove me wrong", "-> debate"), ("message Omar on WhatsApp to argue with me", "-> pc (a message"),
     ("help me get ready for my physics IA", "-> chat"), ("remind me to revise for my physics test at 8 tonight", "reminder"),
     ("when is my next test?", "-> pc (your school site)"), ("message Abbas on WhatsApp help me get ready for my physics test", "-> pc (a message"),
@@ -90,6 +102,8 @@ from jarvis import main as jmain
     ("message Abbas on WhatsApp that I lost my phone", "a message"), ("disconnect my headset", "->"),
     ("watch me", "shown"), ("watch me submit my CAS reflection", "shown"), ("what have I shown you?", "shown"), ("watch my hands", "gestures"), ("remind me to watch me do it at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp to watch me play", "-> pc (a message"),
+    ("what was that site I saw on Tuesday?", "had_open"), ("find the article I was reading yesterday about bridges", "had_open"), ("message Abbas on WhatsApp what was that site I saw on Tuesday", "-> pc (a message"),
+    ("remind me to find that site I saw on Tuesday at 8 tonight", "reminder"), ("open the essay I was reading yesterday", "->"),
     ("where did my day go?", "my_day"), ("where did my week go?", "my_day"), ("how did I spend yesterday?", "my_day"), ("how long was I on YouTube today?", "my_day"),
     ("what's my screen time?", "my_day"), ("how long did I study today?", "study"), ("message Abbas on WhatsApp to ask where did my day go", "-> pc (a message"),
     ("remind me to check my screen time at 8 tonight", "reminder"), ("every day at 9 PM tell me where my day went", "schedule"),
@@ -108,7 +122,7 @@ from jarvis import main as jmain
     ("tell me when this drops below 50", "-> pc (a page to watch)"), ("tell me when tickets go on sale", "-> pc (a page to watch)"), ("tell me when to leave for padel at 6", "leave"), ("stop watching that page", "page_watch"),
     ("what are you watching?", "page_watch"), ("stop watching me", "gestures"), ("wake up Friday", "cast"), ("show my week on Fridays", "week"), ("remind me on Friday to call Omar", "reminder"), ("what do I have on Friday?", "quick_command calendar"),
     ("take notes on this lesson", "lesson"), ("note this down, zoos are cruel", "my_note"), ("only listen to me", "my_voice"), ("what habits have you noticed?", "habits"), ("draw supply and demand", "-> board"), ("explain osmosis", "-> chat"),
-    ("clip that", "clip"), ("send that clip to Omar on Discord", "clip"), ("cancel my Netflix subscription", "orders"), ("I live near Rainbow Street", "leave"),
+    ("clip that", "clip"), ("send that clip to Omar on Discord", "clip"), ("break down my last clip", "replay"), ("what did I do wrong in that clip", "replay"), ("cancel my Netflix subscription", "orders"), ("I live near Rainbow Street", "leave"),
     ("record my screen for a minute", "recording"), ("record this window", "recording"), ("record Chrome", "recording"),
     ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
     ("record this lesson", "lesson"), ("record the last minute", "clip"), ("stop recording games", "clip"),
@@ -122,9 +136,16 @@ from jarvis import main as jmain
     ("remember that I need my calculator for maths", "school_bag"), ("what do I have at school tomorrow?", "->"), ("what's due tomorrow?", "->"),
     ("track my uni applications: UCL and Leeds", "trackers: I'm tracking"), ("track my parcels", "orders"), ("track my sleep", "->"), ("what are you tracking?", "page_watch"),
     ("remind me to track my uni applications at 8 tonight", "reminder"), ("message Abbas on WhatsApp how are my uni applications going", "-> pc (a message"), ("how are my IAs going?", "ia"),
+    ("make me a grade calculator", "little_tool: I'm building"), ("build me a tool that splits a bill with a tip", "little_tool"), ("make me a spreadsheet to work out my grades", "make_file"), ("open the calculator", "quick_command open"),
+    ("what tools do I have?", "little_tool: None yet"), ("remind me to make a grade calculator at 8 tonight", "reminder"), ("message Abbas on WhatsApp to make me a grade calculator", "-> pc (a message"),
     ("drop my needle", "needle: Which of your"), ("remind me to drop my needle at 8 tonight", "reminder"), ("play my gym playlist", "quick_command play_music"),
     ("stop giving me tips", "guide"), ("show me the guide", "guide"), ("what can you do about my slow PC?", "->"), ("what else do I have today?", "->"),
     ("clean up my downloads", "downloads"), ("tidy my downloads folder", "downloads"),
+    ("keep versions of my essay", "versions"), ("keep versions of everything in my Physics folder", "versions"),
+    ("how did my IA look yesterday?", "versions"), ("show me my essay from Monday", "file"),
+    ("what changed since yesterday?", "->"), ("open the document from yesterday", "file"), ("what's changed in the world today?", "->"), ("put yesterday's version back", "versions"),
+    ("delete the old versions of my essay", "versions"), ("stop keeping versions of my essay", "versions"),
+    ("the version before this one", "versions"), ("remind me to keep versions of my essay at 8", "reminder"),
     ("What's in my Downloads?", "file"),
     ("find the physics PDF in my downloads", "file"), ("open my downloads", "quick_command open"),
     ("clean up my windows", "windows"), ("remind me to clean up my downloads at 8", "reminder"),
@@ -134,6 +155,16 @@ from jarvis import main as jmain
 def test_who_takes_it(tmp_path, monkeypatch, said, whose):
     brain, _ = everything(tmp_path, monkeypatch)
     assert owner(brain, said).startswith(whose)
+
+
+def test_a_score_during_chess_or_revision(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.chess.seconds = 0.05
+    assert owner(brain, "play me at chess").startswith("chess")
+    assert owner(brain, "what's the score?").startswith("chess")
+    brain.quiz.questions, brain.quiz._until = [{"question": "Which way is north?"}], time.time() + 300
+    assert owner(brain, "what's the score?").startswith("quiz")
+    assert owner(brain, "what's my score?").startswith("quiz")
 
 
 def test_what_did_i_miss_takes_the_rest_and_the_game_once(tmp_path, monkeypatch):
@@ -380,6 +411,26 @@ def test_3d_and_the_globe_among_everything_else(tmp_path, monkeypatch):
         assert got.startswith(whose) and (got.startswith(("model_3d", "globe")) == whose.startswith(("model_3d", "globe"))), (said, got)
 
 
+def test_the_workshop_among_everything_else(tmp_path, monkeypatch):
+    """Only what is about a design is taken: "bigger" is its size while it is the last thing asked about, and "undo that" has the size before."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.workshop.stage = brain.stage
+    if brain.stage:
+        brain.stage.window = lambda what: True
+    width = lambda: list(brain.workshop.designs.values())[-1]["versions"][list(brain.workshop.designs.values())[-1]["at"]]["design"]["sizes"][0]["value"]
+    for said, whose in [("design me a poster about the water cycle", ""), ("make me a 3D model of a bicycle", "-> pc (something to show"), ("design me a phone stand", "design_3d: It holds a phone"), ("wider", "design_3d: It's 8.9"),
+                        ("turn it around", "design_3d: There"), ("add a slot for a pen", "design_3d: On it"), ("turn it up", "quick_command volume"), ("make it bigger", ""), ("show me how a jet engine works", "model_3d"), ("take it apart", "model_3d: There"),
+                        ("open my phone stand", "design_3d: Here it is"), ("print it", "design_3d: Saved"), ("what time is it?", ""), ("print my paper", ""), ("make the phone stand 10 cm wide", "design_3d: It's 10"), ("close it", "design_3d: Gone"),
+                        ("remind me to design a phone stand at 8 tonight", "reminder"), ("message Abbas on WhatsApp to design me a mug", "-> pc (a message")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and got.startswith("design_3d") == whose.startswith("design_3d"), (said, got)
+    assert width() == 100
+    owner(brain, "make the phone stand 12 cm wide")
+    assert width() == 120
+    said = owner(brain, "undo that")
+    assert width() == 100 and "phone stand" in said.lower(), said
+
+
 def test_the_sky_among_everything_else(tmp_path, monkeypatch):
     """The real sky is his only when it is asked about: his notes as stars, the globe and the 3D space station keep their own."""
     brain, _ = everything(tmp_path, monkeypatch)
@@ -438,9 +489,43 @@ def test_a_skill_taught_in_the_middle_of_everything(tmp_path, monkeypatch):
     ("organise my desktop", "-> pc (a job on your files)"), ("tidy up this folder", "-> pc (a job on your files)"), ("make a folder called Petra on my desktop", "-> pc (a job on your files)"),
     ("move these photos to my Physics folder", "-> pc (a job on your files)"), ("delete these photos", "-> pc (a job on your files)"), ("rename these photos to Petra", "-> pc (a job on your files)"),
     ("turn on dark mode", "-> pc (a job on your files)"), ("make this photo my wallpaper", "-> pc (a job on your files)"),
+    ("remove the background", "-> pc (a job on your files)"), ("mute this video", "-> pc (a job on your files)"),
+    ("trim this to 10 seconds and make it vertical", "-> pc (a job on your files)"), ("join these two videos", "-> pc (a job on your files)"),
+    ("make the background white", "-> pc (a job on your files)"), ("crop this photo to a square", "-> pc (a job on your files)"),
     ("be my wallpaper", "->"), ("clean up my Downloads", "downloads"), ("open my physics IA", "ia"), ("study mode", "setting up your windows"), ("game mode", "gaming"),
     ("put it on the speaker", "quick_command sound_output"), ("put this song in my gym playlist", "quick_command spotify"), ("cancel that", ""), ("note this down: bring the poster", "my_note")])
 def test_who_moves_the_files(tmp_path, monkeypatch, said, whose):
     brain, _ = everything(tmp_path, monkeypatch)
     took = owner(brain, said)
     assert took.startswith(whose) and (whose != "->" or "files" not in took), took
+
+
+def test_a_mission_among_everything_else(tmp_path, monkeypatch):
+    """Planning a trip is a mission; a trip they tell of, a day, a route and the packing keep their own. What is said about the board is only taken while it is up."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    m = brain.missions
+    assert m and m.stage is brain.stage
+    show = lambda said: owner(brain, said)
+    for said, whose in [("plan my Aqaba trip", "-> pc (something to show"), ("plan a trip to Petra for Friday to Sunday and make me a packing list", "trip"), ("I'm going to Petra from Friday to Sunday", "trip"),
+                        ("mission mode", "mission: There's no mission yet"), ("how much is left?", ""), ("show me day two", ""), ("zoom in on the fort", "")]:
+        got = show(said)
+        assert got.startswith(whose) and got.startswith("mission") == whose.startswith("mission"), (said, got)
+    one = m._new("plan my Aqaba trip")
+    one.update(name="Weekend in Aqaba", state="done", start="2026-12-25", end="2026-12-26", limit=200, currency="JOD", places=[{"name": "Aqaba", "lat": 29.53, "lon": 35.0, "note": ""}, {"name": "Aqaba Fort", "lat": 29.52, "lon": 35.0, "note": ""}],
+               timeline=[{"day": "2026-12-25", "at": "09:00", "what": "Drive down", "place": "", "sure": True}], costs=[{"what": "Hotel", "amount": 90, "source": "x"}], jobs=[{"what": "Look", "state": "done", "note": ""}])
+    m.missions.append(one)
+    for said, whose in [("show me the mission", "mission: Weekend"), ("zoom in on the fort", "mission: Aqaba Fort"), ("zoom in", "mission: There"), ("show me day one", "mission: "), ("how much is left?", "mission: 90 dinars"), ("raise the budget to 300", "mission: The budget is 300"),
+                        ("what's the weather tonight?", ""), ("turn it up", ""), ("what's next?", ""), ("set a timer for ten minutes", ""), ("how far is London?", "globe: London is"), ("zoom in", "globe: There"), ("go back to yourself", "globe: There"),
+                        ("zoom in", "mission: There"), ("add snorkelling to the mission", "-> pc (something to show"), ("close the mission", "mission: Closed"), ("show me day one", "")]:
+        got = show(said)
+        assert got.startswith(whose) and got.startswith("mission") == whose.startswith("mission"), (said, got)
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("what do I need to know before I see Omar?", "someone you know"), ("when is Omar's birthday?", "someone you know"), ("whose birthday is next?", "someone you know"),
+    ("what do I need to know before my physics test?", ""), ("remind me it's Omar's birthday on Friday", ""),
+    ("message Omar on WhatsApp happy birthday", "-> pc (a message"), ("who do I owe a reply?", "")])
+def test_someone_among_the_rest(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    took = owner(brain, said)
+    assert took.startswith(whose) and (whose or "someone you know" not in took), took

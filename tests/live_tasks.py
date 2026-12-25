@@ -326,7 +326,7 @@ class Outlook:
         self.last_change = {"do": "calendar_delete", "was": self._kept(self.found)}
         return f"{self.found[0]} {_when(self.found[1])} is cancelled."
 
-    def look_up(self, query, day="", launch=True):
+    def look_up(self, query, day="", launch=True, days=90):
         words = [w for w in re.findall(r"\w+", query.lower()) if w not in _EVENT_WORDS]
         start = _day(day) if day else datetime.now()
         found = [e for e in self.events(start, start + timedelta(days=1 if day else 90))
@@ -1177,6 +1177,9 @@ def make(folder: Path, only: str, ask=None, world=None):
     from jarvis.replies import make_replies
 
     brain.replies = hands.replies = make_replies(cfg, hands, hands.messages.chats.ask)
+    from jarvis.people import make_people
+
+    hands.people = make_people(cfg, hands, hands.messages.chats.ask, brain)
     from jarvis.inbox import make_inbox
 
     brain.inbox = hands.inbox = make_inbox(cfg, hands, hands.messages.chats.ask)

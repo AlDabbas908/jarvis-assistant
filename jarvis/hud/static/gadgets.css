@@ -1,0 +1,5 @@
+/* The little tools he builds (gadgets.js) */
+.stage[data-count="1"] .panel .body:has(.gadget) { max-height: 76vh; }
+.gadget iframe { display: block; width: 100%; height: 320px; border: 0; background: none; color-scheme: dark; }
+.gadget .tag { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0 0; color: var(--soft); font-size: 15px; }
+.gadget .tag[data-state="busy"] { color: var(--theme); }

@@ -7,8 +7,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from gadget_samples import GRADES
 
 from jarvis import known
+from jarvis.workshop_library import READY
 from jarvis.known import BY_KEY, KINDS, LEAVES, OTHER_HOSTS, PLAIN, Known
 
 CODE = Path(known.__file__).parent
@@ -63,22 +65,32 @@ def full(folder: Path, monkeypatch):
     then, soon, secs = (now - timedelta(hours=3)).isoformat(), (now + timedelta(days=2)).isoformat(), now.timestamp() - 9000
     day = (now - timedelta(hours=5)).date().isoformat()
     kept = {
+        "walk": {"at": 0, "serves": 2, "units": {}, "paused": False, "due": {}, "day": now.date().isoformat(),
+                 "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
+                          "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
+                          "sources": [{"title": "Kitchen", "url": "https://example.com/oats"}]}},
         "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
         "corrections": {"corrections": [{"id": "k1", "will": "I'll leave out zqcorrections.", "said": "stop showing me zqcorrections", "at": secs}, {"id": "k2", "will": "I'll say zqcorrections two.", "said": "always say zqcorrections two", "at": secs + 1}]},
+        "taste": {"tastes": [{"id": "z1", "text": "Leave out zqtaste", "kind": "email", "at": secs}, {"id": "z2", "text": "Say zqtaste two", "kind": "message", "at": secs + 1}], "waiting": [], "files": [], "paused": False, "calls": ["", 0]},
         "leaving": {"places": {"home": {"label": "12 zqplaces Street", "lat": 31.9, "lon": 35.9}, "school": {"label": "zqplaces School", "lat": 31.8, "lon": 35.8}}},
         "heard_names": {"zqheard": "Omar"}, "heard_as": {"zqheard two": "Spotify"},
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
         "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
         "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "had_open": {"since": secs - 90000, "things": [{"kind": "page", "key": f"https://a.example/{n}", "name": f"zqhad_open {n}", "title": f"zqhad_open {n}", "app": "Chrome", "site": "a.example", "exe": "chrome.exe", "secs": 60,
+                                                        "seen": [[secs - 80000 + n, secs - 80000 + n]]} for n in (1, 2)]},
         "week": {"since": then, "games": [{"game": "zqweek", "start": then, "seconds": 900}], "handed": [{"at": then, "title": "zqweek lab"}], "waiting": {}, "set": {}},
         "study": {"current": None, "log": [{"start": then, "seconds": 1500, "subject": "zqstudy"}]},
         "deeds": [{"at": then, "did": "added zqdeeds to your calendar", "group": "a"}, {"at": now.isoformat(), "did": "made zqdeeds two", "group": "b"}],
         "dictations": [{"at": then, "text": "zqdictations one", "into": "Word"}, {"at": now.isoformat(), "text": "zqdictations two", "into": "Word"}],
         "reminders": [{"due": soon, "kind": "reminder", "what": "ring zqreminders"}, {"due": soon, "kind": "alarm", "what": ""}],
         "one_jobs": [{"id": "o1", "what": "build my zqone_jobs vault", "due": soon, "made": then, "how": "plain"}, {"id": "o2", "what": "compare zqone_jobs two", "due": soon, "made": then, "how": "plain"}],
+        "reactions": {"rules": [{"id": "r1", "kind": "whatsapp", "who": "Omar", "do": "open zqreactions", "made": then}, {"id": "r2", "kind": "back", "do": "open zqreactions two", "made": then}], "news": []},
         "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
         "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
+        "missions": [{"id": f"mission-{n}", "name": f"zqmissions {n}", "request": "", "made": then, "state": "done", "trip": False, "start": "", "end": "", "limit": None, "currency": "", "home": None, "places": [], "timeline": [],
+                      "costs": [], "jobs": [], "before": [], "ask": "", "focus": "", "packed": False} for n in "ab"],
         "trips": [{"id": "t1", "place": "zqtrips", "start": soon[:10], "end": soon[:10], "items": [], "where": "", "said": "", "made": then, "offered": False}],
         "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
@@ -89,11 +101,17 @@ def full(folder: Path, monkeypatch):
         "page_watch": {"items": [{"id": "p1", "kind": "page", "url": "https://example.com/zqwatches", "next": 0, "what": "zqwatches page"}], "news": []},
         "paper": {"topics": ["zqtopics", "zqtopics b"]},
         "made_playlists": [{"uri": "spotify:playlist:1", "name": "zqplaylists", "what": "calm", "minutes": 60, "songs": [], "at": secs}],
+        "spending": {"settings": {"mailbox": "zqspending@example.com", "active": True}, "months": {}},
         "orders": {"settings": {}, "looked": then, "parcels": [{"id": "o1", "item": "zqorders lamp", "shop": "Shop", "status": "shipped", "at": then, "expected": "", "mail": ""}], "subs": [], "closed": {}, "fakes": [], "said": {}},
         "ias": {"topic": {"physics": "zqias beam"}}, "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
         "research": [{"asked": then, "topic": "zqjobs moons", "state": "done", "file": ""}, {"asked": now.isoformat(), "topic": "zqjobs suns", "state": "done", "file": ""}],
-        "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
+        "cloud": {"session": "session_zqcloud"}, "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
+        "designs": {"designs": {k: {"name": "zqdesigns", "asked": "", "made": day, "at": 0, "v": 1, "gone": gone, "versions": [{"rev": k, "design": READY[0]["design"]}]} for k, gone in (("d1", ""), ("d2", now.isoformat()))}},
+        "gadgets": {"tools": {k: {**GRADES, "name": "zqgadgets", "asked": "", "made": day, "v": 1, "rev": k, "parts": GRADES, "gone": gone} for k, gone in (("g1", ""), ("g2", now.isoformat()))}},
         "needle": {"playlist": "zqneedle songs"}, "taught_skills": {"taught": {"zqtaught": "zqtaught words", "zqtaught-two": "zqtaught more"}, "phrases": {"polish my zqtaught": ["zqtaught"]}},
+        "friends": {"friends": {f"f{n}": {"name": f"zqfriends {n}", "secret": "A" * 43, "ours": "A" * 43, "theirs": "A" * 43, "since": secs, "sure": True} for n in ("one", "two")}},
+        "friend_asks": {"asks": [], "came": [{"q": "0" * 16, "from": "fone", "kind": "question", "body": {"text": "zqfriends coming?", "want": True}, "at": now.isoformat(), "told": 0, "last": "", "left": False}], "news": []},
+        "friend_tricks": [{"from": "fone", "name": "zqfriends trick", "body": {}, "at": now.isoformat(), "told": True}],
     }
     for name, text in kept["taught_skills"]["taught"].items():
         (folder / "home" / ".claude" / "skills" / name).mkdir(parents=True)
@@ -102,6 +120,13 @@ def full(folder: Path, monkeypatch):
         (w / f".jarvis_{name}.json").write_text(json.dumps(d), encoding="utf-8")
     (w / "pipelines.json").write_text(json.dumps({"pipelines": [{"name": f"zqroutines {n}", "kind": "open", "steps": [{"tool": "open", "target": "Word"}], "triggers": [f"zqroutines {n}"]} for n in "ab"]}))
     (w / ".jarvis_vaults.db").write_text("zqindex")
+    from jarvis import version_fs, version_store
+
+    store = version_store.Store(w / "versions")
+    for name in ("a", "b"):
+        draft = folder / f"zqversions {name}.md"
+        draft.write_text("Draft")
+        store.capture(store.track(draft, mode=1), version_fs.mark(draft))
     (w / "before-linking-20260101").mkdir()
     (w / "before-linking-20260101" / "notes.md").write_text("zqcopies")
     (folder / "notes.md").write_text("# People\n\n- Omar, zqnotes from padel\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n", encoding="utf-8")
@@ -136,6 +161,7 @@ def build(folder: Path):
     b.use_memory(make_memory(cfg, no_model, notes))
     b.use_copied(Copied(None))
     b.use_my_notes(MyNotes(folder / "own" / "My notes.txt"))
+    b.friend_talk.friends.relay = types.SimpleNamespace(post=lambda topic, sealed: None)  # disconnecting tells them
     for k in KINDS:  # nothing of whoever runs this may be within reach
         for f in b.known._files(k) if b.known._it(k) else ():
             assert f.is_relative_to(folder), k.key
@@ -152,7 +178,7 @@ def no_model(*a, **k):
     raise AssertionError("no model is needed")
 
 
-LEFT = {"chrome", "phones", "copied", "voice", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+LEFT = {"chrome", "phones", "copied", "voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
 
 
 @pytest.fixture

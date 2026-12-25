@@ -25,6 +25,7 @@ from .files import CALLED, OPENABLE, PAPERS, PROGRAMS, SAID, TYPES, File, Want, 
 from .file_work import NO_WINDOW, SMALLER, TO_PDF, VIDEOS
 from .in_front import FOLDERS
 from .mac import IS_MAC
+from .media_jobs import MediaJobs
 from .other_computer import _free, safe_name
 
 EMAIL = 10               # megabytes that get through anywhere: a file grows by a third inside an email
@@ -265,9 +266,13 @@ class FileJobs:
         self.made: list[Path] = []               # what "open it" opens
         self._made_at = datetime.min
         self._videos = threading.Lock()
+        self.edits = MediaJobs(self)
 
     # ---------- asked ----------
     def understand(self, text: str) -> Action | None:
+        edit = self.edits.understand(text)
+        if edit:
+            return edit
         got = understand(text)
         if not got:
             return None
@@ -278,6 +283,9 @@ class FileJobs:
 
     def handle(self, text: str) -> str | None:
         """ "Open it", just after something was made."""
+        sent = self.edits.send(text)
+        if sent:
+            return sent
         if not self.made or (self.now() - self._made_at).total_seconds() > OPEN_IT or not _OPEN_MADE.fullmatch(tidy(plain(text))):
             return None
         made, self.made = self.made, []
@@ -436,20 +444,23 @@ class FileJobs:
             paths.sort(key=taken)
         return self._join(paths, job) if job.how.startswith("join") else self._pdfs(paths, job)
 
-    def _run(self, job: str, files: list[Path], to: Path, wait: float = WAIT, **more) -> dict:
-        done = self.work({"job": job, "files": [str(p) for p in files], "to": str(to), **more}, wait)
+    def _run(self, job: str, files: list[Path], to: Path, wait: float = WAIT, watch=None, **more) -> dict:
+        request = {"job": job, "files": [str(p) for p in files], "to": str(to), **more}
+        done = self.work(request, wait, watch=watch) if watch and self.work is run_work else self.work(request, wait)
         if done.get("error"):
             raise ActionError(f"{done['error'].rstrip('.')}.")
         return done
 
-    def _made(self, paths: list[Path], what: str, job: _Job, said: str, alone: bool = False) -> str:
+    def _made(self, paths: list[Path], what: str, job: _Job, said: str, alone: bool = False, edit=None, group="") -> str:
         """Write it down, and say so."""
         self.made, self._made_at = paths, self.now()
         if self.files:
             self.files.index.refresh()
             self.files.found(_file(paths[0]))
         if self.deeds:
-            if alone:
+            if edit:
+                self.deeds.did(what, edit, group=group)
+            elif alone:
                 self.deeds.finished(what, paths)
             else:
                 from .deeds_kept import files_how
@@ -521,9 +532,8 @@ class FileJobs:
         if limit and total <= limit:
             return f"{'It is' if len(paths) == 1 else 'Together they are'} only {_big(total)} already, {self.user}, so I've left {'it' if len(paths) == 1 else 'them'} alone.".replace("It is", "It's").replace("they are", "they're")
         if any(p.suffix.lower() in VIDEOS for p in paths):
-            if self._videos.locked():
+            if not self._videos.acquire(blocking=False):
                 raise ActionError("I'm still working on another video. Ask me again once that's done.")
-            self._videos.acquire()
             threading.Thread(target=self._in_background, args=(paths, limit, total, job), name="video", daemon=True).start()
             return f"I'm on it, {self.user}. A video takes a while, so I'll tell you when it's done."
         return self._smaller(paths, limit, total, job)
@@ -625,11 +635,18 @@ class FileJobs:
             raise ActionError(f"{p.name} belongs to a program, so I've left the names as they are.")
 
 
-def run_work(job: dict, wait: float) -> dict:
+def run_work(job: dict, wait: float, *, watch=None) -> dict:
     """file_work.py, as a program of its own."""
+    command = [sys.executable, "-m", "jarvis.file_work"]
+    cwd = Path(__file__).resolve().parent.parent
+    if watch:
+        flags = NO_WINDOW | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)
+        scratch = str(Path(job["to"]).parent)
+        env = {**os.environ, "TEMP": scratch, "TMP": scratch, "TMPDIR": scratch}
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=flags, cwd=cwd, env=env) as p:
+            return watch.follow(p, json.dumps({**job, "watch": True}).encode(), wait)
     try:
-        p = subprocess.run([sys.executable, "-m", "jarvis.file_work"], input=json.dumps(job).encode("utf-8"), capture_output=True, timeout=wait,
-                           creationflags=NO_WINDOW, cwd=Path(__file__).resolve().parent.parent)
+        p = subprocess.run(command, input=json.dumps(job).encode("utf-8"), capture_output=True, timeout=wait, creationflags=NO_WINDOW, cwd=cwd)
     except subprocess.TimeoutExpired:
         return {"error": "It took too long"}
     try:
@@ -646,6 +663,7 @@ def make_file_jobs(cfg, pc, files, saved=None) -> FileJobs | None:
     from .in_front import make_in_front
 
     jobs = FileJobs(files, lambda: make_in_front(pc, files), getattr(pc, "_start", None), cfg.raw.get("user_name", "sir"))
+    jobs.edits.model = Path(cfg.path(cfg.voice.get("voices_dir", "./voices"))) / "u2net.onnx"
     if saved:
         jobs.unsaved = saved.changed_in_office
     return jobs

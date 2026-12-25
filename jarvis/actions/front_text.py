@@ -31,6 +31,7 @@ class Found:
     kind: str    # pdf, note, slides, page, document or text
     key: str     # the same thing another day has the same one
     parts: list  # (place, text) or (place, text, whether it is a heading)
+    url: str = ""  # a page's address for credit, preserving case, without query or fragment
 
 
 def file_text(path: str, copy: str | None = None) -> Found:
@@ -78,7 +79,7 @@ class FrontText:
         self.desktop, self.find = desktop, find
         self._uia = self._mod = None
 
-    def look(self) -> Found | None:
+    def look(self, page_only: bool = False) -> Found | None:
         """What is open in front. None if there's no text in it. ActionError says why it can't be read."""
         front = self.desktop.front()
         w = next((w for w in self.desktop.windows() if w.id == front), None)
@@ -88,7 +89,9 @@ class FrontText:
         if exe.removesuffix(".exe").replace(" ", "") in OFF_LIMITS:
             raise ActionError("I don't read out what's in that program.")
         if exe in BROWSERS:
-            return self._browser(w)
+            return self._browser(w, page_only)
+        if page_only:
+            return None
         if exe == "obsidian.exe":
             m = re.fullmatch(r"(?P<note>.+) - (?P<vault>.+?) - Obsidian.*", w.title)
             path = self.find(f"{m['note']}.md", m["vault"]) if m else None
@@ -107,10 +110,12 @@ class FrontText:
         return file_text(path) if path else self._seen(w.id, w.title)
 
     # ---------- browsers ----------
-    def _browser(self, w) -> Found | None:
+    def _browser(self, w, page_only: bool = False) -> Found | None:
         title = BROWSER_NAME.sub("", w.title).strip()
         address = self._address(w.id)
         path = local_file(address)
+        if page_only and (path or not re.match(r"^(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:[/:?#]|$)", address, re.I)):
+            return None
         if not path and re.search(r"\.pdf$", title, re.I) and not address:
             path = self.find(title) or ""
         if path and os.path.splitext(path)[1].lower() in (".pdf", ".md", ".txt", ".docx"):
@@ -121,6 +126,7 @@ class FrontText:
         if found and address:
             u = urlsplit(address if "://" in address else f"https://{address}")
             found.key = f"{u.netloc}{u.path}?{u.query}".lower()
+            found.url = u._replace(query="", fragment="").geturl()
         return found
 
     def _address(self, window: int) -> str:

@@ -142,6 +142,7 @@ class Heard:
     def __init__(self, seconds: float = 0.0, print_=None, like: float | None = None, mine: bool | None = None):
         self.seconds, self.print, self.like = seconds, print_, like
         self.mine = mine  # None: can't tell
+        self.short = None  # an open-mic command only, never a print to learn from
 
 
 NOBODY = Heard()
@@ -253,7 +254,7 @@ class MyVoice:
             print(f"[voice] couldn't tell whose voice that was ({e.__class__.__name__}: {e}).")
             return NOBODY
 
-    def listening(self, audio: np.ndarray):
+    def listening(self, audio: np.ndarray, *, step=False):
         """listen(), while something else goes on. Returns a function that gives the result."""
         done: Future = Future()
 
@@ -265,7 +266,10 @@ class MyVoice:
 
         def run():
             try:
-                done.set_result(self.listen(audio))
+                heard = self.listen(audio)
+                if step and self._embed and .24 <= heard.seconds < ENOUGH:
+                    heard.short = self._embed(speech(audio))
+                done.set_result(heard)
             except Exception as e:
                 done.set_exception(e)
         threading.Thread(target=run, daemon=True).start()
@@ -275,6 +279,19 @@ class MyVoice:
         """Whether to leave this alone. doubted: he has just turned someone away and is listening for "it's me", so what is too
         short to tell is left alone too."""
         return self.checking and (heard.mine is False or doubted and heard.mine is None)
+
+    def same_speaker(self, heard: Heard, first) -> bool:
+        """A short 'next' isn't long enough to learn from. Require a positive match, even while still learning their voice."""
+        if heard.mine is not None:
+            return heard.mine
+        try:
+            sample = heard.print if heard.print is not None else heard.short
+            if sample is None:
+                return False
+            with self._lock:
+                return self._like(sample) >= HIGHEST if self.checking else first is not None and float(first @ sample) >= SAME
+        except Exception:
+            return False
 
     # ----- turning away, and being wrong about it -----
     def leave(self, text: str, heard: Heard):

@@ -81,12 +81,24 @@ const PANEL = {
         part(c.replies.length === 1 ? "The reply I'd send" : `The ${c.replies.length} replies I'd send`, c.replies.map((r) => `<div class="reply"><small dir="auto">To ${esc(r.to)}</small><b dir="auto">${esc(r.about)}</b><div class="letter" dir="auto">${esc(r.text)}</div></div>`)) +
         part("Needs you", c.yours.map(line)) + part(`Newsletters I'd put away`, c.away.map(line)) + (c.note || c.replies.length + c.yours.length + c.away.length ? "" : '<p class="empty">Nothing needs you.</p>') + "</div>" };
     }
+    if (c.kind === "person") {
+      const row = (r) => `<li dir="auto">${esc(r.what)}${r.when ? `<small>${esc(r.when)}</small>` : ""}</li>`;
+      return { title: c.title, tool: turn, key: c.key, html: `<div class="person">${c.gist ? `<p class="gist" dir="auto">${esc(c.gist)}</p>` : ""}` +
+        c.parts.map((p) => `<section><h3>${esc(p.title)}</h3><ul>${p.rows.map(row).join("")}</ul></section>`).join("") + "</div>" };
+    }
     if (c.kind === "phone") {
       const n = c.qr.length, dark = c.qr.map((row, y) => [...row].map((on, x) => on === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "").join("")).join("");
       return { title: c.title, tool: turn, html: `<div class="scan"><svg viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Code for your phone's camera"><path d="${dark}"/></svg><div class="md">${md(c.text)}</div></div>` };
     }
+    if (c.kind === "walk") return Walk.card(c, turn);
     if (c.kind === "board") {
       return { title: c.title, tool: `${turn}<button class="btn" data-say="draw it again">Again</button>`, key: c.key, html: Board.html(c), after: (body) => Board.at(body, c, c.at, !c.over) };
+    }
+    if (c.kind === "media") {
+      const url = "/api/edited?key=" + encodeURIComponent(c.preview);
+      const image = c.video ? `<video controls muted playsinline preload="none" poster="${url}" src="${url}&amp;video=1" aria-label="Edited video"></video>`
+        : `<img src="${url}" alt="Edited photo">`;
+      return { title: c.title, side: c.text, tool: turn, key: c.key, html: `<figure class="media-edit">${image}<figcaption dir="auto">${esc(c.name)}</figcaption></figure>` };
     }
     if (c.kind === "pictures") {
       return { title: c.title, tool: turn, key: c.key, html: Pics.html(c), after: (body) => Pics.at(body, c) };
@@ -95,14 +107,18 @@ const PANEL = {
       const v = c.items[c.at || 0], next = c.items.length > (c.at || 0) + 1 ? '<button class="btn" data-say="next video">Next video</button>' : "";
       return { title: v.title, side: v.by, tool: turn + next, html: Film.html(c), after: (body) => Film.at(body, c) };
     }
+    if (c.kind === "replay") return { title: c.title, tool: turn, key: c.key, html: Replay.html(c), after: (body) => Replay.at(body, c) };
     if (c.kind === "model") return { title: c.title, tool: `${turn}<button class="btn" data-say="${c.apart ? "put it back together" : "take it apart"}">${c.apart ? "Put it together" : "Take it apart"}</button>`, html: solid.html(), after: (body) => solid.after(body) };
+    if (c.kind === "design") return Workshop.card(c, turn);
     if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
+    if (c.kind === "mission") return { title: c.title, side: c.mission.when, tool: turn, html: Mission.html(c), after: (body) => Mission.after(body, c) };
     if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
     if (c.kind === "chess") return { title: c.title, side: c.state, tool: ChessBoard.tools(c), html: ChessBoard.html(c), after: (body) => ChessBoard.after(body) };
     if (c.kind === "missed") {
       return { title: c.title, side: c.when, tool: turn, key: c.key, html: `<div class="missed"><p>${esc(c.text)}</p><button class="btn" data-say="play that line again">Play it again</button></div>` };
     }
     if (c.kind === "project") return Projects.card(c, turn);
+    if (c.kind === "gadget") return Gadget.card(c, turn);
     if (c.kind === "preview") return Projects.preview(c, turn);
     if (c.kind === "reading") {
       const rows = c.rows.map((r) => `<p${r.head ? ' class="head"' : ""}>${r.lines.map((l) => `<span${l.now ? ' class="here" aria-current="true"' : l.read ? ' class="read"' : ""}>${esc(l.text)}</span>`).join(" ")}</p>`).join("");
@@ -186,6 +202,7 @@ function renderStage() {
   tint(s.colour); document.body.dataset.colour = s.colour;
   if (s.colour[0] === "#") document.body.style.setProperty("--own", `rgb(${TONES[s.colour][1]})`);
   solid.stage(s);
+  document.body.classList.toggle("on-mission", open.length === 1 && open[0] === "card" && !!s.card && s.card.kind === "mission");  // alone on the display it has the whole of it
   $("scene").classList.toggle("showing", open.length > 0);
   box.dataset.count = open.length;
   const were = new Map([...box.children].map((el) => [el.dataset.panel, el.getBoundingClientRect()])), fresh = [];
@@ -196,7 +213,7 @@ function renderStage() {
   const order = [...open].sort((a, b) => (b === lead) - (a === lead));
   for (const el of [...box.children]) if (!open.includes(el.dataset.panel)) { absorb(el); delete drawn[el.dataset.panel]; el.remove(); }
   // One big thing stands beside him. Several small ones stand either side, with him between them.
-  const big = ["view", "card", "guide", "settings"].includes(lead) || !!s.focus, flanked = order.length > 1 && order.length < 5 && !big;
+  const big = ["view", "card", "guide", "settings"].includes(lead) || !!s.focus, flanked = order.length > 1 && order.length < 5 && !big && $("match").hidden;
   $("scene").classList.toggle("flanked", flanked);
   order.forEach((name, i) => {
     let el = box.querySelector(`[data-panel="${name}"]`);

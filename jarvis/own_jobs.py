@@ -44,6 +44,8 @@ JOBS = {
                                                                                 "take my ... out of my bag"), **_by("bag")),
     "sky": Job("tonight's sky, the planets and stars in it, and the space station", ("show me tonight's sky", "where is ... tonight", "when can I see the space station"), **_by("heavens")),
     "copied": Job("what they copied earlier today", ("what did I copy today", "paste the link I copied before lunch", "paste what I copied ... ago"), there=True, **_by("copied")),
+    "had_open": Job("a site, page, video or file they had open in the last month, by what they half remember of it", ("what was that site I saw on ...", "find the page I had open about ...", "open the article I was reading ... about ..."),
+                    lambda b, said: b.had_open.by_model(said, there=not (b.away_speaker or b.on_schedule)), lambda b: getattr(b, "had_open", None)),
     "record_screen": Job("a recording of the screen", ("record my screen", "record my screen for ... minutes", "stop recording"), there=True, **_by("recordings")),
     "background_jobs": Job("what you are working on in the background", ("what are you working on",), _helpers, lambda b: getattr(b, "helpers", None)),
     "heads_ups": Job("the warnings you give before events and deadlines", ("what heads-ups do you have", "warn me ... minutes before my meetings"), **_by("headsup")),

@@ -56,6 +56,14 @@ or kind of answer is listed there, and checks that every example in the guide is
   - Measured on 48 people from Google's Speech Commands recordings: he learned all 48 within 13 requests, though one in five was someone
     else. He then took over 99% of their own requests, clear or with noise or a blocked-up nose, and turned away about 94% of other
     people's. A made-up heavy cold (much deeper and muffled) got through only about half the time, which is what "it's me" is for.
+- **He goes by how you sound.** In a hurry ("quickly", "I'm late", or simply talking faster than you usually do) you get the bare answer,
+  said a little quicker, with no jokes. Taking it easy, he jokes more. Fed up, he is calm and gets to the point. In your quiet hours (11 pm to 7 am)
+  he keeps his voice down, unless you talk up yourself or something has to be heard, such as an alarm.
+  - It changes how he talks, never what he does, what he asks you first, or what he writes for you.
+  - He knows how fast you usually talk after about fifteen longer sentences. Until then he goes by your words and the clock.
+  - "How do I sound?" tells you what he makes of it, "stop reading my mood" ends it, and "don't be quiet at night" ends that part.
+    Both are in his settings too, under Name and style.
+  - It is worked out on your computer in about a millisecond, so no answer waits for it. Two averages are kept, no sound and no words.
 - **Interrupt him.** Just talk over Jarvis and he stops and listens, no wake word needed
   (`voice.barge_in`). Saying "stop" or "never mind" just silences him. Jarvis learns how much
   of his own voice your mic picks up, so he doesn't interrupt himself. If it was only a cough,
@@ -201,6 +209,27 @@ things you both said, he says what he'll do from now on, and then he puts right 
 - Your two computers share them if they share his memory. They are in `workspace/.jarvis_corrections.json`, with settings under
   `corrections:` in `config.yaml`, and on the page below.
 
+### Writing it the way you like
+
+Change something he wrote, and he writes the next one that way. Tell him ("make it shorter", "don't start with hope you're well"), or
+change it yourself: an email in Outlook before it goes, or a document or slides he made, in Word or PowerPoint.
+
+| Say | What happens |
+|---|---|
+| "What have you learned about how I write?" | He tells you, newest first, and lists it on his display |
+| "Forget the second one" | He stops doing that one. "Put that back" undoes it if you say it straight after |
+| "Forget my writing style" | All of it goes |
+| "Stop learning from my changes" | He keeps to what he knows. "Learn how I write" starts him again |
+
+- **He looks once you've gone quiet,** at most ten times a day. One short call to Claude says which changes were taste ("no exclamation
+  marks") and which were only about that one ("Thursday, not Tuesday"). Only the taste is kept, and what you changed is deleted then.
+- **Once is a hint, twice is how it's done.** Something about one person, such as a greeting, is only used when he writes to them.
+- **It is only about wording.** It never changes whom something goes to, or that he asks before he sends.
+- What you say now, and what you've corrected him on, counts for more.
+- With Outlook on the web, as on a Mac, he learns from what you tell him to change, but can't see what you change by hand.
+- He keeps the words of a document he made for a week, to compare. Your two computers share what he learned if they share his memory.
+  It is in `workspace/.jarvis_taste.json`, with settings under `taste:` in `config.yaml`, and on the page below.
+
 ### All of it on one page
 
 Say "show me what you know about me" (or "show me my data"). A page opens on his screen with everything he keeps about you:
@@ -223,6 +252,26 @@ those that are switched on.
 **"when did I ask you about the budget?"** He looks in his debug log, which goes back two weeks (`debug_log: keep_days`) and never leaves
 this computer by itself; what he finds goes to ChatGPT or Claude with your question. **"Forget what we talked about yesterday"**
 deletes the words for good, and "forget that I ..." takes them out of there too. Switch it off with `past_conversations: enabled: false`.
+
+## The council
+
+"Should I take this offer?" brings in all three of them: Jarvis, Friday and Ultron each argue their side in their own voice,
+answer each other, and then you get one verdict. Whoever is there at the time opens, and gives the verdict. Jarvis looks at
+what lasts, Friday at you, and Ultron at the numbers and what you would rather not hear.
+
+- **For anything:** "ask the council whether I should learn Spanish", "what do Friday and Ultron think about this?", "I might
+  skip padel tonight. What does the council think?".
+- **On its own** it sits only for a decision of some weight: an offer, a job, quitting, moving, selling the car, dropping a
+  subject. "Should I take an umbrella?" is answered as always. "Only ask the council when I ask" turns that off, and so does
+  "The council on big decisions" in his settings.
+- When they can't judge it without knowing something, such as what the offer is, you are asked first. What you highlighted,
+  and what you were just talking about, they know already.
+- On the display they stand around the ring and whoever speaks comes forward. Afterwards there is a card with what each of
+  them said, the verdict, and what would change it. Ask on as usual: "what if they pay more?", "Ultron, why?".
+- You can cut in at any time, and "carry on" goes on where they were. They only talk: nothing is done because of it, and
+  nothing of it is kept once he is closed. About illness, grief and the like he answers you himself, without the act.
+- It is advice from a model. For money, law or medicine, ask someone who knows as well.
+- `council:` in `config.yaml` has the models. One model call for each sitting.
 
 ## Speed and personality
 

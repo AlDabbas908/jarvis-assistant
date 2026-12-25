@@ -70,7 +70,7 @@ FABLE = "claude-fable"
 LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
 
 # These sort, translate or read, and do nothing for the user in a way of their own, so what the user has corrected isn't put before them.
-_NO_RULES = {"router", "memory", "corrections", "correction", "pipelines", "languages", "updates"}
+_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "updates"}
 
 SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
 
@@ -114,6 +114,8 @@ class Services:
         self.offline_since = 0.0  # when the internet was found to be gone, 0 while it is there
         self.on_offline = lambda: None  # called when that is found out
         self.rules = lambda: ""  # what the user has corrected, for the front of each prompt (corrections.py). Set by Brain
+        self.taste = lambda: ""  # how the user likes things written (taste.py), for the prompts of the routes in `writes`. Set by Brain
+        self.writes: set[str] = set()
         self.on_usage = lambda: None  # called once the usage has been read, as that can change which one is picked
 
     # --- choosing ------------------------------------------------------------
@@ -266,7 +268,7 @@ class Services:
         if self.still_offline():
             raise CodexError("There is no internet connection.", "offline")
         if route.name not in _NO_RULES:
-            prompt = f"{self.rules()}{prompt}"
+            prompt = f"{self.rules()}{self.taste() if route.name in self.writes else ''}{prompt}"
         sent = []
 
         def relay(piece: str):

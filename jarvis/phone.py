@@ -478,7 +478,7 @@ class Phone:
                     if self.photos and self.photos.marks:
                         out.put({"marks": self.photos.marks})
                     card = self.stage.card if self.stage else None
-                    if card and card is not before and card.get("kind") not in ("phone", "reading", "board"):
+                    if card and card is not before and card.get("kind") not in ("phone", "reading", "board", "spending"):
                         small = self.stage.pictures.small(card) if card.get("kind") == "pictures" and self.stage.pictures else []
                         out.put({"card": {"title": card["title"], "text": card["text"], "to": card.get("to", ""), **({"pictures": small} if small else {}),
                                           **({"link": card["link"]} if card.get("link") else {})}})

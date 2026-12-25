@@ -256,6 +256,8 @@ def _places(values) -> int:
 
 def _shape(kind: str, unit: str, values, words: bool = False, places: int | None = None) -> str:
     """Excel's number format. The unit is in the column's name, except for signs like $ and in the summary (words)."""
+    if places is None and kind == "money" and unit in ("JOD", "KWD", "BHD", "OMR", "TND", "IQD", "LYD"):
+        places = 3
     if places is None:
         places = 2 if kind == "money" and _places(values) else _places([v * 100 for v in values if isinstance(v, (int, float))] if kind == "percent" else values)
     base = "#,##0" + ("." + "0" * places if places else "")

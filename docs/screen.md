@@ -12,8 +12,9 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
 
 - **The hologram** is Jarvis, and he runs the screen. He is never quite still: he breathes, his voice runs out
   through him as he talks, what he hears runs in, and he spins up while he thinks. Click him to talk without
-  "Hey Jarvis" (in wake word mode), or to stop him while he talks or works; Esc stops him too. A timer with
-  less than an hour left is an arc round him.
+  "Hey Jarvis" (in wake word mode), and click him again to stop him listening: what you said so far is forgotten.
+  A click also stops him while he talks or works. Esc stops him too. A timer with less than an hour left is an arc
+  round him.
 - **Helpers** appear as small spheres while jobs run in the background. Dim ones are waiting, a question
   mark needs your answer and a red cross means a job failed. Rings show steps finished or an estimate
   from similar jobs. Click or tab to a sphere to see what it's doing or stop it. Try “What are you
@@ -118,6 +119,12 @@ or get a cover from Spotify's image server. Try `?demo=party` or `?demo=party-st
 Say "hide now playing" and "show now playing", or set `hud.now_playing: false`. On a Mac the cover is only fetched for party mode, there is no waveform, and a progress bar only while the lyrics are up.
 `?demo=song` shows it.
 
+**"Follow the Madrid game"** keeps the football score, minute and scorers beside him until full time. If two matches fit, he asks which.
+Try "who scored?" or "when do Barcelona play?" Times are local. He asks ESPN for a day's fixtures by date, then checks about every
+25 seconds during play. "Don't call out the goals" leaves just the panel. "Hide the score" puts the panel away. For no spoilers,
+say "don't tell me the score of the Madrid game" and ask for that team's score by name when you're ready. "Stop following the game"
+and "undo that" both work. Try `?demo=match` or `?demo=match-standing` for a silent goal.
+
 "Show me the lyrics" puts the words of the song over him in light, each line filling with colour as it is sung, and they carry on
 with the next song until you say "hide the lyrics" or "clear the screen". They make way while he shows you something else. If they
 are out of step, say "the lyrics are late" or "the lyrics are early" for half a second either way. The colour moves through a line
@@ -145,6 +152,16 @@ when the mouse comes near, and he isn't there over a game or anything else that 
 screenshots (newer versions of macOS may show him in those). "Hide the orb", "show the orb" and "move the orb to the top left"
 last until he restarts; `hud.orb: false` and `hud.orb_corner` in `config.yaml` stay. On a Mac he needs the Accessibility
 permission to know that his window is minimised.
+
+**As a command centre:** say "open my command centre" and his window becomes a wall of live panels on your second monitor: your
+day by the hour, unread WhatsApp messages and emails, the song that's on, his jobs and the weather, with him in the middle. With one
+monitor it is on that one, and "open my command centre on the left monitor" (or "on the TV") picks another. You arrange it by voice:
+"move the music to the top left", "make the weather bigger", "swap my day and the messages", "put the reminders under the weather",
+"add the system panel to the wall", "take the jobs off the wall" and "reset the wall". What needs you, your plan usage and the
+conversation can go on it too. What he puts up for you, and what he asks you, comes up in the middle under him. "Hide what my messages
+say" leaves only who wrote. Messages are read as they arrive and never marked as read, and they are not kept. Outlook has to be open
+for its emails. He remembers the wall when he restarts, never puts it over a game or a film, and "close the command centre" puts his
+window back where it was. On a Mac the wall is laid out in his window, which you put on the monitor you want.
 
 **As your wallpaper (Windows only):** say "be my wallpaper" and he hangs behind your desktop icons, breathing, turning blue
 while he listens and moving to your music, with what is next today at the top right. Your icons work as before. "Be my wallpaper

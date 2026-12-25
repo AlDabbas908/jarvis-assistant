@@ -16,6 +16,7 @@ import platform
 import re
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -23,8 +24,8 @@ from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
-from . import release
-from .supervisor import read
+from . import release, supervisor
+from .supervisor import read, write
 from .updates import Newer, Trouble, Updates
 
 LATEST = "https://api.github.com/repos/{}/releases/latest"
@@ -101,7 +102,7 @@ class ReleaseUpdates(Updates):
         versions = state.get("versions") or []
         if state.get("step") == "trying":  # only just updated: the supervisor is still watching how it goes
             job = state.get("job") or {}
-            versions = versions[:-1] if job.get("do") == "back" else [*versions, job]
+            versions = versions[:-1] if job.get("do") == "back" else versions if job.get("do") in supervisor.FIXES else [*versions, job]
         before = str(versions[-1].get("from")) if versions else ""
         if not release.number(before) or before == here or not release.whole(self.versions / before):
             return f"I don't have an earlier version to go back to, {self.user}. I keep one each time I update myself.", ""
@@ -172,6 +173,29 @@ class ReleaseUpdates(Updates):
         release.copy(self.root, self.versions / here)
         return {"do": do, "release": True, "from": here, "to": to, "install": wanted_packages(new) if do == "update" else [],
                 "packages": (before or {}).get("replaced") or [], "lock": lock_file()}
+
+    def can_fix(self):
+        self._here()
+        self._can_fix()
+
+    def with_files(self, do: str, files: dict[str, bytes]) -> dict:
+        self.can_fix()
+        got = self._here()
+        if odd := next((n for n in files if n not in got["files"]), None):
+            raise Trouble(f"{odd} isn't one of my own files, {self.user}, so I've left it alone.")
+        trying = read(self.dir / "state.json").get("job") or {}  # the last one may still be undone
+        for old in [*self.versions.glob("*-was-*"), *self.versions.glob("*-with-*")]:
+            if old.name not in (trying.get("from"), trying.get("to")):
+                shutil.rmtree(old, ignore_errors=True)
+        stamp = int(time.time())
+        was, new = self.versions / f"{got['version']}-was-{stamp}", self.versions / f"{got['version']}-with-{stamp}"
+        release.copy(self.root, was)
+        shutil.copytree(was, new)
+        for n, b in files.items():
+            (new / n).write_bytes(b)
+        own = release.read(new)
+        write(new / release.NAME, {**own, "files": {**own["files"], **{n: release.hash_of(new / n) for n in files}}})
+        return {"do": do, "release": True, "from": was.name, "to": new.name}
 
     def leave(self):
         """The very last thing before he closes, so nothing has been moved if he is told to wait."""

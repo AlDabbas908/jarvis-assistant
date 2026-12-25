@@ -25,6 +25,7 @@ His voice, how he knows it's you, the names he should know and what he remembers
 - [Your notes (names Jarvis should know)](talking.md#your-notes-names-jarvis-should-know)
 - [What Jarvis remembers about you](talking.md#what-jarvis-remembers-about-you)
 - [What you talked about](talking.md#what-you-talked-about)
+- [The council](talking.md#the-council)
 - [Speed and personality](talking.md#speed-and-personality)
 
 ## [Your day](day.md)
@@ -69,6 +70,7 @@ What he can do on your computer, and how to teach him more.
 - [New playlists](computer.md#new-playlists)
 - [Pipelines: he learns your recurring tasks](computer.md#pipelines-he-learns-your-recurring-tasks)
 - [Show him once](computer.md#show-him-once)
+- [Swap tricks with friends](computer.md#swap-tricks-with-friends)
 - [How your PC is doing](computer.md#how-your-pc-is-doing)
 - [The PC's lights](computer.md#the-pcs-lights)
 - [Game mode](computer.md#game-mode)
@@ -136,8 +138,11 @@ What has no page of its own yet.
 
 - [His name, voice and colours](more.md#his-name-voice-and-colours)
 - [One job at a time you name](more.md#one-job-at-a-time-you-name)
+- [When something happens, do something](more.md#when-something-happens-do-something)
+- [Putting himself right](more.md#putting-himself-right)
 - [Always there](more.md#always-there)
 - [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)
 - [Work he does for you](more.md#work-he-does-for-you)
 - [A whole job while you're away](more.md#a-whole-job-while-youre-away)
+- [Mission mode](more.md#mission-mode)
 - [Watching a window for you](more.md#watching-a-window-for-you)

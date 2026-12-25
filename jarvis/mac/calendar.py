@@ -254,6 +254,9 @@ class MacCalendar(Outlook):
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         return self._mail().unanswered(since, most)
 
+    def between(self, name: str, most: int = 4) -> list[dict]:
+        return self._mail().between(name, most)
+
     def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
         return self._mail().whole_inbox(since, most)
 

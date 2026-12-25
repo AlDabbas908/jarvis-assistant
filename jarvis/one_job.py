@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .actions.pc import ActionError
 from .later import read_when, say
 from .repeats import KEEP_QUESTION, _and, _cap, _lower, _said_back, _told_something, sends
 from .schedule import RECURS
@@ -112,6 +113,9 @@ class Item:
     busy: bool = False       # or something else went on at that time
     asks: bool = False       # what came of it waits for a yes
     theirs: str = ""         # what the user said when they set it, word for word. `what` may be a model's version of that
+    because: str = ""        # what happened that it was for ("Omar messaged you on WhatsApp"), rather than a time (reactions.py)
+    game: bool = False       # it may be done during a game, as that is what it was for
+    power: str = ""          # what is to become of the computer, which takes a minute's warning rather than a question
     offered: int = 0
     offered_at: str = ""
     ended: str = ""
@@ -142,12 +146,16 @@ class OneJobs:
         self.listen = lambda: None
         self.free = lambda: True              # nothing else is going on
         self.own_words = lambda: ""           # what the user is saying now, for `theirs`
+        self.playing = lambda: False          # nothing is going on but a game
+        self.power = None                     # power(what, lead): switches the computer off in a minute, and says so
+        self.working = lambda: False          # any of his longer jobs is being worked on now
         self.unasked = lambda: False          # whether he may send without asking when it comes to that (always_allow.py)
         self.at_it = lambda: False            # something one of these set going is still being made
         self.clear = lambda: True             # and he may speak up
         self.away = lambda: False
         self.asking = lambda: None            # the question about sending something that is open, if one is (a Pending)
         self._about: tuple[str, datetime] | None = None
+        self._leads: dict[str, str] = {}      # what he says of what has happened, before he does what was asked for then
         self._held: set[str] = set()          # came due while something else was going on
         self._parked: dict[str, object] = {}  # jobs that wait for "send it"
         self._gone: dict[str, dict] = {}      # what was called off, as its queue had it, for "undo that"
@@ -194,7 +202,7 @@ class OneJobs:
 
     def snapshot(self) -> dict[str, dict]:
         """For "undo that" (deeds_kept.py)."""
-        return {i.id: {k: getattr(i, k) for k in ("id", "what", "due", "made", "how", "title")} for i in self.coming()}
+        return {i.id: {k: getattr(i, k) for k in ("id", "what", "due", "made", "how", "title")} for i in self.coming() if not i.because}
 
     def put(self, id: str, d: dict | None):
         """Have it as it was, or take it away with None. ValueError (speakable) if it can't be."""
@@ -431,6 +439,17 @@ class OneJobs:
         else:
             self._drop(item)
         return kind, said
+
+    def happened(self, what: str, because: str, theirs: str = "", lead: str = "", during_game: bool = False, power: str = "") -> Item:
+        """Do this as soon as nothing else is going on, as what it was to wait for has happened (reactions.py). lead: what he says first, which isn't kept."""
+        now = _iso(self.now())
+        item = Item(uuid.uuid4().hex[:8], what, now, now, theirs=theirs, because=because, game=during_game, power=power)
+        with self._lock:
+            self.items.append(item)
+            self._leads[item.id] = lead
+            self._save()
+        self._wake.set()
+        return item
 
     def _hand_over(self, item: Item) -> tuple[str, str]:
         if item.how == "plain":
@@ -688,7 +707,9 @@ class OneJobs:
                 continue
             if item.how != "plain":
                 self._release(item)
-            elif self.free():
+            elif item.power and self.working():
+                item.due, waiting = _iso(now), True  # he is still working on something for them, and that would end it
+            elif self.free() or item.game and self.playing():
                 self._run(item)
             else:
                 self._held.add(item.id)
@@ -734,10 +755,18 @@ class OneJobs:
             self._save()
         self._power()
         soon = item.at - datetime.fromisoformat(item.made) < SOON  # "pause it in ten minutes": whoever set it is still up
-        quiet, before = self.quiet() and not soon or self.away() or not self.clear(), self.asking()
+        quiet, before = self.quiet() and not soon or self.away() or not self.clear() and not (item.game and self.playing()), self.asking()
+        lead = self._leads.pop(item.id, "") or (f"{item.because}, {self.user}." if item.because else f"Your {say(item.at, item.at).removeprefix('at ')} job, {self.user}.")
+        if item.power:
+            try:
+                self.power(item.power, lead)
+                self._over(item, "done", told=True)
+            except Exception as e:
+                self._over(item, "failed", str(e) if isinstance(e, ActionError) else "Something went wrong with it.")
+            return
         self.on, entry = item, None
         try:
-            entry = self.do(item.what, f"Your {say(item.at, item.at).removeprefix('at ')} job, {self.user}.", quiet)
+            entry = self.do(item.what, lead, quiet)
         finally:
             self.on = None
             asked = self.asking() if entry else None
@@ -760,7 +789,7 @@ class OneJobs:
                 self._over(item, "failed", str(entry.get("reply") or "It didn't work."), told=not quiet)
             else:
                 said = str(entry.get("reply") or "") if _told_something(entry) else ""
-                self._over(item, "done", said, told=not quiet or soon and not said)
+                self._over(item, "done", said, told=not quiet or soon and not said and not item.because)
 
     def _over(self, item: Item, state: str, said: str = "", told: bool = False):
         with self._lock:
@@ -834,6 +863,10 @@ class OneJobs:
 
     def _how_it_went(self, item: Item) -> str:
         what, at = _lower(self._short(item)), say(item.at, item.at)
+        if item.because:
+            if item.asks:
+                return f"{item.because}, {self.user}, and what you wanted then is ready: {what}. " + (item.said if self._live(item) else "The question about it has lapsed, so nothing was sent. Ask me for it again.")
+            return f"{item.because}, {self.user}, " + (f"but I couldn't {what}. {item.said}" if item.state == "failed" else f"so I did what you asked: {what}. {item.said}").strip()
         if item.asks:
             return f"The job for {at.removeprefix('at ')} is ready, {self.user}: {what}. " + (item.said if self._live(item) else "The question about it has lapsed, so nothing was sent. Ask me for it again.")
         if item.state == "failed":
@@ -877,8 +910,12 @@ class OneJobs:
             self._save()
         what, was = self._short(item), at_time(item.at, now) if item.at.date() == now.date() else say(item.at, item.at) + (" yesterday" if (now.date() - item.at.date()).days == 1 else f" on {item.at:%A}")
         why = "Something else was going on" if item.busy else "I wasn't running then, or the computer was off or asleep"
-        question = f"I was cut off in the middle of a job, {self.user}: {_lower(what)}. I can't tell whether it got done. Shall I do it again?" if item.cut else \
-            f"I missed a job you had set, {self.user}: {_lower(what)}, {was}. {why}. Shall I do it now?"
+        if item.because:
+            question = f"{item.because}, {self.user}, and I was cut off in the middle of what you wanted then: {_lower(what)}. I can't tell whether it got done. Shall I do it again?" if item.cut else \
+                f"{item.because}, {self.user}, and I haven't done what you wanted then: {_lower(what)}. {why}. Shall I do it now?"
+        else:
+            question = f"I was cut off in the middle of a job, {self.user}: {_lower(what)}. I can't tell whether it got done. Shall I do it again?" if item.cut else \
+                f"I missed a job you had set, {self.user}: {_lower(what)}, {was}. {why}. Shall I do it now?"
 
         def no() -> str:
             self._cancel(item)

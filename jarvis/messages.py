@@ -397,6 +397,7 @@ class Messages:
 
     def _to(self, app: str, person: Person, text: str) -> tuple[str, str]:
         if app == "discord" and time_of(text):
+            self._wrote(person, text)
             return self._for_later("discord", person, person.name, text)
         return self._whatsapp(person, text) if app == "whatsapp" else self._discord(person, text)
 
@@ -472,6 +473,11 @@ class Messages:
             p.expires = time.time() + seconds
         return "ask", said
 
+    def _wrote(self, person: Person, text: str):
+        """For what he learns of how they like things written (taste.py). Not what clips.py sends."""
+        if self.can_wait:
+            self.runner.taste.wrote("message", person.name, str(text), self.runner.reworded())
+
     def _which(self, who: str, names: list[str], go, app: str, text: str) -> tuple[str, str]:
         def answer(said: str):
             i = pick(said, names)
@@ -540,6 +546,7 @@ class Messages:
                          f"Once your chats show up, {then}.", run, about, answer=answer, seconds=LINK_SECONDS)
 
     def _check(self, person: Person, text: str, new: bool = False, near: str = "") -> tuple[str, str]:
+        self._wrote(person, text)
         shown = person.name if person.phone else person.whatsapp
         number = f", {spell_phone(person.phone, self.contacts.country)}," if new else ""
         about = f"A WhatsApp message to {person.name}, not sent yet, saying: {text}"
@@ -610,6 +617,7 @@ class Messages:
             return self._ask(f"The nearest I can find on Discord is {shown}, username {user}. Is that {person.name}?", go,
                              answer=lambda said: go if them.fullmatch(re.sub(r"[^a-z' ]+", " ", normalize(said)).strip().replace("  ", " ")) else None,
                              about=f"A Discord message to {person.name} saying \"{text}\". You asked if {user} is them.")
+        self._wrote(person, text)
         shown = d.open_chat(found[0][1])
         d.fill(text, replacing=self._typed.get(shown, ""))
         self._typed[shown] = text

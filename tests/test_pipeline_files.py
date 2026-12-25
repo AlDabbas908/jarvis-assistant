@@ -135,3 +135,14 @@ def test_said_to_him(tmp_path, monkeypatch):
     brain.instant("add the film night pipeline I downloaded")
     brain.instant("no")
     assert not brain.pipelines.named("film night")
+
+
+def test_a_routine_goes_out_without_names_and_private_addresses(tmp_path):
+    mine = PipelineFiles(Pipelines(tmp_path / "p.json"), folder=lambda: tmp_path / "Downloads", names=lambda: ["Lina Haddad"])
+    mine.pipelines._add("essay time", [{"tool": "open_url", "target": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit"}, {"tool": "open_url", "target": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}],
+                        triggers=["essay time", "essay time with lina"])
+    said, card, _ = mine.handle("share my essay time trick")
+    text = next((tmp_path / "Downloads").iterdir()).read_text()
+    assert "1AbC" not in text and "dQw4w9WgXcQ" in text and "lina" not in text and "cut a web address short" in said
+    mine.pipelines._add("call home", [{"tool": "open", "target": "Lina Haddad"}], triggers=["call home"])
+    assert "has something private in it" in mine.handle("share my call home pipeline")[0]

@@ -1,0 +1,25 @@
+/* A clip he goes through after a match (replay.js) */
+.stage[data-count] .panel[data-panel="card"] .body:has(.replay) { max-height: none; padding: 5px; }
+.replay { --shape: 1.7778; --tall: max(180px, min(54vh, 100vh - 450px)); --mark: var(--theme); width: min(100%, var(--tall) * var(--shape)); margin: 0 auto; }
+.replay .good { --mark: var(--theme); } .replay[data-kind="mistake"], .replay .mistake { --mark: var(--fail); } .replay[data-kind="chance"], .replay .chance { --mark: var(--work); } .replay[data-kind="turning"], .replay .turning { --mark: var(--ink); }
+.stage:not([data-count="1"]) .replay { --tall: max(160px, min(34vh, 100vh - 500px)); }
+.rp-shot { position: relative; aspect-ratio: var(--shape); overflow: hidden; background: #000; outline: 1px solid var(--rule); outline-offset: 4px; cursor: pointer; }
+.rp-shot video { display: block; width: 100%; height: 100%; }
+.rp-spot { position: absolute; opacity: 0; box-shadow: 0 0 0 200vmax rgba(5, 4, 2, .6); transition: opacity .18s; pointer-events: none; }
+.held .rp-spot { opacity: 1; } .held.wide .rp-spot { box-shadow: none; }
+.rp-spot i { position: absolute; width: min(26px, 34%); height: min(26px, 34%); border: 3px solid var(--mark); }
+.rp-spot i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; } .rp-spot i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
+.rp-spot i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 3px 3px; } .rp-spot i:nth-child(4) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+.rp-reel { position: relative; margin-top: 26px; height: 46px; cursor: pointer; }
+.rp-reel svg { display: block; } .rp-reel > svg { width: 100%; height: 100%; }
+.rp-reel > svg path { stroke: var(--theme); stroke-width: .62; opacity: .5; fill: none; } .rp-reel > svg .heard { stroke: var(--soft); opacity: .4; }
+.rp-reel .rp-head { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.rp-mark { position: absolute; top: -18px; bottom: 0; width: 28px; margin-left: -14px; padding: 0; border: 0; background: linear-gradient(var(--mark), var(--mark)) center 22px / 1px calc(100% - 22px) no-repeat; color: var(--mark); cursor: pointer; }
+.rp-mark svg { position: absolute; left: 4px; top: 0; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; } .rp-mark.good svg, .rp-verdict .good svg { fill: currentColor; }
+.rp-mark:is(:hover, .up-now) svg { scale: 1.35; } .rp-mark:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.rp-reel-ends { display: flex; justify-content: space-between; margin-top: 5px; color: var(--soft); font-size: 14px; }
+.rp-verdict { min-height: 128px; margin-top: 12px; font-size: 19px; line-height: 1.45; } .rp-verdict p { margin: 0 0 6px; text-wrap: pretty; }
+.rp-verdict h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; margin: 0 0 5px; font-size: 19px; font-weight: 500; } .rp-verdict h3 svg { width: 19px; height: 19px; fill: none; stroke: var(--mark); stroke-width: 3; color: var(--mark); }
+.rp-verdict h3 span { color: var(--mark); } .rp-verdict h3 b { font-weight: 600; } .rp-verdict h3 small { margin-left: auto; color: var(--soft); font-size: 15px; } .rp-instead b { color: var(--theme); font-weight: 500; margin-right: 4px; }
+.replay-keys { display: flex; gap: 8px; margin-top: 8px; } .replay-keys [aria-pressed="true"] { border-color: var(--theme); color: var(--theme); }
+@media (prefers-reduced-motion: reduce) { .rp-spot { transition: none; } }

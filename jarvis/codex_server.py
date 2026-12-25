@@ -138,6 +138,11 @@ class AppServer:
                     with self._lock:
                         box = self._threads.get(tid) if tid else None
                     if box:
+                        # A read-only job can check the actual plugin result before the next approval arrives.
+                        if msg.get("method") == "item/completed" and (watch := getattr(self, "on_tool", None)):
+                            item = msg["params"].get("item") or {}
+                            if item.get("type") == "mcpToolCall":
+                                watch(item)
                         box.put(msg)
         finally:
             self.alive = False

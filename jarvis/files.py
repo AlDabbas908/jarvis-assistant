@@ -199,6 +199,10 @@ class Index:
         with self._lock:
             self._listed_at = 0.0
 
+    def listed(self):
+        """The last complete listing, without starting a search or waiting for one."""
+        return self._all.values()
+
     def refresh(self):
         with self._lock:
             if self._done.is_set():

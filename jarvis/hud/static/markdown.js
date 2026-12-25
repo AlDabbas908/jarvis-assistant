@@ -24,8 +24,9 @@ function chart(lines) {
     const m = /^\s*(.+?)\s*[:|]\s*(-?[\d,]*\.?\d+)\s*\D*$/.exec(l);
     if (m) points.push([m[1], parseFloat(m[2].replace(/,/g, ""))]);
   }
-  if (points.length < 2) return null;
-  const u = kind ? unit.trim() : "", num = (v) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const u = kind ? unit.trim() : "", money = /^[A-Z]{3}$/.test(u);
+  if (points.length < 2 && !(points.length && money && kind === "bar")) return null;
+  const num = (v) => v.toLocaleString(undefined, { maximumFractionDigits: money ? 3 : 2 });
   const fig = (v) => esc(u === "time" ? hours(v) : /^[$£€]$/.test(u) ? `${v < 0 ? "-" : ""}${u}${num(Math.abs(v))}` : num(v) + (u && !/^[%°]/.test(u) ? " " : "") + u);
   const all = points.map((p) => p[1]), told = points.map(([l, v]) => `${esc(l)} ${fig(v)}`).join(", ");
   if ((kind || "bar").toLowerCase() === "bar") {

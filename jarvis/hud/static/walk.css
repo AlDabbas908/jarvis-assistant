@@ -1,0 +1,33 @@
+/* At arm's length the details matter. From the other side of a room, the instruction and the time. */
+.stage[data-count] .panel.main[data-panel="card"] .body:has(.walk) { max-height: 69vh; }
+.walk { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(8px, 1.8vh, 22px); padding: 6px 2px 2px; overflow-wrap: anywhere; }
+.walk p, .walk figure, .walk ul { margin: 0; }
+.walk .position, .walk .wait, .walk .also, .walk .glimpse { display: flex; align-items: center; gap: 1em; }
+.walk .position b { font-size: clamp(18px, 1.6vw, 28px); font-weight: 600; color: var(--theme); }
+.walk .position div { display: flex; flex: 1; gap: 4px; }
+.walk .position i { flex: 1; height: 4px; background: var(--rule); border-radius: 4px; }
+.walk .position .done { background: var(--soft); }
+.walk .position .now { background: var(--theme); }
+.walk .glimpse { font-size: clamp(15px, 1.1vw, 22px); line-height: 1.3; color: var(--soft); }
+.walk .glimpse b { min-width: 4.5em; font-size: .8em; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; }
+.walk .glimpse span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.walk .action { display: flex; align-items: center; gap: 5%; }
+.walk .action > div { flex: 1; min-width: 0; }
+.walk .instruction { font-size: clamp(31px, min(3.25vw, 5.8vh), 76px); line-height: 1.13; font-weight: 600; font-stretch: 90%; text-wrap: balance; }
+.walk .detail, .walk li, .walk .caution { font-size: clamp(18px, min(1.55vw, 3vh), 33px); line-height: 1.35; }
+.walk .detail:not(:empty) { margin-top: .55em; }
+.walk .caution { color: #ffcb92; border-left: 4px solid var(--work); padding: 0 .7em; }
+.walk .caution b { display: block; }
+.walk figure { order: 1; flex: 0 0 30%; min-width: 0; }
+.walk img { width: 100%; max-height: 22vh; display: block; object-fit: contain; border-radius: 4px; }
+.walk ul { list-style: none; padding: 0; columns: 2 14em; }
+.walk li { padding: .15em 0; border-bottom: 1px solid var(--rule); break-inside: avoid; }
+.walk .wait, .walk .also { justify-content: space-between; flex-wrap: wrap; font-size: clamp(17px, 1.35vw, 28px); }
+.walk .wait { color: var(--theme); border-block: 1px solid var(--rule); padding: .35em 0; }
+.walk .wait span, .walk .also span { display: inline-flex; align-items: center; gap: .7em; }
+.walk strong { font-variant-numeric: tabular-nums; }
+.walk .wait strong { font-size: clamp(42px, 6.8vh, 86px); line-height: 1.1; font-weight: 600; }
+.walk .also strong { color: var(--theme); font-size: 1.4em; }
+.walk footer, .walk figcaption { font-size: 14px; color: var(--soft); }
+.walk a { color: inherit; text-underline-offset: .2em; }
+.walk a:hover, .walk a:focus-visible { color: var(--theme); }

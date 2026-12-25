@@ -433,7 +433,7 @@ def test_a_zip_that_is_a_trap_or_broken_or_locked(jarvis, home, monkeypatch):
     monkeypatch.setattr(file_moves, "UNZIPPED", 500)
     assert "far too much" in say(jarvis, "unzip this")
     monkeypatch.setattr(file_moves, "UNZIPPED", 10**9)
-    for name, spoil in (("broken.zip", lambda b: b"PK not a zip"), ("damaged.zip", lambda b: b.replace(b"x" * 20, b"y" * 20)), ("locked.zip", lambda b: b.replace(b"PK\x03\x04\x14\x00\x00", b"PK\x03\x04\x14\x00\x01").replace(b"PK\x01\x02\x14\x03\x14\x00\x00", b"PK\x01\x02\x14\x03\x14\x00\x01"))):
+    for name, spoil in (("broken.zip", lambda b: b"PK not a zip"), ("damaged.zip", lambda b: b.replace(b"x" * 20, b"y" * 20)), ("locked.zip", lambda b: re.sub(rb"(PK\x03\x04\x14\x00|PK\x01\x02\x14[\x00\x03]\x14\x00)\x00", lambda m: m[1] + b"\x01", b))):
         p = home / "Downloads" / name
         p.write_bytes(spoil(good.read_bytes()))
         assert p.read_bytes() != good.read_bytes()

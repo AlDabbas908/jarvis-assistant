@@ -26,16 +26,28 @@ _KEPT = {"ts", "session", "event", "source", "route", "model", "effort", "local"
 MAX_FIELD_CHARS = 20000  # one huge reply shouldn't swallow the day's budget
 
 
+def _error(exc: BaseException) -> dict:
+    return {"error": f"{exc.__class__.__name__}: {exc}", "traceback": "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))}
+
+
+def _tell(noticed, event: str, data: dict):
+    try:
+        noticed(event, data)
+    except Exception as e:
+        print(f"[faults] {e.__class__.__name__}: {e}")
+
+
 class NullLog:
     """Stands in when debug logging is off."""
     enabled = False
     session = ""
+    noticed = staticmethod(lambda event, data: None)  # told of everything that is written, for faults.py
 
     def write(self, event: str, **data):
-        pass
+        _tell(self.noticed, event, data)
 
     def error(self, event: str, exc: BaseException, **data):
-        pass
+        self.write(event, **data | _error(exc))
 
     def _files(self) -> list:
         return []
@@ -46,6 +58,7 @@ class NullLog:
 
 class ConversationLog:
     enabled = True  # False on one of them: switched off in his settings while he runs
+    noticed = staticmethod(lambda event, data: None)
 
     def __init__(self, folder: Path, max_file_mb: float = 5, keep_days: int = 14, max_total_mb: float = 50,
                  today=date.today):
@@ -63,6 +76,7 @@ class ConversationLog:
     # ---------- writing ----------
     def write(self, event: str, **data):
         """Append one event. Never raises: a full disk mustn't stop Jarvis talking."""
+        _tell(self.noticed, event, data)
         if not self.enabled:
             return
         record = {"ts": datetime.now().isoformat(timespec="milliseconds"), "session": self.session,
@@ -84,8 +98,7 @@ class ConversationLog:
         for key in ("error", "traceback"):
             if key in data:
                 data[f"earlier_{key}"] = data.pop(key)
-        self.write(event, error=f"{exc.__class__.__name__}: {exc}",
-                   traceback="".join(traceback.format_exception(type(exc), exc, exc.__traceback__)), **data)
+        self.write(event, **_error(exc), **data)
 
     # ---------- files ----------
     def _path(self, day: date, part: int) -> Path:

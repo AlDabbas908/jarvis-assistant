@@ -69,7 +69,7 @@ class Floating:
             if self._showing and now - self._loud_at > LOUD_EVERY:
                 self._loud_at = now
                 self._send({"loud": data.get("value", 0)})
-        elif event in ("state", "mic", "voice", "stage", "game", "character", "leaving"):
+        elif event in ("state", "mic", "voice", "stage", "game", "character", "council", "leaving"):
             self._news.set()
 
     def run(self, stop: threading.Event | None = None):
@@ -109,8 +109,9 @@ class Floating:
                 title = text = ""  # the strip at the top says it (overlay.py)
         elif task.get("state") == "waiting":
             title, text = "Waiting for you", _last_question(task.get("question", ""))
+        who = self.bus.council.get("who") or self.bus.character
         return {"mood": mood, "title": title, "text": " ".join(text.split())[:120], "corner": self.corner,
-                "tones": self.bus.character if self.bus.character != "jarvis" else self.stage.colour}
+                "tones": who if who != "jarvis" else self.stage.colour}
 
     # ---------- the process ----------
     def _send(self, message: dict) -> bool:

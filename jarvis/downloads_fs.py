@@ -162,7 +162,7 @@ def guard(path: Path, key, *, trash=False):
             os.close(fd)
 
 
-def _windows_rename(src: Path, dest: Path, expected: Stamp):
+def _windows_rename(src: Path, dest: Path, expected: Stamp, *, replace_locked=False):
     from ctypes import wintypes as w
 
     class Rename(ctypes.Structure):
@@ -171,11 +171,13 @@ def _windows_rename(src: Path, dest: Path, expected: Stamp):
     name = str(dest).encode("utf-16-le")
     buf = ctypes.create_string_buffer(ctypes.sizeof(Rename) + len(name))
     Rename.from_buffer(buf).length = len(name)  # ReplaceIfExists is zero
+    if replace_locked:  # Only for a restore holding its own checked handle on the destination.
+        Rename.from_buffer(buf).replace = 3  # REPLACE_IF_EXISTS | POSIX_SEMANTICS
     ctypes.memmove(ctypes.addressof(buf) + Rename.name.offset, name, len(name))
     with _handle(src) as handle:
         if stamp(src, handle=handle) != expected:
             raise OSError("file changed")
-        if not _kernel().SetFileInformationByHandle(handle, 3, buf, len(buf)):  # FileRenameInfo
+        if not _kernel().SetFileInformationByHandle(handle, 22 if replace_locked else 3, buf, len(buf)):  # FileRenameInfoEx / FileRenameInfo
             raise ctypes.WinError(ctypes.get_last_error())
 
 

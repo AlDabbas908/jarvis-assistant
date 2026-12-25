@@ -14,7 +14,7 @@ function clearForShow() {
     endWeek(true); reel.box.replaceChildren(); reel.ctx.clearRect(0, 0, reel.ctx.canvas.width, reel.ctx.canvas.height);
     Object.assign(reel, { scenes: null, before: null, ending: 0 });
   }
-  setPaper(null); Film.frame = null;
+  setPaper(null); Film.frame = null; if (Replay.video) Replay.leave();
   document.querySelectorAll(".ghost, #paper").forEach((el) => el.remove());
   for (const key of Object.keys(drawn)) delete drawn[key];
   $("stage").replaceChildren(); $("stage").reading = null;

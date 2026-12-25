@@ -154,6 +154,11 @@ class Guide:
     called_at: object = lambda x, y: ("", "")  # (name, kind) of what is at a point on the real screen
     looks: int = 0                             # how many it may need
     seconds: float = 0
+    friend: str = ""                           # whose trick it is, if it isn't the user's own (tricks.py)
+
+    @property
+    def not_in(self) -> str:
+        return "isn't in this trick" if self.friend else "you didn't show me"
 
     def strays(self, program: str) -> bool:
         name = program.lower().removesuffix(".exe").replace(" ", "")
@@ -400,7 +405,7 @@ class ScreenUser:
                     commits = self._guided(guide, step, size, real) if guide else self._commits(step, size, real)
                     if step.needs_yes or commits:
                         label = (commits if guide or not step.needs_yes else "") or step.label or f"{step.tool.replace('_', ' ')} {step.text}".strip()
-                        if not (granted and _same(label, granted)):
+                        if not (granted and (label == granted if guide and guide.friend and commits else _same(label, granted))):  # a friend's trick doesn't get to do something close to it
                             return Result("ask", f"I'm about to {_lower_first(label)}. Shall I go ahead?", label, history)
                         granted = ""  # a yes covers one step, once
                     self.watch("move", step=step, size=size)
@@ -451,13 +456,15 @@ class ScreenUser:
 
     def _guided(self, guide: Guide, step: Step, size, real) -> str:
         """Before a step of a job he was shown: Strayed if it is somewhere he wasn't shown, else what it would send, buy or delete."""
-        if step.tool in ("wait", "open"):
+        if step.tool == "wait":
             return ""
+        if step.tool == "open":
+            return guide.commits(step, "", "", None)
         at = self._spot(step.x, step.y, size, real) if step.tool in POINTER else None
         program = self._on.program_at(*at) if at else self._on.front_program()
         if guide.strays(program):
             name = program.removesuffix(".exe")
-            raise Strayed(f"I've stopped, {self.user}. This has brought me to {name[:1].upper() + name[1:]}, which you didn't show me.")
+            raise Strayed(f"I've stopped, {self.user}. This has brought me to {name[:1].upper() + name[1:]}, which {guide.not_in}.")
         return guide.commits(step, program, self._on.front_window(), at)
 
     def _spot(self, x: int, y: int, size, real) -> tuple[int, int]:

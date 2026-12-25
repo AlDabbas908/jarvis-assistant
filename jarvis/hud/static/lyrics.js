@@ -11,7 +11,7 @@ function setLyrics(l) {
   Object.assign(lyr, { on: !!(l && l.on), state: (l && l.state) || "", lines: (l && l.lines) || [], shift: (l && l.shift) || 0 });
   renderLyrics();
 }
-const lyricsUp = () => lyr.on && lyr.lines.length > 0 && !!hud.song && hud.song.position != null && !hud.stage.panels.length && !hud.stage.paper && !hud.stage.sky && !hud.game && !core.fell && !inFilm();
+const lyricsUp = () => !document.body.classList.contains("centre") && lyr.on && lyr.lines.length > 0 && !!hud.song && hud.song.position != null && !hud.stage.panels.length && !hud.stage.paper && !hud.stage.sky && !hud.game && !core.fell && !inFilm();
 const sungAt = () => { const s = hud.song; return s.position + (s.playing ? (performance.now() - s.since) / 1000 : 0) + lyr.shift; };
 
 function renderLyrics() {

@@ -132,6 +132,7 @@ class Marks:
         self.unread: dict[str, int] = {}    # a piece of work's comments -> how many were unread when he last looked into them
         self.ask = None                     # ask(prompt, schema) -> str, a model with no tools; set by Brain
         self.newest = lambda: 0.0           # when he last told of an email, which "read it" is then about; set by Brain
+        self.also = []                      # a Reactions (reactions.py), which waits for marks of its own
         self.say = None                     # say(text), which speaks; set by main
         self.quiet = lambda: False          # true while he should keep it to himself
         self.hold = lambda: False           # true during a game: no looking either
@@ -365,7 +366,11 @@ class Marks:
                 self.said = {k: at for k, at in self.said.items() if not k.startswith("again ") or k in still}
             self.unread = unread
             self._waiting += [n for n in found if not {*n["keys"]} & {k for w in self._waiting for k in w["keys"]}] if self.on else []
+            if not self.on:  # looked for others alone, who are told once
+                self.said.update({k: now.isoformat() for n in found for k in n["keys"]})
             self._save()
+        for a in self.also if found else ():
+            a.marked(found)
 
     @staticmethod
     def _keys(r: dict) -> list[str]:
@@ -439,7 +444,7 @@ class Marks:
 
     def ready(self) -> bool:
         """Whether it is time for a look."""
-        return self.on and self.toddle.connected and not self.hold() and not self._asleep() and self.now() >= self._next
+        return (self.on or any([a.awaits_marks() for a in self.also])) and self.toddle.connected and not self.hold() and not self._asleep() and self.now() >= self._next
 
     def check(self):
         """One look, and when the next one is."""

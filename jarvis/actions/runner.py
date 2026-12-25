@@ -23,11 +23,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from .. import keep_awake, my_games
+from .. import keep_awake, media_edits, my_games
 from .. import later as times  # read when it is used: that module needs this package too
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
 from ..conversation import about_others, earlier_lines, from_email
+from ..taste import NoTaste
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
 from ..last_moment import LastMoment, Leaving
 from ..mac import IS_MAC
@@ -46,6 +47,7 @@ from .yes_no import HANDING_IN, _ANSWER_WORDS, confirm_reply, half_heard
 from .sound import is_music, move_asked, split_where
 
 TOOLS = {
+    "edit_media": media_edits.TOOL,
     "own_feature": "One of your own features listed below, which have no action of their own. target: the request in English, worded as that feature's example is, with the user's own details and nothing they didn't ask for, e.g. Show me tonight's sky. Never for what another action does. It answers by itself, so leave say empty.",
     "open": "Open an app, folder, setting page or website by name. target: what to open, e.g. Spotify, Downloads, wifi settings, YouTube.",
     "open_file": "Find a file or folder of the user's own on this PC and open it, asking which if several fit. Never for an app or site. target: what they said about it, e.g. chemistry PDF downloaded yesterday, latest English essay, budget spreadsheet.",
@@ -73,7 +75,7 @@ TOOLS = {
     "sound_output": "Choose where sound comes out. Music goes to the speaker by itself, so only when the user says where. If they also want something played, this goes first. target: speaker, headphones, or a device's name.",
     "lights": "The PC's own coloured lights (RGB: the case, the memory, light strips, the keyboard, the mouse), always all of them together: on or off, their colour, brightness or effect. Never for screen brightness, night light, dark mode or your own display, and there are no other lamps you can reach. Only when the user asks for it. target: on, off, toggle, status, colour, brightness, effect, or effects (which ones they have). text: for colour a plain English name or #RRGGBB, for brightness up, down or set, for effect its name, such as breathing or rainbow. count: the percent for set. It answers by itself, so leave say empty.",
     "screenshot": "Save a screenshot of the screen.",
-    "display": "Change your own on-screen display (the HUD). target: show, hide or focus and a panel name; clear; colour and one of ice, gold, violet, rose, white; form figure (you appear standing, as a figure of light) or form sphere (your usual hologram); fullscreen on or fullscreen off (your own window only, never an app or a video); wallpaper on (you become the live wallpaper behind their desktop icons, only for that: never to put up a picture) or wallpaper off; minimise, restore, maximise; text bigger, text smaller or text normal (only the writing on your own display); captions on or captions off (what you say, written out); contrast more or contrast normal; movement less or movement normal; or, while the PC is locked, vaults and one of aside, hide, dim, front, close, or open and a vault's name. Panels: task (your steps), view (the live picture while you use the screen), card (the last thing you put up), weather, system, models, log, timers, pipelines, guide (what you can do), stars (their school notes as a map of stars; show or hide only), needs (what needs the user today), lyrics (the words of the song that is playing now, lit in time with it; show or hide only).",
+    "display": "Change your own on-screen display (the HUD). target: show, hide or focus and a panel name; clear; colour and one of ice, gold, violet, rose, white; form figure (you appear standing, as a figure of light) or form sphere (your usual hologram); fullscreen on or fullscreen off (your own window only, never an app or a video); centre on, centre on and other, main, left, right or tv, or centre off (the command centre: a monitor as a wall of live panels with their day, messages, music, your jobs, weather, system, reminders and more), and centre with one change to it in plain words, such as centre move the music to the top left, centre make the weather bigger, centre swap the day and the messages, centre add the reminders to the wall; wallpaper on (you become the live wallpaper behind their desktop icons, only for that: never to put up a picture) or wallpaper off; minimise, restore, maximise; text bigger, text smaller or text normal (only the writing on your own display); captions on or captions off (what you say, written out); contrast more or contrast normal; movement less or movement normal; or, while the PC is locked, vaults and one of aside, hide, dim, front, close, or open and a vault's name. Panels: task (your steps), view (the live picture while you use the screen), card (the last thing you put up), weather, system, models, log, timers, pipelines, guide (what you can do), stars (their school notes as a map of stars; show or hide only), needs (what needs the user today), lyrics (the words of the song that is playing now, lit in time with it; show or hide only).",
     "show_card": "Put something on your display for the user to read: a list, table, steps, comparison or text you write. subject: a short title. text: the content in simple markdown. Lines starting \"- [ ] \" can be ticked off. A code block marked chart, with \"bar\" or \"line\" and the unit on its first line and then one \"label: number\" a line, is drawn as a chart.",
     "show_desktop": "Minimise everything and show the desktop.",
     "lock_pc": "Lock the PC.",
@@ -120,8 +122,9 @@ TOOLS = {
     "make_file": "Make the user a finished file, in the background, while they carry on: a Word document (a report, a comparison with a recommendation, a letter, a handout, a plan), PowerPoint slides with speaker's notes, an Excel spreadsheet (a budget, a tracker, a table filled in from a pile of files), or a PDF or Word form of theirs filled in (a form on a web page or on the screen is use_screen). It looks up what it needs on the web by itself, reads the user's files if they give any, and reads its work over; you tell them when it is ready. For when they want something to keep, print, send on or show. Never for an answer they only want to hear, for text to paste or type somewhere, for an email or a message, or for changing, joining or converting a file they have (file_job). One action does all of it, so don't add research or open_file. target: document, slides, sheet or form. text: what to make, with everything they said about it: what it is for, how long, what must be in it. to: the files to work from as they said it: a folder's name such as 'my invoices folder', a full path, for a form the form itself and then, after a semicolon, what has the answers, such as 'the visa form in my downloads; my CV', or 'these files' for what they have selected; empty if they gave none. Leave say empty, as it answers by itself.",
     "newspaper": "The user's own daily newspaper, one page that you make about their day and the news. Only for that, never for a school paper, an essay or an exam paper. target: show, print (only when they said print), away (close it), follow (a topic whose news it is to have from now on), unfollow or following (which topics it has). text: for follow and unfollow, the topic. It answers by itself, so leave say empty.",
     "use_plugin": "Have ChatGPT use one of the user's ChatGPT plugins in the background: apps connected to their ChatGPT (listed below, such as Gmail, Google Drive or GitHub) and others they added. When they name a plugin, or want something found, read or done in an app from that list that you have no other tool for. Their mail and calendar are in Outlook unless they say Gmail or Google. You tell them when it is done, so no other step can use its result, and it asks them itself before it changes anything. target: the plugin's name from the list, empty if they left the choice open, or status, cancel or list. text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
+    "when_happens": "Do something by yourself when something happens, not at a time: 'when Omar replies, open the physics notes', 'when my download finishes, open it', 'whenever I open Rocket League, mute Discord', 'shut down the PC once you are done with the research'. Never do the job itself in the same plan. target: what is waited for: message (someone writes on WhatsApp, or replies), email (someone emails), page (a web page: a price, tickets, stock, or new words on it), mark (a mark or feedback on Toddle), download (a file finishes downloading), opens or closes (a program, or a game), back (the user is back at the computer), job (you finish a longer job you are on now), screen (anything else that can be seen in a window, such as a render or an install finishing), list, or cancel. to: who or what, by name: the person, the program (\"a game\" for any), the piece of work, the page's thing (empty for the page in front), your job, or the window (screen for all of it). subject: for message and email, only if they said what it must be about, like \"saying he is coming\" or \"about the lab\"; for page, one of: below 50 USD, above 50 USD, cheaper, on sale, in stock, changes, or says and the words; for screen, what is to be seen, like \"the render is finished\"; else empty. text: what to do then, as a request to you that makes sense by itself, with every it, him and the doc filled in by name (for a file that isn't there yet, say my newest download); without \"and tell me\", as you always say what happened; empty if they only want to be told. If you can't tell which document or person is meant, ask in say, with no actions. count: 1 for whenever and every time, else 0. For cancel, to is a word or two of which one, or all. Only being told of a message, an email, a page or a mark has actions of its own. It answers by itself, so leave say empty.",
     "one_job": "See to what is set to be done one time, later (listed below). target: change (another time), stop, now (do it at once) or list. subject: for change, the new time, as YYYY-MM-DDTHH:MM. to: a word or two of which one, all, or empty for the one just talked about. Setting one is do_later. It answers by itself, so leave say empty.",
-    "errand": "A longer job that you see through by yourself in the background, start to end, while the user is away or does something else: it takes several steps that build on each other, such as finding things out, comparing them, working on files, web pages or email, making something and sending it. Whenever they say they will be away while you do it (while I eat, have it ready when I'm back, before I wake up), unless one plain action from this list does all of it at once; and whenever it needs more than a minute or two of work of several kinds. It asks what it has to know by itself, checks its own work, and tells the user how it went. Not for one action or a few quick ones, not for only looking something up (research), and not for a skill they name (use_skill). Use it alone, once, with everything they asked for in it. target: start, add (something more for the job you are on), status, stop, pause or resume. text: for start and add, all of it in the user's own words, with every detail, name and file. It answers by itself, so leave say empty.",
+    "errand": "A longer job that you see through by yourself in the background, start to end, while the user is away or does something else: it takes several steps that build on each other, such as finding things out, comparing them, working on files, web pages or email, making something and sending it. Whenever they say they will be away while you do it (while I eat, have it ready when I'm back, before I wake up), unless one plain action from this list does all of it at once; and whenever it needs more than a minute or two of work of several kinds. It asks what it has to know by itself, checks its own work, and tells the user how it went. Not for one action or a few quick ones, not for only looking something up (research), and not for a skill they name (use_skill). Use it alone, once, with everything they asked for in it. target: start, cloud (instead of start, only when they say that it is to be done in the cloud or with this computer off), add (something more for the job you are on), status, stop, pause or resume. text: for start, cloud and add, all of it in the user's own words, with every detail, name and file. It answers by itself, so leave say empty.",
     "use_skill": "Run one of the user's own Claude skills in the background, where Claude does the work with their files, tools and Chrome. Only when they name a skill, say to use a skill, or plainly want just what one of the skills listed below is for (slides in a teacher's style, calculator cards, rewording, improving or marking something they wrote), never for an ordinary question or a subject one is merely about. You tell them when it is done, so no other step can use its result. target: the skill's name from the list below, empty if they left the choice open, or status, cancel or list. text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
     "own_chrome": "Open your own Chrome, a browser separate from the user's, where they sign in to sites you read for them. It is yours, so it is always allowed, whatever is said about browser profiles. Only when they say your Chrome or your browser, or want to sign you in to a site; otherwise use open. target: the site, or empty for just the browser.",
     "project_ask": "Find out how one of the user's Claude projects is going, or anything its conversation says. target: the project's name, or all. text: the question.",
@@ -132,6 +135,7 @@ TOOLS = {
     "reply_owed": "Find out who is waiting for a reply from the user, on WhatsApp and in their email, with a reply written for each: for 'who needs a reply?', 'who am I ignoring?', 'which emails haven't I answered?'. It only looks, reads each reply back and sends one after a yes. target: whatsapp or email if they named one, else empty. It answers by itself, so leave say empty.",
     "reply_ideas": "Suggest what the user could say back to a WhatsApp or email they got, for 'what should I say back?', 'how do I answer him?'. Not when they have said what to write: that is message or email_reply. target: the person, just as the user said it, or empty for the one just read out. to: whatsapp or email if they named one, else empty. text: how they want it, if they said (funny, more formal), else empty. It answers by itself, so leave say empty.",
     "inbox_sort": "Sort the user's whole email inbox in one go: write the replies people wait for, find the newsletters to put away and say what only the user can see to, for 'sort my inbox', 'clean up my emails'. It shows all of it and asks before it sends or moves anything, and it never deletes. Not for reading, finding or deleting one email. It answers by itself, so leave say empty.",
+    "person_brief": "Tell the user what to know before they see someone they know, for 'what do I need to know before I see Omar?', 'brief me on Omar', 'what did I promise Omar?', 'when is Omar's birthday?', 'any birthdays coming up?'. It looks by itself at the calendar, WhatsApp, email and their notes, only reads, and puts up a card. Never for a famous person, a place or a subject, nor for what somebody wrote just now (whatsapp_read, email_read). target: the person, just as the user said it; empty for whoever they are seeing next. text: mine for what the user promised them, theirs for what they promised the user, birthday, birthdays for everyone's, next for the next meeting on the calendar, else empty. It answers by itself, so leave say empty. You are not told what it says, so no other step can use it.",
     "find_time": "Find a time that suits the user and one or more other people, by asking them on WhatsApp: for 'find a time for padel with Omar and Sara this week'. It looks at the user's calendar, reads each message back and sends it after a yes, reads the answers when they come and then offers to put it on the calendar. Never use message or calendar_free for that. target: start; news (what they answered so far); or stop. text: what it is for, in a word or two (padel), starting with to if it is a verb (to study). to: for start, the people's names just as the user said them, separated by commas, or empty if they named nobody. subject: for start, the days and times they gave, in words like these only: this week; next week; this weekend; tomorrow evening; Friday or Saturday; Sunday to Tuesday; after school; Friday at 18:00; or empty. count: how long in minutes, if they said, else 0. It answers by itself, so leave say empty.",
     "get_answer": "Ask one person something on WhatsApp and get their answer: it sends the question after a yes, waits, follows up at the times agreed if they don't answer, and tells the user what the answer is. For 'ask Omar if he has the notes, and chase him tomorrow', 'get me an answer from Sara about Friday', 'ask Dad when he's home and tell me what he says'. For something they only want sent, use message. Never add a reminder, whatsapp_alerts or a second message for the follow-ups. target: start; news (whether they have answered yet); stop (no more asking or waiting); or list (whose answers are awaited). to: the person's name, just as the user said it. text: for start, the user's whole request in their own words, with what they meant by it or that filled in, and when or how often to follow up if they said; for news and stop, what it was about, or empty. It answers by itself, so leave say empty.",
     "whatsapp_alerts": "Speak up from now on when a certain person or group writes to the user on WhatsApp, or stop doing so. target: the person or group, just as the user said it, several joined with and, or anyone. text: on; once, for only their next message, as in tell me when he replies; off, with target empty for all of them; or list, to say who it is on for.",
@@ -139,8 +143,11 @@ TOOLS = {
     "track": "The lists you keep of what the user is working on, such as uni applications, essays or job applications, each thing on them with a date, steps and how it stands. Not for parcels, web pages, school homework or reminders. target: new (start a list), add (put things on it), due (set a date), step (add a step to a thing), tick (a step is done), done (the whole thing is done or sent), status (how it stands, such as interview), remove, next (what to do next) or show. to: the list or the thing on it, by its name; empty with show for all. text: for new and add, the names, separated by commas; for step and tick, the step; for status, the word for it. subject: for due, and for add if they gave one, the date as YYYY-MM-DD, never one you worked out or looked up yourself. It answers by itself, so leave say empty.",
     "watch_page": "Keep an eye on a web page from now on, and tell the user when something happens on it: a price drops, tickets go on sale, something is back in stock, or the page changes. For 'tell me when this drops below 50'. It only looks: it never buys, books or signs in. target: what it is, in their words (the PS5 Pro on Amazon), or a web address; empty for the page open in front. text: one of these only: below 50 dinars (with the currency only if they said it); above 50; cheaper; on sale; in stock; says, then the exact words to look for; changes; stop (target empty for all of them); or list. It answers by itself, so leave say empty.",
     "pictures": "Find photographs or a video on the web and show them on your own display, for 'show me pictures of Petra', 'what does an okapi look like', 'show me a video about volcanoes'. Never for the user's own photos or files (open_file), nor for drawings, diagrams or graphs. If they said YouTube in the browser use search_youtube. target: what of, in a few plain words that name it in full, worked out from the conversation if they said it or that. text: picture (they want one), pictures, or video. It answers by itself, so leave say empty.",
+    "little_tool": "Build the user a small working tool on your own display, in the background: a calculator, a converter, a picker, a timer for something special, a score keeper, a planner they click and type in. It is kept, with what they type, and can be opened or changed later. For 'make me something that works out...', 'I want a thing where I put in ... and it tells me ...', and for their tools listed below, by name. Not for a file to keep or print (make_file), a spreadsheet, something to look at in 3D, one sum (answer it), one ordinary timer (timer), or a program for elsewhere. target: make, open, close, change, rename, back (to the version before), delete, list or cancel. to: what the tool is called, two or three words. text: for make, the whole request in full, with what they said earlier that bears on it; for change, what to change; for rename, the new name. It answers by itself, so leave say empty.",
+    "design_3d": "Design the user a real, solid object in 3D on your own display, for a 3D printer, and change it as they say: a stand, a holder, a hook, a box, a case, a gift, a spare part. For 'I need something to hold my headphones on the desk', 'could you make that a bit wider' about a design, and for their designs listed below, by name. Not for showing how a real thing looks or works inside (model_3d), nor for logos, posters, documents or anything flat to look at. target: new, open, change, save (write the files for the printer), back (to the version before), rename, delete, close, list or cancel. to: what the design is called, one to three words. text: for new, the whole request in full, with every measure and what they said earlier that bears on it; for change, what to change, in their words; for rename, the new name. It answers by itself, so leave say empty.",
     "model_3d": "Show a real thing in 3D on your own display, as golden light that turns, comes apart and has its parts named: a machine, a part of the body, a building, a molecule. For 'show me ... in 3D', 'a hologram of ...', 'show me how a gearbox works'. Not for ideas, graphs or processes, and not when they want photographs (pictures). target: the thing, named in full, worked out from the conversation if they said it. text: how (tell how it works, part by part), apart, or show. It answers by itself, so leave say empty.",
     "globe": "Become a globe on your own display that turns to a place, and say how far it is, how long a flight takes and the time there. For 'how far is ...', 'where in the world is ...', their trips on the globe, or the news from a country. Only straight distances and flights: how long a drive takes is leave. target: the town or country, with the country after a comma if it could be another (Tripoli, Lebanon); empty for trips or globe. text: far, where, news (of that country), trips, or globe (just the world). to: the place it is measured from, or empty for where they are. It answers by itself, so leave say empty.",
+    "mission": "Plan something of the user's own that is bigger than one errand, with your whole display as its board: a map, a timeline, a budget and the jobs, which you work through live in the background. For a trip, a holiday, a weekend away, a party or an event they want planned ('plan my Aqaba trip', 'mission mode: my birthday'), and to add to or change a mission that is there. Only when they want it planned: a trip they merely tell you about is trip, and a job to be done while they are away is errand. It books and pays for nothing. target: start, add (more to do or something to change in the one there is), show, close, status, stop, pause or resume. text: for start and add, the whole request in the user's own words, with the days, the money and the people they said. It asks what it needs by itself, so leave say empty.",
     "take_correction": "Learn from the user correcting you: how they want something done, said or shown from now on, or what you are to stop doing for good ('I'd like the lights warmer whenever I study', 'that should have been my other account, as always'). Only when it is meant to last, never for a change to what is being done now, and not for a routine, a repeating job or a reminder. It reads what they said by itself and answers by itself, so leave all fields and say empty.",
     "take_back": "Undo something you did yourself: an event or reminder you added, a file you made, windows you moved, a song you liked. target: empty for the last thing you did, else a word or two of which one, e.g. dentist event. It says plainly when something can't be undone. To undo typing in the user's own document, press_keys ctrl+z.",
     "what_i_did": "Say what you have done for the user, from the list you keep: for 'what did you do today?' or 'what have you changed?'. target: today, yesterday, this morning, last night, a weekday or recently. It answers by itself.",
@@ -157,11 +164,15 @@ PROJECT_TOOLS = {"project_ask", "project_send"}  # need a project listed in conf
 MESSAGE_TOOLS = {"message"}  # needs messages switched on
 CHAT_TOOLS = {"whatsapp_read", "whatsapp_alerts"}  # needs reading WhatsApp switched on
 PICTURE_TOOLS = {"pictures"}  # needs pictures.py switched on, and the HUD
+GADGET_TOOLS = {"little_tool"}  # needs gadgets.py switched on, and the HUD
+DESIGN_TOOLS = {"design_3d"}  # needs workshop.py switched on, and the HUD
 SOLID_TOOLS = {"model_3d"}  # needs solids.py switched on, and the HUD
 GLOBE_TOOLS = {"globe"}  # needs globe.py switched on
+MISSION_TOOLS = {"mission"}  # needs missions.py, so Claude
 PLAYLIST_TOOLS = {"make_playlist"}  # needs playlist_maker.py switched on, and Claude
 REPLY_TOOLS = {"reply_owed", "reply_ideas"}  # need replies.py switched on
 INBOX_TOOLS = {"inbox_sort"}  # needs inbox.py switched on
+PEOPLE_TOOLS = {"person_brief"}  # needs people.py switched on
 GATHER_TOOLS = {"find_time"}  # needs gather.py switched on
 ANSWER_TOOLS = {"get_answer"}  # needs get_answer.py switched on
 HUD_TOOLS = {"display", "show_card", "own_sound"}  # need the HUD
@@ -172,15 +183,16 @@ LATER_TOOLS = {"send_later"}  # needs later.py switched on
 CORRECTION_TOOLS = {"take_correction"}  # needs corrections.py switched on
 REPEAT_TOOLS = {"repeat", "do_later"}  # needs repeats.py switched on
 ONE_JOB_TOOLS = {"one_job"}  # and one_job.py
+REACTION_TOOLS = {"when_happens"}  # needs reactions.py switched on
 PAGE_TOOLS = {"watch_page"}  # needs page_watch.py switched on
 ON_SCREEN = {"use_screen", "shown_task"}  # done with the mouse and keyboard
 CONFIRM_TOOLS = {"close_app", "power"}
-NEEDS_WINDOW = {"close_window", "type_text", "press_keys", *ON_SCREEN}  # act on whatever is in front
+NEEDS_WINDOW = {"edit_media", "close_window", "type_text", "press_keys", *ON_SCREEN}  # act on whatever is in front
 _WHOLE = re.compile(r"\b(cancel|stop|abort|forget|never ?mind|nothing|everything|all of (it|that)|any of (it|that))\b")
 # Apps where Enter only starts a new line. Anywhere else it may send what was typed.
 EDITORS = re.compile(r"\b(notepad|word|excel|powerpoint|onenote|code|vs code|vscode|visual studio code|wordpad|notes)\b", re.I)
 # How these went is only known once Outlook has been asked, so the plan's own line isn't spoken.
-OUTCOME_TOOLS = {"inbox_sort", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "globe", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
+OUTCOME_TOOLS = {"when_happens", "inbox_sort", "person_brief", "little_tool", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "edit_media", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "design_3d", "globe", "mission", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
 TAKE_CONTROL = re.compile(r"(?:take over|(?:take|get)(?: (?:full|complete|total))? control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:can you|are you able to|are you allowed to|do you have permission to) (?:fully )?(?:control|use|take control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:do you have|have you got) (?:full |complete )?control of (?:my |the |this )?(?:pc|computer|laptop|mac)")
@@ -309,7 +321,10 @@ class Action:
             count = int(d.get("count") or 0)
         except (TypeError, ValueError):
             count = 0
-        return cls(tool, str(d.get("target") or ""), str(d.get("text") or ""), str(d.get("to") or ""),
+        text = d.get("text") or ""
+        if tool == "edit_media" and isinstance(text, list):
+            text = json.dumps(text, separators=(",", ":"))
+        return cls(tool, str(d.get("target") or ""), str(text), str(d.get("to") or ""),
                    str(d.get("subject") or ""), count)
 
 
@@ -572,9 +587,9 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
                    display: str | None = None, notes: str = "", projects=(), last_email: str = "", recent: str = "", gone: bool = False,
                    earlier=(), signature: str = "", undone: str = "", weather: str = "", school: bool = False, hand_in: bool = False,
                    profiles: str = "", files: bool = True, sound: str | None = None,
-                   windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, inbox: bool = False, gather: bool = False, answers: bool = False, health: bool = False, memory: str = "", deeds: str = "",
-                   later: str | None = None, orders: bool = False, trackers: str | None = None, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None, making: str | None = None,
-                   repeats: str | None = None, one_jobs: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, file_moves: bool = False, looks: bool = False, lights: bool = False, other: str = "", shown: str = "", corrections: bool = False, errands: str | None = None, watching: bool = False, progress: str = "", features=None, aside: bool = False, timers: str = "", own_jobs: str = "") -> str:
+                   windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, inbox: bool = False, people: bool = False, gather: bool = False, answers: bool = False, health: bool = False, memory: str = "", deeds: str = "",
+                   later: str | None = None, orders: bool = False, trackers: str | None = None, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None, making: str | None = None, workshop: str | None = None, gadgets: str | None = None,
+                   repeats: str | None = None, one_jobs: str | None = None, reactions: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, file_moves: bool = False, looks: bool = False, lights: bool = False, other: str = "", shown: str = "", corrections: bool = False, errands: str | None = None, missions: str | None = None, watching: bool = False, progress: str = "", features=None, aside: bool = False, timers: str = "", own_jobs: str = "") -> str:
     """aside: Jarvis has a monitor of his own (own_monitor.py). recent: the email Jarvis has just written, still being talked about. gone: it has been sent.
     display: what is on the HUD now (None: there is no HUD). projects: names of the user's Claude projects.
     earlier: what the user said before `history`. signature: how their emails are signed.
@@ -582,11 +597,12 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
     sound: the user's speakers and headphones, and the one in use (None: sound can't be moved).
     trips: the trips the user has planned (None: trips are switched off).
     research: what is being looked into, and the reports there are (None: research is switched off).
-    vaults: the vaults he has made for them (None: that is switched off). making: the files, the same way.
+    vaults: the vaults he has made for them (None: that is switched off). making: the files, the same way. workshop: what he has designed with them. gadgets: the little tools.
     skills: the user's own Claude skills, by name (None: there is no Claude, or they are switched off).
     plugins: their ChatGPT plugins, the same way.
     repeats: the jobs they have set to repeat, or that this is one of them (None: that is switched off).
-    errands: the longer job he is on (None: that is switched off, or there is no Claude).
+    reactions: what he is to do when something happens (None: that is switched off).
+    errands: the longer job he is on (None: that is switched off, or there is no Claude). missions: the big plans with a board, the same way.
     shown: what the user has shown him how to do, by name (shown.py).
     later: the messages set to go at a later time (None: that is switched off).
     features: given the actions there are, says what he can do that has none, and what isn't set up (abilities.for_plans).
@@ -601,12 +617,15 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
         *[f"- {k}: {v}" for k, v in TOOLS.items()
           if (features or k != "own_feature") and (screen or k != "use_screen") and (watching or k != "watch_screen") and (display is not None or k not in HUD_TOOLS)
           and (projects or k not in PROJECT_TOOLS) and (school or k not in SCHOOL_TOOLS) and (hand_in or k not in HAND_IN_TOOLS)
-          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k != "file_job") and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (inbox or k not in INBOX_TOOLS) and (gather or k not in GATHER_TOOLS) and (answers or k not in ANSWER_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
+          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k not in ("file_job", "edit_media")) and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (inbox or k not in INBOX_TOOLS) and (people or k not in PEOPLE_TOOLS) and (gather or k not in GATHER_TOOLS) and (answers or k not in ANSWER_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
           and (health or k not in HEALTH_TOOLS) and (trips is not None or k != "trip") and (leaving or k != "leave") and (orders or k != "orders") and (trackers is not None or k != "track") and (reading or k != "read_aloud")
-          and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (errands is not None or k != "errand") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (making is not None or k != "make_file") and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS or one_jobs is not None and k == "do_later") and (one_jobs is not None or k not in ONE_JOB_TOOLS) and (corrections or k not in CORRECTION_TOOLS) and (pages or k not in PAGE_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (own_jobs or k not in OWN_JOB_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
+          and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (errands is not None or k != "errand") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (making is not None or k != "make_file") and (gadgets is not None or k not in GADGET_TOOLS) and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS or one_jobs is not None and k == "do_later") and (one_jobs is not None or k not in ONE_JOB_TOOLS) and (reactions is not None or k not in REACTION_TOOLS) and (corrections or k not in CORRECTION_TOOLS) and (pages or k not in PAGE_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (workshop is not None or k not in DESIGN_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (missions is not None or k not in MISSION_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (own_jobs or k not in OWN_JOB_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
         *([f"The other computer, for other_computer: {other}."] if other else []),
         *([f"What the user has shown you how to do, for shown_task: {shown}."] if shown else []),
         *([f"The user's lists, for track: {trackers}."] if trackers else []),
+        *([f"The missions there are, for mission: {missions}."] if missions else []),
+        *([f"The user's little tools, for little_tool: {gadgets}."] if gadgets else []),
+        *([f"The user's designs, for design_3d: {workshop}."] if workshop else []),
         "",
         "Rules:",
         "- Every action in the list works here, with the user's own apps: Spotify plays any song there is. Never say you need access,",
@@ -646,7 +665,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
            "  filling in forms, finding something on a page), and for questions",
            "  about what is on screen. Open the app first if you know which one, then one use_screen, last,",
            "  for the rest. For email and the calendar, use their own actions instead."] if screen else []),
-        *(["- Anything done with files and folders goes by file_move, file_job or open_file, never by use_screen, type_text or",
+        *(["- Anything done with files and folders goes by file_move, file_job, edit_media or open_file, never by use_screen, type_text or",
            "  press_keys, however many steps that takes. If none of them can do it, say so."] if file_moves else []),
         *(["- use_screen is done on a monitor of your own, out of the user's way. When the job is about something",
            "  already open in front of the user (\"click the blue button\", \"scroll down\", \"fill in this form\"), give",
@@ -725,6 +744,8 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
         lines += [repeats, ""]
     if one_jobs:
         lines += [one_jobs, ""]
+    if reactions:
+        lines += [reactions, ""]
     if later:
         lines += [later, ""]
     if memory:
@@ -833,6 +854,7 @@ class ActionRunner:
         self.reminders = None  # a Reminders, set by Brain
         self.repeats = None  # a Repeats (repeats.py), set by Brain
         self.one_jobs = None  # a OneJobs (one_job.py), likewise
+        self.reactions = None  # a Reactions (reactions.py), likewise
         self.shown = None  # a Shown (shown.py), likewise
         self.at_work = False  # steps are being carried out now, so what the mouse and keyboard do is him
         self.touched_at = 0.0  # when he last typed, pressed or clicked something himself
@@ -851,6 +873,8 @@ class ActionRunner:
         self.messages = None  # a Messages (messages.py), set by Brain
         self.replies = None  # a Replies (replies.py), likewise
         self.inbox = None  # an Inbox (inbox.py), likewise
+        self.friend_tricks = None  # a FriendTricks (friend_tricks.py), the same
+        self.people = None  # a People (people.py), likewise
         self.gather = None  # a Gather (gather.py), the same
         self.answers = None  # an Answers (get_answer.py), the same
         self.later = None  # a Later (later.py), set by Brain
@@ -862,10 +886,13 @@ class ActionRunner:
         self.trips = None  # a Trips (trips.py), set by Brain
         self.leaving = None  # a Leaving (leaving.py), likewise
         self.orders = None  # an Orders (orders.py), likewise
+        self.missions = None  # a Missions (missions.py), likewise
         self.trackers = None  # a Trackers (trackers.py), likewise
         self.pictures = None  # a Pictures (pictures.py), set by Brain
         self.solids = None  # a Solids (solids.py), likewise
+        self.workshop = None  # a Workshop (workshop.py), likewise
         self.globe = None  # a Globe (globe.py), likewise
+        self.gadgets = None  # a Gadgets (gadgets.py), likewise
         self.playlists = None  # a PlaylistMaker (playlist_maker.py), likewise
         self.file_jobs = None  # a FileJobs (file_jobs.py), set by Brain
         self.file_moves = None  # a FileMoves (file_moves.py), the same way
@@ -895,6 +922,8 @@ class ActionRunner:
         self._sent_before = None  # the last email sent before it was written, to tell whether it has gone
         self.replied_to = ""  # what the last reply was found by
         self.redoing = False  # the plan being run answers a change to it, so rewrite it in place
+        self.taste = NoTaste()  # learns from what becomes of his drafts (taste.py), set by Brain
+        self.rewording = ""  # the user's words for that change, until the message it is about is written again
         self.misheard: list[str] = []  # names this request has just put right (heard_names.py), set by main
         self._confirmed: tuple[float, str] = (0.0, "")  # the last yes, and when
         self.last_draft = ""  # the email Jarvis last drafted, so a change request can redo it
@@ -1293,6 +1322,7 @@ class ActionRunner:
             return
         if now:
             self.last_draft = _as_text(now["to"], now["subject"], now["body"])
+            self.taste.left_as("email", now["body"])
 
     def _wrote(self, email: str):
         self.last_draft, self.drafted_at = email, time.time()
@@ -1343,11 +1373,27 @@ class ActionRunner:
         last = self._last_sent()
         try:
             said = self.outlook.send_draft()
+            self.left_by_hand()
             if self.later:
                 self.later.went("email")
             return said
         finally:
             noted.sent(self, last)
+
+    def left_by_hand(self):
+        """The email has gone, or is set to: see what the user had changed in it themselves."""
+        pair = getattr(self.outlook, "by_hand", None)
+        if isinstance(pair, tuple):
+            self.outlook.by_hand = None
+            try:
+                self.taste.by_hand("email", pair[2], *pair[:2])
+            except Exception as e:  # it has gone: a failure here mustn't sound as if it hadn't
+                self.trace.append({"note": f"couldn't note what was changed in it: {e}"})
+
+    def reworded(self) -> str:
+        """What the user said to have a message put another way, for the first one written after it. "" for a new one."""
+        said, self.rewording = self.rewording, ""
+        return said
 
     def _email_leaving(self) -> Leaving:
         """Whom the email about to go is to, and its subject."""
@@ -1690,6 +1736,13 @@ class ActionRunner:
     def run(self, plan: Plan, start: int = 0) -> str:
         """Carry out the plan and return what Jarvis should say.
         start: the first step to do, when carrying on after a question."""
+        if any(a.tool == "edit_media" for a in plan.actions):
+            from ..media_words import forbidden
+
+            if forbidden(plain(self.heard)):
+                return media_edits.REFUSAL
+            if len(plan.actions) != 1 or plan.later or plan.held or plan.round != 1:
+                return "Ask me for just the edits together, then tell me what to do with the copy."
         self._sign_as = plan.sign_as
         if not any(a.tool in ("email_draft", "email_reply") for a in plan.actions):
             self.signer.hear(plan.sign_as, self.heard)  # "always sign my emails Mo", with no email to write
@@ -2200,6 +2253,20 @@ class ActionRunner:
             if self.solids is None:
                 raise ActionError("Showing things in 3D is switched off in my settings.")
             return "data", self.solids.act(a.target, a.text)
+        if t == "little_tool":
+            if self.gadgets is None:
+                raise ActionError("Building little tools is switched off in my settings.")
+            try:
+                return "data", self.gadgets.act(a.target, a.to, a.text)
+            except ValueError as e:
+                raise ActionError("I didn't catch what to do with that tool.") from e
+        if t == "design_3d":
+            if self.workshop is None:
+                raise ActionError("My workshop is switched off in my settings.")
+            try:
+                return "data", self.workshop.act(a.target, a.to, a.text)
+            except ValueError as e:
+                raise ActionError("I didn't catch what to do with that design.") from e
         if t == "globe":
             if self.globe is None:
                 raise ActionError("The globe is switched off in my settings.")
@@ -2211,6 +2278,12 @@ class ActionRunner:
             if self.display is not None and self.playlists.card:
                 self.display.put_up(**self.playlists.card)
             return "data", said
+        if t == "edit_media":
+            if self.file_jobs is None:
+                raise ActionError("Working on your files is switched off in my settings.")
+            if a.to or a.subject or a.count or a.files:
+                raise ActionError(media_edits.INVALID)
+            return "data", self.file_jobs.edits.act(a.target, a.text, self)
         if t == "file_job":
             if self.file_jobs is None:
                 raise ActionError("Working on your files is switched off in my settings.")
@@ -2264,6 +2337,13 @@ class ActionRunner:
             if self.display is not None and self.errands.card:
                 self.display.put_up(**self.errands.card)
             return kind, said
+        if t == "mission":
+            if self.missions is None:
+                raise ActionError("Mission mode needs Claude, and it isn't set up on this PC.")
+            try:
+                return self.missions.act(a.target, a.text, list(self.brain.history) if self.brain else ())
+            except ValueError as e:
+                raise ActionError("I didn't catch what to plan.") from e
         if t in ("use_skill", "use_plugin"):
             theirs, one = (self.skills, "skill") if t == "use_skill" else (self.plugins, "plugin")
             if theirs is None:
@@ -2372,6 +2452,10 @@ class ActionRunner:
             if self.inbox is None:
                 raise ActionError("Sorting your inbox is switched off in my settings.")
             return self.inbox.act(a)
+        if t in PEOPLE_TOOLS:
+            if self.people is None:
+                raise ActionError("Telling you about people before you see them is switched off in my settings.")
+            return self.people.act(a)
         if t in GATHER_TOOLS:
             if self.gather is None:
                 raise ActionError("Finding a time with other people is switched off in my settings.")
@@ -2441,6 +2525,7 @@ class ActionRunner:
             gone = again and self.draft_sent()
             msg = self._with_files(ol.draft(a.to, a.subject, body, again, *show), files)
             self._wrote(_as_text(a.to, a.subject, body))
+            self.taste.wrote("email", a.to, body, self.heard if again else "")
             return self._maybe_send(f"The first one has already gone, so this is a new email. {msg}" if gone else msg, at, show=bool(show))
         if t == "email_reply":
             at = self._when(a.subject)
@@ -2454,6 +2539,7 @@ class ActionRunner:
             msg = self._with_files(ol.reply(a.target, body, a.count == 1, again), files)
             self.replied_to = a.target
             self._wrote(f"A reply to the newest email matching: {a.target}\n\n{body}")
+            self.taste.wrote("email", a.target, body, self.heard if again else "")
             return self._maybe_send(msg, at)
         if t == "email_attach":
             if a.text.strip().lower() == "remove":
@@ -2476,6 +2562,13 @@ class ActionRunner:
             names = [p.name for p in saved]
             what = names[0] if len(names) == 1 else f"{len(names)} files, {', '.join(names[:-1])} and {names[-1]}," if len(names) < 5 else f"{len(names)} files"
             return "data", f"Saved {what} to your Downloads, from the email {whose}."
+        if t == "when_happens":
+            if self.reactions is None:
+                raise ActionError("Doing things when something happens is switched off in my settings.")
+            kind, said = self.reactions.act(a)
+            if self.display is not None and self.reactions.card:
+                self.display.put_up(**self.reactions.card)
+            return kind, said
         if t == "one_job" or t == "do_later" and self.one_jobs is not None:
             if self.one_jobs is None:
                 raise ActionError("Doing jobs at a later time is switched off in my settings.")
@@ -2560,12 +2653,13 @@ class ActionRunner:
             self.saved.job_said = r.text
         self._screen_left = "stopped" if r.kind == "stopped" else "stuck" if getattr(r, "stuck", False) else ""
         if r.kind != "ask":
-            changed = " If it isn't done the way you showed me any more, say \"watch me\" and show me again." if guide and self._screen_left == "stuck" else ""
+            changed = "" if not guide or self._screen_left != "stuck" else " If it's done another way on your computer, say \"watch me\" and show me yours." if guide.friend else \
+                " If it isn't done the way you showed me any more, say \"watch me\" and show me again."
             return "data", r.text + changed
         # A yes carries on from here, and covers only the step that was asked about.
         window = getattr(getattr(self.screen, "_on", None), "front_window", str)()  # on his own monitor, if the job is done there
         return "ask", self._ask(r.text, lambda: self._use_screen(goal, r.label, r.history, job, guide, what, aside)[1], themselves=hands_in(r.label, f"{what} {goal}", str(window)),
-                                about=f"Working on the screen, on this job: {what or goal}\nYou asked: {r.text}", allow="screen",
+                                about=f"Working on the screen, on this job: {what or goal}\nYou asked: {r.text}", allow="" if guide and guide.friend else "screen",  # nobody but the user says yes to a friend's trick
                                 detail=f"{r.text}\nThe job, in the words of the model that planned it: {what or goal}\nThe window in front: {self._front_title()}\nThe last things done there: {'; '.join(map(str, (r.history or [])[-6:]))}")
 
     def _front_title(self) -> str:
@@ -2585,7 +2679,8 @@ class ActionRunner:
 
     def power_asked(self, text: str) -> Action | None:
         """The action for "shut down the PC in half an hour", "cancel the shutdown" and the like, with no model call."""
-        return next(filter(None, (power.asked(t, self.power.now()) for t in (text, plain(text)))), None)
+        a = next(filter(None, (power.asked(t, self.power.now()) for t in (text, plain(text)))), None)
+        return None if a and a.text == "after" and self.reactions and self.reactions.watch() else a  # "when the render finishes": a model knows what to watch
 
     def _send_open(self, at: datetime | None = None) -> tuple[str, str] | None:
         """ "Send it" with no question waiting: a repeat of one just sent, or an email open on screen,

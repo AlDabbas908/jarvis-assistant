@@ -670,6 +670,14 @@ def answers(tmp_path, monkeypatch):
     return SimpleNamespace(brain=brain, did=did, main=jmain, do=jmain._computer_answers(brain, jmain.NullBus()))
 
 
+def test_a_private_card_stays_private_on_the_way(world):
+    from jarvis.conversation import hidden
+
+    world.mac.replies = {"brief me on Omar": {"said": "Omar: zqcourt", "private": True, "card": {"title": "Omar", "text": "zqcourt", "private": True}}}
+    world.pc.say("ask the Mac to brief me on Omar")
+    assert world.pc.other.card["private"] and "zqcourt" not in hidden(world.pc.other.card["text"])
+
+
 def test_a_request_from_there_is_answered_and_nobody_here_was_asked(answers):
     got = answers.do("what's 15 percent of 240")
     assert got["said"] == "36." and not got["asking"] and not got["private"]

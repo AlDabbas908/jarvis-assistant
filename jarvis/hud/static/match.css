@@ -1,0 +1,48 @@
+/* His right-hand column has room for the score above the quick requests or a card. */
+#match {
+  position: relative; isolation: isolate; width: min(100%, 354px); min-width: 0; justify-self: center; align-self: start;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto; text-align: center;
+  padding: 13px 0 12px; background: radial-gradient(ellipse at 50% 0, var(--wash), transparent 72%);
+  border-block: 1px solid; border-image: linear-gradient(90deg, transparent, var(--rule) 15%, var(--theme), var(--rule) 85%, transparent) 1;
+  font-variant-numeric: tabular-nums; color: var(--ink);
+}
+#match .match-side { display: grid; grid-template-rows: subgrid; grid-row: 1 / 4; min-width: 0; align-items: center; position: relative; }
+#match-home { grid-column: 1; }
+#match-away { grid-column: 2; }
+#match bdi { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding: 0 5px; font-size: clamp(16px, 1.2vw, 20px); line-height: 1.16; font-weight: 550; }
+#match bdi::before { content: ""; display: inline-block; width: .42em; height: .42em; transform: rotate(45deg); vertical-align: .13em; margin-inline-end: .52em; background: var(--kit); box-shadow: 0 0 8px color-mix(in srgb, var(--kit) 55%, transparent); }
+#match strong { font-size: clamp(40px, 3.6vw, 56px); font-weight: 530; line-height: 1.28; font-stretch: 105%; text-shadow: 0 0 20px var(--wash); }
+#match-time { grid-area: 2 / 1 / 3 / 3; place-self: center; max-width: 33%; color: var(--theme); font-size: 16px; font-weight: 540; line-height: 1.15; }
+#match[data-phase="live"] #match-time { font-size: 21px; }
+#match p { color: var(--soft); font-size: 15px; line-height: 1.3; padding: 0 4px; align-self: start; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+#match .match-side::after { content: ""; position: absolute; z-index: -1; inset: -45px -28px; pointer-events: none; opacity: 0; background: radial-gradient(closest-side, #ffb04b55, #ff9c3020 46%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not([data-game]) #match .goal::after { animation: match-warm 4.8s ease-in-out; }
+  body:not([data-game]) #match .goal strong { animation: match-number 3.6s ease-in-out; }
+}
+@keyframes match-warm { 0%, 100% { opacity: 0; } 32%, 44% { opacity: 1; } }
+@keyframes match-number { 0%, 100% { transform: scale(1); } 36% { transform: scale(1.09); color: #fff2cd; text-shadow: 0 0 25px #ffb84da1; } }
+.wallpaper #match, .party #match, [data-show] #match, .dead #match, .dying #match { display: none; }
+@media (min-width: 1001px) {
+  body:not(.centre, .on-mission) .scene:has(> #match:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); row-gap: 16px; }
+  body:not(.centre, .on-mission) .scene:has(> #match:not([hidden])) > :is(.today, .self) { grid-row: 1 / 3; }
+  body:not(.centre, .on-mission) .scene:not(.showing) #match { grid-area: 1 / 3; justify-self: end; margin-top: clamp(10px, 4vh, 54px); }
+  body:not(.centre, .on-mission) .scene:not(.showing):has(> #match:not([hidden])) .quick { grid-area: 2 / 3; --fall: 8px; }
+  body:not(.centre, .on-mission) .scene.showing #match { grid-area: 1 / 2; }
+  body:not(.centre, .on-mission) .scene.showing:has(> #match:not([hidden])) .stage { grid-area: 2 / 2; overflow-y: auto; }
+  /* On his wall, and over a mission's map, it is one line above him. */
+  :is(.centre, .on-mission) #match { width: min(100%, 460px); grid-template: auto / minmax(0, 1fr) auto minmax(0, 1fr); gap: 0 14px; align-items: baseline; padding: 5px 0 6px; z-index: 1; }
+  :is(.centre, .on-mission) #match .match-side { grid-area: 1 / 1; display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; }
+  :is(.centre, .on-mission) #match #match-away { grid-column: 3; flex-direction: row-reverse; }
+  :is(.centre, .on-mission) #match #match-time { grid-area: 1 / 2; max-width: none; font-size: 17px; }
+  :is(.centre, .on-mission) #match strong { font-size: 26px; line-height: 1.2; }
+  :is(.centre, .on-mission) #match bdi { display: block; min-width: 0; font-size: 17px; padding: 0; text-overflow: ellipsis; white-space: nowrap; }
+  :is(.centre, .on-mission) #match p { display: none; }
+  .centre #match { grid-area: 1 / 2 / 2 / 3; justify-self: center; align-self: start; }
+  .on-mission #match { position: absolute; top: 0; left: 31%; right: 28%; margin: 0 auto; }
+  .centre .scene:has(> #match:not([hidden])) .self, .on-mission .scene:has(> #match:not([hidden])) .self { padding-top: 48px; }
+  .centre .scene.showing:has(> #match:not([hidden])) .core-spot { width: min(46%, 19vh); }
+}
+@media (max-width: 1000px) {
+  #match { order: -2; justify-self: center; margin: 12px 0 0; }  /* above him, or it would be off the bottom of a small window */
+}

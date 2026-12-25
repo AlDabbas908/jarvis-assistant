@@ -94,6 +94,24 @@ def _sound_mapper(sd) -> int | None:
         return None
 
 
+class Voiced(str):
+    """A line of the council's (council.py), in the voice of whoever says it, whoever has the voice otherwise."""
+    pause = 0  # in one piece
+
+    def __new__(cls, text: str, who: str, guise=None, *, name: str = "", first: bool = False, verdict: bool = False, asking: bool = False, before: float = 0.0, by=None):
+        """guise: None for his own voice. first: they begin to speak with it. before: seconds of silence in front. by: as in interpreter.Line."""
+        line = super().__new__(cls, text)
+        line.who, line.guise, line.name, line.first, line.verdict, line.asking, line.before, line.by = who, guise, name, first, verdict, asking, before, by
+        line.origin = str(text)  # as it was written, whatever it is said as
+        return line
+
+    def but(self, text: str, by=None) -> "Voiced":
+        """The same, in other words."""
+        line = Voiced(text, self.who, self.guise, name=self.name, first=self.first, verdict=self.verdict, asking=self.asking, before=self.before, by=by or self.by)
+        line.origin = self.origin
+        return line
+
+
 class StreamingSpeaker:
     """Base class: synthesises the next sentence while the current one plays.
 
@@ -124,6 +142,7 @@ class StreamingSpeaker:
         self.last_interrupted = False
         self.recent: deque[str] = deque(maxlen=3)  # the last sentences played, to recognise an echo of them
         self.arabic = None  # the voice for sentences in Arabic (arabic_voice.py)
+        self.manner = None  # gives (pace, loudness) for his next sentence, 1 being as usual: how the user sounds, and how late it is (mood.py)
         self.guise = None  # someone else's voice in place of his own (friday.Voice, ultron.Voice)
         self._making = threading.Lock()  # one sentence at a time, though the phone (phone.py) may want one too
         self.now_saying = ""  # the sentence being played, so an interrupted answer can be picked up again
@@ -134,7 +153,11 @@ class StreamingSpeaker:
 
     def become(self, guise):
         """Speak in another voice from the next say() on. None: his own again."""
-        self.guise = guise if guise is None or self.has(guise.kokoro) else getattr(guise, "stand_in", guise)
+        self.guise = self._can_be(guise)
+
+    def _can_be(self, guise):
+        """That voice, or what stands in for it where this speaker hasn't got it."""
+        return guise if guise is None or self.has(guise.kokoro) else getattr(guise, "stand_in", guise)
 
     def take_voice(self, voice: str = "", speed: float = 0) -> bool:
         """His own voice and pace from the next sentence on. False if it isn't one this speaker has."""
@@ -157,14 +180,23 @@ class StreamingSpeaker:
         """Whether there is a voice by that name to speak with."""
         return False
 
+    def _manner(self, sentence) -> tuple[float, float]:
+        if self.manner is None or hasattr(sentence, "sound") or isinstance(sentence, Sample):  # not his talking to them
+            return 1.0, 1.0
+        pace, loudness = self.manner()
+        return (1.0 if hasattr(sentence, "pause") else pace), loudness  # what he reads aloud goes at the pace they chose
+
     def _made(self, sentence: str, pace: float) -> np.ndarray:
         if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)
             return sentence.sound(self.sample_rate)
         if type(sentence) is str:  # his own words. What he reads out, or passes on, is left as it was written
             sentence = known_as.said(corrections.addressed(sentence))
+        elif isinstance(sentence, Voiced):
+            sentence = sentence.but(known_as.said(corrections.addressed(str(sentence))))
+            sentence.guise = self._can_be(sentence.guise)
         elif getattr(sentence, "by", None) is not None:  # the same in another language, which it still has to know
             sentence = type(sentence)(known_as.said(str(sentence)), sentence.by)
-        guise = self.guise
+        guise = sentence.guise if isinstance(sentence, Voiced) else self.guise
         with self._making:
             if ARABIC.search(sentence):
                 if not (self.arabic and self.arabic.ready):
@@ -249,7 +281,12 @@ class StreamingSpeaker:
                 if self.muted() or silent.is_set():
                     continue  # still read to the end, as the HUD shows a streamed answer from here
                 try:
-                    audio = self._made(s, pace)
+                    faster, louder = self._manner(s)
+                    audio = self._made(s, pace * faster)
+                    if louder != 1.0:
+                        audio = np.asarray(audio, dtype=np.float32) * louder
+                    if getattr(s, "before", 0):
+                        audio = np.concatenate([np.zeros(int(self.sample_rate * s.before), dtype=np.float32), np.ravel(audio)])
                     if getattr(s, "pause", 0):
                         audio = np.concatenate([np.ravel(audio), np.zeros(int(self.sample_rate * s.pause), dtype=np.float32)])
                     put((s, audio))
@@ -444,7 +481,7 @@ class KokoroSpeaker(StreamingSpeaker):
         if isinstance(sentence, Sample):
             audio, _ = self.tts.create(str(sentence), voice=sentence.voice, speed=sentence.speed, lang=language(sentence.voice))
             return audio
-        guise = self.guise
+        guise = sentence.guise if isinstance(sentence, Voiced) else self.guise
         voice, lang = (guise.kokoro, getattr(guise, "lang", self.lang)) if guise and self.has(guise.kokoro) else (self.voice, self.lang)
         return self.synth_as(sentence, voice, lang, pace)
 
@@ -505,6 +542,8 @@ class SystemSpeaker:
                         self.on_sentence(sentence)
                     if began:
                         began(sentence)
+                    if isinstance(sentence, Voiced):  # there is only the one voice, so it says whose words they are
+                        sentence = str(f"{'The verdict' if sentence.verdict else sentence.name}: {sentence}" if sentence.first and not sentence.asking else sentence)
                     try:
                         self.engine.say(known_as.said(corrections.addressed(sentence)) if type(sentence) is str else sentence)
                         self.engine.runAndWait()
@@ -517,8 +556,9 @@ class SilentSpeaker:
 
     def say(self, text, began=None, pace: float = 1.0):
         if not isinstance(text, str):
-            for _ in text:  # let a stream run to its end
-                pass
+            for piece in text:  # let a stream run to its end
+                if began and isinstance(piece, Voiced):
+                    began(piece)  # so that the display follows who has the floor
 
 
 def make_speaker(voice_cfg: dict, resolve_path) -> object:

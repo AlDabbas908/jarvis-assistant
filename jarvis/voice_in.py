@@ -248,7 +248,7 @@ def rms(frame: np.ndarray) -> float:
 
 def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds: float = 20,
                      start_timeout: float = 6, prefix: list[np.ndarray] | None = None,
-                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0) -> np.ndarray | None:
+                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0, discard=None, cut_off=None) -> np.ndarray | None:
     """Record from now until the speaker pauses. Returns float32 audio, or None if nobody spoke.
 
     prefix: audio already heard (the start of a barge-in). Recording then carries straight
@@ -265,11 +265,13 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
     once half of max_seconds is used, not in the middle of a word at the end.
 
     stop: a function that is True once nobody needs to be listened to any more. It ends the wait, never someone's sentence.
+    discard: the listener has changed, e.g. a call started during a walkthrough. Drop even a partly recorded sentence.
 
     ends: a TurnEnd, which hears whether they have finished or are only thinking, and so how long to wait (turn_end.py).
     slack: seconds added to the pause, when people think longer.
 
-    Muting the microphone ends it at once, and what was said so far is thrown away.
+    cut_off: a function that is True once the user has clicked him to stop listening.
+    That and muting the microphone end it at once, and what was said so far is thrown away.
     """
     if ends:
         ends.begin()
@@ -287,7 +289,7 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
         audio, started = recent[-3:], False  # lead-in; the next loud frame starts the recording
     quiet, waited = 0, 0
     for frame in mic.frames():
-        if muted():
+        if muted() or discard and discard() or cut_off and cut_off():
             return None
         if stop and not started and stop():
             return None
@@ -834,6 +836,16 @@ class Transcriber:
     def plain(self, audio: np.ndarray) -> str:
         """What it sounds like without the names to listen out for."""
         return self._or_on_the_cpu(lambda: self._hear(audio, None))
+
+    def careful(self, audio: np.ndarray) -> str:
+        """On an open mic, don't turn a doubtful segment or a fragment of a longer sentence into a command."""
+        def hear():
+            segments, _ = self.model.transcribe(audio, beam_size=1, vad_filter=True, temperature=0.0, max_new_tokens=200)
+            parts = list(segments)
+            if not parts or any(not (s.avg_logprob >= -0.5 and s.no_speech_prob <= 0.35) for s in parts):
+                return ""
+            return not_noise(" ".join(s.text.strip() for s in parts).strip())
+        return self._or_on_the_cpu(hear)
 
     def _hear(self, audio: np.ndarray, hot: str | None, before: str = "") -> str:
         # One try only: with unclear audio Whisper otherwise starts over up to five times, more loosely each

@@ -22,6 +22,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import tricks
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
 from .actions.screen import Guide
@@ -60,6 +61,7 @@ _THINGS = r"(?:things |jobs |stuff )?"
 _LIST = re.compile(rf"what (?:have|did) i (?:shown?|taught|teach) you(?: (?:so far|to do|how to do|already))*|what (?:have you learn(?:ed|t)|did you learn|do you know how to do) (?:from|by) watching me|"
                    rf"(?:list|show me|tell me) (?:the |all the |what )?{_THINGS}i(?:'ve| have)? (?:shown|showed|taught) you(?: (?:so far|to do|how to do))*")
 _FORGET = re.compile(r"(?:forget|unlearn|delete) (?:how (?:to|i) |the way (?:to|i) )(?P<n>.+)")
+_FORGET_TRICK = re.compile(r"(?:forget|unlearn|delete|remove) (?:the |my )?(?P<n>.+) trick")
 _FORGET_LAST = re.compile(r"(?:forget|unlearn|delete) what i (?:just )?(?:showed|taught) you(?: just now)?")
 _CALL = re.compile(r"(?:no )?(?:call|name) (?:it|that|this|that one) (?P<n>.+?)(?: instead)?")
 _RENAME = re.compile(r"(?:rename|call) (?P<a>.+?) (?:to|as) (?P<b>.+)")
@@ -110,6 +112,8 @@ class Task:
     notes: list[str] = field(default_factory=list)  # what the user said about it while showing it
     made: str = ""
     runs: int = 0
+    friend: str = ""                                # who it came from, if the user didn't show it himself (tricks.py)
+    moves: list[dict] = field(default_factory=list) # and its steps as they were in the file, which `steps` are the words for
 
 
 @dataclass
@@ -131,6 +135,8 @@ class Shown:
         self.announce = lambda text, card=None: None  # says something by himself, once he stopped by himself
         self.busy = lambda: False               # his own hands are at work
         self.log = lambda **what: None
+        self.names = lambda: ()                 # people who are never to be named in what goes to a friend
+        self.folder = None                      # where a file for a friend goes. None: the user's Downloads
         self.called_at = lambda x, y: ("", "")
         self._go: _Go | None = None
         self._last: tuple[str, float] = ("", 0.0)
@@ -251,6 +257,9 @@ class Shown:
                 return f"You haven't shown me anything, {self.user}."
             self._which = ([x.id for x in self.items], self.clock())
             return f"Which one, {self.user}? {_and([x.name for x in self.items[-6:]])}."
+        m = _FORGET_TRICK.fullmatch(t)
+        if task := (self.named(m["n"]) or len(_words(m["n"]).split()) > 1 and self.like(m["n"])) if m else None:
+            return self._forget(task)
         for p, do in ((_FORGET, self._forget), (_STEPS, self._steps)):
             m = p.fullmatch(t)
             task = self.named(m["n"]) if m else None
@@ -273,7 +282,7 @@ class Shown:
     def _list(self) -> str:
         if not self.items:
             return f"Nothing yet, {self.user}. Say \"watch me\", do something once, and I'll do it for you after that."
-        self.card = {"title": "What you've shown me", "text": "\n".join(f"- **{t.name}**: {t.does}" for t in self.items)}
+        self.card = {"title": "What you've shown me" if not any(t.friend for t in self.items) else "What you and your friends have shown me", "text": "\n".join(f"- **{t.name}**: {t.does}" for t in self.items)}
         names = [t.name for t in self.items]
         return f"You've shown me {_count(len(names))}: {_and(names[-5:])}." if len(names) <= 5 else f"You've shown me {_count(len(names))}. The latest are {_and(names[-3:])}. They're all on your display."
 
@@ -317,6 +326,9 @@ class Shown:
         """What takes longer than an instant: writing down what he saw, or doing one of these."""
         if self.on:
             return Action("shown_task", target="done") if _DONE.fullmatch(said(text)) else None
+        given = self.given(text)
+        if given:
+            return Action("shown_task", target="share", text=given[0].name, to=given[1])
         task = self.wants(text)
         return Action("shown_task", target="do", text=task.name, to=text.strip()) if task else None
 
@@ -336,18 +348,78 @@ class Shown:
             return "data", self._forget(task)
         if do == "steps":
             return "data", self._steps(task)
+        if do == "share":
+            return self._share(task, a.to, hands)
         if self.on:
             raise ActionError(f"I'm still watching you, {self.user}. Say \"done\" first.")
+        heard = getattr(hands, "heard", "") or a.to  # what the user said, not a model
+        if task.friend and (missing := self._missing(task, heard)):
+            return "data", missing
         task.runs += 1
         self._save()
-        return hands._use_screen(self.goal(task, a.to or a.text), guide=self.guide(task), what=task.name)
+        return hands._use_screen(self.goal(task, heard if task.friend else a.to or a.text), guide=self.guide(task, heard), what=task.name)
 
-    def guide(self, task: Task) -> Guide:
+    def guide(self, task: Task, heard: str = "") -> Guide:
         n = len(task.steps)
-        return Guide(frozenset(task.programs), self.called_at, looks=min(60, 2 * n + 8), seconds=min(900, 60 + 25 * n))
+        looks, seconds = min(60, 2 * n + 8), min(900, 60 + 25 * n)
+        if task.friend:
+            return tricks.guide(task, heard, self.called_at, looks, seconds)
+        return Guide(frozenset(task.programs), self.called_at, looks=looks, seconds=seconds)
+
+    # ---------- to and from a friend (tricks.py, pipeline_files.py) ----------
+    def given(self, text: str) -> tuple[Task, str] | None:
+        """(which one, who to) if `text` wants one of these given to somebody."""
+        from .pipeline_files import to_share
+
+        for name, who in to_share(text):
+            if not name and self.items:  # "what I just showed you"
+                last = self._last[0] if self.clock() - self._last[1] < JUST_NOW else self.items[-1].id
+                return next((t for t in self.items if t.id == last), self.items[-1]), who
+            if task := self.like(name):
+                return task, who
+        return None
+
+    def like(self, name: str) -> Task | None:
+        """The one by this name, or the only one with all these words in its name: "the CAS trick"."""
+        words = set(_words(name).split())
+        near = [t for t in self.items if words and words <= set(_words(t.name).split())]
+        return self.named(name) or (near[0] if len(near) == 1 else None)
+
+    def _share(self, task: Task, who: str, hands) -> tuple[str, str]:
+        from .pipeline_files import NotThis, _downloads, give
+
+        try:
+            text, trick = tricks.written(task, self.ask, list(self.names()))
+            unsure = tricks.look_over(trick)
+            said, self.card, asks = give(text, tricks.ENDING, trick.name, tricks.listed(trick), who, self.folder or _downloads(), hands, self.user, f"Look these over first, as I can't tell if they're private: {_and(unsure[:5])}." if unsure else "")
+        except NotThis as e:
+            raise ActionError(f"I can't put {task.name} in a file, {self.user}: {e}.") from None
+        except OSError as e:
+            raise ActionError(f"I couldn't save it, {self.user}. {e.__class__.__name__}.") from None
+        return "ask" if asks else "data", said
+
+    def take_in(self, trick, friend: str) -> str:
+        """Keep a friend's trick, once the user has said yes to it."""
+        with self._lock:
+            self.items.append(Task(uuid.uuid4().hex[:8], trick.name, f"From {friend}. It {trick.does()}.", trick.steps, trick.programs, trick.presses,
+                                   made=self.now().isoformat(timespec="minutes"), friend=friend, moves=trick.moves))
+            self._last = (self.items[-1].id, self.clock())
+            self._save()
+        blanks = trick.blanks
+        return f"Added, {self.user}. Say \"{trick.name}\"" + (f", with {_and(blanks)}," if blanks else "") + " and I'll do it."
+
+    def _missing(self, task: Task, heard: str) -> str:
+        """What to say if a friend's trick needs to be told something and nothing but its name was said."""
+        blanks = tricks.Trick(task.name, task.programs, task.moves).blanks
+        said_ = _DO.sub("", _LIKE_THAT.sub("", said(heard)), count=1) if heard else ""
+        if not blanks or not (_alike(_words(said_), _words(task.name)) or _alike(_words(heard), _words(task.name))):
+            return ""
+        return f"For that I need {_and(blanks)}, {self.user}. Say it all at once: {task.name} with, and then what it should be."
 
     def goal(self, task: Task, words: str = "") -> str:
         now = self.now()
+        if task.friend:
+            return tricks.goal(task, words, _day(now))
         made = datetime.fromisoformat(task.made) if task.made else now
         return "\n".join([
             f"{_sentence(task.name)} Do it the way the user showed you on {_day(made)}. Today is {_day(now)}. What they did, in order:",
@@ -443,7 +515,7 @@ class Shown:
     # ---------- told elsewhere ----------
     def about(self) -> str:
         """For the prompts: what he has been shown, by name. "" if nothing."""
-        return "; ".join(t.name for t in self.items[-30:])
+        return "; ".join(f'"{t.name}"' if t.friend else t.name for t in self.items[-30:])
 
     def close(self):
         self.drop()

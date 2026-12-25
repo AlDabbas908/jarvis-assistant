@@ -10,7 +10,8 @@ at the keyboard. It stays on this computer, in workspace/.jarvis_open.json, for 
 computers share, and no model is asked.
 
 `listeners` hear of each different thing that comes to the front, for whatever else wants to know (habits.py), and None when
-it is something that isn't noted. `tally` is told how long each has been in front, for "where did my day go?" (my_day.py).
+it is something that isn't noted. `tally` is told how long each has been in front, for "where did my day go?" (my_day.py), and
+`history` what each was, for "what was that site I saw on Tuesday?" (had_open.py).
 """
 from __future__ import annotations
 
@@ -98,7 +99,7 @@ _TELL = [re.compile(p + _WHEN) for p in (
     r"what did i have (?:open|up)")]
 _DOING = re.compile(r"what was i doing" + _WHEN.removesuffix("?"))  # with no day, it may be about anything
 _AGAIN = re.compile(r"(?:yes |yeah |ok |okay |sure )?(?:please )?(?:(?:re-?)?open|bring|put|get|pull) (?:it|them|that|those|everything|all of (?:it|them))(?: all)?(?: (?:back(?: up)?|up|again|for me))*|(?:yes |yeah )?bring (?:it|them) all back")
-_LOG = r"(?:what (?:i(?:'ve| have)? (?:had |have )?(?:open|opened|had open|was working on|had up)|was open)|the (?:files|pages|things)(?: and pages)? i (?:open|opened|had open))"
+_LOG = r"(?:what (?:i(?:'ve| have)? (?:had |have )?(?:open|opened|had open|was working on|had up)|was open)|the (?:files|pages|things|(?:web ?)?sites)(?: and pages)? i (?:open|opened|had open|visit|visited|was on|looked at|saw))"
 _FORGET = re.compile(rf"(?:forget|delete|erase|clear|wipe) (?:all (?:of )?)?{_LOG}(?: (?:yesterday|today|before))?")
 _OFF = re.compile(rf"(?:stop|quit|don't|do not) (?:keep(?:ing)? (?:track|a (?:list|record)|note) of|track(?:ing)?|watch(?:ing)?|remember(?:ing)?|record(?:ing)?|not(?:e|ing)) {_LOG}(?: any ?more)?")
 _ON = re.compile(rf"(?:start|resume|go back to|you can)(?: (?:start|again))? (?:keep(?:ing)? (?:track|a (?:list|record)|note) of|track(?:ing)?|watch(?:ing)?|remember(?:ing)?|record(?:ing)?) {_LOG}(?: again)?")
@@ -297,6 +298,7 @@ class WhatsOpen:
         self.eyes, self.file, self.user, self.days, self.clock, self.booted = eyes, file, user, days, clock, booted
         self.listeners: list = []       # called as fn(thing, when), a Thing or None and a datetime, on the watcher's thread
         self.tally = None               # a MyDay, which adds up the time; set by Brain
+        self.history = None             # a HadOpen, which keeps it for longer; set by Brain
         self.away = lambda: False       # set by main
         self.playing = lambda: False    # a game is on
         self.off = False                # by voice; config.yaml can turn all of this off
@@ -328,6 +330,8 @@ class WhatsOpen:
         self._closed.set()
         if self.tally:
             self.tally.save()
+        if self.history:
+            self.history.close()
         with self._lock:
             if self.sessions and not self.off:
                 self._write()
@@ -354,8 +358,13 @@ class WhatsOpen:
                 self._tell(None, now)
                 return
             new = False
+            dropped = self.history and self.history.just_dropped(seen.thing)
+            if dropped:
+                return
             if seen.thing.kind != "app":
                 new = self._note(seen, windows, now, passed)
+                if self.history:
+                    self.history.saw(seen, now, passed)
             elif self.sessions and self._going_on(self.sessions[-1], now):
                 self._gone(self.sessions[-1], windows, None)
             if self.file and self.sessions and (new or now - self._written >= KEPT_SECONDS):
@@ -516,12 +525,33 @@ class WhatsOpen:
                 self.sessions, self._told, self._last = [], (), 0.0
                 if self.tally:
                     self.tally.forget()  # apps and websites; the games are the week's (week.py)
+                if self.history:
+                    self.history.forget()
             self.off = {"off": True, "on": False}.get(do, self.off)
             self._write()
         return {"forget": f"Forgotten, {self.user}. I've cleared what you had open.", "off": "I've stopped, and cleared what I had.",
                 "on": f"I'll keep track from now on, {self.user}, on this computer only."}[do]
 
+    def drop_things(self, which: set):
+        """Forget these, (kind, address or path) each, in every sitting."""
+        with self._lock:
+            for s in self.sessions:
+                s["things"] = [e for e in s["things"] if (e.get("kind"), e.get("key")) not in which]
+            self.sessions, self._told = [s for s in self.sessions if s["things"]], ()
+            self._write()
+
     # ---------- bringing it back ----------
+    def open_one(self, e: dict, ws) -> bool:
+        """Open one thing that was open some time (had_open.py). Whether it still was. Raises ActionError."""
+        ws._remember()
+        w = self._open_already(e, ws.desktop.windows(), {})
+        if w and e["kind"] == "page" and (p := self.eyes.desktop.page(w)) and p.title != e["title"]:
+            w = None  # in a tab behind another, which can't be brought forward
+        still = w is not None
+        w = w or self._reopen([{**e, "spot": {"path": e.get("path", "")}}], ws)
+        ws.desktop.use(w.id)
+        return still
+
     def _open_already(self, e: dict, windows: list, pages: dict):
         """The window `e` is in now, or None. pages: what each browser window was seen to show, so each is looked at once."""
         if e["kind"] == "page":

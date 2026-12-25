@@ -202,7 +202,7 @@ def test_page_can_open_panels_and_fetch_the_picture():
         assert post({"do": "show", "panel": "nope"}) == 400 and post([]) == 400
         assert post({"do": "hide", "panel": "weather"}, Origin="https://evil.example") == 403
         assert json.loads(urllib.request.urlopen(url + "api/info").read())["stage"]["panels"] == ["weather"]
-        assert json.loads(urllib.request.urlopen(url + "api/lists").read()) == {"timers": [], "pipelines": [], "events": None, "usage": [], "needs": {"items": [], "sure": False}, "try": None}
+        assert json.loads(urllib.request.urlopen(url + "api/lists").read()) == {"timers": [], "pipelines": [], "events": None, "usage": [], "needs": {"items": [], "sure": False}, "try": None, "centre": None}
         hud.stage.frame = b"\xff\xd8x"
         assert urllib.request.urlopen(url + "api/view.jpg").read() == b"\xff\xd8x"
         for f in ("saira.woff2", "markdown.js", "panels.js", "core.js", "sky.js", "demo.js"):

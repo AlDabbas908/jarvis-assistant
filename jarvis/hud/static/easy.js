@@ -64,7 +64,7 @@ window.Easy = (() => {
   function told(ev) {
     if (ev.event === "caption") {
       clearTimeout(gone);
-      $("said-who").textContent = core.host === "jarvis" ? "" : here();
+      $("said-who").textContent = Council.who ? named(Council.who) : core.host === "jarvis" ? "" : here();
       $("said-text").textContent = ev.text;
     }
     if (ev.event === "voice" && !ev.on) { clearTimeout(gone); gone = setTimeout(() => { $("said-who").textContent = $("said-text").textContent = ""; }, 3000); }
@@ -95,7 +95,7 @@ window.Easy = (() => {
 
   /* The parts of the screen, in the order F6 goes through them: what he is showing first, as that is what is new. */
   function parts() {
-    const all = [$("ask"), $("leaving"), $("party-question"), ...document.querySelectorAll(".stage .panel"), $("quick"), $("today"), document.querySelector(".self"), $("helpers"), document.querySelector(".top"), $("shelf")];
+    const all = [$("ask"), $("leaving"), $("party-question"), ...document.querySelectorAll(".stage .panel, .wall .tile"), $("quick"), $("today"), document.querySelector(".self"), $("helpers"), document.querySelector(".top"), $("shelf")];
     return all.filter((el) => el && seen(el) && (el.matches(".panel") || reach(el).length));
   }
   function part(step) {

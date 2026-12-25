@@ -21,6 +21,7 @@ writes the email, finds the file, messages your friend, plans your day or explai
 | "Good morning", "remind me to call mum at six", "every Sunday at 6, check my email", "when should I leave?" | [Your day](docs/day.md) |
 | "Quiz me on chemistry", "what do my notes say about ionic bonding?", "take notes on this lesson" | [School and studying](docs/school.md) |
 | "What does this error mean?", "show me how to turn on dark mode", "take apart a jet engine" | [His screen, and yours](docs/screen.md) |
+| "Walk me through making pancakes", "design me a phone stand", "make me a grade calculator", "follow the Madrid game" | [His screen, and yours](docs/screen.md) and [the rest](docs/more.md) |
 | "Play some jazz", "clean up my Downloads", "turn these into one PDF", "why is my PC slow?" | [Your computer](docs/computer.md) |
 | "When I say movie night, ...", "watch me do this", "use my slides skill on this" | [Teaching him](docs/computer.md#show-him-once) and [ChatGPT and Claude](docs/models.md) |
 

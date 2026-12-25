@@ -418,6 +418,6 @@ def make_always_allow(cfg, brain, ask: bool = True) -> AlwaysAllow:
     it = AlwaysAllow(brain, brain.services.ask_fn(MODELS, "always_allow") if ask else None, user=cfg.raw.get("user_name", "sir"))
     for theirs in filter(None, (brain.plugins,)):
         theirs.own_words, theirs.unasked = it.said, it.let_plugin
-    for jobs in filter(None, (brain.repeats, getattr(brain, "one_jobs", None))):
+    for jobs in filter(None, (brain.repeats, getattr(brain, "one_jobs", None), getattr(brain, "reactions", None))):
         jobs.own_words, jobs.unasked = lambda: " / ".join(it.said()), lambda: it.on
     return it

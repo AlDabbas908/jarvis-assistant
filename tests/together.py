@@ -59,6 +59,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.whats_open import Eyes, WhatsOpen
 
     brain.whats_open = ws.whats_open = WhatsOpen(Eyes(desk), file=folder / "open.json")
+    from jarvis.had_open import make_had_open
+
+    brain.use_had_open(make_had_open(brain.cfg, brain, brain.services))
     from jarvis.my_day import make_my_day
 
     brain.my_day = make_my_day(brain.cfg, brain, keep=False)
@@ -74,6 +77,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.corrections import Corrections
 
     brain.use_corrections(Corrections(folder / "corrections.json", no_model))
+    from jarvis.taste import Tastes
+
+    brain.use_taste(Tastes(folder / "taste.json", no_model))
     reading = test_aloud.aloud(folder, files=brain.files, vault=brain.vault)
     brain.use_aloud(reading)
     reading.show = brain.stage.reading
@@ -110,6 +116,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.lessons = test_lessons.make(folder / "school", opener=opened.append)[0]
     brain.lessons.stop = lambda: "Stopped."  # nothing is listened to here
+    import test_replays
+
+    brain.replays = test_replays.make(folder / "replays")[0]
+    brain.replays._go = lambda: None
     import test_vault_maker
 
     brain.use_vault_maker(test_vault_maker.make(folder / "vault maker")[0])
@@ -118,6 +128,13 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.use_maker(test_maker.make(folder / "maker")[0])
     brain.maker._go = lambda: None
+    import test_gadgets
+
+    brain.use_gadgets(test_gadgets.gadgets(folder / "gadgets", stage=brain.stage)[0])
+    brain.gadgets._go = lambda: None
+    import test_workshop
+
+    brain.use_workshop(test_workshop.make(folder / "workshop", stage=brain.stage))
     import test_shown
 
     brain.use_shown(test_shown.make(folder / "shown.json")[0])
@@ -132,6 +149,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.other_computer import OtherComputer
 
     brain.use_other(OtherComputer(brain.shared))
+    import test_friend_talk
+
+    brain.friend_talk = test_friend_talk.with_friends(hands, folder / "friends", "Mum", "Dad", now=TUESDAY)
     hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
     games = [{"Name": n, "AppID": f"steam://rungameid/{i}"} for i, n in enumerate(("Rocket League", "Stardew Valley", "Elden Ring"))]
     hands.pc.game_asked, hands.pc.game = lambda text: my_games.asked(text, games), lambda name: my_games.find(name, games)
@@ -170,6 +190,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.reports.github = test_github.signed_in()[0]
     brain.changes = brain.reports.changes = test_changes.changing(brain.reports, folder / "changes")
+    import test_fixes
+
+    brain._mend(test_fixes.waiting(folder / "fixes", hands.updates))  # one fix waits for a yes
     import test_leaving
 
     brain.leaving._drive, brain.leaving._find = test_leaving.Roads(), test_leaving.Map()  # or looking a place up goes to the internet

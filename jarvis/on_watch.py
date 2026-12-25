@@ -26,6 +26,7 @@ from .actions.pc import ActionError
 from .actions.runner import plain
 from .actions.screen import CELLS, FEW, MAX_WIDTH, OFF_LIMITS, STIRS, _same
 from .actions.screen import shrunk as shrink
+from .conversation import unkept
 from .mac import IS_MAC
 
 EVERY = 1.3              # seconds between looks at the window, on this computer
@@ -285,6 +286,7 @@ class OnWatch:
         self.resets = lambda: None        # when a used-up plan can be used again
         self.allowed = lambda detail, words: False  # whether "always allow" covers a grave button
         self.on_jobs = lambda: None
+        self.also = []  # called with a watch and what he saw once that has happened; True if that is seen to (reactions.py)
         self.card = None
         self.everything = False           # whether the last answer was to "what are you watching?", of anything
         self.awake = awake
@@ -626,7 +628,7 @@ class OnWatch:
                 if not self._told(w, what):
                     self._news(w, f"{_sentence(what)} That's {w['called']}, {self.user}.")
             else:
-                self._end(w, f"{_sentence(what)} That's what you had me watch {w['called']} for")
+                self._end(w, f"{_sentence(what)} That's what you had me watch {w['called']} for", tell=not any([a(w, unkept(_sentence(what))) for a in self.also]))
         elif sees == "asks":
             if not (got["covered"] and got["do"] != "none"):
                 return self._leave(w, what)
@@ -760,14 +762,17 @@ class OnWatch:
             w["left"] = [*w["left"], {"at": self._stamp(), "what": what}][-100:]
         self._news(w, f"{_sentence(what)} I've left that for you, {self.user}{', as ' + why if why else ''}. That's {w['called']}.")
 
-    def _end(self, w, why: str, *, bad: bool = False):
+    def _end(self, w, why: str, *, bad: bool = False, tell: bool = True):
         with self._lock:
             if w["state"] != "running":
                 return
             w.update(state="failed" if bad else "done", ended=self._stamp())
             self._live.pop(w["id"], None)
         named = "" if w["called"] in why else f" {w['called']}"
-        self._news(w, f"{why}{named}, {self.user}.{self._tally(w)}")
+        if tell:
+            self._news(w, f"{why}{named}, {self.user}.{self._tally(w)}")
+        else:
+            self._save()
         self.on_jobs()
 
     def _news(self, w, text: str):

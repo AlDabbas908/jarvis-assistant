@@ -349,6 +349,9 @@ _NOTES = {
     "search_youtube": _small(lambda a, said: f"looked up {a.target} on YouTube"),
     "pictures": _small(lambda a, said: f"showed you {'a video about' if a.text.startswith('video') else 'pictures of'} {a.target}"),
     "model_3d": _small(lambda a, said: f"showed you {a.target} in 3D"),
+    "mission": _small(lambda a, said: "looked at your mission" if a.target in ("show", "status", "close") else "worked on your mission"),
+    "little_tool": lambda hands, a, said, was: None,  # deeds_kept.py sees what was built, changed or deleted
+    "design_3d": lambda hands, a, said, was: None,  # deeds_kept.py sees what was designed, changed or deleted
     "globe": _small(lambda a, said: f"showed you {a.target} on the globe" if a.target else "showed you the globe"),
     "own_chrome": _small(lambda a, said: f"opened {a.target.strip() or 'a page'} in my own Chrome"),
     "lock_pc": _small(lambda a, said: "locked the PC"),

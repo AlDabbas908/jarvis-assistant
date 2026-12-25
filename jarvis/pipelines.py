@@ -32,13 +32,13 @@ from .actions.runner import TOOLS, Action, plain, tidy
 FIELDS = ("target", "text", "to", "subject", "count")
 # Written or dated afresh every time, so never replayed word for word.
 WRITTEN = {"hand_in", "email_draft", "email_reply", "calendar_add", "calendar_change", "calendar_delete", "calendar_free", "calendar_find", "reminder", "show_card", "project_ask", "project_send",
-           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "file_move", "saved_check", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "inbox_sort", "find_time", "get_answer", "research", "use_skill", "errand", "use_plugin", "repeat", "one_job", "send_later", "orders", "track", "take_correction", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "globe", "shown_task", "other_computer"}
+           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "edit_media", "file_move", "saved_check", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "research", "use_skill", "errand", "use_plugin", "repeat", "one_job", "when_happens", "send_later", "orders", "track", "take_correction", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "design_3d", "little_tool", "globe", "mission", "shown_task", "other_computer"}
 # Everyday jobs whose words are new each time. One pipeline each, whatever the topic: what is worth
 # learning is how the user likes them done.
 HABITS = {"email_draft": "sending an email", "email_reply": "replying to an email", "calendar_add": "adding to your calendar"}
 EMAILS = {"email_draft", "email_reply"}
 # Tools whose target says what kind of task it is ("open Toddle" isn't "open Word").
-READY_MADE = {"hand_in", "other_computer", "shown_task", "file_job", "file_move", "desktop_look", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "globe", "game", "lights", "school", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "research", "use_skill", "errand", "use_plugin", "orders", "track"}  # Jarvis comes knowing these, so one alone is nothing to learn
+READY_MADE = {"hand_in", "when_happens", "other_computer", "shown_task", "edit_media", "file_job", "file_move", "desktop_look", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "design_3d", "little_tool", "globe", "mission", "game", "lights", "school", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "research", "use_skill", "errand", "use_plugin", "orders", "track"}  # Jarvis comes knowing these, so one alone is nothing to learn
 TARGET_IS_KIND = {"arrange_windows", "open", "game", "open_url", "switch_to", "close_app", "press_keys", "volume", "media", "sound_output", "own_sound", "pc_health", "own_version", "power", "display", "lights"}
 # Requests that lean on the conversation or the moment can't start a pipeline by themselves.
 CONTEXT = set("it that this them those these he she him her they again same another earlier previous one ones other second third".split())
@@ -62,7 +62,7 @@ _THEN = r"(?:(?:then|please|you should|i want you to|that|which|where you) )*"
 TEACH = [re.compile(rf"{_CUE} (?P<name>.+?){gap}{_THEN}(?P<how>{VERBS}.+)", re.I) for gap in (r"\s*[,:]\s*", r"\s+")]
 SAVE = re.compile(rf"(?:save|remember|learn|keep|make) (?:that|this|it) (?:as |into )?(?:a |an |the |my )?(?:new )?(?:{KIND}(?: (?:called|named|for) (?P<a>.+))?|(?P<b>.+?) {KIND})", re.I)
 FORGET = re.compile(rf"(?:forget|delete|remove|unlearn) (?:the |my |your |that )?(?P<name>.+?) {KIND}", re.I)
-RUN = re.compile(rf"(?:run|start|do|use|play) (?:the |my |your )?(?P<name>.+?) {KIND}", re.I)
+RUN = re.compile(rf"(?:run|start|do|use|play) (?:the |my |your )?(?P<name>.+?) (?:{KIND}|trick)", re.I)
 LIST = re.compile(rf"(?:what|which) {KIND}s (?:do you (?:have|know)|have you (?:got|learned|learnt))(?: so far)?|"
                   rf"(?:list|show me|tell me|what are) (?:all )?(?:your|my|the) {KIND}s|"
                   r"what have you (?:learned|learnt)(?: so far)?", re.I)
@@ -328,6 +328,7 @@ class Pipelines:
         self.watching: dict[str, list[dict]] = {}  # tasks seen but not learned yet
         self.last: dict | None = None      # the last task that worked, for "save that as a pipeline"
         self.waiting: dict | None = None   # done as far as "Shall I send it?"
+        self.changes_elsewhere = False     # what the user changes in an email is learned from in taste.py, where it can be seen and deleted
         self._email: dict | None = None    # the email last written, sent or not, for corrections to it
         self.news: list[str] = []          # pipelines learned since Jarvis last said so
         self._learning: set[str] = set()
@@ -572,6 +573,8 @@ class Pipelines:
             if not worth_learning(ex["steps"]):
                 return
             kind = self._kind_for(ex)
+            if self.changes_elsewhere and kind in EMAILS:
+                ex.pop("corrections", None)
             hit = self.match(ex["request"])
             if hit and hit[0].failures and hit[0].instant and not slots_in(hit[0].steps) and replayable(ex["steps"]):
                 p = hit[0]  # its fixed steps had stopped working; these did, so use them from now on

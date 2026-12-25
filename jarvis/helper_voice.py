@@ -8,9 +8,9 @@ from .personality import normalize
 
 _STATUS = re.compile(r"what (?:are you|are your helpers) (?:working on|doing in the background)(?: right now| now| at the moment)?|what's running in the background")
 _DISPLAY = re.compile(r"(show|hide)(?: me)? (?:(?:the|your|my) )?(?:helpers|background jobs)|hide them")
-_KINDS = {"research": "research", "skill": "skill", "plugin": "plugin",
-          "lesson": "lesson", "lesson notes": "lesson", "page": "page", "storage": "storage", "preview": "preview", "vault": "vault"}
-_STOP = re.compile(rf"(?:stop|cancel) (?:the |that )?({'|'.join(_KINDS)}) (?:one|helper)")
+_KINDS = {"research": "research", "skill": "skill", "plugin": "plugin", "edit": "edit", "video": "edit", "photo": "edit",
+          "lesson": "lesson", "lesson notes": "lesson", "page": "page", "storage": "storage", "preview": "preview", "vault": "vault", "design": "design", "tool": "tool"}
+_STOP = re.compile(rf"(?:stop|cancel) (?:the |that |this )?(?:({'|'.join(_KINDS)}) (?:one|helper)|(?:photo |video )?(edit))")
 _TIME = re.compile(r"how (?:long(?:er)? (?:will|should) (?:it|that|this) take|much longer(?: will (?:it|that) take)?)")
 
 
@@ -73,17 +73,18 @@ def handle(brain, text):
             helpers.show(show)
         return ("Here they are." if jobs else "They'll show up when there's work.") if show else "Out of sight."
     if stop:
-        matches = [j for j in jobs if j["kind"] == _KINDS[stop[1]]]
+        kind = stop[1] or stop[2]
+        matches = [j for j in jobs if j["kind"] == _KINDS[kind]]
         if not matches:
-            return f"There's no {stop[1]} job to stop."
+            return f"There's no {kind} job to stop."
         if len(matches) > 1:
-            return f"There are {len(matches)} {stop[1]} jobs. Pick the one to stop on the display."
+            return f"There are {len(matches)} {kind} jobs. Pick the one to stop on the display."
         job = matches[0]
         if not helpers.stop(job["id"], confirmed=True):
             return "That one's no longer running."
         if job["listening"]:
             return "I've stopped listening. I'll write up the notes."
-        return f"Stopped the {stop[1]} job."
+        return f"Stopped the {kind} job."
     if timing:
         running = [j for j in jobs if j["state"] == "running"] or jobs
         if len(running) == 1:

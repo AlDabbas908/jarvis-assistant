@@ -43,6 +43,8 @@ RETURNING = "JARVIS_RETURNING"  # tells him that he has only been away for an up
 kept = returning = False        # the same two, inside Jarvis (see __main__.py)
 restarts = False                # and whether this one knows how to only start him again: it is the older one until he was closed after an update
 rests = False                   # and whether it stays when he is shut down, to start him when his power button is pressed
+fixes = False                   # and whether it can put in a fix he made for himself, and take it out (fixes.py)
+FIXES = {"fix": "fixed", "unfix": "unfixed"}  # what it is asked for, and what he says of it afterwards. His version stays the same
 START_SECONDS = 300             # a new version that isn't up by then won't be
 SETTLE_SECONDS = 45             # and one that breaks this soon after isn't any good either
 CHECK_SECONDS = 120
@@ -167,7 +169,7 @@ class Supervisor:
 
     def _start(self) -> subprocess.Popen:
         self.started_file.unlink(missing_ok=True)
-        said = {KEPT: "3", RETURNING: self.returning, FELL: self.fell, WITH_COMPUTER: self.with_computer}
+        said = {KEPT: "4", RETURNING: self.returning, FELL: self.fell, WITH_COMPUTER: self.with_computer}
         self.fell = self.with_computer = False
         env = {**os.environ, **{k: "1" if v is True else v for k, v in said.items() if v}}
         return subprocess.Popen([sys.executable, "-m", "jarvis", *self.argv], env=env)
@@ -221,7 +223,7 @@ class Supervisor:
 
     def _change(self, job: dict) -> bool:
         """Switch to the version he asked for. True once it is in place, still to be proven."""
-        print("\nGoing back a version..." if job.get("do") == "back" else "\nUpdating Jarvis...")
+        print({"back": "\nGoing back a version...", "fix": "\nPutting in a fix...", "unfix": "\nTaking out a fix..."}.get(job.get("do"), "\nUpdating Jarvis..."))
         kept = [self.dir / "saved" / str(job.get("saved")) / n for n in job.get("mine") or []]
         gone = [p.name for p in [*kept, *(self.dir / "next" / n for n in job.get("next") or [])] if not p.is_file()]
         if gone:  # nothing is changed unless it can be put back
@@ -240,7 +242,7 @@ class Supervisor:
             return False
         self.state["step"] = "trying"
         self._save()
-        write(self.news_file, {"kind": "back" if job.get("do") == "back" else "updated", "from": job["from"], "to": job["to"],
+        write(self.news_file, {"kind": "back" if job.get("do") == "back" else FIXES.get(job.get("do"), "updated"), "from": job["from"], "to": job["to"],
                                "says": job.get("says", ""), "card": job.get("card")})
         return True
 
@@ -311,7 +313,7 @@ class Supervisor:
         if job.get("do") == "back":
             if versions:
                 versions.pop()
-        else:
+        elif job.get("do") not in FIXES:  # those are no versions to go back to
             # The copies of the user's files from before stay in saved; updates.py clears out those no version needs.
             versions.append({k: job.get(k) for k in ("from", "saved", "mine", "wrote", "replaced")} | ({"release": True} if job.get("release") else {}))
             self.state["bad"] = None

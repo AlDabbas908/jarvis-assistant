@@ -137,6 +137,14 @@ class Corrected(Part):
         return self.it.settled()
 
 
+class Liked(Corrected):
+    """How the user likes things written (taste.py)."""
+    name = "taste"
+
+    def ready(self):
+        return True
+
+
 class NoteLines(Part):
     """The lines of notes.md, each with its heading. Its comments and the order of the lines aren't shared."""
     name = "notes"

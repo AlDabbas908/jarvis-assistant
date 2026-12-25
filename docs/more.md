@@ -45,6 +45,55 @@ laptops". He does it once, then, and tells you what came of it when you're next 
 Leave him running. "Overnight" with no time means 1 AM: `night_at` under `one_jobs:` in `config.yaml`, where `enabled: false`
 turns this off. They are kept in `workspace/.jarvis_one_jobs.json`.
 
+## When something happens, do something
+
+"When Omar replies, open my physics notes and tell me." "When my download finishes, shut down the PC." "Whenever I open Rocket League, mute Discord."
+"When" is once, "whenever" and "every time" is every time.
+
+- **What can happen:** someone messages you on WhatsApp or emails you, a web page changes, drops below a price or has tickets, a mark arrives on
+  Toddle, a file finishes downloading (in your Downloads folder), a program or a game opens or closes, you come back to the computer, one of his own
+  longer jobs is done, or something is to be seen in a window ("when the render finishes").
+- **What the message says:** "when Omar says he's coming, play some music." Claude or ChatGPT, with no tools, is shown what that person writes and answers yes or no.
+  If it can't tell, he says so and does nothing.
+- **What he does** is anything you can ask him for. If "the doc" could be several, he asks when you set it. **Sending still waits for your yes**, unless "always allow" is on.
+  Shutting down is agreed when you set it, and comes with a minute's warning.
+- **When you're away** he does it without a sound and tells you afterwards. In the middle of something else, he waits until that is over.
+- **Seeing to them:** "what are you waiting for?", "cancel that", "don't open my notes when Omar replies".
+- **Safety and privacy:** what others write only decides when, never what he does. It isn't kept or logged. He knows a message by its last line in WhatsApp's
+  list, so nobody sees that it was read.
+
+He has to be running. A "when" that hasn't come after three months is dropped, and he says so. They are kept in `workspace/.jarvis_reactions.json`.
+`reactions: enabled: false` in `config.yaml` turns this off.
+
+## Putting himself right
+
+When something in his own code fails, Jarvis looks for the cause while you're away and has a tested fix waiting for your yes. The first time it happens he asks
+whether he may do that at night from then on; it uses some of your Claude plan, and he needs Claude for it: ChatGPT's helper could run commands before anybody has looked. "**Fix yourself**" does it at once, and "fix that yourself tonight" once you've left.
+
+| Say | What happens |
+|---|---|
+| "Fix yourself", "fix that yourself tonight" | He looks into the last error in his code, now or once you've left the computer |
+| "Fix yourself at night", "stop fixing yourself at night" | Whether he does it by himself. Also in his settings, under Notifications |
+| "Show me your fix", "put your fix in", "drop your fix" | What went wrong, what is different, how it was tested and every line. Then yes or no |
+| "Take your fix out" | Back to how he was before it, the last one first |
+| "What have you fixed in yourself?", "how's your fix going?" | Where he is with it |
+| "Pass your fix on" | Gives it to your Jarvis project, or offers it on the public GitHub page after another yes |
+
+- **When.** At night (the quiet hours under `headsup:`) once the computer has been left alone for 20 minutes, or by day after an hour and a half, for errors of an earlier day. Only while it is
+  on, plugged in and awake, and not in a game. When you come back he waits with the next step until you've gone. At most two errors a night, and at most two nights on the same one.
+- **Which errors.** Ones in his own code, where Python itself says something is wrong. A wrong answer, a misheard word or a program that isn't there is no such error: "report this" is for those.
+  One that may come from another program has to happen twice.
+- **He is told only where it went wrong.** The kind of error, and the files, functions and lines it came through, checked against his own code. Not what you said, what he answered or read, nor
+  the words of the error unless they are Python's own. So an email or a web page can't talk him into changing himself.
+- **How it is tested.** In a copy: a new test has to make the same error happen without the change and pass with it, and the tests that have to do with those files may find nothing new.
+- **What a fix may not do.** Touch how he is updated, what is sent, what he asks you first or these rules; start programs, reach the network, open files or keys where he didn't before; or grow beyond
+  80 lines in three files. A program checks that before anything runs. Nor may it change a function that sends, asks, opens or starts something.
+- **The tests are shut in.** They run what a model wrote before you've seen it, so Python refuses them the network and anything outside the copy; the new test can't start programs or read your files either.
+- **Nothing goes in without your yes**, given at this computer; "always allow" doesn't cover it. If he doesn't start with it, he takes it out again by himself.
+- **An update replaces it.** The new version's own files go in, and if the error is still there he starts again. So pass a good fix on.
+
+Turn it off, or change the model, under `fixes:` in `config.yaml`.
+
 ## Always there
 
 **With the computer.** Off until you ask: "**start with my computer**" (or the switch in his settings, under About), and "don't start with
@@ -133,6 +182,50 @@ passed on. If you don't answer for a few hours, he finishes the rest and leaves 
 though not with its lid closed, and for up to six hours while it waits for your plan. If Jarvis is closed, the internet goes, or your Claude
 plan is used up, he carries on by himself afterwards. Research, skills and vaults wait for the plan in the same way.
 What he makes is in `workspace/errands`. Settings are under `errands:` in `config.yaml`.
+
+### With the computer off
+
+| Say | What happens |
+|---|---|
+| "Set up the cloud" | Once: he opens Claude with a message ready to send, and shows the few steps. Then type `link the cloud` and paste the address |
+| "Research the best electric cars in the cloud", "In the cloud, write a study guide on the French Revolution" | It goes to that conversation, and he says when it is there. You can turn the computer off |
+| "Finish the job in the cloud", "Finish the research with my PC off" | What he was doing here goes on there |
+| "Shut down the PC" while he is on a job | He offers to send it up first |
+| "How's the job going?", "Bring the job back", "Stop the job" | What it says |
+
+The work is done by Claude in a conversation of your own on claude.ai/code. It counts towards your Claude plan, and costs nothing else. When the
+computer is on again he fetches what came of it, turns documents into Word files, does what needs this computer (such as sending it to someone, with
+the usual yes) and tells you. While the computer is on he also looks every few minutes.
+
+- **What goes up** is what you asked for, not what he knows about you. For the text of a file, or his notes on a job begun here, he asks first and
+  names the files. Passwords and keys are taken out. It then stays in that conversation until you delete it.
+- **It can't reach** this computer, your email or your accounts. Those parts wait until the computer is on.
+- **If it doesn't go up**, or nothing comes back, he does the job here and says so. "Unlink the cloud" ends it.
+
+## Mission mode
+
+"Plan my trip to Aqaba" fills his whole display. He becomes the map in the middle, with the days beside him, what it costs and the jobs to do, and
+he works through them while you watch or while you do something else.
+
+| Say | What happens |
+|---|---|
+| "Plan my trip to Aqaba", "plan our weekend in Petra for under 200 dinars", "mission mode: my birthday party" | He asks what he needs to know, such as the days and the budget, and starts |
+| "Show me day two", "zoom in on the fort", "show me the whole way", "zoom out" | Turns the map and the days to it. The mouse and its wheel work too |
+| "How much is left?", "raise the budget to 300" | What he has found so far, and a new limit he keeps to |
+| "Add snorkelling to the mission" | One more thing to work out, also when he had finished |
+| "How's the mission going?", "what's next on the trip?" | Said in a sentence |
+| "Close the mission", "show me the mission" | It leaves the display and comes back. The work goes on meanwhile |
+| "Pause the mission", "stop the mission", "delete the mission" | What it says |
+
+- **He books and pays for nothing.** He finds the times, the prices and the pages, puts what has to be booked on the timeline, and leaves that step to you.
+- **Every price says where it comes from.** Until he has found one, there is only a line without a figure.
+- **A trip with its days** gets its packing list, the forecast and the reminder to pack as well (see your trips).
+- The map is on your computer: coasts, borders, main roads and towns, with your stops numbered as in the days. It has no streets, and the
+  line between stops is straight. Coasts, borders and roads are [Natural Earth](https://www.naturalearthdata.com)'s, towns [GeoNames](https://www.geonames.org)'
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). `tools/atlas.py` makes the file.
+- It is one of his longer jobs, so all of the above holds: Claude does the work, another Claude checks it, and it goes on after a restart.
+
+Settings are under `missions:` in `config.yaml`. The missions are kept in `workspace/.jarvis_missions.json`.
 
 ## Watching a window for you
 

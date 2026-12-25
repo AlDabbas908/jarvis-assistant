@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import corrections, known_as
+from ..centre import make_centre
 from ..song_panel import picture_type
 from .easy import Easy
 from .floating import Floating
@@ -61,10 +62,12 @@ class EventBus:
         self.mic: dict = {"mode": "off"}
         self.entrance = False  # he has just been started, and his window may be making a noise about it
         self.character = "jarvis"  # who has the voice: he, "friday" or "ultron" (cast.py)
+        self.council: dict = {}  # and who of the three has the floor, while they sit together (council.py)
         self.muted = {"voice": False, "mic": False}  # the two mute buttons; both off again on a restart
         self.muted_until: dict[str, float] = {}  # when one comes back by itself, if a time was asked for
         self._unmuting: dict[str, threading.Timer] = {}
         self.call = threading.Event()  # the core was clicked: listen now, without "Hey Jarvis"
+        self.enough = threading.Event()  # and clicked again: stop listening, and forget what was said
         self.voice = False  # Jarvis's voice is playing (also during "one moment" lines)
         self.log: list[dict] = []  # recent conversation, replayed to new pages
         self._film, self._taken = None, threading.Event()  # the user's week being offered to the pages, and whether one took it
@@ -154,6 +157,14 @@ class EventBus:
                         pass
             self._send("stage", picture)
 
+    def stop_listening(self) -> bool:
+        """The core was clicked while he listened. False if he wasn't, so that it can't end what he hears next."""
+        if self.state not in ("listening", "transcribing"):
+            return False
+        self.call.clear()  # a click from just before the page knew he was listening
+        self.enough.set()
+        return True
+
     def publish(self, event: str, **data):
         picture = self.showcase
         if event == "hands":
@@ -171,6 +182,8 @@ class EventBus:
             self.voice = bool(data.get("on"))
         elif event == "character":
             self.character = data["who"]
+        elif event == "council":
+            self.council = dict(data) if data.get("who") else {}
         elif event == "reply" and self.character != "jarvis":
             data = {**data, "who": self.character.capitalize()}
         for tap in self.taps:
@@ -178,17 +191,17 @@ class EventBus:
         with self._lock:
             if self.showcase is not picture:
                 return
-            if event in ("heard", "reply", "error", "route"):
+            if event in ("heard", "reply", "error", "route") and data.get("route") != "match":
                 self.log = (self.log + [{"event": event, **data}])[-40:]
             self._send(event, data)
 
     def _send(self, event, data):
         msg = {"event": event, "time": time.time(), **(data if event in _LEVELS else known_as.shown(data))}
         for q, without in self._clients.items():
-            if event in without:
+            if event in without or data.get("route") == "match" and "match" in without:
                 continue
             try:
-                q.put_nowait(msg)
+                q.put_nowait({**msg, "card": None} if q in self._behind and (msg.get("card") or {}).get("kind") == "spending" else msg)
             except queue.Full:  # a page that is asleep, or stuck: it starts over from how things are by then
                 if self.showcase:  # project() sees to it that the last clear screen gets there
                     continue
@@ -216,6 +229,7 @@ def system_stats() -> dict:
 
 
 CALENDAR_SECONDS = 300
+FRAMES = "frame-src 'self' https://www.youtube-nocookie.com/embed/"  # nothing in a frame of his page can leave for elsewhere, taking what was typed into it along (gadget_page.py)
 ENTRANCE_SECONDS = 60  # how long after he was started a page may still play his entrance
 BACK_SECONDS = 8  # how long an open page takes to find Jarvis again after he restarted
 
@@ -256,6 +270,8 @@ class Hud:
                                                           where=str(h.get("wallpaper_screen", "main")).lower(), show_next=bool(h.get("wallpaper_next", True)), browsers=browsers)
         self.window = self.stage.own_window = AppWindow(self.bus, folder / "window", fullscreen=bool(h.get("fullscreen", True)), browsers=browsers)
         self.stage.window = self.window.move
+        self.centre = self.stage.centre = make_centre(cfg, self.stage, folder)  # his window as a wall of panels
+        self.centre.window, self.centre.reopen = self.window, self.reopen
         self._known = (0.0, "")  # when the page of what he knows was asked for with no window open, and which part
         look = self.floating.minimised  # his app on a Mac says so itself, which needs no permission
         self.floating.minimised = lambda: self.window.away if self.window.by_app else look()
@@ -291,6 +307,7 @@ class Hud:
             "router": {"mode": c.router.get("mode", "llm"), "model": c.router.get("model", "")},
             "state": self.bus.state,
             "character": self.bus.character,
+            "council": self.bus.council,
             "mic": self.bus.mic,
             "window": self.window.info(),
             "voice": self.bus.voice,
@@ -309,6 +326,7 @@ class Hud:
             "game": getattr(getattr(self.brain, "gaming", None), "playing", None),
             "sounds": bool((c.raw.get("hud") or {}).get("sounds", True)),
             "song": self.song.shown() if self.song else {"title": ""},
+            "match": match.shown() if (match := getattr(self.brain, "match", None)) else {},
             "lyrics": self.stage.lyrics.shown() if self.stage.lyrics else {"on": False},
             "log": known_as.shown(self.bus.log),
             "stage": known_as.shown(self.stage.snapshot()),
@@ -334,7 +352,7 @@ class Hud:
     def lists(self) -> dict:
         """What the home screen and the timers and pipelines panels show."""
         if self.bus.showcase:
-            return {"timers": [], "pipelines": [], "events": None, "usage": [], "needs": {"items": [], "sure": False}}
+            return {"timers": [], "pipelines": [], "events": None, "usage": [], "needs": {"items": [], "sure": False}, "centre": None}
         reminders = getattr(self.brain, "reminders", None)
         timers = [{"due": r.due, "kind": r.kind, "what": r.what} for r in (reminders.coming() if reminders else [])]
         known = getattr(self.brain, "pipelines", None)
@@ -343,7 +361,7 @@ class Hud:
                       # A phrase with nothing to fill in can be a button.
                       "run": next((t for t in p.triggers if "{" not in t), "") if p.steps else ""} for p in learned]
         return {"timers": timers, "pipelines": pipelines, "events": self.today(), "usage": self.usage(), "needs": self.needs(),
-                "try": guide.starters() if (guide := getattr(self.brain, "guide", None)) else None}
+                "try": guide.starters() if (guide := getattr(self.brain, "guide", None)) else None, "centre": self.centre.data()}
 
     def needs(self) -> dict:
         """What needs the user today (needs.py)."""
@@ -432,6 +450,44 @@ class Hud:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _video(self, path: Path | None):
+                """A video a piece at a time, from wherever the page asks: it can be far larger than the memory it should take."""
+                try:
+                    size = path.stat().st_size if path else 0
+                except OSError:
+                    size = 0
+                if not size:
+                    return self._send(404, b"", "text/plain")
+                asked = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", "").strip())
+                first, last = 0, size - 1
+                if asked and asked[1]:
+                    first, last = int(asked[1]), min(int(asked[2] or last), last)
+                elif asked and asked[2]:
+                    first = max(0, size - int(asked[2]))
+                if first > last:
+                    return self._send(416, b"", "text/plain", Content_Range=f"bytes */{size}")
+                self.send_response(206 if asked else 200)
+                self.send_header("Content-Type", "video/webm" if path.suffix.lower() == ".webm" else "video/mp4")
+                self.send_header("Content-Length", str(last - first + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "no-store")
+                if asked:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+                self.end_headers()
+                left = last - first + 1
+                try:
+                    while left > 0 and not hud.bus.showcase:
+                        with path.open("rb") as file:  # not kept open: the page can take minutes, and nobody could move or delete it
+                            file.seek(last + 1 - left)
+                            piece = file.read(min(left, 1_048_576))
+                        if not piece:
+                            break
+                        self.wfile.write(piece)
+                        left -= len(piece)
+                except OSError:  # the page has what it wanted, or is gone
+                    pass
+                self.close_connection = self.close_connection or left > 0
+
             def _json(self, data, code=200):
                 self._send(code, json.dumps(data).encode("utf-8"))
 
@@ -454,7 +510,10 @@ class Hud:
                 if path == "/events":
                     return self._events()
                 if path == "/api/info":
-                    return self._json(hud.info())
+                    info = hud.info()
+                    if "wallpaper=" in self.path and (info["stage"].get("card") or {}).get("kind") == "spending":
+                        info["stage"] = {**info["stage"], "card": None}
+                    return self._json(info)
                 if path == "/api/status":
                     return self._json(hud.status())
                 if path == "/api/lock":
@@ -475,21 +534,36 @@ class Hud:
                 if path == "/api/view.jpg":
                     frame = hud.stage.frame
                     return self._send(200, frame, "image/jpeg") if frame else self._send(404, b"", "text/plain")
+                if path == "/api/gadget":  # one of the little tools (gadget_page.py)
+                    gadgets = getattr(hud.brain, "gadgets", None)
+                    page, policy = gadgets.page(parse_qs(urlsplit(self.path).query).get("n", [""])[0]) if gadgets else ("", "")
+                    return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8", Content_Security_Policy=policy, **gadgets.headers) if page else self._send(404, b"", "text/plain")
                 if path == "/api/cover":
                     art = hud.song.art if hud.song else b""
                     kind = picture_type(art)
                     return self._send(200, art, kind) if kind else self._send(404, b"", "text/plain")
+                if path == "/api/edited":
+                    from ..media_preview import serve
+
+                    return serve(self, hud)
                 if path == "/api/picture":  # one of the pictures on a card (pictures.py)
                     asked, pictures = parse_qs(urlsplit(self.path).query), hud.stage.pictures
                     key, n = asked.get("key", [""])[0], asked.get("n", [""])[0]
                     got = pictures.picture(key, int(n)) if pictures and re.fullmatch(r"\d{1,2}", n) else b""
                     return self._send(200, got, "image/jpeg") if got else self._send(404, b"", "text/plain")
+                if path == "/api/replay-video":  # the clip he goes through (replays.py), and no other file
+                    replays = hud.stage.replays
+                    return self._video(replays.file(parse_qs(urlsplit(self.path).query).get("key", [""])[0]) if replays else None)
                 if path == "/api/preview":  # a drawing by a model (project_room.py), in a frame that can reach nothing
                     from ..project_room import PREVIEW_POLICY
 
                     room = getattr(hud.brain, "room", None)
                     page = room.page(self.path.partition("?n=")[2]) if room else ""
                     return self._send(200 if page else 404, page.encode("utf-8"), "text/html; charset=utf-8", Content_Security_Policy=PREVIEW_POLICY)
+                if path == "/api/design":  # what the workshop has on its plate, to be drawn (workshop.py)
+                    workshop = getattr(hud.brain, "workshop", None)
+                    got = workshop.drawn(parse_qs(urlsplit(self.path).query).get("n", [""])[0]) if workshop else b""
+                    return self._send(200 if got else 404, got, "application/json")
                 if path == "/api/known":  # what he keeps about the user (known.py), or the things of one kind
                     known, kind = getattr(hud.brain, "known", None), parse_qs(urlsplit(self.path).query).get("kind", [""])[0]
                     told = (known.rows(kind) if kind else known.page()) if known else None
@@ -499,18 +573,20 @@ class Hud:
                 name = "index.html" if path in ("/", "") else path.lstrip("/")
                 file = (STATIC / name).resolve()
                 if STATIC in file.parents and file.is_file():
-                    return self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
+                    more = {"Content_Security_Policy": FRAMES} if file.suffix == ".html" else {}
+                    return self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"), **more)
                 self._send(404, b"not found", "text/plain")
 
             def do_POST(self):
                 # Read the body before any answer: closing with it unread makes Windows drop the
                 # connection, and the browser then sees an error instead of the 403.
+                most = 100_000 if self.path == "/api/gadget" else 10_000  # what is typed into a little tool is saved whole
                 try:
-                    length = max(0, min(int(self.headers.get("Content-Length", 0)), 10_000))
+                    length = max(0, min(int(self.headers.get("Content-Length", 0)), most))
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/undo", "/api/missed", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -528,6 +604,9 @@ class Hud:
                     helpers = hud.stage.helpers
                     ok = bool(helpers and helpers.stop(key, confirmed, from_page=True))
                     return self._json({"ok": ok, "jobs": hud.stage.work()})
+                if self.path == "/api/gadget":  # what is typed into a little tool, or that it went wrong
+                    gadgets = getattr(hud.brain, "gadgets", None)
+                    return self._json({"ok": bool(gadgets and gadgets.from_page(sent))})
                 if self.path == "/api/known":  # something deleted there, or the page opened or closed by hand
                     known = getattr(hud.brain, "known", None)
                     if "do" in sent:
@@ -563,6 +642,8 @@ class Hud:
                     if do is None or not isinstance(n, int):
                         return self._json({"ok": False}, 400)
                     return self._json({"ok": do(n)})
+                if self.path == "/api/talk" and sent.get("on") is False:
+                    return self._json({"ok": hud.bus.stop_listening()})
                 if self.path == "/api/talk":
                     ok = hud.can_call and not hud.bus.muted["mic"]
                     if ok:
@@ -593,11 +674,21 @@ class Hud:
                 if self.path == "/api/needs":  # one waved away
                     needs = getattr(hud.brain, "needs", None)
                     return self._json({"ok": bool(needs) and needs.skip(str(sent.get("skip") or ""))})
+                if self.path == "/api/centre":  # a panel's cross, or the button that closes the wall
+                    if sent.get("do") == "close":
+                        hud.centre.close()
+                        return self._json({"ok": True})
+                    return self._json({"ok": sent.get("do") == "hide" and hud.centre.take(sent.get("panel"))})
                 if self.path == "/api/pictures":  # one was clicked, or the player says how the video is going
                     n, pictures = sent.get("n"), hud.stage.pictures
                     if not pictures or n is not None and type(n) is not int:
                         return self._json({"ok": False}, 400)
                     return self._json({"ok": pictures.from_page(str(sent.get("key")), str(sent.get("do")), n)})
+                if self.path == "/api/replay":  # the clip has stopped where it was to, runs, or a moment was clicked
+                    n, replays = sent.get("n"), hud.stage.replays
+                    if not replays or n is not None and type(n) is not int:
+                        return self._json({"ok": False}, 400)
+                    return self._json({"ok": replays.from_page(str(sent.get("key")), str(sent.get("do")), n)})
                 if self.path == "/api/window":  # how his own window is, or a press of one of its buttons
                     if sent.get("do") == "open":  # he was started a second time (supervisor.py)
                         open_app_window(hud.url)
@@ -634,7 +725,7 @@ class Hud:
                 self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                q, last, sent = hud.bus.subscribe(without=("music", "song", "lyrics")), None, 0.0
+                q, last, sent = hud.bus.subscribe(without=("music", "song", "lyrics", "match")), None, 0.0
                 q.put({"event": "lock"})  # the first picture straight away
                 hud.lock.arrived([v for v in "".join(asked.get("vaults", [])).split("|") if v][:60])
                 try:

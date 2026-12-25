@@ -186,7 +186,7 @@ class Inbox:
 
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
-            got = self.ask(prompt, schema)
+            got = self.ask(f"{self.runner.taste.about()}{prompt}", schema)
             got = json.loads(got[got.index("{"):got.rindex("}") + 1])
             return got if isinstance(got, dict) else None
         except (CodexError, ActionError, ValueError, TypeError) as e:  # TypeError: there is no model
@@ -420,6 +420,7 @@ class Inbox:
         if not self._draft(t, how):
             need = t.need.rstrip(".")
             return f"I need to know {unkept(need)} for that. Nothing has been sent." if need else "I couldn't change it just now. Nothing has been sent."
+        self.runner.taste.changed("email", t.name, w.talk.draft, t.draft, how)
         new = self._written(t)
         self.runner._drop_pending()
         if self._long(new):

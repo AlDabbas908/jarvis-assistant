@@ -29,6 +29,16 @@ def no_real_settings(monkeypatch, tmp_path_factory):
     """A setting changed in a test, by a Jarvis with the real config.yaml, isn't one for whoever runs the tests."""
     import jarvis.settings as settings
 
+    # Exercising every switch on the settings page mustn't touch the real Startup folder.
+    startup = {}
+
+    def with_computer(do, root):
+        if do != "look":
+            startup[root] = do == "on"
+        return startup.get(root, False)
+
+    monkeypatch.setattr(settings.with_computer, "_do", with_computer)
+
     for name in ("save_settings", "drop_settings"):
         real = getattr(settings, name)
         monkeypatch.setattr(settings, name, lambda what, folder, real=real: real(what, tmp_path_factory.mktemp("settings") if folder == settings.ROOT else folder))
@@ -81,9 +91,52 @@ def no_real_voice_messages(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_media(monkeypatch, tmp_path_factory):
+    """No background-model downloads, OS photo converters, or access to installed model files."""
+    from jarvis import file_work, media_preview, u2net
+
+    def test_video(path):
+        if not path.resolve().is_relative_to(tmp_path_factory.getbasetemp().resolve()):
+            pytest.fail("only test videos may be previewed")
+        return path.open("rb")
+
+    monkeypatch.setattr(media_preview, "_open", test_video)
+    monkeypatch.setattr(u2net, "_open", lambda: pytest.fail("no model download"))
+    monkeypatch.setattr(u2net, "_session", lambda path: pytest.fail("only a test model"))
+    monkeypatch.setattr(file_work, "_as_jpeg", lambda path: pytest.fail("no system photo converter"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_mail_plugin(monkeypatch):
+    """A receipt request can start its look right away. Tests that exercise the protocol supply a stand-in."""
+    from jarvis import codex_server
+    from jarvis.codex_plugins import JobServer
+
+    start, popen = JobServer.__init__, codex_server.subprocess.Popen
+
+    def only_a_stand_in(self, *args, **kwargs):
+        if codex_server.subprocess.Popen is popen:
+            pytest.fail("only a stand-in may start a plugin job")
+        start(self, *args, **kwargs)
+    monkeypatch.setattr(JobServer, "__init__", only_a_stand_in)
+
+
+@pytest.fixture(autouse=True)
 def no_real_clips(monkeypatch):
     """ "Clip that" to the NVIDIA app on the computer of whoever runs the tests would save what is on their screen."""
     monkeypatch.setattr("jarvis.actions.nvidia.BRIDGE", r"no NVIDIA app\none.exe")
+
+
+@pytest.fixture(autouse=True)
+def no_real_scoreboard(monkeypatch):
+    """Only a made-up fixture may reach a test, including one resuming a match."""
+    monkeypatch.setattr("jarvis.scoreboard._fetch", lambda day: pytest.fail("supply a football scoreboard"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_walk(monkeypatch):
+    """A recipe in a test never looks at the owner's screen, calls Claude or fetches pictures."""
+    monkeypatch.setattr("jarvis.walk._equipment", lambda brain: (None, lambda: None, None))
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +146,32 @@ def no_real_return(monkeypatch):
     monkeypatch.setattr("jarvis.welcome_back.on_call", lambda: False)
     monkeypatch.setattr("jarvis.mac.native.session_state", lambda: (False, False))
     monkeypatch.setattr("jarvis.mac.sound.on_a_call", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def no_real_versions(monkeypatch, tmp_path, tmp_path_factory):
+    """Even a stray entry in an index or an undo journal must never watch the owner's files."""
+    import tempfile
+    from pathlib import Path
+    from jarvis import version_fs
+
+    base, local, workspace = tmp_path_factory.getbasetemp(), version_fs.local, version_fs.workspace
+
+    def only_made_up(path):
+        local(path)
+        if not path.is_relative_to(base):
+            pytest.fail("versions may only use made-up files under pytest's temporary folder")
+
+    def test_workspace(cfg):
+        path = workspace(cfg)
+        return path if path.is_relative_to(base) else tmp_path / "workspace"
+
+    monkeypatch.setattr(version_fs, "local", only_made_up)
+    monkeypatch.setattr(version_fs, "workspace", test_workspace)
+    monkeypatch.setattr(version_fs, "preview_folder", lambda: Path(tempfile.mkdtemp(dir=tmp_path)))
+    monkeypatch.setattr(version_fs, "launch", lambda *a: pytest.fail("no real program may open a file version"))
+    monkeypatch.setattr(version_fs, "saving_power", lambda: False)
+    monkeypatch.setattr("jarvis.version_watch.Watcher.start", lambda self, say: None)  # tests advance poll() by hand
 
 
 @pytest.fixture(autouse=True)

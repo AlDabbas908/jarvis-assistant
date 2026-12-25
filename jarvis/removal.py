@@ -23,10 +23,11 @@ from . import release
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
 # What he keeps for them under names of his own, and what each is called in their Documents.
 KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
-    "memory": "what he knew about me", "corrections": "what I corrected him on", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
-    "reminders": "my reminders", "trips": "my trips"}.items()}
+    "memory": "what he knew about me", "corrections": "what I corrected him on", "taste": "how I like things written", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
+    "reminders": "my reminders", "trips": "my trips", "designs": "what he designed for me"}.items()}
+KEPT_FOR_THEM["workspace/versions"] = "Older file versions"
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.
-HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", "skills", "shared-memory", "reading", "bin", "clips", "changes", "window", "wallpaper", "setup.json"}
+HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", ".jarvis_spending.json", "skills", "shared-memory", "reading", "bin", "clips", "replays", "changes", "fixes", "window", "wallpaper", "setup.json", ".jarvis_walk.json", ".jarvis_match.json"}
 # What the makers' installers leave, and where each keeps its sign-in.
 TOOLS = {
     "chatgpt": ((".codex",), ("Programs/OpenAI/Codex",), (".local/bin/codex",)),
@@ -49,10 +50,10 @@ def _says_something(file: Path) -> bool:
 
 def belongings(root: Path) -> list[Path]:
     """What in his folder is the user's."""
-    found = [root / n for n in THEIRS] + [root / n for n in KEPT_FOR_THEM if _says_something(root / n)]
+    found = [root / n for n in THEIRS] + [root / n for n in KEPT_FOR_THEM if (root / n).is_dir() or _says_something(root / n)]
     workspace = root / "workspace"
     if workspace.is_dir():
-        found += sorted(p for p in workspace.iterdir() if not p.name.startswith(".") and p.name.lower() not in HIS)
+        found += sorted(p for p in workspace.iterdir() if not p.name.startswith(".") and p.name.lower() not in HIS and p not in found)
     return [p for p in found if p.is_file() and p.stat().st_size or p.is_dir() and any(f.is_file() for f in p.rglob("*"))]
 
 
@@ -77,6 +78,9 @@ def keep(root: Path, into: Path) -> Path | None:
             missing = [p] if at.stat().st_size != p.stat().st_size else []
         if missing:
             raise OSError(f"{missing[0].name} wasn't copied whole")
+        if p == root / "workspace" / "versions":
+            from .version_store import handover
+            handover(at)
     for p in theirs:
         shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
     return to

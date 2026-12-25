@@ -48,7 +48,7 @@
 :is([data-text="150"], [data-text="200"]) .set-nav button { padding: 5px 8px; } [data-text="200"] .set { grid-template-columns: minmax(130px, 230px) minmax(0, 1fr); gap: 20px; }
 @media (max-height: 850px) { [data-text="200"] .core-spot { width: min(60%, 24vh); } :is([data-text="150"], [data-text="200"]) .showing .core-spot { width: min(56%, 17vh); } :is([data-text="150"], [data-text="200"]).captioned .showing .core-spot { width: min(50%, 11vh); }
   :is([data-text="150"], [data-text="200"]) .showing .self .answer { max-height: 4.2em; } :is([data-text="150"], [data-text="200"]) .showing .state { margin-top: 18px; }
-  [data-text="150"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .pics, .proj, .preview)) { min-height: 0; max-height: 46vh; } [data-text="200"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .pics, .proj, .preview)) { min-height: 0; max-height: 34vh; }
+  [data-text="150"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .replay, .pics, .proj, .preview, .gadget)) { min-height: 0; max-height: 46vh; } [data-text="200"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .replay, .pics, .proj, .preview, .gadget)) { min-height: 0; max-height: 34vh; }
   [data-text="200"] #said { min-height: 2.4em; } [data-text="200"] .shelf { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: thin; } [data-text="200"] .shelf button { flex: none; } }
 [data-text="200"] .scene.showing.flanked { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr); column-gap: 28px; }
 

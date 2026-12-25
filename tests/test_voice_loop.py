@@ -51,7 +51,7 @@ class Voice:
 
 def talk(monkeypatch, heard, one_breath=(), cut_at=None, actions=None, bus=None, notes=None, called=False, plain="", name=None):
     """Run the loop over `heard` (transcripts, in order); None = nobody spoke, an exception = speech recognition
-    failed on it. Ends with goodbye. name: "asked" or "greeted" when it was his name alone that woke him, not "Hey Jarvis"."""
+    failed on it, a function = called while he listens, for what was heard. Ends with goodbye. name: "asked" or "greeted" when it was his name alone that woke him, not "Hey Jarvis"."""
     script, breaths = iter([*heard, "goodbye"]), iter(one_breath)
     sp, waits = Voice(), []
 
@@ -85,6 +85,8 @@ def talk(monkeypatch, heard, one_breath=(), cut_at=None, actions=None, bus=None,
 
     def record(*a, **k):
         now[:] = [next(script)]
+        if callable(now[0]):
+            now[0] = now[0](*a, **k)
         return None if now[0] is None else np.zeros(10, dtype=np.float32)
 
     def transcribe(audio, before=""):
@@ -219,6 +221,55 @@ def test_a_click_does_nothing_while_the_mic_is_muted(monkeypatch):
     bus.mute("mic", True)
     said, waits, _ = talk(monkeypatch, [Q], bus=bus)
     assert len(waits) == 2 and ANSWER in said
+
+
+def test_clicking_him_again_stops_him_listening(monkeypatch):
+    """Whether they had begun to speak or not, and "Hey Jarvis" works after it."""
+    bus, cut = EventBus(), []
+    bus.call.set()
+
+    def click(*a, cut_off=None, **k):
+        assert not cut_off() and bus.stop_listening()
+        cut.append(cut_off())
+    events, publish = [], bus.publish
+    bus.publish = lambda event, **data: (events.append((event, data)), publish(event, **data))
+    said, waits, _ = talk(monkeypatch, [click, Q], one_breath=[True, True], bus=bus)
+    assert cut == [True] and said == [ANSWER]  # he says nothing about the first
+    assert len(waits) == 1 and ("mic", {"mode": "off", "why": "stopped"}) in events
+
+
+def test_clicking_him_ends_the_wait_for_a_follow_up(monkeypatch):
+    bus = EventBus()
+    said, waits, _ = talk(monkeypatch, [Q, lambda *a, **k: bus.stop_listening() and None], one_breath=[True, True], bus=bus)
+    assert said == [ANSWER] and len(waits) == 2
+
+
+def test_a_click_while_he_makes_out_what_was_said_still_counts(monkeypatch):
+    bus = EventBus()
+
+    real = jmain._put_right
+    monkeypatch.setattr(jmain, "_put_right", lambda text, *a, **k: (text == "delete everything" and bus.stop_listening(), real(text, *a, **k))[1])
+    said, waits, brain = talk(monkeypatch, ["delete everything", Q], one_breath=[True, True], bus=bus)
+    assert said == [ANSWER] and len(waits) == 2 and len(brain.history) == 1
+
+
+def test_nothing_to_stop_when_he_is_not_listening():
+    bus = EventBus()
+    for state in ("standby", "thinking", "speaking"):
+        bus.publish("state", state=state)
+        assert not bus.stop_listening() and not bus.enough.is_set()
+
+
+def test_a_second_click_too_early_does_not_start_him_again():
+    bus = EventBus()
+    bus.publish("state", state="listening")
+    bus.call.set()  # it came before the page knew he was listening
+    assert bus.stop_listening() and not bus.call.is_set()
+
+
+def test_a_click_cuts_a_sentence_short():
+    mic = ListMic([0.1] * 60)
+    assert record_utterance(mic, cut_off=lambda: mic.at >= 20) is None and mic.at == 20
 
 
 def test_his_name_heard_as_someone_elses_when_cut_off_by_it(monkeypatch, tmp_path):

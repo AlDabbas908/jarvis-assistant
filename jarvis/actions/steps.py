@@ -14,7 +14,7 @@ from ..conversation import framed
 # These only look something up, so they can go before the rest, and a second plan may always use them.
 FINDS = {"email_unread", "email_search", "email_read", "email_status", "calendar", "calendar_find", "calendar_free", "school", "saved_check"}
 # What the user's chats say is read out to them and never shown to the model that plans.
-PRIVATE = {"whatsapp_read"}
+PRIVATE = {"whatsapp_read", "person_brief"}
 # These wait for a yes, or end what he can do, so with a second plan to come they go after it.
 _LAST = {"email_draft", "email_reply", "email_send", "email_delete", "inbox_sort", "message", "project_send", "calendar_change", "calendar_delete", "close_app",
          "recycle_bin", "file_move", "power", "other_computer", "own_sound", "own_version", "read_aloud", "lock_pc"}

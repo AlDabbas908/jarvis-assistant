@@ -1,0 +1,141 @@
+/* The command centre: him in the middle, and what he keeps an eye on either side, lit by him. See centre.js.
+   It is read from further away than the rest of his page, so its words go by the size of the window. */
+.wall { display: none; }
+.centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { grid-template-columns: minmax(0, var(--l, 1fr)) minmax(0, var(--m, 1.12fr)) minmax(0, var(--r, 1fr)); grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.6vh, 26px) clamp(20px, 2.6vw, 90px); padding: clamp(8px, 1.6vh, 30px) var(--gap) clamp(18px, 3vh, 44px); }
+.centre .scene::before { content: ""; position: absolute; z-index: -1; pointer-events: none; inset: -10% 0; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 9%, transparent), transparent); }  /* his light in the room */
+.centre .home, .centre #glance-timer { display: none; }
+.centre .top:has(~ .scene [data-tile="weather"]) #glance-wx { display: none; }
+.centre .self, .centre .flanked .self { grid-area: 1 / 2 / 2 / 3; padding-top: 0; }
+.centre .core-spot { flex: none; width: min(60%, 33vh); }
+.centre .scene:not(.showing) .state { margin-top: clamp(40px, 8.5vh, 130px); }
+.centre .scene:not(.showing) .caption { min-height: 4.2em; }
+.centre .scene:not(.showing):has(#wall-middle:not([hidden])):has(.caption :not(:empty)) .core-spot { width: min(52%, 25vh); }  /* what he says needs the room */
+.centre .scene:not(.showing):has(#wall-middle:not([hidden])):has(.caption :not(:empty)) .state { margin-top: clamp(24px, 5vh, 80px); }
+.centre .scene.showing .core-spot { width: min(56%, 25vh); }
+.centre .scene.showing .state { margin-top: clamp(20px, 3.6vh, 50px); }
+.centre .scene.showing .caption { min-height: 0; }
+.centre .scene.showing .stage, .centre .scene.showing.flanked .stage { display: grid; grid-area: 2 / 2 / 3 / 3; grid-template-columns: minmax(0, 1fr); align-content: end; max-height: 56vh; transform: none; padding: 0; }
+.centre .stage .panel, .centre .flanked .stage .panel, .centre .stage .panel.wide { grid-column: 1; grid-row: auto; align-self: auto; }
+.centre .stage[data-count] .panel .body { max-height: 46vh; }
+.centre .stage[data-count="2"] .panel .body { max-height: 21vh; } .centre .stage:is([data-count="3"], [data-count="4"]) .panel .body { max-height: 13vh; }
+.centre .scene.showing #wall-middle { display: none; }
+
+.centre .wall:not([hidden]) { display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 1.7vh, 28px); min-width: 0; min-height: 0; will-change: transform; font-size: clamp(15px, min(.94vw, 1.72vh), 40px); }
+.centre #wall-left { grid-area: 1 / 1 / 3 / 2; transform: perspective(110vw) rotateY(3.6deg); transform-origin: 100% 45%; }
+.centre #wall-right { grid-area: 1 / 3 / 3 / 4; transform: perspective(110vw) rotateY(-3.6deg); transform-origin: 0 45%; }
+.centre #wall-middle { grid-area: 2 / 2 / 3 / 3; max-height: 33vh; justify-content: flex-end; }
+.centre .scene:has(.caption :not(:empty)) #wall-middle { max-height: 25vh; }  /* or a long answer runs behind it */
+.council.centre #wall-middle { display: none; }  /* the three of them need the room */
+
+/* A pane is lit from his side, and its light is gone before the far edge. */
+.tile { --from: to left; position: relative; flex: 0 3 auto; min-height: 2.9em; display: flex; flex-direction: column; min-width: 0; padding: .75em 1.15em 1em; --glow: color-mix(in srgb, var(--theme) 8%, transparent);
+  background: linear-gradient(var(--from), var(--glow), transparent 72%), var(--plate); transition: background-color .8s; }
+#wall-right .tile { --from: to right; } #wall-middle .tile { --from: to bottom; }
+.tile::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: linear-gradient(var(--from), var(--theme), var(--rule) 46%, transparent); }
+.tile::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; background: linear-gradient(var(--from), color-mix(in srgb, var(--accent) 24%, transparent), transparent 78%); transition: opacity 1.6s; }
+#wall-middle .tile::before { background: linear-gradient(to right, transparent, var(--theme) 50%, transparent); }
+.tile.live::after { opacity: 1; transition-duration: .18s; }
+.tile[data-tile="day"]:not(.slim) { flex: 1 1 0; min-height: 13em; }
+.tile[data-tile="music"], .tile[data-tile="reminders"] { flex-shrink: 0; }
+.tile.fills { flex-grow: 1; }
+.tile.big { flex-shrink: 1; font-size: 1.1em; } .tile.big[data-tile="day"] { font-size: 1.06em; }
+.tile > header { flex: none; display: flex; align-items: baseline; gap: .9em; margin-bottom: .55em; }
+.tile h2 { flex: none; font-size: 1.05em; line-height: 1.4; font-weight: 500; font-stretch: 108%; color: var(--theme); }
+.tile header small { flex: 1; min-width: 0; text-align: right; font-size: .94em; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tile .x { align-self: center; width: 1.5em; height: 1.5em; margin: 0 -.5em 0 -.3em; } .bare .tile .x { display: none; }
+.tile > .body { flex: 1 1 auto; max-height: none; overflow: hidden auto; scrollbar-width: none; }
+.tile.more > .body { mask-image: linear-gradient(#000 calc(100% - 2.6em), transparent); }
+.tile.slim { flex: none; padding-block: .6em; } .tile.slim > header { margin: 0; } .tile.slim > .body { display: none; }
+.tile b { font-weight: 600; } .tile time { font-variant-numeric: tabular-nums; }
+
+/* the day by the hour */
+.tile[data-tile="day"] > .body { display: flex; flex-direction: column; overflow: hidden; padding: .7em 0; }
+.whole-day { color: var(--soft); margin-bottom: .8em; }
+.hours { position: relative; flex: 1; min-height: 0; }
+.hours .line { position: absolute; left: 0; right: 0; height: 0; font-style: normal; }
+.hours .line::after { content: ""; position: absolute; left: 3.9em; right: 0; top: 0; border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent); }
+.hours time { position: absolute; left: 0; top: 0; transform: translateY(-50%); font-size: .86em; line-height: 1; color: var(--soft); } .hours .near time { visibility: hidden; }
+.slot { --wide: calc((100% - 3.9em) / var(--of)); position: absolute; left: calc(3.9em + var(--wide) * var(--lane)); width: calc(var(--wide) - 3px); overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: baseline; gap: 0 1em; padding: 0 .8em; line-height: 1.3; border-radius: 3px; background: color-mix(in srgb, var(--theme) 19%, #0b0a0c); }
+.slot.two { align-content: start; padding-top: .5em; }
+.slot > * { position: relative; } .slot b { font-size: 1.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot span { font-size: .9em; color: var(--soft); font-variant-numeric: tabular-nums; } .slot p { grid-column: 1 / -1; font-size: .92em; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot.gone { opacity: .5; }
+.slot.on { background: color-mix(in srgb, var(--theme) 32%, #0b0a0c); } .slot.on :is(span, p) { color: var(--ink); }
+.slot .spent { position: absolute; left: 0; right: 0; top: 0; background: linear-gradient(color-mix(in srgb, var(--theme) 10%, transparent), color-mix(in srgb, var(--theme) 42%, transparent)); }
+.slot.mark { background: none; padding-left: 1.9em; } .slot.mark::before { content: ""; position: absolute; left: .5em; top: 50%; width: .55em; height: .55em; margin-top: -.28em; border: 2px solid var(--theme); border-radius: 50%; } .slot.mark b { font-weight: 500; } .slot.mark span { color: var(--theme); }
+.hours .at { position: absolute; left: 0; right: 0; height: 0; font-style: normal; }
+.hours .at::after { content: ""; position: absolute; left: 3.5em; right: 0; top: -1px; height: 2px; background: linear-gradient(to right, var(--ink), var(--theme) 30%, color-mix(in srgb, var(--theme) 25%, transparent)); box-shadow: 0 0 .9em .05em color-mix(in srgb, var(--theme) 60%, transparent); }
+.hours .at time { font-size: 1em; font-weight: 600; color: var(--ink); }
+
+/* messages */
+.mails { list-style: none; margin: 0; padding: 0; }
+.mails li + li { border-top: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); }
+.mails button { width: 100%; display: grid; grid-template-columns: 1.5em minmax(0, 1fr) auto; gap: .1em .8em; padding: .72em 0; text-align: left; align-items: baseline; }
+.mails svg { width: 1.3em; height: 1.3em; align-self: center; color: var(--theme); stroke-width: 1.7; }
+.mails .who { display: flex; align-items: baseline; gap: .7em; min-width: 0; } .mails b { font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mails em { flex: none; font-style: normal; font-size: .88em; color: var(--theme); }
+.mails time { font-size: .9em; color: var(--soft); } .mails i { font-style: normal; color: var(--ink); } .mails i::after { content: ":"; }
+.mails .says { grid-column: 2 / -1; line-height: 1.35; color: var(--soft); unicode-bidi: plaintext; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .big .says { -webkit-line-clamp: 3; }
+.mails button:hover b { color: var(--theme); }
+.mails .new { animation: came 4.5s ease-out; } @keyframes came { from, 30% { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 26%, transparent), transparent); } }
+
+/* the song: the same one as on the rest of his page (hud.js), larger */
+.tile[data-tile="music"] > .body { container-type: inline-size; overflow: visible; }
+.tile #song { position: static; width: auto; max-width: none; padding: 0; gap: 1.2em; background: none; border: 0; }
+.tile #song .cover { width: min(8.2em, 38cqw); height: auto; aspect-ratio: 1; overflow: visible; background: none; box-shadow: 0 .5em 3em color-mix(in srgb, var(--theme) 20%, transparent); } .tile #song .cover img { border-radius: 3px; }
+.big #song { align-items: center; } .big #song .cover { width: min(12em, 42cqw); }
+.tile #song .song-text { display: block; line-height: 1.3; } .tile #song .song-on { display: none; }
+.tile #song h2 { font-size: 1.35em; font-weight: 600; font-stretch: 88%; color: var(--ink); -webkit-line-clamp: 2; }
+.tile #song :is(.song-by, .song-album) { display: block; font-size: 1.03em; } .tile #song .song-album { color: var(--soft); font-size: .94em; } .tile #song [hidden] { display: none !important; }
+.tile #song .wave { width: 100%; height: 2.2em; margin-top: .5em; } .tile #song .song-time { display: flex; font-size: .88em; }
+
+/* his jobs */
+.tile[data-tile="jobs"] > .body { container-type: inline-size; } .work, .did ul { list-style: none; margin: 0; padding: 0; }
+@container (min-width: 40em) { .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.2em; } .halves .did { margin: 0; } }
+.work { display: grid; gap: .85em; }
+.work li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(46%); align-items: baseline; gap: .1em 1em; min-width: 0; } .work .bar { grid-column: 1 / -1; } .work b { font-size: 1.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work span { font-size: .93em; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .bar { position: relative; height: 3px; margin-top: .5em; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--ink) 10%, transparent); } .tile .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--theme); transition: width 1s linear; }
+.tile .bar.open i { animation: about 2.8s ease-in-out infinite; } @keyframes about { from, to { left: -30%; } 50% { left: 100%; } }
+.tile [data-state="waiting"] .bar i { background: var(--soft); animation: none; } .work [data-state="asking"] :is(span) { color: var(--hear); } .tile [data-state="asking"] .bar i { background: var(--hear); } .work [data-state="failed"] span { color: var(--fail); } .tile [data-state="failed"] .bar i { background: var(--fail); }
+.did h3 { margin: 0 0 .35em; font-size: .93em; font-weight: 500; color: var(--soft); } .work + .did { margin-top: 1em; }
+.did li { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: .5em; padding: .1em 0; } .did time { color: var(--soft); } .did span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the weather, reminders, and the ones that are drawn as on the rest of his page */
+.sky-now { display: flex; align-items: center; gap: .9em; } .sky-now svg { flex: none; width: 3.3em; height: 3.3em; stroke-width: 2.6; color: var(--theme); }
+.sky-now strong { font-size: 3.3em; line-height: 1; font-weight: 300; font-stretch: 105%; } .sky-now p { min-width: 0; line-height: 1.35; } .sky-now p b { font-weight: 500; } .sky-now p span { display: block; color: var(--soft); }
+.tile .tip { margin-top: .6em; color: var(--theme); }
+.tile .curve { height: 6.5em; margin-top: 1.5em; font-size: .84em; } .tile .curve .mark.high { font-size: 1.1em; } .tile .curve .sun { display: none; } .tile .curve-hours { font-size: .8em; } .tile.big .curve { height: 11em; }
+.due { list-style: none; margin: 0; padding: 0; display: grid; gap: .5em; } .due li { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; } .due span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .due b { flex: none; font-size: 1.7em; line-height: 1.15; font-weight: 300; font-variant-numeric: tabular-nums; color: var(--theme); }
+.tile .usage { margin: 0; padding: 0; border: 0; } .tile .rows { gap: .8em; } .tile .row .soft { font-size: .9em; } .tile .needs b { font-size: 1.08em; } .tile .needs p, .tile .needs .need-when { font-size: .95em; } .tile .needs li { padding: .65em 0; } .tile .needs .hot { padding-inline: .8em; }
+.tile .talk small { font-size: .85em; } .tile .talk p { white-space: pre-wrap; }
+
+/* The request box is up by the clock, where it covers nothing. */
+.centre .foot { position: fixed; z-index: 4; top: 20px; left: 50%; translate: -50% 0; width: min(29vw, 620px); padding: 0; } .centre .foot .shelf { display: none; } .centre .foot .ask { width: 100%; }
+#centre-close { min-width: 0; }
+
+.entering .wall { opacity: 0; } .wall { transition: opacity 1.2s; } :is(.off, .dying, .dead) .wall { opacity: 0 !important; pointer-events: none; }
+.contrast .tile { background: #0a0a0c; border: 1px solid var(--rule); } .contrast .slot { background: #000; border: 1px solid var(--rule); } .contrast .slot.on { background: color-mix(in srgb, var(--theme) 30%, #000); } .contrast .slot.gone { opacity: 1; }
+body[data-game] .tile *, body[data-game] .tile .bar i { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .centre #wall-left, .centre #wall-right { transform: none; } .tile .bar.open i { animation: none; left: 35%; } .mails .new { animation: none; } }
+
+/* A monitor on its side: him at the top, the two sides under him. */
+@media (max-aspect-ratio: 1/1), (max-width: 1000px) {
+  .centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); padding-bottom: 72px; }
+  .centre .self, .centre .flanked .self { grid-area: 1 / 1 / 2 / 3; padding-top: 2vh; } .centre .core-spot, .centre .scene.showing .core-spot { width: min(40vw, 18vh); } .centre .scene:not(.showing) .state { margin-top: 5.5vh; } .centre .tile:not(.big) .curve, .centre .tile:not(.big) .curve-hours { display: none; }
+  .centre #wall-middle, .centre .scene.showing .stage, .centre .scene.showing.flanked .stage { grid-area: 2 / 1 / 3 / 3; } .centre #wall-middle { max-height: 24vh; }
+  .centre #wall-left { grid-area: 3 / 1 / 4 / 2; transform: none; } .centre #wall-right { grid-area: 3 / 2 / 4 / 3; transform: none; }
+  .centre #wall-left[hidden] ~ #wall-right { grid-column: 1 / 3; } .centre #wall-left:has(~ #wall-right[hidden]) { grid-column: 1 / 3; }
+  .centre .wall:not([hidden]) { justify-content: flex-start; font-size: clamp(15px, min(1.72vw, 1.3vh), 40px); }
+  .centre .foot { top: auto; bottom: 12px; width: min(92vw, 620px); background: var(--bg); }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 850px) {
+  .centre .scene.showing .core-spot { width: 16vh; } .centre .scene.showing .state { margin-top: 14px; } .centre .scene.showing .mic { margin-top: 6px; }
+  .centre .scene.showing .stage, .centre .scene.showing.flanked .stage { max-height: 44vh; } .centre .stage[data-count] .panel .body { max-height: 25vh; } .centre .scene.showing .by { display: none; }
+}
+/* a small window: the two sides, and him small above them */
+@media (max-width: 1000px) and (max-height: 900px) {
+  body.centre { height: 100vh; min-height: 0; overflow: hidden; } .centre .scene { min-height: 0; height: 100%; }
+  .centre .core-spot, .centre .scene.showing .core-spot { width: 11vh !important; } .centre .scene .state { margin-top: 2vh !important; } .centre .scene:not(.showing) .caption { min-height: 0; }
+  .centre #wall-middle:has(~ #wall-right:not([hidden])) { display: none; } .centre .wall:not([hidden]) { overflow: hidden auto; scrollbar-width: none; } .centre .tile:not(.slim) { flex-shrink: 0; }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 1500px) { .centre #wall-middle, .centre .scene.showing .stage { margin-bottom: 52px; } .centre .foot { top: auto; bottom: 12px; width: 32vw; background: var(--bg); } }

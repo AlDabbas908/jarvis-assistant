@@ -156,6 +156,7 @@ class Maker(Background):
         self.writer, self.files, self.opener, self.selected, self.research, self.talk, self.used, self.plan, self.clock, self.pdf = writer, files, opener, selected, research, talk, used, plan, clock, pdf
         self._sure: tuple | None = None     # (job, until): "Shall I?" was asked
         self._topic: tuple | None = None    # (kind, until): "What about?" was
+        self.finished = lambda path, how, of: None  # told of each file he has written; how and of: what was to change, and in which one. Set by Brain (taste.py)
         self._mine = False                  # the last thing said was about what he made, so "it" is that
 
     # ---------- by voice ----------
@@ -479,14 +480,22 @@ class Maker(Background):
             now = self.now().isoformat(timespec="seconds")
             self.jobs.append({"state": "done", "asked": now, "ended": now, "tries": 1, "told": True, "request": request, "heard": request, "given": [str(f) for f in files], "texts": [], "count": len(files), **_kept(got)})
             self._save()
+        self._written(got)
         return {k: got[k] for k in ("files", "say", "missing")}
+
+    def _written(self, got: dict, how: str = "", of=None):
+        if got["kind"] in ("document", "slides"):  # a form is somebody else's words
+            try:
+                self.finished(got["files"][0], how, of)
+            except Exception as e:  # the file is there all the same
+                print(f"[making] {e.__class__.__name__}: {e}")
 
     def _do(self, job: dict):
         def progress(what: str):
             job["at"] = what
             self.on_jobs()
-        started = self._stopper(job)
-        if job.get("before"):
+        started, changing = self._stopper(job), bool(job.get("before"))
+        if changing:
             got = self.writer.change(job["request"], job["before"], on_progress=progress, on_start=started)
             if job.get("mark") and _mark(job.get("of")) not in ("", job["mark"]):
                 got["missing"].insert(0, f"I worked from my own copy, so what you changed in {Path(job['of']).name} since isn't in the new one.")
@@ -501,6 +510,7 @@ class Maker(Background):
             for old in [j for j in self.jobs if j.get("made")][:-5]:  # what a file was made from is a lot to keep
                 old.pop("made", None)
             self._save()
+        self._written(got, *((job["request"], job.get("of")) if changing else ()))
         self.did(f"made you {Path(job['files'][0]).name}", job["files"])
         self._show(Path(job["files"][0]))
 

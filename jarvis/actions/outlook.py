@@ -50,6 +50,7 @@ PLACES = {"inbox": (INBOX, "your inbox"), "sent": (SENT, "Sent Items"), "outbox"
           "drafts": (DRAFTS, "Drafts")}
 SKIPPED = 30  # meeting requests and other things that aren't emails, gone past to find one that is
 FAR_BACK = 150  # emails gone through for those not answered
+FAR_ENOUGH = 15  # emails with a name in them looked at, for those from or to that person
 SENT_CHECK_SECONDS = 6  # how long to watch for an email to leave before saying it hasn't yet
 
 
@@ -196,6 +197,9 @@ class Outlook:
         self._files: list[str] = []  # the names of the files Jarvis put on it
         self._reply_of = ("", "")  # for a reply: the id of the email it answers, and its text before Jarvis's
         self._drafted: Sending | None = None  # that email as it was when it was opened
+        self._out: Sending | None = None  # that email too, until it is known what became of it (taste.py)
+        self._as_written = ""  # what it said when he had written it, as Outlook gives it back
+        self.by_hand: tuple | None = None  # for the email just sent or put by: what he had written, what the user made of it, and to whom
         self._last: Sending | None = None  # the last email Jarvis told Outlook to send
         self.sent_check_seconds = SENT_CHECK_SECONDS
         self.weekend = lambda: 4  # the day it starts, 0 being Monday
@@ -436,6 +440,24 @@ class Outlook:
                 return self._whole(self._by_id(self._last_read))
             found = self._find(query, 1)
             return self._whole(found[0]) if found else None
+        return self._call(get)
+
+    def between(self, name: str, most: int = 4) -> list[dict]:
+        """The newest emails from someone and those the user wrote to them, at most `most` of each, as {mine, who, subject, at, body}.
+        who: the names on it that fit, as two people may have that one. None is marked as read."""
+        from ..messages import named
+
+        def get():
+            self._catch_up()
+            out = []
+            for which in (INBOX, SENT):
+                got = []
+                for m in self._find(name, FAR_ENOUGH, which):
+                    who = [n for n in ([_sender(m)] if which == INBOX else [n.strip(" '") for n in (m.To or "").split(";")]) if named(n, name)]
+                    if who and len(got) < most:
+                        got.append({"mine": which == SENT, "who": who, "subject": m.Subject or "", "at": _naive(m.SentOn if which == SENT else m.ReceivedTime), "body": _clean_body(m.Body, 1500)})
+                out += got
+            return out
         return self._call(get)
 
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
@@ -780,8 +802,8 @@ class Outlook:
         mail.Subject = subject or ""
         mail.Body = body or ""
         unresolved = self._resolve(mail)
-        self._put(mail, show)
         self._reply_of = ("", "")
+        self._put(mail, show)
         seen = self._kept is None
         if not people:
             return "The draft is open on screen, but it needs someone to send it to." if seen else \
@@ -861,7 +883,8 @@ class Outlook:
             mail.Save()
             self._kept = (mail.EntryID, mail.Parent.StoreID)
         self._draft, self.has_draft, self._shown = mail, True, mail
-        self._drafted = self._prepare(mail)
+        self._drafted = self._out = self._prepare(mail)
+        self._as_written = self._words_of(mail)
 
     def attach(self, paths: list[str]):
         """Put these files on the email Jarvis last wrote, which hasn't been sent. One that is on it already isn't added twice."""
@@ -880,6 +903,7 @@ class Outlook:
             self._files = [f for f in self._files if f != Path(path).name] + [Path(path).name]
         mail.Save()
         self._draft, self.has_draft, self._drafted = mail, True, self._prepare(mail)  # this is the one a yes sends
+        self._out = self._drafted
 
     @staticmethod
     def _put_on(mail, path: Path):
@@ -902,6 +926,7 @@ class Outlook:
         if off:
             mail.Save()
             self._draft, self.has_draft, self._drafted = mail, True, self._prepare(mail)
+            self._out = self._drafted
         self._files = [f for f in self._files if f not in off]
         return off
 
@@ -931,7 +956,7 @@ class Outlook:
             if mail is None:
                 return False
             mail.Delete()
-            self._shown = self._kept = None
+            self._shown = self._kept = self._out = None
             self.discard_draft()
             return True
         return bool(self._pool and self._kept and self._call(throw))
@@ -1021,6 +1046,7 @@ class Outlook:
     def send_draft(self) -> str:
         if not self.has_draft:
             raise ActionError("There's no draft waiting to be sent.")
+        self.by_hand = None
         return self._call(self._send, late="Outlook isn't answering, so I can't tell whether that email went. I'll say so when I know. "
                                            "Check Sent Items and the Outbox before sending it again.", undone=NOT_SENT)
 
@@ -1042,6 +1068,7 @@ class Outlook:
         except Exception as e:
             return self._already_gone(drafted, e)
         self._acting()
+        self._see_changes(mail if mail is self._shown else None)
         earlier = self._last
         # Known about before it goes, so if Outlook hangs now, Jarvis won't offer to send it twice.
         self._last, self._shown, self._kept, kept = sending, None, None, (self._shown, self._kept)
@@ -1058,6 +1085,7 @@ class Outlook:
                 raise ActionError("Outlook wouldn't send it. The email is still " + (
                     "in your Drafts. Say show me the email to look at it, or send it to try again." if self._kept else
                     "open, so check it for a warning, then say send it.")) from e
+        self._out = None
         self._push(sending)
         if sending.state != "sent" and self._no_window():  # it may let the email go only once it has one
             self._keep_open()
@@ -1102,6 +1130,8 @@ class Outlook:
             raise ActionError(f"I can't find {' or '.join(bad)}, so nothing is set. What is their address?" if bad else "That email needs someone to send it to first.")
         mail.Save()
         body = self._own_words(mail.Body or "")
+        self._see_changes(mail if mail is self._shown else None)
+        self._out = None
         kept = {"kept": [mail.EntryID, mail.Parent.StoreID], "to": mail.To or "", "subject": mail.Subject or "", "all": mail.Body or "", "body": body, "reply_of": list(self._reply_of)}
         self.discard_draft()
         self._shown = self._kept = None
@@ -1113,6 +1143,39 @@ class Outlook:
         if not self._reply_of[0]:
             return body.strip()
         return re.split(r"\n\s*(?:_{10,}|-{3,} ?Original Message|From: |> )", body.replace("\r\n", "\n"), maxsplit=1)[0].strip()
+
+    # ---------- what the user made of it (taste.py) ----------
+    def _words_of(self, mail) -> str:
+        try:
+            return self._own_words(mail.Body or "")
+        except Exception:  # only to learn from: the email goes all the same
+            return ""
+
+    def _see_changes(self, mail):
+        """Note in by_hand how it differs from what he had written, if it does. None: it is an email of the user's own."""
+        was, now = self._as_written, self._words_of(mail)
+        flat = lambda s: " ".join(s.split())
+        try:
+            self.by_hand = (was, now, mail.To or "") if self._out and was and now and flat(was) != flat(now) else None
+        except Exception:
+            self.by_hand = None
+
+    def sent_by_hand(self) -> tuple | None:
+        """by_hand, once the user has sent the email he last wrote from Outlook themselves. It never starts Outlook."""
+        if not (self._pool and self._out) or self.is_stuck:
+            return None
+
+        def look():
+            app, out = self._running(), self._out
+            if app is None or out is None or "sent" not in out.before or self._still_open() is not None:
+                return None
+            new = self._ids(out, "sent") - out.before["sent"]
+            if not new:
+                return None  # in the Outbox, or closed without sending
+            self._see_changes(app.GetNamespace("MAPI").GetItemFromID(next(iter(new))))
+            self._out, pair, self.by_hand = None, self.by_hand, None
+            return pair
+        return self._call(look)
 
     def _kept_mail(self, kept: dict):
         """That email in Drafts. Raises NotSent if it isn't there, or no longer as it was agreed to."""
@@ -1366,16 +1429,16 @@ class Outlook:
             return [self._told(e) for e in self._events(start, end)]
         return self._call(get)
 
-    def look_up(self, query: str, day: str = "", launch: bool = True) -> list[dict]:
+    def look_up(self, query: str, day: str = "", launch: bool = True, days: int = 90) -> list[dict]:
         """The events still to come with that name, soonest first; with no name, the next one of all.
-        launch=False: none if Outlook is closed, rather than starting it."""
+        launch=False: none if Outlook is closed, rather than starting it. days: how far ahead, with a name."""
         def get():
             if not launch and self._running() is None:
                 return []
             words, now = _event_words(query), datetime.now()
             if query and not words:
                 return []
-            start, end = (_day(day), _day(day) + timedelta(days=1)) if day else (now, now + timedelta(days=90 if words else 14))
+            start, end = (_day(day), _day(day) + timedelta(days=1)) if day else (now, now + timedelta(days=days if words else 14))
             found = [self._told(e) for e in self._events(start, end, words)]
             return [e for e in found if not e["all_day"] and e["start"] > now][:1] if not words else found
         return self._call(get)
