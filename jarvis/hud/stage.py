@@ -82,7 +82,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "little_tool": "apps", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "little_tool": "apps", "podcast": "apps", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -160,7 +160,9 @@ def describe(a) -> str:
         "pictures": f"Find {'a video about' if a.text == 'video' else 'pictures of'} {t}",
         "model_3d": f"Show you {t} in 3D",
         "little_tool": {"make": f"Build you a {who.lower() or 'little tool'}", "change": f"Change your {who.lower() or 'tool'}", "delete": f"Delete your {who.lower() or 'tool'}", "list": "See your little tools"}.get(t, f"Open your {who.lower() or 'tool'}"),
+        "podcast": {"make": f"Make you an episode on {a.text or 'that'}", "list": "See your episodes", "status": "See how the episode is going", "cancel": "Stop making the episode", "delete": "Delete your episode"}.get(t, "Play your episode"),
         "design_3d": {"new": f"Design you a {who.lower() or 'new thing'}", "change": f"Change your {who.lower() or 'design'}", "save": f"Save your {who.lower() or 'design'} for the printer", "delete": f"Delete your {who.lower() or 'design'}", "list": "See your designs"}.get(t, f"Open your {who.lower() or 'design'}"),
+        "physics_lab": "Change the experiment" if t == "change" else "Open the physics lab" if t in ("", "list") else f"Set up the {t} in the physics lab",
         "globe": f"Get the news from {t}" if a.text == "news" else f"Find {t} on the globe" if t else "Show you the globe",
         "mission": {"show": "Bring up the mission", "add": "Add that to the mission", "status": "See how the mission is going", "stop": "Stop the mission", "pause": "Pause the mission", "resume": "Carry on with the mission", "close": "Put the mission away"}.get(t, "Plan the mission"),
         "get_answer": {"news": f"See whether {who} has answered", "stop": f"Stop asking {who}", "list": "See whose answers I'm waiting for"}.get(t, f"Get an answer from {who}"),
@@ -958,7 +960,7 @@ class Stage:
                 # One quick command ("volume up") only lights the ring; anything more gets the panel.
                 if self.show_work and (self.source or len(d["actions"]) > 1 or
                                        any(a.tool == "use_screen" or a.tool == "shown_task" and a.target == "do" for a in d["actions"])) \
-                        and any(a.tool not in ("display", "show_card", "pictures", "model_3d", "design_3d", "little_tool", "globe", "mission") for a in d["actions"]):
+                        and any(a.tool not in ("display", "show_card", "pictures", "model_3d", "design_3d", "physics_lab", "little_tool", "globe", "mission") for a in d["actions"]):
                     self.show("task", by="jarvis")
             elif self.task is None:
                 return

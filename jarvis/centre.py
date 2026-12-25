@@ -667,7 +667,7 @@ class Centre:
             return []
         with deeds._lock:
             today = [d for d in deeds.items if not d.small and not d.undone and d.when.date() == datetime.now().date()]
-        return [{"at": f"{d.when:%H:%M}", "what": _start(d.what)} for d in reversed(today[-8:]) if not corrections.leaves_out(d.what)][:5]
+        return [{"at": f"{d.when:%H:%M}", "what": _start(d.did)} for d in reversed(today[-8:]) if not corrections.leaves_out(d.did)][:5]
 
     def messages(self) -> dict:
         """What is unread on WhatsApp and in Outlook, newest first. "seen": which of them could be looked at."""

@@ -30,6 +30,8 @@ class Line(NamedTuple):
     para: int     # which paragraph it is in
     place: str    # the page, slide or heading it is under
     head: bool    # it is a heading itself
+    who: str = ""        # whose line it is, in an episode of two (podcast.py)
+    rest: float = 0.0    # seconds of silence after it, to think in
 
 
 class Part(NamedTuple):
@@ -267,7 +269,7 @@ def pronounce(text: str) -> str:
 
 def seconds(lines, pace: float = 1.0) -> float:
     """How long they take to say, at the usual speed of 1.15 times `pace`."""
-    return sum(len(x.text) / 15.5 / pace + 0.25 for x in lines)
+    return sum(len(x.text) / 15.5 / pace + 0.25 + x.rest for x in lines)
 
 
 def english(lines) -> bool:

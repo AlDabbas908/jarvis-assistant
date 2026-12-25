@@ -101,7 +101,7 @@ _OFF = re.compile(r"(?:stop|don't|quit) (?:learn(?:ing)?|remember(?:ing)?|pick(?
 _ON = re.compile(r"(?:you can )?(?:start |resume |carry on |go back to |keep )?(?:learn(?:ing)?|remember(?:ing)?) (?:things |stuff |facts |new things )?about me(?: again)?")
 
 # Exchanges whose words aren't the user talking about themselves, or are dealt with elsewhere.
-_SKIP = {"taste", "dictation", "copied", "had_open", "selection", "quiz", "debate", "chess", "note_added", "my_note", "suggestion", "memory", "confirmation", "pipeline_command",
+_SKIP = {"taste", "diary", "dictation", "copied", "had_open", "selection", "quiz", "debate", "presenting", "chess", "note_added", "my_note", "suggestion", "memory", "confirmation", "pipeline_command",
          "trip",  # trips.py keeps those, and drops them when they are called off
          "leave",  # leaving.py keeps the places
          "research", "page_watch", "screen_watch", "shown",  # a question to look up
@@ -209,6 +209,8 @@ class Memory:
         self.waiting: list[dict] = []  # requests to learn from: id, text, day
         self.paused = False  # "stop learning about me"
         self.card: dict | None = None  # for the display, along with what handle() returned
+        self.forgetting_all = False  # everything is being forgotten just now
+        self.kept_too = ""   # what "forget everything" leaves alone besides the notes, for saying so. Set by Brain
         self.forgot = False  # whether handle() has just forgotten something
         self._next = 1
         self._calls: list = ["", 0]  # today, and how often the model was asked
@@ -634,18 +636,22 @@ class Memory:
     def _ask_wipe(self) -> str:
         n = len(self.facts)
         if not n and not self.waiting:
-            return f"There's nothing to forget, {self.user}. All I have is what's in your notes."
+            return f"There's nothing to forget, {self.user}. All I have is what's in your notes{self.kept_too}."
         self._wiping = self.clock() + 60
-        return f"What's in your notes would stay, {self.user}. Shall I forget " \
+        return f"What's in your notes{self.kept_too} would stay, {self.user}. Shall I forget " \
                f"{f'all {n} things' if n > 2 else 'both things' if n == 2 else 'the one thing' if n else 'everything'} I've picked up about you?"
 
     def _wipe(self) -> str:
         texts = [f.text for f in self.facts] + [w["text"] for w in self.waiting]
         self.facts, self.waiting = [], []
-        self._told(texts, None)
+        self.forgetting_all = True  # the diary stays, as he has just said
+        try:
+            self._told(texts, None)
+        finally:
+            self.forgetting_all = False
         self.on_wipe()
         self._undo = None
-        return f"Done, {self.user}. All I know of you now is what's in your notes."
+        return f"Done, {self.user}. All I know of you now is what's in your notes{self.kept_too}."
 
 
 def make_memory(cfg, ask, notes=None, log=None) -> Memory | None:

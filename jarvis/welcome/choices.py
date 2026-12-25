@@ -78,6 +78,7 @@ def settings(answers: dict, chatgpt: bool, claude: bool, voice: dict | None = No
         "ia": {"enabled": ib},
         "quiz": {"level": a["level"]},
         "debate": {"level": a["level"]},
+        "presenting": {"level": a["level"]},
         "arabic": {"enabled": on["arabic"]},
         "languages": {"speak": [name for name in LANGUAGES[1:] if on[name]]},
         "headsup": {"events": on["email"], "schoolwork": on["toddle"]},

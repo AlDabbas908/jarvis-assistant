@@ -3,8 +3,20 @@ does it.
 
 ## New in this version
 
-- **On an iPad:** "Connect my iPad." He stands large in the middle, with your day and the weather on one side and what needs you and his jobs on the other. It can stay on beside you.
-- **In the car:** "Hey Siri, talk to Jarvis" works in CarPlay with an iPhone. Ask, and he answers in a sentence or two, in his own voice or Siri's. "Set yourself up in my car" opens the steps.
+- **On an iPad:** "Connect my iPad." Your day, the weather and what needs you stand beside him. "Come to my iPad" has him leave your computer and carry on there.
+- **In the car:** "Hey Siri, talk to Jarvis" works in CarPlay. "Set yourself up in my car" opens the steps.
+- **Jarvis vision:** point your iPhone or iPad at something, and he puts names on its parts or shows which cable goes where.
+- **Holo table:** lay your iPad flat to spin 3D models and pull them apart. Flick one up and it is on your computer.
+- **Sketches:** draw something rough on the iPad or iPhone, and he makes it a clean diagram or a 3D model. "Make that arrow dashed."
+- **Past papers:** send photos of your handwritten answers. He marks them by the mark scheme, shows where you lost marks and quizzes you on those bits.
+- **Podcasts from your notes:** "Make me a 10 minute episode on enzymes", and he and Friday talk it through. Listen at your desk, in the car, or on your phone with it locked.
+- **Physics lab:** "Show me a beam with a weight on it. Now double the weight." Thirteen experiments that move, with real numbers and graphs.
+- **Practise a presentation:** he times you, counts your umms, and asks the questions your teacher would.
+- **Live interpreter:** "Interpret between English and Spanish", and he says each side aloud for the other, in seven languages.
+- **Your own character:** "Make me a character called Nova, a sleepy astronaut." Nova joins Jarvis, Friday and Ultron with a look, a voice and manners of their own.
+- **Mistakes caught before you send:** the wrong attachment, the wrong date or the wrong Omar, said in the same breath as "Shall I send it?".
+- **Your diary:** a few lines about your day each night, kept on your computer. "What was I up to this time last year?" "Stop keeping my diary" ends it.
+- **He tests himself at night:** while you're away he tries out what he can do, sends nothing, and tells you what is broken.
 - **Phone and iPad side by side:** alerts go to your phone first, and "disconnect my phone" leaves the iPad connected.
 
 The iPhone, iPad and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.

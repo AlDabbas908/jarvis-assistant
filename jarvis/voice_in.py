@@ -210,6 +210,12 @@ class Microphone:
         """Whether there is audio nobody has taken yet."""
         return not self._q.empty()
 
+    def said_meanwhile(self) -> bool:
+        """Whether someone has spoken in the audio nobody has taken yet."""
+        with self.lock:
+            frames = list(self._q.queue)
+        return sum(rms(f) > max(300.0, min(NOISE_CAP, self.noise_floor) * 3) for f in frames) >= 3
+
     @property
     def noise_floor(self) -> float:
         """Background loudness: the quieter end of the last few seconds, measured all the time.

@@ -187,7 +187,7 @@ def test_after_a_failure_try_again_still_has_it(him):
 
 def test_a_command_with_a_photo_does_not_leave_it_for_the_next_request(him):
     him.send("goodbye", photo=picture())
-    assert him.brain.photos._jpeg is None
+    assert not him.brain.photos._pages
 
 
 def test_a_job_goes_on_to_what_does_jobs(him):
@@ -246,15 +246,15 @@ def test_it_goes_when_told_after_a_while_and_with_the_phone(him, monkeypatch):
     photos = him.brain.photos
     him.model.replies = ["Yes, sir."] * 3
     him.send("Did I get this right?", photo=picture())
-    assert words(him.send("forget that photo")) == ["It's gone, sir."] and photos._jpeg is None
+    assert words(him.send("forget that photo")) == ["It's gone, sir."] and not photos._pages
     monkeypatch.setattr(ph, "KEEP_SECONDS", 0.05)
     him.send("Did I get this right?", photo=picture())
     photos._timer.join(5)
-    assert photos._jpeg is None
+    assert not photos._pages
     monkeypatch.undo()
     him.send("Did I get this right?", photo=picture())
     him.brain.phone.disconnect()
-    assert photos._jpeg is None
+    assert not photos._pages
 
 
 def test_only_a_phone_that_is_let_in_may_send_that_much(him):

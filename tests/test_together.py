@@ -71,6 +71,8 @@ from jarvis import main as jmain
     ("what am I weak at in chemistry?", "quiz"), ("quiz me on my weak spots", "quiz"), ("how's my revision going?", "quiz"),
     ("should I take this offer?", "-> council"), ("ask the council whether I should drop physics", "-> council"), ("what do Friday and Ultron think about zoos?", "-> council"), ("ask the council", "council"),
     ("message Abbas on WhatsApp should I take this offer", "-> pc (a message"), ("remind me to ask the council at 8 tonight", "reminder"), ("should I bring an umbrella?", "instant_answer"), ("should I move the meeting to Friday?", "-> "),
+    ("help me practise my physics presentation", "presenting"), ("listen to my speech about bees, it has to be 3 minutes", "presenting"), ("am I getting better at presenting?", "presenting"),
+    ("remind me to practise my presentation at 8 tonight", "reminder"), ("message Abbas on WhatsApp help me practise my speech", "-> pc (a message"), ("make me a presentation about bees", "make_file"),
     ("argue with me about zoos", "-> debate"), ("argue with me", "debate"), ("my physics IA is fine as it is, prove me wrong", "-> debate"), ("message Omar on WhatsApp to argue with me", "-> pc (a message"),
     ("help me get ready for my physics IA", "-> chat"), ("remind me to revise for my physics test at 8 tonight", "reminder"),
     ("when is my next test?", "-> pc (your school site)"), ("message Abbas on WhatsApp help me get ready for my physics test", "-> pc (a message"),
@@ -99,11 +101,13 @@ from jarvis import main as jmain
     ("show off", "show"), ("do your show", "show"), ("what did I miss during the show?", "show"), ("message Abbas on WhatsApp show off", "-> pc (a message"),
     ("speak to me in Arabic", "language"), ("answer in English from now on", "language"), ("how do you say good morning in Arabic?", "->"), ("message Abbas on WhatsApp to speak to me in Arabic", "->"),
     ("connect my phone", "phone"), ("I lost my phone", "phone"), ("is my phone connected?", "phone"), ("remind me to connect my phone at 8 tonight", "reminder"),
-    ("message Abbas on WhatsApp that I lost my phone", "a message"), ("disconnect my headset", "->"),
+    ("message Abbas on WhatsApp that I lost my phone", "a message"), ("disconnect my headset", "->"), ("come to my iPad", "follow"), ("follow me to my phone", "follow"), ("send my alerts to my iPad", "phone_alerts"),
     ("watch me", "shown"), ("watch me submit my CAS reflection", "shown"), ("what have I shown you?", "shown"), ("watch my hands", "gestures"), ("remind me to watch me do it at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp to watch me play", "-> pc (a message"),
     ("what was that site I saw on Tuesday?", "had_open"), ("find the article I was reading yesterday about bridges", "had_open"), ("message Abbas on WhatsApp what was that site I saw on Tuesday", "-> pc (a message"),
     ("remind me to find that site I saw on Tuesday at 8 tonight", "reminder"), ("open the essay I was reading yesterday", "->"),
+    ("dear diary, today was great", "diary"), ("read me my diary", "diary"), ("what's in my diary tomorrow?", "->"), ("message Abbas on WhatsApp what was I up to this time last year", "-> pc (a message"),
+    ("remind me to write my diary at 9 tonight", "reminder"), ("every night at 10 read me my diary", "schedule"), ("put in my diary that I have the dentist on Friday", "-> pc"),
     ("where did my day go?", "my_day"), ("where did my week go?", "my_day"), ("how did I spend yesterday?", "my_day"), ("how long was I on YouTube today?", "my_day"),
     ("what's my screen time?", "my_day"), ("how long did I study today?", "study"), ("message Abbas on WhatsApp to ask where did my day go", "-> pc (a message"),
     ("remind me to check my screen time at 8 tonight", "reminder"), ("every day at 9 PM tell me where my day went", "schedule"),
@@ -429,6 +433,20 @@ def test_the_workshop_among_everything_else(tmp_path, monkeypatch):
     assert width() == 120
     said = owner(brain, "undo that")
     assert width() == 100 and "phone stand" in said.lower(), said
+
+
+def test_the_lab_among_everything_else(tmp_path, monkeypatch):
+    """Only what is about an experiment is taken, and a bare "make it longer" or "undo that" only right after one."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.lab.stage = brain.stage
+    if brain.stage:
+        brain.stage.window = lambda what: True
+    for said, whose in [("show me a beam with a weight on it", "physics_lab: It sags 19.6"), ("now double the weight", "physics_lab: The weight is 20"), ("make it wood", "physics_lab: It's wood"), ("undo that", "physics_lab: Back"), ("what are you assuming?", "physics_lab: The beam"),
+                        ("turn it up", "quick_command volume"), ("what time is it?", ""), ("double the weight", "physics_lab: The weight is 40"), ("design me a phone stand", "design_3d: It holds"), ("wider", "design_3d: It's 8.9"), ("throw a ball", "physics_lab: It lands"),
+                        ("what if it was on the moon?", "physics_lab: This is the Moon"), ("show me how a jet engine works", "model_3d"), ("take it apart", "model_3d: There"), ("how far is the moon?", ""), ("show me a pendulum", "physics_lab: One swing"),
+                        ("close it", "physics_lab: Gone"), ("remind me to throw a ball at 8 tonight", "reminder"), ("make me a grade calculator", "little_tool")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and got.startswith("physics_lab") == whose.startswith("physics_lab"), (said, got)
 
 
 def test_the_sky_among_everything_else(tmp_path, monkeypatch):

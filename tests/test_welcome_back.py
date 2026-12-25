@@ -126,7 +126,7 @@ class Desk:
         self.projects.hold_answer = self.w.holds
         hands = NS(mail_alerts=self.mail, messages=NS(chats=NS(alerts=self.chat)), pending=None, confirm_seconds=15,
                    awaiting=lambda: bool(hands.pending), deeds=NS(did=lambda *a, **k: None))
-        hands._ask = lambda question, action, **kw: setattr(hands, "pending", NS(parked=False, question=question))
+        hands._ask = lambda question, action, **kw: setattr(hands, "pending", NS(parked=False, question=question)) or question
         self.later = Later(hands, now=self.now)
         self.b = NS(stage=NS(lock=self.lock), gaming=self.game, history=Conversation(10), actions=hands, research=self.jobs, focus=None, lessons=None,
                     quiz=None, quizzing=lambda: self.quiz, dictation=None, cfg=NS(raw={}), aloud=None, headsup=self.h, later=self.later, welcome_back=self.w, projects=self.projects,

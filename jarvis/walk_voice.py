@@ -49,7 +49,7 @@ class Ear:
         if not text or not self.walk.on or self.walk.blocked():
             return ""
         cast = self.brain.cast
-        name = cast.who if cast.on else cast.name
+        name = cast.called_as(cast.who)
         if re.match(rf"^(?:hey[, ]+)?{re.escape(name)}(?:[, .!?]+|$)", text.strip(), re.I):
             return "named"
         if not self.walk.accepts(text) or not told_apart or only_a_shush(audio, 300):

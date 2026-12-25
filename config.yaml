@@ -4,7 +4,7 @@
 # what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
 
 known_as: Jarvis           # what you call him: one or two words in English letters. Or say "call yourself Nova". It counts from the next start
-starts_as: jarvis         # who is there each time he starts: jarvis, friday or ultron. Or say "always be Ultron"
+starts_as: jarvis         # who is there each time he starts: jarvis, friday, ultron, or own for the character you made. Or say "always be Ultron"
 user_name: sir            # how Jarvis addresses you
 user_real_name: ""        # your first name, e.g. Mohammed. Jarvis uses only this, never a name from your account
 notes_file: ./notes.md    # your names and facts (teachers, friends, places). Never committed, but its text is
@@ -297,6 +297,38 @@ photos:
   effort: medium
   prefer: claude
 
+# Jarvis vision: tap the eye on his page on your phone or iPad and hold the camera still on something, and he puts names on what he
+# sees. Ask "which cable goes where?" and he shows you. While the camera is open he sends one picture each time something new is held
+# in view, to Claude (ChatGPT if Claude can't answer). He stops after 8 of those, or 90 seconds, until you touch the page or ask something.
+vision:
+  enabled: true
+  claude: {model: opus, effort: low}
+  model: gpt-6.2-sol
+  effort: low
+  prefer: claude
+  looks_per_hour: 120     # the most he looks by himself. What you ask is always looked at
+
+# "Mark my past paper": take a photo of each page of your answers on his page on your phone or iPad. He marks them by the mark scheme:
+# photograph that too, or have the file on this computer, where he finds it by its name ("Physics paper 2 HL May 2023 markscheme.pdf").
+# Without one, or where he can't read you, he gives no mark and says so. The photos and the mark scheme go to Claude (ChatGPT if
+# Claude can't answer). The photos are never saved; your marks and where you lost them are kept here, for "quiz me on those".
+past_papers:
+  enabled: true
+  claude: {model: opus, effort: medium}
+  model: gpt-6.3-astra
+  effort: medium
+  prefer: claude
+
+# A rough sketch made clean: tap the pencil on his page on your iPad or phone and draw, with a finger or an Apple Pencil. "Clean diagram"
+# gives you a neat one, "3D model" a thing you can turn round and take apart. Then "make that arrow dashed", "make it 3D", "undo that".
+# The sketch goes to Claude (ChatGPT if Claude can't answer), is never saved on this computer, and is dropped after half an hour.
+sketches:
+  enabled: true
+  claude: {model: opus, effort: low}
+  model: gpt-6.3-astra
+  effort: low
+  prefer: claude
+
 # "Show me how to turn on dark mode", "where do I click to export this?": Jarvis circles the next thing to click on your own
 # screen, waits until you have clicked it, then circles the next. He clicks nothing himself. Every circle is checked twice, and
 # if he still isn't sure he says so and circles nothing. Each step sends one or two pictures of the monitor you're using to Claude.
@@ -403,6 +435,7 @@ messages:
   discord: true
   default: whatsapp       # when you don't say which
   undo_seconds: 5         # after your yes, how long you can still stop a WhatsApp message or an email ("undo", Esc or the button); 0 = send at once
+  second_look: true       # before he asks to send something: a file that is missing or old, a date that is wrong, someone else's name. Checked on this PC only
   country_code: ""        # for numbers said the local way, like 079 123 4567: your country's, e.g. 962 for Jordan
   contacts_file: ./contacts.md
 
@@ -481,6 +514,19 @@ little_tools:
   effort: medium
   prefer: claude
 
+# Your own podcast: "make me a 10 minute episode on ionic bonding", "turn my notes on enzymes into a podcast". He and Friday talk it through
+# in their own voices, from the passages about it in your vaults and nothing else. Then "play my episode", "pause", "go back a bit". It is
+# recorded too, and his page on your phone plays that with the screen locked, so it works in the car and on the bus.
+podcast:
+  enabled: true
+  minutes: 10             # when you don't say how long. 3 to 30
+  folder: ""              # where the recordings go. Empty = Jarvis podcasts in your Documents
+  record: true            # false: no sound files, so he only plays them himself
+  claude: {model: opus, effort: medium}
+  model: gpt-6.3-astra
+  effort: medium
+  prefer: claude
+
 # His workshop: "design me a phone stand", then "wider", "add a handle", "save it for the printer". It is a real solid in millimetres.
 # Sizes change at once, with no model. Anything new is drawn by a model, which is checked before you see it. The files (3MF and STL) go to
 # "3D designs" in your documents, or to `folder`. printer_bed is what your printer takes in mm (across, deep, high), to say when one is too big.
@@ -491,6 +537,11 @@ workshop:
   effort: low
   prefer: claude
   printer_bed: [220, 220, 250]
+
+# His physics lab: "show me a beam with a weight on it", then "now double the weight", "make it wood", "what if it was on the moon?".
+# It moves on his screen with real figures and graphs, all worked out on this computer from the formulas, with no model.
+physics_lab:
+  enabled: true
 
 # He becomes a globe: "how far is London?", "where is Kyoto?", "show my trips on the globe", "show me the news from Japan".
 # Towns, countries and distances are on this computer. Only the news is looked up, in Google News.
@@ -608,6 +659,21 @@ debate:
     effort: medium
     claude: {model: opus, effort: medium}
 
+# Practising a talk: "help me practise my physics presentation, it has to be 5 minutes". He listens in silence until "Hey Jarvis, I'm done", then
+# says how long it was, how fast and how many umms, what to change, and asks what a teacher would ask. He listens the way he does to a lesson,
+# so it needs `lessons:` on. The sound stays on this computer; the words go to Claude or ChatGPT for the advice. Only the numbers are kept.
+presenting:
+  enabled: true
+  level: ""               # what he pitches it at, e.g. "IB Diploma". "" = whatever suits
+  questions: 4            # how many he asks afterwards
+  quiet_seconds: 60       # silent this long, and he takes it that you have finished
+  longest_minutes: 60
+  model: gpt-6.2-sol
+  effort: medium
+  fast: true
+  claude: {model: opus, effort: medium}
+  prefer: claude
+
 # The council: "should I take this offer?" and Jarvis, Friday and Ultron each argue their side in their own voice, then give one
 # verdict. "Ask the council" always brings them in. One model call a sitting, and nothing of it is kept.
 council:
@@ -618,6 +684,16 @@ council:
   fast: true
   claude: {model: opus, effort: low}
   prefer: claude          # starts answering soonest
+
+# A character of your own beside the three of them: "make me a character called Nova, a sleepy astronaut with a soft voice". Name, look,
+# colour, voice, manner and lines, one character at a time. One model call makes it, and what you said of it goes to that model. The voice is
+# one of Kokoro's, made higher or lower: none is ever copied from a person. It is kept in the workspace, and "show me my character" opens it.
+own_character:
+  enabled: true
+  model: gpt-6.3-astra
+  effort: low
+  claude: {model: opus, effort: low}
+  prefer: claude
 
 # Chess: "Ultron, play me at chess". Moves are said ("knight to f3") or clicked on the board. No model calls.
 chess:
@@ -753,6 +829,18 @@ week:
   day: friday
   at: "18:00"             # or the first good moment after it: not while you're away, in a game or talking to him
 
+# Your diary: each night he writes a few lines about your day, so you can ask "what was I up to this time last year?", "what did I do on 3 March?" or
+# "when did I last play padel?". "Dear diary, ..." puts in your own words. Made from what you studied, played, handed in and had on, and what you
+# asked him (from the log, so debug_log has to be on for that part), in one short call. Never health, money, religion and the like, nor sites and apps.
+# "Leave today out of my diary", "delete yesterday's diary", "stop keeping my diary". In workspace/.jarvis_diary.json until you delete it.
+diary:
+  enabled: true
+  write: true             # false = keep what is in it, but write nothing new
+  model: gpt-6.2-sol
+  effort: low
+  claude: {model: opus, effort: low}
+  prefer: claude
+
 # "Turn off my lights", "lights back on", "are my lights on?": the PC's own RGB lights. Two ways, never both at once:
 # a script of yours that is called with on, off or status (he asks first in a game, as Armoury Crate comes up for a few
 # seconds), or OpenRGB (openrgb.org) with its server on, which also does "make my lights blue", "dim my lights" and "set
@@ -790,6 +878,12 @@ always:
 morning_check:
   enabled: true
   at: "07:00"             # or the first time he is running after that, once you aren't in a game
+
+# Once a night, when nobody has touched the computer for 20 minutes and it is plugged in, he tries himself out: about 35 things for real (nothing is
+# sent, played, clicked or printed), and every example in his guide in a sealed copy of himself. He only tells you what's broken. It takes a few
+# minutes, stops when you come back, and asks ChatGPT and Claude one tiny question each. "Test yourself" does it now, "how did your self-test go?" tells you more.
+self_test:
+  enabled: true
 
 # "What can you do?" and "what can you do with music?" bring up a guide on the display. Now and then, after something you ask, he
 # mentions one thing that goes with it and that you haven't used, never the same one twice. "Stop giving me tips" ends that.
@@ -997,6 +1091,16 @@ arabic:
   voice: lv_male          # lv_male or lv_female
   speed: 1.0
   model: gpt-6-luna       # for putting it into English and his own lines into Arabic
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude          # chatgpt, claude or balanced
+
+# Interpreting between two people: "interpret between English and Spanish", "translate for us, she speaks Arabic", until "stop interpreting".
+# English, Arabic, Spanish, French, German, Italian and Portuguese, also those he isn't spoken to in (below): what is missing is downloaded when you
+# first ask. Speech becomes words on this computer. The words go to Claude or ChatGPT to be translated, and are kept nowhere here.
+interpreting:
+  enabled: true
+  model: gpt-6-luna
   effort: low
   claude: {model: sonnet, effort: low}
   prefer: claude          # chatgpt, claude or balanced

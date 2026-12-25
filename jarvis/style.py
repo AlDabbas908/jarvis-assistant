@@ -80,6 +80,9 @@ def a_name(settings, value) -> str:
     from .settings import Refused
 
     why = known_as.trouble(value)
+    own = getattr(getattr(settings.brain, "cast", None), "own", None)
+    if not why and own and own.them and own.them.name.lower() == known_as.tidy(value).lower():
+        why = f"{own.them.name} is the character you made"
     if why:
         raise Refused(f"{why[:1].upper()}{why[1:]}.")
     return known_as.tidy(value)
@@ -153,7 +156,7 @@ class Style:
     def hear(self, voice: str) -> dict:
         """Play a line in one of his voices, without taking it."""
         speaker = self._speaker()
-        if voice not in VOICES or not hasattr(speaker, "sample") or not speaker.has(voice):
+        if voice not in (*VOICES, "af_heart") or not hasattr(speaker, "sample") or not speaker.has(voice):
             return {"ok": False, "why": "That voice can't be played here."}
         if speaker.muted():
             return {"ok": False, "why": "His voice is muted. Unmute it to hear this one."}

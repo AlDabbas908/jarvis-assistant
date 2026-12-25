@@ -38,7 +38,7 @@ const Style = {
   fetch(who) {
     if (DEMO || who === core.host) return;
     const jarvis = (Settings.find("known_as") || {}).value || "Jarvis";
-    say({ friday: "Hey Friday", ultron: "Wake up Ultron" }[who] || `Switch back to ${jarvis}`);
+    say({ friday: "Hey Friday", ultron: "Wake up Ultron", own: `Hey ${named("own")}` }[who] || `Switch back to ${jarvis}`);
   },
   async hear(voice) {
     if (this.playing) return;
@@ -51,6 +51,8 @@ const Style = {
     else drawPanel("settings");
   },
 };
+/* The character the user made up: the same voices and colours, which are its own. */
+Settings.pages.own = { html: (page) => page.rows.map((r) => (r.key === "own_character.voice" ? Style.voices(r) : r.key === "own_character.colour" ? Style.colours(r) : Settings.row(r))).join("") };
 Settings.pages.style = { html: (page) => Style.html(page) };
 
 addEventListener("DOMContentLoaded", () => $("stage").addEventListener("click", (e) => {

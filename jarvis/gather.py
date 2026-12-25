@@ -33,6 +33,7 @@ from .conversation import hidden, unkept
 from .last_moment import Leaving
 from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, named, pick
 from .reminders import _CLOCK, _SPAN, span, tidy
+from .second_look import Going
 
 TIMES = 3                          # offered at once
 MARGIN = timedelta(minutes=30)     # kept free round what is on the calendar, where there is room for that
@@ -638,7 +639,7 @@ class Gather:
             then = f"Then I'd send the same to {_and([o.shown for o in rest])}, one at a time. " if rest else ""
             question = f'To {p.shown} on WhatsApp: "{words}" {then}Shall I send it?'
         self.messages.whatsapp.get_ready()
-        self.runner._ask(question, lambda: self._send(g, p, words), sending=True, leaving=lambda: Leaving(p.shown, words, "WhatsApp"),
+        question = self.runner._ask(question, lambda: self._send(g, p, words), sending=True, going=Going("WhatsApp", tuple(dict.fromkeys((p.shown, p.name))), words), leaving=lambda: Leaving(p.shown, words, "WhatsApp"),
                          about=f"A WhatsApp message to {p.shown}, not sent yet, {'to say when it is' if g.chosen else 'to find a time for ' + g.what}: {words}", allow="message")
         asked_ = self.runner.pending
         asked_.plain = False  # "any news on padel?" gets here too, and doesn't ask for anything to be sent

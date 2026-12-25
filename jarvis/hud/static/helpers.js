@@ -11,7 +11,7 @@ const Helpers = (() => {
   function miniature() {
     const c = document.createElement("canvas"), g = c.getContext("2d");
     c.width = c.height = 144; g.translate(72, 72); g.globalCompositeOperation = "lighter";
-    const tones = core.host === "friday" ? TONES.friday : core.host === "ultron" ? [[13, 51, 217], [77, 158, 255], [230, 247, 255]] : TONES[hud.stage.colour] || TONES.gold;
+    const tones = core.host === "friday" ? TONES.friday : core.host === "own" ? TONES[core.own && core.own.colour] || TONES.ice : core.host === "ultron" ? [[13, 51, 217], [77, 158, 255], [230, 247, 255]] : TONES[hud.stage.colour] || TONES.gold;
     const glow = g.createRadialGradient(0, 0, 0, 0, 0, 64);
     for (const [r, tone, a] of [[0, 2, 1], [.18, 1, .67], [.56, 0, .2], [1, 0, 0]]) glow.addColorStop(r, "rgba(" + tones[tone] + "," + a + ")");
     g.fillStyle = glow; g.fillRect(-64, -64, 128, 128);
@@ -174,7 +174,7 @@ const Helpers = (() => {
     box.hidden = !!(WALL || party.on || core.fell || core.change || core.held || core.enter || waking() || filming() || hud.stage.paper);  // his wallpaper is only him, and a film or the sunrise has the whole window
     if (box.hidden) return;
     const { x, y, r } = core, handX = x + (held?.[0] || 0) * r, handY = y + (held?.[1] || 0) * r;
-    const theme = core.host + hud.stage.colour;
+    const theme = core.host + hud.stage.colour + (core.own ? core.own.colour : "");
     if (colour !== theme) { colour = theme; light = miniature(); }
     const count = nodes.size, side = Math.min(self.clientWidth / 2, sky.up ? Math.max(1.36 * r, Math.min(340, innerWidth * .2)) + 14 : Infinity);
     const d = Math.min(66, Math.max(44, .34 * r)), wide = Math.min(side - d / 2 - 5, r * 1.68);

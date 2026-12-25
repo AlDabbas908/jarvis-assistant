@@ -36,6 +36,7 @@ from .last_moment import Leaving
 from .later import say
 from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, named, pick
 from .own_chrome import ChromeError
+from .second_look import Going
 
 MOST = 2                            # follow-ups to one question
 MOST_OPEN = 10                      # questions waiting for an answer
@@ -419,7 +420,7 @@ class Answers:
             question = f"{said}I'll tell you the answer. Shall I send it?"
         self.messages.whatsapp.get_ready()
         plan = "; ".join(f"at {s.at}: {s.text}" for s in chases)
-        self.runner._ask(question, lambda: self._first(q), sending=True, leaving=lambda: Leaving(q.shown, q.sends[0].text, "WhatsApp"),
+        question = self.runner._ask(question, lambda: self._first(q), sending=True, going=Going("WhatsApp", tuple(dict.fromkeys((q.shown, q.name))), "\n".join(s.text for s in q.sends), asked=request if len(q.sends) == 1 else ""), leaving=lambda: Leaving(q.shown, q.sends[0].text, "WhatsApp"),
                          about=f"A WhatsApp question to {q.shown}, not sent yet, that you then wait for an answer to: {q.sends[0].text}" + (f" (follow-ups if there is none: {plan})" if plan else ""))
         waiting = self.runner.pending
         waiting.answer = lambda heard: self._changed(q, request, waiting, heard)

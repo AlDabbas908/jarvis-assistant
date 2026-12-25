@@ -70,7 +70,7 @@ FABLE = "claude-fable"
 LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
 
 # These sort, translate or read, and do nothing for the user in a way of their own, so what the user has corrected isn't put before them.
-_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "updates"}
+_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates"}
 
 SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
 

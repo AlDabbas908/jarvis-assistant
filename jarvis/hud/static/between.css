@@ -1,0 +1,19 @@
+/* ---------- two people talking through him (between.js) ---------- */
+#between { position: fixed; z-index: 2; inset: 96px var(--gap) 104px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(300px, 36vw, 720px); pointer-events: none; animation: settle .7s ease-out; }
+#between[hidden] { display: none; }
+#between section { display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+#between h2 { font-size: 20px; font-weight: 500; color: var(--soft); margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--rule); }
+#between ol { flex: 0 1 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 18px; min-height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
+#between li { flex: none; padding-inline-start: 16px; border-inline-start: 2px solid transparent; font-size: clamp(17px, 1.15vw, 23px); line-height: 1.35; color: var(--soft); overflow-wrap: anywhere; text-wrap: pretty; }
+#between li.theirs { color: var(--ink); border-inline-start-color: var(--theme); }
+#between li:last-child { font-size: clamp(22px, 1.9vw, 38px); line-height: 1.25; }
+#between li p { margin-top: 6px; color: var(--work); }
+#between li.coming { animation: coming 1.2s ease-in-out infinite; } @keyframes coming { 50% { opacity: .3; } }
+.interpreting :is(.home, .stage, .caption, #lyrics, #threads) { display: none !important; }
+.interpreting .scene, .interpreting .scene.showing { grid-template-columns: minmax(0, 1fr); }
+.interpreting.centre #between { inset: 0; padding: 96px var(--gap) 104px; background: var(--bg); z-index: 5; }
+@media (max-width: 1000px) {
+  #between { inset: auto var(--gap) 128px; height: 30vh; column-gap: 24px; } #between li:nth-last-child(n+3) { display: none; }
+  .interpreting .self { justify-content: flex-start; } .interpreting .core-spot { width: min(50%, 24vh); }
+}
+@media (prefers-reduced-motion: reduce) { #between, #between li.coming { animation: none; } }

@@ -1,0 +1,40 @@
+/* The sketch pad and what comes of a sketch (sketch.js). Colours are phone.css's. */
+#pencil { color: var(--soft); }
+#eye + #pencil { margin-left: -8px; } #camera[hidden] + #eye[hidden] + #pencil { margin-left: -12px; } .seeing #pencil { display: none; }
+
+#pad { position: fixed; inset: 0; z-index: 5; background: var(--bg) radial-gradient(circle, rgba(255, 190, 100, .16) 1px, transparent 1.4px) center / 28px 28px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.at-pad #holo, .at-pad #talk { visibility: hidden; }
+#pad-sheet { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#pad-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--soft); font-size: 22px; pointer-events: none; }
+#pad-top, #pad-go { position: absolute; left: 0; right: 0; display: flex; align-items: center; pointer-events: none; padding: 0 calc(env(safe-area-inset-right) + 14px) 0 calc(env(safe-area-inset-left) + 14px); }
+#pad-top { top: calc(env(safe-area-inset-top) + 10px); justify-content: space-between; gap: 8px; }
+#pad-go { bottom: calc(env(safe-area-inset-bottom) + 16px); justify-content: center; flex-wrap: wrap; gap: 10px; }
+#pad button { pointer-events: auto; min-height: 46px; padding: 0 14px; border-radius: 4px; background: rgba(4, 6, 11, .82); touch-action: manipulation; }
+#pad button:disabled { opacity: .35; }
+#pad-top > button, #pad-edit button { color: var(--soft); }
+#pad-edit, #pad-pens { display: flex; }
+#pad-pens button { width: 46px; padding: 0; display: grid; place-items: center; color: var(--soft); }
+#pad-pens i { width: 20px; height: 20px; border-radius: 50%; background: var(--pen); }
+#pad-pens svg { width: 25px; height: 25px; }
+#pad-pens [aria-pressed="true"] { box-shadow: inset 0 -3px var(--theme); color: var(--ink); } #pad-pens [aria-pressed="true"] i { width: 26px; height: 26px; }
+#pad-go button { min-height: 52px; padding: 0 20px; border: 1px solid color-mix(in srgb, var(--theme) 45%, transparent); }
+#pad-go button:first-child { background: var(--theme); color: #1a1204; font-weight: 600; } #pad-go button:first-child:disabled { opacity: 1; background: #57431f; color: #04060b; }
+@media (max-width: 520px) { #pad button { padding: 0 9px; } #pad-pens button { width: 38px; padding: 0; } #pad-go { gap: 8px; } #pad-go button { padding: 0 13px; font-size: 16px; } }
+
+#sketch-asks { display: none; flex-wrap: wrap; gap: 8px; } .sketching #sketch-asks { display: flex; } .sketching #shot-asks { display: none; }
+#sketch-asks button, .sketch-do button, .sketch-parts button { min-height: 44px; padding: 0 13px; font-size: 16px; border: 1px solid color-mix(in srgb, var(--theme) 45%, transparent); border-radius: 4px; }
+.sketching #shot-pics img { background: #fff; object-fit: contain; } .sketching #shot-pics svg { display: none; }
+.sketch-do, .sketch-parts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.sketch-do button:first-child { background: var(--theme); color: #1a1204; font-weight: 600; }
+.sketch-parts [aria-pressed="true"] { border-color: var(--theme); color: var(--theme); }
+.sketch-solid { display: block; width: 100%; height: min(100vw, 46dvh); touch-action: none; cursor: grab; object-fit: contain; } img.sketch-solid { cursor: auto; touch-action: auto; opacity: .7; }
+@media (max-width: 700px) { .sketch-solid { touch-action: pan-y; } }  /* a phone has nowhere else to scroll the page by */
+
+/* a diagram needs room: what stands beside him makes way for it until something else is talked about */
+.sketched { --him: min(24vw, 12dvh); }
+.wide.sketched { --him: min(16vw, 13dvh); --side: 0px; }
+.wide.sketched .side, .wide.sketched #day { display: none; }
+.wide.sketched #talk { grid-template-columns: 0 minmax(0, 1fr) 0; column-gap: 0; }
+.wide.sketched #said { max-width: min(1000px, calc((100dvh - 13dvh - 300px) * 1.5)); }
+@media (orientation: portrait) { .wide.sketched #talk { grid-template-columns: 0 minmax(0, 1fr); } .wide.sketched #said { max-width: 1000px; } }
+.sketched #said figure img { max-height: 18dvh; }

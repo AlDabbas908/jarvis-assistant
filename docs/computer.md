@@ -402,6 +402,55 @@ He can already open things, find files, lock it and work the screen with the mou
 of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
 Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
 
+### Marking a past paper
+
+Do a past paper by hand, then on [his page on your phone or iPad](devices.md#on-your-phone) take a photo of each page, up to 12 at a time, and tap
+**Mark my past paper**. He marks it by the mark scheme, says where you lost marks and why, and offers to quiz you on those bits.
+
+| Say | What happens |
+|---|---|
+| "Mark my past paper" | Your marks, a table of every question on the screen, and rings on your photos where marks were lost |
+| "It's physics paper 2, May 2023" | If the photos don't show which paper it is |
+| "The second one", "it's called bio p1 ms", "it's in my downloads" | Which mark scheme he should use, if he asks |
+| "Here's question 3 again" with a closer photo | He adds what he couldn't read before |
+| "Look at 2b again, I did write the unit" | He looks once more, and changes the mark only if the mark scheme and your photo support it |
+| "Yes" after his offer, or later "quiz me on what I got wrong in my last paper" | A [quiz](school.md#quizzes) on the ideas behind the marks you lost |
+| "How are my past papers going?" | The ones he has marked, with your marks |
+
+- **The mark scheme** can be among your photos, or a file on this computer (PDF, Word or a picture) with the subject, the paper and "mark scheme",
+  "markscheme" or "MS" in its name or in the names of its folders. If more than one could be it, or the photos
+  don't show which year it is, he asks. He never gets one from the web.
+- **He makes no mark up.** With no mark scheme he says so and gives none. The same for a question he can't read, or whose marks he can't find in the mark scheme:
+  it is left out of the total, and he tells you which. If the mark scheme turns out to be for another paper, he says that and marks nothing.
+- He can still misread handwriting or judge a point differently from an examiner. He says which marks he isn't sure of.
+- The photos and the mark scheme go to Claude, or to ChatGPT if Claude can't answer. The photos are never saved, and go ten minutes after you last
+  asked about them. Your marks and where you lost them are kept in `workspace/.jarvis_past_papers.json`; "show me what you know about me" lists
+  them and can delete them.
+- Settings are under `past_papers:` in `config.yaml`.
+
+### Turning a sketch into a diagram or a 3D model
+
+On [his page](devices.md#on-your-phone) on your iPad or phone, tap the pencil and draw, with a finger or an Apple Pencil, as roughly as you like.
+Then tap **Clean diagram** or **3D model**, or **Tell him what it is** and say it. It comes up on the page and on his display.
+
+| Say | What happens |
+|---|---|
+| "Turn this into a clean diagram" | Boxes line up, lines are straight, arrows go from edge to edge and labels fit. Flow charts, geometry, circuits, sets, graphs, labelled pictures |
+| "Make this a 3D model" | The thing you drew, which you can turn with a finger and take apart |
+| "Make the arrow to Rain dashed", "call the second box Steam", "make the wheels bigger" | Changes that and leaves the rest |
+| "Make it 3D", "make it a diagram" | The other kind, from the same sketch |
+| "Undo that" | The one before it |
+| "Is this right?" | He looks at the sketch and tells you, as with a photo |
+| "Forget my sketch" | Drops it at once |
+
+- **Save** under a diagram gives you a picture of it on white, for a document. **Change my sketch** opens the pad again with what you drew.
+- A photo of a drawing on paper works too: tap the camera and say "turn this into a clean diagram".
+- He draws what you drew, a mistake in it too, and tells you if he notices one. In 3D he has to guess what the sketch doesn't show.
+- It takes a little while, as a model looks at it. The sketch goes to your computer and from there to Claude, or ChatGPT if Claude can't
+  answer. It is never saved: he drops it half an hour after you last asked about it.
+- A 3D model from a sketch is to look at. To print something, ask him to [design it](#the-workshop).
+- Settings are under `sketches:` in `config.yaml`.
+
 ### Little tools
 
 "Make me a grade calculator", "build me a tool that splits a bill with a tip", "make me a random name picker for my class", "I want a unit converter".
@@ -448,6 +497,30 @@ what you see is what a 3D printer makes.
 - He can't start a printer. The files open in PrusaSlicer, Cura, Bambu Studio and the others. How big your printer is goes under `workshop:` in `config.yaml`.
 - Printed plastic isn't safe for food or drinks. He designs no weapons.
 - The solids are made by [Manifold](https://github.com/elalish/manifold) (Apache License 2.0), on your computer.
+
+### The physics lab
+
+"Show me a beam with a weight on it", then "now double the weight". It moves on his screen, with real figures, two graphs, the figures from before
+beside the new ones, the formulas, and what the model leaves out. Everything is worked out on your computer from the formulas, at once and with no model.
+
+| Say | What comes up |
+| --- | --- |
+| "Show me a beam with a weight on it", "a 3 metre wooden beam with 20 kilos in the middle", "show me a cantilever" | How far it sags, the stress in it, and whether it would hold |
+| "Show me a block on a slope" | Whether it slides, how fast, and the forces on it |
+| "Throw a ball at 30 metres per second", "drop a ball from 100 metres" | How far, how high, how fast it lands, with or without air |
+| "Show me a pendulum", "show me a mass on a spring" | One swing, the speed and the energy, also for wide swings and with damping |
+| "Simulate two carts colliding" | The speeds after, the momentum, and the energy that is lost |
+| "Show me a satellite in orbit" | Once round, for a circle or an ellipse, and when it falls or gets away |
+| "Show me a standing wave on a string", "show me a converging lens", "show me a circuit with two resistors" | The note, the image, the current |
+| "Show me radioactive decay of carbon 14", "show me an ideal gas" | Atoms going one by one, and pressure as you squeeze or heat it |
+
+With one up, say what to change: "double the weight", "make it 3 metres long", "make it wood", "fix both ends", "what if it was on the moon?", "add
+air resistance", "they stick together", "undo that", "start over". "In slow motion", "pause it" and "play it again" work too, and the card has buttons
+for all of it. Ask "how much does it bend?", "will it hold?", "how did you work that out?" or "what are you assuming?".
+
+- Every model leaves something out. He says the most important part aloud, the rest is on the card, and he says so when a figure is past what its model is good for.
+- These are school models with typical values for materials. Don't build anything that has to hold someone by them.
+- On the phone he tells you the figures, without the picture. Switch it off with `physics_lab:` in `config.yaml`.
 
 ### Using the screen
 

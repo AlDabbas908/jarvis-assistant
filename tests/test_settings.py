@@ -54,6 +54,9 @@ def test_every_setting_is_one_that_config_yaml_has():
         if s.kind in ("action", "open"):
             assert s.say and s.button, s.key
             continue
+        if s.kept:  # it is part of the character the user made up (own_character.py), in a file of its own
+            assert s.read and s.there and s.key.startswith("own_character.")
+            continue
         if s.key == "always.with_computer":  # what counts is what the computer starts, not a file of his
             assert s.read and s.default is False
             continue
@@ -64,7 +67,8 @@ def test_every_setting_is_one_that_config_yaml_has():
         if s.kind == "slider":
             assert s.low <= at <= s.high, s.key
         if s.kind == "choice" and at != {}:
-            assert at in [o[0] for o in s.options], s.key
+            nobody = types.SimpleNamespace(brain=types.SimpleNamespace(cast=types.SimpleNamespace(own_picture=None)))  # "Who is there" lists a character of the user's own too
+            assert at in [o[0] for o in (s.options(nobody) if callable(s.options) else s.options)], s.key
 
 
 def test_the_colours_are_the_ones_he_has():

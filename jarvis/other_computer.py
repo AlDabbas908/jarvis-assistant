@@ -54,7 +54,7 @@ ASKING = 110.0        # how long an answer to a question from there is taken for
 UNDO_FOR = 900.0
 OFF_FOR = 24 * 3600.0
 MISSED_FOR = 900.0    # how long "try now" may mean what couldn't be asked there
-KINDS = ("ask", "page", "text", "file", "stop")
+KINDS = ("ask", "page", "text", "file", "come", "stop")
 
 _WORK = re.compile(r"([0-9a-f]{12})\.work\.json")
 _BLOB = re.compile(r"([0-9a-f]{12})\.[0-9a-f]{16}\.blob")
@@ -312,6 +312,7 @@ class OtherComputer:
         # Doing what is asked here. Set by main.
         self.do = None                         # do(text) -> {"said", "card", "asking", "private"}
         self.busy = lambda: ""                 # why nothing can be done here just now, speakable from there: "is busy with something else"
+        self.came = None                       # came(talk, card): he was sent here from there, in the middle of a conversation (follow.py)
         self.spoken = lambda: None             # the last thing said on this computer
         self.stopped = lambda: None            # hands off the mouse and keyboard
         self.open_page = self.open_file = self.show_file = self.copy = lambda what: None
@@ -557,7 +558,7 @@ class OtherComputer:
             why = "can't be asked for things the way it was started"
         if not why and self._running:
             why = "is still doing the last thing you asked"
-        if not why and m["kind"] == "ask":
+        if not why and m["kind"] in ("ask", "come"):
             why = self._not_now(m)
         self.log(asked=m["kind"], text=m.get("text", "")[:300] if m["kind"] == "ask" else "", refused=why)
         if why:
@@ -581,7 +582,7 @@ class OtherComputer:
     def _job(self, m: dict):
         self.from_there.on = True
         try:
-            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file}[m["kind"]](m)
+            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come}[m["kind"]](m)
         except CantDo as e:
             done = {"said": str(e).rstrip("."), "failed": True}
         except (ActionError, OSError) as e:
@@ -614,6 +615,12 @@ class OtherComputer:
     def _do_text(self, m: dict) -> dict:
         self.copy(str(m.get("text", ""))[:MOST_TEXT])
         self._came.append("text")
+        return {"said": ""}
+
+    def _do_come(self, m: dict) -> dict:
+        if self.came is None:
+            raise CantDo("I can't come over there")
+        self.came(m.get("talk"), m.get("card"))
         return {"said": ""}
 
     def _do_file(self, m: dict) -> dict:
@@ -902,6 +909,16 @@ class OtherComputer:
         self.card = None
         text = tidy(text)
         return self._go(parse(text, self.shared.mac, True) or Want("ask", text))
+
+    def come(self, talk: list, card: dict | None, there) -> str:
+        """Go on with this conversation there (follow.py), and what to say. there() is called once he is, which may be later. Raises what ready() does."""
+        self.card, self.last = None, {"other": "come"}
+
+        def telling(done: dict) -> str:
+            if not done.get("failed"):
+                there()
+            return self._how(done, f"I'm on {self.them}, {self.user}.")
+        return self._send("come", telling, talk=talk, card=card)
 
     # what comes back
     def _its_words(self, done: dict) -> str:

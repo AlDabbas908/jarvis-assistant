@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 
 import numpy as np
 
@@ -25,8 +26,10 @@ from .phone_button import as_wav
 FILE = STATIC / "phone" / "jarvis-car.shortcut"  # signed by Apple's tool on a Mac, as an iPhone takes no other. It holds no key
 NAME = "/Talk%20to%20Jarvis.shortcut"  # where the phone gets it. The shortcut is called after it, and Siri goes by that name
 PATIENCE = 8.0         # seconds the phone waits before it hears that he is on it, and between looks after that
+ENOUGH = 45.0          # seconds of sound that are worth going on the road with at once, rather than wait for more: an episode, say
 QUIET = 3              # looks without a word, before he says again that he is on it
 GIVE_UP = 120.0        # seconds without anything new, before they are told that it will take longer
+SIRI = 8.0             # seconds from "Hey Siri" to the next thing asked, in which nothing more was heard
 GONE = 30.0            # seconds after his voice has ended in which the phone should have asked for the rest. If not, it is an alert
 
 _CAR = r"(?:(?:apple |my |the |my car's )?car ?play|(?:my|the) car)"
@@ -50,6 +53,10 @@ class _Request:
         self.last = ""                 # his last words, whether told or not
         self.told = False              # something of the answer was
         self.quiet = 0                 # looks without a word
+        self.playing = 0.0             # seconds of sound the phone was given last, and may not have played to the end
+        self.given_at = 0.0
+        self.read = False              # he is reading something out, and keeps the place in it
+        self.lost = False
         self.until = self.new_at = 0.0
         self._lock = threading.Lock()
 
@@ -61,11 +68,24 @@ class _Request:
                     if (e.get("said") or {}).get("who") in ("him", "fault"):
                         self.last = e["said"]["text"]
                         self.said.append(self.last)
+                    self.read = self.read or "read" in e
                     if "sound" in e:
                         self.sound.append(bytes_of(e["sound"]))
                         self.rate = e["rate"]
         finally:
             self.done.set()
+
+    def length(self) -> float:
+        """Seconds of sound that wait to be told."""
+        with self._lock:
+            return sum(map(len, self.sound)) / 2 / self.rate
+
+    def wait(self, longest: float):
+        """Until it is dealt with, there is enough to go on with, or it has taken that long."""
+        by = time.monotonic() + longest
+        while (left := by - time.monotonic()) > 0 and not self.done.wait(min(left, 0.1)):
+            if self.length() >= ENOUGH:
+                return
 
     def take(self, own: bool) -> tuple[str, list[bytes], bool]:
         """What is new, in words and as sound, and whether that is the end of it. own: in his own voice."""
@@ -83,6 +103,7 @@ class Car:
         self.clock = clock or phone.clock
         self.own_voice = lambda: True              # False: Siri reads his answers. Set by main, from phone.car_voice
         self.set_voice = lambda own: {"ok": False}  # keeps that. Set by main
+        self.unheard = lambda secs: None           # the place in what he reads out goes back by that much. Set by main
         self._on: dict[str, _Request] = {}         # by the fingerprint of a car's key: what is being dealt with
         self._asked = float("-inf")                # when the steps were asked for by voice
 
@@ -146,16 +167,17 @@ class Car:
         elif not text:
             return self._tell(mark, f"I didn't hear anything, {phone.user}.", "end")
         else:
-            r = self._begin(text, allowed)
+            r = self._begin(text, allowed, mark)
             self._on[mark] = r
         own = self._own()
         r.until = self.clock() + PATIENCE + GONE
-        r.done.wait(PATIENCE)
+        r.wait(PATIENCE)
         said, sound, done = r.take(own)
         new = bool(said or sound)
+        r.playing, r.given_at = sum(map(len, sound)) / 2 / r.rate, self.clock()
         if new:
             r.told, r.quiet, r.new_at = True, 0, self.clock()
-        if done:
+        if done and not (r.read and sound):  # the last of what he reads out is only over once they have heard it, and ask for more
             r.over.set()
             if self._on.get(mark) is r:
                 del self._on[mark]
@@ -183,8 +205,24 @@ class Car:
     def _own(self) -> bool:
         return bool(self.own_voice() and self.phone.speaker.can)
 
-    def _begin(self, text: str, allowed) -> _Request:
+    def _put_back(self, r: _Request, secs: float):
+        """The place in what he read out, by what the phone was given and never played. secs: of the last it was given."""
+        with r._lock:
+            if not r.read or r.lost:
+                return
+            r.lost = True
+        self.unheard(secs + r.length())
+
+    def _begin(self, text: str, allowed, mark: str = "") -> _Request:
         phone, begun = self.phone, threading.Event()
+        old = self._on.get(mark)
+        if old and old.read:  # they talked over what he was reading out: Siri stopped it some seconds ago
+            if not old.done.is_set():
+                phone.speaker.gone = True
+                phone.speaker.interrupt()
+                old.done.wait(5)
+            self._put_back(old, min(old.playing, max(0.0, old.playing + SIRI - (self.clock() - old.given_at))))
+            old.over.set()
 
         def may() -> bool:  # called as its turn begins
             begun.set()
@@ -205,6 +243,7 @@ class Car:
         if r.begun.is_set() and not r.done.is_set():
             self.phone.speaker.gone = True  # nobody hears the rest of it
         r.done.wait()
+        self._put_back(r, r.playing)
         if (r.said or r.sound) and self.phone.alerts.ready("phone"):
             self.phone.alerts.answered()
 

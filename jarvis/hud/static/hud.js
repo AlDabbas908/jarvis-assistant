@@ -30,14 +30,25 @@ function setState(state, extra = {}) {
   if (state === "listening" && extra.walk) hint = "Listening for step commands";
   if (state === "listening" && extra.typing) { label = "Typing what you say"; hint = "Say “stop typing” to finish"; }
   if (state === "speaking" && hud.muted.voice) label = "Answering";
-  if (inLesson()) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”, or “stop”`] : ["Taking notes", `Say “Hey ${hud.name}, stop” when the lesson is over`];
+  if (hud.away && !["offline", "booting"].includes(state)) [label, hint] = [`On your ${hud.away}`, hud.canCall ? `Say “Hey ${hud.name}” and I'm back` : "Type to me and I'm back"];
+  if (inLesson() && hud.lesson.talk) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”`] : ["Your audience", `Say “Hey ${hud.name}, I'm done” at the end`];
+  else if (inLesson()) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”, or “stop”`] : ["Taking notes", `Say “Hey ${hud.name}, stop” when the lesson is over`];
   if (watchingYou()) [label, hint] = ["Watching you", `Say “Hey ${hud.name}, done” when you've finished`];
+  if (interpreting()) [label, hint] = [hud.muted.mic ? "Paused" : "Interpreting", "Say “stop interpreting” when you're done"];
   $("core-state").textContent = label;
   $("core-hint").textContent = hint;
   if (state === "offline") { endWeek(true); endDawn(); }
   if (state !== "offline") revive();  // who is up then comes from him, see catchUp
   else if (extra.goodbye) { setStage({ ...hud.stage, party: false, panels: [], task: null, faculty: null }); die(); }  // shut down, not just off to update himself
   drawPanel("models"); coreButton(); stir();
+}
+/* He has gone along to another screen (jarvis/follow.py), or is back. The rest of this one stays as it is. */
+function setAway(ev, first) {
+  hud.away = ev.to || "";
+  document.body.classList.toggle("away", !!hud.away);
+  if (first && hud.away) core.gone = 1;
+  if (ev.came) core.gone = 1;  // from the user's other computer: he arrives, though he never left
+  setState(hud.state, hud.away ? {} : { model: hud.model });
 }
 /* He runs the screen: the buttons are only there while the mouse is (the typing box always, for one who can only type), and the sides of the screen fade
    into him once nothing has happened for a while. They stay while anything is due within 15 minutes. */
@@ -80,7 +91,7 @@ $("recording").addEventListener("click", () => {
 /* He is listening to a lesson: that is on the page, and in its title, for as long as it lasts. */
 const inLesson = () => hud.lesson.on && ["standby", "idle", "listening"].includes(hud.state);
 function setLesson(l) {
-  hud.lesson = { on: !!l.on, paused: !!l.paused, subject: l.subject || "", since: Date.now() - (l.seconds || 0) * 1000, at: l.seconds || 0 };
+  hud.lesson = { on: !!l.on, paused: !!l.paused, subject: l.subject || "", since: Date.now() - (l.seconds || 0) * 1000, at: l.seconds || 0, talk: l.kind === "talk", target: l.target || 0 };
   setState(hud.state); renderMic();
 }
 /* The user is showing him how something is done: the same goes for that. */
@@ -89,9 +100,10 @@ function setWatching(w) { hud.watching = { on: !!w.on, steps: w.steps || 0 }; se
 const watchingText = () => `Watching what you do${hud.watching.steps ? `, ${hud.watching.steps} step${hud.watching.steps === 1 ? "" : "s"} so far` : ""}`;
 function lessonText() {
   const l = hud.lesson, s = l.paused ? l.at : Math.floor((Date.now() - l.since) / 1000);
+  if (l.talk) return `${l.paused ? "Paused" : l.target && s > l.target ? "Over time" : "Your talk"}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${l.target ? ` of ${Math.floor(l.target / 60)}:${String(l.target % 60).padStart(2, "0")}` : ""}`;
   return `${l.paused ? "Paused" : "Listening to your"}${l.paused ? "" : ` ${l.subject ? `${l.subject} ` : ""}lesson`}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-const named = (who) => ({ friday: "Friday", ultron: "Ultron" })[who] || hud.name, here = () => named(core.host);  // whoever is called by name now
+const named = (who) => ({ friday: "Friday", ultron: "Ultron", own: core.own && core.own.name })[who] || hud.name, here = () => named(core.host);  // whoever is called by name now
 /* Clicking the core starts listening, stops that again, or stops what he is doing. */
 function coreButton() {
   const working = hud.stage.task && hud.stage.task.state === "working";
@@ -120,6 +132,7 @@ function renderMic() {
   if (m.mode === "off" && m.why === "no microphone") text = "No microphone. Type to me";
   if (m.mode === "open") text = Date.now() - hud.lastLoud < 700 ? "Hearing you" : m.why === "follow-up" ? "Still listening" : "Listening";
   if (m.mode === "open" && m.why === "walk") text = "Listening for step commands";
+  if (m.mode === "open" && m.why === "interpreting" && text === "Listening") text = "Listening to you both";
   if (hud.lesson.on) text = lessonText();
   else if (hud.watching.on && m.mode !== "open") text = watchingText();
   if (hud.muted.mic || hud.muted.voice) text = mutedText(text);
@@ -128,7 +141,7 @@ function renderMic() {
   if (document.title !== title) document.title = title;
   if ($("mic-text").textContent !== text) $("mic-text").textContent = text;
   coreButton();
-  if (hud.state === "thinking") $("core-hint").textContent = `${hud.model || ""} ${((Date.now() - hud.thinkingSince) / 1000).toFixed(0)} s`;
+  if (hud.state === "thinking" && !interpreting()) $("core-hint").textContent = `${hud.model || ""} ${((Date.now() - hud.thinkingSince) / 1000).toFixed(0)} s`;
   document.body.classList.toggle("speaking", talking());
   Film.duck(); Replay.duck();
   $("mic-fill").style.width = Math.min(100, hud.level * 260) + "%";
@@ -346,6 +359,7 @@ function handle(ev) {
     case "level": hud.level = ev.value; if (ev.value > 0.06) hud.lastLoud = Date.now(); break;
     case "mic": setMic(ev); break;
     case "lesson": setLesson(ev); break;
+    case "between": if (!WALL) setBetween(ev); break;
     case "recording": setRecording(ev); break;
     case "watching": setWatching(ev); break;
     case "missed": setMissed(ev); break;
@@ -367,10 +381,11 @@ function handle(ev) {
     case "week": weekEvent(ev); break;
     case "known": if (!WALL) { if (ev.do === "forget") { data.log = []; drawPanel("log"); } else if (ev.do === "close") Known.close(true); else Known.open(ev.about); } break;
     case "wake": wakeEvent(ev); break;
-    case "character": character(ev.who, true); break;
+    case "character": character(ev.who, true, ev.own); break;
+    case "away": setAway(ev); break;
     case "council": Council.told(ev); $("by").textContent = !ev.who ? "" : ev.verdict ? "The verdict" : named(ev.who); break;
     case "voice_level": hud.loud = ev.value; break;
-    case "heard": if (/jarvis/i.test(ev.text)) core.alarm = performance.now(); $("heard").textContent = ev.text; $("answer").textContent = ""; $("by").textContent = ""; clearInterval(typer); addLog(ev); break;
+    case "heard": if (/jarvis/i.test(ev.text)) core.alarm = performance.now(); $("heard").textContent = ev.text; document.body.classList.remove("by-himself"); $("answer").textContent = ""; $("by").textContent = ""; clearInterval(typer); addLog(ev); break;
     case "route": {
       hud.route = ev.route; hud.model = ev.model;
       const row = data.routes.find((r) => r.name === ev.route);  // ChatGPT or Claude: show the one in use
@@ -380,6 +395,7 @@ function handle(ev) {
     case "partial": clearInterval(typer); $("answer").textContent = ev.text; $("answer").scrollTop = $("answer").scrollHeight; break;
     case "reply":
       if (WALL && ev.route === "match") break;
+      if (hud.away && ev.route === "reminders") { $("heard").textContent = ""; document.body.classList.add("by-himself"); }  // for whoever is at this screen all the same
       typeAnswer(ev.text); if (ev.route !== "match") addLog(ev); dawnSaid(ev.text);
       $("by").textContent = ev.model === "instant" ? "" : `${by(ev.model)}, ${ev.seconds} s`;
       if (ev.model === "cache") hud.fromMemory = Date.now();
@@ -406,7 +422,7 @@ async function catchUp(first) {
   hud.home = info.home !== false; hud.canCall = !!info.can_call;
   OwnWindow.told(info.window || {});
   Easy.wear(info.easy || {});
-  setGame(info.game || ""); if (!WALL) { setSong(info.song); setMatch(info.match); setLyrics(info.lyrics); }
+  setGame(info.game || ""); if (!WALL) { setSong(info.song); setMatch(info.match); setLyrics(info.lyrics); setBetween(info.between || {}); }
   hud.sounds = info.sounds !== false && !WALL; hud.voice = !!info.voice; hud.mic = info.mic || { mode: "off" };
   data.log = []; (info.log || []).forEach(addLog);
   hud.until = info.muted_until || {}; hud.noVoice = info.can_mute.voice === false;
@@ -416,7 +432,7 @@ async function catchUp(first) {
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
   setLesson(info.lesson || {}); setWatching(info.watching || {}); if (!WALL) setRecording(info.recording || {});
-  setState(info.state); character(info.character || "jarvis", false); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setUnasked(info.always_allow);
+  setAway({ to: info.away }, first); setState(info.state); character(info.character || "jarvis", false, info.own); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setUnasked(info.always_allow);
   if (info.stage) setStage(info.stage);
   Easy.typed(info.can_mute.mic === false);
   if (!WALL) Helpers.set(info.helpers || []);

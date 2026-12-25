@@ -23,6 +23,7 @@ from .actions.pc import ActionError
 from .actions.runner import Action
 from .last_moment import Leaving
 from .own_chrome import ChromeError, PageError
+from .second_look import Going
 from .toddle import _DAY as A_DAY
 from .toddle import NotSignedIn, _clean, _day, _time, _when, subject, subject_in
 
@@ -266,10 +267,14 @@ class HandIn:
             *([f"- File: {r.name}", f"- From: {Path(path).parent.name}", f"- Size: {_size(r.size)}"] if path else []), *(f"- On it already: {n}" for n in there)])}
         if runner.display is not None:
             runner.display.put_up(**r.card)
-        return runner._ask(f"{says} Shall I hand it in?", runner._noting(a, lambda: self.go(r)), sending=True, themselves=True,
+        question = runner._ask(f"{says} Shall I hand it in?", runner._noting(a, lambda: self.go(r)), sending=True, themselves=True,
                            about=f"You are about to hand in {r.name or 'what is on it already'} for {r.title} on Toddle, where a teacher sees it. It has not been handed in yet. "
                                  "To change it, use hand_in again, with the other file or piece of work.",
-                           leaving=lambda: Leaving(r.title, r.name, "Toddle"))
+                           leaving=lambda: Leaving(r.title, r.name, "Toddle"),
+                           going=Going("Toddle", (), f"{r.title}\n{one['course'] or ''}", files=(path,), asked=said) if path else None)
+        newer = next((c.newer for c in runner.pending.concerns if c.newer), None)
+        runner.pending.swap = (lambda run: self._ask(a, runner, one, newer, said)) if newer else None
+        return question
 
     def _is_there(self, one: dict, about) -> set:
         """The group this file, as it is now, was put on this piece of work in, by a try that didn't get as far as handing it in."""

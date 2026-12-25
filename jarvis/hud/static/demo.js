@@ -1,6 +1,6 @@
 "use strict";
 /* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
-   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), pictures, pictures-one, video, model, model-apart, model-part, globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
    power, power-on, power-friday, power-on-friday (shut down, and started again with the button, power.js),
    week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
    sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
@@ -8,6 +8,8 @@
    stars (his notes as a sky), stars-lit, stars-song (with an answer from three of them),
    project, project-reading, preview, preview-drawing (a Claude project and an idea of it, project_room.py),
    friday (there), friday-talking, handover, handback, friday-pushed-out, friday-back, friday-shutdown,
+   own, own-flame, own-crystal, own-swarm, own-galaxy, own-face (the one the user made up, in each look), own-talking, own-made, own-back, own-new-look, own-shutdown, own-figure, own-figure-shutdown,
+   settings-own (its page),
    figure (on his feet), figure-talking, figure-thinking, figure-table, stand, sit,
    settings, settings-style, settings-privacy, settings-waiting (settings.js),
    replay, replay-held, replay-end (a clip he goes through after a match, replay.js),
@@ -181,7 +183,20 @@ const DEMO_SETTINGS = () => {
   ] };
 };
 function demoSettings(page = "") {
-  data.settings = data.settings || DEMO_SETTINGS();
+  if (!data.settings) {
+    data.settings = DEMO_SETTINGS();
+    const at = data.settings.pages.findIndex((p) => p.key === "style"), its = (key) => data.settings.pages[at].rows.find((r) => r.key === key);  // the same voices and colours, for the one the user made up
+    const row = (key, title, help, kind, value, more = {}) => ({ key: `own_character.${key}`, title, help, kind, value, waits: false, ...more }), own = core.own || DEMO_OWN.face;
+    data.settings.pages.splice(at + 1, 0, { key: "own", kept: true, title: "Your own character", about: "Someone you made up, beside Jarvis, Friday and Ultron. Say “hey” and the name, and they take over.", rows: [
+      row("name", "Name", "One or two words that are easy to call out.", "text", own.name, { most: 24 }), row("trait", "Who they are", "In a few words.", "text", "a cheerful robot from an old arcade", { most: 80 }),
+      row("manner", "How they talk", "This goes to the model with each question, so it takes effect at once. The ready-made lines stay as they are: say “make them grumpier” to have those written anew.", "text", "Quick and bright. Short sentences, and now and then a word from an old arcade game. Never sarcastic.", { most: 500 }),
+      row("calls", "What they call you", "Empty, they call you nothing.", "text", "champ", { most: 24 }),
+      row("look", "Look", "", "choice", own.look, { options: [["sun", "Sun"], ["flame", "Flame"], ["crystal", "Crystal"], ["swarm", "Swarm of sparks"], ["galaxy", "Galaxy"], ["face", "Face of light"]] }),
+      { ...its("hud.colour"), key: "own_character.colour", help: "What they are made of.", value: own.colour }, { ...its("voice.kokoro_voice"), key: "own_character.voice", value: "bf_lily" },
+      row("pitch", "Deeper or higher", "", "slider", 1.12, { low: 0.8, high: 1.3, step: 0.02, unit: "x" }), row("pace", "Pace", "", "slider", 1.15, { low: 0.75, high: 1.3, step: 0.05, unit: "x" }),
+      row("effect", "Heard through", "", "choice", "robot", { options: [["none", "Nothing"], ["robot", "A robot"], ["radio", "An old radio"], ["hall", "A great hall"]] }),
+      row("delete", "Delete them", "He asks first, and “undo that” brings them back.", "action", "", { say: "Delete my character", button: "Delete" })] });
+  }
   demoStage({ panels: ["settings"], settings: { page }, focus: "settings" });
 }
 function demoSet({ key, value, reset }) {
@@ -337,6 +352,12 @@ const SCENES = {
   walk() { Walk.demo(); },
   "walk-timer"() { Walk.demo("timer"); },
   "walk-standing"() { Walk.demo("standing"); },
+  talk() { SCENES.idle(); handle({ event: "lesson", on: true, paused: false, subject: "", seconds: 83, kind: "talk", target: 300 }); },
+  "talk-review"() {
+    heard("I'm done"); handle({ event: "state", state: "speaking" });
+    handle({ event: "reply", text: "That was 4 minutes 38 seconds, 22 seconds short. I counted about 9 umms. The model of the beam was a strong start. Slow down when you reach the graph.", model: "claude-opus-5-6", seconds: 6.2 });
+    demoStage({ panels: ["card"], card_at: 0, card_count: 1, card: { title: "Your presentation: how bridges stand", text: "| | |\n| --- | --- |\n| Time | 4:38 of 5:00 |\n| Umms | About 9, 1.9 a minute |\n| Pace | 142 words a minute |\n\n**What worked**\n- The model of the beam at the start\n\n**What to change**\n- Say what a moment is before you use it\n- Slow down when you reach the graph" } });
+  },
   known() { heard("Show me what you know about me"); SCENES.idle(); Known.open(); },
   helpers() { demoHelpers("idle"); },
   "helpers-standing"() { demoHelpers("figure"); },
@@ -355,6 +376,15 @@ const SCENES = {
       { head: true, lines: [{ text: "Energy", read: true }] },
       { lines: [{ text: "Mitochondria release energy from glucose and oxygen.", read: true }, { text: now, now: true }, { text: "A muscle cell can hold thousands." }] },
       { lines: [{ text: "Plant cells have them too." }, { text: "It is a common mistake to think that chloroplasts do the job for them." }] }] } });
+  },
+  episode() {
+    heard("Play my episode"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
+    const now = "So heat breaks the key?";
+    handle({ event: "partial", text: now });
+    demoStage({ panels: ["card"], card: { title: "Enzymes and the active site", kind: "reading", side: "Temperature, about 6 minutes left", progress: 41, reading: true, text: now, rows: [
+      { who: "Jarvis", lines: [{ text: "Warm it, and at first the reaction only gets faster.", read: true }, { text: "Past about forty degrees it falls off a cliff.", read: true }] },
+      { who: "Friday", lines: [{ text: now, now: true }] },
+      { who: "Jarvis", lines: [{ text: "The lock, I'm afraid." }, { text: "The active site changes its shape, and the substrate no longer fits." }] }] } });
   },
   stars() { heard("Show my notes as stars"); handle({ event: "reply", text: "Your notes, every one a star.", model: "instant", seconds: 0 }); SCENES.idle(); demoStage({ sky: { used: null } }); },
   async "stars-lit"() {
@@ -381,6 +411,12 @@ const SCENES = {
     SCENES.music(); demoWave(); const at = +(new URLSearchParams(location.search).get("at") || 83);
     setSong({ ...DEMO_SONG(), position: at }); setLyrics({ on: true, state: "timed", lines, shift: 0, ...said });
   },
+  between(other = "es", turns = [["en", "Where does it hurt?", "¿Dónde le duele?"], ["es", "Aquí, en el tobillo. Me caí ayer por la escalera.", "Here, in my ankle. I fell down the stairs yesterday."], ["en", "Can you put any weight on it?", "¿Puede apoyar el pie?"], ["es", "Un poco, pero me duele mucho al andar.", "A little, but it hurts a lot when I walk."]]) {
+    SCENES.idle();
+    for (const [from, said, text] of turns) setBetween({ on: true, where: "here", languages: [{ code: "en", name: "English" }, { code: other, name: "" }], turn: { from, to: from === "en" ? other : "en", said, text } });
+    handle({ event: "state", state: "listening" }); setMic({ mode: "open", why: "interpreting" });
+  },
+  "between-arabic"() { SCENES.between("ar", [["ar", "أهلاً وسهلاً، تفضلوا بالجلوس.", "Welcome, please have a seat."], ["en", "Thank you. Your home is beautiful, and dinner smells wonderful.", "شكراً لكِ. بيتك جميل، ورائحة العشاء رائعة."], ["ar", "هل تحب أن تجرب القهوة العربية؟", ""]]); handle({ event: "state", state: "thinking" }); },
   "lyrics-arabic"() { SCENES.lyrics(DEMO_LYRICS_AR); },
   "lyrics-long"() { SCENES.lyrics(DEMO_LYRICS.map(([t, s]) => [t, s && `${s}, and nobody ever told us how far it was going to be before the morning came`])); },
   "lyrics-none"() { SCENES.lyrics([], { state: "none" }); },
@@ -406,6 +442,7 @@ const SCENES = {
   },
   settings() { demoSettings(); },
   "settings-style"() { demoSettings("style"); },
+  "settings-own"() { demoOwn("face"); demoSettings("own"); },
   "settings-privacy"() { demoSettings("privacy"); },
   "settings-waiting"() { demoSettings("voice"); demoSet({ key: "voice.barge_in", value: false }); },
   table() {
@@ -463,6 +500,13 @@ const SCENES = {
   },
   "design-busy"() { SCENES.design({ busy: "Working on: add a tray for my pens", back: true }, ["Add a tray for my pens", "On it, sir. It takes about a minute."]); },
   "design-making"() { SCENES.design({ title: "Headphone stand", state: "making", state_line: "Designing your headphone stand" }, ["Design me a headphone stand with a tray for my keys", "I'm on it, sir."]); },
+  /* The physics lab (lab.js): a beam with a weight on it, and then with twice the weight, as jarvis/lab gives them. */
+  lab(name = "beam", said = "Show me a beam with a weight on it") {
+    const c = hud.demoLab?.[name];
+    heard(said); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: c?.said || "", model: "instant", seconds: 0 });
+    if (c) demoStage({ panels: ["card"], card: c.card, card_at: 0, card_count: 1 });
+  },
+  "lab-double"() { SCENES.lab("double", "Now double the weight"); },
   "model-part"() { SCENES.model(true, "Turbine"); },
   globe(card = { title: "Amman to London", look: [16, 44, 1.75], marks: [["Amman", 35.94, 31.96], ["London", -0.13, 51.51]], routes: [[0, 1]], facts: { big: "3,650 km", lines: ["About five hours by plane", "It is 7:52 PM there, three hours behind you"] } }) {
     heard("How far is London?"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: "London is 3,650 kilometres away, about five hours by plane, sir.", model: "instant", seconds: 0 });
@@ -558,6 +602,19 @@ const SCENES = {
   "friday-pushed-out"() { demoChange("friday", "ultron", "Wake up Ultron"); },
   "friday-back"() { demoChange("ultron", "friday", "Hey Friday"); },
   "friday-shutdown"() { character("friday", false); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); },
+  own() { demoOwn("sun"); SCENES.idle(); },
+  "own-flame"() { demoOwn("flame"); SCENES.idle(); },
+  "own-crystal"() { demoOwn("crystal"); SCENES.idle(); },
+  "own-swarm"() { demoOwn("swarm"); SCENES.idle(); },
+  "own-galaxy"() { demoOwn("galaxy"); SCENES.idle(); },
+  "own-face"() { demoOwn("face"); SCENES.idle(); },
+  "own-talking"() { demoOwn("face"); heard("What's on today?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" }); },
+  "own-made"() { made(DEMO_OWN.sun); demoChange("jarvis", "own", "Make me a character called Nova, a calm sun"); },
+  "own-back"() { made(DEMO_OWN.sun); demoChange("own", "jarvis", "Switch back to Jarvis"); },
+  "own-new-look"() { demoOwn("sun"); SCENES.idle(); setTimeout(() => handle({ event: "character", who: "own", own: DEMO_OWN.crystal, changed: true }), 1500); },
+  "own-shutdown"() { demoOwn("sun"); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); },
+  "own-figure"() { demoOwn("flame"); demoStand(true); SCENES.idle(); },
+  "own-figure-shutdown"() { made(DEMO_OWN.flame); demoEnd("own"); },
   figure() { demoStand(true); SCENES.idle(); },
   "friday-figure"() { character("friday", false); SCENES.figure(); },
   "ultron-figure"() { character("ultron", false); SCENES.figure(); },
@@ -601,6 +658,9 @@ const SCENES = {
   full() { SCENES.idle(); [["you", "You", "Good evening"], ["him", "Jarvis", "Good evening, sir. All quiet here."], ["you", "You", "Set a timer for ten minutes"], ["him", "Jarvis", "10 minutes, starting now."]].forEach(([kind, who, text]) => data.log.push({ kind, who, text, meta: "" })); demoStage({ panels: ["log", "models", "system", "weather"] }); },
 };
 
+const DEMO_OWN = { sun: ["Nova", "#ffb03a"], flame: ["Ember", "#ff6a3d"], crystal: ["Frost", "#6fd0ff"], swarm: ["Pixel", "#7ee05a"], galaxy: ["Atlas", "#a78bff"], face: ["Echo", "#36c9b4"] };
+for (const [look, [name, colour]] of Object.entries(DEMO_OWN)) DEMO_OWN[look] = { name, look, colour };
+function demoOwn(look) { character("own", false, DEMO_OWN[look]); }
 function demoEnd(who) { character(who, false); demoStand(true); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); }
 function demoStand(at) { demoStage({ form: "figure" }); if (at) Object.assign(core, { up: 1, stands: core.host }); }
 function demoChange(from, to, said) {
@@ -620,6 +680,7 @@ async function runDemo() {
     needs: { items: scene.startsWith("calm") ? [] : DEMO_NEEDS, sure: true }, events: DEMO_DAY, usage: [["ChatGPT", "this session", 34, 2], ["ChatGPT", "this week", 58, 70], ["Claude", "this week", 21, 90]].map(([service, period, used, h]) => ({ service, period, used, resets: Date.now() / 1000 + h * 3600 })) };
   hud.canCall = true; hud.model = "gpt-6.3-astra";
   tick(); setMuted(hud.muted);
+  if (scene.startsWith("lab")) hud.demoLab = await get("demo_lab.json");
   if (scene.startsWith("design")) hud.demoDesign = await get("demo_design.json");
   if (scene.startsWith("model")) hud.demoModel = await get("demo_model.json");
   if (SCENES[scene]) return SCENES[scene]();

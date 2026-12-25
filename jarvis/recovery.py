@@ -25,7 +25,7 @@ _WORKS = r"(?:working(?: properly| fine| ok| okay| as it should| normally)?|up a
 _ASKED = re.compile(rf"{_J}(?:(?:is|are) (?:everything|all(?: of (?:it|your systems))?|all systems|all your systems|your systems|everything of yours) {_WORKS}|"
                     rf"are you (?:working(?: properly| fine| ok| okay| normally)|up and running|fully operational|having (?:any )?(?:problems|trouble|issues))|"
                     rf"(?:is (?:anything|something)|what(?:'s| is)|what (?:things )?(?:are|do you have that's)) (?:not working|down|broken|failing)|what isn't working|"
-                    rf"(?:run|do) a (?:self ?check|self ?test|systems? check)|(?:check yourself|self ?check|systems? check|run your diagnostics|check your (?:systems|connections?))|"
+                    rf"(?:run|do) a (?:self ?check|systems? check)|(?:check yourself|self ?check|systems? check|run your diagnostics|check your (?:systems|connections?))|"
                     rf"(?:is (?:there )?(?:anything|something) )wrong with you|what(?:'s| is) wrong with you){_NOW}")
 _ONLINE = re.compile(rf"{_J}(?:are you (?:still )?(?:online|offline|connected)(?: to the internet)?|do you have (?:an )?internet(?: connection)?){_NOW}")
 _ONE = re.compile(rf"{_J}(?:(?:is|has) (?P<a>claude|chat ?gpt)(?: (?:still|even|gone))? (?:{_WORKS}|down|offline|broken|not working|not answering|answering|back(?: up)?|available|ok|okay|signed (?:in|out)|out of (?:usage|allowance))|"

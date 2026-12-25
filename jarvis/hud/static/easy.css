@@ -54,7 +54,7 @@
 
 /* stronger contrast: words nearly white, lines that can be seen, nothing faint and nothing see-through behind text */
 .contrast body { --ink: #fff; --soft: #e6e0d6; --rule: rgba(255, 255, 255, .62); --plate: #0a0a0c; --wash: rgba(255, 255, 255, .1); --bg: #000; }
-.contrast body:is([data-colour="ice"], [data-colour="violet"], [data-colour="rose"], [data-colour="white"], [data-character="ultron"], [data-character="friday"]) { --ink: #fff; --soft: #e2e2e6; --rule: rgba(255, 255, 255, .62); --plate: #0a0a0c; --wash: rgba(255, 255, 255, .1); --bg: #000; }
+.contrast body:is([data-colour="ice"], [data-colour="violet"], [data-colour="rose"], [data-colour="white"], [data-character="ultron"], [data-character="friday"], [data-character="own"]) { --ink: #fff; --soft: #e2e2e6; --rule: rgba(255, 255, 255, .62); --plate: #0a0a0c; --wash: rgba(255, 255, 255, .1); --bg: #000; }
 .contrast body { --fail: #ff9a8e; --work: #ffa066; --hear: #a5d9ff; }
 .contrast body[data-character="ultron"] { --theme: #a3c3ff; }
 .contrast body:not(.resting):not(.starry):not(.filming):not(.waking):not(.dying):not(.dead) .home { opacity: 1; }

@@ -27,6 +27,7 @@ from .last_moment import Leaving
 from .personality import normalize
 from .reminders import _CLOCK, _DAY, _SPAN, _WHEN, _was, span, tidy, when
 from .schedule import RECURS, digits
+from .second_look import Going, own_words
 
 LATE_OK = timedelta(minutes=15)      # how late one may still go by itself, when he was running but busy, or the internet was down
 TRY_AGAIN = timedelta(seconds=60)
@@ -660,7 +661,9 @@ class Later:
             self._save()
         lead = self._why(item, now)
         question = f"{lead} {self._read_out(item)} " + ("Shall I put it in the chat?" if item.app == "discord" else "Shall I send it now?")
-        self.runner._ask(question, lambda: self.send_now(item.id), about=self.about_one(item, now=True), sending=True,
+        question = self.runner._ask(question, lambda: self.send_now(item.id), 
+                                    going=Going(item.app if item.app == "email" else "WhatsApp" if item.app == "whatsapp" else "Discord", (item.who,), own_words(item.text), item.subject, names=None if item.app == "email" else ()),
+                                    about=self.about_one(item, now=True), sending=True,
                          leaving=None if item.app == "discord" else lambda: Leaving(item.who, item.subject or item.text, "email" if item.app == "email" else "WhatsApp"))
         p = self.runner.pending
         p.keep, p.refused, p.later = (lambda at: self._move(item, at)), (lambda: self._refused(item.id)), item.id

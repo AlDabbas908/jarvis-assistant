@@ -380,7 +380,7 @@ def test_what_came_is_not_in_the_event(tmp_path):
 def test_what_he_did_and_the_lessons(tmp_path):
     c, stage, _ = wall(tmp_path)
     now = datetime.now()
-    deed = lambda what, when=now, small=False, undone=False: SimpleNamespace(what=what, when=when, small=small, undone=undone)
+    deed = lambda what, when=now, small=False, undone=False: SimpleNamespace(did=what, when=when, small=small, undone=undone)
     c.brain = SimpleNamespace(
         deeds=SimpleNamespace(_lock=threading.Lock(), items=[deed("old", now - timedelta(days=2)), deed("sent Omar a message"), deed("small", small=True), deed("taken back", undone=True), deed("moved the dentist")]),
         needs=SimpleNamespace(_toddle=lambda: SimpleNamespace(lessons=lambda day, wait: [{"start": now, "end": now + timedelta(hours=1), "subject": "Physics", "room": None}])))

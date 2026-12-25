@@ -1,4 +1,4 @@
-"""One memory on two computers: what Jarvis knows about the user, their spoken notes, reminders and repeating jobs.
+"""One memory on two computers: what Jarvis knows about the user, their spoken notes and diary, reminders and repeating jobs.
 
 How it travels: Syncthing keeps one private folder the same on both (syncthing.py). It goes straight from one to the
 other, encrypted, and to no server, repository or vault. Each computer writes only its own two files there and reads the
@@ -313,6 +313,17 @@ class TrackerList(Part):
         self.it.take_in(changes)
 
 
+class DiaryDays(Part):
+    """The few lines about each day (diary.py). Each computer writes its own."""
+    name = "diary"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
 class Rang(Part):
     """The times a repeating reminder has been said. it: a dict, {job and time: when it was said}."""
     name = "rang"
@@ -510,6 +521,8 @@ class Shared:
 
     @staticmethod
     def _over(part: str, r: dict, now: float) -> bool:
+        if part == "diary":  # it goes back years, and so may a computer that was off when some of it was deleted
+            return False
         return now - r["t"] > (KEEP_SAID if part in FOR_GOOD else KEEP_GONE) and (part in FOR_GOOD or r["v"] is None)
 
     def _news(self) -> list[tuple]:

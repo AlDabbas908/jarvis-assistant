@@ -35,6 +35,7 @@ from .codex_backend import CodexError
 from .errand_door import Door, may
 from .files import OPENABLE
 from .later import Marks
+from .second_look import Going
 
 QUEUE = 5
 ASKED_FOR = 180                 # seconds he waits for the answers to what he asks beforehand, before he starts without them
@@ -813,7 +814,7 @@ Reply with JSON only."""
                 return "That one is handed over already."
             grant = next((g for g in job["grants"] if g["kind"] == kind and g["whom"] and g["whom"]["key"] == who["key"] and not g["used"]), None)
             free = grant if grant and job["leave"] else None
-            if free is None and not self._always(job, item):
+            if (free is None and not self._always(job, item)) or self._looks_wrong(item):  # then the user is asked, whatever else he may send
                 with self._lock:
                     if grant:
                         grant["used"] = True
@@ -842,6 +843,11 @@ Reply with JSON only."""
                 self._save()
         return {"sent": f"Sent to {who['name']}.", "waiting": f"It is on its way to {who['name']} and goes as soon as there is a connection. Don't send it again.",
                 "failed": "WhatsApp says it couldn't be sent. Don't send it again: say so in the note."}.get(got, "It may have gone, but that can't be told. Don't send it again: say so in the note.")
+
+    def _looks_wrong(self, item: dict) -> bool:
+        """Whether a second look (second_look.py) finds something in it that is worth asking about."""
+        who, email = item["whom"], item["whom"]["kind"] == "email"
+        return bool(self.runner.look_over(Going("email" if email else "WhatsApp", (who["name"], *([who["key"]] if email else [])), item["text"], item["subject"], tuple(item["files"]))))
 
     def _always(self, job: dict, item: dict) -> bool:
         """Whether the user has it set that he may always do this (always_allow.py). It goes by their own words, and asks a model."""

@@ -45,7 +45,7 @@ const Power = {
   begin() {
     if (core.charge || !core.fell && paint) return;
     const b = $("power").getBoundingClientRect(), now = performance.now(), quiet = calm();
-    clearTimeout(core.gone); document.body.classList.add("dying", "dead", "off", "powering");
+    clearTimeout(core.leaving); document.body.classList.add("dying", "dead", "off", "powering");
     $("power").disabled = true; this.aside(true);
     $("core-state").textContent = "Powering on"; $("core-hint").textContent = "";
     this.slow = setTimeout(() => { $("core-hint").textContent = "This is taking a while. If nothing happens, try his icon."; }, 90000);

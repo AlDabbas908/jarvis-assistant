@@ -100,6 +100,20 @@ const Solid = (() => {
     return new Float32Array(out);
   }
 
+  /* A design of the workshop, as /api/design sends it (jarvis/workshop_solid.py, drawing): for each piece how it comes apart, and for each
+     of its parts the strokes and the surface, as numbers for the graphics card. */
+  function design(d) {
+    const bytes = (s) => { const b = atob(s), out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out.buffer; }, k = 1 / 32000;
+    return d.pieces.map((p) => {
+      const s = new Int16Array(bytes(p.lines)), rows = d.parts.map(() => []);
+      for (let i = 0; i < s.length; i += 11) { const light = s[i + 9] * k; rows[s[i + 10]].push(s[i] * k, s[i + 1] * k, s[i + 2] * k, s[i + 3] * k, s[i + 4] * k, s[i + 5] * k, s[i + 6] * k, s[i + 7] * k, s[i + 8] * k, light, light > 0.5 ? 1.5 : 1, Math.random()); }
+      const raw = new Int16Array(bytes(p.points)), points = new Float32Array(raw.length), tri = new Uint32Array(bytes(p.faces)), skins = d.parts.map(() => []);
+      for (let i = 0; i < raw.length; i++) points[i] = raw[i] * k;
+      for (let i = 0; i < tri.length; i += 4) skins[tri[i + 3]].push(tri[i], tri[i + 1], tri[i + 2]);
+      return { name: p.name, apart: p.apart, points, parts: d.parts.map((part, i) => ({ name: part.name, tone: part.tone, lines: new Float32Array(rows[i]), faces: new Uint32Array(skins[i]) })) };
+    });
+  }
+
   /* turned about x, then y (what the mouse does), as the columns WebGL wants */
   const view = (yaw, pitch) => { const [c, s, d, e] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)]; return [c, e * s, -d * s, 0, d, e, s, -e * c, d * c]; };
   const turnAbout = (axis, a) => { const [u, v] = around(axis), m = [1, 0, 0, 0, 1, 0, 0, 0, 1], c = Math.cos(a), s = Math.sin(a); m[u * 3 + u] = c; m[u * 3 + v] = s; m[v * 3 + u] = -s; m[v * 3 + v] = c; return m; };
@@ -237,7 +251,7 @@ const Solid = (() => {
       },
     };
   }
-  return { SIZE, SHAPES, strokes, posed, view, times, mount };
+  return { SIZE, SHAPES, strokes, design, posed, view, times, mount };
 })();
 if (typeof module !== "undefined") module.exports = Solid;
 else {
@@ -267,6 +281,8 @@ window.solid = {
       if (c.kind === "model") { [this.yaw, this.pitch] = LOOKS.corner; this.zoom = this.wantZoom = 1; this.apart = 0; this.parts = c.model.parts.map((p) => ({ ...p, mesh: this.paint.load(Solid.strokes(p.shapes)), glow: 1 })); }
       else this.scene.arrive(c);
     }
+    if (fresh) this.thrown = c.pose || null;  // from the iPad (jarvis/holo_table.py): it comes up from below, held as it was there
+    if (fresh && c.pose && !this.scene) { this.yaw = c.pose.yaw; this.pitch = c.pose.pitch; this.apart = c.apart ? 1 : 0; this.spin = false; }
     this.going = false; this.card = c;
     if (this.scene) this.scene.show(c, fresh);
     const o = c.order || { n: 0 };
@@ -322,7 +338,7 @@ window.solid = {
     if (!quick) this.time += dt;
     const dpr = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-    const all = { dpr, solid: MAC, time: this.time, grown: this.grown, from: [core.x * dpr, core.y * dpr] };
+    const all = { dpr, solid: MAC, time: this.time, grown: this.grown, from: this.thrown ? [w / 2, h * 1.15] : [core.x * dpr, core.y * dpr] };
     this.became = ease(this.became, this.globe() ? 1 : 0, this.going ? 7 : 3.4); if (this.became > 0.985 && this.globe()) this.became = 1;
     if (this.scene) return this.scene.frame(this, all, dt, ease, him);
     /* the thing itself */

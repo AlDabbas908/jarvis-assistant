@@ -141,6 +141,7 @@ class PhoneAlerts:
         self.phone, self.words, self.post, self.clock = phone, words, post, clock
         self.off: set[str] = set()     # where the user has switched them off: "phone", "pad"
         self.first = "phone"           # which of the two is tried first
+        self.on_it = lambda: ""        # which of the two he is on, if he was called over there (follow.py): that one goes first. Set by main
         self.left = lambda: False      # whether the user has gone from this computer. Set by main
         self._private = ""             # what he signs with, made the first time it is needed
         self._key = None
@@ -215,7 +216,8 @@ class PhoneAlerts:
         """Those that take alerts, in the order they are tried: a phone before an iPad or the other way round, and of each the one used last."""
         with self.phone._lock:
             there = [p for p in reversed(self.phone.phones) if p.get("push") and _kind(p) not in self.off]
-        return sorted(there, key=lambda p: _kind(p) != self.first)
+        first = self.on_it() or self.first
+        return sorted(there, key=lambda p: _kind(p) != first)
 
     def ready(self, kind: str = "") -> bool:
         """Whether one can be sent now. kind: to a "phone", or a "pad", and not just to any of them."""
@@ -226,12 +228,13 @@ class PhoneAlerts:
         return self.ready() and bool(self.left())
 
     # ---------- sending ----------
-    def send(self, text: str, short: str = "", lasts: int = KEEP_TRYING, to: list[dict] | None = None) -> bool:
-        """Whether a phone was sent it: one is enough. to: only these. short: what to say where others may see it."""
+    def send(self, text: str, short: str = "", lasts: int = KEEP_TRYING, to: list[dict] | None = None, counts: bool = True) -> bool:
+        """Whether a phone was sent it: one is enough. to: only these. counts: whether failing means that alerts are said here for a while. short: what to say where others may see it."""
         text = short or (text if self.words else f"I have something for you, {self.phone.user}. Open me to see it.")
         if any(self._to(p, text, lasts) for p in (self._phones() if to is None else to)[:3]):
             return True
-        self._trouble = self.clock() + AFTER_TROUBLE
+        if counts:
+            self._trouble = self.clock() + AFTER_TROUBLE
         return False
 
     def answered(self) -> bool:

@@ -9,7 +9,7 @@
 const Figure = (() => {
   const LINE = 0, DOT = 1, FLOOR = 2, GLOW = 3, SIZE = 16;
   const FEET = -1.15;  // in the hologram's radii. Below, each is 1 tall and stands on 0; x to the viewer's right, z to the viewer
-  const LOOKS = { jarvis: { tall: 2.38, shoulder: 0.108 }, friday: { tall: 2.26, shoulder: 0.089 }, ultron: { tall: 2.46, shoulder: 0.146 } };  // how tall, and where the arms hang
+  const LOOKS = { jarvis: { tall: 2.38, shoulder: 0.108 }, friday: { tall: 2.26, shoulder: 0.089 }, ultron: { tall: 2.46, shoulder: 0.146 }, own: { tall: 2.38, shoulder: 0.108 } };  // how tall, and where the arms hang
   const BODY = 0, HEAD = 1, ARM = [2, 5];  // bones: the arm that holds the hologram (on the viewer's left), then the free one: upper arm, forearm, hand
   const TOP = 0.806, ELBOW = 0.634, WRIST = 0.489;
 
@@ -396,7 +396,7 @@ const Figure = (() => {
   /* s: talk, think, hear and show (0 to 1), look (-1 left to 1 right), time, and the sound now (voice, kick).
      act and bend: his last gesture when he is shut down, and how far he bows. Gives the bones, the view, and where the hologram is, in its own radii with y down as in holo.js. */
   function pose(s) {
-    const { shoulder: SHOULDER } = LOOKS[s.who || "jarvis"], { free: FREE, hold, over } = STANCE[s.who || "jarvis"], act = s.act || 0;
+    const { shoulder: SHOULDER } = LOOKS[s.who || "jarvis"], { free: FREE, hold, over } = STANCE[s.who || "jarvis"] || STANCE.jarvis, act = s.act || 0;
     const t = s.time, mix = (k) => { const w = { talk: s.talk * (1 - act), think: s.think * (1 - act), show: s.show * (1 - act), end: act }, rest = Math.max(0, 1 - w.talk - w.think - w.show - act); return unit([0, 1, 2].map((i) => FREE.rest[k][i] * rest + Object.entries(w).reduce((sum, [n, v]) => sum + FREE[n][k][i] * v, 0))); };
     const beat = s.talk * (0.10 * Math.sin(t * 2.3) + 0.07 * Math.sin(t * 3.7 + 1)), still = 0.02 * Math.sin(t * 0.9);
     const body = [0.006 * Math.sin(t * 0.52), 0.0035 * Math.sin(t * Math.PI * 2 / 5) - 0.008 * (s.kick || 0), 0], tilt = turnZ(0.012 * Math.sin(t * 0.52 + 0.4));
@@ -526,7 +526,7 @@ const Figure = (() => {
     };
     return (f, reach, px, solid) => {
       const who = f.who || "jarvis", { set, count } = made[who] ??= make(who);  // each is drawn up the first time they stand
-      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.tall, LOOKS[who].tall); gl.uniform1f(u.style, Object.keys(LOOKS).indexOf(who)); gl.uniform1f(u.solid, solid ? 1 : 0);
+      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.tall, LOOKS[who].tall); gl.uniform1f(u.style, Object.keys(LOOKS).indexOf(who) % 3); gl.uniform1f(u.solid, solid ? 1 : 0);
       gl.uniformMatrix4fv(u.bone, false, f.bones); gl.uniformMatrix3fv(u.view, false, f.view); gl.uniform3f(u.orb, ...f.orb); gl.uniform1fv(u.wave, f.wave);
       for (const k of ["grow", "time", "flow", "light", "voice", "restless", "hear", "gone", "bend"]) gl.uniform1f(u[k], f[k] || 0);
       for (const k of ["low", "mid", "high", "cool"]) gl.uniform3f(u[k], ...f.tones[k].map((v) => v / 255));

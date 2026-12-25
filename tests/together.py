@@ -91,6 +91,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.gaming = GameMode()
     brain.gaming.captions = Captions(brain.gaming, guarded=lambda game: False)
     brain.headsup = make_headsup(brain.cfg, brain, muted=lambda: False)
+    from jarvis.second_look import make_second_look
+
+    hands.second_look = make_second_look(brain.cfg, brain)
     web = test_research.Web(wait=True)  # never comes back, so it is always still going
     brain.research = hands.research = Research(web, folder=folder / "reports", opener=opened.append, now=lambda: TUESDAY)
     brain.skills = hands.skills = test_skills.skills(folder / "skills", test_skills.FakeClaude({**test_skills.DONE, "question": "Which subject?"}))
@@ -116,6 +119,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.lessons = test_lessons.make(folder / "school", opener=opened.append)[0]
     brain.lessons.stop = lambda: "Stopped."  # nothing is listened to here
+    import test_between
+
+    brain.between = test_between.make()
     import test_replays
 
     brain.replays = test_replays.make(folder / "replays")[0]
@@ -132,15 +138,24 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.use_gadgets(test_gadgets.gadgets(folder / "gadgets", stage=brain.stage)[0])
     brain.gadgets._go = lambda: None
+    import test_podcast
+
+    brain.use_podcasts(test_podcast.make(folder / "podcasts", vault=brain.vault, aloud=brain.aloud))
+    test_podcast.with_one(brain.podcasts)
+    brain.podcasts._go = lambda: None
     import test_workshop
 
     brain.use_workshop(test_workshop.make(folder / "workshop", stage=brain.stage))
+    import test_lab
+
+    brain.use_lab(test_lab.lab(brain.stage))
     import test_shown
 
     brain.use_shown(test_shown.make(folder / "shown.json")[0])
     import test_phone
 
     brain.phone = test_phone.line(folder / "phone")
+    brain.lay_table()
     from test_shared import Net
 
     from jarvis.shared import Shared
@@ -173,6 +188,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.morning = MorningCheck([], brain.cfg.raw, path=folder / "morning.json")
     brain.morning.checks = [Check("toddle", "Toddle", lambda: None)]
     brain.morning.switch = lambda on: brain.settings.change("morning_check.enabled", on)
+    from jarvis.self_test import SelfTest
+
+    brain.self_test = SelfTest(brain.cfg.raw, None, folder / "self_test", path=folder / "self_test.json")
+    brain.self_test.switch = lambda on: brain.settings.change("self_test.enabled", on)
     import test_hands
 
     brain.hands = test_hands.gestures(folder / "hands")[0]

@@ -299,7 +299,8 @@ class Lessons(Background):
         self.muted_mic = lambda: False
         self.changed = lambda **what: None      # for the display
         self.last_request = lambda: 0.0         # when the user last asked for something, as time.time() gives it
-        self.on = False              # he is listening, or about to
+        self._on = False             # he is listening, or about to
+        self.guest = None            # a talk being practised (presenting.py): he listens to that in the same way, so whatever keeps quiet in a lesson does
         self.job: dict | None = None  # the lesson going on
         self._listener: Listener | None = None
         self._sure = 0.0
@@ -314,9 +315,18 @@ class Lessons(Background):
         mic.add_tap(self._tap)
 
     def _tap(self, frame):
-        listener = self._listener  # on the audio thread: only pass it on
+        listener = self._listener or getattr(self.guest, "listener", None)  # on the audio thread: only pass it on
         if listener:
             listener.tap(frame)
+
+    @property
+    def on(self) -> bool:
+        """He is only listening, to a lesson or to a talk (or about to)."""
+        return self._on or self.guest is not None
+
+    @on.setter
+    def on(self, on: bool):
+        self._on = on
 
     @property
     def paused(self) -> bool:
@@ -324,7 +334,7 @@ class Lessons(Background):
 
     def quiet(self) -> bool:
         """Whether he is to make no sound."""
-        return self._listener is not None and self.on
+        return self._listener is not None and self._on or getattr(self.guest, "listener", None) is not None
 
     def keep_back(self, text: str):
         """Something he would have said, which is only on the display now."""
@@ -332,8 +342,10 @@ class Lessons(Background):
 
     def begin(self):
         """Start listening, once he has said that he will: call it after every exchange."""
+        if self.guest:
+            self.guest.begin()
         with self._lock:
-            if not self.on or self._listener:
+            if not self._on or self._listener:
                 return
             self._began = self._words_at = self.clock()
             self._paused_at = self._paused_for = 0.0
@@ -347,6 +359,8 @@ class Lessons(Background):
     def heard(self, text: str) -> str | None:
         """What was said after "Hey Jarvis" during the lesson. Only these few things are taken, whoever said it, and only as
         the first thing said, since the teacher talks on. Returns what to say, "" for nothing, or None if it was none of them."""
+        if self.guest:
+            return self.guest.heard(text)
         return self._told(_plain(re.split(r"[.,;:!?]", _CALLED.sub("", text.replace("’", "'")), maxsplit=1)[0]))
 
     def _told(self, t: str) -> str | None:
@@ -366,7 +380,7 @@ class Lessons(Background):
             answer = confirm_reply(text)
             if answer:
                 return self._throw() if answer == "yes" else f"Very good, {self.user}. I've kept it."
-        if self.on:
+        if self._on:
             if self._elapsed() < JUST_STARTED and _NEVER_MIND.fullmatch(t):
                 return self._throw()
             said = self._told(t)
@@ -375,7 +389,7 @@ class Lessons(Background):
         if _THROW.fullmatch(t):
             return self._ask_to_throw()
         if _STATUS.fullmatch(t):
-            return self.status() if self.jobs or self.on else None
+            return self.status() if self.jobs or self._on else None
         if _AGAIN.fullmatch(t):
             return self.again()
         m = _OPEN.fullmatch(t)
@@ -396,7 +410,7 @@ class Lessons(Background):
             self.job = {"state": "listening", "asked": now.isoformat(timespec="seconds"), "subject": subject, "title": "", "tries": 0, "told": False,
                         "words": f"{now:%Y-%m-%d %H%M%S}.txt"}
             self.jobs.append(self.job)
-            self.on, self._held = True, set()
+            self._on, self._held = True, set()
             self._save()
         first, self.told_once = not self.told_once, True
         ok = " Do make sure your teacher is fine with it. I keep the words, not the sound." if first else ""
@@ -405,10 +419,10 @@ class Lessons(Background):
     def stop(self, by_itself: bool = False) -> str:
         with self._lock:
             job, listener = self.job, self._listener
-            if not self.on or not job:
+            if not self._on or not job:
                 return f"I'm not listening to a lesson, {self.user}."
             lasted, paused = self._elapsed(), self._paused_for + (self.clock() - self._paused_at if self._paused_at else 0)
-            self.on, self.job, self._listener = False, None, None
+            self._on, self.job, self._listener = False, None, None
             job.update(state="finishing", stopped=self.now().isoformat(timespec="seconds"), by_itself=by_itself)
             job.pop("_helper", None)  # ending the lesson and cancelling the write-up are different requests
             self._save()
@@ -446,7 +460,7 @@ class Lessons(Background):
 
     def status(self) -> str:
         with self._lock:
-            if self.on:
+            if self._on:
                 how = "paused" if self._paused_at else "listening"
                 return f"I'm {how}, {self.user}, {_minutes(self._elapsed())} in."
             job = self.jobs[-1]
@@ -471,7 +485,7 @@ class Lessons(Background):
             if not job:
                 return f"It's written up already, {self.user}."
             self.jobs.remove(job)
-            self.on, self.job, self._listener = False, None, None
+            self._on, self.job, self._listener = False, None, None
             self._save()
         if listener:
             listener.finish()
@@ -558,7 +572,10 @@ class Lessons(Background):
 
     def _show(self):
         self.on_jobs()
-        live = self._listener is not None and self.on
+        if self.guest:
+            self.changed(**self.guest.showing())
+            return
+        live = self._listener is not None and self._on
         self.changed(on=live, paused=bool(live and self._paused_at), subject=(self.job or {}).get("subject", ""),
                      seconds=round(self._elapsed() - self._paused_for - (self.clock() - self._paused_at if self._paused_at else 0)) if live else 0)
 
@@ -732,8 +749,10 @@ What was heard is between the <lesson> tags, with the minutes and seconds at the
 
     def close(self):
         """Jarvis is closing. What was heard so far is written up next time."""
+        if self.guest:
+            self.guest.close()
         with self._lock:
-            listener, self._listener, self.on, self.job = self._listener, None, False, None
+            listener, self._listener, self._on, self.job = self._listener, None, False, None
         if listener:
             listener.finish()
             listener.join(5)

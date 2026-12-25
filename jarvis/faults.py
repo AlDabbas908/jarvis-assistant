@@ -148,7 +148,7 @@ class Faults:
     def seen(self, event: str, data: dict):
         """Something was written in his log. An exchange can hold an error in a step, one of its own, or none."""
         if data.get("traceback") and not data.get("error_kind"):
-            self.note(str(data.get("error", "")), data["traceback"], {"exchange": "answering you", "transcribe": "listening to you", "wake word": "listening for my name", "crash": "running at all"}.get(event, "something in the background"))
+            self.note(str(data.get("error", "")), data["traceback"], {"exchange": "answering you", "transcribe": "listening to you", "wake word": "listening for my name", "crash": "running at all", "self_test": "trying myself out at night"}.get(event, "something in the background"))
         for s in data.get("steps") or []:
             if isinstance(s, dict) and s.get("traceback"):
                 tool = str(s.get("tool") or "")

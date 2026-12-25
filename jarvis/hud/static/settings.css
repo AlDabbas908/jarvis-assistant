@@ -24,6 +24,8 @@
 .pick button:hover { color: var(--ink); }
 .pick button[aria-pressed="true"] { color: var(--bg); background: var(--theme); font-weight: 600; }
 .setting select, .setting input:not([type="range"]) { width: 210px; min-height: 36px; padding: 4px 10px; font: inherit; color: var(--ink); background: rgba(4, 6, 11, .6); border: 1px solid var(--rule); border-radius: 3px; color-scheme: dark; }
+.setting textarea { width: 100%; min-height: 92px; padding: 8px 10px; font: inherit; line-height: 1.4; color: var(--ink); background: rgba(4, 6, 11, .6); border: 1px solid var(--rule); border-radius: 3px; resize: vertical; color-scheme: dark; }
+.setting textarea:hover { border-color: var(--ink); }
 .setting input[type="time"] { width: 122px; }
 .setting select option { background: var(--bg); color: var(--ink); }
 .setting :is(select, input):hover { border-color: var(--ink); }

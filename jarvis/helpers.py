@@ -13,7 +13,7 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets"}
+QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts"}
 LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
@@ -68,6 +68,10 @@ def _doing(kind, owner, j):
         return j["name"], f"{'Changing it' if j['change'] else 'Building it'}: {j.get('at') or 'getting started'}", 0, 0
     if kind == "design":
         return j["name"], f"{'Changing it' if j['change'] else 'Designing it'}: {j.get('at') or 'getting started'}", 0, 0
+    if kind == "episode":
+        said, of = j.get("heard") or (0, 0)
+        detail = j.get("at") or "getting started"
+        return j.get("title") or j["topic"], detail[:1].upper() + detail[1:], said, of
     if kind == "edit":
         return j["title"], j["detail"], 0, 0
     if kind == "errand":
@@ -219,9 +223,7 @@ class Helpers:
                     owner.on_jobs()
             if stop:
                 threading.Thread(target=_stop, args=(stop,), name="stop-helper", daemon=True).start()
-            if kind == "tool":
-                owner.stopped(job)
-            if kind == "design":
+            if kind in ("tool", "design", "episode"):
                 owner.stopped(job)
             if kind == "preview":
                 owner.stage.renew(f"preview:{job['key']}", state="stopped")

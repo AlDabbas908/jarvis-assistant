@@ -14,7 +14,7 @@ every request, the page itself included:
 An iPad is let in the same way ("connect my iPad"), next to the phone, and each can be locked out without the other. The page
 is the same one: with room for it he is large, with the day and his jobs beside him (wall).
 
-The phone sends words or a recording, with a photo if there is one (photo.py), and gets lines of JSON back as they come: what was heard, the answer, and his
+The phone sends words or a recording, with photos if there are any (photo.py), and gets lines of JSON back as they come: what was heard, the answer, and his
 voice in pieces. What to do with a request is main.py's (_phone_answers); this file is about who may ask, and carrying it."""
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import queue
 import re
@@ -39,12 +40,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from .holo_table import angle
 from .hud import STATIC, TYPES
 from .personality import normalize
 from .phone_alerts import PhoneAlerts
 from .phone_button import FILE as SHORTCUT, PhoneButton
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
-from .photo import PhotoError
+from .photo import MOST_PHOTOS, PhotoError
 from .qr import qr
 from .voice_out import StreamingSpeaker
 
@@ -55,12 +57,14 @@ ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # nothing that looks like somethin
 SAMPLE_RATE = 16000              # of the recordings the phone sends: 16 bit, one channel
 MOST_SOUND = SAMPLE_RATE * 2 * 60
 MOST_TEXT = 4000
-MOST_PHOTO = 8_000_000           # characters of a request with a photo in it. Only a phone that is let in may send that much
+MOST_PHOTO = 40_000_000          # characters of a request with photos in it, up to a dozen. Only a phone that is let in may send that much
+NEAR = 20.0                      # seconds an open page waits for news before it asks again
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
 PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/mic.js": "phone/mic.js",
-         "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/friday.js": "friday.js", "/saira.woff2": "saira.woff2"}
+         "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/solid.js": "solid.js",
+         "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/track.js": "phone/track.js", "/vision.js": "phone/vision.js", "/vision.css": "phone/vision.css", "/friday.js": "friday.js", "/own.js": "own.js", "/saira.woff2": "saira.woff2"}
 GUARD = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
-                                    "img-src 'self' data:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                                    "img-src 'self' data:; media-src 'self' blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 
 _PAD = r"i ?pad|tablet"
@@ -198,6 +202,7 @@ class PhoneSpeaker(StreamingSpeaker):
         self.wanted = True           # the phone wants to hear him, and not only read
         self.gone = False            # it has hung up
         self.driving = False         # they asked in the car (phone_car.py)
+        self.plays = False           # the page asked, which can play a recording by itself (podcast.py)
         self.ahead = AHEAD
         self._until = 0.0            # when what it was given will have been played
         self.telling = None          # called with each line he says, when nothing else would show it
@@ -239,8 +244,9 @@ class PhoneSpeaker(StreamingSpeaker):
             self._until = max(self._until, time.time()) + len(sound) / self.sample_rate
             self.send({"sound": base64.b64encode(sound.tobytes()).decode("ascii"), "rate": self.sample_rate})
 
-    def new_turn(self, wanted: bool, ahead: float = AHEAD, driving: bool = False):
-        self.wanted, self.gone, self._until, self.ahead, self.driving = wanted, False, 0.0, ahead, driving
+    def new_turn(self, wanted: bool, ahead: float = AHEAD, driving: bool = False, plays: bool = False, two: bool = False):
+        """two: it was recorded while he interpreted between two people, so it is never a request (between.py)."""
+        self.wanted, self.gone, self._until, self.ahead, self.driving, self.plays, self.two = wanted, False, 0.0, ahead, driving, plays, two
         self.resume()
 
 
@@ -266,9 +272,14 @@ class Phone:
         self.bus = None
         self.speaker: PhoneSpeaker | None = None
         self.answer = None                    # answer(text or None, sound or None): does the request. Set by main
+        self.between = lambda: []             # the languages of two people he interprets between on the phone (between.py). Set by main
         self.can_hear = False                 # speech recognition is there
         self.photos = None                    # a Photos (photo.py), if he takes them. Set by main
+        self.vision = None                    # a Vision (vision.py), if he may look through its camera. Set by main
+        self.sketches = None                  # a Sketches (sketch.py), for what they draw on the page. Set by main
+        self.episodes = None                  # a Podcasts (podcast.py): what the page can play by itself. Set by main
         self.needs = None                     # a Needs (needs.py): their day, for the cards on the page. Set by main
+        self.table = None                     # a HoloTable (holo_table.py): an iPad as a table with things of light on it. Set by the Brain
         self.announce = lambda text: None
         self.did = lambda what, **how: None   # for the list of what he has done (deeds.py)
         self.log = None
@@ -285,7 +296,13 @@ class Phone:
         self._setting = threading.Lock()     # held while Tailscale is being told something
         self._now: queue.Queue | None = None  # where this moment's events go
         self._board: tuple = (None, None)     # the drawing the phone has, and how far (whiteboard)
+        self._solid: tuple = (None, None)     # the thing in 3D that it has, and how that stands (solids)
         self.used_at = 0.0                    # when something was last asked from a phone, or done for it
+        self.follow = None                    # a Follow (follow.py): which screen he is on. Set by brain
+        self.seen: dict[str, float] = {}      # by a phone's fingerprint: when its page was last open
+        self._open: dict[str, int] = {}       # and how many of its pages are waiting for news just now
+        self._shut: set[str] = set()          # those whose page has said that it was put away
+        self._stirred, self._stirs = threading.Condition(), 0
         self.alerts = PhoneAlerts(self)       # what he says by himself, sent there when they are out
         self.button = PhoneButton(self)       # one press on the iPhone, through Apple's Shortcuts
         self.car = Car(self)                  # "Hey Siri, talk to Jarvis", in CarPlay
@@ -360,13 +377,17 @@ class Phone:
             left = _listed(self.phones)
             if self.host:
                 self._save()
+        if self.follow:
+            self.follow.look()  # he can't be on a phone that is locked out
+        self.stir()
         still = f" {left[:1].upper()}{left[1:]} still can." if left else ""
         called = what or "phone"
         if out or not left:
             if self.speaker:
                 self.speaker.interrupt()
-            if self.photos:
-                self.photos.forget()
+            for sent in (self.photos, self.sketches):
+                if sent:
+                    sent.forget()
         if not left:
             self.close()
             if port:
@@ -447,6 +468,52 @@ class Phone:
                 self.phones = [*(p for p in self.phones if p is not mine), mine]
                 self._save()
 
+    # ---------- pages that are open ----------
+    def is_open(self, mark: str) -> bool:
+        """Whether the page of the phone with this fingerprint is in sight on it."""
+        return mark not in self._shut and (self._open.get(mark, 0) > 0 or 0 <= self.clock() - self.seen.get(mark, 0.0) < 2)
+
+    def shut(self, mark: str):
+        self._shut.add(mark)
+        self.stir()  # what still waits for it can go
+
+    def stir(self):
+        """Something has changed that an open page waits for."""
+        with self._stirred:
+            self._stirs += 1
+            self._stirred.notify_all()
+
+    def near(self, key: str, n: int, after: int) -> dict:
+        """What an open page asks for all the time: answered as soon as he has moved or something new was said, or after NEAR seconds."""
+        mark, until = _print_of(key), time.monotonic() + NEAR
+        tell = lambda: self.follow.seen_from(mark) if self.follow else {"n": n, "where": ""}
+        with self._stirred:
+            self._open[mark] = self._open.get(mark, 0) + 1
+            self._shut.discard(mark)
+        try:
+            while True:
+                stirs, now, said, left = self._stirs, tell(), self._n, until - time.monotonic()
+                if now["n"] != n or said != after or left <= 0 or self.server is None or mark in self._shut or not self.knows(key):
+                    break
+                with self._stirred:  # not held for the rest: he may be moving meanwhile
+                    self._stirred.wait_for(lambda: self._stirs != stirs, min(left, 5.0))
+            if now["where"] == "coming" and self.stage and (card := self._to_show(self.stage.card)):
+                now["card"] = card  # what they were looking at comes along
+            return {**now, "said": said}
+        finally:
+            with self._stirred:
+                self.seen[mark] = self.clock()
+                self._open[mark] -= 1
+
+    def _to_show(self, card: dict | None) -> dict | None:
+        """What a phone is given of something on the display."""
+        if not card or card.get("kind") in ("phone", "reading", "spending") or card.get("key") == "phone":  # connecting one is for this screen
+            return None
+        if card.get("kind") == "board":
+            return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
+        small = self.stage.pictures.small(card) if card.get("kind") == "pictures" and self.stage.pictures else []
+        return {"title": card["title"], "text": card["text"], "to": card.get("to", ""), **({"pictures": small} if small else {}), **({"link": card["link"]} if card.get("link") else {})}
+
     def asked_from(self) -> float:
         """Until when what happened on this computer was a phone's doing."""
         return self.clock() if self._turn.locked() else self.used_at
@@ -475,6 +542,7 @@ class Phone:
                 self._n += 1
                 line = {"n": self._n, "who": kind, "text": str(data.get("text") or data.get("message") or ""), "at": self.clock()}
                 self.said = [*self.said, line][-40:]
+            self.stir()
             if now is not None:
                 now.put({"said": line})
         elif now is not None and event == "partial":
@@ -482,15 +550,27 @@ class Phone:
         elif now is not None and event == "stage" and (data.get("card") or {}).get("kind") == "board":
             card = data["card"]
             if card["key"] != self._board[0]:  # a new drawing, then how far he is with it
-                now.put({"card": {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}})
+                now.put({"card": {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at", "sketch") if k in card}})
             elif (card["at"], card.get("over", False)) != self._board[1]:
                 now.put({"board": {"key": card["key"], "at": card["at"], "over": card.get("over", False)}})
             self._board = card["key"], (card["at"], card.get("over", False))
+        elif now is not None and event == "stage" and (data.get("card") or {}).get("sketch") and data["card"].get("kind") == "model":
+            card = data["card"]
+            stands = {k: card[k] for k in ("apart", "part", "order")}
+            if card["key"] != self._solid[0]:
+                now.put({"card": {**{k: card[k] for k in ("title", "text", "key", "kind", "model")}, **stands, "sketch": True, "id": card.get("id")}})
+            elif stands != self._solid[1]:
+                now.put({"solid": {"key": card["key"], **stands}})
+            self._solid = card["key"], stands
         elif now is not None and event == "state":
             now.put({"state": data.get("state", "")})
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photo: bytes | None = None, driving: bool = False):
-        """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone."""
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, two: bool = False):
+        """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
+        page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
+        table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
+        plays: it can play an episode by itself. playing: the one that was on when they spoke, and how far it was.
+        two: it was recorded while he interpreted between two people (between.py)."""
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
         out: queue.Queue = queue.Queue()
         hung_up = threading.Event()
@@ -499,33 +579,48 @@ class Phone:
             with self._turn:
                 before = self.stage.card if self.stage else None
                 self._board = (before or {}).get("key"), None
-                self.speaker.new_turn(wanted, ahead, driving)
+                if self.vision:
+                    self.vision.tell = out.put if page else None
+                self._solid = (before or {}).get("key"), {k: (before or {}).get(k) for k in ("apart", "part", "order")}
+                self.speaker.new_turn(wanted, ahead, driving, plays, two)
                 self.speaker.send, self._now = out.put, out
                 self.speaker.gone = hung_up.is_set()
                 try:
                     if not allowed():  # disconnected while it waited for its turn
                         return
-                    if photo is not None:
+                    if playing and self.episodes:
+                        self.episodes.heard(*playing, on=True)
+                    if photos:
                         try:
-                            self.photos.take(photo)
+                            self.sketches.take(photos[0]) if sketch else self.photos.take(*photos, live=live)
                         except PhotoError:
-                            return out.put({"said": {"n": 0, "who": "fault", "text": "I couldn't open that photo. Try another."}})
+                            return out.put({"said": {"n": 0, "who": "fault", "text": "I couldn't open that sketch. Try again." if sketch else "I couldn't open that photo. Try another." if len(photos) == 1 else "I couldn't open one of those photos. Try them again."}, "unopened": True})
                     if self.photos:
                         self.photos.marks = []
+                    if self.table:
+                        self.table.begin(table, out.put)
                     self.answer(text, None if sound is None else np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768)
-                    if self.photos and self.photos.marks:
+                    if plays and self.episodes and (its_own := self.episodes.go_on()):
+                        out.put({"episode": its_own})
+                    if self.photos and self.photos.marks and not live:
                         out.put({"marks": self.photos.marks})
                     card = self.stage.card if self.stage else None
-                    if card and card is not before and card.get("kind") not in ("phone", "reading", "board", "spending"):
-                        small = self.stage.pictures.small(card) if card.get("kind") == "pictures" and self.stage.pictures else []
-                        out.put({"card": {"title": card["title"], "text": card["text"], "to": card.get("to", ""), **({"pictures": small} if small else {}),
-                                          **({"link": card["link"]} if card.get("link") else {})}})
+                    if card and card is not before and card.get("kind") != "board" and not (card.get("kind") == "model" and card.get("sketch")) and (new := self._to_show(card)):
+                        out.put({"card": new})
                 except Exception as e:  # main has said what it could
                     print(f"[error] phone: {e.__class__.__name__}: {e}")
                     out.put({"said": {"n": 0, "who": "fault", "text": "Something went wrong on my side."}})
                 finally:
-                    if self.photos:
-                        self.photos.settle()
+                    for sent in (self.photos, self.sketches):
+                        if sent:
+                            sent.settle()
+                    if self.vision:
+                        self.vision.tell = None
+                    if self.table:
+                        try:
+                            self.table.end()
+                        except Exception as e:  # a design that can't be drawn mustn't leave the line open
+                            print(f"[error] holo table: {e.__class__.__name__}: {e}")
                     self.used_at = self.clock()
                     self._now, self.speaker.send = None, lambda line: None
                     out.put(None)
@@ -622,10 +717,39 @@ class Phone:
                     except ValueError:
                         after = 0
                     return self._json({**phone.picture(after, _print_of(self._key())), "button": phone.button.shown(_print_of(self._key())), "car": phone.car.shown(_print_of(self._key()))})
+                if at.path == "/api/near":
+                    if not self._known():
+                        return self._json({"error": "not connected"}, 401)
+                    try:
+                        n, after = (int(parse_qs(at.query).get(k, ["0"])[0]) for k in ("n", "after"))
+                    except ValueError:
+                        return self._json({"error": "not understood"}, 400)
+                    try:
+                        return self._json(phone.near(self._key(), n, after))
+                    except OSError:  # it was put away meanwhile
+                        return
                 if at.path == "/api/day":
                     if not self._known():
                         return self._json({"error": "not connected"}, 401)
-                    return self._json({**(phone.needs.day() if phone.needs else {}), **(phone.wall() if parse_qs(at.query).get("wall") else {})})
+                    return self._json({**(phone.needs.day() if phone.needs else {}), **(phone.wall() if parse_qs(at.query).get("wall") else {}), **({"episodes": rows} if (rows := phone.episodes.rows() if phone.episodes else []) else {})})
+                if at.path == "/api/table":  # what can stand on it, or one of those whole
+                    if not self._known():
+                        return self._json({"error": "not connected"}, 401)
+                    name = parse_qs(at.query).get("n", [""])[0][:200]
+                    got = None if not phone.table else phone.table.thing(name) if name else {"things": phone.table.shelf()}
+                    return self._json(got or {"error": "not there"}, 200 if got else 404)
+                if at.path == "/api/episode":
+                    if not self._known():
+                        return self._json({"error": "not connected"}, 401)
+                    file = phone.episodes.sound(parse_qs(at.query).get("id", [""])[0]) if phone.episodes else None
+                    if file is None:
+                        return self._json({"error": "not there"}, 404)
+                    with file.open("rb") as f:
+                        self._head(200, "audio/mp4", os.fstat(f.fileno()).st_size)
+                        try:
+                            return shutil.copyfileobj(f, self.wfile, 1 << 16)
+                        except OSError:
+                            return None  # it was called off
                 if at.path == "/api/voice":
                     sound = phone.button.voice(_print_of(self._key())) if phone.knows(self._key(), button=True) else None
                     if sound is None:
@@ -651,7 +775,7 @@ class Phone:
                     length = int(self.headers.get("Content-Length", ""))
                 except ValueError:
                     length = -1
-                most = MOST_PHOTO if phone.photos and urlsplit(self.path).path == "/api/say" and phone.from_user(self.headers) and self._known() else MOST_SOUND
+                most = MOST_PHOTO if (phone.photos or phone.sketches) and urlsplit(self.path).path in ("/api/say", "/api/look") and phone.from_user(self.headers) and self._known() else MOST_SOUND
                 if not 0 <= length <= most:
                     self.close_connection = True
                     return self._json({"error": "too long"}, 413)
@@ -687,23 +811,46 @@ class Phone:
                     it = phone.car if sent.get("car") else phone.button
                     paste = it.new_key(_print_of(self._key())) if it.there() else None
                     return self._json({"paste": paste} if paste else {"error": "not there"}, 200 if paste else 404)
+                if path == "/api/away":  # the page was put away, or the screen switched off
+                    phone.shut(_print_of(self._key()))
+                    return self._json({"ok": True})
+                if path == "/api/arrived":  # the page shows him, so he may leave the other screen
+                    ok = bool(phone.follow) and phone.follow.arrived(_print_of(self._key()), sent.get("n"))
+                    if ok:
+                        phone.in_use(self._key())
+                    return self._json({"ok": ok})
                 if path == "/api/again":
                     return self._json({"code": phone.new_code(again=_print_of(self._key()))})
                 if path == "/api/alerts":
                     ok = phone.alerts.allow(_print_of(self._key()), sent)
                     return self._json({"ok": True} if ok else {"error": "not understood"}, 200 if ok else 400)
+                if path == "/api/episode":  # how far they have got in one
+                    id, secs = str(sent.get("id", "")), sent.get("at")
+                    ok = isinstance(secs, (int, float)) and 0 <= secs < 1e5 and bool(phone.episodes) and not phone.busy_with_one() and phone.episodes.heard(id, float(secs))
+                    return self._json({"ok": bool(ok)})
                 if path == "/api/skip":  # one of the things that need them, waved away
                     return self._json({"ok": bool(phone.needs) and phone.needs.skip(str(sent.get("key", "")))})
+                if path in ("/api/table/throw", "/api/table/back"):  # a flick, and calling it back
+                    if not phone.table:
+                        return self._json({"error": "not there"}, 404)
+                    name = str(sent.get("id", ""))[:200]
+                    if path == "/api/table/back":
+                        return self._json({"ok": phone.table.back(name)})
+                    wrong = phone.table.throw(name, angle(sent.get("yaw"), -0.55) % (2 * math.pi), max(-1.5, min(1.5, angle(sent.get("pitch"), 0.32))), sent.get("apart") is True)
+                    return self._json({"ok": not wrong, "why": wrong})
                 if path == "/api/stop":
                     phone.hush()
                     return self._json({"ok": True})
+                if path == "/api/look":
+                    return self._look(sent)
                 if path != "/api/say":
                     return self._json({"error": "not found"}, 404)
                 text = None if sound else str(sent.get("text", "")).strip()[:MOST_TEXT]
-                photo = None
-                if not sound and sent.get("photo") and phone.photos:  # with one, a recording comes in the JSON too
+                photos, sketch = [], not sound and bool(sent.get("sketch")) and phone.sketches is not None
+                if not sound and sent.get("photo") and (sketch or phone.photos):  # with one, a recording comes in the JSON too
                     try:
-                        photo = base64.b64decode(str(sent["photo"]), validate=True)
+                        given = sent["photo"] if isinstance(sent["photo"], list) else [sent["photo"]]
+                        photos = [base64.b64decode(str(p), validate=True) for p in given[:MOST_PHOTOS]]
                         if not text and sent.get("sound"):
                             sound, body = True, base64.b64decode(str(sent["sound"]), validate=True)
                     except ValueError:
@@ -713,13 +860,44 @@ class Phone:
                     return self._json({"error": "nothing to say"}, 400)
                 phone.in_use(self._key())
                 self._head(200, "application/x-ndjson; charset=utf-8", None)
-                lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photo=photo)
+                on = re.fullmatch(r"([0-9a-f]{12})@(\d{1,5}(?:\.\d{1,3})?)", self.headers.get("X-Episode", ""))
+                lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photos=photos, page=True, live=len(photos) == 1 and sent.get("live") is True and phone.vision is not None,
+                                   table=self.headers.get("X-Table"), sketch=sketch,
+                                   plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on")
+                self._pass_on(lines)  # if it hangs up, what was asked is still done, and the answer kept for when it is back
+
+            def _pass_on(self, lines):
                 try:
                     for line in lines:
                         self.wfile.write(line)
                         self.wfile.flush()
-                except OSError:  # it hung up. What was asked is still done, and the answer kept for when it is back
+                except OSError:
                     lines.close()
+
+            def _look(self, sent: dict):
+                """What the page's camera sees, held still, or that it was opened or shut."""
+                it = phone.vision
+                if it is None:
+                    return self._json({"error": "not there"}, 404)
+                if not sent.get("photo"):
+                    it.ready() if sent.get("open") else it.rest()
+                    return self._json({"ok": True})
+                if it.busy():
+                    return self._json({"error": "one at a time"}, 429)
+                try:
+                    looking = it.look(base64.b64decode(str(sent["photo"]), validate=True), str(sent.get("before") or ""))
+                    first = next(looking)
+                except ValueError:  # a PhotoError too
+                    return self._json({"error": "not understood"}, 400)
+                phone.in_use(self._key())
+                phone.used_at = phone.clock()
+                self._head(200, "application/x-ndjson; charset=utf-8", None)
+
+                def lines():
+                    yield b"\n" if first is None else json.dumps(first).encode("utf-8") + b"\n"
+                    for line in looking:
+                        yield b"\n" if line is None else json.dumps(line).encode("utf-8") + b"\n"
+                self._pass_on(lines())
 
         try:
             self.server = Line(("127.0.0.1", self.local), Handler)
@@ -748,8 +926,12 @@ class Phone:
     def picture(self, after: int = 0, mark: str = "") -> dict:
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
-        return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "photos": self.photos is not None, "voice": bool(self.speaker and self.speaker.can),
-                "character": getattr(self.bus, "character", "jarvis"), "alerts": self.alerts.offered(mark)}
+        return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "voice": bool(self.speaker and self.speaker.can),
+                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark)}
+
+    def busy_with_one(self) -> bool:
+        """Whether the place in an episode is not the page's to say: it is just being asked about."""
+        return self._turn.locked()
 
     def hush(self):
         """The phone's stop button: his voice, and the mouse if he is using it."""
@@ -761,6 +943,7 @@ class Phone:
 
     def close(self):
         server, self.server = self.server, None
+        self.stir()
         if server:
             server.shutdown()
             server.server_close()

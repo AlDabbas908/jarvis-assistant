@@ -1,0 +1,54 @@
+/* Jarvis vision (vision.js): what the camera sees with his names on it, him small underneath. */
+.seeing { --him: 72px; }
+.seeing #day, .seeing #said, .seeing #bar, .seeing #offer, .seeing #press-offer, .seeing #shot, .seeing #ep, .seeing #camera, .seeing #eye { display: none; }
+.seeing #talk, .wide.seeing #talk, .wide.seeing.day #talk { grid-template: "view" minmax(0, 1fr) "him" auto "state" auto "type" auto / minmax(0, 1fr); padding-top: 0; }
+.seeing #core { grid-area: him; margin-top: 16px; } .seeing #state { grid-area: state; margin: 8px 0 4px; } .seeing #type { grid-area: type; }
+#camera + #eye { margin-left: -8px; } #eye { color: var(--soft); } #camera[hidden] + #eye { margin-left: -12px; }
+
+#vision {
+  grid-area: view; position: relative; align-self: stretch; overflow: hidden; background: #000; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  width: calc(100% + var(--out-l) + var(--out-r)); justify-self: start; margin-left: calc(-1 * var(--out-l));
+  --out-l: calc(env(safe-area-inset-left) + 20px); --out-r: calc(env(safe-area-inset-right) + 20px);
+}
+.wide #vision { --out-l: calc(env(safe-area-inset-left) + 28px); --out-r: calc(env(safe-area-inset-right) + 28px); }
+#vision video, #vision-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#vision::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgba(4, 6, 11, .72), transparent 120px); }
+#vision-lines, #vision-arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; stroke: none; } #vision-arrows { z-index: 3; }
+#vision-names { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+#vision-top { position: absolute; z-index: 4; inset: 0 0 auto; display: flex; align-items: center; padding: calc(env(safe-area-inset-top) + 10px) 8px 0 16px; min-height: 56px; }
+#vision-title { flex: 1; min-width: 0; font-size: 20px; font-weight: 600; line-height: 1.2; text-shadow: 0 1px 6px #000; }
+#vision-top button { flex: none; width: 48px; height: 48px; display: grid; place-items: center; } #vision-top svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 3px #000); }
+#vision-top button[aria-pressed="true"] { color: var(--theme); }
+#vision-hold .off, #vision-hold[aria-pressed="true"] .on { display: none; } #vision-hold[aria-pressed="true"] .off { display: inline; }
+
+.name {
+  position: absolute; left: 0; top: 0; pointer-events: auto; max-width: min(42vw, 240px); min-height: 40px; padding: 8px 11px; text-align: left; line-height: 1.25; font-size: 16px;
+  background: rgba(4, 6, 11, .82); border-radius: 4px; color: var(--ink); transition: opacity .25s; animation: named .35s ease-out;
+}
+.name b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.name span { display: none; margin-top: 3px; font-size: 15px; line-height: 1.35; color: var(--soft); }
+.name[aria-expanded="true"] { z-index: 1; max-width: min(64vw, 300px); } .name[aria-expanded="true"] span, .wide .name span { display: block; }
+.name.unsure b { color: var(--soft); }
+.dot { fill: var(--theme); stroke: rgba(4, 6, 11, .85); stroke-width: 2; } .dot.unsure { fill: rgba(4, 6, 11, .6); stroke: var(--theme); }
+.lead { fill: none; stroke: var(--theme); stroke-width: 1.5; filter: drop-shadow(0 0 2px #000); }
+.arrow, .head { fill: none; stroke: var(--hear); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px #000); }
+.arrow { stroke-dasharray: 12 9; animation: goes .7s linear infinite; } @keyframes goes { to { stroke-dashoffset: -21; } }
+.goes { position: absolute; left: 0; top: 0; max-width: 60vw; padding: 6px 10px; background: var(--hear); color: #06131d; font-weight: 600; font-size: 16px; line-height: 1.25; border-radius: 4px; transition: opacity .25s; }
+.away { opacity: 0; pointer-events: none; }
+.dot, .lead, .arrow, .head { transition: opacity .25s; }
+@keyframes named { from { opacity: 0; } }
+
+/* he is looking: the corners close in on what is in the middle */
+#vision-frame { position: absolute; z-index: 1; inset: 24% 14%; opacity: 0; transition: opacity .3s, inset .5s; pointer-events: none;
+  --c: var(--theme); --l: 26px; background: conic-gradient(from 90deg at 2px 2px, transparent 25%, var(--c) 0) 0 0, conic-gradient(from 180deg at calc(100% - 2px) 2px, transparent 25%, var(--c) 0) 100% 0,
+    conic-gradient(from 0deg at 2px calc(100% - 2px), transparent 25%, var(--c) 0) 0 100%, conic-gradient(from 270deg at calc(100% - 2px) calc(100% - 2px), transparent 25%, var(--c) 0) 100% 100%; background-size: var(--l) var(--l); background-repeat: no-repeat; }
+#vision[data-looking="true"] #vision-frame { opacity: 1; inset: 30% 20%; }
+
+#vision-said { position: absolute; z-index: 4; inset: auto 0 0; max-height: 40%; overflow-y: auto; padding: 14px 18px; background: rgba(4, 6, 11, .86); font-size: 19px; line-height: 1.35; unicode-bidi: plaintext; }
+#vision-said.fault { color: var(--fail); }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .seeing #talk { grid-template: "view him" minmax(0, 1fr) "view state" auto "view type" auto / minmax(0, 1fr) 240px; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); column-gap: 20px; }
+  .seeing #vision { width: calc(100% + var(--out-l)); margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + 8px)); } .seeing #core { align-self: end; }
+}
+@media (prefers-reduced-motion: reduce) { .arrow { animation: none; } .name { animation: none; } #vision-frame { transition: none; } }

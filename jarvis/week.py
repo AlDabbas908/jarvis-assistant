@@ -308,10 +308,10 @@ class Week:
         end = ending or today
         return end - timedelta(days=6), end
 
-    def facts(self, first: date, end: date) -> dict:
-        """Everything known about the days from `first` to `end`. A part nothing is known about is left out."""
+    def facts(self, first: date, end: date, starts: int = 0) -> dict:
+        """Everything known about the days from `first` to `end`. A part nothing is known about is left out. starts: the hour a day begins."""
         b, now = self.brain, self.now()
-        start, stop = datetime.combine(first, datetime.min.time()), datetime.combine(end + timedelta(days=1), datetime.min.time())
+        start, stop = (datetime.combine(d, datetime.min.time()) + timedelta(hours=starts) for d in (first, end + timedelta(days=1)))
         week = [first + timedelta(days=i) for i in range(7)]
         out: dict = {"first": first, "end": end}
 

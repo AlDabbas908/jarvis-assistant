@@ -42,7 +42,7 @@ const Settings = {
   /* Half a word or half a slide isn't drawn over. */
   busy() {
     const at = document.activeElement;
-    return !!at && !!at.closest?.('[data-panel="settings"]') && (at.dataset.sliding === "1" || (at.matches('input[type="text"], input[type="time"]') && at.value !== at.defaultValue));
+    return !!at && !!at.closest?.('[data-panel="settings"]') && (at.dataset.sliding === "1" || (at.matches('input[type="text"], input[type="time"], textarea') && at.value !== at.defaultValue));
   },
   async set(key, value) { return this.send({ key, value }); },
   async send(what) {
@@ -73,12 +73,13 @@ const Settings = {
       return `<div class="pick" role="group" aria-labelledby="set-${esc(r.key)}">${r.options.map(([v, name], i) => `<button type="button" aria-pressed="${v === r.value}" data-set="${esc(r.key)}" data-n="${i}" data-hold="${esc(`${r.key} ${i}`)}">${esc(name)}</button>`).join("")}</div>`;
     }
     if (r.kind === "choice") return `<select ${k}>${r.options.map(([v, name], i) => `<option value="${i}"${v === r.value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>`;
-    return `<input type="${r.kind === "time" ? "time" : "text"}" maxlength="60" spellcheck="false" autocomplete="off" value="${esc(String(r.value))}" ${k}>`;
+    if (r.most > 120) return `<textarea rows="4" maxlength="${r.most}" ${k}>${esc(String(r.value))}</textarea>`;
+    return `<input type="${r.kind === "time" ? "time" : "text"}" maxlength="${r.most || 60}" spellcheck="false" autocomplete="off" value="${esc(String(r.value))}" ${k}>`;
   },
   row(r) {
     if (r.kind === "open" && !window[r.say]) return "";
     const wrong = this.wrong && this.wrong.key === r.key ? `<p class="wrong" role="alert">${esc(this.wrong.why)}</p>` : "";
-    return `<div class="setting" data-kind="${r.kind}"><div><b id="set-${esc(r.key)}">${esc(r.title)}</b>${r.help ? `<p>${esc(r.help)}</p>` : ""}` +
+    return `<div class="setting${r.most > 120 ? " wide" : ""}" data-kind="${r.kind}"><div><b id="set-${esc(r.key)}">${esc(r.title)}</b>${r.help ? `<p>${esc(r.help)}</p>` : ""}` +
       `${r.waits ? '<p class="waits">From his next start</p>' : ""}${wrong}</div>${this.control(r)}</div>`;
   },
   find(key) { for (const p of (data.settings || { pages: [] }).pages) { const r = p.rows.find((x) => x.key === key); if (r) return r; } return null; },
@@ -92,7 +93,7 @@ PANEL.settings = (stage) => {
   const nav = `<nav class="set-nav" aria-label="Settings">${all.pages.map((p) => `<button type="button" data-page="${esc(p.key)}" data-hold="page ${esc(p.key)}"${p === at ? ' aria-current="page"' : ""}>${esc(p.title)}</button>`).join("")}</nav>`;
   const waiting = all.waiting ? `<div class="set-wait" role="status"><p>${all.waiting === 1 ? "One change counts" : `${all.waiting} changes count`} from his next start.${all.can_restart ? "" : " Close him and open him again when it suits you."}</p>` +
     `${all.can_restart ? '<button type="button" class="btn" data-say="Restart yourself">Restart him now</button>' : ""}</div>` : "";
-  const back = at.rows.some((r) => !["action", "open"].includes(r.kind)) ? `<button type="button" class="set-back" data-back="${esc(at.key)}" data-hold="back">${Settings.sure === at.key ? "Press again to put this page back" : "Put this page back as it came"}</button>` : "";
+  const back = !at.kept && at.rows.some((r) => !["action", "open"].includes(r.kind)) ? `<button type="button" class="set-back" data-back="${esc(at.key)}" data-hold="back">${Settings.sure === at.key ? "Press again to put this page back" : "Put this page back as it came"}</button>` : "";
   const wrong = Settings.wrong && Settings.wrong.key === at.key ? `<p class="wrong" role="alert">${esc(Settings.wrong.why)}</p>` : "";
   return {
     title: PANEL_NAMES.settings, after: own && own.after,

@@ -24,6 +24,7 @@ from .last_moment import Leaving
 from .later import say, time_of, timed
 from .notes import TITLES, _letters
 from .own_chrome import ChromeError
+from .second_look import Going
 from .whatsapp import NotLinked, NotThere, WhatsApp
 
 LINK_SECONDS = 600  # how long a message waits while WhatsApp is being linked to his Chrome
@@ -406,7 +407,7 @@ class Messages:
         later, at = self.runner.later, time_of(text)
         about = f"A {APPS[app]} message to {person.name}, not sent yet, to go at {at:%Y-%m-%dT%H:%M} (keep that as the message action's subject, unless they change the time), saying: {text}"
         asked = self._ask(f"{near}To {shown}{number} on {APPS[app]}, {say(at, later.now())}: {self.quoted(text)} Shall I send it then?",
-                          lambda: later.add_message(app, person, text, at), about, allow="" if near else "message")
+                          lambda: later.add_message(app, person, text, at), about, allow="" if near else "message", going=self._going(app, person, shown, text))
         self.runner.pending.keep = lambda new: later.add_message(app, person, text, new)
         return asked
 
@@ -465,13 +466,18 @@ class Messages:
         except OSError as e:
             print(f"(contacts.md couldn't be changed: {e})")
 
-    def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None, allow: str = "") -> tuple[str, str]:
-        said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving, allow=allow)
+    def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None, allow: str = "", going=None) -> tuple[str, str]:
+        said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving, allow=allow, going=going)
         p = self.runner.pending
         p.answer, p.needs = answer, needs
         if seconds:
             p.expires = time.time() + seconds
         return "ask", said
+
+    def _going(self, app: str, person: Person, shown: str, text: str) -> Going | None:
+        """For a second look at it (second_look.py). None for what clips.py sends."""
+        who = tuple(dict.fromkeys(n for n in (shown, person.name, person.whatsapp) if n))
+        return Going(APPS[app], who, str(text), asked=self.runner.heard, at=time_of(text)) if self.can_wait else None
 
     def _wrote(self, person: Person, text: str):
         """For what he learns of how they like things written (taste.py). Not what clips.py sends."""
@@ -575,7 +581,7 @@ class Messages:
             if got in ("read", "delivered", "sent", "waiting"):
                 self._did(person.name, "whatsapp", got != "waiting")
             return _GOT[got].format(shown)
-        asked = self._ask(f"{near}To {shown}{number} on WhatsApp: {self.quoted(text)} Shall I send it?", go, about, leaving=leaving, allow="" if near else "message")  # near: whom it is for is a guess
+        asked = self._ask(f"{near}To {shown}{number} on WhatsApp: {self.quoted(text)} Shall I send it?", go, about, leaving=leaving, allow="" if near else "message", going=self._going("whatsapp", person, shown, text))  # near: whom it is for is a guess
         if self.can_wait and self.runner.later:
             self.runner.pending.keep = lambda at: self.runner.later.add_message("whatsapp", person, text, at)
         return asked
@@ -639,7 +645,7 @@ class Messages:
         def done(said: str):
             return check if re.fullmatch(r"(it's |i(?:'ve| have)? |that's |all )?(just )?(done|sent|pressed|hit|gone)( it| that| enter| send)?", normalize(said)) else None
         who = shown if shown.lower() == found[0][1].lower() else f"{shown}, username {found[0][1]}"
-        asked = self._ask(f"It's in your Discord chat with {who}: {self.quoted(text)} Press Enter to send it.", check, about, answer=done)
+        asked = self._ask(f"It's in your Discord chat with {who}: {self.quoted(text)} Press Enter to send it.", check, about, answer=done, going=self._going("discord", person, shown, text))
         if self.can_wait and self.runner.later:
             def keep(at) -> str:
                 said = self.runner.later.add_message("discord", person, text, at)

@@ -29,8 +29,8 @@ _NOWHERE = {"/dev/null", "/dev/tty", "nul"}
 _HERE = {"localhost", "127.0.0.1", "::1", "", None}
 
 
-def hold(strict: bool, folder: str, root: str, home: str):
-    """From now on, in this program, for good: there is no way to take it off again."""
+def hold(strict: bool, folder: str, root: str, home: str, refused=lambda: None):
+    """From now on, in this program, for good: there is no way to take it off again. refused: told each time something was."""
     real, fold = os.path.realpath, os.path.normcase
     inside = lambda at, top: at == top or at.startswith(top.rstrip(os.sep) + os.sep)
     own, private = fold(real(folder)), [fold(real(p)) for p in (root, home)]
@@ -42,6 +42,7 @@ def hold(strict: bool, folder: str, root: str, home: str):
         return fold(real(os.fsdecode(p)))
 
     def refuse(what: str):
+        refused()
         raise PermissionError(f"A fix may not do this while it is tested: {what}")
 
     def look(event: str, args: tuple):

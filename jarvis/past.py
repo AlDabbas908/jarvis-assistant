@@ -46,7 +46,7 @@ _HERE = re.compile(r"(?:it|that|this|him|her|them|these|those|me|you|yourself|ju
 
 _SMALL = set("the a an my your our his her their this that these those of for to in on at and or with from by is are was were be do did does it i you we me us about what when how "
              "some any all thing things stuff best good new one ones".split())
-_COMMANDS = {"quick_command", "always_allow", "instant_answer", "display", "gestures", "own_sound", "cast", "which_ai", "repeat", "confirmation", "usage", "my_voice", "dictation", "dictations", "copied", "agreed", "left_out"}
+_COMMANDS = {"quick_command", "always_allow", "instant_answer", "display", "gestures", "own_sound", "cast", "character", "which_ai", "repeat", "confirmation", "usage", "my_voice", "dictation", "dictations", "copied", "agreed", "left_out"}
 
 
 def _plain(text: str) -> str:

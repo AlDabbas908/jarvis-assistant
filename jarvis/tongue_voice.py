@@ -28,7 +28,7 @@ class TongueVoice:
         if not woman:
             self._piper[1] = ""
         self._models: dict = {}
-        self._lock = threading.Lock()
+        self._lock, self._getting = threading.Lock(), threading.Lock()
         self.ready = self._there(0)
 
     def _there(self, who: int) -> bool:
@@ -37,6 +37,10 @@ class TongueVoice:
 
     def get_ready(self):
         """Download what is missing. It can take a while, so call it on a thread of its own."""
+        with self._getting:  # the interpreter (between.py) may ask for it too
+            self._get()
+
+    def _get(self):
         for who in (0, 1):
             name = self._piper[who].partition("#")[0]
             if name and not self._there(who):

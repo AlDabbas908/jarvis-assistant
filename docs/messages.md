@@ -18,6 +18,12 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   He keeps what you wrote: "send it" still sends it, and "no, make it six" changes it. "Yes, send it" again sends it at once.
   `messages.undo_seconds` sets how long, 0 for no wait. There is no wait for something you ask from your phone. On a Mac, Esc also
   reaches the app you are in.
+- **A second pair of eyes:** before he asks "Shall I send it?" he looks once for the mistakes people make, in messages, emails and work
+  for Toddle, and says so if he finds one: nothing attached though it says so, another subject's file, an older version ("use the
+  newer one" swaps it), changes in Word that aren't saved, "Friday the 7th" when the 7th is a Thursday, a day or time other than you
+  said or than your calendar has, "Hi Sara" on its way to Omar, or the other Omar being the one who has just written. If all is well he says nothing. "Yes" still
+  sends it as it is. It is done on this computer without asking ChatGPT or Claude, and nothing is kept.
+  `messages.second_look: false` switches it off.
 - He keeps who he messaged in `contacts.md`, which you can edit, so next time he doesn't search. It is never committed or
   put in what he sends to ChatGPT or Claude, but what you say to him is part of the conversation like anything else.
 - **WhatsApp needs linking once.** It goes through WhatsApp Web in Jarvis's own Chrome (or for a number, WhatsApp's

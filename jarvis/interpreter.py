@@ -157,12 +157,19 @@ class Interpreter:
 
     @property
     def user(self) -> str:
-        """What the user is called. Friday calls nobody sir."""
+        """What the user is called. Friday calls nobody sir, and the user's own character has a word of its own."""
+        if self.who == "own":
+            return self._cast.others["own"].calls_them
         return self._cast.friend if self.who == "friday" else self._user
 
     @property
     def how(self) -> str:
-        return f"{self.spoken_as}. {self.manners[self.who].format(user=self.user or 'by no name')}"
+        if self.who == "own":  # the user made it up, so nobody has put its manner into this language
+            d = self._cast.others["own"].design
+            manner = f"Like a character the user made up, called {d['name']}: {d['trait']}. {d['manner']} Call the user {self.user or 'by no name'}"
+        else:
+            manner = self.manners[self.who].format(user=self.user or "by no name")
+        return f"{self.spoken_as}. {manner}"
 
     # ---------- what the user says ----------
     def quickly(self, text: str) -> str:

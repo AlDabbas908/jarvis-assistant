@@ -486,6 +486,30 @@ class LittleTools(Keyed):
             raise ActionError("I don't have that version any more.")
 
 
+class OwnCharacter(Keyed):
+    """The character the user made up (own_character.py). A voice or a colour of it is a change like any other."""
+    name = "character"
+
+    def read(self, brain):
+        own = brain.cast.own if getattr(brain, "cast", None) else None
+        return None if own is None else {"own": own.design} if own.design else {}
+
+    def words(self, key, was, now):
+        if not was:
+            return f"made up {now['name']}", f"{now['name']} is gone."
+        if not now:
+            return f"deleted {was['name']}", f"{was['name']} is back."
+        if was["name"] != now["name"]:
+            return f"changed {was['name']} into {now['name']}", f"It's {was['name']} again."
+        return f"changed {now['name']}", f"{now['name']} is as they were before."
+
+    def write(self, brain, key, value):
+        try:
+            brain.cast.own.put(value)
+        except OSError as e:
+            raise ActionError("I couldn't save that.") from e
+
+
 class Designs(Keyed):
     """What he designed with the user in 3D, each by its name and version. The designs themselves are kept in workshop.py."""
     name = "designs"
@@ -812,6 +836,23 @@ class MyNotes(Keyed):
         brain.my_notes.put(key, value)
 
 
+class DiaryLines(Keyed):
+    """What the user had put in their diary themselves. What it says isn't written down here."""
+    name, kept = "diary_line", False
+
+    def read(self, brain):
+        return brain.diary.own() if getattr(brain, "diary", None) else None
+
+    def told(self, before, after, now):  # what they delete there is gone for good, as he told them
+        return super().told({k: v for k, v in before.items() if k in after}, after, now)
+
+    def words(self, key, was, now):
+        return "put a line in your diary", "That line is gone from your diary."
+
+    def write(self, brain, key, value):
+        brain.diary.put(key, value and {"lines": value, "at": datetime.now().isoformat(timespec="seconds")})
+
+
 class Routines(Keyed):
     """The ones the user taught. What he picks up by himself in the background isn't a deed."""
     name = "routine"
@@ -955,15 +996,16 @@ def _using(one: str):
 
 KEPT = [
     WelcomeSettings(), ReceiptChanges(),
-    ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), Routines(), Session(),
+    ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ScreenWatches(), ShownTasks(), Party(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), OwnCharacter(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
     Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
     Jobs("gadget_job", lambda b: getattr(b, "gadgets", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
+    Jobs("podcast_job", lambda b: getattr(b, "podcasts", None), lambda k: f"started on an episode about {_topic(k)}", lambda o, k: o.cancel_begun(k)),
     Jobs("design_job", lambda b: getattr(b, "workshop", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
     Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
     Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
@@ -1280,7 +1322,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

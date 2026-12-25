@@ -130,7 +130,13 @@ class Drawing:
     asked: str = ""
     n: int = 0
     at: float = 0.0                     # when it was made, or last talked through
+    sketch: bool = False                # it is a clean copy of something the user drew (sketch.py)
     pieces: list = field(default_factory=list)
+
+    def say(self, words: str):
+        """Have it said in other words, all of it going up at once."""
+        self.steps, self.pieces = [(words, [p for _, parts in self.steps for p in parts])], []
+        self.__post_init__()
 
     def __post_init__(self):
         from ..aloud import Say
@@ -160,7 +166,7 @@ class Drawing:
 
     def card(self) -> dict:
         return {"title": self.title, "text": "\n\n".join(say for say, _ in self.steps), "kind": "board", "key": self.key,
-                "scene": self.scene.as_json(), "steps": [parts for _, parts in self.steps], "at": 0}
+                "scene": self.scene.as_json(), "steps": [parts for _, parts in self.steps], "at": 0, **({"sketch": True, "private": True} if self.sketch else {})}
 
 
 def understand(raw: str, asked: str = "", figures_from: str = "") -> Drawing:
@@ -400,9 +406,15 @@ class Whiteboard:
             self.last = replace(self.last, n=self._n, pieces=[], at=time.monotonic())
         return self.last
 
+    def put(self, drawing: Drawing):
+        """One made elsewhere (sketch.py) is what is on the board now."""
+        with self._lock:
+            self._n += 1
+            drawing.n, drawing.at, self.last = self._n, time.monotonic(), drawing
+
     # ---------- the drawing ----------
     def prompt(self, who: str = "") -> str:
-        now = f"\n\nThe drawing that is up now was planned like this, a few minutes ago:\n{self.last.plan}" if self.recent() and self.last.scene else ""
+        now = f"\n\nThe drawing that is up now was planned like this, a few minutes ago:\n{self.last.plan}" if self.recent() and self.last.kind in KINDS else ""
         return "\n\n".join(x for x in (RULES, who) if x) + now
 
     def make(self, text: str, ask, who: str = "", said: str = "") -> Drawing | None:

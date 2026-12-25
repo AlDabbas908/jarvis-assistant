@@ -253,6 +253,27 @@ those that are switched on.
 this computer by itself; what he finds goes to ChatGPT or Claude with your question. **"Forget what we talked about yesterday"**
 deletes the words for good, and "forget that I ..." takes them out of there too. Switch it off with `past_conversations: enabled: false`.
 
+## Interpreting between two people
+
+Say "interpret between English and Spanish" and put the computer, or your phone, between the two of you. Each talks as usual, and Jarvis
+says it aloud in the other language. On his screen each of you can read the whole conversation in your own language.
+
+| Say | And he |
+| --- | --- |
+| "Interpret between English and Arabic", "translate for us, she speaks Spanish", "be my interpreter" | Starts, and tells the other person what he is doing in their language. If he can't tell which languages you mean, he asks |
+| "Stop interpreting", "Hey Jarvis, that's all", or the same in the other language | Stops. So does a click on him, or five minutes in which nobody speaks |
+| "Hey Jarvis, say that again", "Hey Jarvis, slower" | Repeats the last thing, or talks more slowly from then on |
+
+- **Languages:** English, Arabic, Spanish, French, German, Italian and Portuguese, in any pair. They needn't be switched on as [other languages](#other-languages): what is missing
+  is downloaded the first time (up to 550 MB), and he tells you when he is ready.
+- **Nothing said meanwhile is done.** Whoever says it, "delete my files" is only translated. He listens to both of you, also where he otherwise [only listens to you](#voice).
+- Pause when you have finished. He speaks two or three seconds later. You can go on or answer while he does: talk over him and he stops, and what you add is translated too.
+- Reminders wait until you have finished. Alarms and timers don't.
+- **On your phone or iPad:** ask him there, and it listens again after each of you. Tap him if it has stopped. Not in the car.
+- Speech becomes words on your computer, and the words go to Claude or ChatGPT to be translated. None of it is kept here, in the log or in what he remembers.
+- He is good for travel, visitors and shopping. For a doctor, a lawyer or a contract, get a person: he can mishear, and neither of you would notice.
+- Switch it off with `interpreting: enabled: false`.
+
 ## The council
 
 "Should I take this offer?" brings in all three of them: Jarvis, Friday and Ultron each argue their side in their own voice,

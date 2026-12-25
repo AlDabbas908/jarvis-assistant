@@ -934,6 +934,13 @@ class Outlook:
         """The names of the files Jarvis put on the email he last wrote."""
         return list(self._files)
 
+    def files_on(self) -> list[str]:
+        """The names of all the files on the email send_draft would send, whoever put them there."""
+        def names():
+            mail = self._still_open() if self._kept and self._draft is self._shown else self._draft
+            return [a.FileName for a in _attached(mail)] if mail is not None else []
+        return self._call(names) if self._pool and self._draft is not None else []
+
     def show_draft(self) -> bool:
         """Open the email Jarvis last wrote in a window. False if there is none waiting."""
         return bool(self._pool and self._shown is not None and self._call(self._show_draft))

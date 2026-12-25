@@ -31,6 +31,7 @@ from .codex_backend import CodexError
 from .conversation import unkept
 from .last_moment import Leaving
 from .messages import _words
+from .second_look import Going, own_words
 from .replies import DRAFT, Talk, _and, _object, _start, _TEXT, draft_prompt
 
 DAYS = 7
@@ -314,7 +315,7 @@ class Inbox:
         if card.alone:
             parts.append("I'll read you the replies after that." if not card.replies else "The rest I'll read you after that, as they are long." if len(card.alone) > 1 else f"The one to {card.alone[0].name} I'll read you after that, as it is long.")
         question = self._question(card)
-        self._arm(card, question)
+        question = self._arm(card, question)
         return "ask", " ".join(filter(None, (*parts, question)))
 
     @staticmethod
@@ -323,15 +324,17 @@ class Inbox:
         put = f"put {'that newsletter' if len(card.away) == 1 else f'those {len(card.away)} newsletters'} away" if card.away else ""
         return f"Shall I {' and '.join(filter(None, (send, put)))}?"
 
-    def _arm(self, card: Card, question: str):
+    def _arm(self, card: Card, question: str) -> str:
+        """Ask it. What to say, with anything that seems wrong with a reply (second_look.py)."""
         run = self.runner
         names = [w.talk.name for w in card.replies]
         who = names[0] if len(names) == 1 else f"{names[0]} and {len(names) - 1} more" if names else ""
-        run._ask(question, lambda: self._do(card), about="The replies and newsletters on the card of the user's inbox.", sending=bool(names),
+        asked = run._ask(question, lambda: self._do(card), going=[Going("email", (w.talk.name,), own_words(w.body)) for w in card.replies], about="The replies and newsletters on the card of the user's inbox.", sending=bool(names),
                  leaving=(lambda: Leaving(who, _n(len(names), "reply"), "email")) if names else None)
         p = run.pending
         p.expires = time.time() + READING
         p.adjust = lambda text: self._adjusted(card, question, text)
+        return asked
 
     def _one_by_one(self, talks) -> str:
         """Each reply read out, with a yes of its own."""
@@ -411,8 +414,7 @@ class Inbox:
             return self._offer(replace(less, yours=(), kept=0))[1]
         if not less.replies:
             self._show(less)
-        question = self._question(less)
-        self._arm(less, question)
+        question = self._arm(less, self._question(less))
         return question
 
     def _again(self, card: Card, w: Written, how: str) -> str:
@@ -429,8 +431,7 @@ class Inbox:
         card = replace(card, replies=tuple(new if x is w else x for x in card.replies))
         if not self._show(card):
             return self._offer(replace(card, yours=(), kept=0))[1]
-        question = self._question(card)
-        self._arm(card, question)
+        question = self._arm(card, self._question(card))
         return f"To {w.talk.name}: {unkept(_line(new.body))} {question}"
 
     # ---------- doing it ----------

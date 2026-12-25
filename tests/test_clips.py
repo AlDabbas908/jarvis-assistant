@@ -64,7 +64,7 @@ class Runner:
     def __init__(self):
         self.pending, self.told, self.deeds, self.heard = None, [], types.SimpleNamespace(did=lambda what, **k: self.told.append(what)), ""
 
-    def _ask(self, question, run, about="", sending=False, leaving=None, allow=""):
+    def _ask(self, question, run, about="", sending=False, leaving=None, allow="", going=None):
         self.pending = Pending(question, run, 9e12, about, sending)
         return question
 

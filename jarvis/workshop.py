@@ -430,15 +430,15 @@ class Workshop(Background):
             except (CantBuild, NoKernel) as e:
                 print(f"[workshop] {e}")
 
-    def _put_up(self, key: str, asked: bool = True):
-        """asked: just now, so it may come in front of all else."""
+    def _put_up(self, key: str, asked: bool = True, thrown: dict | None = None):
+        """asked: just now, so it may come in front of all else. thrown: it was sent here from the iPad (holo_table.py), and how it was held."""
         if asked:
             self._about(key)
-        if self.stage is None or self.far():
+        if self.stage is None or (self.far() and thrown is None):
             return
         if asked:
             self.stage.paper_away()
-        self.stage.put_up(self.designs[key]["name"], **self._card(key, "new"), apart=False, order={"n": 0, "do": ""}, by="user")
+        self.stage.put_up(self.designs[key]["name"], **self._card(key, "new"), order={"n": 0, "do": ""}, by="user", **(thrown or {"apart": False}))
         if asked and not self.game():
             self.stage.window("front")
 

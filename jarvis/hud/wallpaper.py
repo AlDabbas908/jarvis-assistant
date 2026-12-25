@@ -21,7 +21,7 @@ LOOK_EVERY = 0.4   # seconds between looks at whether he can be seen
 MOST_STARTS = 3    # tries at opening the browser, before he leaves it
 START_SECONDS = 20
 JOIN_SECONDS = 45  # his page has reached him by then, or it is opened afresh
-UNUSED = ("song", "match", "lyrics", "week", "wake", "missed", "alert", "leaving", "hands", "watching", "lesson", "partial", "route", "error", "window", "helpers", "recording", "caption", "easy", "settings")  # events his wallpaper has no use for
+UNUSED = ("song", "match", "lyrics", "week", "wake", "missed", "alert", "leaving", "hands", "watching", "lesson", "between", "partial", "route", "error", "window", "helpers", "recording", "caption", "easy", "settings")  # events his wallpaper has no use for
 FLAGS = ("--window-position=-32000,-32000", "--window-size=1280,720",  # out of sight until it is hung up
          "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions", "--disable-background-mode",
          # Windows' own idea of which windows are covered is wrong for one behind the icons, so he looks for himself

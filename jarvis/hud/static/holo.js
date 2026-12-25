@@ -259,7 +259,7 @@ const Holo = (() => {
       return gl.getProgramParameter(program, gl.LINK_STATUS) ? program : null;
     };
     const program = compile(VERTEX, FRAGMENT);
-    let foe = null, her = null, figure = null;  // made the first time they are needed
+    let foe = null, her = null, own_ = null, figure = null;  // made the first time they are needed
     if (!program) return null;
     gl.useProgram(program);
     const strokes = build(), count = strokes.length / SIZE, u = new Proxy({}, { get: (known, n) => known[n] ??= gl.getUniformLocation(program, n) });
@@ -285,6 +285,7 @@ const Holo = (() => {
       gl.viewport(0, 0, px, px);
       if (s.figure && (figure ??= Figure.mount(gl, compile))) figure(s.figure, reach, px, s.solid);
       if (s.her && (her ??= Friday.mount(gl, compile))) her(s.her, reach, px, turnOf(0.32 * Math.sin(s.her.flow * 0.13) + s.lean[0], 0.4 * Math.sin(s.her.flow * 0.09 + 1) + s.lean[1], s.her.flow * 0.05), s.solid);
+      if (s.own && (own_ ??= Own.mount(gl, compile))) own_(s.own, reach, px, turnOf(...Own.sway(s.own, s.lean)), s.solid);
       if (s.foe && (foe ??= Ultron.mount(gl, compile))) foe(s.foe, reach, px, turnOf(0.3 * Math.sin(s.foe.clock * 0.6), s.foe.clock * 0.35, s.foe.clock * 0.12), s.solid);
     };
   }

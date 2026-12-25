@@ -50,14 +50,14 @@ _LITTLE = {"the", "a", "an", "that", "this", "it", "i", "you", "to", "of", "for"
 
 # ---------- the many ways people say it ----------
 _SURE = r"(?:(?:yes|yeah|yep|yup|sure|ok|okay) go|yes|yeah|yep|yup|yea|yah|ya|ye|yessir|aye|sure thing|sure|ok|okay|absolutely|definitely|certainly|of course|affirmative|correct|confirmed|confirm|i'm sure|i am sure|i confirm)"
-_GO = r"(?:go ahead|go for it|go on then|please do|let's do it|do it|do that|ship it|fire away|off it goes|off you go|away you go|fire it off|get (?:it|that) sent)"
+_GO = r"(?:(?:yes|yeah|yep|go ahead) anyways?|go ahead|go for it|go on then|please do|let's do it|do it|do that|ship it|fire away|off it goes|off you go|away you go|fire it off|get (?:it|that) sent)"
 _FILL = r"(?:sir|jarvis|please|now|then|just|already|thanks|thank you|bro|man|mate|dude|well|uh+|um+|oh|ah|eh|er|erm|hmm+|so|and|right|alright|all right|perfect|great|nice|cool|good|lovely|fine|right away|for me|i said|go ahead and|go on)"
 # "That's it, send it", "yep, that one too". Only for sending: "okay, that's it" to "Shut down the PC?" is being finished with him.
 _THAT_ONE = r"(?:that's it|that's the one|(?:(?:and|to) )?(?:that|this|the other)(?: one)? (?:too|as well|also)|and (?:that|this|the other) one)"
 _THEM = r"(?:him|her|them)"
 _WHAT = r"(?:it|that|this|them|the (?:e ?mail|mail|message|text|draft|reply|whatsapp))"
 _SEND = (rf"(?:(?:you|we) (?:can|may|should|could) |(?:i want|i'd like|i would like|i need) you to |(?:can|could|would|will) you |let's )?(?:just |please |go ahead and )*"
-         rf"send(?: (?:{_WHAT}(?: to {_THEM})?|{_THEM} {_WHAT}))?(?: (?:off|over|through|as it is|as is|like that|like this|the way it is))*")
+         rf"send(?: (?:{_WHAT}(?: to {_THEM})?|{_THEM} {_WHAT}))?(?: (?:off|over|through|as it is|as is|like that|like this|the way it is|anyways?|all the same))*")
 _FINE = (r"(?:(?:it|that|this|all|everything)(?:'s| is| looks| sounds| seems)?(?: (?:all|really|pretty|just))? (?:good to go|good|fine|great|perfect|right|correct|okay|ok)(?: to (?:me|go))?"
          r"|(?:looks|sounds) (?:good|great|fine|perfect)(?: to me)?|good to go|(?:it|that|this) works|that'll do|that will do|it is|as it is|like that)")
 _AS_ASKED = r"(?:close it|shut (?:it )?down|shut it|send it|send)"  # to "Close Word?", "Shut down the PC?" and other questions

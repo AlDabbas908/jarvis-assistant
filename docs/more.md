@@ -65,6 +65,28 @@ turns this off. They are kept in `workspace/.jarvis_one_jobs.json`.
 He has to be running. A "when" that hasn't come after three months is dropped, and he says so. They are kept in `workspace/.jarvis_reactions.json`.
 `reactions: enabled: false` in `config.yaml` turns this off.
 
+## Practising a presentation
+
+Say "help me practise my physics presentation, it has to be 5 minutes", and give it. Jarvis doesn't say a word until "Hey Jarvis, I'm done".
+
+| Say | What happens |
+|---|---|
+| "Help me practise my presentation", "listen to my speech about bees", "practise my English oral, ten minutes, no questions" | He listens. The clock on his screen starts, against your time if you gave one |
+| "Hey Jarvis, I'm done", or "how was that?" | How long it took, your umms and your pace, the best thing about it and what to change. Then he asks what a teacher would |
+| Just answer him | He says what was right or missing and asks the next one, four in all. "That's enough questions" ends it sooner, with a table of your answers |
+| "Hey Jarvis, pause", "carry on", "start over", "never mind" | While you're talking |
+| "Run it again" | The same talk again. He tells you if you said fewer umms than last time |
+| "Am I getting better at presenting?" | Your last ten, side by side |
+
+- **Umms are counted by their sound.** Speech recognition leaves them out, so he has a small listener of his own for "um", "uh" and "er". In 40
+  minutes of podcasts, with voices he had never heard, he found 3 in 4 and took another sound for one about as often as he missed one: he
+  counted 200 where there were 199. So he says "about". If he couldn't listen for them he says that, and gives no number.
+- **He only heard you.** He can't see your slides, your hands or your face, and says nothing about them.
+- If you stop and forget to tell him, he takes a minute's silence as the end.
+- **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT for the advice and the questions,
+  and are gone when you close him. The time, topic, words and umms of each talk stay in `workspace/.jarvis_talks.json`.
+- `presenting:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
+
 ## Putting himself right
 
 When something in his own code fails, Jarvis looks for the cause while you're away and has a tested fix waiting for your yes. The first time it happens he asks
@@ -116,6 +138,16 @@ again after a week. He looks in the background, not while you play, and what mer
 email and asks no model anything. "**Check my sign-ins**" does it now and tells you either way, "what did the morning check find?" says it again, and
 "stop the morning check" ends it. The hour is under `morning_check:`.
 
+**The self-test.** Once a night, when nobody has touched the computer for 20 minutes and it is plugged in, he tries himself out and tells you in the
+morning what is broken, once, and again after a week. "**Test yourself**" does it now, "**how did your self-test go?**" shows the whole list, and "stop testing yourself at night" ends it.
+
+- **For real:** some 35 things that nobody notices. He looks up the weather, a song's words and a picture, reads the list of your emails, chats and lessons without opening one, works out his voice
+  without playing it and listens to that, opens his own screen in a Chrome nobody sees, and makes a document, a PDF, a film and a 3D part that he throws away.
+- **In a sealed copy of him:** every example in his guide, over 500. The copy can't reach the internet, your apps or your files, so this shows errors in his own code, and nothing about the apps behind them.
+- **Never by himself:** anything that sends, plays, clicks, types, prints, deletes or buys, your microphone and your camera. The list says so too.
+- What he reads of yours on the way is only counted, and none of it is kept. He stops when you come back. ChatGPT and Claude get one tiny question each.
+- An error in his own code goes to "fix yourself", which asks you first, as always.
+
 ## Without a microphone or a mouse
 
 > "Turn on captions." "Make your text bigger." "High contrast." "Move less." "Show me your keyboard shortcuts."
@@ -133,6 +165,23 @@ look stays as it is until you ask.
   and "move normally" put his usual look back even then.
 
 They are on his settings screen too, under "Easier to see", and kept in `settings.yaml` under `hud: easy:`.
+
+## Your diary
+
+> "What was I up to this time last year?" "What did I do on 3 March?" "Read me yesterday's diary." "When did I last play padel?"
+
+Each night, once you've gone quiet, he writes a few lines about your day. If he was closed by then he does it the next time he is on, up to two weeks
+back, so on the first evening he also fills in the last days he still knows about. He never reads from it unless you ask.
+
+- **What it is made from:** what you studied, played, finished and handed in, what he did for you, your calendar if Outlook is open, and what you
+  asked him. One short call to Claude or ChatGPT turns that into sentences. A sentence with a name or number he wasn't given is thrown out.
+- **What never goes in:** health, money, religion, love life, passwords and the like, websites and apps, and what other people wrote to you.
+- **Your own words:** "Dear diary, we won the final" or "write in my diary that today was a good day" goes in as you said it, whatever it's about.
+  "Put the dentist in my diary for Friday" is still your calendar.
+- **Taking things out:** "Leave today out of my diary", "delete yesterday's diary", "delete my diary" (he asks first). "Forget that I ..." takes
+  out what the last two weeks say about it. "Stop keeping my diary" ends it and keeps what's there. It is on the page of all he knows about you too.
+- It stays in `workspace/.jarvis_diary.json`, and on your other computer if you share his memory. What he reads out isn't kept in the
+  conversation or the log, and its card stays off the lock screen. Settings are under `diary:` in `config.yaml`.
 
 ## Work he does for you
 

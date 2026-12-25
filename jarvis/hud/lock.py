@@ -256,7 +256,7 @@ class LockScreen:
             timers = [r for r in list(getattr(getattr(self.hud.brain, "reminders", None), "items", [])) if r.kind == "timer"]
             due = min((datetime.fromisoformat(r.due).timestamp() for r in timers), default=0)
             return {
-                **self.hud.status(), "goodbye": self.gone, "colour": {"friday": "violet", "ultron": "ice"}.get(bus.character, stage.colour), "faculty": stage.faculty, "thinking": self.thinking,
+                **self.hud.status(), "goodbye": self.gone, "colour": {"friday": "violet", "ultron": "ice", "own": (bus.own or {}).get("colour")}.get(bus.character) or stage.colour, "faculty": stage.faculty, "thinking": self.thinking,
                 "until": bus.mic.get("until") or 0, "timer": due if now < due <= now + 3600 else 0,
                 "heard": heard[:200], "said": said[:600], "glance": "" if quiet or not w else f"{round(w['temp'])}° {w['text']}",
                 "vaults": {"mode": self.mode, "open": self.opened, "turn": self.turn},

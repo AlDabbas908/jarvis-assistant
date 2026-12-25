@@ -110,6 +110,7 @@ const PANEL = {
     if (c.kind === "replay") return { title: c.title, tool: turn, key: c.key, html: Replay.html(c), after: (body) => Replay.at(body, c) };
     if (c.kind === "model") return { title: c.title, tool: `${turn}<button class="btn" data-say="${c.apart ? "put it back together" : "take it apart"}">${c.apart ? "Put it together" : "Take it apart"}</button>`, html: solid.html(), after: (body) => solid.after(body) };
     if (c.kind === "design") return Workshop.card(c, turn);
+    if (c.kind === "lab") return Lab.card(c, turn);
     if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
     if (c.kind === "mission") return { title: c.title, side: c.mission.when, tool: turn, html: Mission.html(c), after: (body) => Mission.after(body, c) };
     if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
@@ -121,7 +122,7 @@ const PANEL = {
     if (c.kind === "gadget") return Gadget.card(c, turn);
     if (c.kind === "preview") return Projects.preview(c, turn);
     if (c.kind === "reading") {
-      const rows = c.rows.map((r) => `<p${r.head ? ' class="head"' : ""}>${r.lines.map((l) => `<span${l.now ? ' class="here" aria-current="true"' : l.read ? ' class="read"' : ""}>${esc(l.text)}</span>`).join(" ")}</p>`).join("");
+      const rows = c.rows.map((r) => `<p${r.head ? ' class="head"' : ""}>${r.who ? `<b class="who">${esc(r.who)}</b>` : ""}${r.lines.map((l) => `<span${l.now ? ' class="here" aria-current="true"' : l.read ? ' class="read"' : ""}>${esc(l.text)}</span>`).join(" ")}</p>`).join("");
       const keys = [["go back a bit", "Back"], c.reading ? ["pause reading", "Pause"] : ["carry on reading", "Carry on"], ["skip ahead", "Skip"]];
       return { title: c.title, side: c.side, tool: turn, follow: ".here", html: `<div class="aloud">${rows}</div><div class="aloud-foot"><span class="span"><i style="left:0;right:${100 - pct(c.progress)}%"></i></span>` +
         `${c.progress < 100 ? keys.map(([say, name]) => `<button class="btn small" data-say="${say}">${name}</button>`).join("") : ""}</div>` };

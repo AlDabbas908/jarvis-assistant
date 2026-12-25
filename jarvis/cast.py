@@ -1,4 +1,4 @@
-"""Who has the voice: Jarvis, Friday (friday.py) or Ultron (ultron.py).
+"""Who has the voice: Jarvis, Friday (friday.py), Ultron (ultron.py) or the one the user made up (own_character.py).
 
 Only the manner changes. What gets done, what is asked first and what counts as a yes are the same code whoever is there:
 each of them brings other stock lines (personality.py), a few words more in the prompt for a spoken answer, another voice
@@ -14,6 +14,7 @@ import time
 
 from . import friday, personality, switching, ultron
 from .chess import against
+from .own_character import OWN, Own
 
 OTHERS = {"friday": friday, "ultron": ultron}
 AFTER_SECONDS = 2 * 3600  # how long someone's answers may still be in the conversation
@@ -37,7 +38,7 @@ _POLITE = re.compile(r"^(?:(?:so|well|right|now|please|ok|okay|alright|hey|can y
 _BACK = re.compile(r"(?:(?:ok|okay|now|please|can you|alright|jarvis|friday|ultron) )*(?:(?:bring|get|call|put|give me|i want|switch|swap|change|go)(?: back)?(?: to)? (?:(?P<her>her)|him|(?P<other>the other (?:one|guy|assistant)))(?: back)(?: (?:in|on|now|please|again))*|"
                    r"(?:bring|switch|swap|change|go) back(?: to)? (?:(?P<her2>her)|him|(?P<other2>the other (?:one|guy|assistant)))(?: (?:now|please|again))*|(?:switch|swap|change) to (?P<other3>the other (?:one|guy|assistant))(?: (?:now|please))*)")
 # "Always be Ultron", "use Friday from now on", "make Ultron the default": who is there from here on, also after a restart.
-_WHOM = r"(?:the )?<(?P<who>jarvis|friday|ultron)>(?: mode| voice| personality)?"
+_WHOM = r"(?:the )?<(?P<who>jarvis|friday|ultron|own)>(?: mode| voice| personality)?"
 _EVER = r"(?:always|from now on|for good|for ?ever|permanently|by default|all the time|every time(?: (?:you|i) start(?: you)?(?: up)?)?|as (?:the|my|your) default|even after (?:a|you) restart)"
 _ROLE = r"(?:(?:the|my|your) )?(?:(?:main|usual|permanent|new) )?default(?: (?:assistant|one|voice|personality|character|persona))?"
 _USE = (r"(?:be|become|stay|stay as|remain|keep|use|have|start(?: up)?(?: as| with)?|boot(?: up)?(?: as| with)?|run as|act as|talk as|speak as|go with|bring|wake up|(?:switch|change|go|swap)(?: back)?(?: over)?(?: to)?|back to|"
@@ -56,12 +57,13 @@ _OFF = r"(?:shut ?down|shut yourself down|power (?:yourself )?(?:down|off)|(?:tu
 
 
 class Cast:
-    def __init__(self, name: str = "Jarvis", user: str = "sir", friend: str = "", now=time.time, home: str = "jarvis"):
+    def __init__(self, name: str = "Jarvis", user: str = "sir", friend: str = "", now=time.time, home: str = "jarvis", own: Own | None = None):
         """user: what Jarvis calls the user, "sir". friend: their first name, which is what Friday calls them.
-        now: the time. home: who is there from the start."""
-        self.name, self.user, self.now = name, user, now
+        now: the time. home: who is there from the start. own: where the one the user made up is kept, if there may be one."""
+        self.name, self.user, self.now, self.own = name, user, now, own
         self.friend = friend.split()[0] if friend.split() else ""
-        self.home = home if home in OTHERS else "jarvis"
+        self.who, self._own_was = "jarvis", None
+        self.home = home if home in self.others else "jarvis"
         self.who = self.home
         self.keep = None  # keep(who): make them the one who is there from the start (brain.py). False if that couldn't be saved
         self.lately = lambda: ("", False)  # the last exchange, and whether a question waits for its answer (see brain.py)
@@ -72,6 +74,7 @@ class Cast:
         self._ultron_in, self._ultron_out = ultron.comes(j), ultron.goes(j)
         self._friday_in, self._friday_out = friday.comes(j), friday.goes(j)
         self._names = switching.Names(name)
+        self._hear_own()
         self._own = re.compile(rf"^(?:{ultron.HI}{j} )")
         self._sir = re.compile(rf"(?:,\s*{re.escape(user)}(?=\s*[.,!?;:]|\s*$)|(?:(?<=^)|(?<=[.!?] )){re.escape(user)},\s+)", re.I) if user else None
         self._speak()
@@ -81,9 +84,50 @@ class Cast:
         """Someone other than Jarvis has the voice."""
         return self.who != "jarvis"
 
+    @property
+    def others(self) -> dict:
+        """What each of the others brings, by who they are."""
+        them = self.own.them if self.own else None
+        if them:
+            self._own_was = them
+        elif self.who == OWN:  # deleted this moment, by his page: it is whoever it was until changed_own() has been
+            them = self._own_was
+        return {**OTHERS, OWN: them} if them else OTHERS
+
+    def called_as(self, who: str) -> str:
+        """The name of one of them, as it is said and written."""
+        return self.name if who == "jarvis" else self.others[who].name if who == OWN and OWN in self.others else who.capitalize()
+
+    @property
+    def own_picture(self) -> dict | None:
+        """What the HUD draws the user's own character from, or None if there is none."""
+        return self.own.picture() if self.own else None
+
+    def wake_too(self) -> list[str]:
+        """What is listened for beside "Hey Jarvis" when the user's own character is there from the start."""
+        return [f"hey {self.called_as(OWN).lower()}"] if OWN in self.others else []
+
+    def _hear_own(self):
+        them = self.others.get(OWN)
+        self._names.know(them.pattern if them else "", bool(them and them.everyday))
+
+    def changed_own(self):
+        """The user's own character is another now, or gone (brain.py): whoever has the voice goes on in what there is."""
+        self._hear_own()
+        if not (self.own and self.own.them):
+            self._left.pop(OWN, None)
+            self.home = "jarvis" if self.home == OWN else self.home
+            self.who = "jarvis" if self.who == OWN else self.who
+        self._speak()
+
+    def _spelt(self, text: str) -> str:
+        them = self.others.get(OWN)
+        return friday.spelt(them.spelt(text) if them else text)
+
     # ---------- coming and going ----------
     def wants(self, text: str) -> str | None:
-        """"jarvis", "friday" or "ultron" if `text` asks for that one, else None."""
+        """"jarvis", "friday", "ultron" or "own" if `text` asks for that one, else None."""
+        text = self._spelt(text)
         if self._shut_down(text):
             return None  # commands.py: it closes the program, and whoever is there goes in their own way
         who = self.for_good(text) or self._wanted(text)
@@ -95,7 +139,7 @@ class Cast:
 
     def for_good(self, text: str) -> str | None:
         """Who is to be there from now on, also after a restart: "always be Ultron", "make Friday my default assistant"."""
-        t = switching.plain(friday.spelt(text))
+        t = switching.plain(self._spelt(text))
         if not 1 < len(t.split()) <= switching.MAX_WORDS:
             return None
         t = self._names.put(t, False)
@@ -119,7 +163,7 @@ class Cast:
 
     def _shut_down(self, text: str) -> bool:
         """ "Ultron, shut down", said to whoever is there. "Ultron, go away" and "shut down Ultron" only send them off, and Jarvis is back."""
-        name = {"friday": "friday", "ultron": ultron.NAME}.get(self.who)
+        name = {"friday": "friday", "ultron": ultron.NAME}.get(self.who) or (self.others[OWN].pattern if self.who == OWN else "")
         return bool(name) and bool(re.fullmatch(rf"\W*(?:(?:hey|hi|ok|okay)\W+)?(?:(?:please\W+)?{name}\b\W*(?:please\W+)?{_OFF}|{_OFF}(?:\s+please)?\s*,\s*{name})(?:\W+(?:please|now))*\W*", friday.spelt(text), re.I))
 
     def _by_the_way(self, t: str) -> str | None:
@@ -129,17 +173,23 @@ class Cast:
             others = sorted(self._left, key=self._left.get)
             other = m["other"] or m["other2"] or m["other3"]
             if m["her"] or m["her2"]:
-                return "friday" if "friday" in others and self.who != "friday" else None
+                return next((who for who in reversed(others) if who in ("friday", OWN) and who != self.who), None)
             if self.on:
                 return "ultron" if self.who == "friday" and others and others[-1] == "ultron" and not other else "jarvis"
-            return next((who for who in reversed(others) if other or who == "ultron"), None)
-        if WHO_ELSE.format(name=self.name) not in self._context()[0]:
+            return next((who for who in reversed(others) if other or who in ("ultron", OWN)), None)
+        if self._who_is_there() not in self._context()[0]:
             return None
         named = re.sub(r"^(?:(?:the|um|uh|i want|i'd like|give me|let's (?:have|go with)|bring in|switch to) )+|(?: (?:please|then|this time))+$", "", self._names.put(t, True))
-        return named[1:-1] if named in ("<jarvis>", "<friday>", "<ultron>") else None
+        return named[1:-1] if named in ("<jarvis>", "<friday>", "<ultron>", "<own>") else None
+
+    def _who_is_there(self) -> str:
+        return WHO_ELSE.format(name=f"{self.called_as(OWN)}, and there's {self.name}" if OWN in self.others else self.name).replace("and there's", "there's", OWN in self.others)
 
     def _listed(self, text: str) -> str | None:
-        """As friday.py and ultron.py have it."""
+        """As friday.py, ultron.py and own_character.py have it."""
+        them = self.others.get(OWN)
+        if them and self.who != OWN and them.comes(switching.plain(text)):
+            return OWN
         t = re.sub(r"\s+", " ", re.sub(r"[^\w\s'-]", " ", friday.spelt(text).lower().replace("\u2019", "'"))).strip()
         if not t or len(t.split()) > 12:
             return None
@@ -163,18 +213,18 @@ class Cast:
         who = self.wants(text)
         if who is None:
             if any(switching.WHICH.fullmatch(t) for t in switching.bones(switching.plain(text))):
-                return WHO_ELSE.format(name=self.name), {}
+                return self._who_is_there(), {}
             return None
         if self.keep and self.for_good(text):
             return self._stay(who)
         if who == self.who:
-            return self._say(OTHERS[who].ALREADY if self.on else NEVER_LEFT), {}
+            return self._say(self.others[who].ALREADY if self.on else NEVER_LEFT), {}
         return self._change(who)
 
     def _stay(self, who: str) -> tuple[str, dict]:
         """As handle(), for whoever is to be there from now on."""
         kept, (said, more) = self.keep(who), self._change(who) if who != self.who else ("", {})
-        lines = OTHERS[who].FOR_GOOD if who in OTHERS else FOR_GOOD
+        lines = self.others[who].FOR_GOOD if who in self.others else FOR_GOOD
         after = self._say(lines) if kept else NOT_KEPT
         if not said:  # they are there already
             after = after.removeprefix("And ")
@@ -183,13 +233,13 @@ class Cast:
     def calls_over(self, text: str) -> tuple[str, dict, str] | None:
         """ "Hey Friday, open Spotify", while someone else is there: as handle(), and what is left to do once she is."""
         got = self.with_a_job(text)
-        return (*self._change(got[0], {"friday": friday.IN_PASSING, "ultron": ultron.IN_PASSING}.get(got[0])), got[1]) if got else None
+        return (*self._change(got[0], self.others[got[0]].IN_PASSING if got[0] in self.others else None), got[1]) if got else None
 
     def with_a_job(self, text: str) -> tuple[str, str] | None:
         """Who is called in `text`, and what for, if both are in it."""
         if self.wants(text):
             return None
-        for who, them in OTHERS.items():
+        for who, them in self.others.items():
             rest = them.called_with(text) if self.who != who else None
             if rest:
                 return who, rest
@@ -198,9 +248,14 @@ class Cast:
             return rival, text
         return switching.with_a_job(text, self._names, self.who)
 
+    def knows(self, who: str) -> bool:
+        """Whether that is one of them, by the name they go by here."""
+        return who.lower() in ("jarvis", self.name.lower(), *self.others, *((self.called_as(OWN).lower(),) if OWN in self.others else ()))
+
     def become(self, who: str) -> tuple[str, dict] | None:
-        """As handle(), where a model understood who is asked for (brain.BECOME)."""
-        return self._change(who) if who != self.who and who in ("jarvis", *OTHERS) else None
+        """As handle(), where a model understood who is asked for (brain.BECOME). who: their name will do as well."""
+        who = OWN if OWN in self.others and who.lower() == self.called_as(OWN).lower() else who.lower()
+        return self._change(who) if who != self.who and who in ("jarvis", *self.others) else None
 
     def _change(self, who: str, then: list[str] | None = None) -> tuple[str, dict]:
         before, self.who = self.who, who
@@ -208,14 +263,14 @@ class Cast:
         if before != "jarvis":
             self._left[before] = self.now()
         self._speak()
-        wait, first, usual = SCENES[before, who]
+        wait, first, usual = self.others[OWN].scene(before, who) if OWN in (before, who) else SCENES[before, who]
         return self._say(then or usual), {"to": who, "first": self._say(first), "wait": wait}
 
     def _speak(self):
         """The stock lines of whoever is there."""
-        them = OTHERS.get(self.who)
+        them = self.others.get(self.who)
         personality.speak_as({k: self._lines(v) for k, v in them.LINES.items()} if them else None, self._lines(them.ACKS) if them else None,
-                             self._no_sir if self.who == "friday" else None)
+                             self._no_sir if self.who in ("friday", OWN) else None)
 
     def _lines(self, lines: list[str]) -> list[str]:
         """With the user's first name where a line has it, or without that part when it isn't known."""
@@ -226,7 +281,7 @@ class Cast:
 
     @property
     def voice(self):
-        return OTHERS[self.who].VOICE if self.on else None
+        return self.others[self.who].VOICE if self.on else None
 
     # ---------- "Friday" is a day as well ----------
     def _about_days(self) -> bool:
@@ -243,13 +298,17 @@ class Cast:
         got = switching.asked_for(text, self._names, self.who)
         if got and got[1] and got[0] != self.who:
             return "greeted"  # "switch to Ultron": that is all of it, or the start
-        return friday.calls(text, self.who == "friday") or ultron.calls(text, self.who == "ultron")
+        them = self.others.get(OWN)
+        return friday.calls(text, self.who == "friday") or ultron.calls(text, self.who == "ultron") or (them.calls(text, self.who == OWN) if them else "")
 
     def overheard(self, text: str) -> bool:
         """Whether something that woke him by her name turns out to be about the day: "Friday we have a test", or about the film."""
-        text = friday.spelt(text)
+        text = self._spelt(text)
         if self.wants(text) or self.with_a_job(text):
             return False
+        them = self.others.get(OWN)
+        if them and them.opens(text):
+            return not them.calls(text, self.who == OWN)
         return ultron.opens(text) and not ultron.calls(text, self.who == "ultron") or friday.opens(text) and not self.wants(text) and not friday.calls(text, self.who == "friday", whole=True)
 
     # ---------- being there ----------
@@ -258,38 +317,40 @@ class Cast:
         open Spotify"."""
         if not self.on or self.wants(text):
             return text
-        text = friday.clean(text, self._context) if self.who == "friday" else ultron.clean(text)
+        text = friday.clean(text, self._context) if self.who == "friday" else self.others[OWN].clean(text) if self.who == OWN else ultron.clean(text)
         return text if re.search(r"\w", text) else self.name  # only the name: whoever is there answers to it
 
     def _no_sir(self, text: str) -> str:
-        """Friday calls nobody sir. What is quoted, such as an email, is left alone."""
+        """Friday calls nobody sir, and the user's own character has a word of its own or none. What is quoted, such as an email, is left alone."""
         if not self._sir or re.search(r'["\u201c\n]', text):
             return text
-        text = self._sir.sub("", text).strip()
+        instead = self.others[OWN].calls_them if self.who == OWN else ""
+        text = self._sir.sub(lambda m: re.sub(re.escape(self.user), lambda _: instead, m[0], flags=re.I) if instead else "", text).strip()
         return text[:1].upper() + text[1:]
 
     def lead(self, reply, busy: bool = False) -> str:
         """A few words in front of what a job on the PC came to, now and then. busy: this is no moment for it."""
         said = reply.spoken.rstrip()
-        if not self.on or busy or not said or "?" in said or (reply.details or {}).get("local") not in _JOBS or random.random() >= OTHERS[self.who].LEAD_RATE:
+        if not self.on or busy or not said or "?" in said or (reply.details or {}).get("local") not in _JOBS or random.random() >= self.others[self.who].LEAD_RATE:
             return ""
-        return personality.pick(OTHERS[self.who].LEADS)
+        return personality.pick(self.others[self.who].LEADS)
 
     def about(self) -> str:
         """For the prompt of a spoken answer."""
-        gone = [OTHERS[who].GONE for who in self._gone()]
-        me = [OTHERS[self.who].PERSONA.format(name=self.name, user=self.user, friend=self.friend or "by no name")] if self.on else []
+        gone = [self.others[who].GONE for who in self._gone()]
+        me = [self.others[self.who].PERSONA.format(name=self.name, user=self.user, friend=self.friend or "by no name")] if self.on else []
         return "\n\n".join(me + gone)
 
     def who_else(self) -> str:
         """For the same prompt: that the others exist, and what to do if one of them is asked for."""
-        return (f"{self.name}, Friday and Ultron share this job, one at a time, and {self.name if not self.on else self.who.capitalize()} has it now. If the user is asking for another of them "
-                "to take over, come back or be used, or for the one who is here to go, in any words, your whole reply must be exactly [[become: friday]], [[become: ultron]] or "
-                "[[become: jarvis]]: it then happens at once. Not when they only talk about one of them, about the film, or mean Friday the day.")
+        own = self.called_as(OWN) if OWN in self.others else ""
+        return (f"{self.name}, Friday{f', {own}, whom the user made up,' if own else ''} and Ultron share this job, one at a time, and {self.called_as(self.who)} has it now. If the user is asking for another of them "
+                "to take over, come back or be used, or for the one who is here to go, in any words, your whole reply must be exactly [[become: friday]], [[become: ultron]]"
+                f"{', [[become: own]] (that is ' + own + ')' if own else ''} or [[become: jarvis]]: it then happens at once. Not when they only talk about one of them, about the film, or mean Friday the day.")
 
     def about_plans(self) -> str:
         """For the prompt that plans jobs and writes emails, which is otherwise left as it is."""
-        return "\n\n".join(them.FOR_PLANS for who, them in OTHERS.items() if who == self.who or who in self._gone())
+        return "\n\n".join(them.FOR_PLANS for who, them in self.others.items() if who == self.who or who in self._gone())
 
     def _gone(self) -> list[str]:
         return [who for who, at in self._left.items() if self.now() - at < AFTER_SECONDS]

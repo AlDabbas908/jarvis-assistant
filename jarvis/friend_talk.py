@@ -33,6 +33,7 @@ from .friends import MARK, NotSent as NotGone, clean_name
 from .gather import _FIND, CLOSES_AT, FAR, OPENS_AT, PARTS, USUAL, Gather, When, _called, _numbers, _object, _strip_times, choose, clock, names_in, read_days, slot
 from .last_moment import Leaving
 from .other_computer import _NEW_REQUEST
+from .second_look import Going
 
 MOST_OPEN = 5                       # from one friend, waiting for the user
 MOST_ASKS = 20
@@ -433,7 +434,7 @@ class FriendTalk:
 
     def _question(self, question: str, run, about: str, answer=None, refused=None, to: str = "", words: str = "", needs: bool = False) -> str:
         """Ask it. to: whose Jarvis a yes sends something to. Never with `allow`: only the user's own yes will do."""
-        self.runner._ask(question, run, about=about, sending=bool(to), **({"leaving": lambda: Leaving(to, words, "Jarvis")} if to and run else {}))
+        question = self.runner._ask(question, run, about=about, sending=bool(to), going=Going("Jarvis", (to,), words) if to and run else None, **({"leaving": lambda: Leaving(to, words, "Jarvis")} if to and run else {}))
         p = self.runner.pending
         p.answer, p.refused, p.needs = answer, refused, needs
         self._asked_here = p

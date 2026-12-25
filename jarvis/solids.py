@@ -148,6 +148,7 @@ class Tour:
     key: str
     steps: list[tuple[str, str]]   # what he says, and the part it is about ("" for all of it)
     pieces: list = field(default_factory=list)
+    place: object = None           # where the thing is up, if that isn't his own display (holo_table.py)
 
     def __post_init__(self):
         from .aloud import Say
@@ -162,7 +163,7 @@ class Tour:
         return " ".join(self.pieces)
 
     def give(self, speaker, stage, start: int = 0):
-        lit = [None]
+        lit, stage = [None], self.place or stage
 
         def began(piece):
             part = self.steps[piece.i][1]
@@ -188,7 +189,8 @@ class Solids:
         self.stage = None
         self.far = lambda: False      # asked from the phone: nobody is in front of the display
         self.game = lambda: ""
-        self.on: Up | None = None     # what was put up last
+        self.table = None             # the user's iPad as a table (holo_table.py): what is asked from there goes up there
+        self._on: dict[str, Up] = {}  # what was put up last, here and on the table
         self.tour: Tour | None = None  # how what was just put up works, still to be told
         self.log: dict = {}
         self._made: dict[str, dict] = {}
@@ -196,6 +198,15 @@ class Solids:
         self._lock = threading.RLock()
 
     understand = staticmethod(understand)
+
+    @property
+    def place(self):
+        """Where what is said now is about: the table if they are at it with something on it, else his own display."""
+        return self.table if self.table and self.table.asked() and self.table.card else self.stage
+
+    @property
+    def on(self) -> Up | None:
+        return self._on.get("table" if self.table and self.place is self.table else "")
 
     def ready(self, a: Action) -> bool:
         """Whether it can go up at once, without a model."""
@@ -231,15 +242,33 @@ class Solids:
             raise ActionError(f"I couldn't build that just now, {self.user}: I didn't get through to the model.") from e
         if thing["model"] is None:
             raise ActionError(f"{what[:1].upper()}{what[1:]} isn't something I can build in light.")
-        self._made[re.sub(rf"^{_AN}", "", plain(what))] = thing
+        self.keep(what, thing)
+        return thing
+
+    def keep(self, name: str, thing: dict) -> str:
+        """Have `thing` at hand from now on, by its name. Returns what the table calls it (holo_table.py)."""
+        name = re.sub(rf"^{_AN}", "", plain(name))
+        self._made.pop(name, None)
+        self._made[name] = thing
         for old in list(self._made)[:-KEEP]:
             del self._made[old]
-        return thing
+        return f"made:{name}"
+
+    def ones(self) -> dict[str, dict]:
+        """All that can go up at once, by what the table calls them. The latest that were made come first."""
+        made = {f"made:{name}": thing for name, thing in reversed(list(self._made.items()))}
+        return {**made, **{f"own:{x['title']}": x for x in LIBRARY}}
+
+    def one(self, name: str) -> dict | None:
+        """One of those, built."""
+        thing = self.ones().get(name)
+        return thing and (thing if thing.get("model") else {**thing, "model": build(thing["parts"])})
 
     def act(self, what: str, how: str = "show") -> str:
         """The `model_3d` action: put it up, and what to say. Then `tour` has the same with the parts lit, if there is one. Raises ActionError."""
         what, how, self.tour = re.sub(r"\s+", " ", what).strip(" .?!"), how.strip().lower(), None
-        if self.stage is None:
+        at_table = bool(self.table and self.table.asked())
+        if self.stage is None and not at_table:
             raise ActionError("My display is switched off, so I have nowhere to show it.")
         if not what:
             raise ActionError("I didn't catch what you'd like to see.")
@@ -248,26 +277,44 @@ class Solids:
         thing = self._thing(what) or self.make(what)
         steps = [(thing["about"], "")] + list(thing["how"]) if how == "how" else [(thing["about"], "")]
         said = " ".join(s for s, _ in steps if s)
-        if self.far():
+        if self.far() and not at_table:
             return said
-        self._put_up(thing, how == "apart")
+        self._put_up(thing, how == "apart", self.table if at_table else None)
         if how == "how":
-            self.tour = Tour(self.on.key, [s for s in steps if s[0]])
-        elif self.game():
+            self.tour = Tour(self.on.key, [s for s in steps if s[0]], place=self.table if at_table else None)
+        elif self.game() and not at_table:
             return f"{thing['title']} is on my screen, for when you're out of the game."
         return said or "Here it is."
 
-    def _put_up(self, thing: dict, apart: bool = False):
+    def show(self, thing: dict, front: bool = True, **more):
+        """Put up one that was built elsewhere (sketch.py). front: whether his window comes forward for it."""
+        self.tour = None
+        self._put_up(thing, front=front, **more)
+
+    def let_go(self, things: list[dict]) -> list[str]:
+        """Forget these, on the table's shelf too. Returns the keys of those that are up."""
         with self._lock:
-            self.on, self._just = Up(thing), True
-            self.stage.paper_away()
-            self.stage.put_up(thing["title"], _in_words(thing), kind="model", key=self.on.key, model=thing["model"], apart=apart, part="", order={"n": 0, "do": ""})
-            self.stage.change_card(self.on.key, STAYS)
-        if not self.game():
-            self.stage.window("front")
+            for name in [n for n, x in self._made.items() if any(x is t for t in things)]:
+                del self._made[name]
+            up = {where: u for where, u in self._on.items() if any(u.thing is t for t in things)}
+            for where in up:
+                del self._on[where]
+            return [u.key for u in up.values()]
+
+    def _put_up(self, thing: dict, apart: bool = False, table=None, front: bool = True, **more):
+        """table: put it there, and not on his own display."""
+        with self._lock:
+            up, place = Up(thing), table or self.stage
+            self._on["table" if table else ""], self._just = up, True
+            place.paper_away()
+            place.put_up(thing["title"], _in_words(thing), kind="model", key=up.key, model=thing["model"], apart=apart, part="", order={"n": 0, "do": ""}, **more)
+            place.change_card(up.key, STAYS)
+        if table or front and not self.game():
+            place.window("front")
 
     def showing(self) -> Up | None:
-        card = self.stage.card if self.stage and "card" in self.stage.open else None
+        place = self.place
+        card = place.card if place and "card" in place.open else None
         return self.on if self.on and card and card.get("key") == self.on.key else None
 
     # ---------- once it is up ----------
@@ -276,8 +323,8 @@ class Solids:
         t, just = plain(text), self._just
         self._just, self.tour, up = False, None, self.showing()
         if up is None:
-            if self.on and self.stage and re.fullmatch(r"(?:(?:bring|put) (?:back )?the (?:model|hologram)(?: back)?(?: up)?(?: again)?|show me the (?:model|hologram) again)", t):
-                self._put_up(self.on.thing)
+            if self.on and self.place and re.fullmatch(r"(?:(?:bring|put) (?:back )?the (?:model|hologram)(?: back)?(?: up)?(?: again)?|show me the (?:model|hologram) again)", t):
+                self._put_up(self.on.thing, table=self.table if self.place is self.table else None)
                 return "Here you are."
             return None
         it = rf"(?:{_IT}|the {re.escape(up.thing['title'].lower())}|the {re.escape(up.thing['title'].lower().split()[-1])})"
@@ -288,7 +335,7 @@ class Solids:
     def _do(self, up: Up, t: str, it: str, just: bool) -> str | None:
         gone, unsure = away(t, it)
         if gone and (just or not unsure):
-            self.stage.hide("card")
+            self.place.hide("card")
             return "Gone."
         if re.fullmatch(rf"(?:take|pull|break|split|spread) {it} (?:apart|open|up)(?: again)?|(?:explode|disassemble|dismantle|open up|open) {it}|(?:exploded|explode|come apart)(?: view)?|show me (?:all )?the parts", t):
             self._change(up, apart=True, part="")
@@ -297,7 +344,7 @@ class Solids:
             self._change(up, apart=False, part="")
             return "There."
         if re.fullmatch(rf"(?:(?:and |so )?(?:how does|how do|show me how|tell me how) {it} works?|how it works|go through (?:it|that)(?: again)?|(?:explain|walk me through) {it}(?: again)?)", t) and up.thing["how"]:
-            self.tour = Tour(up.key, list(up.thing["how"]))
+            self.tour = Tour(up.key, list(up.thing["how"]), place=self.table if self.place is self.table else None)
             return self.tour.text
         do, unsure = turned(t, it)
         if do and (just or not unsure):
@@ -322,7 +369,7 @@ class Solids:
         return told or f"The {p['name'].lower() if p['name'][1:].islower() else p['name']} {p['does']}."
 
     def _change(self, up: Up, **new):
-        self.stage.change_card(up.key, STAYS, **new)
+        self.place.change_card(up.key, STAYS, **new)
 
     def _tell(self, up: Up, do: str):
         with self._lock:

@@ -1,0 +1,44 @@
+/* An iPad as a table of light (table.js): the thing in the middle of all of it, him in one corner, and what else there is along the edge. */
+#table { position: fixed; inset: 0; }
+#table-light { position: absolute; inset: 0; width: 100%; height: 100%; }
+#table-hold { position: absolute; inset: 0; touch-action: none; outline-offset: -6px; }
+#table, #table * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#table-names { position: absolute; inset: 0; pointer-events: none; }
+#table-names svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--theme); stroke-width: 1; }
+#table-names path { opacity: 0; }
+#table-names button { position: absolute; top: 0; left: 0; min-height: 44px; padding: 0 10px; font-size: 17px; font-weight: 500; white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: auto; }
+#table-names [aria-pressed="true"] { color: var(--theme); }
+#table-what { position: absolute; top: calc(env(safe-area-inset-top) + 24px); left: calc(env(safe-area-inset-left) + 28px); width: min(30vw, 340px); pointer-events: none; }
+#table-title { margin: 0; font-size: 26px; font-weight: 500; line-height: 1.2; }
+#table-text { margin-top: 6px; color: var(--soft); unicode-bidi: plaintext; }
+#table-go { position: absolute; top: calc(env(safe-area-inset-top) + 20px); left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+#throw { min-height: 44px; padding: 0 18px; border: 1px solid color-mix(in srgb, var(--theme) 45%, transparent); border-radius: 4px; background: var(--bg); pointer-events: auto; }
+#table-note { min-height: 26px; margin-top: 6px; color: var(--soft); font-size: 16px; }
+#table-done { position: absolute; top: calc(env(safe-area-inset-top) + 20px); right: calc(env(safe-area-inset-right) + 20px); min-width: 44px; min-height: 44px; padding: 0 12px; color: var(--soft); }
+#table-shelf { position: absolute; right: 0; bottom: calc(env(safe-area-inset-bottom) + 14px); left: calc(env(safe-area-inset-left) + 372px); display: flex; gap: 4px; overflow-x: auto; overscroll-behavior: contain; padding: 0 28px 0 12px; scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 28px), transparent); }
+#table-shelf button { flex: none; width: 112px; padding: 6px 4px 8px; display: grid; justify-items: center; align-content: start; gap: 4px; font-size: 15px; line-height: 1.2; color: var(--soft); border-bottom: 2px solid transparent; }
+#table-shelf canvas { width: 88px; height: 62px; }
+#table-shelf span { max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+#table-shelf [aria-pressed="true"] { color: var(--ink); border-color: var(--theme); }
+
+/* he and the talk move to the corner, with only the last that was said */
+.wide.table { --him: 92px; }
+.wide.table #talk { position: fixed; inset: auto auto 0 0; width: calc(env(safe-area-inset-left) + 372px); height: auto; padding-top: 0; padding-right: 12px; pointer-events: none;
+  grid-template: "said said" auto "him state" auto "type type" auto / auto minmax(0, 1fr); column-gap: 14px; align-items: center; }
+.table #talk > * { pointer-events: auto; }
+.table #state { margin: 0; text-align: left; justify-self: start; }
+.table #said { max-height: 30dvh; padding: 14px 0 8px; }
+.table #said > :not(:last-child) { display: none; }
+.table #said > * { margin-bottom: 0; }
+.table #said .him { font-size: 18px; }
+.wide.table #day, .wide.table #bar, .wide.table #offer, .wide.table #press-offer, .wide.table #shot, .wide.table #ep, .table #camera, .table #eye, .table #pencil { display: none; }
+.wide.table #type { margin-top: 10px; }
+@media (orientation: portrait) {
+  #table-shelf { left: 0; bottom: calc(env(safe-area-inset-bottom) + 196px); padding-left: 20px; }
+  .wide.table #talk { width: 100%; padding-right: calc(env(safe-area-inset-right) + 28px); }
+  .table #said { max-height: 12dvh; }
+  .wide.table #talk { grid-template: "him said" minmax(0, 1fr) "him state" auto "type type" auto / auto minmax(0, 1fr); height: 190px; }
+  .table #said { padding-top: 0; align-self: end; }
+  #table-what { width: min(34vw, 300px); top: calc(env(safe-area-inset-top) + 104px); }
+}

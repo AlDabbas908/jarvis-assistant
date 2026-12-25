@@ -97,6 +97,11 @@ def _a_photo(b):
     b.photos.take(test_photo.picture())
 
 
+def _a_sketch(b):
+    b.away_speaker = types.SimpleNamespace(computer=False)
+    b.sketches.take(test_photo.picture())
+
+
 def _two_corrections(b):
     from jarvis.corrections import Correction
 
@@ -116,6 +121,7 @@ FIRST = {
     "How should I reply to this email?": lambda b: (b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Can you send yours?", 1)),
                                                       setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Say yes", "Say no"]}')),
     "Less piano": lambda b: b.playlists._keep(Playlist("spotify:playlist:" + "A" * 22, "Calm Study", "calm study music", 60, [{"uri": "x", "title": "Nights", "artist": "", "ms": 1}], time.time())),
+    "Stop interpreting": lambda b: b.instant("Interpret between English and Spanish"),
     "Did I get this right?": _a_photo, "Add these to my calendar": _a_photo,
     "Where were we?": lambda b: b.instant("Read this page to me"),
     "Read this page to me": lambda b: setattr(b.selection.desk, "text", ""),

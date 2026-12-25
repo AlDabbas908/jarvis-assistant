@@ -25,6 +25,7 @@ His voice, how he knows it's you, the names he should know and what he remembers
 - [Your notes (names Jarvis should know)](talking.md#your-notes-names-jarvis-should-know)
 - [What Jarvis remembers about you](talking.md#what-jarvis-remembers-about-you)
 - [What you talked about](talking.md#what-you-talked-about)
+- [Interpreting between two people](talking.md#interpreting-between-two-people)
 - [The council](talking.md#the-council)
 - [Speed and personality](talking.md#speed-and-personality)
 
@@ -108,6 +109,7 @@ Talking to him when you're out, and one Jarvis on two computers.
 
 - [On your phone](devices.md#on-your-phone)
 - [Asking about a photo from your phone](devices.md#asking-about-a-photo-from-your-phone)
+- [Names on what your camera sees](devices.md#names-on-what-your-camera-sees)
 - [The same memory on two computers](devices.md#the-same-memory-on-two-computers)
 
 ## [ChatGPT and Claude](models.md)
@@ -139,9 +141,11 @@ What has no page of its own yet.
 - [His name, voice and colours](more.md#his-name-voice-and-colours)
 - [One job at a time you name](more.md#one-job-at-a-time-you-name)
 - [When something happens, do something](more.md#when-something-happens-do-something)
+- [Practising a presentation](more.md#practising-a-presentation)
 - [Putting himself right](more.md#putting-himself-right)
 - [Always there](more.md#always-there)
 - [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)
+- [Your diary](more.md#your-diary)
 - [Work he does for you](more.md#work-he-does-for-you)
 - [A whole job while you're away](more.md#a-whole-job-while-youre-away)
 - [Mission mode](more.md#mission-mode)

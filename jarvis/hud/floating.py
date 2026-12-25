@@ -69,7 +69,7 @@ class Floating:
             if self._showing and now - self._loud_at > LOUD_EVERY:
                 self._loud_at = now
                 self._send({"loud": data.get("value", 0)})
-        elif event in ("state", "mic", "voice", "stage", "game", "character", "council", "leaving"):
+        elif event in ("state", "mic", "voice", "stage", "game", "character", "council", "leaving", "away"):
             self._news.set()
 
     def run(self, stop: threading.Event | None = None):
@@ -92,7 +92,7 @@ class Floating:
 
     def _wanted(self) -> bool:
         lock = getattr(self.stage, "lock", None)
-        return bool(self.on and self.bus.state not in ("offline", "booting") and not self.game() and not (lock and lock.up)
+        return bool(self.on and self.bus.state not in ("offline", "booting") and not getattr(self.bus, "away", "") and not self.game() and not (lock and lock.up)
                     and self.minimised() and not self.covered())
 
     def scene(self) -> dict:
@@ -111,7 +111,7 @@ class Floating:
             title, text = "Waiting for you", _last_question(task.get("question", ""))
         who = self.bus.council.get("who") or self.bus.character
         return {"mood": mood, "title": title, "text": " ".join(text.split())[:120], "corner": self.corner,
-                "tones": who if who != "jarvis" else self.stage.colour}
+                "tones": (self.bus.own or {}).get("colour", "gold") if who == "own" else who if who != "jarvis" else self.stage.colour}
 
     # ---------- the process ----------
     def _send(self, message: dict) -> bool:

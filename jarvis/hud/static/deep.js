@@ -172,7 +172,7 @@ const Deep = (() => {
     if (!level) { if (canvas.width > 1) canvas.width = canvas.height = 1; heard = []; still_ = ""; return; }  // its memory goes back too
     if (paint === undefined) paint = mount(canvas);
     if (!paint) { canvas.hidden = true; return; }
-    const own = core.host === "ultron" ? COLD : core.host === "friday" ? TONES.friday : TONES[hud.stage.colour] || TONES.gold;
+    const own = core.host === "ultron" ? COLD : core.host === "friday" ? TONES.friday : core.host === "own" ? core.its : TONES[hud.stage.colour] || TONES.gold;
     tones ??= own.map((t) => [...t]);
     tones.forEach((t, i) => t.forEach((v, k) => { t[k] = fixed ? own[i][k] : v + (own[i][k] - v) * (1 - Math.exp(-dt * 2)); }));
     warp += ((s.busy ? 1 : 0) - warp) * (1 - Math.exp(-dt * (s.busy ? 1.4 : 0.9)));

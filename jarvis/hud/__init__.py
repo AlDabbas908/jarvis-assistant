@@ -45,7 +45,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 _LEVELS = ("level", "voice_level")  # ten times a second, and only numbers
 _PUBLIC = {"state": ("state",), "voice": ("on",), "mic": ("mode",), "mute": ("mic", "voice", "until"),
            "alert": (), "level": ("value",), "voice_level": ("value",), "hands": ("on", "live"),
-           "window": ("do", "can", "full"), "easy": ("captions", "text_size", "contrast", "movement", "keys"), "wallpaper": ("screen", "draw"), "recording": ("on", "label", "paused", "countdown", "voice", "seconds")}  # that he is recording is never hidden
+           "window": ("do", "can", "full"), "easy": ("captions", "text_size", "contrast", "movement", "keys"), "wallpaper": ("screen", "draw"), "away": ("to",), "recording": ("on", "label", "paused", "countdown", "voice", "seconds")}  # that he is recording is never hidden
 
 
 class EventBus:
@@ -61,7 +61,9 @@ class EventBus:
         # say is heard) or interrupt (talking cuts Jarvis off).
         self.mic: dict = {"mode": "off"}
         self.entrance = False  # he has just been started, and his window may be making a noise about it
-        self.character = "jarvis"  # who has the voice: he, "friday" or "ultron" (cast.py)
+        self.character = "jarvis"  # who has the voice: he, "friday", "ultron" or "own" (cast.py)
+        self.own: dict | None = None  # the name, look and colour of the character the user made up, if there is one (own_character.py)
+        self.away = ""  # the screen he has gone to, "iPad" (follow.py), or "" when he is on this one
         self.council: dict = {}  # and who of the three has the floor, while they sit together (council.py)
         self.muted = {"voice": False, "mic": False}  # the two mute buttons; both off again on a restart
         self.muted_until: dict[str, float] = {}  # when one comes back by itself, if a time was asked for
@@ -181,11 +183,13 @@ class EventBus:
         elif event == "voice":
             self.voice = bool(data.get("on"))
         elif event == "character":
-            self.character = data["who"]
+            self.character, self.own = data["who"], data.get("own", self.own)
+        elif event == "away":
+            self.away = data.get("to", "")
         elif event == "council":
             self.council = dict(data) if data.get("who") else {}
         elif event == "reply" and self.character != "jarvis":
-            data = {**data, "who": self.character.capitalize()}
+            data = {**data, "who": self.own["name"] if self.character == "own" and self.own else self.character.capitalize()}
         for tap in self.taps:
             tap(event, data)
         with self._lock:
@@ -295,7 +299,7 @@ class Hud:
     def info(self) -> dict:
         if picture := self.bus.showcase:
             return {"name": "Jarvis", "user": "", "routes": [], "home": False, "log": [], "song": {"title": ""},
-                    "state": self.bus.state, "mic": {"mode": self.bus.mic.get("mode")}, "voice": self.bus.voice,
+                    "state": self.bus.state, "away": self.bus.away, "mic": {"mode": self.bus.mic.get("mode")}, "voice": self.bus.voice,
                     "window": self.window.info(), "hands": self.bus.camera, "recording": recorder.shown() if (recorder := getattr(self.brain, "recordings", None)) else {},
                     "muted": self.bus.muted, "can_mute": self.can_mute, "can_call": self.can_call, "stage": picture, "easy": self.easy.now(), "page": page_version()}
         c = self.cfg
@@ -307,7 +311,9 @@ class Hud:
             "router": {"mode": c.router.get("mode", "llm"), "model": c.router.get("model", "")},
             "state": self.bus.state,
             "character": self.bus.character,
+            "own": self.bus.own,
             "council": self.bus.council,
+            "away": self.bus.away,
             "mic": self.bus.mic,
             "window": self.window.info(),
             "voice": self.bus.voice,
@@ -320,6 +326,7 @@ class Hud:
             "can_call": self.can_call,
             "home": self.home,
             "lesson": brain_lessons.shown() if (brain_lessons := getattr(self.brain, "lessons", None)) else {},
+            "between": between.shown() if (between := getattr(self.brain, "between", None)) else {},
             "recording": recorder.shown() if (recorder := getattr(self.brain, "recordings", None)) else {},
             "watching": shown.shown_now() if (shown := getattr(self.brain, "shown", None)) else {},
             "wake": wake.shown() if (wake := getattr(self.brain, "wake_up", None)) else {"do": "end"},

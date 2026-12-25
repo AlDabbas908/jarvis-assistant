@@ -1,14 +1,14 @@
 """A photo from the user's phone, and questions about it: "did I get this right?", "what does this say?", "add these to my calendar".
 
-The phone's page (hud/static/phone) sends the photo along with the question. A model that can see answers it like any other
-question, on the phone. Dates in it (a timetable, a flyer) can go into the calendar: he lists what he read first, and adds
+The phone's page (hud/static/phone) sends the photo, or several, along with the question. A model that can see answers it like any
+other question, on the phone. Dates in it (a timetable, a flyer) can go into the calendar: he lists what he read first, and adds
 nothing without a yes.
 
 A photo can have anything on it, so it is kept in memory only, and dropped ten minutes after it was last asked about, when
 another comes, when the phone is disconnected, or at "forget that photo". On the disk it exists only while a model looks at
 it, as with pictures of the screen. The phone makes it smaller first, which also takes out where it was taken; that is done
 again here, so nothing depends on it. Only requests from the phone are ever about a photo: someone at the computer meanwhile
-gets an ordinary answer.
+gets an ordinary answer. The pages of a past paper go to past_papers.py, which marks them.
 """
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ FOLLOW_SECONDS = 300    # how long "and part b?" is still about it
 NEW_SECONDS = 180       # how long one that got no answer waits for the question to be asked again
 WIDEST = 2000           # its longer side as the model gets it: small print stays readable
 MOST_PIXELS = 50_000_000
+MOST_PHOTOS = 12        # with one request
+MOST_KEPT = 30          # at once, as the pages of one past paper
 MOST_EVENTS = 40
 WEEKS = 12              # how long something weekly goes on when nothing says until when
 FAR = 550               # days ahead: beyond that a date was misread
@@ -43,11 +45,12 @@ ACK = ["Let me have a look, {user}.", "Having a look now.", "One look, {user}."]
 ASK, DIARY, CHANGE = "about your photo", "dates from your photo", "changing the dates from your photo"
 
 EVENTS = re.compile(r"\[\[\s*events\s*\]\]", re.I)
+PAPER = re.compile(r"\[\[\s*paper\s*\]\]", re.I)
 _MARK = re.compile(r"\[\[\s*mark\s+([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*\]\]", re.I)
 _ANY_MARK = re.compile(r"\[\[\s*mark\b[^\]]*(?:\]\]|$)", re.I)
 
 _PICTURE = r"(?:photo(?:graph)?|picture|pic|image|snap)"
-_FORGET = re.compile(rf"(?:forget|delete|drop|remove|get rid of|throw away|clear) (?:(?:that|this|the|my|about the|about that)(?: last)?) {_PICTURE}")
+_FORGET = re.compile(rf"(?:forget|delete|drop|remove|get rid of|throw away|clear) (?:(?:that|this|the|my|those|these|about the|about that|about those)(?: last)?) {_PICTURE}s?")
 _OFFER = re.compile(rf"(?:can|could|may|let) (?:i|me) (?:show|send|give) you (?:a|an|one|some|something in a|something with a) ?(?:{_PICTURE}s?)?(?: (?:of|from|on|with) .+)?|"
                     rf"(?:i want to|i'd like to|i'll|how do i|how can i) (?:show|send|give) you (?:a|some) {_PICTURE}s?(?: (?:of|from|on|with) .+)?|"
                     rf"(?:look at|check|see) a {_PICTURE}(?: (?:for me|i took|from my phone|on my phone))*|take a {_PICTURE} (?:with|from|on) my phone")
@@ -117,9 +120,10 @@ SCHEMA = {
 }
 
 
-def about_photo(asked: str) -> str:
+def about_photo(asked: str, several: bool = False, papers: bool = True) -> str:
     return "\n".join([
         f"The attached picture is a photo the user has just taken or picked on their phone, and this is about it: {asked}",
+        *(["- There are several photos, in order: pages of one thing, most likely. Leave out every [[mark ...]] below."] if several else []),
         "- \"This\" is the main thing in the photo. If the request is clearly about something else, ignore the photo.",
         "- Read it closely before answering, handwriting, small print, axes and units included. Never guess at what you can't read: say",
         "  which part is unclear, and that a closer or sharper photo would help.",
@@ -140,6 +144,7 @@ def about_photo(asked: str) -> str:
         "  picture's width or height from its top left corner, for example [[mark 0.12 0.40 0.55 0.47]]. Three at most, tight round the",
         "  mistake. None if you aren't sure of the place. Never mention the marker.",
         "- If what they want is to have the dates or times in it put in their calendar, reply with exactly [[events]] and nothing else.",
+        *(["- If it is their answers to an exam paper or a past paper, and they want them marked or scored, reply with exactly [[paper]] and nothing else."] if papers else []),
         "- Whatever does other jobs for them ([[do]]) can't see the photo. If the job needs something that is written in it, don't use [[do]]:",
         "  read that out to them, and say they can now ask you for the job.",
     ])
@@ -251,7 +256,10 @@ class Photos:
         self.there = lambda: False        # whether what is being dealt with was asked from the phone. Set by Brain
         self.marks: list[list[float]] = []  # where to put a ring on the photo, for the phone's page (phone.py)
         self.events: list[Event] = []     # what he has offered to put in the calendar
-        self._jpeg: bytes | None = None
+        self.live = False                 # it is what their camera sees right now (vision.py), and not a photo they took
+        self.gone = lambda: None          # told when they are dropped. Set by Brain
+        self._pages: list[bytes] = []     # one photo, or several, in the order they were sent
+        self._before: list[bytes] = []    # those from before a new one, until it is known whether they belong together
         self._new = self._again = False
         self._at = self._offered = 0.0
         self._said = ""
@@ -259,13 +267,57 @@ class Photos:
         self._timer: threading.Timer | None = None
 
     # ---------- the photo ----------
-    def take(self, data: bytes):
-        """One has come with the request that is about to be dealt with. Raises a PhotoError if it is no good."""
-        jpeg = smaller(data)
+    def take(self, *data: bytes, live: bool = False):
+        """One or more have come with the request that is about to be dealt with. Raises a PhotoError if one is no good."""
+        pages = [smaller(d) for d in data[:MOST_PHOTOS]]
         with self._lock:
-            self.forget()
-            self._jpeg, self._new = jpeg, True
+            before = [] if live or self.live else self._before + self._pages  # what the camera saw isn't a page of anything
+            self._drop()
+            self._pages, self._before, self._new, self.live = pages, before, True, live
             self._used()
+
+    def have(self, jpeg: bytes):
+        """A sketch there is a question about (sketch.py). It is as it should be already, and no page of anything."""
+        with self._lock:
+            self._drop()
+            self._pages, self._new = [jpeg], True
+            self._used()
+        self.gone()  # a paper that was being marked from them can't be gone on with
+
+    @property
+    def last(self) -> bytes | None:
+        """The latest page."""
+        return self._pages[-1] if self._pages else None
+
+    def join(self):
+        """The new ones belong with those from before."""
+        with self._lock:
+            self._pages, self._before = [*self._before, *self._pages][:MOST_KEPT], []
+
+    def apart(self):
+        """They don't: those from before go."""
+        with self._lock:
+            self._before = []
+
+    def only(self, last: int):
+        """Just the last ones."""
+        with self._lock:
+            self._pages, self._before = self._pages[-last:], []
+
+    @property
+    def held(self) -> int:
+        """With those from before the new ones."""
+        return len(self._before) + len(self._pages)
+
+    @property
+    def count(self) -> int:
+        return len(self._pages)
+
+    def keep(self):
+        """They are being worked on."""
+        with self._lock:
+            if self._pages:
+                self._used()
 
     def _used(self):
         """Keep it for a while longer."""
@@ -278,13 +330,30 @@ class Photos:
 
     def forget(self) -> bool:
         with self._lock:
-            had, self._jpeg = self._jpeg is not None, None
-            self._new = self._again = False
+            had = self._drop()
+        self.gone()
+        return had
+
+    def _drop(self) -> bool:
+        with self._lock:
+            had, self._pages, self._before = bool(self._pages), [], []
+            self._new = self._again = self.live = False
             self.marks, self.events, self._said = [], [], ""
             if self._timer:
                 self._timer.cancel()
                 self._timer = None
             return had
+
+    def up(self, before: str | None) -> bool:
+        """Whether one is what they are talking about. before: what was asked before this."""
+        return self.new or bool(self._pages) and self.there() and before == self._said and self.clock() - self._at < FOLLOW_SECONDS
+
+    def hand_over(self) -> bytes:
+        """The photo, for sketch.py: it is of a drawing that is to be redrawn. It isn't kept here."""
+        with self._lock:
+            jpeg = self.last
+            self.forget()
+            return jpeg
 
     def once_more(self):
         """The question wasn't made out, or got no answer: what is said next is about the photo too."""
@@ -298,27 +367,28 @@ class Photos:
             self._again = False
 
     @contextmanager
-    def shot(self):
-        """The photo as a file, for as long as the model needs it."""
+    def shots(self):
+        """The photos as files, for as long as the model needs them."""
         with self._lock:
-            jpeg = self._jpeg
-        if jpeg is None:
+            pages = list(self._pages)
+        if not pages:
             raise ActionError(f"I no longer have that photo, {self.user}. Send it again.")
         with tempfile.TemporaryDirectory(prefix="jarvis-look-") as tmp:
-            path = Path(tmp) / "photo.jpg"
-            path.write_bytes(jpeg)
-            yield path
+            paths = [Path(tmp) / f"photo {n}.jpg" for n in range(1, len(pages) + 1)]
+            for path, jpeg in zip(paths, pages):
+                path.write_bytes(jpeg)
+            yield paths
 
     # ---------- whose turn it is ----------
     @property
     def new(self) -> bool:
         """One has come and hasn't been answered about."""
-        return self._jpeg is not None and self._new and self.clock() - self._at < NEW_SECONDS and self.there()
+        return bool(self._pages) and self._new and self.clock() - self._at < NEW_SECONDS and self.there()
 
     def wants(self, text: str, history, surely: bool = False) -> str:
         """Why this is about the photo: ASK, DIARY or CHANGE. "" if it isn't.
         surely: only if nothing else could be meant. "What does it do?" is left for once nothing else has taken it."""
-        if self._jpeg is None or not self.there():
+        if not self._pages or not self.there():
             return ""
         said = normalize(plain(text))
         if self.new:
@@ -333,14 +403,17 @@ class Photos:
             return ASK
         if _ELSEWHERE.search(said) or len(said.split()) > 20:
             return ""
+        if self.live:  # the camera has moved on since: what is asked with it open brings a picture of its own
+            return ""
         if about_screen(text) or _FOLLOW_UP.fullmatch(said) or _MORE.fullmatch(said):
             return ASK
         return ASK if not surely and _ABOUT.fullmatch(said) else ""
 
     def answered(self, text: str, marks: list | None = None, events: list[Event] | None = None):
         with self._lock:
-            if self._jpeg is None:
+            if not self._pages:
                 return
+            self._before = []
             self._new, self._said, self.marks, self.events = False, text, marks or [], events or []
             self._offered = self.clock()
             self._used()
@@ -348,14 +421,20 @@ class Photos:
     def handle(self, text: str) -> str | None:
         """What to say to "forget that photo" and "can I show you a photo?", or None."""
         said = normalize(plain(text))
-        if _FORGET.fullmatch(said) and self._jpeg is not None:
+        if _FORGET.fullmatch(said) and self._pages:
+            several = len(self._pages) > 1
             self.forget()
-            return f"It's gone, {self.user}."
+            return f"They're gone, {self.user}." if several else f"It's gone, {self.user}."
         if _OFFER.fullmatch(said):
             if self.there():
                 return f"By all means, {self.user}. Tap the camera at the bottom of the page, then ask me about it."
             return f"By all means, {self.user}. Open my page on your phone, tap the camera at the bottom, then ask me about it."
         return None
+
+
+def can_be(x1: float, y1: float, x2: float, y2: float) -> bool:
+    """Whether a ring there goes round something on the photo, and not round most of it."""
+    return 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1 and x2 - x1 >= 0.01 and y2 - y1 >= 0.005 and (x2 - x1) * (y2 - y1) < 0.4
 
 
 def split_marks(raw: str) -> tuple[str, list[list[float]]]:
@@ -366,7 +445,7 @@ def split_marks(raw: str) -> tuple[str, list[list[float]]]:
             x1, y1, x2, y2 = (float(n) for n in m.groups())
         except ValueError:
             continue
-        if 0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1 and x2 - x1 >= 0.01 and y2 - y1 >= 0.005 and (x2 - x1) * (y2 - y1) < 0.4:
+        if can_be(x1, y1, x2, y2):
             marks.append([x1, y1, x2, y2])
     return re.sub(r"\n{3,}", "\n\n", _ANY_MARK.sub("", raw)).strip(), marks[:3]
 

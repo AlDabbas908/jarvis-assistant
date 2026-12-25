@@ -199,12 +199,13 @@ class StreamingSpeaker:
         guise = sentence.guise if isinstance(sentence, Voiced) else self.guise
         with self._making:
             if ARABIC.search(sentence):
-                if not (self.arabic and self.arabic.ready):
+                arabic = self.arabic or getattr(getattr(sentence, "by", None), "voice", None)  # while he interprets he may speak it without answering in it
+                if not (arabic and arabic.ready):
                     raise RuntimeError("there is no Arabic voice yet")
                 own = getattr(guise, "arabic", "")  # a voice of theirs for Arabic
                 if own:
-                    return self.arabic.make(sentence, self.sample_rate, pace, own)
-                audio = self.arabic.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
+                    return arabic.make(sentence, self.sample_rate, pace, own)
+                audio = arabic.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
                 return guise.shape(audio, self.sample_rate) if guise else audio
             by = getattr(sentence, "by", None)
             voice = getattr(by, "voice", None)

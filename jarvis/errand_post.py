@@ -82,6 +82,7 @@ class Post:
                     r.outlook.discard_draft()
                     raise ActionError(f"The email to {who['name']} is in what I made, but I can't attach a file from here, so that one is yours to send.")
                 r.outlook.attach(item["files"])
+                r._paths.update((Path(f).name, f) for f in item["files"])
             r._wrote(f"To: {who['name']}\nSubject: {item['subject']}\n\n{body}")
             on = f", with {' and '.join(Path(f).name for f in item['files'])} attached" if item["files"] else ""
             about = "Your reply" if item.get("reply_to") else "The email"

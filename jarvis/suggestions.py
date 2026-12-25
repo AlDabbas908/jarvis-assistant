@@ -147,7 +147,7 @@ class Suggestions:
     def after(self, entry: dict, hold: bool = False) -> str | None:
         """Take in a finished exchange (its debug-log entry). Returns an offer to say, or None.
         hold: this isn't the moment (another question is waiting, say); it can be made after the next one."""
-        if entry.get("local") in ("suggestion", "quiz", "leave", "debate", "council", "chess"):  # an answer like "it's wrong" is no complaint
+        if entry.get("local") in ("suggestion", "quiz", "leave", "debate", "presenting", "council", "chess"):  # an answer like "it's wrong" is no complaint
             return None
         now = time.time()
         self._count += 1

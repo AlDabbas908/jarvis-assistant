@@ -181,7 +181,7 @@ class ArabicEars:
         self.home, self.folder, self.clock = Path(folder), Path(folder) / "ears", clock
         self._leaving: threading.Timer | None = None
         self.light = light
-        self._model, self._lock = None, threading.Lock()
+        self._model, self._lock, self._getting = None, threading.Lock(), threading.Lock()
         self._heard_at, self._last = -LATELY, ""  # when it last was another language than English, and which
         self.tongues = [t for t in on or () if t.code != "ar"]
         self.arabic = on is None or len(self.tongues) < len(on)
@@ -193,6 +193,10 @@ class ArabicEars:
 
     def get_ready(self):
         """Download it (once), and load it if it is likely to be wanted. Takes minutes the first time, so call it on a thread of its own."""
+        with self._getting:  # the interpreter (between.py) may ask for it too
+            self._get()
+
+    def _get(self):
         if not self.ready:
             from huggingface_hub import snapshot_download
 
@@ -256,6 +260,12 @@ class ArabicEars:
 
     def likely(self, chances: dict[str, float] | None) -> bool:
         return any((chances or {}).get(code, 0.0) > (A_CHANCE if code == "ar" else ANOTHER) for code in self._codes())
+
+    def write_down(self, audio: np.ndarray, code: str) -> str:
+        """What was said, when it is known to be this language ("es"). For two people he interprets between (between.py)."""
+        model = self._load()
+        self._let_go_later()
+        return " ".join(filter(None, (model(p, code) for p in pieces(audio))))
 
     def __call__(self, audio: np.ndarray, chances: dict[str, float] | None = None) -> str:
         """What was said if it was in one of the languages, or partly, as a Heard, else ""."""

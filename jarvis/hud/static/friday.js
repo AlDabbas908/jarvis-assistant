@@ -119,5 +119,5 @@ const Friday = (() => {
       gl.bindVertexArray(null);
     };
   }
-  return { build, mount };
+  return { build, mount, FRAGMENT };
 })();

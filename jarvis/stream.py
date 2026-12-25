@@ -16,7 +16,7 @@ import threading
 # A sentence ends at . ! ? or the Arabic ؟ ؛ (plus any closing quote or bracket) followed by a space or newline.
 # A full stop right after a digit ("1. First") is a list number, not a sentence end.
 _END = re.compile(r"(?<!\d)[.!?؟؛]+[\"')\]»]*\s+|\n\s*\n")
-_CARD = re.compile(r"\[\[\s*(?:screen|do|not me|become|source|aside|verdict|mark|events)\b", re.IGNORECASE)  # or [[do]], see brain.HAND_OVER, or vault_answers.py's, debate.py's and photo.py's
+_CARD = re.compile(r"\[\[\s*(?:screen|do|not me|become|source|aside|verdict|mark|events|label|arrow|view)\b", re.IGNORECASE)  # or [[do]], see brain.HAND_OVER, or vault_answers.py's, debate.py's, photo.py's and vision.py's
 _MIN_FIRST = 12   # don't speak a two-word fragment like "Well." on its own... unless it's all there is
 _MIN_NEXT = 40    # later sentences are grouped up to about this length: fewer, smoother pauses
 

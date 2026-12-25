@@ -47,6 +47,31 @@ about covalent?". "Which note covers elasticity?" and "open my notes on ionic bo
   share, classmates' work is left out: files called "Name - ..." in a `Work` folder, unless the name is yours. So are
   past papers and folders starting with `_`.
 
+### A podcast from your notes
+
+"Make me a 10 minute episode on ionic bonding", "turn my notes on enzymes into a podcast", or "make me an episode on this" with
+something open. Jarvis and Friday talk it through in their own voices, made from what your notes say about it. It ends with a few
+quick questions, with time to answer out loud. It takes a few minutes in the background, and he tells you when it's ready.
+
+| Say | What happens |
+| --- | --- |
+| "Play my episode", "play the episode on enzymes" | From where you left off, or "from the start" |
+| "Pause", "go back a bit", "skip this section", "faster", or any question | As when he reads aloud. He answers, then the two of them go on |
+| "What episodes do I have?", "is my podcast ready?", "cancel the podcast" | The list, how far it is, or stop making it |
+| "Make the last episode shorter", "delete the episode on enzymes" | Another version, or gone, with its recording |
+
+- **On your phone:** it waits under Episodes on his page. Tap it, and it plays on with the phone locked, in a tunnel or with your
+  computer off, and the car's own buttons work. Ask him something and it stops, then goes on after the answer. The place is
+  shared, so what you hear in the car is where it carries on at your desk.
+- **"Hey Siri, talk to Jarvis" in the car:** "play my episode" plays it there too, as long as he uses his own voice and not Siri's.
+- **What it is made of:** your notes and nothing else. If they have next to nothing on it, he says so and asks before making one from
+  what he knows himself. If a note is plainly wrong, one of them says so. They can still get something wrong, so check what matters.
+- **Length:** 10 minutes unless you say, from 3 to 30. A longer one uses more of your plan, and he asks first when the plan is nearly used up.
+- **Where:** a sound file (.m4a) for each in `Jarvis podcasts` in your Documents, and the words in `workspace/podcasts`. Nothing is
+  published. "Play me a podcast about history" is still Spotify's.
+- **Private:** the passages that match go to Claude or ChatGPT, as when he answers from your notes. The voices are made on your
+  computer. Change it all under `podcast:` in `config.yaml`. To see it: `?demo=episode`.
+
 ### Vaults he makes for you
 
 No notes ready for him? "Build me a vault for biology from my Bio notes folder" and he makes some from your files: a note for each

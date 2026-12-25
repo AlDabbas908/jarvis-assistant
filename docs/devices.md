@@ -33,6 +33,19 @@ he has done today on the other. Held upright, it is all on one side. Tap him and
 stops him. "Keep the screen on" is for an iPad that stands beside you. In a narrow window beside another app it looks as on
 the phone. The iPhone button and the car below are for a phone only.
 
+**The holo table:** tap "Holo table" on the iPad, or lay it flat with his page open. One finger turns what is on it, and two
+spread it apart and then enlarge it. Hold a part to pull it out, tap it to read what it does, and double tap to put everything back.
+Flick it up, or say "put it on my screen", and it stands on your computer's screen as you held it; "bring it back" fetches it. What you
+ask for there goes on the table too: "show me a heart in 3D", "take it apart", "how does it work?". Your own designs for the 3D
+printer are on the shelf, and "make it wider" changes the one in front of you.
+
+**He follows you:** say "come to my iPad" (or "my phone") and he leaves the computer's screen and appears there, still in the
+middle of the same conversation, with what was on display. Tap him there and carry on. He only leaves once that page shows
+him: if it is shut, he sends it an alert to tap (or asks you to open it) and waits ten minutes. While he is there, his alerts
+go there first. "Come back" brings him home, and so does "Hey Jarvis" or typing at the computer. "Come with me" picks the
+screen that is open. With two linked computers, "come to my Mac" or "come to my PC" moves him too, with the last few things
+you both said; an open question has to be settled first.
+
 **One press on an iPhone:** press the Action button, or double tap the back of the phone, and say what you want. He
 answers in his own voice, and listens again if he asked you something. The page offers to set it up: it gives you a key
 to paste, then an Apple shortcut to add. A locked iPhone wants Face ID first. If an answer takes longer than 40 seconds
@@ -72,7 +85,7 @@ goes to your computer to be understood, never to anyone else. Turn all of it off
 
 ## Asking about a photo from your phone
 
-On [his page on your phone](#on-your-phone), tap the camera, take a photo or pick one, then tap him and ask, or type. The answer comes
+On [his page on your phone](#on-your-phone), tap the camera, take a photo or pick some (up to 12), then tap him and ask, or type. The answer comes
 back on the phone, out loud and in writing.
 
 | Say | What happens |
@@ -90,6 +103,26 @@ back on the phone, out loud and in writing.
   like any other.
 - He can misread handwriting. Check what matters.
 - Settings are under `photos:` in `config.yaml`.
+
+## Names on what your camera sees
+
+On [his page on your phone or iPad](#on-your-phone), tap the eye, or say "open your eyes" there. Hold the camera still on something, such as an engine,
+the back of a PC or a plant, and he puts names on its parts. They stay on their things while you move. Point it at something else and he looks again.
+
+| Do or say | What happens |
+|---|---|
+| Tap a name | What it does, in a line. On an iPad that is there already |
+| "Which cable goes where?", "what's this red one?" | He tells you, and points: an arrow goes from the cable to its socket |
+| The pause button | Holds the picture, so you can put the phone down and read |
+| The lightning bolt | The phone's light, where the browser allows it |
+| Tap the picture | He looks again now |
+| "Stop looking", or the cross | Shuts the camera |
+
+- A question mark after a name means he isn't certain. Check before you plug in, unscrew or cut anything that matters.
+- While the camera is open, one picture goes to your computer each time something new is held still, and from there to Claude, or ChatGPT if
+  Claude can't answer. After 8 of those, or 90 seconds, he waits until you touch the page or ask something. No picture is kept, except the one
+  you last asked about: like a photo, that is dropped after ten minutes. He names things, not people.
+- Settings are under `vision:` in `config.yaml`.
 
 ## The same memory on two computers
 

@@ -355,3 +355,18 @@ def test_without_a_microphone_he_starts_all_the_same_and_says_how_to_reach_him(m
     talk(monkeypatch, [], bus=bus)
     assert "can't find a microphone" in spoken[0] and "type to me" in spoken[0] and "All systems ready" not in spoken[0]
     assert {"mode": "off", "why": "no microphone"} in bus.mic and not any(m.get("mode") == "wake" for m in bus.mic)
+
+
+def test_what_is_said_to_him_on_the_ipad_is_not_taken_up_here_too(monkeypatch):
+    """He was sent for, and arrives there while this microphone still waits for a follow-up."""
+    brains = []
+    real = jmain._elsewhere
+    monkeypatch.setattr(jmain, "_elsewhere", lambda brain: brains.append(brain) or real(brain))
+
+    def arrives(*a, stop, **k):
+        assert not stop()
+        brains[-1].follow.away = {"to": "iPad", "mark": "", "since": 0.0}
+        assert stop()
+        return "what about Greece"
+    said, _, brain = talk(monkeypatch, [Q, arrives], one_breath=[True])
+    assert said.count(ANSWER) == 1 and brain.follow.away is None  # called again by his name, for the goodbye

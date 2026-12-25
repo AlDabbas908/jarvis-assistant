@@ -7,18 +7,10 @@ const Workshop = (() => {
   const NONE = [0, 0, 0], num = (v) => v >= 99.95 || Math.abs(v - Math.round(v)) < 0.15 ? v.toFixed(0) : String(Math.round(v * 10) / 10);
   let card = null, thing = null, old = null, asked = "", yaw = CORNER[0], pitch = CORNER[1], to = null, spin = true, whirl = false, zoom = 1, wantZoom = 1, apart = 0, push = 0, plate = null, plateFor = 0, marks = null, f = null, since = 0, scan = 0;
 
-  const bytes = (s) => { const b = atob(s), out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out.buffer; };
   const line = (out, a, b, light, width) => out.push(...a, ...b, 0, 0, 0, light, width, Math.random());
   /* What /api/design sends (workshop_solid.drawing), as one mesh for each part of each piece. */
   function load(paint, d) {
-    const pieces = d.pieces.map((p) => {
-      const s = new Int16Array(bytes(p.lines)), rows = d.parts.map(() => []), k = 1 / 32000;
-      for (let i = 0; i < s.length; i += 11) { const light = s[i + 9] * k; rows[s[i + 10]].push(s[i] * k, s[i + 1] * k, s[i + 2] * k, s[i + 3] * k, s[i + 4] * k, s[i + 5] * k, s[i + 6] * k, s[i + 7] * k, s[i + 8] * k, light, light > 0.5 ? 1.5 : 1, Math.random()); }
-      const raw = new Int16Array(bytes(p.points)), points = new Float32Array(raw.length), tri = new Uint32Array(bytes(p.faces)), skins = d.parts.map(() => []);
-      for (let i = 0; i < raw.length; i++) points[i] = raw[i] * k;
-      for (let i = 0; i < tri.length; i += 4) skins[tri[i + 3]].push(tri[i], tri[i + 1], tri[i + 2]);
-      return { apart: p.apart, parts: d.parts.map((part, i) => ({ tone: part.tone, fresh: (card.changed || []).includes(part.name) ? 1 : 0, mesh: rows[i].length ? paint.load(new Float32Array(rows[i])) : null, skin: skins[i].length ? paint.surface(points, new Uint32Array(skins[i])) : null })) };
-    });
+    const pieces = Solid.design(d).map((p) => ({ apart: p.apart, parts: p.parts.map((q) => ({ tone: q.tone, fresh: (card.changed || []).includes(q.name) ? 1 : 0, mesh: q.lines.length ? paint.load(q.lines) : null, skin: q.faces.length ? paint.surface(p.points, q.faces) : null })) }));
     return { pieces, size: d.size, unit: d.unit, level: -1.2, glow: 1, from: null };
   }
   const drop = (paint, t) => { if (t) for (const p of t.pieces) for (const q of p.parts) { paint.free(q.mesh); paint.free(q.skin); } };
@@ -63,7 +55,7 @@ const Workshop = (() => {
   function write() { if (marks && marks.isConnected && thing) [...marks.children].forEach((el, i) => { el.textContent = `${num(thing.size[i])} mm`; }); }
 
   return {
-    arrive(c) { card = c; thing = old = null; asked = ""; [yaw, pitch] = CORNER; to = null; spin = true; whirl = false; zoom = wantZoom = 1; apart = push = 0; plate = null; },
+    arrive(c) { card = c; thing = old = null; asked = ""; [yaw, pitch] = c.pose ? [c.pose.yaw, c.pose.pitch] : CORNER; to = null; spin = !c.pose; whirl = false; zoom = wantZoom = 1; apart = push = 0; plate = null; },
     show(c) {
       card = c;
       if (!plate) { const size = [80, 60, 80]; plate = { grid: solid.paint.load(new Float32Array(ground(60, size))), marks: null, at: [] }; }
