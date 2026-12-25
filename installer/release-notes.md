@@ -3,27 +3,13 @@ does it.
 
 ## New in this version
 
-- **Missions:** "Plan my weekend in Aqaba, 300 dinars." The whole screen becomes a board with a map, the days, the budget and his jobs, and it fills in while he works. It needs Claude.
-- **Walk me through it:** a recipe or a repair, one step at a time with your hands free. Say "next", "how much flour?" or "start the timer", with no need for his name.
-- **Little tools:** "Make me a grade calculator." He builds it and puts it on his screen, and you change it by asking.
-- **Design in 3D:** "Design me a phone stand." It appears as you talk, changes by voice, and is saved as a file for a 3D printer.
-- **Photos and videos:** "Trim this to 10 seconds and make it vertical", "remove the background". The original stays as it was, and he won't change people.
-- **The command centre:** a second monitor becomes a wall with your day, messages, music and his jobs. You move the parts by voice.
-- **Match day:** "Follow the Madrid game" puts the live score on his screen, and he calls out the goals.
-- **Ask the council:** Jarvis, Friday and Ultron argue a decision with you, each in their own voice, and one gives the verdict.
-- **When this happens, do that:** "When Omar replies, open my notes."
-- **Before you see someone:** "What do I need to know before I see Omar?" What you last talked about, what you promised, and birthdays.
-- **Older versions of your files:** "How did my essay look yesterday?", then "bring it back".
-- **What was that site?** "What was that site I saw on Tuesday?" He looks through what you had open in the last month, on your computer only.
-- **Where did my money go?** He adds up the receipts in one mailbox you choose. It needs ChatGPT with its Gmail plugin.
-- **Friends' Jarvises:** yours can ask theirs something, and you can swap tricks you have taught him.
-- **After a game:** "Break down my last clip." He plays it, stops at the moments that mattered, and tells you what to do better.
-- **Jobs that go on without your computer:** a long job can carry on in the cloud when you switch it off. It needs Claude.
-- **Your way of writing, and your mood:** he learns from how you change his drafts, and he keeps it short when you sound tired or in a hurry.
-- **He fixes himself:** when something in him breaks, he can work out a fix at night and test it. It goes in only after your yes. It needs Claude.
-- **Click him to stop listening**, as you click him to start.
+- **On an iPad:** "Connect my iPad." He stands large in the middle, with your day and the weather on one side and what needs you and his jobs on the other. It can stay on beside you.
+- **In the car:** "Hey Siri, talk to Jarvis" works in CarPlay with an iPhone. Ask, and he answers in a sentence or two, in his own voice or Siri's. "Set yourself up in my car" opens the steps.
+- **Phone and iPad side by side:** alerts go to your phone first, and "disconnect my phone" leaves the iPad connected.
 
-Already have him? Say "update yourself". What is yours stays. After this update, close him once and open him again, or he can't fix himself.
+The iPhone, iPad and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
+
+Already have him? Say "update yourself". What is yours stays.
 
 ## Install him
 

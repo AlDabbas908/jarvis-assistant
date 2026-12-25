@@ -50,7 +50,7 @@ class PhoneButton:
         phone = self.phone
         if not self.there():
             return f"This version of me doesn't have the iPhone button yet, {phone.user}."
-        if not any(not p.get("button") for p in phone.phones):
+        if not any(not p.get("button") and p["name"] not in ("iPad", "tablet") for p in phone.phones):  # an iPad has no such button
             return f"Your phone has to be connected first, {phone.user}. Say connect my phone, then ask me again."
         self._asked = phone.clock()
         return f"Open me on your iPhone, {phone.user}. The steps are there."
@@ -61,24 +61,26 @@ class PhoneButton:
             return ""
         if self.phone.clock() - self._asked < SHOWN_FOR:
             return "show"
-        return "set" if any(p.get("button") == mark for p in self.phone.phones) else "offer"
+        return "set" if any(p.get("button") == mark and not p.get("car") for p in self.phone.phones) else "offer"
 
-    def new_key(self, mark: str) -> str | None:
-        """What is pasted into the shortcut, for the phone with this fingerprint. One it had before stops working."""
+    def new_key(self, mark: str, car: bool = False) -> str | None:
+        """What is pasted into the shortcut, for the phone with this fingerprint. One it had before stops working. car: for the one in
+        the car (phone_car.py), which has a key of its own."""
         from .phone import _print_of
 
         phone, key = self.phone, secrets.token_urlsafe(32)
         with phone._lock:
             mine = next((p for p in phone.phones if p["key"] == mark and not p.get("button")), None)
-            if mine is None:
+            if mine is None or mine["name"] in ("iPad", "tablet"):  # it has neither a button nor a car, and stays in when a lost phone goes
                 return None
             # In front: the phone used last is the last one
-            phone.phones = [{"key": _print_of(key), "name": mine["name"], "since": phone.today(), "button": mark},
-                            *(p for p in phone.phones if p.get("button") != mark)]
+            phone.phones = [{"key": _print_of(key), "name": mine["name"], "since": phone.today(), "button": mark, **({"car": True} if car else {})},
+                            *(p for p in phone.phones if p.get("button") != mark or bool(p.get("car")) != car)]
             phone._save()
-        self._asked = float("-inf")
+        if not car:
+            self._asked = float("-inf")
         if phone.log:
-            phone.log.write("phone", button=mine["name"])
+            phone.log.write("phone", button=mine["name"], car=car)
         return json.dumps({"at": f"https://{phone.host}:{phone.port}", "key": key})
 
     # ---------- a press ----------
@@ -113,7 +115,7 @@ class PhoneButton:
             late.set()
             if begun.is_set():
                 phone.speaker.gone = True  # the rest of it is done without his voice
-            tells = phone.alerts.ready()
+            tells = phone.alerts.ready("phone")
             threading.Thread(target=self._later, args=(lines, tells), daemon=True).start()
             said = f"I'm still on it, {phone.user}. " + ("I'll let you know when it's done." if tells else "The answer will be on my page on your phone.")
         heard = [np.frombuffer(phone.bytes_of(s), "<i2") for s in sound]
@@ -136,7 +138,7 @@ class PhoneButton:
         for _ in lines:
             pass
         if tells:
-            self.phone.alerts.send("", short=f"I have your answer, {self.phone.user}. Open me to see it.")
+            self.phone.alerts.answered()
 
     def voice(self, mark: str) -> bytes | None:
         return self._voices.pop(mark, None)

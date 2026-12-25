@@ -6,8 +6,8 @@ and needs no account, but it does pass through the phone maker's own server, as 
   every alert is padded to the same length, and nothing in it or around it says whose it is.
 - Someone may be looking at the locked phone. An alert made of what other people wrote says only that something came; the
   rest is on Jarvis's own page, which opens for this phone alone. `phone.alert_text: false` does that to all of them.
-- An alert goes to one place. At the computer, he says it there. Away from it, it goes to the phone used last and he keeps
-  quiet, unless it couldn't be sent. Only an alarm does both, as a phone on silent wakes nobody.
+- An alert goes to one place. At the computer, he says it there. Away from it, it goes to the phone used last (before an
+  iPad, which mostly stays at home, unless it was asked for there) and he keeps quiet, unless it couldn't be sent. Only an alarm does both, as a phone on silent wakes nobody.
 What someone writes on WhatsApp is not sent: the phone has WhatsApp, and has already said so. When he does what is main.py's (announcer)."""
 from __future__ import annotations
 
@@ -48,6 +48,13 @@ _OFF = re.compile(rf"(?:please )?(?:(?:stop|don't|no more|quit)(?: sending| send
 _TEST = re.compile(rf"(?:please |can you )*(?:test (?:my |the )?{_PHONE} (?:alerts?|notifications?)|test (?:the |my )?(?:alerts?|notifications?) {_TO}|(?:send|push)(?: me)? a test(?: alert| notification)? {_TO}|"
                    rf"(?:send|push)(?: me)? a test (?:alert|notification)|send (?:me )?an? (?:alert|notification) {_TO})(?: please)?")
 _STATUS = re.compile(rf"(?:(?:are|is|do|will|can) ){_THEM} (?:(?:turned |switched )?on|go(?:ing)?|come|sent|work(?:ing)?|coming) {_TO}{_WHEN}|(?:do|will|are) you (?:send|sending)(?: me)? {_THEM} {_TO}{_WHEN}|(?:are|is) (?:my )?{_PHONE} (?:alerts?|notifications?) (?:on|working)")
+
+
+KINDS = ("phone", "pad")
+
+
+def _kind(phone: dict) -> str:
+    return "pad" if phone.get("name") in ("iPad", "tablet") else "phone"
 
 
 def _b64(b: bytes) -> str:
@@ -132,7 +139,8 @@ class PhoneAlerts:
         """phone: the Phone (phone.py) that knows which phones there are, and keeps what is kept.
         words: whether an alert says what it is about."""
         self.phone, self.words, self.post, self.clock = phone, words, post, clock
-        self.on = True                 # the user hasn't switched them off
+        self.off: set[str] = set()     # where the user has switched them off: "phone", "pad"
+        self.first = "phone"           # which of the two is tried first
         self.left = lambda: False      # whether the user has gone from this computer. Set by main
         self._private = ""             # what he signs with, made the first time it is needed
         self._key = None
@@ -142,10 +150,20 @@ class PhoneAlerts:
 
     # ---------- what is kept, in the phone's file ----------
     def load(self, d: dict):
-        self.on, self._private = bool(d.get("on", True)), str(d.get("key", ""))
+        self.off = {k for k in KINDS if k in (d.get("off") or ())} if d.get("on", True) else set(KINDS)
+        self.first, self._private = "pad" if d.get("first") == "pad" else "phone", str(d.get("key", ""))
 
     def kept(self) -> dict:
-        return {"on": self.on, "key": self._private}
+        return {"on": self.on, "off": sorted(self.off), "first": self.first, "key": self._private}
+
+    @property
+    def on(self) -> bool:
+        """Whether they go to any of them."""
+        return self.off != set(KINDS)
+
+    @on.setter
+    def on(self, on: bool):
+        self.off = set() if on else set(KINDS)
 
     def _signs(self):
         with self._lock:
@@ -158,10 +176,13 @@ class PhoneAlerts:
                     self._private = _b64(self._key.private_numbers().private_value.to_bytes(32, "big"))
             return self._key
 
-    def offered(self) -> str:
-        """The key a phone needs to allow them, or "" when there is nothing to allow."""
-        if not self.on:
-            return ""
+    def offered(self, mark: str = "") -> str:
+        """The key the phone with this fingerprint needs to allow them, or "" when there is nothing to allow."""
+        with self.phone._lock:
+            mine = next((p for p in self.phone.phones if p["key"] == mark), {})
+        kind = _kind(mine)
+        if kind in self.off or kind == "pad" and self.first != "pad" and not mine.get("push") and any(_kind(p) == "phone" for p in self._phones()):
+            return ""  # an iPad isn't asked to when the phone has them already
         try:
             return _b64(_open_half(self._signs()))
         except ImportError:
@@ -191,25 +212,32 @@ class PhoneAlerts:
         return True
 
     def _phones(self) -> list[dict]:
-        """Those that take alerts, the one used last first."""
+        """Those that take alerts, in the order they are tried: a phone before an iPad or the other way round, and of each the one used last."""
         with self.phone._lock:
-            return [p for p in reversed(self.phone.phones) if p.get("push")]
+            there = [p for p in reversed(self.phone.phones) if p.get("push") and _kind(p) not in self.off]
+        return sorted(there, key=lambda p: _kind(p) != self.first)
 
-    def ready(self) -> bool:
-        return bool(self.on and self.clock() >= self._trouble and self._phones())
+    def ready(self, kind: str = "") -> bool:
+        """Whether one can be sent now. kind: to a "phone", or a "pad", and not just to any of them."""
+        return bool(self.on and self.clock() >= self._trouble and any(kind in ("", _kind(p)) for p in self._phones()))
 
     def takes(self) -> bool:
         """Whether something said now should go to the phone."""
         return self.ready() and bool(self.left())
 
     # ---------- sending ----------
-    def send(self, text: str, short: str = "", lasts: int = KEEP_TRYING) -> bool:
-        """Whether a phone was sent it: one is enough. short: what to say where others may see it."""
+    def send(self, text: str, short: str = "", lasts: int = KEEP_TRYING, to: list[dict] | None = None) -> bool:
+        """Whether a phone was sent it: one is enough. to: only these. short: what to say where others may see it."""
         text = short or (text if self.words else f"I have something for you, {self.phone.user}. Open me to see it.")
-        if any(self._to(p, text, lasts) for p in self._phones()[:2]):
+        if any(self._to(p, text, lasts) for p in (self._phones() if to is None else to)[:3]):
             return True
         self._trouble = self.clock() + AFTER_TROUBLE
         return False
+
+    def answered(self) -> bool:
+        """What was asked with the iPhone's button or in the car is done. It goes to the phone, even when the rest goes to an
+        iPad, as that is what they have with them. It only says that there is an answer, as anyone may be looking."""
+        return self.send("", short=f"I have your answer, {self.phone.user}. Open me to see it.", to=[p for p in self._phones() if _kind(p) == "phone"])
 
     def _to(self, phone: dict, text: str, lasts: int = KEEP_TRYING) -> bool:
         push = phone.get("push")
@@ -251,34 +279,48 @@ class PhoneAlerts:
     def handle(self, text: str) -> str | None:
         """What to say to "send my reminders to my phone", "stop sending alerts to my phone" and the like, else None."""
         t, user = normalize(text), self.phone.user
+        kind = "pad" if (pad := re.search(r"\bi ?pad|\btablet", t)) else "phone"
+        called = "phone" if not pad else "tablet" if pad[0] == "tablet" else "iPad"
+        mine = lambda: [p for p in self._phones() if _kind(p) == kind]
         if _ON.fullmatch(t):
-            self._switch(True)
-            return f"Very good, {user}. When you're away from the computer, my alerts go to your phone." if self._phones() else self._how()
+            self._switch(kind, True)
+            return f"Very good, {user}. When you're away from the computer, my alerts go to your {called}." if mine() else self._how(kind, called)
         if _OFF.fullmatch(t):
-            self._switch(False)
-            return f"No more alerts on your phone, {user}. I'll say them here."
+            self._switch(kind, False)
+            other = "phone" if pad else "iPad"
+            return f"No more alerts on your {called}, {user}. I'll {f'send them to your {other}' if self._phones() else 'say them here'}."
         if _TEST.fullmatch(t):
-            if not self.on or not self._phones():
-                return self._how()
+            there = mine() if re.search(_PHONE, t) else self._phones()
+            if not there:
+                return self._how(kind, called)
             self._trouble = 0.0
-            return f"Sent, {user}. It should be on your phone now." if self.send(f"This is a test, {user}. Nothing needs doing.") else \
-                f"I couldn't get one to your phone, {user}. Open me on it, and see that alerts are still on there."
+            called = "iPad" if _kind(there[0]) == "pad" and not pad else called
+            return f"Sent, {user}. It should be on your {called} now." if self.send(f"This is a test, {user}. Nothing needs doing.", to=there) else \
+                f"I couldn't get one to your {called}, {user}. Open me on it, and see that alerts are still on there."
         if _STATUS.fullmatch(t):
-            if not self.on or not self._phones():
-                return self._how()
-            return f"Yes, {user}. When you're away from the computer, my alerts go to your phone instead."
+            if not mine():
+                return self._how(kind, called)
+            if _kind(self._phones()[0]) != kind:
+                return f"Only when I can't get one to your {'phone' if pad else 'iPad'}, {user}. Say, send my alerts to my {called}, and it comes first."
+            return f"Yes, {user}. When you're away from the computer, my alerts go to your {called} instead."
         return None
 
-    def _how(self) -> str:
+    def _how(self, kind: str = "phone", called: str = "phone") -> str:
         user = self.phone.user
-        if not self.on:
-            return f"Alerts on your phone are off, {user}. Say, send my alerts to my phone."
-        if not self.phone.phones:
-            return f"No phone is connected yet, {user}. Say connect my phone first."
-        return f"Your phone hasn't allowed that yet, {user}. Open me from its home screen, and tap Turn on alerts."
+        if kind in self.off:
+            return f"Alerts on your {called} are off, {user}. Say, send my alerts to my {called}."
+        if not any(_kind(p) == kind for p in self.phone.phones):
+            return f"No {called} is connected yet, {user}. Say connect my {called} first."
+        if kind == "pad" and self.first != "pad" and self._phones():
+            return f"They go to your phone, {user}. Say, send my alerts to my {called}, if you'd rather have them there."
+        return f"Your {called} hasn't allowed that yet, {user}. Open me from its home screen, and tap Turn on alerts."
 
-    def _switch(self, on: bool):
+    def _switch(self, kind: str, on: bool):
         with self.phone._lock:
-            self.on = on
+            self.off = self.off - {kind} if on else self.off | {kind}
+            if on:
+                self.first = kind
+            elif self.first == kind:
+                self.first = "phone"
             if self.phone.host:
                 self.phone._save()

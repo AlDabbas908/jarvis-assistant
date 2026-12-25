@@ -37,7 +37,8 @@ def test_a_release_is_whole_and_holds_only_what_he_needs(made, tmp_path):
     tops = {n.split("/")[0] for n in names}
     assert tops <= {"jarvis", "installer", ".release", "config.yaml", "notes.example.md", "requirements.txt", "run_jarvis.bat", "run_jarvis.command", "release.json",
                     "LICENSE", "NOTICE.md", "THIRD_PARTY.md"}
-    assert not [n for n in names if n.endswith((".shortcut", ".bak", ".pyc")) or "test" in n.split("/")[0]]
+    assert not [n for n in names if n.endswith((".bak", ".pyc")) or "test" in n.split("/")[0]]
+    assert {"jarvis/hud/static/phone/jarvis.shortcut", "jarvis/hud/static/phone/jarvis-car.shortcut"} <= names
     assert (tmp_path / "config.yaml").read_bytes() == (tmp_path / ".release/config.yaml").read_bytes()
     bat = (tmp_path / "run_jarvis.bat").read_bytes()
     assert bat.count(b"\r\n") == bat.count(b"\n")

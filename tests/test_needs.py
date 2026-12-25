@@ -219,3 +219,18 @@ def test_only_a_connected_phone_sees_the_day(phone):  # noqa: F811
     assert ask(phone, "GET", "/api/day", **{**key, "Tailscale_User_Login": "friend@example.com"})[0] == 403 and not gone
     assert json.loads(ask(phone, "GET", "/api/day", **key)[1]) == {"next": None}
     assert json.loads(ask(phone, "POST", "/api/skip", {"key": "x"}, **key)[1]) == {"ok": True} and gone == ["x"]
+
+
+def test_the_day_by_the_hour_for_a_wide_page(tmp_path, monkeypatch):
+    assert needs(tmp_path, monkeypatch).today() is None
+    n = needs(tmp_path, monkeypatch)
+    day = NOW.replace(hour=0, minute=0)
+    event = lambda title, a, b, where="", whole=False: {"title": title, "start": a.isoformat(), "end": b.isoformat(), "all_day": whole, "where": where}
+    h = timedelta(hours=1)
+    n.events = lambda: [event("Later", NOW + 2 * h, NOW + 3 * h), event("Now on", NOW - h / 2, NOW + h / 2, "Room 9"), event("Over", NOW - 2 * h, NOW - h), event("Sports day", day, day + 24 * h, whole=True),
+                        event("After", NOW + h, NOW + 2 * h)]
+    n.brain.reminders = NS(coming=lambda: [NS(kind="reminder", at=NOW + h * 1.5, what="call Omar"), NS(kind="timer", at=NOW + h, what="eggs"),
+                                                        NS(kind="reminder", at=NOW + 48 * h, what="another day")])
+    got = n.today()
+    assert [(x["title"], x["when"]) for x in got] == [("Sports day", "now"), ("Over", "past"), ("Now on", "now"), ("After", "next"), ("Call Omar", "later"), ("Later", "later")]
+    assert got[0]["at"] == "" and got[2]["where"] == "Room 9" and got[2]["at"] == f"{NOW - h / 2:%H:%M}" and got[4]["to"] == ""

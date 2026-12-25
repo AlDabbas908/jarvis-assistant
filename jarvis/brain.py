@@ -4426,6 +4426,9 @@ class Brain:
         elif self.away_speaker:
             parts.append("This request came from the user's phone, so they are probably not at the computer: they hear you and read your answer there. "
                          "Anything you open or play still happens on the computer.")
+            if getattr(self.away_speaker, "driving", False):
+                parts.append("They are driving and only hear you. Answer in one or two short sentences, the most important first, with no lists, links or tables, and never "
+                             "send them to a screen: offer to show it later. Ask at most one short question, one that a few words answer.")
         if self.memory:
             parts.append(self.memory.about(text))
         if self.focus:

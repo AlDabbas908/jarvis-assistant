@@ -653,7 +653,7 @@ def _drop_profiles(b, ids):
 
 
 def _phone_rows(phone):
-    return [_row(_id(p["key"]), p.get("name") or "A phone", p.get("since", "")) for p in phone.phones]
+    return [_row(_id(p["key"]), (p.get("name") or "A phone") + (", in the car" if p.get("car") else ", its button" if p.get("button") else ""), p.get("since", "")) for p in phone.phones]
 
 
 def _workspace(b) -> Path:
@@ -790,7 +790,7 @@ KINDS = (
     K("friends", "in", "Friends' Jarvises", "Who is connected with you, the keys to that, and what you've asked or sent each other that isn't settled yet.", "friend_talk", (".jarvis_friends.json", ".jarvis_friend_asks.json", ".jarvis_friend_tricks.json"),
       lambda t: [_row(id, name, _day(datetime.fromtimestamp(since).isoformat())) for id, name, since in t.rows()], lambda t, ids: t.forget(ids), lambda t: t.forget_all(), unit="friend",
       note="They can't reach me any more, nor I them.", ask="Disconnect?"),
-    K("phones", "in", "Your phone", "Which phones may talk to me.", "phone", (".jarvis_phone.json",), _phone_rows, None, lambda p: p.disconnect(), unit="phone",
+    K("phones", "in", "Your phone and iPad", "Which of them may talk to me.", "phone", (".jarvis_phone.json",), _phone_rows, None, lambda p: p.disconnect(), unit="phone",
       note="No phone can reach me until you connect one again.", ask="Disconnect?", every=False),
 )
 BY_KEY = {k.key: k for k in KINDS}

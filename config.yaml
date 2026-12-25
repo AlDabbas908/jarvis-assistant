@@ -516,10 +516,12 @@ playlists:
 # listens until you connect one. "Disconnect my phone" locks it out at once.
 # Once you tap "Turn on alerts" there, reminders, timers and heads-ups go to the phone when you're away from the computer.
 # Apple or Google passes them on without being able to read them.
-# "Set up my iPhone button" lets you call him with one press.
+# "Set up my iPhone button" lets you call him with one press, and "set yourself up in my car" lets you ask Siri for him in CarPlay.
+# "Connect my iPad" does the same for an iPad, beside the phone, with your day and his jobs on it too.
 phone:
   enabled: true
   alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
+  car_voice: true         # false = in the car, Siri reads his answers. For a car in which you don't hear him
 
 # Pipelines: tasks Jarvis has learned from you. Once the same kind of PC or Outlook task has worked
 # a few times he saves how it's done, so next time it's quicker and done your way. Fixed steps then run

@@ -19,10 +19,19 @@ and the weather.
 |---|---|
 | "Connect my phone" | Shows the code. It works once, for ten minutes |
 | "Set up my iPhone button" | Opens the steps for it on your phone |
-| "Is my phone connected?" | Says which phones can reach him |
-| "Disconnect my phone", "I lost my phone" | Locks out every phone at once |
+| "Set yourself up in my car" | Opens the steps for CarPlay on your iPhone |
+| "Use Siri's voice in the car", "use your own voice in the car" | Who reads his answers there |
+| "Is my phone connected?" | Says which phones and iPads can reach him |
+| "Disconnect my phone", "I lost my phone" | Locks out every phone at once. An iPad stays connected, and he says so. "Disconnect all my phones" ends that too |
+| "Connect my iPad", "disconnect my iPad" | The same for an iPad, without touching the phone |
 | "Test my phone alerts" | Sends one now |
 | "Stop sending alerts to my phone", "send my alerts to my phone" | Switches them off and on |
+
+**On an iPad:** say "connect my iPad" and scan the code with it, next to your phone or without one. There is room there, so
+he stands large in the middle, with your day by the hour and the weather on one side, and what needs you, his jobs and what
+he has done today on the other. Held upright, it is all on one side. Tap him and talk, or just type if it has a keyboard; Esc
+stops him. "Keep the screen on" is for an iPad that stands beside you. In a narrow window beside another app it looks as on
+the phone. The iPhone button and the car below are for a phone only.
 
 **One press on an iPhone:** press the Action button, or double tap the back of the phone, and say what you want. He
 answers in his own voice, and listens again if he asked you something. The page offers to set it up: it gives you a key
@@ -31,11 +40,19 @@ he says so and sends it as an alert, or leaves it on his page if alerts are off.
 (in English), so he can't correct names by ear as he does on the page. "Siri, Jarvis" runs it too. The key does nothing
 else, a new one ends the last, and "disconnect my phone" ends them all.
 
+**In the car:** say "Hey Siri, talk to Jarvis", wait for "Yes?", and ask. It works through CarPlay, or with the iPhone in a
+holder. He answers through the car's speakers in a sentence or two, listens again if he asked you something, and says so
+every now and then when something takes longer. "Set yourself up in my car" opens the steps on the iPhone: a key to paste,
+an Apple shortcut to add, and a first try before you drive, as the iPhone asks then what the shortcut may use. The computer
+and Tailscale have to be on. Siri may run it while the iPhone is locked, so whoever has your phone in their hand could use it
+too: "disconnect my phone" ends it.
+
 **Alerts:** open him from the home screen and tap "Turn on alerts". From then on, what he would have said by himself goes
 to your phone when you have left the computer, and he doesn't say it to an empty room: timers, reminders, events about to
 start, schoolwork that is due, an email you asked him to watch for, and research or a skill that is done. You have left
 when the mouse and keyboard have been still for five minutes, the computer is locked, or you last spoke to him from the phone. If
-you use more than one phone, it goes to the last one you used. An alarm sounds at the computer as well, as a phone on
+you use more than one phone, it goes to the last one you used. With an iPad as well, it goes to the phone, and to the iPad only if that
+can't be reached. "Send my alerts to my iPad" turns that round. An alarm sounds at the computer as well, as a phone on
 silent wakes nobody. What someone writes on WhatsApp isn't sent, as your phone has told you already.
 
 Apple (or Google, on Android) passes each alert on, encrypted on your computer so that only your phone can read it. They

@@ -1,9 +1,12 @@
-"""Makes the iPhone shortcut that calls Jarvis with one press (jarvis/phone_button.py).
+"""Makes the iPhone shortcuts that call Jarvis: with one press (jarvis/phone_button.py), and through Siri in the car (jarvis/phone_car.py).
 
 An iPhone only takes a shortcut that Apple's own tool has signed, which runs on a Mac:
 
     python tools/make_shortcut.py Jarvis-unsigned.shortcut
     shortcuts sign --mode anyone --input Jarvis-unsigned.shortcut --output jarvis/hud/static/phone/jarvis.shortcut
+
+    python tools/make_shortcut.py car Jarvis-car-unsigned.shortcut
+    shortcuts sign --mode anyone --input Jarvis-car-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-car.shortcut
 
 It holds nothing private: the address and the key are asked for when it is added to the phone."""
 import plistlib
@@ -52,12 +55,47 @@ def when(group: int, result: dict, there: bool):
     block("conditional", group, 0, WFInput={"Type": "Variable", "Variable": only(result)}, WFCondition=100 if there else 101)
 
 
-def build() -> dict:
+def keep(name: str, result: dict):
+    """Give a result a name, so a later round of the loop has it too."""
+    do("setvariable", WFVariableName=name, WFInput=only(result))
+
+
+def kept(name: str) -> dict:
+    return {"Type": "Variable", "VariableName": name}
+
+
+def when_it_is(group: int, name: str, word: str):
+    block("conditional", group, 0, WFInput={"Type": "Variable", "Variable": only(kept(name))}, WFCondition=4, WFConditionalActionString=word)
+
+
+def otherwise(group: int):
+    block("conditional", group, 1)
+
+
+def end(group: int):
+    block("conditional", group, 2)
+
+
+def begin() -> tuple[dict, dict]:
+    """The address, and what goes with everything that is sent there."""
     actions.clear()
     given = do("gettext", "Text", WFTextActionText="")
     given = do("detect.dictionary", "Dictionary", WFInput=only(given))
     at, key = value("at", given), value("key", given)
-    who = {"Authorization": text("Bearer ", key), "Origin": text(at)}  # Origin: Jarvis takes nothing that doesn't say where it is from
+    return at, {"Authorization": text("Bearer ", key), "Origin": text(at)}  # Origin: Jarvis takes nothing that doesn't say where it is from
+
+
+def whole(name: str) -> dict:
+    return {"WFWorkflowName": name, "WFWorkflowActions": list(actions), "WFWorkflowClientVersion": "2607.0.3", "WFWorkflowHasOutputFallback": False,
+            "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
+            "WFWorkflowIcon": {"WFWorkflowIconGlyphNumber": 59446, "WFWorkflowIconStartColor": 4274264319},
+            "WFWorkflowImportQuestions": [{"ActionIndex": 0, "Category": "Parameter", "ParameterKey": "WFTextActionText", "DefaultValue": "",
+                                           "Text": "Paste what you copied on Jarvis's page. It lets this shortcut, and nothing else, reach him."}],
+            "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowTypes": []}
+
+
+def build() -> dict:
+    at, who = begin()
 
     block("repeat.count", 1, 0, WFRepeatCount=8)
     heard = do("dictatetext", "Dictated Text", WFSpeechLanguage="en-US", WFDictateTextStopListening="After Pause")
@@ -74,14 +112,43 @@ def build() -> dict:
     do("exit")
     block("conditional", 3, 2)
     block("repeat.count", 1, 2)
-    return {"WFWorkflowName": "Jarvis", "WFWorkflowActions": list(actions), "WFWorkflowClientVersion": "2607.0.3", "WFWorkflowHasOutputFallback": False,
-            "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
-            "WFWorkflowIcon": {"WFWorkflowIconGlyphNumber": 59446, "WFWorkflowIconStartColor": 4274264319},
-            "WFWorkflowImportQuestions": [{"ActionIndex": 0, "Category": "Parameter", "ParameterKey": "WFTextActionText", "DefaultValue": "",
-                                           "Text": "Paste what you copied on Jarvis's page. It lets this shortcut, and nothing else, reach him."}],
-            "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowTypes": []}
+    return whole("Jarvis")
+
+
+def build_car() -> dict:
+    """Siri runs it, so "Ask for Input" is asked and answered by voice, where "Dictate Text" wants the phone's own screen. Jarvis says
+    what comes next: "ask" (he wants an answer), "wait" (there is more to come) or "end"."""
+    at, who = begin()
+    keep("Next", do("gettext", "Text", WFTextActionText="ask"))
+    block("repeat.count", 1, 0, WFRepeatCount=60)
+    when_it_is(2, "Next", "ask")
+    keep("Said", do("ask", "Provided Input", WFAskActionPrompt="Yes?", WFInputType="Text"))
+    end(2)
+    got = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/press"), WFHTTPMethod="POST", ShowHeaders=True, WFHTTPHeaders=table(**who),
+             WFHTTPBodyType="JSON", WFJSONValues=table(text=text(kept("Said")), next=text(kept("Next"))))
+    got = do("detect.dictionary", "Dictionary", WFInput=only(got))
+    when(3, value("voice", got), True)
+    sound = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/voice"), WFHTTPMethod="GET", ShowHeaders=True, WFHTTPHeaders=table(**who))
+    do("playsound", WFInput=only(sound))
+    otherwise(3)
+    say = value("say", got)
+    when(4, say, True)
+    do("speaktext", WFText=text(say), WFSpeakTextWait=True)
+    end(4)
+    end(3)
+    then = value("next", got)
+    when(5, then, False)  # it wasn't Jarvis who answered
+    do("speaktext", WFText="I couldn't reach Jarvis.", WFSpeakTextWait=True)
+    do("exit")
+    end(5)
+    keep("Next", then)
+    when_it_is(6, "Next", "end")
+    do("exit")
+    end(6)
+    block("repeat.count", 1, 2)
+    return whole("Talk to Jarvis")
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1], "wb") as f:
-        plistlib.dump(build(), f, fmt=plistlib.FMT_BINARY)
+    with open(sys.argv[-1], "wb") as f:
+        plistlib.dump(build_car() if sys.argv[1] == "car" else build(), f, fmt=plistlib.FMT_BINARY)

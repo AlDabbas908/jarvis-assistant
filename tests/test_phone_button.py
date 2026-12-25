@@ -126,7 +126,7 @@ def test_what_takes_long_is_finished_and_follows(jarvis, monkeypatch, alerts):  
     p, go_on, sent = jarvis.brain.phone, threading.Event(), []
     key = button(p, jarvis.key)
     monkeypatch.setattr(pb, "PATIENCE", 0.3)
-    p.alerts.ready, p.alerts.send = lambda: alerts, lambda text, short="": sent.append(short) or True
+    p.alerts.ready, p.alerts.send = lambda *_: alerts, lambda text, short="", **_: sent.append(short) or True
     done = threading.Event()
 
     def answer(text, sound):

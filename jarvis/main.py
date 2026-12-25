@@ -2673,6 +2673,9 @@ def _open_the_line(brain, speaker, bus, announce, transcribe=None, notes=None):
     phone.answer = _phone_answers(brain, phone.speaker, bus, transcribe, notes)
     phone.alerts.left = lambda: _gone(brain)
     phone.button.asks = lambda: _still_asking(brain) or bool(brain.actions and brain.actions.awaiting())
+    phone.car.own_voice = lambda: bool((brain.cfg.raw.get("phone") or {}).get("car_voice", True))
+    if getattr(brain, "settings", None):
+        phone.car.set_voice = lambda own: brain.settings.change("phone.car_voice", own)
     taps.append(phone.tap)
     phone.start()
 

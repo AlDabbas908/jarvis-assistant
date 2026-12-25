@@ -276,6 +276,31 @@ class Needs:
         """{"next", "needs", "weather"}, each None when there is nothing to go by."""
         return {"next": self._next(), "needs": self.picture(), "weather": self._weather()}
 
+    def today(self) -> list[dict] | None:
+        """Today by the hour, for a page with room for it: the calendar, the lessons and the reminders, what is in two of them once.
+        "when" is "past", "now", "next" or "later". None if none of it could be read."""
+        now, t, found = self.now(), self._toddle(), []
+        events = self.events()
+        for e in events or []:
+            found.append((datetime.fromisoformat(e["start"]), datetime.fromisoformat(e["end"]), e["title"], e.get("where") or "", bool(e["all_day"])))
+        try:
+            for x in t.lessons(now.date(), wait=False) if t else []:
+                a, b = x["start"].replace(tzinfo=None), (x.get("end") or x["start"]).replace(tzinfo=None)
+                if not any(a == o[0] and not o[4] for o in found) and not corrections.leaves_out(x["subject"]):
+                    found.append((a, b, x["subject"], x["room"] or "", False))
+        except Exception as e:
+            print(f"[needs] lessons: {e}")
+        reminders = getattr(self.brain, "reminders", None)
+        found += [(r.at, r.at, r.what[:1].upper() + r.what[1:], "", False) for r in (reminders.coming() if reminders else []) if r.kind == "reminder" and r.what and r.at.date() == now.date()]
+        if events is None and t is None and not found:
+            return None
+        out, ahead = [], False
+        for a, b, title, where, whole in sorted(found, key=lambda x: (not x[4], x[0])):
+            state = "now" if whole or a <= now < b else "past" if a <= now else "later" if ahead else "next"
+            ahead = ahead or state == "next"
+            out.append({"at": "" if whole or a.date() != now.date() else _hour(a), "to": _hour(b) if b > a and not whole else "", "title": title, "where": where, "when": state})
+        return out
+
     def _next(self) -> dict | None:
         now, t, out, tomorrow = self.now(), self._toddle(), [], []
         events = self.events()

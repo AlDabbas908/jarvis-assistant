@@ -30,7 +30,7 @@ from jarvis import release  # noqa: E402
 
 TAKEN = ("jarvis/", "config.yaml", "notes.example.md", "requirements.txt", "run_jarvis.bat", "run_jarvis.command", "LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE", "NOTICE.md",
          "THIRD_PARTY.md", "THIRD_PARTY_LICENSES.md", "installer/windows.txt", "installer/windows-nvidia.txt", "installer/mac.txt", "installer/mac-intel.txt", "installer/mac/Remove Jarvis.command")
-LEFT_OUT = re.compile(r"(?:^|/)\.|\.bak$|~$|^jarvis/hud/static/phone/jarvis\.shortcut$")  # the last was signed on one person's Mac
+LEFT_OUT = re.compile(r"(?:^|/)\.|\.bak$|~$")
 WHEN = (2026, 1, 1, 0, 0, 0)  # every file's date in a zip, so that the same files make the same zip
 # uv, which fetches Python and the packages. From PyPI, and only the files whose hashes are in uv.json.
 UV_FILES = {"windows": "win_amd64", "mac": "macosx_11_0_arm64", "mac-intel": "macosx_10_12_x86_64"}

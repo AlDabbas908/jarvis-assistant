@@ -247,6 +247,8 @@ PAGES = (
           tuple((c, n.capitalize()) for c, n in style.COLOURS.items()) + tuple((c, n.capitalize()) for n, c in style.MORE_COLOURS.items()),
           default="gold", clean=style.a_colour, apply=_colour, names=r"usual colou?r"),
         S("hud.form", "Shape", "", "choice", (("sphere", "Sphere"), ("figure", "Standing figure")), default="sphere", apply=_on_stage("form"), names=r"usual (?:shape|form)"),
+        S("phone.car_voice", "His own voice in the car", "Off, Siri reads his answers. For a car in which you don't hear him.", default=True, apply=AT_ONCE, there=_has("phone.car.ready"),
+          names=r"(?:your |his )?(?:own )?voice in (?:the|my) car"),
     ), r"name and style|style|voice and look|look"),
     Page("voice", "Listening", "When he listens, and how long he waits for you.", (
         S("voice.input_mode", "Talk to him by", "", "choice", (("wakeword", "Saying his name"), ("push_to_talk", "Pressing Enter"), ("text", "Typing only")), names=r"input mode"),

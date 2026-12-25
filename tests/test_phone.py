@@ -510,3 +510,97 @@ def test_the_code_has_what_cameras_look_for():
     assert rows[6][8:n - 8] == ("10" * n)[:n - 16]
     with pytest.raises(ValueError):
         qr("x" * 107)
+
+
+# ---------- an iPad next to the phone ----------
+MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15"  # what an iPad says it is
+
+
+def with_ipad(p):
+    phone = connected(p)
+    said = p.handle("connect my iPad")
+    assert "Tailscale on your iPad" in said and p.stage.card["title"] == "Your iPad" and "on your iPad" in p.stage.card["text"]
+    status, body, _ = ask(p, "POST", "/api/pair", {"code": code_of(p), "device": "iPad"}, User_Agent=MAC)
+    assert status == 200 and "disconnect my iPad" in p.stage.card["text"]
+    return phone, {"Authorization": "Bearer " + json.loads(body)["key"]}
+
+
+def test_an_ipad_and_a_phone_are_both_let_in(phone):
+    keys = with_ipad(phone)
+    assert [ask(phone, "GET", "/api/state", **k)[0] for k in keys] == [200, 200]
+    assert phone.handle("is my iPad connected?") == "Yes, sir, your iPad and your iPhone. Nobody else can reach me."
+    assert phone.handle("which devices can reach you") is None and "your iPhone and your iPad" in phone.handle("which phones are connected")
+
+
+@pytest.mark.parametrize("said,left", [("disconnect my iPad", [200, 401]), ("I lost my phone", [401, 200]), ("disconnect my phone", [401, 200]), ("someone stole my iPad", [200, 401])])
+def test_each_is_locked_out_without_the_other(phone, said, left):
+    keys = with_ipad(phone)
+    code = phone.new_code(again=phone.phones[0]["key"])
+    answer = phone.handle(said)
+    assert [ask(phone, "GET", "/api/state", **k)[0] for k in keys] == left and "still can" in answer and phone.net.web
+    assert ask(phone, "POST", "/api/pair", {"code": code})[0] == 401  # nor does a code it still had let it back in
+
+
+def test_both_at_once(phone):
+    with_ipad(phone)
+    assert phone.handle("disconnect my phone and my iPad") == "Done, sir. No phone can reach me any more."
+    assert phone.phones == [] and phone.server is None
+
+
+def test_a_phones_button_goes_with_the_phone(phone):
+    with_ipad(phone)
+    phone.button.new_key(next(p["key"] for p in phone.phones if p["name"] == "iPhone"))
+    phone.disconnect("phone")
+    assert [p["name"] for p in phone.phones] == ["iPad"]
+
+
+@pytest.mark.parametrize("what,left", [("phone", ["iPad"]), ("iPad", ["iPhone"])])
+def test_what_did_not_say_what_it_is_goes_with_either(phone, what, left):
+    with_ipad(phone)
+    ask(phone, "POST", "/api/pair", {"code": phone.new_code()}, User_Agent=MAC)
+    phone.disconnect(what)
+    assert [p["name"] for p in phone.phones] == left
+
+
+def test_a_lost_phone_cannot_stay_in_as_an_ipad(phone):
+    key, _ = with_ipad(phone)
+    code = json.loads(ask(phone, "POST", "/api/again", {}, **key)[1])["code"]
+    got = json.loads(ask(phone, "POST", "/api/pair", {"code": code, "device": "iPad"}, User_Agent=MAC)[1])["key"]
+    phone.handle("I lost my phone")
+    assert not phone.knows(got) and [p["name"] for p in phone.phones] == ["iPad"]
+
+
+def test_all_my_phones_is_everything(phone):
+    with_ipad(phone)
+    phone.handle("disconnect all my phones")
+    assert phone.phones == [] and phone.server is None
+
+
+def test_asking_about_an_ipad_that_isnt_there(phone):
+    key = connected(phone)
+    assert phone.handle("disconnect my iPad") == "No iPad can reach me, sir. Your iPhone still can."
+    assert phone.handle("is my iPad connected") == "No, sir. Only your iPhone. Say connect my iPad to change that."
+    assert ask(phone, "GET", "/api/state", **key)[0] == 200
+
+
+def test_the_home_screen_codes_of_two_devices_do_not_end_each_other(phone):
+    keys = with_ipad(phone)
+    codes = [json.loads(ask(phone, "POST", "/api/again", {}, **k)[1])["code"] for k in keys]
+    assert [ask(phone, "POST", "/api/pair", {"code": c})[0] for c in codes] == [200, 200]
+
+
+@pytest.mark.parametrize("agent,says,name", [(MAC, "iPad", "iPad"), (MAC, None, "browser"), (MAC, "<b>", "browser"), ("Mozilla/5.0 (iPhone; CPU iPhone OS 27_1)", "iPad", "iPhone"),
+                                             ("Mozilla/5.0 (Linux; Android 16; SM-X710) Safari/537.36", None, "tablet"), ("Mozilla/5.0 (Linux; Android 16; Pixel 10) Mobile Safari/537.36", None, "phone")])
+def test_what_a_device_is_called(agent, says, name):
+    assert ph.device(agent, says) == name
+
+
+def test_the_wide_page_gets_his_jobs_too(phone):
+    key = connected(phone)
+    phone.stage.task = {"title": "Booking a court", "state": "working", "steps": [{"label": "Open the site", "state": "done"}, {"label": "Pick the time", "state": "doing"}]}
+    phone.stage.helpers = types.SimpleNamespace(snapshot=lambda: [{"id": "x", "title": "Heat pumps", "detail": "3 pages read", "state": "running", "progress": None}])
+    phone.stage.centre = types.SimpleNamespace(done=lambda: [{"at": "12:41", "what": "Wrote an email"}])
+    assert "jobs" not in json.loads(ask(phone, "GET", "/api/day", **key)[1]) and ask(phone, "GET", "/api/day?wall=1")[0] == 401
+    got = json.loads(ask(phone, "GET", "/api/day?wall=1", **key)[1])
+    assert got == {"today": None, "done": [{"at": "12:41", "what": "Wrote an email"}], "jobs": [
+        {"title": "Booking a court", "detail": "Pick the time", "state": "running", "progress": 0.7}, {"title": "Heat pumps", "detail": "3 pages read", "state": "running", "progress": None}]}

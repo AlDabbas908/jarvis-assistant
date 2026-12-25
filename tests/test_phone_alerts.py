@@ -357,3 +357,51 @@ def test_someone_at_the_mac_is_told_there(linked):  # noqa: F811
         w.mac.used = w.t
         w.go(50)
     assert [c for c, _ in w.said] == ["mac"]
+
+
+# ---------- an iPad next to the phone ----------
+def with_ipad(p):
+    first, a, _ = allowed(p)
+    second, b, post = allowed(p, handset=Handset("two"))
+    next(x for x in p.phones if x["push"]["to"].endswith("two"))["name"] = "iPad"
+    post.sent.clear()
+    return a, b, post, second
+
+
+def test_the_phone_comes_before_an_ipad_even_when_that_was_used_last(phone):
+    a, b, post, key = with_ipad(phone)
+    phone.in_use(key["Authorization"].split()[1])
+    phone.alerts.send("one")
+    assert (post.words(a), post.words(b)) == (["one"], [])
+    post.answer = lambda url: (0, "") if url.endswith("one") else (201, "")
+    assert phone.alerts.send("two") and post.words(b) == ["two"]
+
+
+def test_an_ipad_by_voice(phone, tmp_path):
+    a, b, post, _ = with_ipad(phone)
+    said = phone.alerts.handle
+    assert "Only when I can't get one to your phone" in said("are my alerts on for my iPad?")
+    assert said("send me a test alert on my iPad").endswith("on your iPad now.") and post.words(a) == [] and len(post.words(b)) == 1
+    assert "go to your iPad" in said("send my alerts to my iPad")
+    phone.alerts.send("one")
+    assert post.words(a) == [] and post.words(b)[-1] == "one" and line(tmp_path).alerts.first == "pad"
+    assert "send them to your phone" in said("stop sending alerts to my iPad")
+    phone.alerts.send("two")
+    assert post.words(a) == ["two"] and phone.alerts.ready() and line(tmp_path).alerts.off == {"pad"}
+    assert "say them here" in said("stop sending alerts to my phone") and not phone.alerts.ready() and not phone.alerts.on
+
+
+def test_an_ipad_is_not_asked_to_take_them_when_the_phone_does(phone):
+    connected(phone)
+    phone.phones[0]["name"] = "iPad"
+    mark = phone.phones[0]["key"]
+    assert phone.alerts.offered(mark)
+    allowed(phone)
+    assert phone.alerts.offered(mark) == "" and "send my alerts to my iPad" in phone.alerts.handle("test my iPad alerts")
+    phone.alerts.handle("send my alerts to my iPad")
+    assert phone.alerts.offered(mark)
+
+
+def test_switched_off_before_there_were_ipads_is_still_off(phone):
+    phone.alerts.load({"on": False, "key": ""})
+    assert phone.alerts.off == {"phone", "pad"} and not phone.alerts.on
