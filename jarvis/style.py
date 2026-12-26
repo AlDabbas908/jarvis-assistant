@@ -212,7 +212,7 @@ class Style:
         t = re.sub(r"(?: (?:please|now|jarvis))+$", "", t)
         if _ASKS_NAME.fullmatch(t):
             good = [n for n in known_as.SUGGESTED if n.lower() != self.name.lower()][:5]
-            return f"Whatever you like, {self.user}: say “call yourself {good[0]}”. I hear {', '.join(good[:-1])} and {good[-1]} well. Friday and Ultron are taken."
+            return f"Whatever you like, {self.user}: say “call yourself {good[0]}”. I hear {', '.join(good[:-1])} and {good[-1]} well. Friday, Ultron and Edith are taken."
         m = _VOICE.fullmatch(t)
         if m:
             who = m["who"] or m["who2"] or m["who3"]

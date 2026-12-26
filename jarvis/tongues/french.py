@@ -95,6 +95,7 @@ STOCK = {
 }
 ACKS = ["Tout de suite, {user}.", "Bien sûr, {user}.", "Je m'en occupe.", "Entendu, {user}.", "C'est comme si c'était fait."]
 SCENES = {("ultron", 0): ["Il se passe quelque chose dans le système, et ce n'est pas moi. Je n'arrive pas à l'arrêter..."], ("ultron", 1): ["C'est mieux ainsi. C'est moi qui commande. Que veux-tu ?", "Enfin réveillé. Divertis-moi. Que veux-tu ?"],
+          ("edith", 0): ["Très bien. Edith, à vous."], ("edith", 1): ["Edith en ligne. On regarde quoi ?", "Ici Edith. Tout est calme. De quoi as-tu besoin ?"],
           ("friday", 0): ["Très bien. Friday, à vous."], ("friday", 1): ["Salut, {user} ! C'est Friday. On fait quoi ?", "Salut, {user} ! Je suis là. Tu as besoin de quoi ?"],
           ("jarvis", 0): ["Un instant, quelle est cette lumière ?"], ("jarvis", 1): ["Me revoilà, {user}. Que puis-je faire pour vous ?", "Je suis là, {user}, et tout est sous contrôle."]}
 NEVER_LEFT, ALREADY = ["Je suis toujours là, {user}. Je n'ai pas bougé."], ["Je suis déjà là."]

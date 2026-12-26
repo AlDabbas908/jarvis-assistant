@@ -238,7 +238,9 @@ function show(state) {
   now.state = document.body.dataset.state = state;
   $("state").textContent = { ready: now.note || (now.two.length ? "Tap him when one of you talks" : seeing() ? vision.hint : !shot.pics.length && FOLLOW[document.body.dataset.follow]?.[now.hears ? 0 : 1] || (shot.pics.length ? now.hears ? `Tap him and ask about ${shot.pics.length > 1 ? "them" : "it"}` : `Ask about ${shot.pics.length > 1 ? "them" : "it"} below` : now.hears ? "Tap him and talk" : "Type to him below")), listening: now.two.length ? "Listening to you both" : "I'm listening. Tap when you're done", thinking: "One moment", speaking: "Tap to interrupt", lost: LOST, waking: "" }[state];
   if (state === "ready" && document.body.classList.contains("house") && !now.note && !now.two.length && !seeing() && !shot.pics.length) $("state").textContent = now.hears ? "House party. Tap him and talk" : "House party. Type to him below";
-  $("core-does").textContent = { listening: "Done talking", speaking: "Stop him and talk" }[state] || `Talk to ${document.body.dataset.character === "friday" ? "Friday" : document.body.dataset.character === "own" && him.own ? him.own.name : "Jarvis"}`;
+  const her = ["friday", "edith"].includes(document.body.dataset.character);
+  if (her) $("state").textContent = $("state").textContent.replace(/\bTap him\b/, "Tap her");
+  $("core-does").textContent = { listening: "Done talking", speaking: `Stop ${her ? "her" : "him"} and talk` }[state] || `Talk to ${document.body.dataset.character === "friday" ? "Friday" : document.body.dataset.character === "edith" ? "Edith" : document.body.dataset.character === "own" && him.own ? him.own.name : "Jarvis"}`;
   now.note = "";
 }
 const said = $("said");
@@ -834,7 +836,7 @@ async function open() {
 
 /* ---------- him ---------- */
 const GOLD = [[255, 96, 14], [255, 164, 44], [255, 236, 190]], WORK = [[255, 62, 8], [255, 138, 28], [255, 224, 160]], FAIL = [[190, 20, 20], [255, 84, 70], [255, 206, 196]],
-  ICE = [[24, 60, 190], [96, 150, 255], [224, 234, 255]], ORCHID = [[112, 34, 196], [240, 108, 186], [255, 234, 224]];
+  ICE = [[24, 60, 190], [96, 150, 255], [224, 234, 255]], ORCHID = [[112, 34, 196], [240, 108, 186], [255, 234, 224]], GREEN = [[12, 120, 70], [92, 232, 150], [232, 255, 240]];
 const still = matchMedia("(prefers-reduced-motion: reduce)"), canvas = $("holo");
 const him = { paint: Holo.mount(canvas), last: 0, born: 0, r: 0, turns: Holo.LAYERS.map((_, i) => i * 1.3), tones: GOLD.map((t) => [...t]), heard: [], flow: 20, pace: 1, chill: 0, restless: 0 };
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); him.paint = null; });
@@ -854,8 +856,8 @@ function draw(ms) {
   const voice = Math.min(1, player.loud() * 5.5), hear = st === "listening", busy = st === "thinking", breath = still.matches ? 0 : Math.sin(t * Math.PI * 2 / 5), bump = (t * 7.2) % 40;
   him.heard.unshift(Math.max(voice, hear ? Math.min(1, now.level * 9) : 0)); him.heard.length = 32;
   him.pace = ease(him.pace, busy ? 5 : voice ? 1.7 : st === "lost" ? 0.3 : 1, 2); him.chill = ease(him.chill, hear ? 1 : 0, 6); him.restless = ease(him.restless, busy ? 1 : 0, 4);
-  const own = document.body.dataset.character === "own" && him.own && him.its;
-  const want = st === "lost" ? FAIL : document.body.dataset.character === "ultron" ? ICE : document.body.dataset.character === "friday" ? ORCHID : own ? him.its : busy ? WORK : GOLD, dim = st === "lost" ? 0.45 : st === "ready" && document.body.dataset.follow === "left" ? 0.3 : 1;
+  const edith = document.body.dataset.character === "edith", own = document.body.dataset.character === "own" && him.own && him.its;
+  const want = st === "lost" ? FAIL : document.body.dataset.character === "ultron" ? ICE : document.body.dataset.character === "friday" ? ORCHID : edith ? GREEN : own ? him.its : busy ? WORK : GOLD, dim = st === "lost" ? 0.45 : st === "ready" && document.body.dataset.follow === "left" ? 0.3 : 1;
   him.tones.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, want[i][k] * dim, 4); }));
   if (!still.matches) him.turns = him.turns.map((a, i) => a + dt * him.pace * Holo.LAYERS[i].spin);
   const friday = document.body.dataset.character === "friday", wave = Float32Array.from({ length: 32 }, (_, i) => 0.24 + 0.1 * breath + (still.matches ? 0 : 0.42 * Math.exp(-((i - bump) ** 2) / 14)) + 0.95 * (him.heard[hear ? 31 - i : i] || 0));
@@ -863,7 +865,7 @@ function draw(ms) {
   him.paint({
     solid: true,  // or an Apple screen shows nothing of him
     turns: him.turns, lean: still.matches ? [0.08, 0.1] : [0.12 * Math.sin(t * 0.3), 0.16 * Math.cos(t * 0.23)], scale: 1 + 0.02 * breath + 0.05 * voice, time: still.matches ? 0 : t,
-    wave, hidden: !!(friday || own), [own ? "own" : "her"]: (friday || own) && { look: own && him.own.look, size: 1.04 * (1 + 0.018 * breath + 0.05 * voice), grow: still.matches ? 1 : Math.min(1, (ms - him.born) / 1800), light: 1.15 * (1 + 0.35 * voice), wave, voice, hear: him.chill, restless: him.restless,
+    wave, hidden: !!(friday || own || edith), [own ? "own" : edith ? "edith" : "her"]: (friday || own || edith) && { look: edith ? "glasses" : own && him.own.look, size: 1.04 * (1 + 0.018 * breath + 0.05 * voice), grow: still.matches ? 1 : Math.min(1, (ms - him.born) / 1800), light: 1.15 * (1 + 0.35 * voice), wave, voice, hear: him.chill, restless: him.restless,
       time: t % 1000, flow: him.flow, tones: { low: him.tones[0], mid: him.tones[1], high: him.tones[2], cool: [124, 200, 255] } },
     grown: still.matches ? 1 : Math.min(1, (ms - him.born) / 1800), rim: him.chill, chill: him.chill, restless: him.restless, focus: 0, focused: 0,
     tones: { low: him.tones[0], mid: him.tones[1], high: him.tones[2], cool: [124, 200, 255] },

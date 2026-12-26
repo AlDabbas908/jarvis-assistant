@@ -14,7 +14,7 @@ from .own_name import _ASKS, _GREETING, _HEY, NAME
 from .plain_words import WORDS
 
 # Names that mean someone or something else here, or that would call another machine as well.
-TAKEN = {"friday": "Friday is the other assistant here", "ultron": "Ultron is the other one here", "claude": "Claude is one of those who answer for me",
+TAKEN = {"friday": "Friday is the other assistant here", "ultron": "Ultron is the other one here", "edith": "Edith is one of us here", "claude": "Claude is one of those who answer for me",
          "chatgpt": "ChatGPT is one of those who answer for me"}
 OTHER_MACHINES = {"alexa": "an Echo", "computer": "an Echo set to that name", "echo": "an Echo set to that name", "siri": "an iPhone or a Mac", "google": "a Google speaker",
                   "cortana": "an older Windows PC", "bixby": "a Samsung phone", "gemini": "a phone with Gemini"}

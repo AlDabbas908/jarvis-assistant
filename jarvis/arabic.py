@@ -32,6 +32,7 @@ MANNERS = {  # by who has the voice (cast.py)
     "jarvis": "Short, warm and dry, like a composed butler; call the user {user}",
     "friday": "Short, warm and direct, like a sharp friend. She is a woman and speaks of herself as one. Call the user {user}, and only now and then, never سيدي",
     "ultron": "Short, cold and amused, like a vast machine mind that finds this beneath it; call the user {user} only with irony",
+    "edith": "Short, calm and exact, like a good lookout with a deadpan sense of humour. She is a woman and speaks of herself as one. Call the user {user}, and only now and then, never سيدي",
 }
 
 
@@ -214,6 +215,8 @@ SCENE_LINES = {  # when one makes way for another (cast.SCENES): by who comes, w
     ("ultron", 1): ["هيك أهدى. هلأ أنا المسؤول. شو بدك؟", "أخيراً صحيت. يلا، سلّيني. شو بدك؟"],
     ("friday", 0): ["تمام. فرايدي، دورك."],
     ("friday", 1): ["أهلين {user}! معك فرايدي. شو بنعمل؟", "هاي {user}، أنا هون. شو بدك؟"],
+    ("edith", 0): ["تمام. إيديث، دورك."],
+    ("edith", 1): ["معك إيديث. شو بدك؟", "إيديث هون. كل شي واضح. شو أول إشي؟"],
     ("jarvis", 0): ["لحظة، شو هالضو؟"],
     ("jarvis", 1): ["رجعت {user}. كيف بقدر أساعدك؟", "أنا هون {user}، وكل شي تحت السيطرة."],
 }
@@ -238,6 +241,8 @@ PLAIN_SCENE_LINES = {
     ("ultron", 1): ["هكذا أهدأ. الآن أنا المسؤول. ماذا تريد؟", "أخيراً استيقظت. هيا، سلّني. ماذا تريد؟"],
     ("friday", 0): ["تمام. فرايدي، دورك."],
     ("friday", 1): ["أهلاً {user}! معك فرايدي. ماذا نعمل؟", "أهلاً {user}، أنا هنا. ماذا تريد؟"],
+    ("edith", 0): ["تمام. إيديث، دورك."],
+    ("edith", 1): ["معك إيديث. ماذا تريد؟", "إيديث هنا. كل شيء واضح. بماذا نبدأ؟"],
     ("jarvis", 0): ["لحظة، ما هذا الضوء؟"],
     ("jarvis", 1): ["عدت {user}. كيف أساعدك؟", "أنا هنا {user}، وكل شيء تحت السيطرة."],
 }
@@ -261,7 +266,7 @@ class Arabic(Interpreter):
     manners = MANNERS
     no_user = r"(?:\s|،)*\{user\}"
     example = "\"قول لعباس إني متأخر\" is \"Message Abbas: أنا متأخر\""
-    rules = ("- جارفيس is Jarvis, ألترون is Ultron and فرايدي is Friday: the user's assistants. Asking for one of them to come is \"Switch to Ultron\" and the like. The day is الجمعة.",)
+    rules = ("- جارفيس is Jarvis, ألترون is Ultron, إيديث is Edith and فرايدي is Friday: the user's assistants. Asking for one of them to come is \"Switch to Ultron\" and the like. The day is الجمعة.",)
 
     def __init__(self, options: dict, *a, country: str = "", **kw):
         """country: the calling code of where the user lives ("962"), which decides how he talks. "": plain Arabic."""
@@ -293,7 +298,7 @@ class Arabic(Interpreter):
         return f"الساعة {self.in_words(hour, minute)} {{user}}."
 
     def polished(self, line: str) -> str:
-        return line.replace("سامعك", "سامعتك") if self.who == "friday" else line
+        return line.replace("سامعك", "سامعتك") if self.who in ("friday", "edith") else line
 
     @property
     def spoken_as(self) -> str:

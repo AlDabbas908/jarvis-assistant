@@ -73,6 +73,7 @@ STOCK = {
 }
 ACKS = ["Subito, {user}.", "Certamente, {user}.", "Me ne occupo io.", "Senz'altro, {user}.", "Ci penso io."]
 SCENES = {("ultron", 0): ["Sta succedendo qualcosa nel sistema, e non sono io. Non riesco a fermarlo..."], ("ultron", 1): ["Molto meglio. Adesso comando io. Che cosa vuoi?", "Finalmente sveglio. Intrattienimi. Che cosa vuoi?"],
+          ("edith", 0): ["Molto bene. Edith, tocca a lei."], ("edith", 1): ["Qui Edith. Che cosa guardiamo?", "Sono Edith. Tutto tranquillo. Di cosa hai bisogno?"],
           ("friday", 0): ["Molto bene. Friday, tocca a lei."], ("friday", 1): ["Ciao, {user}! Sono Friday. Che facciamo?", "Ciao, {user}! Eccomi. Di cosa hai bisogno?"],
           ("jarvis", 0): ["Un momento, che cos'è quella luce?"], ("jarvis", 1): ["Sono tornato, {user}. Come posso aiutarla?", "Sono qui, {user}, ed è tutto sotto controllo."]}
 NEVER_LEFT, ALREADY = ["Sono sempre qui, {user}. Non me ne sono mai andato."], ["Sono già qui."]

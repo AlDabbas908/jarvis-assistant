@@ -3,33 +3,13 @@ does it.
 
 ## New in this version
 
-- **Watch together:** "Watch this with Omar" plays a video in step on both your computers. One of you pauses, and it pauses for the other too.
-- **A Minecraft server:** say "host a Minecraft server for us", and your friends come in through their own Jarvis, with nothing to set up on the router.
-- **Clean slate protocol:** he shows you what he would close, asks once, then clears your windows and the junk in your Downloads. "Undo that" brings it all back.
-- **Mods:** "Add Sodium to Minecraft". He finds it on Modrinth or Thunderstore, copies your saves first, and takes it out again when you ask.
-- **Beam it over:** "Beam this clip to Omar" sends a file of any size straight to a friend's computer.
-- **Sharing your screen:** say "I'm sharing my screen", and he covers his own and keeps private things to himself until you're done.
-- **Who's on my Wi-Fi?** He lists the devices on it by name, and can tell you when a new one joins.
-- **Tell me if the doorbell rings:** he listens for it, or for your name, while you have headphones on.
-- **Handwriting to notes:** photograph your pages on his phone page and say "type up my notes". He types them up, equations and drawings included, and files them once you say yes.
-- **What plane is that?** Ask, and he shows you the real planes above you as a hologram, with where each one came from and where it's going.
-- **Queue watcher:** say "tell me when my match is found", or a download or an export, and he tells you and buzzes your iPhone when it is.
-- **Any screenshot, old ones too:** "find the screenshot with the bus times" now searches all of them by what is written in them, without moving any. Passwords in them are never kept.
-- **Your phone as a remote:** say "use my phone as a remote", and it becomes a trackpad and keyboard for the computer, with volume and play buttons, for when you're in bed or on the couch.
-- **Walkie-talkie:** Say "talk to Omar" and he hears you from his speakers straight away, once he has allowed it. Your microphone only opens when you ask, and your screen shows it.
-- **WhatsApp by voice:** two messages to one person need one yes, "send it to Omar" counts as a yes, and "they're the same person" is remembered.
-- **Busy replies:** "Answer Omar for me when I'm gaming" sends the people you pick one WhatsApp message to say you're busy.
-- **Group projects:** "Split the work" shares out the jobs, "who owes what?" tells you where it stands, and he can remind the others.
-- **Make it an app:** a little tool he built for you gets its own icon, and you can send it to a friend.
-- **A voice you record:** read him five lines, and he speaks in your voice. It's an extra of 2 GB that stays on your computer.
-- **Take yourself apart:** he shows you what is inside him, lit up as he works.
-- **On your phone:** his page no longer gets stuck on "One moment", and two copies of him no longer get in each other's way.
-- **Fixing himself on Windows:** a fix he makes for one of his own errors can now be tested there, which always failed before.
-- **Reports:** "report a problem" now says whether it's a problem or an idea, and leaves out more of what is private.
+- **Edith:** say "Hey Edith" for a fourth assistant beside Jarvis, Friday and Ultron. She is calm and exact, with a voice of her own, and looks like a pair of glasses.
+- **Her glasses:** say "put the glasses on" on his phone page, and she labels what you point the camera at. Things only, never people, and no picture is kept.
+- **Your own Edith stays:** if you already called Jarvis or your own character Edith, that one keeps the name. "Tell Edith" is still somebody you know.
 
-These are new, and most were tried with stand-ins: not yet between two friends' real computers, with a real doorbell or in a real game, and less on a Mac.
-Anything that connects two computers directly lets each see the other's internet address, so use it with friends. They need this version too.
-He may only speak in the voice of someone who reads the lines to him themselves.
++ **From 1.2.2, if you missed it:** watching together, a Minecraft server for friends, handwriting to notes, planes above you, your phone as a remote, and more.
+
+She was tried with stand-ins, and not yet with a real phone's camera or microphone.
 Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.

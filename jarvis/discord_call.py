@@ -93,8 +93,8 @@ It is {now}.
 Your answer, and nothing else:"""
 
 # ---------- being asked, at the computer ----------
-_POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|yo|so|please|now|jarvis|friday|ultron|can you|could you|would you|will you|you can|i want you to|i need you to|i'd like you to|go ahead and|(?:come|go)(?: and)?(?! (?:in|into|on|onto|to)\b)) )+|"
-                     r"(?: (?:please|jarvis|friday|ultron|for me|thanks|thank you|now|with me|with us|too|as well|for a (?:bit|minute|second|moment)))+$")
+_POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|yo|so|please|now|jarvis|friday|ultron|edith|can you|could you|would you|will you|you can|i want you to|i need you to|i'd like you to|go ahead and|(?:come|go)(?: and)?(?! (?:in|into|on|onto|to)\b)) )+|"
+                     r"(?: (?:please|jarvis|friday|ultron|edith|for me|thanks|thank you|now|with me|with us|too|as well|for a (?:bit|minute|second|moment)))+$")
 _CALL = r"(?:(?:my|our|the|this|that) )?(?:(?:discord|voice|group|server) )*(?:call|chat|voice|vc|channel|vc call)(?: (?:on|in) discord)?"
 _JOIN = re.compile(rf"(?:join|enter|(?:hop|get|jump|come|go) (?:in|into|in to|on|onto|to)|connect to) (?:(?:me|us) (?:in|on) )?{_CALL}|join (?:me|us) on discord|"
                    rf"(?:talk|speak|say (?:hi|hello)) to my friends (?:on|in) (?:discord|{_CALL})|be in {_CALL}")

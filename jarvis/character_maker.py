@@ -70,7 +70,7 @@ _LEAD = re.compile(r"^(?:(?:so|and|ok|okay|hey|please|jarvis|can you|could you|w
 _TAIL = re.compile(r"(?: (?:please|now|for me|then|sir|jarvis))+$")
 _MAKING = r"(?:make|create|invent|design|build|add|dream up|come up with|make up|think up|i want|i need|give me)"
 _KIND = r"(?:characters?|assistants?|personas?|personality|sidekick|companion|voice assistant|ai assistant)"
-_MINE = rf"(?:(?:my|our) (?:very )?own (?:\w+ ){{0,2}}?(?:{_KIND}|jarvis|friday|ultron)|(?:a|an|one|another|some) (?:\w+ ){{0,3}}?{_KIND} (?:of (?:my|our) own|for you|like (?:you|friday|ultron)|to talk to|next to you|beside you)|(?:a|another) (?:new|fourth|custom|different|extra|brand new) {_KIND}|another {_KIND}|a fourth (?:one|assistant)|a custom {_KIND})"
+_MINE = rf"(?:(?:my|our) (?:very )?own (?:\w+ ){{0,2}}?(?:{_KIND}|jarvis|friday|ultron|edith)|(?:a|an|one|another|some) (?:\w+ ){{0,3}}?{_KIND} (?:of (?:my|our) own|for you|like (?:you|friday|ultron|edith)|to talk to|next to you|beside you)|(?:a|another) (?:new|fourth|custom|different|extra|brand new) {_KIND}|another {_KIND}|a fourth (?:one|assistant)|a custom {_KIND})"
 _SURE = re.compile(rf"{_MAKING} (?:up )?(?:me |us )?{_MINE}\b(?P<rest>.*)")
 _LIKELY = re.compile(rf"(?:make|create|invent|design|dream up|come up with|make up|think up) (?:me |us )?(?:a|an) (?:[\w'-]+ ){{0,5}}?{_KIND}\b(?P<rest>.*)")
 _ONLY = re.compile(r"(?:make|create|invent|design|make up|dream up) (?:me |us )?(?:a|my) (?:character|persona|assistant)")
@@ -184,7 +184,7 @@ class Maker:
             if _FOR_ELSEWHERE.match(m["rest"]):
                 return None
             said = t[:m.start("rest")]
-            described = re.sub(rf"\b(?:me|us|my|our|very|own|a|an|another|one|new|fourth|custom|different|extra|brand|some|of|for|you|like|to|talk|next|beside|{_MAKING}|{_KIND}|jarvis|friday|ultron)\b", " ", said).split()
+            described = re.sub(rf"\b(?:me|us|my|our|very|own|a|an|another|one|new|fourth|custom|different|extra|brand|some|of|for|you|like|to|talk|next|beside|{_MAKING}|{_KIND}|jarvis|friday|ultron|edith)\b", " ", said).split()
             return bool(described or len(m["rest"].split()) > 1)
         m = _LIKELY.fullmatch(t)
         return True if m and _ABOUT_IT.search(m["rest"]) and not _NOT_THIS.search(head) else None

@@ -914,7 +914,7 @@ def _left(brain: Brain, text: str, bus):
 
 
 def _change_places(brain: Brain, reply, started, speaker, bus, entry: dict, clock):
-    """Jarvis, Friday, Ultron or the user's own character makes way for another (see cast.py): one says a last word, or is cut off in it, there is
+    """Jarvis, Friday, Ultron, Edith or the user's own character makes way for another (see cast.py): one says a last word, or is cut off in it, there is
     a scene on the HUD, and the other speaks in a voice of their own."""
     who = reply.details["to"]
     bus.publish("state", state="speaking", text="")
@@ -1259,7 +1259,7 @@ def _load_ears(brain: Brain, mode: str, notes=None):
 
 
 # What is listened for beside "Hey Jarvis" when one of them is there from the start, with Ultron as he comes out when said fast.
-WAKE_TOO = {"friday": ["hey friday"], "ultron": ["hey ultron", "hey ultra on", "hey altron", "hey ultran"]}
+WAKE_TOO = {"friday": ["hey friday"], "ultron": ["hey ultron", "hey ultra on", "hey altron", "hey ultran"], "edith": ["hey edith"]}
 
 
 def _hear_name(v: dict, transcribe):
@@ -4413,7 +4413,7 @@ def _run(args, cfg, log, welcomed=False):
         speaker.not_recorded = lambda: _guarding(brain) or bool(brain.stage and brain.stage.presenting)
     brain.settings.can_restart = lambda: supervisor.restarts
     if brain.cast.on and hasattr(speaker, "become"):
-        speaker.become(brain.cast.voice)  # Friday or Ultron is there from the start
+        speaker.become(brain.cast.voice)  # someone else is there from the start
     speaker.manner = brain.moods.manner
     _other_voices(brain, speaker)
     bus = NullBus()

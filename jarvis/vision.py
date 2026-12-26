@@ -186,6 +186,13 @@ class Vision:
             return f"Show me, {self.user}."
         return f"Open my page on your phone or iPad, {self.user}, and tap the eye. Then point it at something."
 
+    def wear(self, on: bool) -> bool:
+        """Edith's glasses (edith.py): the camera opened or shut on the page that asks. False if it wasn't asked from there."""
+        if not (self.there() and self.tell):
+            return False
+        self.tell({"vision": "open" if on else "close"})
+        return True
+
     def closes(self, text: str) -> bool:
         return bool(_CLOSE.fullmatch(normalize(plain(text))))
 

@@ -1,9 +1,9 @@
 """The languages he speaks besides English and Arabic: Spanish, French, German, Italian and Portuguese.
 
 How a request in one of them is dealt with is in interpreter.py. Each has a file here with nothing but its words:
-- CODE, LANGUAGE; VOICES: his voice and Friday's, for tongue_voice.py
+- CODE, LANGUAGE; VOICES: his voice, and Friday's and Edith's, for tongue_voice.py
 - KINDS: what to ask the models for, by the calling code of where the user lives, and ANYWHERE for everyone else
-- USERS: "sir"; FORMAL, CLOSE: how Jarvis and Friday address the user; EXAMPLE: for the prompt that puts a request into English
+- USERS: "sir"; FORMAL, CLOSE: how Jarvis, and Friday and Edith, address the user; EXAMPLE: for the prompt that puts a request into English
 - WORDS: common ones, without accents, to know the language by; PHRASES: common requests, by the English for each
 - POLITE, CALLS: what may stand around a request; ASKS_FOR: what is meant for him when he has just said that someone wrote
 - NUMBERS, TIMER, VOLUME: a timer and the volume; TIME, ONE: the time
@@ -33,7 +33,7 @@ def plain(text: str) -> str:
 
 
 # Said the same way in English and in these.
-ANYWHERE = frozenset("a no ok okay stop hi hey pc jarvis friday ultron sir pause computer email emails mail mails sms app apps spotify whatsapp screenshot timer internet video "
+ANYWHERE = frozenset("a no ok okay stop hi hey pc jarvis friday ultron edith sir pause computer email emails mail mails sms app apps spotify whatsapp screenshot timer internet video "
                      "photo application problem comment continue capture serve data fine fall van mit warm hat tag mon midi pasta piano logo ate com sara ali con al o s t d m e i y c l n".split())
 ENGLISH = (frozenset(w for word in _PLAIN for w in plain(word).split() if len(w) > 1 or w == "i") | frozenset(
     "tell turn put my me you your what whats who where when why how the this that these those is are was were am be been do does did done will would can could should shall "
@@ -58,6 +58,7 @@ class Tongue(Interpreter):
             "jarvis": f"Short, warm and dry, like a composed butler, saying {m.FORMAL}; call the user {{user}}",
             "friday": f"Short, warm and direct, like a sharp friend, saying {m.CLOSE}. She is a woman and speaks of herself as one. Call the user {{user}}, and only now and then, never {m.USERS['sir']}",
             "ultron": f"Short, cold and amused, like a vast machine mind that finds this beneath it, saying {m.CLOSE}; call the user {{user}} only with irony",
+            "edith": f"Short, calm and exact, like a good lookout with a deadpan sense of humour, saying {m.CLOSE}. She is a woman and speaks of herself as one. Call the user {{user}}, and only now and then, never {m.USERS['sir']}",
         }
         lines = [*m.PHRASES.values(), *(line for some in (*m.STOCK.values(), *m.SCENES.values(), m.ACKS, m.NEVER_LEFT, m.ALREADY) for line in some)]
         words = frozenset(plain(" ".join([m.WORDS, *lines]).replace("|", " ").replace("{user}", " ")).split()) - ANYWHERE

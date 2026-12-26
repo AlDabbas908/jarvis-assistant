@@ -269,7 +269,7 @@ PAGES = (
     Page("style", "Name and style", "What he is called, how he sounds, and how he looks.", (
         S("known_as", "His name", "What you call him. One or two words.", "text", clean=style.a_name, more=style.about_name),
         S("starts_as", "Who is there", "Each time he starts. The others bring a voice and a look of their own, and the rest of this page is Jarvis's.", "choice",
-          lambda s: (("jarvis", "Jarvis"), ("friday", "Friday"), ("ultron", "Ultron"), *((("own", own["name"]),) if (own := getattr(getattr(s.brain, "cast", None), "own_picture", None)) else ())), default="jarvis", apply=_home),
+          lambda s: (("jarvis", "Jarvis"), ("friday", "Friday"), ("ultron", "Ultron"), *((("edith", "Edith"),) if "edith" in getattr(getattr(s.brain, "cast", None), "others", ("edith",)) else ()), *((("own", own["name"]),) if (own := getattr(getattr(s.brain, "cast", None), "own_picture", None)) else ())), default="jarvis", apply=_home),
         S("voice.kokoro_voice", "Voice", "", "choice", lambda s: (*((v, about[0]) for v, about in style.VOICES.items()), *(((style.RECORDED, "Yours"),) if _recorded(s) else ())),
           more=lambda s: {**{v: about[1] for v, about in style.VOICES.items()}, **({style.RECORDED: "The one you recorded"} if _recorded(s) else {})},
           apply=_voice("voice"), there=lambda s: s.value_of("voice.tts_engine") == "kokoro", names=r"voice"),
@@ -288,7 +288,7 @@ PAGES = (
         S("phone.car_voice", "His own voice in the car", "Off, Siri reads his answers. For a car in which you don't hear him.", default=True, apply=AT_ONCE, there=_has("phone.car.ready"),
           names=r"(?:your |his )?(?:own )?voice in (?:the|my) car"),
     ), r"name and style|style|voice and look|look"),
-    Page("own", "Your own character", "Someone you made up, beside Jarvis, Friday and Ultron. Say “hey” and the name, and they take over.", (
+    Page("own", "Your own character", "Someone you made up, beside Jarvis, Friday, Ultron and Edith. Say “hey” and the name, and they take over.", (
         S("own_character.make", "Nobody yet", "Tell him who they are, how they talk and how they look.", "action", say="Make my own character", button="Make one", there=lambda s: s.brain.cast.own and not s.brain.cast.own.design),
         _own("name", "Name", "One or two words that are easy to call out.", "text", most=24),
         _own("trait", "Who they are", "In a few words.", "text", most=own_character.TRAIT),

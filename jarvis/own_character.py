@@ -1,7 +1,7 @@
 """The character the user made up: "make me a character called Nova, a sleepy astronaut with a soft voice".
 
-One at a time, beside Jarvis, Friday and Ultron. Inside the program it is always "own" (cast.py, the HUD, the settings), and
-what it is called is in its design. This is what friday.py and ultron.py are for the other two, made out of that design: its
+One at a time, beside Jarvis, Friday, Ultron and Edith. Inside the program it is always "own" (cast.py, the HUD, the settings), and
+what it is called is in its design. This is what friday.py, ultron.py and edith.py are for the others, made out of that design: its
 stock lines, its few words in a prompt, its voice and how its name is heard. character_maker.py makes and changes the design.
 
 Only the manner is the character's. The voice is one of those he has (style.VOICES), made higher or lower and sent through a small
@@ -19,9 +19,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import friday, known_as, style, ultron
+from . import edith, friday, known_as, style, ultron
+from .by_name import ByName
 
 OWN = "own"
+CAME_LATER = ("edith",)  # names that were free when the user may have given them, and are one of the others' now
 LOOKS = {"sun": "a ball of light", "flame": "a flame", "crystal": "a crystal", "swarm": "a swarm of sparks", "galaxy": "a galaxy", "face": "a face"}  # drawn in hud/static/own.js
 EFFECTS = {"none": "as it is", "robot": "a robot", "radio": "an old radio", "hall": "a great hall"}
 VOICES = {**{v: about[0] for v, about in style.VOICES.items()}, "af_heart": "Heart"}
@@ -61,7 +63,7 @@ _BEFORE = {"FILLERS", "STILL_WORKING", "IN_PASSING", "ACKS", "GOING_AHEAD", "WOK
 _CLAIMS = re.compile(r"\b(?:done|finished|sent|completed?|sorted|ready|all set|here you (?:go|are)|there you (?:go|are)|found it|got it for you)\b", re.I)
 _NOT_ALOUD = re.compile(r"https?:|www\.|\[\[|\]\]|[<>{}\\|`*#_=\n\r\u201c\u201d\"]")
 
-PERSONA = """For now you are not {name} but {me}, an assistant the user made up. {me}, {name}, Friday and Ultron share this job: you have the same
+PERSONA = """For now you are not {name} but {me}, an assistant the user made up. {me}, {name}, Friday, Ultron and Edith share this job: you have the same
 abilities, memory and duties, and the user picks who is here. This replaces the butler's manner above, and nothing else:
 every other instruction here holds as it is, including honesty, length and when to reply with [[do]].
 - Who {me} is, as the user wanted it: {trait}
@@ -80,7 +82,7 @@ GONE = ("Some of your earlier answers below are not yours: {me}, an assistant th
 FOR_PLANS = "The user also has an assistant called {me}, whom they made up and who may have given some of the earlier answers. A plan is made the normal way, with no trace of {me}."
 
 # When one makes way for another: the seconds into the scene on the HUD (core.js) before the one who comes speaks. {me}: the user's character.
-WAITS = {("jarvis", OWN): 2.4, (OWN, "jarvis"): 2.4, ("friday", OWN): 2.4, (OWN, "friday"): 2.4, ("ultron", OWN): 3.0, (OWN, "ultron"): 3.6}
+WAITS = {("jarvis", OWN): 2.4, (OWN, "jarvis"): 2.4, ("friday", OWN): 2.4, (OWN, "friday"): 2.4, ("edith", OWN): 2.4, (OWN, "edith"): 2.4, ("ultron", OWN): 3.0, (OWN, "ultron"): 3.6}
 FROM_JARVIS = ["Certainly, {user}. {me}, it's all yours.", "Of course, {user}. I'll step aside. {me}?", "Very good, {user}. {me}, do look after them."]
 FROM_FRIDAY = ["Sure! {me}, you're up.", "Okay, over to you, {me}. Have fun, {friend}."]
 FROM_ULTRON = ["You call for {me}? What could that one possibly do to m...", "Another one? How many of you are there in this mach..."]
@@ -122,12 +124,13 @@ def _number(value, low: float, high: float) -> float:
     return round(min(high, max(low, n)), 2) if n == n else 1.0
 
 
-def tidy(d: dict) -> dict | None:
-    """A design as it is kept, whoever wrote it. None if there is no name that could be used."""
+def tidy(d: dict, had: str = "") -> dict | None:
+    """A design as it is kept, whoever wrote it. None if there is no name that could be used. had: the name it has already, which
+    stays even if one of the others here has come to be called that since: the user's own was first."""
     if not isinstance(d, dict):
         return None
     name = known_as.tidy(d.get("name"))
-    if not name or shape_of(name):
+    if not name or name.lower() != had.lower() and shape_of(name):
         return None
     lines = d.get("lines") if isinstance(d.get("lines"), dict) else {}
     kept = {}
@@ -216,18 +219,17 @@ def voice_of(d: dict) -> Voice:
 
 
 # ---------- who it is, for cast.py ----------
-class Character:
+class Character(ByName):
     """As the modules friday and ultron have it, made from a design."""
     LEAD_RATE = 0.0  # what it would say in front of "Opened Spotify." is left to its acks
 
     def __init__(self, design: dict):
         self.design = d = design
-        self.name, self.calls_them = d["name"], d["calls"]
-        self.people = lambda: ()  # names of people the user knows (Own)
-        self.everyday = self.name.lower() in known_as.EVERYDAY
+        super().__init__(d["name"])
+        self.calls_them = d["calls"]
         lines = {kind: self._own(d["lines"].get(kind) or usual) for kind, usual in LINES.items()}
         self.HERE, self.LEAVING, self.ALREADY, self.IN_PASSING, self.ACKS = (lines.pop(k) for k in ("HERE", "LEAVING", "ALREADY", "IN_PASSING", "ACKS"))
-        self.LINES = {**lines, "WHO_ARE_YOU": [f"I'm {self.name}. You made me up, and I share the job with {{name}}, Friday and Ultron. If you want him back, say: switch back to {{name}}."]}
+        self.LINES = {**lines, "WHO_ARE_YOU": [f"I'm {self.name}. You made me up, and I share the job with {{name}}, Friday, Ultron and Edith. If you want him back, say: switch back to {{name}}."]}
         self.LEADS = self.ACKS
         self.FOR_GOOD = self._own(["And from now on it's me who starts up.", "I'll be the one who's here from now on, then."])
         self.VOICE = voice_of(d)
@@ -237,9 +239,6 @@ class Character:
         self.GONE, self.FOR_PLANS = GONE, FOR_PLANS
         for k, v in safe.items():
             self.PERSONA, self.GONE, self.FOR_PLANS = (s.replace(f"{{{k}}}", v) for s in (self.PERSONA, self.GONE, self.FOR_PLANS))
-        self._name = r"[\s-]+".join(re.escape(w) for w in re.split(r"[\s-]+", self.name.lower()))
-        self._start = re.compile(rf"^\W*(?:(?P<hi>hey|hi|hello|yo|ok|okay|thanks|thank you|good (?:morning|evening|afternoon|night))\b\W*)?{self._name}\b(?!['\u2019]s\b)(?P<stop>[,.!?:;]*)\s*(?P<rest>.*)$", re.I | re.S)
-        self._end = re.compile(rf"^(?P<rest>.*\w.*?)(?P<comma>\s*,)?\s*\b{self._name}(?P<stop>\W*)$", re.I | re.S)
 
     def _own(self, lines: list[str]) -> list[str]:
         """With its name and what it calls the user in them, and nothing left that a line could be filled in with."""
@@ -254,89 +253,9 @@ class Character:
 
     def scene(self, before: str, after: str) -> tuple[float, list[str], list[str]]:
         """As cast.SCENES has it, for each way in which it comes or goes."""
-        first = {"jarvis": FROM_JARVIS, "friday": FROM_FRIDAY, "ultron": FROM_ULTRON}.get(before, PUSHED_OUT if after == "ultron" else self.LEAVING)
-        then = {"jarvis": TO_JARVIS, "friday": TO_FRIDAY, "ultron": TO_ULTRON}.get(after, self.HERE)
+        first = {"jarvis": FROM_JARVIS, "friday": FROM_FRIDAY, "ultron": FROM_ULTRON, "edith": edith.TO_OWN}.get(before, PUSHED_OUT if after == "ultron" else self.LEAVING)
+        then = {"jarvis": TO_JARVIS, "friday": TO_FRIDAY, "ultron": TO_ULTRON, "edith": edith.AFTER_OWN}.get(after, self.HERE)
         return WAITS[before, after], [s.replace("{me}", self.name) for s in first], [s.replace("{me}", self.name) for s in then]
-
-    # ---------- its name in what is said ----------
-    @property
-    def pattern(self) -> str:
-        """Its name in small letters, for switching.Names."""
-        return self._name
-
-    def spelt(self, text: str) -> str:
-        """With its name as it is written, where speech recognition nearly had it and only a name fits: "Hey Noba", "switch to Knova"."""
-        def near(m):
-            if any(m["name"].lower() in (p.lower(), *p.lower().split()) for p in self.people()):
-                return m[0]  # somebody they know
-            return m["before"] + self.name + m["after"] if m["name"].lower() not in known_as.WORDS and m["name"].lower() not in (*known_as.TAKEN, "jarvis") and _similar(m["name"], self.name) >= 0.74 else m[0]
-        if re.search(rf"\b{self._name}\b", text, re.I) or not text:
-            return text
-        n = len(self.name.replace("-", " ").split())
-        word = rf"(?P<name>[^\W\d_][\w'-]*(?:\s+[^\W\d_][\w'-]*){{{n - 1}}})"
-        text = re.sub(rf"^(?P<before>\W*(?:hey|yo)\W+){word}(?P<after>\b.*)$", near, text, count=1, flags=re.I | re.S)
-        return re.sub(rf"(?P<before>\b(?:(?:switch|swap|change)(?: back| over)* to|bring back|wake up|always be|hand (?:it )?over to)\s+){word}(?P<after>\W*)$", near, text, count=1, flags=re.I)
-
-    def opens(self, text: str) -> bool:
-        return bool(self._start.match(text))
-
-    def _to_it(self, m, whole: bool = False) -> bool:
-        """Whether what comes after its name is a request. A name that is a word as well needs a "hey", or a stop after it."""
-        if m["hi"] and m["hi"].lower() in ("hey", "hi", "hello", "yo"):
-            return not re.match(ultron._ABOUT, m["rest"], re.I) or bool(m["stop"])
-        if m["stop"]:
-            return "," in m["stop"] or not self.everyday
-        return not self.everyday and bool(re.match(ultron._ASKS, m["rest"], re.I))
-
-    def calls(self, text: str, here: bool) -> str:
-        """As ultron.calls."""
-        m = self._start.match(self.spelt(text))
-        if not m or (m["hi"] or "").lower() in ("ok", "okay", "thanks", "thank you", "good night"):
-            return ""
-        if not m["rest"].strip():
-            if self.everyday and not m["hi"]:
-                return ""
-            return "greeted" if not here or (m["hi"] or "").lower().startswith("good") else "name"
-        if not self._to_it(m):
-            return ""
-        return "asked" if here else "greeted"
-
-    def called_with(self, text: str) -> str | None:
-        """ "Hey Nova, open Spotify" -> "open Spotify"."""
-        m = self._start.match(self.spelt(text))
-        if not m or (m["hi"] or "").lower() in ("ok", "okay", "thanks", "thank you", "good night") or not self._to_it(m) or not re.search(r"\w", m["rest"]) or ultron._LEAVING.match(m["rest"]):
-            return None
-        return m["rest"]
-
-    def comes(self, t: str) -> bool:
-        """Whether `t` (switching.plain) only greets it: "hey Nova", "good morning Nova", "Nova, are you there"."""
-        return bool(re.fullmatch(rf"(?:hey|hi|hello|yo|good (?:morning|evening|afternoon)) {self._name}(?: (?:are you (?:there|awake)|how are you))?|{self._name} are you (?:there|awake)", t))
-
-    def clean(self, text: str) -> str:
-        """`text` without its name where it only calls it."""
-        text = self.spelt(text)
-        m = self._start.match(text)
-        if m:
-            hi = (m["hi"] or "").lower()
-            if not m["rest"].strip():
-                return text if hi.startswith("ok") else "" if hi in ("", "hey", "hi", "hello", "yo") else m["hi"] + re.sub(r"[^.!?]", "", m["stop"])
-            if hi.startswith(("thank", "good")):
-                return f"{m['hi']}, {m['rest']}"
-            return m["rest"] if self._to_it(m) or hi.startswith("ok") or _SHORT.fullmatch(m["rest"]) else text
-        m = self._end.match(text)
-        if m and (m["comma"] or not self.everyday and re.fullmatch(r"\W*(?:(?:ok|okay|no|yes|right)\W+)?(?:thanks|thank you|good ?night|goodbye|bye|see you|well done|good job|stop|good (?:morning|afternoon|evening)|how are you|shut up|be quiet|never mind)\W*", m["rest"], re.I)):
-            return m["rest"].rstrip() + re.sub(r"[^.!?]", "", m["stop"])
-        return text
-
-
-# said right after its name, these are for it, comma or not: "Nova stop"
-_SHORT = re.compile(r"\W*(?:please )?(?:stop(?: it| that| talking)?|wait|hold on|cancel(?: that| it)?|be quiet|quiet|shut up|shush|hush|never ?mind|forget it|yes|yeah|yep|no|nope|enough|that's enough)(?: please)?\W*", re.I)
-
-
-def _similar(heard: str, name: str) -> float:
-    from .notes import _similar as alike
-
-    return alike(heard, name)
 
 
 # ---------- where it is kept ----------
@@ -347,7 +266,8 @@ class Own:
         self.changed = lambda: None  # told when there is another design, or none (brain.py)
         self.people = lambda: ()     # names of people in the user's notes: "hey Nora" isn't for Nova then
         try:
-            design = tidy(json.loads(path.read_text(encoding="utf-8"))) if path and path.exists() else None
+            kept = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else None
+            design = tidy(kept, had=next((n for n in CAME_LATER if isinstance(kept, dict) and str(kept.get("name")).lower() == n), "")) if kept else None
         except (OSError, ValueError) as e:
             print(f"(your own character couldn't be read: {e})")
             design = None
@@ -376,7 +296,7 @@ class Own:
 
     def _put(self, design: dict | None):
         with self._lock:
-            design = tidy(design) if design else None
+            design = tidy(design, had=self.them.name if self.them and self.them.name.lower() in CAME_LATER else "") if design else None
             if self.path:
                 if design:
                     self.path.parent.mkdir(parents=True, exist_ok=True)

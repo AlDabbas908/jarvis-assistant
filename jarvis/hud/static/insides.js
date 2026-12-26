@@ -309,7 +309,7 @@ Object.defineProperties(Insides, Object.getOwnPropertyDescriptors({
     turn.push(1, 0, 0, 0, 1, 0, 0, 0, 1); put.push(0, 1, quick ? k : ramp(k, 0.35, 1), 0); glow.push(0.55, 0, 0, 0);
     const far = Insides.along(parts.length - 1), ends = [(-far - 0.45) * out(0), (far + 0.3) * out(7)], place = (i) => (Insides.along(i) + far + 0.45) / (2 * far + 0.75);
     const spark = new Float32Array(24); this.sparks.forEach((s, n) => { const t = Math.min(1, s.gone), fade = s.there ? 1 - (now - s.there) / 260 : 1; spark.set([place(s.from) + (place(s.to) - place(s.from)) * t, Math.max(0, fade), s.to >= s.from ? 1 : -1, 0], n * 4); });
-    const tones = core.host === "ultron" ? COLD : core.host === "friday" ? core.hers : core.tones;
+    const tones = core.host === "ultron" ? COLD : core.host === "friday" ? core.hers : core.host === "edith" ? core.ediths : core.tones;
     this.paint.draw({ turn, put, glow, spark, view, wave: him.wave, centre: [core.x * dpr, core.y * dpr], unit: unit * dpr, span: ends, dpr, time: this.time % 1000, open: roll, solid: MAC, tones: { low: tones[0], mid: tones[1], high: tones[2], cool: COOL } });
     this.label(view, unit, busy, part, k > 0.86 && on, room);
   },

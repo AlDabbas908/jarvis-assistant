@@ -1,4 +1,4 @@
-"""The ways to ask for Jarvis, Friday, Ultron or the user's own character ("own"), beyond what friday.py and ultron.py list: "yeah, alright, go Ultron mode",
+"""The ways to ask for Jarvis, Friday, Ultron, Edith or the user's own character ("own"), beyond what friday.py and ultron.py list: "yeah, alright, go Ultron mode",
 "tag Friday in", "I've had enough of Ultron", "switch back". cast.py asks here, and decides what comes of it.
 
 A request is brought down to its bones first: chatter around it goes, and the names, however they were heard, become words
@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import re
 
-from . import friday, ultron
+from . import edith as edith_, friday, ultron
 
-WHO = ("jarvis", "friday", "ultron")
+WHO = ("jarvis", "friday", "ultron", "edith")
+SOMEBODY = ("own", "edith")  # whose name is likely that of somebody they know as well
 MAX_WORDS = 16
 
 # ---------- the names, as they are heard ----------
 _STRICT = {
     "ultron": rf"(?:the )?{ultron.NAME}(?:'s|s)?",
     "friday": r"friday(?:'s)?|fri day|fry ?day",
+    "edith": edith_.NAME + r"(?:'s|s)?",
     "jarvis": r"(?:jar?vis|jervis|jarv[aeiu]s|jovis|javi|jervy|charvis|garvis)(?:'s)?|(?:the|my) butler",
 }
 # Words of their own, so only where everything else says it is a name: "go outrun mode", "switch to Voltron".
@@ -176,10 +178,12 @@ class Names:
             self.strict["jarvis"] = re.compile(rf"\b(?:{re.escape(own.lower())}(?:'s)?|(?:the|my) butler)\b")
             self.near["jarvis"] = re.compile(_LOOSE["jarvis"].split("|", 7)[-1])
 
-    def know(self, pattern: str, everyday: bool = False):
-        """The name of the one the user made up, as a pattern in small letters, or "" for none. everyday: it is a word as well."""
-        self.strict = {who: p for who, p in self.strict.items() if who != "own"}
-        self.who, self.everyday = (*WHO, "own") if pattern else WHO, everyday
+    def know(self, pattern: str, everyday: bool = False, edith: bool = True):
+        """The name of the one the user made up, as a pattern in small letters, or "" for none. everyday: it is a word as well.
+        edith: whether that name is Edith's."""
+        self.strict = {who: p for who, p in {**self.strict, "edith": _ANY["edith"]}.items() if who != "own" and (edith or who != "edith")}
+        there = tuple(who for who in WHO if edith or who != "edith")
+        self.who, self.everyday = (*there, "own") if pattern else there, everyday
         if pattern:
             self.strict = {"own": re.compile(rf"(?<![\w'<])(?:{pattern})(?:'s)?(?![\w'>])"), **self.strict}
 
@@ -273,7 +277,7 @@ def _asked(text: str, names: Names, here: str) -> tuple[str, bool, bool] | None:
                 continue
             for b in bones(_as(named, who, "tt")):
                 for s in _addressed(b):
-                    got = _matches(s, who, near, here, bool(_YES.match(t)), names.everyday)
+                    got = _matches(s, who, near, here, bool(_YES.match(t)), who == "own" and names.everyday)
                     if got is not None:
                         return who, got, False
         if here != "jarvis" and f"<{here}>" in named:
@@ -298,6 +302,8 @@ _ONLY_CALLS = re.compile(r"(?:tt (?:are you (?:there|awake|up|around|home)|you t
 _NOT_FOR_IT = re.compile(r"(?:play|open|open up|run|launch|start|load|show me|call|call for|page|hit up|buzz|see|i want to see|let me see|is|where is|where's|what is|what's|what happened to|enter|do|pick|choose|select|connect|cue|enable|show)(?: up)? tt|(?:the )?tt (?:on|in|go|time)$|"
                          r"(?:i miss|i wanna see|i need to see|say hi to|say hello to|ask for|request|let's hear) tt|(?:can|could|would|will|should|may) tt|(?:over|back) to tt$|where did")
 
+_HANDED_THINGS = re.compile(r"(?:give|pass|hand|leave|take|connect|throw|transfer) (?:it|this|that|these|those|things|back|(?:it|this|that) back) (?:back )?to tt")  # "give this to Edith"
+
 
 def _matches(s: str, who: str, near: bool, here: str, yes: bool = False, everyday: bool = False) -> bool | None:
     """Whether `s` asks for tt: True for certain, False if it is the day unless nothing else was talked about, None if not."""
@@ -305,8 +311,8 @@ def _matches(s: str, who: str, near: bool, here: str, yes: bool = False, everyda
         return None
     if s == "tt" and who == "ultron" and not near and here != who and not yes:
         return True  # "Hah, Ultron": nothing else is called that
-    if s == "tt" and who == "own":
-        return None if yes or everyday or here == who else True
+    if s == "tt" and who in SOMEBODY:
+        return None if yes or everyday or here == who else who == "own"
     if not any(p.fullmatch(s) for p in _CLEAR):
         return None
     if who == "jarvis" and (_ONLY_CALLS.fullmatch(s) or here == "jarvis" and not re.match(r"(?:switch|swap|change|bring|go back|hand|turn|get|give me|i want)\b.*\b(?:back|to|into)\b", s)):
@@ -315,8 +321,10 @@ def _matches(s: str, who: str, near: bool, here: str, yes: bool = False, everyda
         return None  # "play ultra", "open the service": the word itself will do there
     if who == "ultron" and re.match(r"(?:play|show me|what happened|where did|see|i want to see|is)\b", s) and not _THE_VOICE.search(s) and "with" not in s:
         return None  # there is a film
-    if who == "own" and not _THE_VOICE.search(s):  # it is likely somebody's name, a song or a film too, and maybe a word
+    if who in SOMEBODY and not _THE_VOICE.search(s):  # it is likely somebody's name, a song or a film too, and maybe a word
         if _NOT_FOR_IT.match(s) or everyday and not any(p.fullmatch(s) for p in _HER_ALL_THE_SAME) and any(p.fullmatch(s) for p in _ALWAYS_THE_DAY):
+            return None
+        if who == "edith" and _HANDED_THINGS.fullmatch(s):
             return None
         return True
     if who != "friday" or _THE_VOICE.search(s) or any(p.fullmatch(s) for p in _HER_ALL_THE_SAME):

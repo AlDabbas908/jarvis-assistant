@@ -1,11 +1,12 @@
 "use strict";
 /* The character the user made up (jarvis/own_character.py), in one of six looks and any colour. Drawn on Jarvis's canvas by holo.js as
    Friday is, out of the same threads and sparks of light; core.js says where it is and how far it has got. What a look is made of is built
-   here once, and moves in the shader: a sun's rays and a flame go with the voice, a crystal only glints, a face talks and blinks. */
+   here once, and moves in the shader: a sun's rays and a flame go with the voice, a crystal only glints, a face talks and blinks.
+   Edith (jarvis/edith.py) is drawn here too, in a look that is hers alone: a pair of glasses. */
 
 const Own = (() => {
   const LINE = 0, MOTE = 1, HEART = 2, FEATURE = 3, ORBIT = 4, DISC = 5, SIZE = 12, TAU = Math.PI * 2;
-  const LOOKS = ["sun", "flame", "crystal", "swarm", "galaxy", "face"];
+  const LOOKS = ["sun", "flame", "crystal", "swarm", "galaxy", "face"], ALL = [...LOOKS, "glasses"];
 
   /* Each piece: where it begins (3) and its kind, where it ends (3) and its own number, then its light, width, part and phase. */
   function build(look, seed = 11) {
@@ -67,6 +68,29 @@ const Own = (() => {
       for (const side of [-1, 1]) for (let i = 0; i < 15; i++) { const f = 1 - i / 15; thread((k) => [side * 0.3 + 0.1 * f * Math.cos(k * TAU), -0.17 + 0.155 * f * Math.sin(k * TAU), 0.02], 40, i ? 0.34 : 1.1, i ? 0.0042 : 0.005, { kind: FEATURE, part: 1, own: side * 0.3 }); }
       for (let i = 0; i < 9; i++) for (const lip of [-1, 1]) thread((k) => [(k * 2 - 1) * 0.3, lip * i / 9, 0.02], 44, i > 7 ? 1 : 0.5, 0.0042, { kind: FEATURE, part: 2, soft: 9 });
       heart([0, 0, 0.95]);
+    } else if (look === "glasses") {
+      /* a lens: round at the cheek, flatter at the brow. s: which side, k: how large */
+      const X = 0.47, rim = (s, k = 1, z = 0) => (u) => { const a = u * TAU, c = Math.cos(a), d = Math.sin(a), p = (v, n) => Math.sign(v) * Math.abs(v) ** n, x = 0.39 * k * p(c, 0.74) * (1 - 0.17 * Math.max(0, d)); return [s * X + x, 0.28 * k * p(d, d < 0 ? 0.6 : 0.88) - 0.02 - 0.09 * s * x, z - 0.1 * (s * X + x) ** 2]; };
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 9; i++) thread(rim(s, 1 + 0.014 * i, 0.05 * Math.sin(i / 8 * Math.PI)), 150, i === 0 || i === 8 ? 1.05 : 0.42, i === 0 || i === 8 ? 0.0036 : 0.002);
+        for (let i = 0; i < 16; i++) { const from = rnd(); thread(rim(s, between(0.9, 1.13), between(-0.03, 0.06)), 60, 0.3, 0.0017, { from, to: from + between(0.1, 0.4), soft: 7 }); }
+        for (let i = 0; i < 8; i++) {  // the arms, back over the ears
+          const y = (i - 3.5) * 0.009, w = i === 0 || i === 7 ? 0.95 : 0.4;
+          thread((k) => { const back = Math.min(1, k / 0.74), hook = Math.max(0, (k - 0.74) / 0.26); return [s * (0.915 + 0.05 * Math.sin(back * 1.9) - 0.07 * hook), -0.13 + y + 0.03 * back + 0.24 * hook ** 1.5, -0.1 - 1.02 * back - 0.1 * hook]; }, 90, w, 0.0026);
+        }
+        /* what is shown in it: fine lines across, and a scale down its outer edge */
+        for (let i = 1; i < 12; i++) { const y = -0.02 + (i / 12 * 2 - 1) * 0.26, half = 0.37 * (1 - Math.abs(i / 12 * 2 - 1) ** 3.4) ** 0.6; thread((k) => [s * X + (k * 2 - 1) * half, y, -0.04], 34, 0.1, 0.0014, { part: 9, soft: 5 }); }
+        for (let i = 0; i < 17; i++) { const y = -0.18 + i * 0.02; thread((k) => [s * (X + 0.335 - (i % 4 ? 0.016 : 0.034) * k), y, 0.01], 2, i % 4 ? 0.4 : 0.85, 0.0022, { kind: FEATURE, part: 9, own: s * X }); }
+      }
+      for (let i = 0; i < 7; i++) thread((k) => { const x = k * 2 - 1; return [x * 0.105, -0.1 - 0.05 * (1 - x * x) + i * 0.008, 0.05 + 0.03 * (1 - x * x)]; }, 24, i % 6 ? 0.45 : 1.05, 0.0028);
+      /* on her right a ring that turns and goes to what she looks at, on her left her voice */
+      for (const [r, light, wide, gaps] of [[0.165, 0.95, 0.0034, 3], [0.142, 0.4, 0.002, 0], [0.105, 0.75, 0.0026, 4], [0.03, 1.1, 0.0036, 0]]) for (let g = 0; g < Math.max(1, gaps); g++) thread((k) => [-X + r * Math.cos(k * TAU), -0.02 + r * Math.sin(k * TAU), 0.03], gaps ? 34 : 80, light, wide, { kind: FEATURE, part: r > 0.12 ? 1 : 2, own: -X, from: gaps ? g / gaps : 0, to: gaps ? (g + 0.74) / gaps : 1 });
+      for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; thread((k) => [-X + (0.176 + (i % 4 ? 0.01 : 0.024) * k) * Math.cos(a), -0.02 + (0.176 + (i % 4 ? 0.01 : 0.024) * k) * Math.sin(a), 0.03], 2, i % 4 ? 0.4 : 0.9, 0.002, { kind: FEATURE, part: 1, own: -X }); }
+      for (let i = 0; i < 5; i++) thread((k) => [X + (k * 2 - 1) * 0.26, -0.02, 0.03], 90, i ? 0.4 : 1.1, i ? 0.002 : 0.0036, { kind: FEATURE, part: 3 + i * 0.1, own: X, soft: 8 });
+      /* and round her, loose arcs, as an instrument has */
+      for (let i = 0; i < 30; i++) { const n = unit([between(-0.25, 0.25), between(-0.25, 0.25), 1]), from = rnd(); thread(circle(n, between(0.96, 1.05)), 80, between(0.12, 0.4), 0.0018, { from, to: from + between(0.06, 0.3), soft: 8, part: 1 }); }
+      for (let i = 0; i < 110; i++) { const p = onBall().map((v) => v * between(0.75, 1.15)); put(p, p, MOTE, rnd(), between(0.2, 0.75), between(0.003, 0.006), 0, rnd()); }
+      heart([0, 0.2, 0.95]);
     } else {
       for (let i = 0; i < 95; i++) { const from = rnd(); thread(circle(onBall(), between(0.6, 0.66)), 74, between(0.2, 0.55), 0.002, { from, to: from + between(0.2, 0.8), soft: 7 }); }
       for (let i = 0; i < 26; i++) { const from = rnd(); thread(circle(onBall(), between(0.3, 0.45)), 50, between(0.3, 0.7), 0.002, { from, to: from + between(0.3, 0.9), soft: 7 }); }
@@ -90,6 +114,7 @@ const Own = (() => {
       p.x += up * (.17 * sin(flow * 1.7 + h * 4. + seed * 2.) + .08 * sin(flow * 3.1 + h * 9.)); p.z += up * .12 * sin(flow * 1.3 + h * 5. + 1.);
       p.y -= up * (.16 * voice + .1 * loud(h) + .06 * sin(flow * 2.3 + seed * 30.)); p.xz *= 1. + .16 * voice * sin(h * 3.1416); return p; }
     if (look < 2.5) return p * (1. + .05 * voice);
+    if (look > 5.5 && part > .5 && part < 1.5) { float w = flow * (.03 + .09 * seed) * (seed > .5 ? 1. : -1.), k = cos(w), s = sin(w); p.xy = vec2(p.x * k - p.y * s, p.x * s + p.y * k); }  // the arcs round the glasses
     return p;
   }
   vec3 orbit(float w) { return (a.xyz * cos(w) + b.xyz * sin(w)) * (1. + .16 * sin(w * 2.3 + b.w * 40.) + .5 * voice * loud(length(a.xyz)) * fract(b.w * 7.)); }
@@ -103,7 +128,7 @@ const Own = (() => {
       float run = fract(phase * (look > .5 && look < 1.5 ? 1. : 2.) - flow * (.09 + .07 * seed) - seed * 5.);
       now = look > 1.5 && look < 2.5 ? .62 + 1.9 * pow(fract(phase - flow * .06 - seed * 9.), 26.) + .5 * loud(length(p)) : .55 + .75 * pow(run, 5.) + 1.4 * pow(run, 40.);
       now += restless * .8 * pow(fract(phase * 3. - flow * .5 - seed), 6.);
-      now *= .65 + 1.4 * loud(min(1., length(p.xy))) * (part > 8. ? .4 : 1.);
+      now *= .65 + 1.4 * loud(min(1., length(p.xy))) * (part > 8. ? .4 : 1.) * (look > 5.5 ? 1.25 : 1.);
     } else if (kind == 1.) {
       float life = fract(flow * (.05 + .06 * seed) + phase);
       if (part > .5) { p = stir(vec3(p.x * (1. - .7 * life), .4 - 1.45 * life, p.z * (1. - .7 * life)), seed, 0.); p.x += .1 * life * sin(flow * 2. + seed * 40.); now = sin(life * 3.1416); }
@@ -112,7 +137,16 @@ const Own = (() => {
     } else if (kind == 2.) { p = q = vec3(0., look > .5 && look < 1.5 ? .26 : 0., 0.); now = (.55 + loud(0.) + .6 * voice) * smoothstep(0., .5, grow) * (1. - fray); chill = hear; here = 1.; }
     else if (kind == 3.) {
       vec2 gaze = vec2(focus.x, focus.y) * focus.z * .07 + .02 * vec2(sin(time * .37), cos(time * .29));
-      if (part < 1.5) {  // the eyes: they blink, go to what it is working on, and narrow while it thinks
+      if (look > 5.5) {  // what is shown in the glasses
+        vec2 mid = vec2(seed, -.02);
+        if (part < 2.5) {
+          float w = flow * (part < 1.5 ? .22 : -.5) * (1. + restless), k = cos(w), s = sin(w), tight = 1. - .16 * restless - .1 * hear + .1 * voice;
+          p.xy = mid + mat2(k, s, -s, k) * (p.xy - mid) * tight + gaze * .9; q.xy = mid + mat2(k, s, -s, k) * (q.xy - mid) * tight + gaze * .9; now = 1. + .5 * hear + .4 * restless;
+        } else if (part < 8.) {
+          float n = (part - 3.) * 10., tall = .012 + .15 * min(1., voice + .7 * hear * loud(.2) + .22 * restless); vec2 x = (vec2(p.x, q.x) - mid.x) / .26, hump = (1. - x * x) * (1. - x * x);
+          p.y += tall * hump.x * (.4 + loud(abs(x.x))) * sin(x.x * (13. + 3. * n) + flow * (3. + n) + n); q.y += tall * hump.y * (.4 + loud(abs(x.y))) * sin(x.y * (13. + 3. * n) + flow * (3. + n) + n); now = .9 + .5 * voice;
+        } else now = .55 + .9 * step(.8, fract(phase * .1 + p.y * 2.6 - flow * .11));
+      } else if (part < 1.5) {  // the eyes: they blink, go to what it is working on, and narrow while it thinks
         float shut = max(pow(max(0., 1. - abs(fract(time * .23) - .5) * 26.), .6), .0), open = max(.06, (1. - shut) * (1. - .45 * restless) * (1. + .16 * hear));
         p.y = -.17 + (p.y + .17) * open; q.y = -.17 + (q.y + .17) * open; p.xy += gaze; q.xy += gaze; now = .95 + .35 * hear;
       } else {  // the mouth: a smile that opens as it talks
@@ -156,8 +190,8 @@ const Own = (() => {
       return { set, count: pieces.length / SIZE };
     })();
     return (f, reach, px, turn, solid) => {
-      const look = LOOKS.includes(f.look) ? f.look : "sun", { set, count } = made_(look);
-      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.solid, solid ? 1 : 0); gl.uniform1f(u.look, LOOKS.indexOf(look));
+      const look = ALL.includes(f.look) ? f.look : "sun", { set, count } = made_(look);
+      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.solid, solid ? 1 : 0); gl.uniform1f(u.look, ALL.indexOf(look));
       gl.uniform3f(u.at, ...(f.at || [0, 0, 0])); gl.uniform3f(u.focus, ...(f.focus || [0, 0, 0])); gl.uniformMatrix3fv(u.turn, false, turn); gl.uniform1fv(u.wave, f.wave);
       for (const k of ["size", "grow", "fray", "time", "flow", "light", "voice", "restless", "hear"]) gl.uniform1f(u[k], f[k] || 0);
       for (const k of ["low", "mid", "high", "cool"]) gl.uniform3f(u[k], ...f.tones[k].map((v) => v / 255));
@@ -170,6 +204,7 @@ const Own = (() => {
   function sway(f, lean) {
     const t = f.flow, by = (x, y, z) => [x + lean[0], y + lean[1], z];
     if (f.look === "face") return by(0.05 * Math.sin(t * 0.21), 0.22 * Math.sin(t * 0.17), 0.05 * Math.sin(t * 0.13));
+    if (f.look === "glasses") return by(0.1 + 0.05 * Math.sin(t * 0.19), 0.34 * Math.sin(t * 0.15), 0.02 * Math.sin(t * 0.11));
     if (f.look === "flame") return by(0.06 * Math.sin(t * 0.2), t * 0.12, 0);
     if (f.look === "crystal") return by(0.16 * Math.sin(t * 0.11), t * 0.16, 0.08);
     if (f.look === "galaxy") return by(0.16 * Math.sin(t * 0.07), 0.2 * Math.sin(t * 0.09), 0.1 * Math.sin(t * 0.05));

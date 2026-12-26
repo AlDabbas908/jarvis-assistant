@@ -38,7 +38,7 @@ const Style = {
   fetch(who) {
     if (DEMO || who === core.host) return;
     const jarvis = (Settings.find("known_as") || {}).value || "Jarvis";
-    say({ friday: "Hey Friday", ultron: "Wake up Ultron", own: `Hey ${named("own")}` }[who] || `Switch back to ${jarvis}`);
+    say({ friday: "Hey Friday", ultron: "Wake up Ultron", edith: "Hey Edith", own: `Hey ${named("own")}` }[who] || `Switch back to ${jarvis}`);
   },
   async hear(voice) {
     if (this.playing) return;

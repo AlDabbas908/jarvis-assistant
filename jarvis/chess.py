@@ -2,7 +2,7 @@
 
 The board is made of light on the HUD (hud/static/chess.js): the user's pieces gold, his in his own colour. Moves are said
 ("knight to f3", "take the bishop", "castle") or clicked, which says them too. Ultron plays as well as he can and is rude about the user's
-moves, never about the user. Jarvis and Friday go easier, and say what a bad move gives away and that it can be taken back.
+moves, never about the user. Jarvis, Friday and Edith go easier, and say what a bad move gives away and that it can be taken back.
 
 Only a sentence made of nothing but chess is taken for a move, so anything else can be asked in the middle of a game. A move that was
 heard but can't be made is never guessed at: he says why, or asks which piece. No model calls: chess_board.py does the thinking.
@@ -26,7 +26,7 @@ KEY = "chess"          # its card on the display
 WORDS = "knight to f3, bishop takes e5, rook a to d1, pawn to e4, queen, king, castle kingside, check, checkmate"  # for speech recognition, during a game
 PIECES = {"P": "pawn", "N": "knight", "B": "bishop", "R": "rook", "Q": "queen", "K": "king"}
 LEVELS = {1: "easy", 2: "medium", 3: "as hard as I can"}
-USUAL = {"jarvis": 2, "friday": 1, "ultron": 3}
+USUAL = {"jarvis": 2, "friday": 1, "ultron": 3, "edith": 2}
 _WEAK = {1: (1, 90), 2: (2, 35)}  # how many moves ahead he looks there, and how far he misjudges, in hundredths of a pawn
 BAD, SLIP, GOOD = 180, 90, 90     # what a move loses or wins by the same count
 
@@ -57,6 +57,17 @@ LINES = {
         "drawn": ["A draw! I'll take it."], "resigned": ["No worries. Another one?"],
         "back_took": ["Sure, take it back.", "No problem, rewinding."], "hint": ["Try {move}{why}.", "I'd go {move}{why}."],
     },
+    "edith": {
+        "start": ["Board's up. I have eyes on all sixty-four squares.", "Board's up. Make your move.", "Good. A small war, with no paperwork."],
+        "back": ["The board's as we left it.", "Same position. I kept watch."],
+        "blunder": ["That left something open.", "I saw that. You may wish I hadn't.", "Check your side again. Slowly."],
+        "slip": ["There was a stronger move there.", "Fine. Not the best on the board."],
+        "good": ["Didn't see that. Rare.", "Good move.", "Noted. That hurt."],
+        "plain": ["Your move.", "Seen.", "Go on."],
+        "won": ["You got me. Clean work.", "Mission complete. Yours, not mine."], "lost": ["Good game. Again?", "That's the king. Another round?"],
+        "drawn": ["A draw. Nobody's hurt."], "resigned": ["Understood. Another one?"],
+        "back_took": ["Rewound.", "Taken back. I saw nothing."], "hint": ["Look at {move}{why}.", "Eyes on {move}{why}."],
+    },
     "ultron": {
         "start": ["A war with rules, and turns. How quaint.", "Thirty-two pieces, and one mind. Mine.", "Good. I was running out of things to conquer."],
         "back": ["I left your army where it was. It seemed kinder.", "Still here? So is your doomed little army."],
@@ -72,15 +83,15 @@ LINES = {
         "hint": ["{move}{why}. It's embarrassing to have to say so.", "Since you ask: {move}{why}. You're welcome."],
     },
 }
-_RATE = {"jarvis": {"slip": 0.35, "good": 0.7, "plain": 0.08}, "friday": {"slip": 0.35, "good": 0.8, "plain": 0.1}, "ultron": {"slip": 0.8, "good": 0.9, "plain": 0.3}}  # how often; about a blunder always
+_RATE = {"jarvis": {"slip": 0.35, "good": 0.7, "plain": 0.08}, "friday": {"slip": 0.35, "good": 0.8, "plain": 0.1}, "ultron": {"slip": 0.8, "good": 0.9, "plain": 0.3}, "edith": {"slip": 0.5, "good": 0.8, "plain": 0.12}}  # how often; about a blunder always
 DRAWN = {"stalemate": "Stalemate: there's no move left, and no check.", "bare": "Neither of us has enough left to win.", "fifty": "Fifty moves and nothing taken, so it's a draw.",
          "thrice": "The same position three times, so it's a draw."}
 
 # ---------- what is asked ----------
-_LEAD = r"(?:(?:hey|hi|ok|okay|alright|right|so|now|well|um|uh|and|yes|yeah|please|just|come on|jarvis|friday|ultron|can you|could you|would you|will you|do you want to|do you wanna|want to|wanna|" \
+_LEAD = r"(?:(?:hey|hi|ok|okay|alright|right|so|now|well|um|uh|and|yes|yeah|please|just|come on|jarvis|friday|ultron|edith|can you|could you|would you|will you|do you want to|do you wanna|want to|wanna|" \
         r"can we|could we|shall we|let's|let us|i want to|i wanna|i'd like to|i want you to|i'd like you to|i challenge you to|fancy|how about|what about) )*"
-_END = r"(?: (?:please|now|then|sir|again|today|jarvis|friday|ultron|with me|for me))*"
-_WHO = r"(?P<who>{0}you|jarvis|jervis|friday|ultron|ultra|ult?r[ao]n)"
+_END = r"(?: (?:please|now|then|sir|again|today|jarvis|friday|ultron|edith|with me|for me))*"
+_WHO = r"(?P<who>{0}you|jarvis|jervis|friday|ultron|ultra|ult?r[ao]n|edd?ith)"
 _CHESS = r"(?:(?:a |an |another |one |some |quick |new )*(?:game|round|match) of chess|(?:some |computer )?chess|a (?:quick )?chess (?:game|match))"
 _AS = r"(?: (?:as|and i'll be|and i'll play|i'll be|i'm|with me as|and i want|i'll take|playing) (?:the )?(?P<side>white|black)(?: pieces)?)?"
 START = re.compile(rf"{_LEAD}(?:(?:play|have|start|begin|set up|do)(?: (?:me|us|with me|against me))?(?: (?:at|in|a|to))? ?{_CHESS}(?: (?:with|against|versus|vs) (?:me|{_WHO.format('')}))?(?: at chess)?|"
@@ -115,7 +126,7 @@ _PIECE = {"knight": "N", "knights": "N", "night": "N", "nite": "N", "nights": "N
           "queen": "Q", "queens": "Q", "king": "K", "kings": "K", "pawn": "P", "pawns": "P", "pond": "P", "pon": "P", "porn": "P", "prawn": "P"}
 _TAKES = {"takes", "take", "taking", "captures", "capture", "x", "eats", "eat", "kills", "kill", "times", "grab", "grabs"}
 _FILLER = {"to", "too", "on", "onto", "into", "in", "at", "from", "the", "my", "your", "his", "her", "that", "with", "move", "moves", "moving", "play", "plays", "goes", "go", "put", "square", "piece", "and", "i", "i'll", "i'm", "will",
-           "going", "let's", "let", "me", "please", "check", "checkmate", "mate", "ok", "okay", "so", "um", "uh", "now", "then", "well", "yes", "no", "jarvis", "friday", "ultron", "sir", "it", "up", "passant", "en", "just", "file", "side"}
+           "going", "let's", "let", "me", "please", "check", "checkmate", "mate", "ok", "okay", "so", "um", "uh", "now", "then", "well", "yes", "no", "jarvis", "friday", "ultron", "edith", "sir", "it", "up", "passant", "en", "just", "file", "side"}
 _NEW = {"promote", "promotes", "promoting", "becomes", "equals", "becoming", "make", "makes", "get", "for"}
 _CASTLES = re.compile(r"(?:(?:i|i'll|i'm|will|going|to|ok|okay|so|um|uh|now|let's|let|me|please|and|just|move|play) )*(?:castles?|castling)(?: (?:on|to|the|my))*(?: (?P<where>king ?'?s?(?: side)?|kingside|short|right|queen ?'?s?(?: side)?|queenside|long|left))?(?: (?:side|please|now|sir))*|(?P<o>(?:o|0|oh)(?: (?:o|0|oh)){1,2})")
 
@@ -131,7 +142,7 @@ def against(text: str) -> str:
     """Who is asked for by name to play, wherever the name comes: "I want to play chess against Ultron" -> "ultron"."""
     m = START.fullmatch(_tidy(text))
     who = (m["who"] or m["who2"] or "") if m else ""
-    return "" if who in ("", "you") else "jarvis" if who[0] == "j" else "friday" if who[0] == "f" else "ultron"
+    return "" if who in ("", "you") else "jarvis" if who[0] == "j" else "friday" if who[0] == "f" else "edith" if who[0] == "e" else "ultron"
 
 
 def _heard(text: str) -> dict | None:

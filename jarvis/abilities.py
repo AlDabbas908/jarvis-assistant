@@ -114,7 +114,7 @@ _ELSE = "a part of me that isn't running on this computer."
 # A better example for a model than the first one: not a question it can simply answer, and nothing that reads like a fact about the user.
 _BETTER = {"whiteboard": "Draw the forces on a block on a slope", "leaving": "When should I leave for school?"}
 _OF_THE_MODEL = {"answers", "sums"}         # it does these itself
-_OF_THE_CAST = {"friday", "ultron"}         # these have [[become]] (cast.py)
+_OF_THE_CAST = {"friday", "ultron", "edith"}  # these have [[become]] (cast.py)
 
 OWN = "own_feature"  # the action for one that has none of its own
 
@@ -208,7 +208,7 @@ def for_plans(guide, tools=None) -> str:
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
 _HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "ask_page", "scam_check", "look",
-             "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "planes", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
+             "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "planes", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "edith", "project_screen", "helpers", "show",
              "fullscreen", "easy", "figure", "insides", "orb", "missed", "rewind", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back", "wifi_devices"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)
 _TO_LOSE = re.compile(r"\b(?:forget|delet\w+|eras\w+|clear\w*|remov\w+|wip\w+|empty|get rid|scrap|throw|drop|lose|bin|destroy|uninstall|take (?:it|that|them|this) (?:off|out|away))\b", re.I)

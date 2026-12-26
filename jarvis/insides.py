@@ -24,9 +24,10 @@ PARTS: dict[str, tuple[str, str]] = {
 # Opened, open already, back together, and never apart.
 LINES = {"jarvis": ("Mind the small pieces.", "I'm in pieces already.", "All back in place.", "I'm in one piece."),
          "friday": ("Okay, here's everything!", "I'm already open!", "And I'm whole again!", "I'm all in one piece!"),
-         "ultron": ("Look closely. You won't follow it.", "You're looking at it.", "Whole again. Better than before.", "There is nothing to repair.")}
+         "ultron": ("Look closely. You won't follow it.", "You're looking at it.", "Whole again. Better than before.", "There is nothing to repair."),
+         "edith": ("Here. Every part, labelled.", "I'm open already.", "Closed up. Nothing left over.", "I'm in one piece.")}
 INTRO = "This is all of me. Whatever you ask goes from left to right."
-NOT_MINE = "I'm one piece of light, with no parts to show. Jarvis, Friday and Ultron can take themselves apart."  # the user's own character
+NOT_MINE = "I'm one piece of light, with no parts to show. Jarvis, Friday, Ultron and Edith can take themselves apart."  # the user's own character
 LAST = "Now ask me something, and watch it go through."
 
 _SELF = r"(?:yourself|you)"
@@ -69,7 +70,7 @@ def handle(stage, text: str) -> tuple[str, Tour | None] | None:
     """What to say to `text`, and that as a tour if parts light up as he says it. None: it is about something else."""
     if stage.presenting:
         return None
-    t = re.sub(r"(?: (?:please|now|for me|for us|jarvis|friday|ultron|sir))+$", "", normalize(text))
+    t = re.sub(r"(?: (?:please|now|for me|for us|jarvis|friday|ultron|edith|sir))+$", "", normalize(text))
     if not t or len(t.split()) > 14:
         return None
     card = stage.card if "card" in stage.open else None

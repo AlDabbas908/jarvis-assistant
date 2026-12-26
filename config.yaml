@@ -4,7 +4,7 @@
 # what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
 
 known_as: Jarvis           # what you call him: one or two words in English letters. Or say "call yourself Nova". It counts from the next start
-starts_as: jarvis         # who is there each time he starts: jarvis, friday, ultron, or own for the character you made. Or say "always be Ultron"
+starts_as: jarvis         # who is there each time he starts: jarvis, friday, ultron, edith, or own for the character you made. Or say "always be Ultron"
 user_name: sir            # how Jarvis addresses you
 user_real_name: ""        # your first name, e.g. Mohammed. Jarvis uses only this, never a name from your account
 notes_file: ./notes.md    # your names and facts (teachers, friends, places). Never committed, but its text is
@@ -947,7 +947,7 @@ own_character:
 # Chess: "Ultron, play me at chess". Moves are said ("knight to f3") or clicked on the board. No model calls.
 chess:
   enabled: true
-  level: ""               # easy, medium or hard. "" = Ultron plays as well as he can, Jarvis and Friday go easier
+  level: ""               # easy, medium or hard. "" = Ultron plays as well as he can, the others go easier
   seconds: 1.5            # how long he may think about a move
 
 # Your notes: "what do my notes say about ionic bonding?", "which note covers elasticity?", then "open it". He answers only
@@ -1492,7 +1492,7 @@ hud:
   enabled: true
   port: 7777
   colour: gold            # gold, ice, violet, rose, white, green, teal... or your own as "#4fd67a". "Always be green" sets it by voice
-  form: sphere            # or figure: he stands, with the hologram over his hand (Friday and Ultron have one too). "Stand up" changes it until he starts again
+  form: sphere            # or figure: he stands, with the hologram over his hand (Friday, Ultron and Edith have one too). "Stand up" changes it until he starts again
   show_work: true         # open panels by themselves while Jarvis works (his steps, a live view of the screen, drafts)
   home: true              # beside the core when nothing else is up: today's calendar, routines to click, plan usage
   fullscreen: true        # he opens filling the screen. Leave it with Esc, F11 or "leave full screen"; false = he opens in a window

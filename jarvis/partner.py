@@ -64,7 +64,7 @@ _LEVELS = {"a1": 1, "a2": 3, "b1": 5, "b2": 7, "c1": 9, "c2": 10}
 
 # ---------- being asked ----------
 _LANG = rf"{_KIND}(?:{_X})"
-_LEAD = (r"(?:(?:hey|ok|okay|alright|right|so|now|well|um|uh|and|yes|please|just|actually|jarvis|friday|ultron|let's|let us|can you|could you|would you|will you|can we|could we|shall we|"
+_LEAD = (r"(?:(?:hey|ok|okay|alright|right|so|now|well|um|uh|and|yes|please|just|actually|jarvis|friday|ultron|edith|let's|let us|can you|could you|would you|will you|can we|could we|shall we|"
          r"i want to|i'd like to|i need to|i want you to|i'd like you to|i need you to|i have to|help me|help me to|go ahead and|let me|can i|could i|start to|start|do some|do a bit of|have some) )*")
 _PRACTISE = r"(?:practi[sc]e|practi[sc]ing|improve|work on|brush up(?: on)?|get better at|polish|rehearse)"
 _SPEAKING = r"(?:speaking|talking|spoken|conversational|having a conversation in|speaking in|talking in|conversation in|conversations in)"

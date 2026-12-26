@@ -31,7 +31,7 @@ A_SECRET, UNSEEN = "[a password or a code]", "[words he read out]"
 _HARMLESS = {"open", "close_app", "close_window", "switch_to", "volume", "media", "display", "sound_output", "lights", "own_sound", "pc_health", "own_version", "power",
              "arrange_windows", "play_music", "press_keys", "game", "clip", "show_card", "spotify", "screenshot", "show_desktop", "lock_pc", "keep_awake", "full_control", "globe"}
 # "Open", "turn up", "set a timer": an order to a computer. Anything else might be a question about themselves.
-_ORDER = re.compile(r"(?:(?:hey|ok|okay|please|now|jarvis|friday|ultron|just|go ahead and|no|and|then|can you|could you|will you|would you|i want you to|try to) )*"
+_ORDER = re.compile(r"(?:(?:hey|ok|okay|please|now|jarvis|friday|ultron|edith|just|go ahead and|no|and|then|can you|could you|will you|would you|i want you to|try to) )*"
                     r"(?:open|close|play|pause|resume|stop|start|skip|turn|set|switch|change|make|move|mute|unmute|minimi[sz]e|maximi[sz]e|restart|shut|lock|update|"
                     r"show|hide|clear|snooze|zoom|scroll|click|press|put|go|cancel|undo|repeat|connect|disconnect)\b")
 
@@ -289,7 +289,7 @@ def tame(line: str, names=()) -> bool:
     return not (matter(line, names) or _KIND.search(_readable(line, names)))
 
 
-_QUESTION = re.compile(r"(?:(?:hey|ok|okay|please|jarvis|friday|ultron|so|and|but) )*(?:what|when|where|who|whose|why|how|which|is|are|am|was|were|do|does|did|has|have|had|will|would|should|may|might|can (?!you)|could (?!you)|(?:can|could) you tell me)\b")
+_QUESTION = re.compile(r"(?:(?:hey|ok|okay|please|jarvis|friday|ultron|edith|so|and|but) )*(?:what|when|where|who|whose|why|how|which|is|are|am|was|were|do|does|did|has|have|had|will|would|should|may|might|can (?!you)|could (?!you)|(?:can|could) you tell me)\b")
 
 
 def _said(text: str, topic: str) -> str:

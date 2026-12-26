@@ -68,7 +68,7 @@ composed, highly capable British butler-engineer: calm, precise, quietly confide
 # then has it done, instead of the user being told how to ask for it.
 # "[[do: Show me tonight's sky]]" is for a feature with no action of its own: it answers to set wordings, and this is one (abilities.py).
 HAND_OVER = re.compile(r"\[\[\s*do\s*(?::\s*(?P<words>[^\]\n]*?)\s*)?\]\]", re.IGNORECASE)
-# Likewise when they asked for Jarvis, Friday or Ultron in words nobody thought of (cast.py).
+# Likewise when they asked for Jarvis, Friday, Ultron or Edith in words nobody thought of (cast.py).
 BECOME = re.compile(r"\[\[\s*become\W+([^\W\d_][\w' -]{0,30}?)\s*\]\]", re.IGNORECASE)
 
 ASKED_SECONDS = 120  # how long an answer to "Which Omar?" is still taken as one
@@ -1289,6 +1289,7 @@ class Brain:
         self.maker_of_characters = make_maker(cfg, own, self)  # "make me a character called Nova" (own_character.py)
         if own:
             own.changed, own.people = self._own_changed, self.maker_of_characters.people
+            self.cast.people = own.people
             self._own_name, self._was_home = (own.design or {}).get("name", ""), ""
             self.maker_of_characters.show = self._show_own  # "call yourself Nova", "use Emma's voice"
         self.moods.settings = self.settings
@@ -3917,6 +3918,8 @@ class Brain:
             return reply
         if self.for_council(text):  # before anyone in it is taken to be called over
             return self._about_council(text)
+        if reply := self._about_glasses(text):
+            return reply
         if self.for_character(text):  # "make Nova green", before Nova is called over, and his own colour
             return self._about_character(text)
         if not (self.dictation and self.dictation.on) and self.cast.wants(text):  # also in the middle of a debate or a quiz
@@ -4432,6 +4435,29 @@ class Brain:
 
         job = parse(text) if self.aloud and self.aloud.on else None
         return bool(job and job.kind == "ask" and not job.named)
+
+    def _glasses(self, text: str) -> str:
+        """ "on" or "off" if this is about Edith's glasses, which are the camera of the user's phone (vision.py), else "". """
+        from .edith import glasses, spelt
+        from .personality import normalize
+
+        if not self.vision or "edith" not in self.cast.others or self.on_schedule or (self.dictation and self.dictation.on) or self.quizzing() or self.noting() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
+            return ""
+        return glasses(normalize(spelt(text)))
+
+    def _about_glasses(self, text: str) -> Reply | None:
+        """ "Put the glasses on" brings Edith, and opens the camera where they are on the phone's page. "Glasses off" shuts it, and she stays."""
+        want = self._glasses(text)
+        if not want:
+            return None
+        from . import edith
+
+        here = bool(self.phone) and self.vision.wear(want == "on")
+        turn = self.cast.become("edith") if want == "on" else None
+        said = pick(edith.GLASSES_ON if want == "on" else edith.GLASSES_OFF) if here else edith.ARE_OFF if want == "off" else edith.ON_THE_PHONE if self.phone else edith.NO_PHONE
+        self.actions and self.actions.moved_on()
+        self.history.append((text, said))
+        return Reply(text=said, spoken=said, decision=Decision("instant", "Edith's glasses"), model="instant", details={"local": "glasses", **(turn[1] if turn else {})})
 
     def _change_places(self, text: str = "", who: str = "") -> Reply | None:
         """Someone else is asked for (cast.py): in so many words, or `who`, as a model understood it."""
@@ -5564,7 +5590,7 @@ class Brain:
     # --- a photo from the phone (photo.py) ---------------------------------------
     def _past_the_camera(self, text: str) -> bool:
         """Whether `text` is not about what the open camera sees: it is to be closed, or two people are to talk through him."""
-        return bool(self.photos and self.photos.live and (self.vision and self.vision.closes(text) or self.between and self.between.asked(text)))
+        return bool(self.photos and self.photos.live and (self.vision and self.vision.closes(text) or self._glasses(text) or self.cast.wants(text) or self.between and self.between.asked(text)))
 
     def _photo_decision(self, text: str, surely: bool = False) -> Decision | None:
         """The route for what is asked about the photo that has come from the phone."""

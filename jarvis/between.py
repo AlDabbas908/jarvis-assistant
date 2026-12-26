@@ -79,8 +79,8 @@ _OURS = r"(?:interpret (?:our|this|the|a|my)|translate our) (?:conversation|talk
 _HELP = rf"help (?:me|us) (?:to )?(?:talk|speak|chat|communicate|understand)(?: (?:to|with|each other|one another|{_WHOM}))*"
 _ASKS = re.compile(rf"(?:(?P<job>{_BEGIN}|{_OURS})|(?P<help>{_HELP})|(?P<verb>interpret|translate)){_TAIL}")
 _FOR_TWO = re.compile(rf"\b(?:between|for (?:both of |the two of |all of )?us|for me and|for {_WHOM} and|speaks?|talks?|understands?)\b")
-_POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|yo|so|please|now|right|jarvis|friday|ultron|can you|could you|would you|will you|you can|i need you to|i want you to|i'd like you to|"
-                     r"let's|go ahead and|would you mind|do you mind) )+|(?: (?:please|jarvis|friday|ultron|for me please|thanks|thank you|now|would you|will you|could you))+$")
+_POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|yo|so|please|now|right|jarvis|friday|ultron|edith|can you|could you|would you|will you|you can|i need you to|i want you to|i'd like you to|"
+                     r"let's|go ahead and|would you mind|do you mind) )+|(?: (?:please|jarvis|friday|ultron|edith|for me please|thanks|thank you|now|would you|will you|could you))+$")
 _NAMES_ONE = re.compile(rf"(?:(?:it's|its|to|in|into|between|and|with|um|uh|english and|in between) )*(?P<x>{_LANG})(?: (?:and|to) {_LANG})?(?: please| jarvis| sir)*")
 
 
@@ -130,7 +130,7 @@ _ENOUGH = re.compile(r"(?:(?:please|ok|okay|you can|thanks|thank you) )*(?:stop|
 _AGAIN = re.compile(r"(?:(?:please|can you|could you|sorry) )*(?:(?:say|repeat|play) (?:that|it|the last (?:one|bit|part))(?: again| once more)?|repeat|again|once more|one more time|what did (?:he|she|they) say|come again)(?: please| again)*")
 _SLOW = re.compile(r"(?:(?:please|can you|could you|a bit|a little) )*(?:(?:speak|talk|go|say it) )?(?:(?:a )?(?:bit|little) )?(?:slower|more slowly|slowly|slow down)(?: please| a bit| a little)*")
 _FAST = re.compile(r"(?:(?:please|can you|could you|a bit|a little) )*(?:(?:speak|talk|go|say it) )?(?:(?:a )?(?:bit|little) )?(?:faster|more quickly|quicker|speed up|normal speed|at normal speed)(?: please| a bit| a little)*")
-_NAME = r"(?:jarvis|jarvi|yarvis|jarbis|javis|jervis|giarvis|djarvis|friday|ultron|جارفيس|جارفس|فرايدي|الترون)"
+_NAME = r"(?:jarvis|jarvi|yarvis|jarbis|javis|jervis|giarvis|djarvis|friday|ultron|edith|جارفيس|جارفس|فرايدي|الترون|ايديث)"
 
 
 def told(text: str) -> str:

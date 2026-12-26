@@ -177,7 +177,7 @@ const vision = (() => {
     all.forEach((o, i) => { const side = i < left ? -1 : 1; if (o.m.side !== side) { o.m.side = side; o.m.y = null; } });
   }
   function draw() {
-    const W = view.clientWidth, H = view.clientHeight, top = $("vision-top").offsetHeight + 10, foot = H - ($("vision-said").hidden ? 14 : $("vision-said").offsetHeight + 10), GAPS = 8, EDGE = 10;
+    const W = view.clientWidth, H = view.clientHeight, top = $("vision-top").offsetHeight + 10, foot = H - ($("vision-said").hidden ? 14 : $("vision-said").offsetHeight + 10), GAPS = 8, EDGE = document.body.dataset.character === "edith" ? 28 : 10;
     for (const side of [-1, 1]) {
       const col = it.marks.filter((m) => m.side === side).map((m) => Object.assign(m, { spot: inView(m.at), w: m.box.offsetWidth, h: m.box.offsetHeight }));
       const up = col.filter((m) => m.spot.there).sort((a, b) => a.spot.y - b.spot.y);
@@ -225,7 +225,9 @@ const vision = (() => {
   }
   function say() {
     const to = hint();
-    view.dataset.looking = !!it.looking && !it.marks.length;
+    view.dataset.looking = !!it.looking && !it.marks.length; view.dataset.marks = !!it.marks.length;
+    const there = it.marks.filter((m) => !m.box.classList.contains("away")).length, count = there ? `${there} in view` : "";
+    if ($("vision-lens").lastElementChild.textContent !== count) $("vision-lens").lastElementChild.textContent = count;  // seen in Edith's glasses alone
     if (to !== it.hint) { it.hint = to; if (now.state === "ready") show("ready"); }
   }
   function caption(text, fault = false) { const c = $("vision-said"); c.textContent = text; c.hidden = !text; c.classList.toggle("fault", fault); }

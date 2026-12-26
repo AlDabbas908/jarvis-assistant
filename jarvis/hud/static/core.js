@@ -7,7 +7,7 @@ const TONES = {  // dim, body, bright
   gold: [[255, 96, 14], [255, 164, 44], [255, 236, 190]], ice: [[16, 104, 196], [84, 190, 246], [226, 246, 255]],
   violet: [[98, 58, 220], [170, 142, 255], [240, 234, 255]], rose: [[214, 44, 92], [255, 134, 160], [255, 232, 238]],
   white: [[120, 132, 142], [206, 216, 222], [255, 255, 255]], work: [[255, 62, 8], [255, 138, 28], [255, 224, 160]], fail: [[190, 20, 20], [255, 84, 70], [255, 206, 196]],
-  friday: [[112, 34, 196], [240, 108, 186], [255, 234, 224]],
+  friday: [[112, 34, 196], [240, 108, 186], [255, 234, 224]], edith: [[12, 120, 70], [92, 232, 150], [232, 255, 240]],
 };
 /* A colour of the user's own, "#rrggbb": its three lights. */
 function tint(colour) {
@@ -22,7 +22,7 @@ const canvas = $("holo");
 const MAC = navigator.platform.startsWith("Mac");  // macOS shows nothing of a canvas whose light has no alpha
 const core = {
   x: 0, y: 0, r: 0, turns: Holo.LAYERS.map((l, i) => i * 1.3), pace: 1, chill: 0, rim: 0, focus: 0, focused: 0, reach: 0, restless: 0, dim: 1, near: 1,
-  tones: TONES.gold.map((t) => [...t]), hers: TONES.friday.map((t) => [...t]), its: TONES.ice.map((t) => [...t]), heard: [], born: 0, fell: 0, time: 0, last: 0, box: 0,
+  tones: TONES.gold.map((t) => [...t]), hers: TONES.friday.map((t) => [...t]), its: TONES.ice.map((t) => [...t]), ediths: TONES.edith.map((t) => [...t]), heard: [], born: 0, fell: 0, time: 0, last: 0, box: 0,
   host: "jarvis", change: null, exit: 0, settled: 0, anger: 0, stir: 0, flow: 0, alarm: -9999,  // who has the window; the fight for it; when Ultron was shut down with him
   gone: 0,  // 1 when he is on another screen (setAway)
   own: null, ownAt: -9999,  // the character the user made up: { name, look, colour } (own.js), and when it last took this shape
@@ -121,6 +121,8 @@ function draw(now) {
   core.tones.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, want[i][k] * core.dim, 4); }));
   const herTones = room ? room.tones : TONES[failing ? "fail" : "friday"];
   core.hers.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, herTones[i][k] * core.dim, 4); }));
+  const edithTones = room ? room.tones : TONES[failing ? "fail" : "edith"];
+  core.ediths.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, edithTones[i][k] * core.dim, 4); }));
   const itsTones = room ? room.tones : TONES[failing ? "fail" : core.own && core.own.colour] || TONES.ice;
   core.its.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, itsTones[i][k] * core.dim, 4); }));
   const at = room ? null : aim();
@@ -128,7 +130,7 @@ function draw(now) {
   if (at != null) core.focus = core.focused < 0.1 ? at : core.focus + Math.atan2(Math.sin(at - core.focus), Math.cos(at - core.focus)) * (1 - Math.exp(-dt * 6));
   if (!still.matches) core.turns = core.turns.map((a, i) => a + dt * core.pace * (1 + 0.5 * core.song + 5 * kick) * (end ? 1 - end.seize : 1) * Holo.LAYERS[i].spin);
 
-  if (end && !end.her && !end.own) {
+  if (end && !end.her && !end.own && !end.edith) {
     wave.forEach((v, i) => { wave[i] = v * end.pain; });
     core.focus = -0.1; core.focused = end.fight;  // he throws all he has at it
   }
@@ -142,14 +144,15 @@ function draw(now) {
   }
   core.flow += still.matches ? 0 : dt * (1 + 2.2 * core.restless + 0.6 * voice + 2.5 * kick);  // Friday's: the light runs along her faster as she works
   const hushed = wave.map((v, i) => Math.min(v, 0.3 + 0.1 * Math.sin(t * 1.3 + i * 0.4)));
-  const her = end && end.her && { at: [0, 0, 0], fray: 0, ...end.her, light: 1.15 * (end.her.light ?? 1) * (1 + 0.35 * says("friday") + 0.4 * kick), size: (end.her.size ?? HERS) * (1 + 0.018 * breath + 0.05 * says("friday") + 0.06 * kick), wave: says("friday") === voice ? wave : hushed,
-    time: t % 1000, flow: core.flow + 20, voice: says("friday"), hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
-    tones: { low: core.hers[0], mid: core.hers[1], high: core.hers[2], cool: COOL } };
-  const own = end && end.own && { at: [0, 0, 0], fray: 0, ...end.own, look: core.own ? core.own.look : "sun", light: 1.15 * (end.own.light ?? 1) * (1 + 0.35 * says("own") + 0.4 * kick), size: (end.own.size ?? HERS) * (1 + 0.018 * breath + 0.05 * says("own") + 0.06 * kick), wave: says("own") === voice ? wave : hushed,
-    time: t % 1000, flow: core.flow + 20, voice: says("own"), hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
-    tones: { low: core.its[0], mid: core.its[1], high: core.its[2], cool: COOL } };
+  /* Friday, the one the user made up and Edith are drawn alike: [who, its scene, its light, its look (own.js)] */
+  const [her, own, edith] = [["friday", core.hers], ["own", core.its, core.own ? core.own.look : "sun"], ["edith", core.ediths, "glasses"]].map(([who, tones, look]) => {
+    const it = end && end[SLOT[who]], loud = says(who);
+    return it && { at: [0, 0, 0], fray: 0, ...it, look, light: 1.15 * (it.light ?? 1) * (1 + 0.35 * loud + 0.4 * kick), size: (it.size ?? HERS) * (1 + 0.018 * breath + 0.05 * loud + 0.06 * kick), wave: loud === voice ? wave : hushed,
+      time: t % 1000, flow: core.flow + 20, voice: loud, hear: core.chill, restless: core.restless, focus: [Math.cos(core.focus), Math.sin(core.focus), core.focused],
+      tones: { low: tones[0], mid: tones[1], high: tones[2], cool: COOL } };
+  });
   const figure = onFeet(t, dt, ease, { end, who: room ? "jarvis" : core.host, failing, wave, voice, aloud, busy, listening: mic === "open", at, kick, glow: room ? room.glow : 0.3 * kick }), held = figure ? figure.held : end && end.place;
-  if (figure && held) for (const [it, dimmer] of [[her, 0.55], [own, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
+  if (figure && held) for (const [it, dimmer] of [[her, 0.55], [own, 0.55], [edith, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
   const ember = (held ? held[3] : 1) * (end && end.ember != null ? end.ember : 1), lit = (tone) => ember === 1 ? tone : tone.map((v) => v * ember);
   const sway = [0.12 * Math.sin(t * 0.3), 0.16 * Math.cos(t * 0.23)], swayed = end ? end.sway || 0 : 1;
   const became = room ? 0 : Math.max(solid.became, Insides.became);  // a thing in 3D waits outside the party. Taken apart, he is drawn by insides.js
@@ -157,7 +160,7 @@ function draw(now) {
   canvas.style.opacity = seen < 1 ? seen : "";
   if (seen > 0) paint?.({
     solid: MAC,
-    entry: end && end.entry, reach, torn: end ? end.torn : 0, wreck: end ? end.wreck : 0, after: end ? end.after % 3000 : 0, foe, her, own, figure, held, hidden: end && end.hidden,
+    entry: end && end.entry, reach, torn: end ? end.torn : 0, wreck: end ? end.wreck : 0, after: end ? end.after % 3000 : 0, foe, her, own, edith, figure, held, hidden: end && end.hidden,
     turns: core.turns, lean: still.matches ? [0.08, 0.1] : [0.08, 0.1].map((v, i) => v + (sway[i] - v) * swayed), wave: says("jarvis") === voice ? wave : hushed, scale: (floor ? 1 : core.near) * (1 + 0.02 * breath + 0.075 * kick) * (end && end.scale || 1), only: end && end.only, time: still.matches ? 0 : t,
     grown: (room || still.matches || end ? 1 : Math.min(1, (now - core.born) / 2400)) * (1 - core.gone * 0.85), rim: core.rim, chill: end && end.only === 0 ? 0 : core.chill, restless: core.restless, focus: core.focus, focused: core.focused,
     tones: { low: lit(core.tones[0]), mid: lit(core.tones[1]), high: lit(core.tones[ember !== 1 && end && end.only === 0 ? 1 : 2]), cool: COOL },
@@ -174,8 +177,9 @@ function draw(now) {
    round it from the feet up; asked to go back, it is let go and opens out again. Friday and Ultron do the same with what they are.
    Whatever happens to the hologram itself (Ultron or Friday taking over, his entrance) happens to all of him: the figure lets go of it
    at once, and whoever is there afterwards stands up in turn. Shut down on their feet, each has an end of their own (ENDS). */
-const STAND = 3.4, HELD = { jarvis: 0.24, friday: 0.21, ultron: 0.25, own: 0.24 };  // seconds it takes, and the size of what they hold
+const STAND = 3.4, HELD = { jarvis: 0.24, friday: 0.21, ultron: 0.25, own: 0.24, edith: 0.27 };  // seconds it takes, and the size of what they hold
 const COLD = [[13, 51, 217], [77, 158, 255], [230, 247, 255]];  // Ultron's own light, as in ultron.js
+const lightOf = (who) => who === "ultron" ? COLD : who === "friday" ? core.hers : who === "own" ? core.its : who === "edith" ? core.ediths : core.tones;
 const standing = () => !Insides.on && !solid.globe() && !Council.on && !Council.up && hud.stage.form === "figure";
 const changing = () => standing() ? core.up < 1 : core.up > 0;
 function onFeet(t, dt, ease, now) {
@@ -189,7 +193,7 @@ function onFeet(t, dt, ease, now) {
   const d = core.does, side = now.at == null || last ? 0 : Math.cos(now.at), look = now.listening ? 0 : side;
   for (const [k, to] of [["think", now.busy && !(side > 0.3) ? 1 : 0], ["show", side > 0.3 ? 1 : 0], ["talk", now.aloud && !now.busy && !(side > 0.3) ? 1 : 0], ["hear", now.listening ? 1 : 0], ["look", look]]) d[k] = ease(d[k], to, 2.6);
   const time = still.matches ? 0 : t % 5000, { act = 0, bend = 0, gone = 0, rise = 0, small = 1, free = 0 } = last || {}, { bones, view, orb, at } = Figure.pose({ ...d, who, act, bend, time, kick: now.kick });
-  const k = ramp(core.up, 0.04, 0.62), size = Math.exp(Math.log(HELD[who]) * k) * small, arc = Math.sin(Math.PI * k), tones = who === "friday" ? core.hers : who === "ultron" ? COLD : who === "own" ? core.its : core.tones;
+  const k = ramp(core.up, 0.04, 0.62), size = Math.exp(Math.log(HELD[who]) * k) * small, arc = Math.sin(Math.PI * k), tones = lightOf(who);
   return { who, bones, view, orb, gone, bend, held: free ? null : [at[0] * k, at[1] * k - 0.22 * arc - rise, size, 1 - 0.3 * k], grow: ramp(core.up, 0.06, 1) * 0.7 + 0.3 * core.up, time, flow: core.flow, wave: now.wave, voice: now.voice, hear: core.chill, restless: core.restless,
     light: (1 + 0.25 * now.voice + now.glow) * (busy && !last ? core.up : 1) * (who === "ultron" ? (now.failing ? 0.5 : 0.85) * core.dim : 1), tones: { low: tones[0], mid: tones[1], high: tones[2], cool: COOL } };
 }
@@ -216,8 +220,10 @@ const ENDS = [
   { long: 6, scene: bow, sound: () => parting("jarvis"), feet: true },         // and on their feet: Jarvis,
   { long: 5.4, scene: farewell, sound: () => parting("friday"), feet: true },      // Friday
   { long: 6, scene: shatter, sound: () => parting("ultron"), wreck: true, feet: true },  // and Ultron
-  { long: 3.4, scene: (s) => asOwn(unwind(s)), sound: () => chimes(false) },  // the one the user made up,
-  { long: 6, scene: (s) => { const b = bow(s); return { ...b, hidden: true, own: s < 6 && { grow: 1, light: b.ember } }; }, sound: () => parting("jarvis"), feet: true },  // and on their feet
+  { long: 3.4, scene: (s) => as("own", unwind(s)), sound: () => chimes(false) },  // the one the user made up,
+  { long: 6, scene: (s) => leave("own", s), sound: () => parting("jarvis"), feet: true },  // and on their feet
+  { long: 3.4, scene: (s) => as("edith", unwind(s)), sound: () => chimes(false) },  // Edith,
+  { long: 6, scene: (s) => leave("edith", s), sound: () => parting("jarvis"), feet: true },  // and on her feet
 ];
 const leftNothing = () => !ENDS[core.exit].wreck;
 function die() {
@@ -229,7 +235,7 @@ function die() {
     return document.addEventListener("visibilitychange", core.waits);
   }
   const quick = calm() || still.matches;  // no scene: only what is left of him
-  core.exit = { jarvis: 0, ultron: 1, friday: 2, own: 6 }[core.host] + (standing() && core.up > 0.6 && core.stands === core.host && !core.change ? { jarvis: 3, ultron: 4, friday: 2, own: 1 }[core.host] : 0); core.change = null;
+  core.exit = { jarvis: 0, ultron: 1, friday: 2, own: 6, edith: 8 }[core.host] + (standing() && core.up > 0.6 && core.stands === core.host && !core.change ? { jarvis: 3, ultron: 4, friday: 2, own: 1, edith: 1 }[core.host] : 0); core.change = null;
   const { long, sound } = ENDS[core.exit];
   if (ENDS[core.exit].feet) core.up = 1;
   core.fell = performance.now() - (quick ? long * 1000 : 0); document.body.classList.add("dying");
@@ -245,6 +251,7 @@ function bow(s) {
   const back = ramp(s, 2.3, 3.2), out = ramp(s, 5, 5.9);
   return { ...alone, ember: (1 + 0.9 * ramp(s, 3.2, 4.9)) * (1 - out), last: { act: ramp(s, 0.1, 1.1), bend: 0.62 * ramp(s, 0.6, 1.6) * (1 - 0.8 * back), gone: Math.max(0, Math.min(1, (s - 2.8) / 2.3)), rise: 0.16 * ramp(s, 3, 5.2), small: (1 + 0.5 * ramp(s, 3.2, 4.9)) * (1 - 0.9 * out) } };
 }
+function leave(who, s) { const b = bow(s); return { ...b, hidden: true, [SLOT[who]]: s < 6 && { grow: 1, light: b.ember } }; }
 /* Friday waves, and comes undone from the hem up; her knot of light goes last, up and away. */
 function farewell(s) {
   if (s >= 5.4) return { ...alone, hidden: true };
@@ -278,8 +285,8 @@ function character(who, scene, own) {
   document.body.dataset.character = who;
   core.host = who;
   coreButton(); renderMic();
-  core.change = scene && paint && !calm() && !core.fell ? { from, to: who, at: performance.now(), hit: 0, last: LASTS[`${from} ${who}`] } : null;
-  const gentle = (it) => it === "friday" || it === "own";
+  core.change = scene && paint && !calm() && !core.fell ? { from, to: who, at: performance.now(), hit: 0, last: lasts(from, who) } : null;
+  const gentle = (it) => it in SLOT;
   if (core.change) gentle(who) ? chimes(true) : gentle(from) && who === "jarvis" ? chimes(false) : who === "ultron" ? doom(gentle(from) ? 2 : 1.25, gentle(from) ? 6 : 7) : uprising();
 }
 /* The council: he, she and Ultron at once, each where council.js puts them. On his feet he first lets go of the figure. */
@@ -288,25 +295,25 @@ function council(dt, ease) {
   if (!c) return null;
   const { jarvis: j, friday: f, ultron: u } = c.all;
   return { ...alone, reach: Council.REACH, floor: c.who || "nobody", place: [j.x, j.y, j.size, j.light],
-    own: core.host === "own" && c.k < 1 && { grow: 1 - c.k, light: 1 - c.k }, her: { grow: c.k, at: [f.x, f.y, 0], size: HERS * f.size, light: f.light }, foe: { at: [u.x, u.y, 0], size: HOME * 1.06 * u.size, grow: 1.4 * (core.host === "ultron" ? 1 : c.k), hold: 1, clock: 9 + core.stir * 0.45, light: 0.62 * u.light } };
+    ...(["own", "edith"].includes(core.host) && c.k < 1 && { [core.host]: { grow: 1 - c.k, light: 1 - c.k } }), her: { grow: c.k, at: [f.x, f.y, 0], size: HERS * f.size, light: f.light }, foe: { at: [u.x, u.y, 0], size: HOME * 1.06 * u.size, grow: 1.4 * (core.host === "ultron" ? 1 : c.k), hold: 1, clock: 9 + core.stir * 0.45, light: 0.62 * u.light } };
 }
-function rested(t) { return core.host === "ultron" ? lodged(t) : core.host === "friday" ? hers() : core.host === "own" ? asOwn(hers(still.matches ? 1 : ramp((performance.now() - core.ownAt) / 1000, 0, 1.6))) : null; }
+function rested(t) { return core.host === "ultron" ? lodged(t) : core.host === "friday" ? hers() : core.host === "edith" ? as("edith", hers()) : core.host === "own" ? as("own", hers(still.matches ? 1 : ramp((performance.now() - core.ownAt) / 1000, 0, 1.6))) : null; }
 function fight(now) {
   const { from, to, at, last } = core.change, s = (now - at) / 1000;
   if (s >= last || hud.game) { core.change = null; core.settled = now; return rested(now / 1000); }
-  if (from === "own" && to === "friday" || from === "friday" && to === "own") {  // the one comes loose, and the other is made of it
+  if (from in SLOT && to in SLOT) {  // the one comes loose, and the other is made of it
     const out = ramp(s, 0, 2.1), come = ramp(s, 0.7, last), going = out < 1 && { grow: 1, fray: 0.75 * out, light: 1 - out }, coming = { grow: come, light: 0.4 + 0.6 * come, size: HERS * (0.85 + 0.15 * come) };
-    return { ...alone, hidden: true, her: to === "friday" ? coming : going, own: to === "own" ? coming : going };
+    return { ...alone, hidden: true, [SLOT[from]]: going, [SLOT[to]]: coming };
   }
-  if (from === "own") return asOwn(to === "ultron" ? unravel(s) : handOver(1 - s / last));
-  if (to === "own") return asOwn(from === "ultron" ? outshine(s) : handOver(s / last));
-  return to === "friday" ? from === "ultron" ? outshine(s) : handOver(s / last) : from === "friday" ? to === "ultron" ? unravel(s) : handOver(1 - s / last) : to === "ultron" ? seize(s) : rise(s, now);
+  if (from in SLOT) return as(from, to === "ultron" ? unravel(s) : handOver(1 - s / last));
+  if (to in SLOT) return as(to, from === "ultron" ? outshine(s) : handOver(s / last));
+  return to === "ultron" ? seize(s) : rise(s, now);
 }
 /* Friday (friday.js). She and Jarvis hand over politely: he comes loose into dust, and she is woven out of it, or the other way
    round. Ultron pulls her apart, and she spins him out of the middle. */
-const HERS = 1.04, LASTS = { "jarvis ultron": SEIZE, "ultron jarvis": RISE, "jarvis friday": 3.2, "friday jarvis": 3.2, "friday ultron": 4.6, "ultron friday": 3.8,
-  "jarvis own": 3.2, "own jarvis": 3.2, "own ultron": 4.6, "ultron own": 3.8, "friday own": 3.2, "own friday": 3.2 };
-const asOwn = ({ her, ...scene }) => ({ ...scene, own: her });  // what Friday does, done by the one the user made up
+const HERS = 1.04, SLOT = { friday: "her", own: "own", edith: "edith" };  // those who come politely, and what each is called in a scene and in holo.js
+const lasts = (from, to) => to === "ultron" ? from === "jarvis" ? SEIZE : 4.6 : from === "ultron" ? to === "jarvis" ? RISE : 3.8 : 3.2;
+const as = (who, { her, ...scene }) => ({ ...scene, [SLOT[who]]: her });  // what Friday does, done by another of them
 const alone = { reach: Holo.REACH, shift: 0, torn: 0, wreck: 0, after: 0, pain: 1, fight: 0, seize: 0, sway: 1 };
 function hers(grow = 1) { return { ...alone, hidden: true, her: { grow } }; }
 function handOver(p) {  // 0: Jarvis, 1: her

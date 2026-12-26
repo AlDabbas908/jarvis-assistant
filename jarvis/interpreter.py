@@ -157,10 +157,10 @@ class Interpreter:
 
     @property
     def user(self) -> str:
-        """What the user is called. Friday calls nobody sir, and the user's own character has a word of its own."""
+        """What the user is called. Friday and Edith call nobody sir, and the user's own character has a word of its own."""
         if self.who == "own":
             return self._cast.others["own"].calls_them
-        return self._cast.friend if self.who == "friday" else self._user
+        return self._cast.friend if self.who in ("friday", "edith") else self._user
 
     @property
     def how(self) -> str:

@@ -48,7 +48,7 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
 - **"Stand up"** (or "show me your human form") and he does: the hologram shrinks and settles over the open hand of a tall figure in
   a long coat, drawn in the same light, that forms from the feet up. He turns to the card he is showing you, holds a hand to his chin while he
   thinks and talks with his hands, and his voice runs from the hologram through all of him. The ring he stands on turns blue when he hears you,
-  and carries the timer. **"Go back to the sphere"** or "sit down" returns him to his usual self, which is also how he always starts. Friday and Ultron stand too:
+  and carries the timer. **"Go back to the sphere"** or "sit down" returns him to his usual self, which is also how he always starts. Friday, Ultron and Edith stand too:
   she in a long gown of ribbons, with her knot of light beside her, he put together from broken plates, with his shell hanging from his claws. If you
   change over while one of them is standing, the next one stands up as well. The lock screen and the phone keep the sphere. See
   `figure.js`; to watch: `?demo=stand`, `?demo=sit`, `?demo=friday-figure`, `?demo=ultron-figure`, `?demo=figure-handover`, `?demo=figure-talking`, `?demo=figure-thinking`, `?demo=figure-table`.
@@ -70,7 +70,15 @@ When Jarvis starts he opens his own window (Edge or Chrome app window, otherwise
   Friday stays a day of the week: "remind me Friday", "move it to Friday" and a plain "Friday" to "which day?" are never taken
   for her name, and right after talk of dates "switch to Friday" means the day too ("hey Friday" always gets her).
   See `jarvis/friday.py` and `jarvis/cast.py`; to watch: `?demo=handover`, `?demo=handback`, `?demo=friday-talking`.
-- **Asking for one of the three** works in most words people use, in English and Arabic: "go Ultron mode", "tag Friday in", "Ultron, open
+- **"Hey Edith"** brings the one behind the glasses: a pair of them, drawn in green light, with a ring in one lens that turns towards what she is
+  working on and her voice in the other. She is calm and exact, with a straight face, and does all that Jarvis does. She doesn't argue in the council.
+  - **"Put the glasses on"** on [his page on your phone or iPad](devices.md#on-your-phone) opens its camera and shows it through her lens: what you point it at
+    gets a name in brackets. "Glasses off" shuts it, and she stays. It is the same eye as his, with the same rules: things and never people,
+    and no picture is kept. She has no weapons and no drones, and says so if you ask.
+  - Edith is somebody's name as well, and sounds like "edit". "Tell Edith", "call Edith" and "ask Edith if she's coming" are about the person,
+    and "edit mode" is not her. If you named Jarvis or your own character Edith before, that one keeps the name and she stays away.
+  - See `jarvis/edith.py`; to watch: `?demo=edith`, `?demo=edith-handover`, `?demo=edith-talking`, `?demo=edith-figure`.
+- **Asking for one of them** works in most words people use, in English and Arabic: "go Ultron mode", "tag Friday in", "Ultron, open
   Spotify", "ask Friday to read my email", "I'm done with Ultron", "switch back", "bring him back", "رجعلي جارفيس", "يا فرايدي". Names that speech
   recognition gets a little wrong ("Altran", "Travis") count where the rest leaves no doubt. "Hey Ultron" wakes him too. For wording that
   isn't known, the model that answers can call the right one. "Switch assistants" asks who you'd like. `switching.py` has the shapes.
@@ -534,8 +542,8 @@ The sky over your home as it is at that moment, the way you're facing: the stars
 ## Chess
 
 "Ultron, play me at chess", "let's play chess", "play chess with me, I'll be black". A board of light comes up, with your
-pieces in gold and theirs in the colour of whoever you play. Ultron plays as well as he can and mocks your moves. Jarvis and
-Friday go easier, and tell you when a move gave something away.
+pieces in gold and theirs in the colour of whoever you play. Ultron plays as well as he can and mocks your moves. The
+others go easier, and tell you when a move gave something away.
 
 - **Moving:** say it ("e4", "knight to f3", "take the bishop", "castle") or click the piece and then the square. No "Hey
   Jarvis" is needed between moves for the first 45 seconds. If two pieces could do it he asks which, and a move that isn't

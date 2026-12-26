@@ -32,7 +32,7 @@ HOLDS = 3.0       # and with an answer that is there already
 HIS_OWN = 0.25    # seconds after he stopped talking in which the room may still be ringing with it
 
 # Said after a request, these ask for nothing more.
-_NOTHING = re.compile(r"(?:(?:please|thanks|thank you|thank|you|ok|okay|yes|yeah|yep|right|all ?right|cool|nice|good|great|sir|jarvis|bro|man|mate|friday|ultron|so|well|very much|cheers|hm+|uh+|um+|oh|ah)\W*)+", re.I)
+_NOTHING = re.compile(r"(?:(?:please|thanks|thank you|thank|you|ok|okay|yes|yeah|yep|right|all ?right|cool|nice|good|great|sir|jarvis|bro|man|mate|friday|ultron|edith|so|well|very much|cheers|hm+|uh+|um+|oh|ah)\W*)+", re.I)
 _CALLED_OFF = re.compile(r"(?:(?:no|oh|ah|wait|actually|okay|ok|sorry|jarvis|you know what|hold on)\W+)*(?:never ?mind(?: (?:that|it))?|forget (?:it|that|about (?:it|that))|cancel(?: (?:it|that))?|scrap (?:it|that)|"
                          r"don't (?:bother|worry about it|do (?:it|that))|leave it)(?:\W+(?:jarvis|please|thanks|thank you|sir))*\W*", re.I)
 # What begins like this carries on the same sentence.

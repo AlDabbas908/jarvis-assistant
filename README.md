@@ -31,6 +31,7 @@ writes the email, finds the file, messages your friend, plans your day or explai
 | "I want to hum something", "hold my place", "sort my screenshots", "clean up my tabs", "make this game run smoother" (Windows) | [Your computer](docs/computer.md) |
 | "Guard my PC", and "what was on my screen 10 minutes ago?" once you have said "keep my screen" (that one on Windows only) | [Your computer](docs/computer.md) |
 | "Connect my phone", "come to my iPad", "set yourself up in my car" | [Your phone and your other computer](docs/devices.md) |
+| "Hey Friday", "Hey Edith", "put the glasses on" (on your phone, to name what its camera sees) | [His screen, and yours](docs/screen.md) and [your phone](docs/devices.md) |
 | "Play some jazz", "clean up my Downloads", "turn these into one PDF", "why is my PC slow?" | [Your computer](docs/computer.md) |
 | "When I say movie night, ...", "watch me do this", "use my slides skill on this" | [Teaching him](docs/computer.md#show-him-once) and [ChatGPT and Claude](docs/models.md) |
 

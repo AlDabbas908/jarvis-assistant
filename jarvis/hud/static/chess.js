@@ -4,7 +4,7 @@
 
 const ChessBoard = (() => {
   const S = 0.25, GOLD = [[255, 158, 38], [255, 232, 178]], FLOOR = [[62, 92, 190], [150, 184, 255]], RED = [[255, 70, 50], [255, 190, 170]];
-  const THEIRS = { ultron: [[66, 132, 255], [196, 222, 255]], friday: [[255, 86, 140], [255, 214, 228]], jarvis: [[150, 178, 206], [236, 246, 255]] };
+  const THEIRS = { ultron: [[66, 132, 255], [196, 222, 255]], friday: [[255, 86, 140], [255, 214, 228]], edith: [[60, 214, 124], [206, 255, 224]], jarvis: [[150, 178, 206], [236, 246, 255]] };
   const SPEED = 1 / 0.55, REST = 0.86;  // how long a move takes, and how far from above it is seen
   const file = (q) => q.charCodeAt(0) - 97, rank = (q) => +q[1] - 1, spot = (q) => [(file(q) - 3.5) * S, 0, (3.5 - rank(q)) * S], called = (i) => "abcdefgh"[i % 8] + ((i >> 3) + 1);
 

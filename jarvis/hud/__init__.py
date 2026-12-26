@@ -65,7 +65,7 @@ class EventBus:
         # say is heard) or interrupt (talking cuts Jarvis off).
         self.mic: dict = {"mode": "off"}
         self.entrance = False  # he has just been started, and his window may be making a noise about it
-        self.character = "jarvis"  # who has the voice: he, "friday", "ultron" or "own" (cast.py)
+        self.character = "jarvis"  # who has the voice: he, "friday", "ultron", "edith" or "own" (cast.py)
         self.own: dict | None = None  # the name, look and colour of the character the user made up, if there is one (own_character.py)
         self.away = ""  # the screen he has gone to, "iPad" (follow.py), or "" when he is on this one
         self.council: dict = {}  # and who of the three has the floor, while they sit together (council.py)

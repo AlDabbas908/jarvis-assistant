@@ -25,7 +25,7 @@ _ANY = re.compile(rf"\W*(?:{_NOISE}|{_ASSENT})+", re.I)
 _ASKED_FOR = re.compile(r"(?:(?:i want|i need|i'd like|i would like) you to|(?:please )?go ahead and|just(?= (?:open|close|play|pause|stop|show|tell|turn|set|mute|unmute|put|move|go|read|send|give|take|make|find|check|lock|start|skip|draw|explain|undo|update)\b))\s+", re.I)
 # After a question of his, "yeah" before one of these is no answer, as the request says all of it: "Anything else?" "Yeah, open YouTube."
 _NEW = re.compile(r"(?:open|play|pause|stop|skip|mute|unmute|show me|go full|turn|set|put on|search|remind me|what|how|who|when|where)\b(?!.*\b(?:it|that|this|them|those|one)\b)", re.I)
-_SOMEONE = re.compile(r"\W*(?:hey |yo |oi )?(?:friday|ultron)\b", re.I)  # "Yo, Friday ...": the first word is what calls her
+_SOMEONE = re.compile(r"\W*(?:hey |yo |oi )?(?:friday|ultron|edith)\b", re.I)  # "Yo, Friday ...": the first word is what calls her
 
 # The same at the end, but not of what is to be written or said to somebody: "Tell Omar I'm late, bro."
 _CLOSE = re.compile(rf"(?:\s+(?:real|really) (?:quick|quickly|fast)|[,.!?]*\s+(?:bro|bruh|dude|mate)|{_PAUSE}(?:man|jarvis|(?:thank you|thanks|cheers)(?: (?:so much|very much|a lot|man|bro|jarvis|sir))?))+(?=[\s,.!?]*$)", re.I)

@@ -318,13 +318,13 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
 `settings.yaml`, so an update leaves them.
 
 - **Name.** "Call yourself Nova", or "what else can I call you?". It counts from his next start, and then "Hey Nova", "Nova, open my email"
-  and everything he says and shows go by it. One or two words in English letters. Friday and Ultron are taken by his other two
+  and everything he says and shows go by it. One or two words in English letters. Friday, Ultron and Edith are taken by his other
   selves, and Claude and ChatGPT by the assistants he works with. "Call yourself Jarvis" goes back.
 - **Which names he hears well.** Any name but Jarvis uses another small wake word model (18 MB, downloaded once, Apache 2.0). Tried with
   four made-up voices each: Nova, Atlas, Orion, Juno, Jasper, Winston, Oliver and Edison were heard four times out of four, Aurora three, Sterling
   two and Athena one. Max, Sage and Echo were heard too, but are everyday words, so say "hey" first. The settings page says how
   well a name should do. It has not been tried with a real microphone yet. If the model can't be downloaded he goes by "Hey Jarvis" and says so.
-- **Who is there.** Jarvis, Friday or Ultron: "always be Ultron", "make Friday my default assistant", or **Who is there** in the settings.
+- **Who is there.** Jarvis, Friday, Ultron or Edith: "always be Ultron", "make Friday my default assistant", or **Who is there** in the settings.
   They come at once, and are there again each time he starts (`starts_as` in `config.yaml`). "Hey Friday" and "Hey Ultron" then wake them
   through a small wake word model too, and "Hey Jarvis" still wakes whoever is there. "Switch to Jarvis" brings him until the
   next start, "switch back" returns to your choice, and "always be Jarvis" makes him the usual one again. In a try with four made-up voices

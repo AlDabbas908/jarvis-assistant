@@ -9,6 +9,7 @@ body.drawing { --him: min(42vw, 20dvh); }
 body[data-character="ultron"] { --theme: #6ea2ff; --ink: #e8eefb; --soft: #8e9cbb; --rule: rgba(110, 150, 255, .22); }
 body[data-character="own"] { --theme: var(--made); --rule: color-mix(in srgb, var(--made) 22%, transparent); }
 body[data-character="friday"] { --bg: #070409; --theme: #f292cd; --ink: #f8ecf4; --soft: #b69aae; --rule: rgba(240, 140, 205, .22); }
+body[data-character="edith"] { --bg: #030806; --theme: #7ce8a8; --ink: #eaf6ee; --soft: #92ac9c; --rule: rgba(110, 230, 160, .22); }
 body[data-state="listening"] { --accent: var(--hear); }
 body[data-state="thinking"] { --accent: var(--work); }
 body[data-state="lost"] { --accent: var(--fail); }

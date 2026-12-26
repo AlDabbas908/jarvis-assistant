@@ -9,7 +9,7 @@
 const Figure = (() => {
   const LINE = 0, DOT = 1, FLOOR = 2, GLOW = 3, SIZE = 16;
   const FEET = -1.15;  // in the hologram's radii. Below, each is 1 tall and stands on 0; x to the viewer's right, z to the viewer
-  const LOOKS = { jarvis: { tall: 2.38, shoulder: 0.108 }, friday: { tall: 2.26, shoulder: 0.089 }, ultron: { tall: 2.46, shoulder: 0.146 }, own: { tall: 2.38, shoulder: 0.108 } };  // how tall, and where the arms hang
+  const LOOKS = { jarvis: { tall: 2.38, shoulder: 0.108 }, friday: { tall: 2.26, shoulder: 0.089 }, ultron: { tall: 2.46, shoulder: 0.146 }, own: { tall: 2.38, shoulder: 0.108 }, edith: { tall: 2.32, shoulder: 0.1 } };  // how tall, and where the arms hang
   const BODY = 0, HEAD = 1, ARM = [2, 5];  // bones: the arm that holds the hologram (on the viewer's left), then the free one: upper arm, forearm, hand
   const TOP = 0.806, ELBOW = 0.634, WRIST = 0.489;
 
@@ -123,6 +123,11 @@ const Figure = (() => {
       threads(SKULL, () => HEAD, 46, 0.872, 0.999, 0.72, { lean: 0.1, gap: 0.12 });
       slices(SKULL, () => HEAD, 26, 0.874, 0.996, 0.5);
       words(SKULL, () => HEAD, 26, 0.885, 0.975, 0.8);
+      if (who === "edith") for (const side of [-1, 1]) {  // the glasses she is, on a face that isn't there
+        for (let k = 0; k < 5; k++) { const r = 1 + 0.05 * k; let last = null; for (let i = 0; i <= 44; i++) { const a = i / 44 * TAU, p = [side * 0.0195 + 0.0155 * r * Math.cos(a), 0.938 + 0.0105 * r * Math.sin(a), 0.0605 - 6 * (side * 0.0195 + 0.0155 * r * Math.cos(a)) ** 2]; if (last) put(last, HEAD, p, HEAD, [0, 0, 1], k % 4 ? 1 : 2, 0.0028); last = p; } }
+        for (let k = 0; k < 4; k++) put([side * 0.0355, 0.941 + k * 0.001, 0.052], HEAD, [side * 0.045, 0.943 + k * 0.001, 0], HEAD, [side, 0, 0.3], 1.4, 0.0024);
+        put([0, 0.9405, 0.0615], HEAD, [side * 0.005, 0.939, 0.061], HEAD, [0, 0, 1], 2, 0.0034);
+      }
       /* jacket: it is cut close, with a high collar and long lapels */
       threads(TORSO, neck, 84, 0.6, 0.842, 0.62, { lean: 0.1 });
       threads(TORSO, neck, 22, 0.835, 0.882, 0.5, { lean: 0.05 });
@@ -526,7 +531,7 @@ const Figure = (() => {
     };
     return (f, reach, px, solid) => {
       const who = f.who || "jarvis", { set, count } = made[who] ??= make(who);  // each is drawn up the first time they stand
-      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.tall, LOOKS[who].tall); gl.uniform1f(u.style, Object.keys(LOOKS).indexOf(who) % 3); gl.uniform1f(u.solid, solid ? 1 : 0);
+      gl.useProgram(program); gl.bindVertexArray(set); gl.uniform1f(u.tall, LOOKS[who].tall); gl.uniform1f(u.style, { friday: 1, ultron: 2 }[who] || 0); gl.uniform1f(u.solid, solid ? 1 : 0);
       gl.uniformMatrix4fv(u.bone, false, f.bones); gl.uniformMatrix3fv(u.view, false, f.view); gl.uniform3f(u.orb, ...f.orb); gl.uniform1fv(u.wave, f.wave);
       for (const k of ["grow", "time", "flow", "light", "voice", "restless", "hear", "gone", "bend"]) gl.uniform1f(u[k], f[k] || 0);
       for (const k of ["low", "mid", "high", "cool"]) gl.uniform3f(u[k], ...f.tones[k].map((v) => v / 255));

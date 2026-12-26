@@ -103,7 +103,7 @@ function lessonText() {
   if (l.talk) return `${l.paused ? "Paused" : l.target && s > l.target ? "Over time" : "Your talk"}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${l.target ? ` of ${Math.floor(l.target / 60)}:${String(l.target % 60).padStart(2, "0")}` : ""}`;
   return `${l.paused ? "Paused" : "Listening to your"}${l.paused ? "" : ` ${l.subject ? `${l.subject} ` : ""}lesson`}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
-const named = (who) => ({ friday: "Friday", ultron: "Ultron", own: core.own && core.own.name })[who] || hud.name, here = () => named(core.host);  // whoever is called by name now
+const named = (who) => ({ friday: "Friday", ultron: "Ultron", edith: "Edith", own: core.own && core.own.name })[who] || hud.name, here = () => named(core.host);  // whoever is called by name now
 /* Clicking the core starts listening, stops that again, or stops what he is doing. */
 function coreButton() {
   const working = hud.stage.task && hud.stage.task.state === "working";

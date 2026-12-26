@@ -27,7 +27,7 @@ _HEAR = re.compile(r"(?:(?:start|resume) listening|(?:you can )?listen)(?: to me
 _DUMB = re.compile(rf"(?:go silent|silent mode(?: on)?|(?:don't|do not|stop) (?:talk|talking|speak|speaking|answer|answering) (?:out loud|aloud)){_FOR}|"
                    rf"(?:be|stay|keep|go) (?:quiet|silent) for (?:the next )?(?P<span2>{_SPAN})")
 _TALK = re.compile(r"(?:you can )?(?:talk|speak)(?: to me)?(?: out loud| aloud)? again|silent mode off|(?:turn|switch) off silent mode")
-_BY_NAME = re.compile(r"\W*(?P<un>un-?)?mute (?:jarvis|friday|ultron)\W*(?:please\W*)?", re.I)
+_BY_NAME = re.compile(r"\W*(?P<un>un-?)?mute (?:jarvis|friday|ultron|edith)\W*(?:please\W*)?", re.I)
 
 
 def parse(text: str, muted: dict | None = None) -> tuple[str, str, timedelta] | None:

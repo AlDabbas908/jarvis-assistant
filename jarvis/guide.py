@@ -592,6 +592,9 @@ FEATURES = (
       "She does all that I do, in her own voice and with no “sir”. Say “switch back” for me, or ask in your own words. Friday stays a day too: “remind me Friday” is never about her. “Hey Friday, open Spotify” does both at once. “Always be Friday” has her here each time I start.", (), "", r"friday"),
     F("ultron", "jarvis", "let Ultron out", ("Wake up Ultron", "Always be Ultron"), ("local:cast/ultron",), "He takes over my window and my voice, and does what I do with less grace. “Go Ultron mode” does it too. Say “Jarvis, come back” and I'll fight for it. “Always be Ultron” has him here each time I start.",
       (), "", r"ultron"),
+    F("edith", "jarvis", "bring in Edith, who has the glasses", ("Hey Edith", "Put the glasses on", "Always be Edith"), ("local:cast/edith", "local:glasses"),
+      "She does all that I do, calmly and with a straight face. “Put the glasses on” on your phone or iPad opens its camera, and she puts names on what you point it at: things, never people. “Glasses off” shuts it. Say “switch back” for me. “Tell Edith” is still somebody you know.",
+      (), "", r"edith|(?:the )?glasses", ("local:vision",)),
     F("character", "jarvis", "make a character of your own", ("Make me a character called Nova, a sleepy astronaut", "Make my own character", "Show me my character"), ("local:character", "route:character", "local:cast/own"),
       "Say who they are, how they talk and how they look, and they take over at once: “hey Nova” after that, and “switch back” for me. “Make Nova green”, “give Nova Emma's voice”, “make Nova grumpier” or “rename Nova to Zed” changes them, and “delete my character” is the end of them. "
       "One at a time. The voice is one of mine, so I can't copy a real person's.", ("maker_of_characters",), "own_character", r"(?:my |your )?(?:own )?(?:characters?|personas?)|making (?:a |my own )?characters?"),

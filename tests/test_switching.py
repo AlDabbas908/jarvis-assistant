@@ -162,7 +162,7 @@ def test_him_and_her():
 def test_asked_who_there_is_he_takes_a_name():
     c = make()
     said, more = c.handle("switch assistants")
-    assert said == WHO_ELSE.format(name="Jarvis") and more == {} and c.who == "jarvis"
+    assert said == WHO_ELSE.format(names="Friday, there's Ultron, there's Edith", last="Jarvis") and more == {} and c.who == "jarvis"
     c.lately = lambda: (f"switch assistants\n{said}", True)
     assert [c.wants(x) for x in ("Friday", "Friday please", "um, Ultron", "Thursday")] == ["friday", "friday", "ultron", None]
 

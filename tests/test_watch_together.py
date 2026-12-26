@@ -375,7 +375,8 @@ def test_the_line_breaks_and_they_find_each_other(b, monkeypatch):
     monkeypatch.setattr(b.omar.lines, "ring", lambda *a, **k: False)
     b.lina.w.room.line.close()
     b.until(lambda: b.lina.w.room is None and b.omar.w.room is None)
-    assert "watching on your own" in b.omar.told()
+    told = b.omar.told()
+    assert "watching on your own" in told or "Lina has stopped watching with you" in told  # whichever comes first: he gives up, or word comes that hers did
 
 
 def test_what_a_friend_calls_it_isnt_believed(b):

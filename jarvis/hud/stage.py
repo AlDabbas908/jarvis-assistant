@@ -71,7 +71,8 @@ _SITS_THEN = re.compile(rf"(?:(?:you (?:can|may) )?(?:sit|stand) (?:back )?down(
 # What each of them says to it: standing, standing already, back again, and never stood.
 STANDING = {"jarvis": ("On my feet.", "I'm on my feet already.", "Back to my usual self.", "That's how I look now."),
             "friday": ("Ta-da!", "I'm already up!", "Okay, back to my usual shape.", "This is my usual shape!"),
-            "ultron": ("Look up.", "I am standing. You're simply small.", "I never needed legs.", "This is what I am.")}
+            "ultron": ("Look up.", "I am standing. You're simply small.", "I never needed legs.", "This is what I am."),
+            "edith": ("Standing by. Literally.", "Already up.", "Back to the glasses.", "This is my usual view.")}
 _SPACE = re.compile(r"(?:(?P<on>show(?: me)?|bring back|turn on|switch on|put back|turn(?=.* on$))|hide|remove|get rid of|lose|turn off|switch off|take away|turn(?=.* off$)) "
                     r"(?:the |your )?(?:(?:space|starry|moving|animated|star|galaxy) background|background (?:stars|effects?|animations?|space)|stars in (?:the|your) background|space behind you)(?: (?:(?:back )?on|off|again|back))?")
 SKY_SECONDS = 90  # how long the stars stay after an answer, if nobody asked for them
@@ -912,7 +913,7 @@ class Stage:
             self._changed()
 
     def stand(self, up: bool) -> str:
-        """Appear as a standing figure, or as the hologram again. Jarvis, Friday and Ultron each have a figure of their own."""
+        """Appear as a standing figure, or as the hologram again. Jarvis, Friday, Ultron and Edith each have a figure of their own."""
         up_, still_up, down, still_down = STANDING.get(getattr(self.bus, "character", "jarvis"), STANDING["jarvis"])
         with self._lock:
             there = (self.form == "figure") == up

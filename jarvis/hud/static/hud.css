@@ -29,6 +29,8 @@ body[data-colour^="#"] { --theme: var(--own); --rule: color-mix(in srgb, var(--o
 body[data-character="ultron"] { --theme: #6ea2ff; --accent: var(--theme); --ink: #e8eefb; --soft: #8e9cbb; --rule: rgba(110, 150, 255, .22); --plate: rgba(8, 11, 22, .8); --wash: rgba(90, 130, 255, .13); --bg: #03040a; --work: #b9c9ff; }
 /* and Friday */
 body[data-character="friday"] { --theme: #f292cd; --accent: var(--theme); --ink: #f8ecf4; --soft: #b69aae; --rule: rgba(240, 140, 205, .2); --plate: rgba(16, 9, 17, .8); --wash: rgba(240, 130, 205, .12); --bg: #070409; }
+/* and Edith */
+body[data-character="edith"] { --theme: #7ce8a8; --accent: var(--theme); --ink: #eaf6ee; --soft: #92ac9c; --rule: rgba(110, 230, 160, .2); --plate: rgba(6, 15, 11, .8); --wash: rgba(100, 230, 150, .12); --bg: #030806; }
 /* and the one the user made up, in a colour of its own (made() in core.js) */
 body[data-character="own"] { --theme: var(--made); --accent: var(--theme); --rule: color-mix(in srgb, var(--made) 20%, transparent); --wash: color-mix(in srgb, var(--made) 12%, transparent); }
 body[data-state="listening"] { --accent: var(--hear); }
