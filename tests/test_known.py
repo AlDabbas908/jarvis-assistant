@@ -227,7 +227,12 @@ def his(tmp_path, monkeypatch):
 
 
 def anywhere(folder: Path, word: str) -> list[str]:
-    return [str(f.relative_to(folder)) for f in folder.rglob("*") if f.is_file() and word in f.read_text(encoding="utf-8", errors="ignore")]
+    def words(f):
+        data = f.read_bytes()
+        # The head of a database holds the number of the SQLite that wrote it, and 3.46.1 is written as ".zq".
+        return data[100 if data.startswith(b"SQLite format 3\0") else 0:].decode("utf-8", errors="ignore")
+
+    return [str(f.relative_to(folder)) for f in folder.rglob("*") if f.is_file() and word in words(f)]
 
 
 WORD = {"people": "zqpeople"}
@@ -266,8 +271,7 @@ def test_everything_at_once_but_the_ways_in_and_settings(his):
     (b.actions.chrome.folder / "Default" / "Cookies").write_text("signed in")
     got = b.known.delete_everything()
     assert got["ok"], got
-    left = anywhere(folder, "zq")
-    assert not left, {f: re.findall(rb".{0,80}zq.{0,80}", (folder / f).read_bytes(), re.S) for f in left}
+    assert not anywhere(folder, "zq")
     assert (folder / "workspace" / ".jarvis_volumes.json").exists() and (b.actions.chrome.folder / "Default" / "Cookies").exists()
     b.actions.chrome.close = lambda: None
     assert kinds(b)["chrome"]["there"]

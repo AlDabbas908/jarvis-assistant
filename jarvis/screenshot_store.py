@@ -76,11 +76,7 @@ class Store:
                 db.execute("DELETE FROM restored")
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='tidy'").fetchone():
                     db.execute("DELETE FROM tidy")
-        if keys is None:
-            with closing(sqlite3.connect(self.path, isolation_level=None)) as db:
-                db.execute("VACUUM")  # written afresh, so nothing of the old rows is left in the file
-            return
-        with self.db() as db:
+                return
             keys = list(keys)
             db.executemany("DELETE FROM shots WHERE ticket=?", ((k,) for k in keys))
             self._drop_journals(db, keys)
