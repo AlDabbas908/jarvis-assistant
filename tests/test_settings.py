@@ -258,3 +258,18 @@ def test_the_page_reads_and_changes_them(his):
         assert his.stage.snapshot()["settings"] == {"page": "privacy"}
     finally:
         hud.stop() if hasattr(hud, "stop") else None
+
+
+@pytest.mark.parametrize("part", ["user_name", "voice"])
+def test_a_part_of_the_config_left_blank_does_not_stop_him(tmp_path, part):
+    import pathlib
+
+    import yaml
+
+    from jarvis.config import load_config
+
+    raw = yaml.safe_load((pathlib.Path(__file__).parent.parent / "config.yaml").read_text(encoding="utf-8"))
+    raw[part] = None
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    cfg = load_config(tmp_path / "config.yaml")
+    assert cfg.raw["user_name"] == "sir" and isinstance(cfg.voice, dict)

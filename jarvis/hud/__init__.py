@@ -321,6 +321,7 @@ class Hud:
             "muted_until": self.bus.muted_until,
             "hands": hands.state() if (hands := getattr(self.brain, "hands", None)) else None,
             "missed": missed.state() if (missed := getattr(self.brain, "missed", None)) else {"on": False},
+            "subtitles": subtitles.state() if (subtitles := getattr(self.brain, "subtitles", None)) else {"on": False},
             "always_allow": allow.shown() if (allow := getattr(self.brain, "always_allow", None)) else {"on": False},
             "can_mute": self.can_mute,
             "can_call": self.can_call,
@@ -593,7 +594,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -676,6 +677,11 @@ class Hud:
                     if missed:
                         missed.turn_off()
                     return self._json({"ok": bool(missed)})
+                if self.path == "/api/subtitles":  # and only turn these off
+                    subtitles = getattr(hud.brain, "subtitles", None)
+                    if subtitles:
+                        subtitles.turn_off()
+                    return self._json({"ok": bool(subtitles)})
                 if self.path == "/api/paper":  # folded away by hand
                     return self._json({"ok": hud.stage.paper_away()})
                 if self.path == "/api/needs":  # one waved away

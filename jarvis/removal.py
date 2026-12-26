@@ -5,7 +5,7 @@
 --keep    move what belongs to the user (their vaults, notes, routines, and whatever he made for them) to Documents first
 --tools   also remove Codex and Claude Code with their sign-ins, but only what his setup put on this computer itself
 
-He keeps everything he has in his own folder, but for a sign-in to GitHub, which is deleted here. So with that folder and his icon gone nothing of him is left. Nothing here deletes anything of the user's:
+He keeps everything he has in his own folder, but for a sign-in to GitHub and the token of his Discord bot, which are deleted here. So with that folder and his icon gone nothing of him is left. Nothing here deletes anything of the user's:
 if it can't all be moved, this ends with an error, and the uninstaller then leaves his folder as it is.
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
     "reminders": "my reminders", "trips": "my trips", "designs": "what he designed for me"}.items()}
 KEPT_FOR_THEM["workspace/versions"] = "Older file versions"
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.
-HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", ".jarvis_spending.json", "skills", "shared-memory", "reading", "podcasts", "bin", "clips", "replays", "changes", "fixes", "window", "wallpaper", "setup.json", ".jarvis_walk.json", ".jarvis_match.json"}
+HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", ".jarvis_spending.json", "skills", "shared-memory", "reading", "podcasts", "bin", "clips", "replays", "reels", "changes", "fixes", "window", "wallpaper", "setup.json", ".jarvis_walk.json", ".jarvis_match.json"}
 # What the makers' installers leave, and where each keeps its sign-in.
 TOOLS = {
     "chatgpt": ((".codex",), ("Programs/OpenAI/Codex",), (".local/bin/codex",)),
@@ -126,13 +126,19 @@ def take_icon_away():
 
 
 def sign_out():
-    """The user's sign-in to GitHub, if they gave him one: out of the keychain, and cancelled."""
+    """The user's sign-in to GitHub, if they gave him one: out of the keychain, and cancelled. And the token of his Discord bot."""
     try:
         from .github import removed
 
         removed()
     except Exception as e:  # he has to be removable whatever happens
         print(f"The GitHub sign-in couldn't be deleted: {e.__class__.__name__}")
+    try:
+        from .discord_call import forget_bot
+
+        forget_bot()
+    except Exception as e:
+        print(f"The Discord bot's token couldn't be deleted: {e.__class__.__name__}")
 
 
 def main(argv=None) -> int:

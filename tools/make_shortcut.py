@@ -1,4 +1,5 @@
-"""Makes the iPhone shortcuts that call Jarvis: with one press (jarvis/phone_button.py), and through Siri in the car (jarvis/phone_car.py).
+"""Makes the iPhone shortcuts that call Jarvis: with one press (jarvis/phone_button.py), through Siri in the car (jarvis/phone_car.py),
+and on an Apple Watch (jarvis/phone_watch.py).
 
 An iPhone only takes a shortcut that Apple's own tool has signed, which runs on a Mac:
 
@@ -7,6 +8,9 @@ An iPhone only takes a shortcut that Apple's own tool has signed, which runs on 
 
     python tools/make_shortcut.py car Jarvis-car-unsigned.shortcut
     shortcuts sign --mode anyone --input Jarvis-car-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-car.shortcut
+
+    python tools/make_shortcut.py watch Jarvis-watch-unsigned.shortcut
+    shortcuts sign --mode anyone --input Jarvis-watch-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-watch.shortcut
 
 It holds nothing private: the address and the key are asked for when it is added to the phone."""
 import plistlib
@@ -85,13 +89,14 @@ def begin() -> tuple[dict, dict]:
     return at, {"Authorization": text("Bearer ", key), "Origin": text(at)}  # Origin: Jarvis takes nothing that doesn't say where it is from
 
 
-def whole(name: str) -> dict:
+def whole(name: str, *where: str) -> dict:
+    """where: "Watch" has it show on their Apple Watch by itself."""
     return {"WFWorkflowName": name, "WFWorkflowActions": list(actions), "WFWorkflowClientVersion": "2607.0.3", "WFWorkflowHasOutputFallback": False,
             "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
             "WFWorkflowIcon": {"WFWorkflowIconGlyphNumber": 59446, "WFWorkflowIconStartColor": 4274264319},
             "WFWorkflowImportQuestions": [{"ActionIndex": 0, "Category": "Parameter", "ParameterKey": "WFTextActionText", "DefaultValue": "",
                                            "Text": "Paste what you copied on Jarvis's page. It lets this shortcut, and nothing else, reach him."}],
-            "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowTypes": []}
+            "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [], "WFWorkflowTypes": list(where)}
 
 
 def build() -> dict:
@@ -115,7 +120,7 @@ def build() -> dict:
     return whole("Jarvis")
 
 
-def build_car() -> dict:
+def talk(his_voice: bool):
     """Siri runs it, so "Ask for Input" is asked and answered by voice, where "Dictate Text" wants the phone's own screen. Jarvis says
     what comes next: "ask" (he wants an answer), "wait" (there is more to come) or "end"."""
     at, who = begin()
@@ -127,15 +132,17 @@ def build_car() -> dict:
     got = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/press"), WFHTTPMethod="POST", ShowHeaders=True, WFHTTPHeaders=table(**who),
              WFHTTPBodyType="JSON", WFJSONValues=table(text=text(kept("Said")), next=text(kept("Next"))))
     got = do("detect.dictionary", "Dictionary", WFInput=only(got))
-    when(3, value("voice", got), True)
-    sound = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/voice"), WFHTTPMethod="GET", ShowHeaders=True, WFHTTPHeaders=table(**who))
-    do("playsound", WFInput=only(sound))
-    otherwise(3)
+    if his_voice:
+        when(3, value("voice", got), True)
+        sound = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/voice"), WFHTTPMethod="GET", ShowHeaders=True, WFHTTPHeaders=table(**who))
+        do("playsound", WFInput=only(sound))
+        otherwise(3)
     say = value("say", got)
     when(4, say, True)
     do("speaktext", WFText=text(say), WFSpeakTextWait=True)
     end(4)
-    end(3)
+    if his_voice:
+        end(3)
     then = value("next", got)
     when(5, then, False)  # it wasn't Jarvis who answered
     do("speaktext", WFText="I couldn't reach Jarvis.", WFSpeakTextWait=True)
@@ -146,9 +153,20 @@ def build_car() -> dict:
     do("exit")
     end(6)
     block("repeat.count", 1, 2)
+
+
+def build_car() -> dict:
+    talk(his_voice=True)
     return whole("Talk to Jarvis")
+
+
+def build_watch() -> dict:
+    """The same without his own voice: Apple doesn't say whether "Play Sound" works on a watch, and a shortcut with an action that
+    doesn't may never show up there. All that is left in it does."""
+    talk(his_voice=False)
+    return whole("Ask Jarvis", "Watch")
 
 
 if __name__ == "__main__":
     with open(sys.argv[-1], "wb") as f:
-        plistlib.dump(build_car() if sys.argv[1] == "car" else build(), f, fmt=plistlib.FMT_BINARY)
+        plistlib.dump({"car": build_car, "watch": build_watch}.get(sys.argv[1], build)(), f, fmt=plistlib.FMT_BINARY)

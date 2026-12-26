@@ -519,7 +519,21 @@ class Pictures:
             return f"I couldn't find the one from {maker} themselves, so this is {_named(first, ' by ')}."
         return f"Here's {_named(first, ' by ')}."
 
-    def _put_up(self, up: Up, front: bool = True):
+    def play(self, id: str, title: str, by: str, at: float):
+        """Put up a video that is known already, from `at` seconds on (ask_video.py)."""
+        self.quiet()
+        self._put_up(Up(title or "The video", "video", [{"id": id, "title": title or "The video", "by": by}], at=0), begin=at)
+
+    def go_to(self, id: str, at: float) -> bool:
+        """Move the video that is up to `at` seconds. False if it isn't the one."""
+        up = self.showing()
+        if not up or up.kind != "video" or up.items[up.at or 0]["id"] != id:
+            return False
+        self.playing = self._just = True
+        self._tell(up, "seek", round(at))
+        return True
+
+    def _put_up(self, up: Up, front: bool = True, begin: float = 0):
         self.stage.paper_away()  # an open newspaper covers everything
         with self._lock:
             self.on, self._just = up, True
@@ -529,7 +543,7 @@ class Pictures:
                 del self._sets[old]
             self.playing = up.kind == "video"
             up.order += 1
-            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, web=True, **self._card(up, "play"))
+            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, web=True, **(self._card(up, "seek", round(begin)) if begin else self._card(up, "play")))
             self.stage.change_card(up.key, self._stays(up), about=_for_model(up))
         if front and not self.far() and not self.game():
             self.stage.window("front")

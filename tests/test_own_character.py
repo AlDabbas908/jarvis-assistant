@@ -369,3 +369,23 @@ def test_each_look_is_made_of_numbers_and_colours_match_his():
     for look, (left, pieces, numbers, same) in got["looks"].items():
         assert left == 0 and numbers and same and 1000 < pieces < 12000, look  # as many as an old computer can draw
     assert np.allclose(got["tint"], style.tones("#36c9b4"), atol=1) and len({*got["grey"][1]}) == 1
+
+
+@pytest.mark.parametrize("said", ["Delete my character", "Remove the character"])
+def test_with_none_there_is_nothing_to_delete_and_nothing_to_ask(said):
+    m = maker(None)
+    assert "nothing to delete" in m.handle(said)
+    assert not m.waiting  # the next thing they said would have described one
+
+
+@pytest.mark.parametrize("said", ["Make it louder", "make that a bit quieter", "Double the volume", "Make it bigger"])
+def test_louder_describes_nobody(said):
+    m = maker(None)
+    m.handle("Make my own character")
+    assert m.waiting and not m.wants(said)
+
+
+def test_what_they_are_like_still_describes_them():
+    m = maker(None)
+    m.handle("Make my own character")
+    assert m.wants("Make it a loud pirate") and m.wants("Brighter than anyone, called Nova")

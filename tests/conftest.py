@@ -1,4 +1,9 @@
+import ctypes
 import functools
+import gc
+import itertools
+import sys
+import threading
 import time
 
 import pytest
@@ -279,3 +284,26 @@ def on_a_pc(monkeypatch):
 def his_look_isnt_kept(monkeypatch):
     """"Bigger text" in a test mustn't be written to the settings of whoever runs it."""
     monkeypatch.setattr("jarvis.hud.easy.save_settings", lambda more: None)
+
+
+@pytest.fixture(autouse=True)
+def no_timer_outlives_its_test():
+    """A timer still waiting (a photo put away after ten minutes) keeps that test's whole Jarvis in memory. Hundreds of them
+    are more than GitHub's smaller machines have."""
+    before = set(threading.enumerate())
+    yield
+    for t in threading.enumerate():
+        if isinstance(t, threading.Timer) and t not in before:
+            t.cancel()
+
+
+ended = itertools.count(1)
+
+
+@pytest.fixture(autouse=True)
+def memory_goes_back():
+    """Linux keeps what a finished test used for itself, up to a gigabyte for each of the processes that run them."""
+    yield
+    if sys.platform == "linux" and next(ended) % 200 == 0:
+        gc.collect()
+        getattr(ctypes.CDLL(None), "malloc_trim", int)(0)

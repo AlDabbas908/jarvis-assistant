@@ -14,7 +14,7 @@
    settings, settings-style, settings-privacy, settings-waiting (settings.js),
    replay, replay-held, replay-end (a clip he goes through after a match, replay.js),
    centre, centre-quiet, centre-card, centre-asking, centre-moved, centre-news (his window as a wall of panels, centre.js),
-   helpers, helpers-standing, helpers-stars, helpers-table, show (one minute for a visitor). */
+   helpers, helpers-standing, helpers-stars, helpers-table, legion, show (one minute for a visitor). */
 
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEMO_ROUTES = [["chat", "Everyday chat", "Small talk, quick facts and simple questions", "Claude Sonnet", "Answers quickly"], ["pc", "Doing things for you", "Apps, windows, music, messages, email and your calendar", "Claude Opus", "Answers quickly"],
@@ -274,6 +274,26 @@ function demoStop(id) {
 }
 demoHelpers.rows = (n) => handle({ event: "helpers", jobs: [["research", "running", "Trains from Milan to Florence", "4 searches, 7 pages read", 97, 145], ["document", "running", "Physics IA", "Grading it, step 3 of 3", 218, null, 3, 2 / 3], ["research", "waiting", "A telescope for the balcony", "Waiting for a turn", 29]].slice(0, n)
   .map(([kind, state, title, detail, elapsed, duration, steps = 0, progress], i) => ({ id: "demo" + i, kind, state, title, detail, since: Date.now() / 1000 - elapsed, elapsed, duration, steps, progress: progress ?? (duration ? elapsed / duration : null) })) });
+/* The legion: he splits the job, they fly out, come home one by one, and he has the answer. */
+function demoLegion() {
+  SCENES.idle();
+  const start = Date.now() / 1000, whole = "Five days in October";
+  const row = (id, title, detail, more) => ({ id: "legion" + id, kind: "legion", state: "running", title, detail, since: start, elapsed: 0, duration: null, steps: 0, progress: null, ...more });
+  const out = ["Rome", "Athens", "Istanbul", "Flights and visas"].map((name, i) => row(i + 1, name, "On its way", { mark: i + 1, duration: 9 + 2.2 * i }));
+  const tell = (jobs) => { demoJobs = jobs; handle({ event: "helpers", jobs }); };
+  const at = (s, what) => setTimeout(what, 1000 * s), busy = (s) => out.forEach((j, i) => Object.assign(j, { elapsed: s, detail: `${2 + i + Math.floor(s / 2)} searches · ${1 + i + Math.floor(s / 3)} pages read` }));
+  handle({ event: "partial", text: "Sending the legion, sir. They'll be back with one answer in a few minutes." });
+  tell([row(0, whole, "Splitting it up between them")]);
+  at(3, () => { handle({ event: "partial", text: "" }); tell(out); });
+  for (const s of [5, 7, 9]) at(3 + s, () => { busy(s); tell(out.filter((j) => j.state === "running" || j.left)); });
+  out.forEach((j, i) => at(13 + .9 * i, () => {
+    Object.assign(j, { state: "done", detail: "Finished", progress: 1, left: 3 });
+    tell([...demoJobs.filter((x) => x === j || x.state === "running" || Date.now() - x.home < 2800), ...(i === 3 ? [row(0, whole, "Putting it all together")] : [])]);
+    j.home = Date.now();
+  }));
+  at(21, () => { tell([]); demoStage({ panels: ["card"], card: { title: whole, text: "**Athens.** It is the warmest of the three in October and the cheapest once you are there.\n\n| | Rome | Athens | Istanbul |\n| --- | --- | --- | --- |\n| Usual high | 22 °C | 24 °C | 20 °C |\n| A day there | 95 JD | 70 JD | 75 JD |\n| Flight | 4 h | 2 h 30 | 2 h 30 |\n\nMade-up numbers, to show you how it looks." } });
+    handle({ event: "partial", text: "The legion's back, sir. Athens is your best bet for five days in October." }); });
+}
 function demoHelpers(scene) {
   SCENES[scene]();
   const now = Date.now() / 1000;
@@ -360,6 +380,7 @@ const SCENES = {
   },
   known() { heard("Show me what you know about me"); SCENES.idle(); Known.open(); },
   helpers() { demoHelpers("idle"); },
+  legion() { demoLegion(); },
   "helpers-standing"() { demoHelpers("figure"); },
   "helpers-figure"() { demoHelpers("figure"); },
   "helpers-stars"() { demoHelpers("stars-lit"); },
@@ -403,6 +424,10 @@ const SCENES = {
   match() { demoMatch(false); },
   "match-standing"() { demoMatch(true); },
   party() { data.lists.timers = []; tick(); SCENES.song(); demoStage({ party: true }); },
+  "house-party"() {
+    SCENES.party();
+    demoStage({ party: true, house: [{ name: "this PC", state: "on" }, { name: "Mac", state: "on" }, { name: "iPad", state: "on" }, { name: "iPhone", state: "asked" }] });
+  },
   "party-standing"() { SCENES.party(); demoStage({ party: true, form: "figure" }); core.up = 1; core.stands = "jarvis"; },
   "song-paused"() { SCENES.idle(); setSong({ ...DEMO_SONG(), playing: false }); hearWave({ wave: Array(32).fill(0) }); },
   "song-table"() { SCENES.table(); setSong(DEMO_SONG()); demoWave(); },
@@ -635,6 +660,7 @@ const SCENES = {
   game() { SCENES.idle(); handle({ event: "game", on: true, name: "Rocket League" }); },
   leaving() { SCENES.idle(); handle({ event: "leaving", on: true, page: true, who: "Omar", words: "Running ten minutes late", app: "WhatsApp", seconds: 5 }); },
   hand() { SCENES.idle(); setHands({ on: true, live: true, seen: true, text: "Camera on" }); },
+  subtitles() { SCENES.idle(); setSubtitles({ on: true, text: "Subtitles on" }); },
   missed() { SCENES.idle(); setMissed({ on: true }); demoStage({ panels: ["card"], card: { title: "What you missed", kind: "missed", key: "missed", when: "12 seconds ago", text: "“If the bridge is out, we take the old road north.”" } }); },
   unasked() { SCENES.idle(); setUnasked({ on: true }); },
   inbox() {

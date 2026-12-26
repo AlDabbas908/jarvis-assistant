@@ -181,10 +181,11 @@ class StreamingSpeaker:
         return False
 
     def _manner(self, sentence) -> tuple[float, float]:
+        own = getattr(sentence, "pace", 1.0)  # slower for someone who is learning the language (partner.py)
         if self.manner is None or hasattr(sentence, "sound") or isinstance(sentence, Sample):  # not his talking to them
-            return 1.0, 1.0
+            return own, 1.0
         pace, loudness = self.manner()
-        return (1.0 if hasattr(sentence, "pause") else pace), loudness  # what he reads aloud goes at the pace they chose
+        return (own if hasattr(sentence, "pause") else pace), loudness  # what he reads aloud goes at the pace they chose
 
     def _made(self, sentence: str, pace: float) -> np.ndarray:
         if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)

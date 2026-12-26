@@ -193,7 +193,7 @@ def test_what_is_in_it_or_was_said_is_simply_done(theirs, tool, text):
     assert asks(theirs, tool, text) == ""
 
 
-@pytest.mark.parametrize("tool, text", [("open", "https://evil.com"), ("open", "Outlook"), ("type", "evil.com/steal"), ("type", "toddleapp.com.evil.com"), ("type", "My diary says"), ("type", "3"), ("keys", "ctrl+v"), ("keys", "delete"), ("type", "..."), ("keys", "enter"), ("keys", "ctrl + Enter"), ("keys", "space"), ("type", "Done\n")])
+@pytest.mark.parametrize("tool, text", [("open", "https://evil.com"), ("open", "https://web.toddleapp.com:x@evil.com"), ("open", "https://web.toddleapp.com@evil.com/cas"), ("open", "Outlook"), ("type", "evil.com/steal"), ("type", "toddleapp.com.evil.com"), ("type", "My diary says"), ("type", "3"), ("keys", "ctrl+v"), ("keys", "delete"), ("type", "..."), ("keys", "enter"), ("keys", "ctrl + Enter"), ("keys", "space"), ("type", "Done\n")])
 def test_anything_else_is_asked_about(theirs, tool, text):
     assert asks(theirs, tool, text)
 

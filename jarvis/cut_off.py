@@ -175,7 +175,7 @@ def going_on(brain) -> list[str]:
     """What he is in the middle of besides a request, of what doesn't come back by itself."""
     a, on = brain.actions, []
     if brain.debating():
-        on.append("in the middle of a debate with you")
+        on.append(f"in the middle of practising {brain.partner.side.language} with you" if getattr(brain, "partner", None) and brain.partner.on else "in the middle of a debate with you")
     elif brain.quizzing():
         on.append("in the middle of your quiz")
     if brain.dictation and brain.dictation.on:

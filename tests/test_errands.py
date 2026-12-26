@@ -153,7 +153,8 @@ def errands(tmp_path, claude, plan=RACKETS, clock=None, mail=None, **kw):
 
 
 def wait(e, *states):
-    for _ in range(500):
+    until = time.monotonic() + 30  # it takes a second, and far longer on a busy computer
+    while time.monotonic() < until:
         if e.jobs and e.jobs[-1]["state"] in (states or ("done", "failed")) and not (e._worker and e._worker.is_alive()):
             return e.jobs[-1]
         time.sleep(0.01)

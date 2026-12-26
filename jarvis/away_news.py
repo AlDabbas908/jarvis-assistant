@@ -13,7 +13,7 @@ SOON = timedelta(minutes=30)
 PRESSING = timedelta(minutes=10)
 TONIGHT = timedelta(hours=6)
 WRITERS = ("whatsapp", "email")
-JOBS = {"errands": "longer job", "research": "research", "skills": "skill", "plugins": "plugin", "lessons": "lesson notes", "vault_maker": "vault", "maker": "file", "workshop": "design", "gadgets": "little tool", "podcasts": "episode"}
+JOBS = {"errands": "longer job", "research": "research", "legion": "legion", "skills": "skill", "plugins": "plugin", "lessons": "lesson notes", "vault_maker": "vault", "maker": "file", "workshop": "design", "gadgets": "little tool", "podcasts": "episode", "reels": "highlight reel", "deals": "better price"}
 ORDER = ("missed", "unsent", "unknown", "asking", "failed", *WRITERS, "done", "project", "waiting", "sent", "event", "lesson", "work")
 
 

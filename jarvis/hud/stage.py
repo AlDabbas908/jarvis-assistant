@@ -82,7 +82,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "little_tool": "apps", "podcast": "apps", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "little_tool": "apps", "podcast": "apps", "find_cheaper": "web", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -154,6 +154,7 @@ def describe(a) -> str:
         "use_skill": {"status": "See how the skill is going", "cancel": "Stop the skill", "list": "Look at your skills"}.get(t, "Run one of your Claude skills"),
         "make_file": {"slides": "Make your slides", "sheet": "Make your spreadsheet"}.get(t, "Write your document"),
         "newspaper": {"print": "Print your newspaper", "away": "Put the paper away", "follow": f"Follow {a.text} in your paper", "unfollow": f"Drop {a.text} from your paper"}.get(t, "Get your newspaper"),
+        "find_cheaper": {"discount": "Check whether the discount is real", "status": "See how the deal hunt is going", "cancel": "Stop the deal hunt", "open": "Open the deal"}.get(t, "Find it for less"),
         "research": {"status": "See how the research is going", "cancel": "Stop the research", "open": "Open the report"}.get(t, "Look into it on the web"),
         "watch_screen": {"stop": "Stop watching", "status": "See what I'm watching"}.get(t, f"Watch {t or 'this window'}"),
         "watch_page": {"stop": "Stop watching pages", "list": "See what I'm watching"}.get(a.text, f"Watch {t or 'this page'}"),
@@ -224,6 +225,7 @@ class Stage:
         self.space = True  # the stars and dust behind him (deep.js); False: plain black
         self.song = True   # whether the Now Playing panel is up while music is on (song_panel.py)
         self.party = self._told_party = False
+        self.house: list[dict] | None = None  # the screens of the house party, while there is one (house_party.py): their "name" and "state"
         self.lyrics = None  # a Lyrics (lyrics.py), when there is a Now Playing panel to follow
         self.task: dict | None = None
         self.card: dict | None = None
@@ -287,7 +289,7 @@ class Stage:
                 self.under = None
                 self.focus = self.paper = self.sky = self.card = self.task = self.view = self.faculty = None
                 self.request = self.source = self.topic = ""
-                self.party = False
+                self.party, self.house = False, None
                 self.forecast, self.frame = {"place": "", "day": ""}, b""
             self.form = "sphere" if cue in (None, "ready", "hello", "radio", "end") else "figure"
             colour = self.colour if cue in (None, "end") else "violet" if cue in ("violet", "joke") else "gold"
@@ -304,7 +306,7 @@ class Stage:
             if picture := getattr(self.bus, "showcase", None):
                 return picture
             return {"panels": list(self.open), "focus": self.focus if self.focus in self.open else None,
-                    "party": self.party, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
+                    "party": self.party, "house": self.house, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
                     "colour": self.colour, "space": self.space, "form": self.form, "faculty": self.faculty, "task": self.task, "card": self.card,
                     "view": self.view, "card_at": self._card_at(), "card_count": len(self.cards), "forecast": self.forecast,
                     "paper": self.paper["id"] if self.paper else None,
@@ -861,6 +863,14 @@ class Stage:
                 self._told_party = True
                 return "Party mode on. I can't hear Spotify alone on this Mac, so I'll use my own rhythm with the cover colours." + more
             return "Party mode on." + more
+
+    def hold_house_party(self, screens: list[dict] | None, party: bool | None = None):
+        """Which screens the house party is on, None once it is over (house_party.py). party: party mode here from now on, None to leave that."""
+        with self._lock:
+            self.house = screens
+            if party is not None and not self.presenting:
+                self.party = party
+            self._changed()
 
     def stand(self, up: bool) -> str:
         """Appear as a standing figure, or as the hologram again. Jarvis, Friday and Ultron each have a figure of their own."""

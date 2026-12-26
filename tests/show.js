@@ -21,7 +21,7 @@ function page(demo) {
     fetch(url, sent) { requests.push(url); bodies.push(sent && sent.body); return Promise.reject(Error(url)); },
     core: { beats: [] }, RING: [], still: { matches: true }, calm: () => true, Film: { duck: noop }, Replay: { duck: noop }, reel: {}, filming: () => false,
     Easy: { told: noop, wear: noop, typed: noop, suggest: noop, byKeys: () => false, keep: (box, draw) => draw() }, solid: { globe: () => false },
-    interpreting: () => false, setBetween: noop, setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
+    interpreting: () => false, setBetween: noop, setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, House: { told: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
   const run = (code) => vm.runInContext(code, room);
   run(source);
   run('renderStage = () => { $("stage").innerHTML = hud.stage.card ? PANEL.card(hud.stage).html : ""; }');

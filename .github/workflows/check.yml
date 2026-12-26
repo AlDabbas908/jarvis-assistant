@@ -58,17 +58,20 @@ jobs:
         with: {name: counted, path: counted, retention-days: 32}
 
   tests:
-    name: Tests
+    name: Tests (half ${{ matrix.half }})
     needs: tried
     if: needs.tried.outputs.go == 'yes'
     runs-on: ubuntu-latest
-    timeout-minutes: 25  # over 17,000 tests take 15 or so
+    timeout-minutes: 25  # about 20,000 tests: 15 to 25 minutes on one of the private repository's small machines, so two share them
+    strategy:
+      fail-fast: false
+      matrix: {half: [1, 2]}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q pyyaml numpy pillow psutil websocket-client pypdfium2 python-docx python-pptx pypdf XlsxWriter livekit cryptography av manifold3d pytest pytest-xdist  # the tests need no more
-      - run: python -m pytest -q -n 4
+      - run: pip install -q pyyaml numpy pillow psutil websocket-client pypdfium2 python-docx python-pptx pypdf XlsxWriter livekit cryptography av "discord.py[voice]<2.8" "davey<0.2" manifold3d pytest pytest-xdist  # the tests need no more
+      - run: python -m pytest -q -n 4 $(ls tests/test_*.py | awk "NR % 2 == ${{ matrix.half }} % 2")
 
   start:
     name: Start Jarvis on Windows

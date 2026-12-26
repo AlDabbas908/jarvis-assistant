@@ -342,6 +342,37 @@ class IaSteps(Keyed):
         brain.ias._save()
 
 
+class RevisionPlan(Keyed):
+    """What they said about the revision plan (exam_season.py). The plan itself is worked out, and so is a block that a study session did."""
+    name = "exam_season"
+    PARTS = ("exams", "not", "hours", "off", "done")
+
+    def read(self, brain):
+        season = getattr(brain, "exam_season", None)
+        return {f"{part}#{k}": copy.deepcopy(v) for part in self.PARTS for k, v in season.kept[part].items() if part != "done" or v["by"] != "session"} if season else None
+
+    def words(self, key, was, now):
+        part, _, name = key.partition("#")
+        x = now or was
+        if part == "exams":
+            called = f"{x['subject']} {x['paper'].lower() or 'exam'}"
+            return (f"put your {called} in the revision plan", f"Your {called} is out of the revision plan.") if now else (f"took your {called} out of the revision plan", f"Your {called} is back in the revision plan.")
+        if part == "not":
+            called = f"{name.partition('|')[0]} exam"
+            return f"left the {called} out of the revision plan", f"The {called} is back in the revision plan."
+        if part == "done":
+            return f"ticked off {x['subject']} revision", f"That {x['subject']} revision is back to do."
+        return "changed how much you revise", "Your revision hours are back as they were."
+
+    def write(self, brain, key, value):
+        part, _, name = key.partition("#")
+        kept = brain.exam_season.kept
+        kept[part].pop(name, None)
+        if value is not None:
+            kept[part][name] = value
+        brain.exam_season.save()
+
+
 class Watching(Kept):
     """Whose WhatsApps or emails he speaks up about."""
 
@@ -915,15 +946,31 @@ class Party(Kept):
     name, kept = "party", False
 
     def read(self, brain):
+        if HousePartyOn().read(brain):
+            return None  # it is part of that
         return getattr(getattr(brain, "stage", None), "party", None)
 
     def told(self, before, after, now):
         yield "turned party mode " + ("on" if after else "off"), {"on": before}, ""
 
     def undo(self, brain, how):
-        if self.read(brain) is None:
+        if not getattr(brain, "stage", None):
             raise ActionError("My display is off.")
         return brain.stage.party_mode(how["on"])
+
+
+class HousePartyOn(Kept):
+    """On every screen (house_party.py). Only for as long as he is running."""
+    name, kept = "house_party", False
+
+    def read(self, brain):
+        return brain.house_party.on if getattr(brain, "house_party", None) else None
+
+    def told(self, before, after, now):
+        yield ("started" if after else "ended") + " the house party", {"on": before}, "The party's back on." if before else "Party's over. Everything is going back as it was."
+
+    def undo(self, brain, how):
+        brain.house_party.start() if how["on"] else brain.house_party.end()
 
 
 class Session(Kept):
@@ -996,11 +1043,13 @@ def _using(one: str):
 
 KEPT = [
     WelcomeSettings(), ReceiptChanges(),
-    ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
+    ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), RevisionPlan(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ScreenWatches(), ShownTasks(), Party(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), OwnCharacter(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), OwnCharacter(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
+    Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
+    Jobs("legion_job", lambda b: getattr(b, "legion", None), lambda k: f"sent the legion out for {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
     Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
@@ -1322,7 +1371,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

@@ -43,6 +43,9 @@ NO_COMMANDS = {"features.shell_tool": False, "features.unified_exec": False}
 JOB_RULES = ("You do one small job at a time for a voice assistant. You have no tools and need none: all you need is in the message. "
              "Actions it lists are carried out for you on the user's own computer, with their own apps, so never answer that you would need access, a plugin or a file for one. "
              "Reply with only the JSON it asks for.")  # asking for it on one line saved no time, and made its plans worse
+# For someone the user doesn't know (discord_call.py): an answer in words, with the web to look things up in, and nothing of this computer's within reach.
+JUST_THE_WEB = {"web_search": "live"}
+WEB_RULES = "You answer one short question at a time for a voice assistant. You have a web search and no other tools. Follow the instructions in the message exactly."
 START, ANSWER = 40, 20  # seconds for it to start, and to answer anything that needs no model
 EXEC_SECONDS = 90  # the longest a quick question takes through `codex exec`, which gives no sign of life
 RETRY_AFTER = 300  # seconds before a server that kept failing is tried again
@@ -202,8 +205,12 @@ class AppServer:
             self._job_config = {**JUST_THE_JOB, **{f"mcp_servers.{name}.enabled": False for name in servers if re.fullmatch(r"[\w-]+", name)}}
         return self._job_config
 
-    def _start_thread(self, params: dict, job: bool, no_tools: bool = False) -> dict:
-        lean = self._just_the_job() if job else {}
+    def _start_thread(self, params: dict, job: bool, no_tools: bool = False, only_web: bool = False) -> dict:
+        lean = self._just_the_job() if job or only_web else {}
+        if only_web:
+            if not lean or not self._checked_servers:
+                raise CodexError("I couldn't turn off the tools for this question.")
+            return self.call("thread/start", {**params, "baseInstructions": WEB_RULES, "config": {**NO_APPS, **lean, **JUST_THE_WEB}})
         if no_tools:
             if not lean or not self._checked_servers:
                 raise CodexError("I couldn't turn off the tools for this question.")
@@ -223,11 +230,11 @@ class AppServer:
 
     def ask(self, prompt: str, *, model: str, effort: str, sandbox: str, workdir: Path,
             timeout: float, output_schema: dict | None = None, service_tier: str | None = None,
-            on_text: TextFn | None = None, images: list | None = None, no_tools: bool = False) -> str:
+            on_text: TextFn | None = None, images: list | None = None, no_tools: bool = False, only_web: bool = False) -> str:
         started = self._start_thread({
             "model": model, "ephemeral": True, "sandbox": sandbox, "approvalPolicy": "never",
             "cwd": str(workdir), **({"serviceTier": service_tier} if service_tier else {}),
-        }, job=output_schema is not None and sandbox == "read-only", no_tools=no_tools)
+        }, job=output_schema is not None and sandbox == "read-only", no_tools=no_tools, only_web=only_web)
         tid = (started.get("thread") or {}).get("id")
         if not tid:
             raise ServerDown("Codex app server started no thread")
@@ -425,6 +432,16 @@ class CodexServer:
         if server:
             try:
                 return server.ask(prompt, workdir=self.workdir, timeout=self.timeout, no_tools=True, **kwargs)
+            except ServerDown:
+                pass
+        raise CodexError("I couldn't ask without tools just now.")
+
+    def only_web(self, prompt: str, **kwargs) -> str:
+        """An answer for a stranger, with a web search and nothing else. Like without_tools it never falls back to a normal thread or to codex exec."""
+        server = self._get()
+        if server:
+            try:
+                return server.ask(prompt, workdir=self.workdir, timeout=self.timeout, only_web=True, **kwargs)
             except ServerDown:
                 pass
         raise CodexError("I couldn't ask without tools just now.")

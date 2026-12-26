@@ -12,6 +12,8 @@ psutil>=5.9
 pillow>=10.0        # screenshots, for using the screen
 pywin32>=306; sys_platform == "win32"   # Outlook (classic desktop app) through COM
 comtypes>=1.4; sys_platform == "win32"    # moves sound between the speaker and the headset
+discord-py[voice]>=2.7.1,<2.8   # comes into your Discord calls
+davey>=0.1.7,<0.2       # their end-to-end encryption. From 0.2 on it needs more from discord.py than 2.7 does
 cryptography>=42        # seals what goes to your phone, so that only the phone can read it
 websocket-client>=1.8   # talks to the Chrome that reads Toddle
 pypdfium2>=4.30         # reads the PDFs among your notes

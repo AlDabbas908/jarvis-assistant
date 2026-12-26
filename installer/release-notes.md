@@ -3,23 +3,22 @@ does it.
 
 ## New in this version
 
-- **On an iPad:** "Connect my iPad." Your day, the weather and what needs you stand beside him. "Come to my iPad" has him leave your computer and carry on there.
-- **In the car:** "Hey Siri, talk to Jarvis" works in CarPlay. "Set yourself up in my car" opens the steps.
-- **Jarvis vision:** point your iPhone or iPad at something, and he puts names on its parts or shows which cable goes where.
-- **Holo table:** lay your iPad flat to spin 3D models and pull them apart. Flick one up and it is on your computer.
-- **Sketches:** draw something rough on the iPad or iPhone, and he makes it a clean diagram or a 3D model. "Make that arrow dashed."
-- **Past papers:** send photos of your handwritten answers. He marks them by the mark scheme, shows where you lost marks and quizzes you on those bits.
-- **Podcasts from your notes:** "Make me a 10 minute episode on enzymes", and he and Friday talk it through. Listen at your desk, in the car, or on your phone with it locked.
-- **Physics lab:** "Show me a beam with a weight on it. Now double the weight." Thirteen experiments that move, with real numbers and graphs.
-- **Practise a presentation:** he times you, counts your umms, and asks the questions your teacher would.
-- **Live interpreter:** "Interpret between English and Spanish", and he says each side aloud for the other, in seven languages.
-- **Your own character:** "Make me a character called Nova, a sleepy astronaut." Nova joins Jarvis, Friday and Ultron with a look, a voice and manners of their own.
-- **Mistakes caught before you send:** the wrong attachment, the wrong date or the wrong Omar, said in the same breath as "Shall I send it?".
-- **Your diary:** a few lines about your day each night, kept on your computer. "What was I up to this time last year?" "Stop keeping my diary" ends it.
-- **He tests himself at night:** while you're away he tries out what he can do, sends nothing, and tells you what is broken.
-- **Phone and iPad side by side:** alerts go to your phone first, and "disconnect my phone" leaves the iPad connected.
+- **Live subtitles for anything:** say "put subtitles on this", and and a film, stream or game in another language gets English subtitles, made on your own PC (Windows).
+- **In your Discord call:** "join my Discord call", and your friends can ask him things too. They can't reach anything of yours. "Set up Discord calls" shows the two-minute set-up.
+- **The Iron Legion:** "Send the legion to find me a gaming PC under 700 dollars", and small Jarvises fly out, share the job and come back with one answer.
+- **Find me this cheaper:** he looks for shops that deliver to your country, adds up price, delivery and import tax, and tells you when a discount looks fake. He never buys.
+- **Ask about a video:** "Where does he explain torque?" takes you to that moment on YouTube, and "sum up this video" tells you what's in it.
+- **Practise a language:** "Practise Spanish with me." He chats with you, puts right one slip at a time, and gets harder as you get better.
+- **Plan something together:** "Plan a beach weekend with Omar and Sara in June." Their Jarvises work out the days, the costs and who brings what.
+- **Plan my exam season:** he plans your revision day by day, with more time for what went badly in your past papers and quizzes.
+- **Highlight reels:** "Make my highlight reel", and the best of your week's game clips become one video, cut to the beat and ready to share.
+- **House party protocol:** every screen he is on lights up, your lights drift through the colours and the music starts. "Party's over" puts it all back.
+- **On your Apple Watch:** "Hey Siri, ask Jarvis" works from your wrist, with your iPhone near. "Set yourself up on my Apple Watch" opens the steps.
+- **Safer yes:** a "yes" said after you've moved on to something else no longer sends a message that was waiting.
+- **Put right:** he starts even if one of his own files is damaged, a mission's jobs are no longer cut off, and a renamed file is no finished download.
 
-The iPhone, iPad and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
+Many of these are new and were tried with stand-ins more than in real life, so tell him "report a problem" if one goes wrong.
+The iPhone, iPad, watch and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
 
 Already have him? Say "update yourself". What is yours stays.
 

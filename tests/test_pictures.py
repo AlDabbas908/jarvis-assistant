@@ -250,6 +250,16 @@ def test_a_video(shown):
     assert hud.stage.card["order"]["do"] == "pause" and not p.loud()
 
 
+def test_going_to_a_moment_of_it(shown):
+    p, hud = shown
+    p.act("how volcanoes erupt", "video")
+    p.handle("pause the video")
+    assert p.go_to("aaaaaaaaaaa", 249.6) and p.loud() and {k: hud.stage.card["order"][k] for k in ("do", "by")} == {"do": "seek", "by": 250}
+    assert not p.go_to("bbbbbbbbbbb", 5)  # it isn't the one that is up
+    p.play("ccccccccccc", "Levers", "Mr Physics", 61)
+    assert hud.stage.card["kind"] == "video" and hud.stage.card["items"][0]["id"] == "ccccccccccc" and hud.stage.card["order"]["by"] == 61 and p.loud()
+
+
 def test_what_the_player_says(shown):
     p, hud = shown
     p.act("volcanoes", "video")

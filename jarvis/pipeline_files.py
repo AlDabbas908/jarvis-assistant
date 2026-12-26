@@ -18,7 +18,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .actions.pc import ActionError
 from .actions.runner import Action, tidy
@@ -47,6 +47,7 @@ PLAIN = re.compile(r"[^\W_][\w .,&'()+!-]{0,79}")  # the name of an app, a song 
 
 
 RUNS = re.compile(r"\.(?:exe|bat|cmd|com|msi|ps1|vbs|js|scr|lnk|reg|command|sh|app|pkg|dmg|jar|py)$", re.I)
+DOWNLOAD = re.compile(r"\.(?:zip|rar|7z|iso|xpi|crx|deb|rpm|docm|xlsm|pptm|hta|scpt|workflow|mobileconfig)$", re.I)
 
 
 class NotThis(Exception):
@@ -66,6 +67,17 @@ def a_program(name: str) -> bool:
     return bool(PLAIN.fullmatch(name)) and not RUNS.search(name) and not re.search(r"\b(?:powershell|terminal|command prompt|cmd|regedit|registry|bash|wsl|run|uninstall)\b", name, re.I)
 
 
+def _a_site(a: Action) -> bool:
+    """A page out on the internet whose address looks like what it is: nothing invisible in it, no foreign letters made to look like ours,
+    and nothing that is fetched rather than shown."""
+    address = a.target.strip()
+    if not SITE.fullmatch(address) or not address.isprintable():
+        return False
+    parts = urlsplit(address)
+    path = unquote(parts.path)
+    return "xn--" not in parts.netloc.lower() and not RUNS.search(path) and not DOWNLOAD.search(path)
+
+
 def _a_light(a) -> bool:
     from .lights import COLOURS
 
@@ -77,7 +89,7 @@ def _a_light(a) -> bool:
 ALLOWED = {
     "open": (_name, lambda a: f"open {a.target}"),
     "game": (_name, lambda a: f"open the game {a.target}"),
-    "open_url": (lambda a: bool(SITE.fullmatch(a.target.strip())), lambda a: f"open the website {_site(a.target)}"),
+    "open_url": (_a_site, lambda a: f"open the website {_site(a.target)}"),
     "search_web": (_name, lambda a: f"search Google for {a.target}"),
     "search_youtube": (_name, lambda a: f"search YouTube for {a.target}"),
     "switch_to": (_name, lambda a: f"bring {a.target} to the front"),
@@ -96,7 +108,7 @@ KEEPS = {"volume": ("target", "count"), "lights": ("target", "text"), "show_desk
 
 def _site(address: str) -> str:
     parts = urlsplit(address.strip())
-    return parts.netloc + (parts.path if len(parts.path) > 1 else "") + ("?" + parts.query if parts.query else "")
+    return parts.netloc + (parts.path if len(parts.path) > 1 else "") + ("?" + parts.query if parts.query else "") + ("#" + parts.fragment if parts.fragment else "")
 
 
 def step_of(d) -> dict:

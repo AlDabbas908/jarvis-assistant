@@ -21,7 +21,7 @@ import numpy as np
 
 from .hud import STATIC
 from .personality import normalize
-from .phone_button import as_wav
+from .phone_button import SHOWN_FOR, as_wav, kind
 
 FILE = STATIC / "phone" / "jarvis-car.shortcut"  # signed by Apple's tool on a Mac, as an iPhone takes no other. It holds no key
 NAME = "/Talk%20to%20Jarvis.shortcut"  # where the phone gets it. The shortcut is called after it, and Siri goes by that name
@@ -98,6 +98,9 @@ class _Request:
 
 
 class Car:
+    KIND = "car"               # what its key is for (phone_button.py, kind)
+    HOW = {"driving": True}    # how a request comes in (Phone.turn)
+
     def __init__(self, phone, clock=None):
         self.phone = phone
         self.clock = clock or phone.clock
@@ -136,24 +139,22 @@ class Car:
 
     def shown(self, mark: str) -> str:
         """What the page of the phone with this fingerprint does about it: "show" the steps, "offer" them, or nothing ("set", "")."""
-        from .phone_button import SHOWN_FOR
-
         if not self.there():
             return ""
         if self.phone.clock() - self._asked < SHOWN_FOR:
             return "show"
-        return "set" if any(p.get("button") == mark and p.get("car") for p in self.phone.phones) else "offer"
+        return "set" if any(p.get("button") == mark and kind(p) == self.KIND for p in self.phone.phones) else "offer"
 
     def new_key(self, mark: str) -> str | None:
-        key = self.phone.button.new_key(mark, car=True)
+        key = self.phone.button.new_key(mark, self.KIND)
         if key:
             self._asked = float("-inf")
         return key
 
     def is_key(self, mark: str) -> bool:
-        """Whether this is the fingerprint of a car's key, and not a button's."""
+        """Whether this is the fingerprint of a key for this, and not a button's."""
         with self.phone._lock:
-            return any(p["key"] == mark and bool(p.get("car")) for p in self.phone.phones)
+            return any(p["key"] == mark and kind(p) == self.KIND for p in self.phone.phones)
 
     # ---------- on the road ----------
     def press(self, text: str, mark: str, allowed, waiting: bool = False) -> dict:
@@ -227,7 +228,7 @@ class Car:
         def may() -> bool:  # called as its turn begins
             begun.set()
             return allowed()
-        r = _Request(phone.turn(text, None, self._own(), may, ahead=float("inf"), driving=True), begun)
+        r = _Request(phone.turn(text, None, self._own(), may, ahead=float("inf"), **self.HOW), begun)
         r.new_at, r.until = self.clock(), self.clock() + PATIENCE + GONE
         threading.Thread(target=r.follow, args=(phone.bytes_of,), name="car", daemon=True).start()
         threading.Thread(target=self._see_to, args=(r,), name="car, the rest", daemon=True).start()

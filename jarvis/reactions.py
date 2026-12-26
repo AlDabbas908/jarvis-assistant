@@ -82,7 +82,7 @@ _BACK = re.compile(r"(?:i(?:'m| am| get| come| return| sit| have come)(?: (?:bac
 _BACK_SURE = re.compile(r"\b(?:back|return|desk|computer|pc|laptop|mac|keyboard)\b", re.I)
 _MARKED = re.compile(rf"(?:(?:i get|i've got) )?{_MY}(?:(?P<who>.+?) )?(?:mark|grade|feedback|result)s?(?: (?:for|on|of) (?P<for>.+?))?(?: (?:is|are|comes?|gets?|has come|'s))?(?: (?:in|back|out|up|posted|released|there|here))*|"
                      rf"{_MY}(?P<who2>.+?) (?:is|gets|has been) (?:marked|graded)|{_MY}teacher (?:marks|grades) {_MY}(?P<who3>.+)", re.I)
-_JOB_NAMES = {"research": "research", "report": "research|file", "skill": "skill", "plugin": "plugin", "lesson": "lesson", "vault": "vault", "job": "", "work": "", "task": "", "errand": "errand",
+_JOB_NAMES = {"research": "research", "legion": "legion", "report": "research|file", "skill": "skill", "plugin": "plugin", "lesson": "lesson", "vault": "vault", "job": "", "work": "", "task": "", "errand": "errand",
               "document": "file", "doc": "file", "slides": "file", "presentation": "file", "spreadsheet": "file", "sheet": "file"}
 _JOB = re.compile(rf"(?:you(?:'re| are|'ve| have)?(?: all)? (?:finish(?:ed)?|done|complete)(?: (?:with )?(?:it|that|everything|all of (?:it|that)|{_MY}(?P<who>[\w ]+?)))?|{_MY}(?P<who2>{'|'.join(_JOB_NAMES)})(?: (?:on|about|for) .+?)?(?:'s)? {_DONE})", re.I)
 _SAYS = re.compile(r"(?P<who>[\w][\w .&-]{0,40}?) (?:says?|writes?|texts?(?: me)?|messages?(?: me)?|tells me|confirms|replies|answers) (?P<about>(?:that |saying |with )?.+)|(?P<who2>[\w][\w .&-]{0,40}?) (?P<about2>(?:asks|mentions|talks about|agrees|cancels) ?.*)", re.I)
@@ -979,10 +979,14 @@ class Reactions:
                         files[f.name] = (st.st_size, st.st_mtime, max(st.st_mtime, _created(st)))
         except (OSError, TypeError):
             return
+        gone = bool(self._there and self._there - names)
         self._there = self._there and self._there & names  # one that was deleted may come again
         if self._there is None:  # he has just started: only what came since the user asked is new
             self._there = {n for n, st in files.items() if st[2] <= oldest}
-            files = {n: st for n, st in files.items() if n not in self._there}
+        elif gone:  # one went as an older one came: it was only given another name, and nothing was downloaded
+            asked = min(r.since.timestamp() for r in rules)
+            self._there |= {n for n, st in files.items() if st[2] < asked}
+        files = {n: st for n, st in files.items() if n not in self._there}
         new = [n for n, st in files.items() if st[0] and self._growing.get(n) == st]
         self._growing = files
         if not new:

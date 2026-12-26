@@ -319,6 +319,15 @@ past_papers:
   effort: medium
   prefer: claude
 
+# "Plan my exam season": a revision plan for each day, from the exam dates you tell him or the ones in the school calendar and yours. A subject gets more
+# time the nearer its exam is and the lower your marks are in past papers and quizzes. Nothing here uses a model.
+exam_season:
+  enabled: true
+  block_minutes: 45
+  school_day_minutes: 90      # or say "I can revise two hours a day", "no revision on Fridays"
+  free_day_minutes: 180       # on the weekend and in the school's holidays
+  weekend: [friday, saturday]
+
 # A rough sketch made clean: tap the pencil on his page on your iPad or phone and draw, with a finger or an Apple Pencil. "Clean diagram"
 # gives you a neat one, "3D model" a thing you can turn round and take apart. Then "make that arrow dashed", "make it 3D", "undo that".
 # The sketch goes to Claude (ChatGPT if Claude can't answer), is never saved on this computer, and is dropped after half an hour.
@@ -488,11 +497,31 @@ mail_alerts:
 page_watch:
   enabled: true
 
+# Finding something for less: "find me this cheaper" with a shop's page open, "where can I buy a Kindle the cheapest?", "is this discount
+# real?". Claude looks through shops that deliver to your country for a few minutes, he adds up price, delivery and import tax, checks
+# the best few himself and says what isn't certain. He only looks: he never buys. It uses some of your Claude plan.
+deals:
+  enabled: true
+  country: ""             # where it is to be delivered, e.g. "Jordan". Empty = where your weather is
+  model: sonnet           # or opus, which uses more of your plan
+  effort: medium
+  minutes: 8              # the longest one may take
+  per_day: 10             # he asks before going over this
+
 # Pictures and videos on his own screen: "show me pictures of Petra", "what does an okapi look like?", "show me a video about volcanoes".
 # Pictures come from Wikipedia and Openverse (free, no key). Claude finds the videos, which play in YouTube's own player.
 pictures:
   enabled: true
   model: sonnet           # finds the videos
+
+# Questions about the video in front of you: "where does he explain torque?" goes to that moment, "sum this video up", "does she mention
+# friction?". He opens its page in a hidden browser, signed in to nothing, and reads its captions. A video without any he can't answer about.
+ask_video:
+  enabled: true
+  prefer: claude
+  claude: {model: sonnet, effort: low}
+  model: gpt-6.2-sol      # when Claude can't answer
+  effort: low
 
 # Things in 3D on his own screen, made of light: "show me how a jet engine works", "show me a human heart in 3D". They turn, come apart
 # and have every part named. Ten are drawn already. For anything else ("a hologram of a bicycle") a model describes the shapes, which
@@ -568,6 +597,7 @@ playlists:
 # Once you tap "Turn on alerts" there, reminders, timers and heads-ups go to the phone when you're away from the computer.
 # Apple or Google passes them on without being able to read them.
 # "Set up my iPhone button" lets you call him with one press, and "set yourself up in my car" lets you ask Siri for him in CarPlay.
+# "Set yourself up on my Apple Watch" does it for the watch, through the iPhone near it.
 # "Connect my iPad" does the same for an iPad, beside the phone, with your day and his jobs on it too.
 phone:
   enabled: true
@@ -618,11 +648,28 @@ replays:
   claude: {model: opus, effort: medium}
   prefer: claude
 
+# "Make my highlight reel": the best of the week's saved clips in one video, cut to the beat, with a tune he makes up himself. Then "make it shorter",
+# "calmer music", "send it to Omar". Nothing leaves this computer until you send it, and your clips aren't touched. He takes the same clips as `replays:` above.
+reels:
+  enabled: true
+  seconds: 45             # how long, unless you say. 15 to 180
+  music: fast             # fast, heavy or calm, unless you say
+  folder: ""              # where reels go. Empty = Highlight reels in your Videos
+  songs: ""               # where your own song files are, for "make a highlight reel to Believer". Empty = your Music folder. Not Spotify's songs
+
 # Missed lines: "what did he just say?" in a film, a video or a call, then "play it again" or "before that". Say "catch what I miss" first: it is off
 # until then, and again each time Jarvis starts. He keeps the last minute of what this PC plays, in memory only, and turns it into words here on
 # the PC. "Hearing this PC" shows on the HUD for as long as it is on; click it, or say "stop catching what I miss". Windows only.
 missed_lines:
   enabled: true           # false = no such thing. true only means you can turn it on
+
+# Live subtitles: "put subtitles on this", and whatever this PC plays is in English at the bottom of the screen while it is being said. "It's in
+# Korean", "make the subtitles bigger", "move the subtitles to the other screen", "subtitle the English too", "subtitles off". Off each time Jarvis
+# starts. The sound becomes words here on the PC, is sent nowhere and kept nowhere. Not over games with an anti-cheat, unless you say so. Windows only.
+subtitles:
+  enabled: true           # false = no such thing. true only means you can turn them on
+  model: auto             # auto = the best your graphics card has room for. large (3.1 GB to download, once), medium (1.5) or small (0.5; the one for a PC with no NVIDIA card)
+  place: bottom           # or top, until you move them by voice
 
 # Hand gestures at the webcam: "turn on hand gestures", then wave to dismiss him, or hold up a palm to pause the music. The camera
 # stays off until you say that, and in games, calls and on the lock screen. The picture is looked at on this computer and never
@@ -673,6 +720,17 @@ presenting:
   fast: true
   claude: {model: opus, effort: medium}
   prefer: claude
+
+# A speaking partner: "practise Spanish with me", "practise ordering food in French". He talks with you in that language, puts right one slip
+# at a time and gets harder as you improve. English, Spanish, French, German, Italian, Portuguese and Arabic, also ones he isn't spoken to in;
+# what is missing downloads when you first ask. Your voice stays on this computer. The words go to Claude or ChatGPT, one call for each answer.
+speaking_partner:
+  enabled: true
+  model: gpt-6.2-sol
+  effort: low
+  fast: true
+  claude: {model: opus, effort: low}
+  prefer: claude          # starts answering soonest
 
 # The council: "should I take this offer?" and Jarvis, Friday and Ultron each argue their side in their own voice, then give one
 # verdict. "Ask the council" always brings them in. One model call a sitting, and nothing of it is kept.
@@ -851,6 +909,13 @@ lights:
   script: ~/.claude/tools/rgb/rgb.ps1
   port: 6742              # OpenRGB's own, on this computer only
 
+# "House party protocol": every screen he is on lights up (this one, your other computer if the two work together, and your phone
+# and iPad), your PC's lights go slowly round the colours, and music starts if none is on. "Party's over" puts it all back.
+house_party:
+  enabled: true
+  lights: true            # false: leave the lights alone
+  music: ""               # what to play, such as AC/DC. Empty: your own party playlist if you have one, else a party mix
+
 # How this PC is doing: "why is my PC slow?", "how hot is my graphics card?", "what's using my storage?", "is my internet
 # down?". No ChatGPT or Claude call. He may offer to close a program, only after your yes, and never deletes files.
 health:
@@ -998,6 +1063,19 @@ research:
   minutes: 20             # the longest one may take
   per_day: 8              # after this many he asks before starting another. He also asks once 90% of the plan is used
 
+# The Iron Legion: "send the legion to compare five days in Rome, Athens and Istanbul". He splits a big job between a few small ones of
+# himself, who fly out on his display and each look into a piece on the web at the same time, and he comes back with one answer. "Call off
+# the legion" stops them all, "recall Mark 2" one. They only read web pages: nothing is sent, bought or opened. Each is a Claude of its
+# own, so a big job uses more of your plan than research does. Needs Claude.
+legion:
+  enabled: true
+  pieces: 4               # the most he sends out for one job, 1 to 6. A small job gets fewer
+  model: sonnet           # sonnet or opus, for those who go out
+  effort: medium
+  minutes: 8              # the longest one may take. They work side by side
+  per_day: 4              # after this many trips he asks before sending them again. He also asks once 75% of the plan is used
+  head: {claude: {model: opus, effort: low}, model: gpt-6.2-sol, effort: low, prefer: claude}  # splits the job, and joins what they bring back
+
 # Finished files: "make me slides about the water cycle", "compare three tumble dryers and write it up", "go through these invoices and
 # put them in a spreadsheet", "turn my biology notes folder into a study guide". A Word document, slides or a spreadsheet, made in the
 # background. He looks up what he needs, reads what you give him, reads his work over, and tells you what to check. Then "open it",
@@ -1099,6 +1177,17 @@ arabic:
 # English, Arabic, Spanish, French, German, Italian and Portuguese, also those he isn't spoken to in (below): what is missing is downloaded when you
 # first ask. Speech becomes words on this computer. The words go to Claude or ChatGPT to be translated, and are kept nowhere here.
 interpreting:
+  enabled: true
+  model: gpt-6-luna
+  effort: low
+  claude: {model: sonnet, effort: low}
+  prefer: claude          # chatgpt, claude or balanced
+
+# Coming into your Discord call: "join my Discord call". Your friends can say "Hey Jarvis" there and ask him things. "Set up Discord calls" shows how
+# to make the bot he comes in as: free, about two minutes, once. He joins voice channels in a server, never private or group calls. He tells
+# everyone that he listens, and keeps nothing of what they say. Speech becomes words on this computer, and what is said to him goes to Claude or
+# ChatGPT with a web search and nothing else: nobody in the call, you included, can reach your files, messages, memory or computer through him.
+discord_calls:
   enabled: true
   model: gpt-6-luna
   effort: low

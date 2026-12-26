@@ -116,6 +116,12 @@ the panels back. In silence he keeps the last colours. A monochrome cover gets h
 On a Mac he can't hear Spotify by itself, so he makes a gentle rhythm while the song plays. Only in party mode does he ask Music for its artwork
 or get a cover from Spotify's image server. Try `?demo=party` or `?demo=party-standing` without a player.
 
+Say **"House party protocol"** to light up every screen he is on: this window full screen in party mode, the other computer if the two are
+linked, and any phone or iPad with his page open (one whose page is shut gets an alert to tap). The PC's lights drift slowly round the
+colours and a party playlist of yours starts, or a party mix, unless something is playing already. Say **"Party's over"**
+or tap "End the party" on the phone, and it all goes back as it was. Nothing flashes, and with less movement the colours stand still. A song that was paused before
+the party can't be put back. Choose the music, or leave the lights out, under `house_party` in `config.yaml`. Try `?demo=house-party`.
+
 Say "hide now playing" and "show now playing", or set `hud.now_playing: false`. On a Mac the cover is only fetched for party mode, there is no waveform, and a progress bar only while the lyrics are up.
 `?demo=song` shows it.
 

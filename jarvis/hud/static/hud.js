@@ -181,6 +181,8 @@ function setHands(h) {
 /* He does things without asking first (always_allow.py). Never hidden, and one press ends it. */
 function setUnasked(a) { $("unasked").hidden = !(a && a.on); }
 function setMissed(m) { $("hearing").hidden = !(m && m.on); }
+/* What the PC plays is being subtitled (subtitles.py). */
+function setSubtitles(s) { $("subtitling").hidden = !(s && s.on); $("subtitling-text").textContent = (s && s.text) || "Subtitles on"; }
 /* Short sounds so the state is clear without looking: a rising chime when the mic
    opens, a falling one when Jarvis has heard you, a low note when it stops listening. */
 let audioCtx = null;
@@ -335,7 +337,7 @@ function setStage(s) {
   s = Centre.only(s);  // what is on the wall already isn't put up again in the middle
   hud.stage = s;
   if (s.show && !$("match").hidden) setMatch(null);
-  party.sync(s);
+  party.sync(s); House.told(s);
   if (at.place && at.place !== was.place && !DEMO) loadAway(at.place);
   renderStage(); Centre.lay(); renderSky(); renderLyrics(); around(); stir(); setPaper(s.paper); Easy.suggest();
   if (guide && !DEMO) {
@@ -363,6 +365,7 @@ function handle(ev) {
     case "recording": setRecording(ev); break;
     case "watching": setWatching(ev); break;
     case "missed": setMissed(ev); break;
+    case "subtitles": setSubtitles(ev); break;
     case "always_allow": setUnasked(ev); break;
     case "leaving": setLeaving(ev); break;
     case "game": setGame(ev.on ? ev.name || "a game" : ""); break;
@@ -432,7 +435,7 @@ async function catchUp(first) {
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
   setLesson(info.lesson || {}); setWatching(info.watching || {}); if (!WALL) setRecording(info.recording || {});
-  setAway({ to: info.away }, first); setState(info.state); character(info.character || "jarvis", false, info.own); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setUnasked(info.always_allow);
+  setAway({ to: info.away }, first); setState(info.state); character(info.character || "jarvis", false, info.own); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setSubtitles(info.subtitles); setUnasked(info.always_allow);
   if (info.stage) setStage(info.stage);
   Easy.typed(info.can_mute.mic === false);
   if (!WALL) Helpers.set(info.helpers || []);
@@ -480,6 +483,7 @@ function mute(what) {
 $("camera").addEventListener("click", () => DEMO ? setHands(null) : post("/api/hands", {}).catch(() => linked(false)));
 $("unasked").addEventListener("click", () => DEMO ? setUnasked(null) : post("/api/always-allow", {}).catch(() => linked(false)));
 $("hearing").addEventListener("click", () => DEMO ? setMissed(null) : post("/api/missed", {}).catch(() => linked(false)));
+$("subtitling").addEventListener("click", () => DEMO ? setSubtitles(null) : post("/api/subtitles", {}).catch(() => linked(false)));
 const asked = []; let back = 0;
 for (const b of document.querySelectorAll("[data-mute]")) b.addEventListener("click", () => mute(b.dataset.mute));
 $("ask").addEventListener("submit", (e) => {

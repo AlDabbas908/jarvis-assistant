@@ -107,6 +107,13 @@ class SpeechStream:
                 return
             yield said
 
+    def within(self, seconds: float) -> str | None:
+        """The next sentence if it is there by then, "" if not yet, None after the last."""
+        try:
+            return self._q.get(timeout=seconds)
+        except queue.Empty:
+            return ""
+
     @property
     def text(self) -> str:
         return " ".join(self.spoken)

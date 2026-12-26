@@ -45,7 +45,7 @@ const Film = {
       if (DEMO) { box.querySelector(".screen").innerHTML = `<img src="${demoPicture(2)}" alt=""><i class="bar"></i>`; return; }
       const f = document.createElement("iframe");
       f.title = c.items[this.n].title; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.referrerPolicy = "strict-origin-when-cross-origin";
-      f.src = `${TUBE}/embed/${encodeURIComponent(c.items[this.n].id)}?autoplay=${order.do === "pause" ? 0 : 1}&enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
+      f.src = `${TUBE}/embed/${encodeURIComponent(c.items[this.n].id)}?autoplay=${order.do === "pause" ? 0 : 1}&enablejsapi=1&rel=0&playsinline=1${order.do === "seek" ? `&start=${order.by | 0}` : ""}&origin=${encodeURIComponent(location.origin)}`;
       f.onload = () => this.hello();
       box.querySelector(".screen").append(f);
       this.frame = f;
@@ -56,6 +56,7 @@ const Film = {
     if (order.do !== "pause") box.classList.remove("over");
     if (order.do === "pause") return this.ask("pauseVideo");
     if (order.do === "again") this.ask("seekTo", 0, true);
+    if (order.do === "seek") this.ask("seekTo", order.by, true);
     if (order.do === "ahead" || order.do === "rewind") this.ask("seekTo", Math.max(0, (this.time || 0) + order.by), true);
     this.ask("playVideo");
   },

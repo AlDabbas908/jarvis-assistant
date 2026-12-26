@@ -237,6 +237,10 @@ class Open:
     def effect(self, names):
         return self._change(lambda talk, d: open_rgb.move(talk, d, names))
 
+    def party(self, name: str, still: bool = False):
+        """Slowly round the colours, or all in this one where they can't, or if still (house_party.py)."""
+        return self._change(lambda talk, d: not still and open_rgb.move(talk, d, EFFECTS["colour cycle"], pace=.25) or open_rgb.show(talk, d, COLOURS[name]))
+
     def brightness(self, how: str, percent: int = 0):
         def level(talk, d):
             now = open_rgb.level(d)

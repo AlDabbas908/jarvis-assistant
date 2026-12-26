@@ -207,6 +207,7 @@ def _nearest(times: list[float], at) -> float:
 class Replays(Background):
     NAME, NOUN = "replay", "a clip breakdown"
     START = {"step": 0}
+    PROGRAM = "jarvis.replay_video"
 
     def __init__(self, ask, *, folder: Path, homes=lambda: [], own: Path | None = None, path: Path | None = None, user: str = "sir", quiet_from="23:00", quiet_until="07:00", now=datetime.now,
                  work=None):
@@ -666,7 +667,7 @@ class Replays(Background):
     def _program(self, args: list[str], timeout: float = 900) -> dict:
         if self.game():
             raise _Later()
-        p = subprocess.Popen([sys.executable, "-m", "jarvis.replay_video", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+        p = subprocess.Popen([sys.executable, "-m", self.PROGRAM, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                              creationflags=NO_WINDOW | IDLE, cwd=Path(__file__).resolve().parent.parent)
         self._programs.add(p)
         try:
@@ -878,6 +879,14 @@ def _called(path: Path) -> str:
     return f"{name} clip" if name and name.lower() not in ("clip", "replay") else "clip"
 
 
+def clip_homes(c: dict) -> list[Path]:
+    """The folders game clips are saved in. c: `replays:` in config.yaml."""
+    from .actions.nvidia import NvidiaApp
+
+    own = [Path(str(c["folder"])).expanduser()] if c.get("folder") else []
+    return list(dict.fromkeys([*own, NvidiaApp.folder(), Path.home() / "Videos", Path.home() / "Movies"]))
+
+
 def make_replays(cfg, ask) -> Replays | None:
     """From `replays:` in config.yaml; on when it's missing, None when switched off. ask: Services.ask_fn's function."""
     c = cfg.raw.get("replays") or {}
@@ -885,13 +894,7 @@ def make_replays(cfg, ask) -> Replays | None:
         return None
     workspace, quiet = cfg.path(cfg.codex.get("workspace", "./workspace")), cfg.raw.get("headsup") or {}
 
-    def homes() -> list[Path]:
-        from .actions.nvidia import NvidiaApp
-
-        own = [Path(str(c["folder"])).expanduser()] if c.get("folder") else []
-        return list(dict.fromkeys([*own, NvidiaApp.folder(), Path.home() / "Videos", Path.home() / "Movies"]))
-
     def look(prompt: str, **kw) -> str:
         return ask(prompt, model=str(c.get("model", "gpt-6.3-astra")), effort=str(c.get("effort", "medium")), **kw)
-    return Replays(look, folder=workspace / "replays", homes=homes, own=Path(str(c["folder"])).expanduser() if c.get("folder") else None, path=workspace / ".jarvis_replays.json", user=str(cfg.raw.get("user_name", "sir")),
+    return Replays(look, folder=workspace / "replays", homes=lambda: clip_homes(c), own=Path(str(c["folder"])).expanduser() if c.get("folder") else None, path=workspace / ".jarvis_replays.json", user=str(cfg.raw.get("user_name", "sir")),
                    quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))

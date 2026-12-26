@@ -25,13 +25,15 @@ MOST_TOLD = 3       # brought up in a day, from one friend
 KEEP = timedelta(days=30)
 
 
-def _check(body: dict) -> str:
-    """What it is called, or NotThis."""
+def _check(body: dict) -> dict:
+    """The trick with only what counts, whatever else their program put in, or NotThis."""
     if "jarvis_trick" in body:
         from . import tricks
 
-        return tricks.check(body).name
-    return check(body)[0]
+        t = tricks.check(body)
+        return {"jarvis_trick": 1, "name": t.name, "programs": t.programs, "steps": t.moves}
+    name, say, steps = check(body)
+    return {"jarvis_pipeline": 1, "name": name, "say": say, "steps": steps}
 
 
 class FriendTricks:
@@ -65,12 +67,12 @@ class FriendTricks:
         new.replace(self.path)
 
     def _set(self, came: list[dict]):
-        """Raises OSError, with everything as it was, if it can't be written down."""
+        """Raises, with everything as it was, if it can't be written down."""
         with self._lock:
             was, self.came = self.came, came
             try:
                 self._save()
-            except OSError:
+            except (OSError, ValueError, RecursionError):  # ValueError: half a letter, which no file can hold
                 self.came = was
                 raise
 
@@ -120,7 +122,7 @@ class FriendTricks:
         """From the letterbox: only put down. Raises OSError if that fails, and it comes again."""
         now, id = self.talk.now(), friend["id"]
         try:
-            name = _check(body)
+            body = _check(body)
         except NotThis:
             if self._may_tell(id, now):
                 self.talk._note(f"{friend['name']}'s Jarvis sent me a trick, {self.talk.user}, but I won't take it. It could do more than it says, or one of us needs the newest version.")
@@ -130,13 +132,13 @@ class FriendTricks:
             theirs = [c for c in waiting if c["from"] == id]
             if any(c["body"] == body for c in theirs):
                 return
-            again = [c for c in theirs if c["name"] == name]  # a newer one takes its place
+            again = [c for c in theirs if c["name"] == body["name"]]  # a newer one takes its place
             if not again and len(theirs) >= MOST_WAITING:
                 old = next((c for c in theirs if c["told"]), None)
                 if old is None:
                     return
                 again = [old]
-            self._set([*(c for c in waiting if not any(c is a for a in again)), {"from": id, "name": name, "body": body, "at": now.isoformat(timespec="minutes"), "told": False}])
+            self._set([*(c for c in waiting if not any(c is a for a in again)), {"from": id, "name": body["name"], "body": body, "at": now.isoformat(timespec="minutes"), "told": False}])
 
     def _may_tell(self, id: str, now: datetime, count: bool = True) -> bool:
         with self._lock:

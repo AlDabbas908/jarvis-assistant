@@ -91,22 +91,22 @@ def send(url: str, data=None, token: str = "", method: str = ""):
 class Keychain:
     """The place each system has for secrets. Values are "login:token", or "login:token:when it ends:what gets the next one"."""
 
-    def __init__(self, run=subprocess.run, system: str = sys.platform):
-        self._run, self.system = run, system
+    def __init__(self, run=subprocess.run, system: str = sys.platform, name: str = NAME, comment: str = "Lets Jarvis post on GitHub as you, when you say yes."):
+        self._run, self.system, self.name, self.comment = run, system, name, comment
 
     def read(self) -> str:
         try:
             if self.system == "win32":
                 import win32cred
 
-                blob = win32cred.CredRead(NAME, win32cred.CRED_TYPE_GENERIC)["CredentialBlob"]
+                blob = win32cred.CredRead(self.name, win32cred.CRED_TYPE_GENERIC)["CredentialBlob"]
                 return blob.decode("utf-16-le") if isinstance(blob, bytes) else str(blob)
             if self.system == "darwin":
-                done = self._run(["/usr/bin/security", "find-generic-password", "-s", NAME, "-w"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+                done = self._run(["/usr/bin/security", "find-generic-password", "-s", self.name, "-w"], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
                 return done.stdout.strip() if done.returncode == 0 else ""
         except Exception as e:  # pywintypes.error when there is none, which isn't an OSError
             if getattr(e, "winerror", None) != 1168:  # not found
-                print(f"[github] the sign-in couldn't be read: {e.__class__.__name__}")
+                print(f"[sign-ins] {self.name} couldn't be read: {e.__class__.__name__}")
         return ""
 
     def write(self, value: str):
@@ -114,13 +114,13 @@ class Keychain:
             if self.system == "win32":
                 import win32cred
 
-                win32cred.CredWrite({"Type": win32cred.CRED_TYPE_GENERIC, "TargetName": NAME, "UserName": value.split(":")[0], "CredentialBlob": value,
-                                     "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE, "Comment": "Lets Jarvis post on GitHub as you, when you say yes."}, 0)
+                win32cred.CredWrite({"Type": win32cred.CRED_TYPE_GENERIC, "TargetName": self.name, "UserName": value.split(":")[0], "CredentialBlob": value,
+                                     "Persist": win32cred.CRED_PERSIST_LOCAL_MACHINE, "Comment": self.comment}, 0)
             elif self.system == "darwin":
                 # Told to it rather than put in the command, where other programs could see it.
-                self._run(["/usr/bin/security", "-i"], input=f'add-generic-password -U -s "{NAME}" -a "github" -w "{value}"\n', capture_output=True, text=True, timeout=30)
+                self._run(["/usr/bin/security", "-i"], input=f'add-generic-password -U -s "{self.name}" -a "github" -w "{value}"\n', capture_output=True, text=True, timeout=30)
         except Exception as e:
-            print(f"[github] the sign-in couldn't be kept: {e.__class__.__name__}")
+            print(f"[sign-ins] {self.name} couldn't be kept: {e.__class__.__name__}")
         if self.read() != value:
             raise GitHubError("unsafe", "there is nowhere safe to keep the sign-in")
 
@@ -129,12 +129,12 @@ class Keychain:
             if self.system == "win32":
                 import win32cred
 
-                win32cred.CredDelete(NAME, win32cred.CRED_TYPE_GENERIC, 0)
+                win32cred.CredDelete(self.name, win32cred.CRED_TYPE_GENERIC, 0)
             elif self.system == "darwin":
-                self._run(["/usr/bin/security", "delete-generic-password", "-s", NAME], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+                self._run(["/usr/bin/security", "delete-generic-password", "-s", self.name], capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
         except Exception as e:
             if getattr(e, "winerror", None) != 1168:
-                print(f"[github] the sign-in couldn't be deleted: {e.__class__.__name__}")
+                print(f"[sign-ins] {self.name} couldn't be deleted: {e.__class__.__name__}")
 
 
 # ---------- signing in ----------

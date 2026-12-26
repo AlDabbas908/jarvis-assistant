@@ -7,6 +7,8 @@ once there has been time to read it. Windows leaves it out of screenshots, strea
 It shows over borderless games and over full screen as most games since Windows 10 do it. Where a game really has the screen
 to itself ("exclusive" full screen: older games, or with Windows' "full-screen optimisations" turned off), no window can.
 
+The live subtitles (subtitles.py) are drawn by the same program, in a process of their own.
+
 Some anti-cheats report any window that lies over their game. So where there is one, he leaves the box out, and only the user can
 say otherwise ("show them anyway").
 """
@@ -149,6 +151,12 @@ class Captions:
                 except Exception:
                     pipe._proc.kill()
 
+    def allow(self, game: str | None):
+        """The user takes the chance with this game's anti-cheat, for all that is drawn over it."""
+        if game:
+            self.anyway.add(game)
+            self._keep()
+
     # ---------- by voice ----------
     def handle(self, text: str) -> str | None:
         """The reply to something about these, or None if it's about something else."""
@@ -158,7 +166,7 @@ class Captions:
             self.place = m["where"].replace("-", " ").replace("upper", "top").replace("lower", "bottom")
             return self._turn(True, f"My answers go in the {self.place} of your game now, {self.user}.")
         if _ANYWAY.fullmatch(t) and self._clock() - self._warned < ASKED and self._warned and (game := self.playing or self.gaming.playing):
-            self.anyway.add(game)
+            self.allow(game)
             self._warned = 0.0
             return self._turn(True, f"As you wish, {self.user}. {_named(game)} only.")
         if _ON.fullmatch(t):
@@ -269,6 +277,8 @@ def windows():
     ink, see_through = call(g, "SetTextColor", w.DWORD, HANDLE, w.DWORD), call(g, "SetBkMode", n, HANDLE, n)
     brush = call(g, "CreateSolidBrush", HANDLE, w.DWORD)
     in_front = call(u, "GetForegroundWindow", HANDLE)
+    EACH = ctypes.WINFUNCTYPE(w.BOOL, HANDLE, HANDLE, HANDLE, ctypes.c_ssize_t)
+    every = call(u, "EnumDisplayMonitors", w.BOOL, HANDLE, HANDLE, EACH, ctypes.c_ssize_t)
     monitor = call(u, "MonitorFromWindow", HANDLE, HANDLE, w.DWORD)
     about = call(u, "GetMonitorInfoW", w.BOOL, HANDLE, ctypes.POINTER(Monitor))
     call(u, "SetProcessDpiAwarenessContext", w.BOOL, HANDLE)(HANDLE(-4))  # real pixels
@@ -277,8 +287,54 @@ def windows():
     dark, gold = brush(0x080A0D), brush(0x48B5F7)  # blue, green, red
     told: queue.Queue = queue.Queue()
     lines: list[tuple] = []  # (text, font, colour, where, how) of what is up now
+    film = {"screen": None, "line": None, "wide": 0, "up": False}  # the subtitles: which monitor, and how wide the line has grown. up: no frame around it
+
+    def subtitles(window, m: dict):
+        """Under a film: the line being said, and the one before it, on the monitor that was in use when they began. The box only grows
+        while a line does, and the words begin at the left, so that they stay where they are as more come."""
+        info = Monitor(size=ctypes.sizeof(Monitor))
+        if film["screen"] is None or not about(film["screen"], ctypes.byref(info)):
+            film["screen"] = monitor(in_front(), 1)
+            about(film["screen"], ctypes.byref(info))
+        area = (info.all.left, info.all.top, info.all.right, info.all.bottom)
+        scale = max(0.6, min((area[3] - area[1]) / 1080, (area[2] - area[0]) / 1500)) * m.get("size", 1)
+        pad, y, widest = round(20 * scale), round(10 * scale), round((area[2] - area[0]) * 0.66)
+        for line in lines:
+            drop(line[1])
+        lines.clear()
+        dc, need = get_dc(window), 0
+        for key, colour in (("before", 0x9AA4AC), ("subtitle", 0xF4FAFF)):
+            text = m.get(key) or ""
+            if text:
+                f, r, how = font(-round(28 * scale), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI"), w.RECT(0, 0, widest - 2 * pad, 0), 0x10 | 0x800 | 0x2000
+                old = use(dc, f)
+                write(dc, text, -1, ctypes.byref(r), how | 0x400)  # only measured
+                use(dc, old)
+                need = max(need, r.right - r.left)
+                lines.append((text, f, colour, [pad, y, widest, y + r.bottom - r.top], how))
+                y += r.bottom - r.top + round(4 * scale)
+        free_dc(window, dc)
+        need += 2 * pad + 2
+        wide = widest if need > widest * 0.6 else round(widest * 0.6) if need > widest * 0.3 else need
+        film["wide"] = max(film["wide"], wide) if m.get("line") == film["line"] else wide
+        film["line"], film["up"] = m.get("line"), True
+        size = min(widest, film["wide"]), y + round(8 * scale)
+        x, top = corner(m.get("place") or "bottom", area, size, round(64 * max(0.8, (area[3] - area[1]) / 1080)))
+        u.InvalidateRect(HANDLE(window), None, True)
+        place(window, HANDLE(-1), x, top, *size, 0x10 | 0x40)
+        timer(window, 1, round(1000 * m.get("for", 6)), None)
+
+    def move(where: str):
+        """The subtitles to the next monitor, or to the one in use."""
+        found: list = []
+        every(None, None, EACH(lambda one, *_: found.append(one) or True), 0)
+        now = film["screen"] if film["screen"] in found else monitor(in_front(), 1)
+        film["screen"] = monitor(in_front(), 1) if where == "here" else found[(found.index(now) + 1) % len(found)] if now in found else now
 
     def show(window, m: dict):
+        if "subtitle" in m:
+            return subtitles(window, m)
+        film["up"] = False
         info = Monitor(size=ctypes.sizeof(Monitor))
         about(monitor(in_front(), 1), ctypes.byref(info))
         area = (info.all.left, info.all.top, info.all.right, info.all.bottom)
@@ -315,7 +371,8 @@ def windows():
         dc = begin(window, ctypes.byref(p))
         u.GetClientRect(HANDLE(window), ctypes.byref(r))
         fill(dc, ctypes.byref(r), dark)
-        frame(dc, ctypes.byref(r), gold)
+        if not film["up"]:
+            frame(dc, ctypes.byref(r), gold)
         see_through(dc, 1)
         for text, f, colour, where, how in lines:
             old = use(dc, f)
@@ -333,10 +390,14 @@ def windows():
         elif what == TOLD:
             last = False  # only the newest of what has come is worth drawing
             while not told.empty():
-                last = told.get()
-                if last is None:
+                new = told.get()
+                if new is None:
                     u.DestroyWindow(HANDLE(window))
                     return 0
+                if "move" in new:
+                    move(new["move"])
+                else:
+                    last = new
             if last:
                 place(window, None, 0, 0, 0, 0, HIDE) if last.get("hide") else show(window, last)
         elif what == DESTROY:

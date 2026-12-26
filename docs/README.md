@@ -27,6 +27,7 @@ His voice, how he knows it's you, the names he should know and what he remembers
 - [What you talked about](talking.md#what-you-talked-about)
 - [Interpreting between two people](talking.md#interpreting-between-two-people)
 - [The council](talking.md#the-council)
+- [The Iron Legion](talking.md#the-iron-legion)
 - [Speed and personality](talking.md#speed-and-personality)
 
 ## [Your day](day.md)
@@ -138,14 +139,18 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 
 What has no page of its own yet.
 
+- [In your Discord call](more.md#in-your-discord-call)
 - [His name, voice and colours](more.md#his-name-voice-and-colours)
+- [Subtitles for anything](more.md#subtitles-for-anything)
 - [One job at a time you name](more.md#one-job-at-a-time-you-name)
 - [When something happens, do something](more.md#when-something-happens-do-something)
 - [Practising a presentation](more.md#practising-a-presentation)
+- [Practising a language](more.md#practising-a-language)
 - [Putting himself right](more.md#putting-himself-right)
 - [Always there](more.md#always-there)
 - [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)
 - [Your diary](more.md#your-diary)
+- [The same thing for less](more.md#the-same-thing-for-less)
 - [Work he does for you](more.md#work-he-does-for-you)
 - [A whole job while you're away](more.md#a-whole-job-while-youre-away)
 - [Mission mode](more.md#mission-mode)

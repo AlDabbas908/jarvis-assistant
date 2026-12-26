@@ -91,7 +91,7 @@ async function look() {
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
-    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.offer(s.button); car.offer(s.car);
+    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.offer(s.button); car.offer(s.car); watch.offer(s.watch);
     document.body.dataset.character = s.character; him.own = s.own || null;
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
@@ -110,10 +110,11 @@ const follow = {
       if (document.hidden || !kept.key || $("talk").hidden) { await new Promise((go) => setTimeout(go, 700)); continue; }
       this.stop = new AbortController();
       try {
-        const got = await call(`/api/near?n=${this.n}&after=${this.said}`, undefined, { signal: this.stop.signal });
+        const got = await call(`/api/near?n=${this.n}&after=${this.said}&party=${House.id}`, undefined, { signal: this.stop.signal });
         if (!got.ok) throw new Error(got.status);
         const s = await got.json(), fresh = s.said !== this.said && this.met;
         const moved = s.n !== this.n;
+        House.told(s.party);
         if (moved) await this.told(s);
         else if (fresh && ["ready", "lost"].includes(now.state)) await look();
         Object.assign(this, { n: s.n, said: s.said, met: true });  // not before: if one of these fails, it is told the same again
@@ -218,6 +219,7 @@ const FOLLOW = { here: ["I'm here. Tap me and carry on", "I'm here. Carry on bel
 function show(state) {
   now.state = document.body.dataset.state = state;
   $("state").textContent = { ready: now.note || (now.two.length ? "Tap him when one of you talks" : seeing() ? vision.hint : !shot.pics.length && FOLLOW[document.body.dataset.follow]?.[now.hears ? 0 : 1] || (shot.pics.length ? now.hears ? `Tap him and ask about ${shot.pics.length > 1 ? "them" : "it"}` : `Ask about ${shot.pics.length > 1 ? "them" : "it"} below` : now.hears ? "Tap him and talk" : "Type to him below")), listening: now.two.length ? "Listening to you both" : "I'm listening. Tap when you're done", thinking: "One moment", speaking: "Tap to interrupt", lost: LOST, waking: "" }[state];
+  if (state === "ready" && document.body.classList.contains("house") && !now.note && !now.two.length && !seeing() && !shot.pics.length) $("state").textContent = now.hears ? "House party. Tap him and talk" : "House party. Type to him below";
   $("core-does").textContent = { listening: "Done talking", speaking: "Stop him and talk" }[state] || `Talk to ${document.body.dataset.character === "friday" ? "Friday" : document.body.dataset.character === "own" && him.own ? him.own.name : "Jarvis"}`;
   now.note = "";
 }
@@ -622,17 +624,17 @@ $("quiet").addEventListener("click", () => {
 /* ---------- standing on a desk ---------- */
 /* The screen stays on while this page is open, if they want: an iPad beside them, with the day and his jobs on it. */
 const awake = {
-  lock: null, want: false, busy: false,
+  lock: null, want: false, busy: false, party: false,
   offer() { if ($("awake").hidden) { $("awake").hidden = !(wide.matches && "wakeLock" in navigator); try { this.want = localStorage.getItem("awake") === "1"; } catch { /* asked each time */ } } if (this.want && !this.lock) this.keep(); },
   async keep() {
     if (this.busy) return;  // one is being asked for, and is looked at when it comes
-    if ((this.want || this.table) && !this.lock && !document.hidden) {
+    if ((this.want || this.table || this.party) && !this.lock && !document.hidden) {
       this.busy = true;
       try { const lock = this.lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { if (this.lock === lock) { this.lock = null; $("awake").setAttribute("aria-pressed", false); } }); }
       catch { /* low on battery, or not allowed: tried again at the next tap or look */ }
       this.busy = false;
     }
-    if (!this.want && !this.table) this.lock?.release();
+    if (!this.want && !this.table && !this.party) this.lock?.release();
     $("awake").setAttribute("aria-pressed", !!(this.want && this.lock));
   },
 };
@@ -677,8 +679,8 @@ $("offer-yes").addEventListener("click", async () => {
   try { await alerts.on(); $("offer").hidden = true; } catch { $("offer-why").textContent = "That didn't work. Check that Tailscale is on, then try again."; }
 });
 
-/* ---------- the two shortcuts on an iPhone: one press (jarvis/phone_button.py), and Siri in the car (jarvis/phone_car.py) ---------- */
-const HERE = ["talk", "press", "car"];
+/* ---------- the shortcuts on an iPhone: one press (jarvis/phone_button.py), Siri in the car (jarvis/phone_car.py), and on a watch (jarvis/phone_watch.py) ---------- */
+const HERE = ["talk", "press", "car", "watch"];
 function steps(id) { HERE.forEach((m) => { $(m).hidden = m !== (id || "talk"); }); document.body.classList.toggle("steps", !!id); }
 const shortcut = (id, ask) => ({
   key: "", seen: "",
@@ -702,17 +704,19 @@ const shortcut = (id, ask) => ({
   },
   close() { steps(""); look(); },
 });
-const press = shortcut("press", {}), car = shortcut("car", { car: true });
+const press = shortcut("press", {}), car = shortcut("car", { car: true }), watch = shortcut("watch", { watch: true });
 press.no = { get: () => { try { return localStorage.getItem("no-button"); } catch { return ""; } }, set: () => { try { localStorage.setItem("no-button", "1"); } catch { /* asked again next time */ } } };
 press.offer = (may) => {
   press.asked(may);
   $("press-offer").hidden = !(IOS && !PAD && may === "offer" && !press.no.get() && $("offer").hidden);  // one thing at a time
 };
 car.offer = (may) => { $("press-car").hidden = !may; car.asked(may); };
+watch.offer = (may) => { $("press-watch").hidden = !may; watch.asked(may); };
 $("press-yes").addEventListener("click", () => press.open());
 $("press-no").addEventListener("click", () => { press.no.set(); $("press-offer").hidden = true; });
 $("press-car").addEventListener("click", () => car.open());
-for (const [id, it] of [["press", press], ["car", car]]) {
+$("press-watch").addEventListener("click", () => watch.open());
+for (const [id, it] of [["press", press], ["car", car], ["watch", watch]]) {
   $(`${id}-copy`).addEventListener("click", () => it.copy());
   $(`${id}-done`).addEventListener("click", () => it.close());
 }
@@ -721,7 +725,7 @@ for (const [id, it] of [["press", press], ["car", car]]) {
 function pairing(why) {
   if (seeing()) vision.close();
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;
-  $("talk").hidden = $("press").hidden = $("car").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
+  $("talk").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
   $("pair-what").textContent = `Connect this ${IT}`;
   $("pair-why").textContent = why || `Say “connect my ${IT}” to Jarvis on your computer. Then type the code he shows.`;
 }

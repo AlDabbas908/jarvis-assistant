@@ -124,6 +124,15 @@ class MacDesktop(Desktop):
                     out[w.id] = web_address(url)
         return out
 
+    def go_to(self, w: Window, was: str, url: str) -> bool:
+        """Have the tab a browser window shows go to `url`, if it is still at `was`."""
+        app = {**SCRIPTED, "safari.exe": "Safari"}.get(w.exe)
+        if not app or self.addresses([w]).get(w.id) != was:
+            return False
+        tab = "current tab" if app == "Safari" else "active tab"
+        return osa(f'tell application "{app}"\nrepeat with w in windows\ntry\nif (URL of {tab} of w) is item 1 of argv then\nset URL of {tab} of w to item 2 of argv\n'
+                   'return "done"\nend if\nend try\nend repeat\nend tell\nreturn ""', was, url).strip() == "done"
+
     def page(self, w: Window) -> Page | None:
         """As on Windows. Safari doesn't say which of its windows are private, so what it shows is never told."""
         app = SCRIPTED.get(w.exe)

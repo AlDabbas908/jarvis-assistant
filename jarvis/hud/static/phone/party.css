@@ -1,0 +1,16 @@
+#house { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: #05040f; }
+#house i { position: absolute; width: 150vmax; height: 150vmax; left: 50%; top: 50%; margin: -75vmax; border-radius: 50%; mix-blend-mode: screen; will-change: transform; animation: house-drift 38s ease-in-out infinite alternate; }
+#house i:nth-child(1) { --x: -52vmax; --y: -38vmax; --to-x: -22vmax; --to-y: -58vmax; background: radial-gradient(closest-side, rgba(255, 150, 40, .5), rgba(255, 150, 40, .16) 45%, transparent 78%); }
+#house i:nth-child(2) { --x: 48vmax; --y: -26vmax; --to-x: 30vmax; --to-y: 12vmax; background: radial-gradient(closest-side, rgba(150, 70, 255, .55), rgba(150, 70, 255, .18) 45%, transparent 78%); animation-duration: 47s; }
+#house i:nth-child(3) { --x: -34vmax; --y: 50vmax; --to-x: -58vmax; --to-y: 18vmax; background: radial-gradient(closest-side, rgba(40, 150, 255, .5), rgba(40, 150, 255, .16) 45%, transparent 78%); animation-duration: 53s; }
+#house i:nth-child(4) { --x: 40vmax; --y: 54vmax; --to-x: 8vmax; --to-y: 62vmax; background: radial-gradient(closest-side, rgba(255, 80, 150, .45), rgba(255, 80, 150, .14) 45%, transparent 78%); animation-duration: 43s; }
+#house i { transform: translate(var(--x), var(--y)); }
+@keyframes house-drift { from { transform: translate(var(--x), var(--y)); } to { transform: translate(var(--to-x), var(--to-y)); } }
+.house #holo { mix-blend-mode: screen; }
+.house #talk { position: relative; text-shadow: 0 1px 6px #05040f; }
+.house #state, .house #said .you, .house #said .tip { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { #house i { animation: none; } }
+#house-end { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); left: calc(env(safe-area-inset-left) + 10px); min-height: 44px; padding: 0 10px; color: var(--ink); font-size: 16px; }
+.typing #house-end, .drawing #house-end, .seeing #house-end, .table #house-end { display: none; }
+.wide #bar #house-end { color: var(--ink); }
+.steps #house, .table #house, body[data-state="pair"] #house { display: none; }

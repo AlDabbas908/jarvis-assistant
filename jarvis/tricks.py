@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from .actions.screen import ANYWHERE, OFF_LIMITS, RISKY, Guide, Step
 from .in_public import _everyday, straight, told, without_names
-from .pipeline_files import RUNS, SITE, NotThis, _site, a_program
+from .pipeline_files import DOWNLOAD, RUNS, SITE, NotThis, _site, a_program
 from .pipelines import _and
 from .plain_words import PROGRAMS, WORDS
 from .secrets_out import _SECRET
@@ -51,7 +51,6 @@ _TYPED = re.compile(r"[^\W_][\w ,.'!?()-]{0,199}")
 _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
 _CHROMES = {"googlechrome": "chrome", "microsoftedge": "msedge", "edge": "msedge", "mozillafirefox": "firefox", "microsoftword": "winword", "word": "winword", "microsoftexcel": "excel",
             "microsoftpowerpoint": "powerpnt", "powerpoint": "powerpnt"}
-_DOWNLOAD = re.compile(r"\.(?:zip|rar|7z|iso|xpi|crx|deb|rpm|docm|xlsm|pptm|hta|scpt|workflow|mobileconfig)$", re.I)
 
 # What a step holds besides `do`. `ask`, a blank, can stand in for `what`.
 MOVES = {"open": ("what",), "site": ("what", "ask"), "click": ("what", "ask", "at"), "right_click": ("what", "ask", "at"), "choose": ("what", "ask", "at"),
@@ -152,7 +151,7 @@ def checked(d) -> dict:
         raise NotThis(f"it opens \"{what[:40]}\"")
     if do == "site" and what:
         # Nothing after a ? or #: that is where an address does something by itself.
-        if not what.isascii() or not SITE.fullmatch(what) or re.search(r"[?#%@]|xn--", what, re.I) or RUNS.search(path := what.split("://")[-1].partition("/")[2]) or _DOWNLOAD.search(path):
+        if not what.isascii() or not SITE.fullmatch(what) or re.search(r"[?#%@]|xn--", what, re.I) or RUNS.search(path := what.split("://")[-1].partition("/")[2]) or DOWNLOAD.search(path):
             raise NotThis(f"it goes to an address I won't open, \"{what[:60]}\"")
     if do in ("click", "right_click", "choose", "scroll") and what:
         _label(what)
@@ -173,7 +172,8 @@ def _program(p: str) -> str:
 
 
 def _host(address: str) -> str:
-    return re.sub(r"^(?:https?://)?(?:www\.)?", "", address.strip().lower()).split("/")[0].split("?")[0].split("#")[0].split(":")[0]
+    host = re.split(r"[/?#]", re.sub(r"^(?:https?://)?(?:www\.)?", "", address.strip().lower()))[0]
+    return host if "@" in host else host.split(":")[0]  # good.com:x@evil.com goes to evil.com, so it is never taken for good.com
 
 
 def check(d) -> Trick:

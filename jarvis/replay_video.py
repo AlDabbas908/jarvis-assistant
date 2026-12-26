@@ -45,8 +45,9 @@ def plays(path: Path) -> bool:
 
 
 # ---------- how much is going on ----------
-def liveliness(path: Path) -> dict:
-    """{"seconds", "from", "motion", "sound"}: how much the picture changes and how loud it is, LOOKS times a second, from 0 to 1."""
+def liveliness(path: Path, top: float = 97) -> dict:
+    """{"seconds", "from", "motion", "sound"}: how much the picture changes and how loud it is, LOOKS times a second, from 0 to 1.
+    top: the percentile that counts as 1."""
     import av
     import numpy as np
 
@@ -85,7 +86,7 @@ def liveliness(path: Path) -> dict:
 
     def scaled(values: dict) -> list[float]:
         a = np.array([values.get(i, 0.0) for i in range(slots)])
-        return np.clip(a / (np.percentile(a, 97) or a.max() or 1), 0, 1).round(3).tolist()
+        return np.clip(a / (np.percentile(a, top) or a.max() or 1), 0, 1).round(3).tolist()
 
     return {"seconds": round(seconds, 2), "from": round(start, 2), "motion": scaled(motion),
             "sound": scaled({i: math.sqrt(p / heard[i]) for i, p in power.items()})}

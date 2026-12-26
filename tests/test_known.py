@@ -69,6 +69,8 @@ def full(folder: Path, monkeypatch):
                  "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
                           "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
                           "sources": [{"title": "Kitchen", "url": "https://example.com/oats"}]}},
+        "partner": {"es": {"step": 3, "first": 3, "turns": 5, "seconds": 90, "at": then, "words": [{"word": "la cuenta", "means": "the zqspeaking_partner bill"}], "slips": [{"topic": "gender", "said": "el mesa", "right": "la mesa", "count": 1}]},
+                    "fr": {"step": 2, "first": 2, "turns": 5, "seconds": 90, "at": then, "words": [], "slips": [{"topic": "zqspeaking_partner", "said": "le table", "right": "la table", "count": 1}]}},
         "talks": [{"at": then, "kind": "speech", "topic": "zqpresenting", "minutes": 3, "seconds": 170, "words": 400, "umms": 6}, {"at": now.isoformat(), "kind": "talk", "topic": "zqpresenting two", "minutes": None, "seconds": 90, "words": 200, "umms": None}],
         "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
         "corrections": {"corrections": [{"id": "k1", "will": "I'll leave out zqcorrections.", "said": "stop showing me zqcorrections", "at": secs}, {"id": "k2", "will": "I'll say zqcorrections two.", "said": "always say zqcorrections two", "at": secs + 1}]},
@@ -105,7 +107,7 @@ def full(folder: Path, monkeypatch):
         "made_playlists": [{"uri": "spotify:playlist:1", "name": "zqplaylists", "what": "calm", "minutes": 60, "songs": [], "at": secs}],
         "spending": {"settings": {"mailbox": "zqspending@example.com", "active": True}, "months": {}},
         "orders": {"settings": {}, "looked": then, "parcels": [{"id": "o1", "item": "zqorders lamp", "shop": "Shop", "status": "shipped", "at": then, "expected": "", "mail": ""}], "subs": [], "closed": {}, "fakes": [], "said": {}},
-        "ias": {"topic": {"physics": "zqias beam"}}, "past_papers": [{"id": f"p{n}", "at": then, "name": f"zqpast_papers {n}", "subject": "Physics", "got": 5, "of": 9, "left_out": 0, "lost": [{"question": "1", "topic": "zqpast_papers waves", "why": "", "scheme": "", "marks": 4}]} for n in (1, 2)], "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
+        "ias": {"topic": {"physics": "zqias beam"}}, "exam_season": {"on": {"since": day}, "exams": {"zqexam_season|Paper 1|2099-05-05": {"subject": "zqexam_season", "paper": "Paper 1", "when": "2099-05-05"}}}, "past_papers": [{"id": f"p{n}", "at": then, "name": f"zqpast_papers {n}", "subject": "Physics", "got": 5, "of": 9, "left_out": 0, "lost": [{"question": "1", "topic": "zqpast_papers waves", "why": "", "scheme": "", "marks": 4}]} for n in (1, 2)], "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
         "research": [{"asked": then, "topic": "zqjobs moons", "state": "done", "file": ""}, {"asked": now.isoformat(), "topic": "zqjobs suns", "state": "done", "file": ""}],
         "cloud": {"session": "session_zqcloud"}, "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
         "designs": {"designs": {k: {"name": "zqdesigns", "asked": "", "made": day, "at": 0, "v": 1, "gone": gone, "versions": [{"rev": k, "design": READY[0]["design"]}]} for k, gone in (("d1", ""), ("d2", now.isoformat()))}},
@@ -114,6 +116,7 @@ def full(folder: Path, monkeypatch):
         "needle": {"playlist": "zqneedle songs"}, "taught_skills": {"taught": {"zqtaught": "zqtaught words", "zqtaught-two": "zqtaught more"}, "phrases": {"polish my zqtaught": ["zqtaught"]}},
         "friends": {"friends": {f"f{n}": {"name": f"zqfriends {n}", "secret": "A" * 43, "ours": "A" * 43, "theirs": "A" * 43, "since": secs, "sure": True} for n in ("one", "two")}},
         "friend_asks": {"asks": [], "came": [{"q": "0" * 16, "from": "fone", "kind": "question", "body": {"text": "zqfriends coming?", "want": True}, "at": now.isoformat(), "told": 0, "last": "", "left": False}], "news": []},
+        "friend_plans": [{"id": "ab" * 8, "mine": False, "from": "fone", "what": "zqfriends Aqaba", "trip": True, "first": day, "last": soon[:10], "long": 1, "with": [], "made": now.isoformat(), "state": "asked", "tell": "", "told": 1, "last_told": then}],
         "friend_tricks": [{"from": "fone", "name": "zqfriends trick", "body": {}, "at": now.isoformat(), "told": True}],
     }
     for name, text in kept["taught_skills"]["taught"].items():
@@ -194,6 +197,7 @@ def anywhere(folder: Path, word: str) -> list[str]:
 
 
 WORD = {"people": "zqpeople"}
+SHOWN = {"speaking_partner": "answers"}  # what is in the rows of a kind that shows only how much there is
 FILLED = [k.key for k in KINDS if k.key not in LEFT | {"computer"}]
 
 
@@ -207,7 +211,7 @@ def test_all_of_it_is_shown_and_can_be_deleted(his):
         assert shown["there"] and not shown["trouble"], shown
         if k.rows:
             rows = b.known.rows(key)["rows"]
-            assert rows and (key == "copies" or any(word in r["text"].lower() for r in rows)), (key, rows)
+            assert rows and (key == "copies" or any(SHOWN.get(key, word) in r["text"].lower() for r in rows)), (key, rows)
             assert len({r["id"] for r in rows}) == len(rows) == (shown["count"] if key != "talk" else 2)
             if len(rows) > 1 and key != "trackers":  # one of them, and the others stay
                 got = b.known.delete(key, [rows[0]["id"]])

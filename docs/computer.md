@@ -219,6 +219,21 @@ While he reads, talk over him:
   only that friend's Jarvis can open it. The relay sees your internet address, and when something goes. A friend you're connected with can tell when your computer is on. It holds a message for 12 hours, and he hands it over
   again for three days if the other computer is off. `friends: server:` takes an ntfy server of your own, and `friends: enabled: false` switches it all off.
 
+### Planning something together
+
+- "Plan Aqaba with Omar and Sara in January for two nights" works once you're connected with their Jarvises. They needn't be connected with each other.
+- **Their part first.** Each Jarvis works out from the calendar which days its own user could do, and asks them. They can add what it may cost them, what
+  they'd like and anything else ("up to 80 dinars, I want to snorkel, and ask if we can leave after noon"). It is read back, and only that goes to you after
+  their yes. The others never see it, and a plain no tells you nothing.
+- **Then the plan.** You hear what each of them said and which days suit you all. A yes has him work out the rest as a [mission](more.md#mission-mode), within the least
+  anyone can spend. Change what you like: "Omar brings the tent", "I'll drive", "make it 70 dinars each", "start on Friday", "without the timeline".
+- **"Propose the plan"** shows you exactly what they get before it goes: the days, their share, who does what and the timeline. Each of them says yes to their
+  part, says what they'd change, or says they can't come. After a change everyone is asked again.
+- **It's settled** once everyone has said yes to the same plan and you've told him to say so. Then each Jarvis offers to put it on its own user's calendar.
+- "How's the Aqaba plan?", "leave Sara out of the Aqaba plan", "call off the Aqaba plan", and for a friend's plan "I can't come to Aqaba" and "what did Lina's Jarvis ask?".
+- What friends write is read out and shown as theirs, and no model gets it. Only the days, the numbers and wishes from a fixed list go into the mission, without names.
+  He books and pays for nothing. Everyone needs this version or a newer one. It comes with `friends:` in `config.yaml`.
+
 ### Before you see someone
 
 - "What do I need to know before I see Omar?" puts up one card and tells you the main points: when you're seeing them, what you last talked
@@ -427,6 +442,27 @@ Do a past paper by hand, then on [his page on your phone or iPad](devices.md#on-
   asked about them. Your marks and where you lost them are kept in `workspace/.jarvis_past_papers.json`; "show me what you know about me" lists
   them and can delete them.
 - Settings are under `past_papers:` in `config.yaml`.
+
+### Planning your exam season
+
+Say **"plan my exam season"**. He takes your exam dates from the school calendar and your own, asks for any he doesn't have, and gives you a
+revision plan for every day until the last one.
+
+| Say | What happens |
+|---|---|
+| "Physics paper 1 is on 5 May and paper 2 on the 6th" | He notes the dates and plans around them |
+| "What should I revise today?", "what's my revision for tomorrow?", "what should I revise this week?" | The day's blocks out loud, the week and your exams on the screen |
+| "I've done my physics revision", "I've done the first one", "that's done" | Ticked off. A study session on that subject ticks it off too |
+| "Start my revision" | A [study session](school.md#study-sessions) on the next block |
+| "I can revise two hours a day", "an hour on Mondays", "no revision on Fridays", "I can't revise tomorrow", "less revision" | He plans again around that |
+| "Why so much physics?", "what changed in my revision plan?" | What it goes by |
+| "I don't have a chemistry exam", "take chemistry off my revision plan", "stop my revision plan" | Out it goes |
+
+- **It shifts by itself.** The nearer an exam is, and the lower your marks in [past papers](#marking-a-past-paper) and [quizzes](school.md#quizzes), the more time that subject gets,
+  starting with the topics you lost marks on. The day before an exam belongs to that exam. What you miss is spread over the days left.
+- He never makes a date up, and never brings the plan up by himself, except to say after marking a paper that it has changed.
+- Until you say otherwise it is 90 minutes on a school day and 3 hours on a day off, in blocks of 45. That, and the days of your weekend, are under `exam_season:` in `config.yaml`.
+- No model is used. It is kept in `workspace/.jarvis_exam_season.json`; "show me what you know about me" can delete it.
 
 ### Turning a sketch into a diagram or a 3D model
 
@@ -858,6 +894,17 @@ computer. He only looks at saved files: nothing runs while a game is on, and a b
 Of clips longer than ten minutes he takes the last ten. By himself he only picks clips he made or that NVIDIA's app keeps in
 a folder of their game's name, so that a private video never goes along by mistake. For others (OBS, Xbox, a Mac) set `folder:`
 under `replays:` in config.yaml, or select the file: he asks before he sends pictures from one that doesn't look like a clip.
+
+**Highlight reels.** "Make my highlight reel" cuts the best of this week's clips into one video of about 45 seconds, with each big
+moment landing on the beat. Say more if you like: "make a one minute highlight reel of my Rocket League clips from last week with
+heavy music". It takes a few minutes, in the background and never while a game is on. Then "show me my highlight reel", "make it
+shorter", "different music", "leave out the second one", "without the game sound" or "send it to Omar on WhatsApp" (after your
+yes; on Discord you press Enter). It is never sent by itself. For one every week, say "every Sunday at 6, make my highlight reel".
+He finds the moments by where the sound jumps and the picture moves, and by what he said in a breakdown if he made one, so he can
+miss a quiet one. The music is a new tune each time that he makes up on your computer, with no recording in it, so sharing it
+needs nobody's permission. For a song of your own, select its file and say "make my highlight reel with this song", or put it in
+your Music folder and name it. Spotify's songs can't be used, and apps may mute a well-known song. Friends' voices in a clip are
+in the reel too, unless you leave the game's sound out. Your clips are only read, never changed. Change it under `reels:`.
 
 **Screen recordings.** On Windows 10 (2004 or later) or 11, say "record my screen for a minute" for the monitor under
 the pointer, "record this window" or "record Chrome". Add "with my voice" for the microphone. Otherwise it's silent.

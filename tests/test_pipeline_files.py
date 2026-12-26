@@ -5,7 +5,7 @@ import os
 import pytest
 
 from jarvis.actions.runner import TOOLS
-from jarvis.pipeline_files import ADD, ALLOWED, ENDING, SHARE, NotThis, PipelineFiles, in_words, read, waiting
+from jarvis.pipeline_files import ADD, ALLOWED, ENDING, SHARE, NotThis, PipelineFiles, in_words, read, waiting, step_of
 from jarvis.pipelines import Pipelines, tidy
 from tests.test_pipelines import make
 
@@ -64,7 +64,9 @@ def test_there_and_back(files, tmp_path):
     {"tool": "message", "to": "Mum", "text": "hi"}, {"tool": "email_draft", "to": "a@b.c"}, {"tool": "nonsense"}, "open", {"tool": "open", "target": "C:\\Users\\x.exe"},
     {"tool": "open", "target": "setup.exe"}, {"tool": "open", "target": "PowerShell"}, {"tool": "open", "target": "\\\\server\\share"}, {"tool": "open", "target": "{thing}"}, {"tool": "open", "target": "ms-settings:x"},
     {"tool": "open", "target": ""}, {"tool": "open_url", "target": "file:///c:/x"}, {"tool": "open_url", "target": "javascript:alert(1)"}, {"tool": "open_url", "target": "https://good.com@evil.com/"},
-    {"tool": "open_url", "target": "http://127.0.0.1:7777/"}, {"tool": "open_url", "target": "http://192.168.1.1/reboot"}, {"tool": "open_url", "target": "http://router/"}, {"tool": "volume", "target": "explode"}])
+    {"tool": "open_url", "target": "http://127.0.0.1:7777/"}, {"tool": "open_url", "target": "http://192.168.1.1/reboot"}, {"tool": "open_url", "target": "http://router/"}, {"tool": "volume", "target": "explode"},
+    {"tool": "open_url", "target": "https://good.com/setup.exe"}, {"tool": "open_url", "target": "https://good.com/notes%2Ezip?x=1"}, {"tool": "open_url", "target": "https://xn--pypal-4ve.com/"},
+    {"tool": "open_url", "target": "https://good.com/\u202egpj.x"}, {"tool": "open_url", "target": "https://good.com/a\u200bb"}])
 def test_a_step_that_could_do_harm_keeps_the_file_out(files, tmp_path, step):
     on_disk(tmp_path / "Downloads", [*MOVIE, step])
     said, card, yes = files.handle("Add the pipeline I downloaded")
@@ -74,6 +76,12 @@ def test_a_step_that_could_do_harm_keeps_the_file_out(files, tmp_path, step):
 def test_only_known_steps_are_let_in_and_every_one_has_words():
     assert set(ALLOWED) <= set(TOOLS) and not {"type_text", "press_keys", "use_screen", "power", "message"} & set(ALLOWED)
     assert in_words([{"tool": "media", "target": "next"}, {"tool": "close_app", "target": "Steam"}]) == ["go to the next track", "close Steam, after asking you"]
+
+
+def test_all_of_an_address_is_shown():
+    address = "https://ar.wikipedia.org/wiki/\u0639\u0645\u0627\u0646?x=1#a=b"
+    assert step_of({"tool": "open_url", "target": address})["target"] == address
+    assert in_words([{"tool": "open_url", "target": address}]) == [f"open the website {address.removeprefix('https://')}"]
 
 
 def test_what_a_step_says_besides_is_dropped_or_refused(tmp_path):

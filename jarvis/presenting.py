@@ -722,7 +722,7 @@ What a computer heard of it is between the <talk> tags, with the minutes and sec
     def _load(self) -> list[dict]:
         try:
             got = json.loads(self.path.read_text(encoding="utf-8")) if self.path else []
-            return [r for r in got if isinstance(r, dict) and isinstance(r.get("seconds"), (int, float)) and r.get("at")]
+            return [r for r in (got if isinstance(got, list) else []) if isinstance(r, dict) and isinstance(r.get("seconds"), (int, float)) and r.get("at")]
         except (OSError, ValueError):
             return []
 

@@ -294,6 +294,29 @@ what lasts, Friday at you, and Ultron at the numbers and what you would rather n
 - It is advice from a model. For money, law or medicine, ask someone who knows as well.
 - `council:` in `config.yaml` has the models. One model call for each sitting.
 
+## The Iron Legion
+
+"Send the legion to compare five days in Rome, Athens and Istanbul" splits a big job between a few small Jarvises. You see them
+fly out from him, each looks into its own piece on the web at the same time, and as each is done it flies home. Then he joins what they
+found and tells you one answer.
+
+| Say | What happens |
+| --- | --- |
+| "Send the legion to find me a gaming PC under 700 dinars" | He splits it and they go. "Find me a ..., and send the legion" works too |
+| "Send the legion on that" | The same, for what you just asked |
+| "How's the legion doing?" | Who is out, on what, and how many are back |
+| "Recall Mark 2", "call off the legion" | One stops, and the rest go on without it, or all of them stop at once |
+| "Open the legion's report", "read me the legion's report" | The whole answer with its sources |
+
+- **They only find out.** They search the web, read, compare, work out and write. They can't send, buy, open or change anything, and
+  can't see your files or messages. Each is told its own task and your town, and nothing else.
+- **What it costs:** each small one is a Claude of its own, and there are two short calls to split the job and join the answer. So he sends
+  as few as the job needs, four at most, on Sonnet, with a limit on time and look-ups. He asks first when 75% of your plan is used, or
+  after four trips in a day.
+- If one doesn't come back he tells you what is missing. If the plan runs out or you close him, what was found is kept, and only
+  the others go out again.
+- `legion:` in `config.yaml` has the settings. To see it: `?demo=legion`.
+
 ## Speed and personality
 
 - **Instant answers.** Time, date, weather, greetings, thanks, "how are you" and jokes are

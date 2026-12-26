@@ -61,7 +61,7 @@ let shown = 0;
 function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
   const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && (st === "thinking" || st === "routing" || st === "transcribing");
-  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !solid.up() && !changing() && !filming() && !waking() && core.song < 0.01 && now - core.born > 4000;
+  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !solid.up() && !changing() && !filming() && !waking() && !Helpers.flying && core.song < 0.01 && now - core.born > 4000;
   const gap = frameGap(quiet), due = now - shown >= gap;
   /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
   if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);

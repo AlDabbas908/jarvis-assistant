@@ -240,9 +240,9 @@ def test_other_things_are_left_alone(phone, said):  # noqa: F811
 
 # ---------- the shortcut, played as the iPhone would ----------
 class IPhone:
-    def __init__(self, p, pasted, answers):
+    def __init__(self, p, pasted, answers, build=make_shortcut.build_car):
         self.p, self.answers, self.done, self.vars, self.log = p, list(answers), {}, {}, []
-        self.actions = make_shortcut.build_car()["WFWorkflowActions"]
+        self.actions = build()["WFWorkflowActions"]
         self.actions[0]["WFWorkflowActionParameters"]["WFTextActionText"] = pasted
 
     def of(self, x):

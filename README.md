@@ -67,6 +67,8 @@ To update him, say "update yourself". For removing him, running him from the cod
 - **Your email, calendar and messages** are read for what you ask, for your daily briefing, and for what you switched on, such as "tell me when
   Leo writes". What he reads may go to ChatGPT or Claude when you ask about it.
 - **A picture of your screen** goes there only when you ask about what you see, or have him use the screen or learn something on it.
+- **In a Discord call** he first says that he listens. Speech becomes text on your computer, and what is said to him goes to ChatGPT or Claude.
+  Nobody in the call can reach anything of yours.
 - **He keeps a log of your requests** on your computer for two weeks, to find out what went wrong. Don't share that folder.
 - **Reporting a problem** is up to you: he shows you every word first, and it is public.
 

@@ -4,6 +4,9 @@
 #helpers > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke-width: 1; }
 #helpers path { opacity: .52; }
 #helpers path + path { stroke: var(--ink); stroke-width: 1.5; opacity: .78; stroke-dasharray: 4 96; animation: helper-flow 4.8s linear infinite; }
+#helpers .launch path { stroke-width: 5; opacity: .34; stroke-linecap: round; filter: drop-shadow(0 0 6px currentColor); }
+#helpers .launch path + path { display: block; stroke-width: 1.8; opacity: .95; stroke-dasharray: none; animation: none; }
+#helpers .launch[data-state="waiting"] { opacity: 1; }
 #helpers [data-state="waiting"] path + path, #helpers [data-state="failed"] path + path { display: none; }
 #helpers [data-state="waiting"] { opacity: .48; }
 #helpers [data-state="failed"] { color: var(--fail); }

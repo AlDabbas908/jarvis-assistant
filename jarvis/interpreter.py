@@ -342,6 +342,7 @@ class Tongues:
         self.stay = ""   # "ar", or "en": asked for, whatever the user speaks
         self.current: Interpreter | None = None  # the one that is being answered in at the moment
         self._last = ""  # the one last spoken, where a word could be either ("sí" and "sì")
+        self.practising = lambda: False  # what is said is for a language to be practised (partner.py): it stays as it is, and so does what he says
         names = "|".join(["english", *(n.lower() for n in self.known), *(t.language.lower() for t in on if t.language not in self.known)])
         self._which, self._learn = re.compile(_WHICH % names), re.compile(_LEARN % names)
 
@@ -358,7 +359,7 @@ class Tongues:
     # ---------- what the user says ----------
     def of(self, text) -> Interpreter | None:
         """Whose language `text` is in, or was before it was put into English. None: English, or none he has."""
-        if not text:
+        if not text or self.practising():
             return None
         told = self.by(getattr(text, "tongue", ""))
         if told or original(text):
@@ -371,8 +372,8 @@ class Tongues:
         return fits[0] if fits else None
 
     def foreign(self, text) -> bool:
-        """It isn't English, and hasn't been put into it yet."""
-        return not original(text) and self.of(text) is not None
+        """It isn't English, and hasn't been put into it yet, or won't be."""
+        return self.practising() or not original(text) and self.of(text) is not None
 
     def quickly(self, text: str) -> str:
         t = None if original(text) else self.of(text)
@@ -396,6 +397,8 @@ class Tongues:
 
     def answers_in(self, text) -> Interpreter | None:
         """The language the answer to `text` is to be in, if that isn't English."""
+        if self.practising():
+            return None
         t = self.by(self.stay) if self.stay else self.of(text) if original(text) else None
         return t if t and t.can_speak else None
 

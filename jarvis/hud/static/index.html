@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="lab.css">
 <link rel="stylesheet" href="known.css">
 <link rel="stylesheet" href="party.css">
+<link rel="stylesheet" href="house_party.css">
 <link rel="stylesheet" href="show.css">
 <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="style.css">
@@ -40,6 +41,7 @@
 <svg id="threads" aria-hidden="true"></svg>
 <canvas id="party-light" width="1" height="1" aria-hidden="true" hidden></canvas>
 <p id="party-hint" hidden><i class="fill">Say “go full screen” <span>·</span> </i>Esc or click to leave</p>
+<section id="house" aria-label="House party" role="status" hidden><h2>House party protocol</h2><ul></ul></section>
 <div id="party-question" class="confirm" role="alert" hidden>
   <p></p><div><button type="button" class="btn yes">Yes</button><button type="button" class="btn">No</button></div>
 </div>
@@ -81,6 +83,9 @@
   </button>
   <button class="camera live" id="hearing" type="button" title="Stop hearing this PC" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M8 9.5v2M12 7.5v6M16 9v3"/></svg><span role="status">Hearing this PC</span>
+  </button>
+  <button class="camera live" id="subtitling" type="button" title="Turn the subtitles off" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M6.5 12.5h4M13 12.5h4.5M6.5 15.8h7M16 15.8h1.5"/></svg><span id="subtitling-text" role="status">Subtitles on</span>
   </button>
   <button class="camera risk" id="unasked" type="button" title="I send, delete and change things without asking first. Press to have me ask again" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4L21 19.5H3z"/><path d="M12 10v4.5M12 17v.3"/></svg><span role="status">Always allow is on</span>
@@ -205,6 +210,7 @@
 <script src="party_music.js"></script>
 <script src="party_light.js"></script>
 <script src="party.js"></script>
+<script src="house_party.js"></script>
 <script src="sky.js"></script>
 <script src="lyrics.js"></script>
 <script src="between.js"></script>

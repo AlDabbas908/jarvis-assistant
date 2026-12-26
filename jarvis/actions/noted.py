@@ -351,6 +351,7 @@ _NOTES = {
     "model_3d": _small(lambda a, said: f"showed you {a.target} in 3D"),
     "mission": _small(lambda a, said: "looked at your mission" if a.target in ("show", "status", "close") else "worked on your mission"),
     "little_tool": lambda hands, a, said, was: None,  # deeds_kept.py sees what was built, changed or deleted
+    "find_cheaper": lambda hands, a, said, was: None,  # deeds_kept.py sees what was begun
     "podcast": lambda hands, a, said, was: None,  # likewise
     "design_3d": lambda hands, a, said, was: None,  # deeds_kept.py sees what was designed, changed or deleted
     "physics_lab": lambda hands, a, said, was: None,  # only shown; "undo that" about it is the lab's own

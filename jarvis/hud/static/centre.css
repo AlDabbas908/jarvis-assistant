@@ -89,15 +89,15 @@
 .tile #song .wave { width: 100%; height: 2.2em; margin-top: .5em; } .tile #song .song-time { display: flex; font-size: .88em; }
 
 /* his jobs */
-.tile[data-tile="jobs"] > .body { container-type: inline-size; } .work, .did ul { list-style: none; margin: 0; padding: 0; }
+.tile[data-tile="jobs"] > .body { container-type: inline-size; } ul.work, .did ul { list-style: none; margin: 0; padding: 0; }
 @container (min-width: 40em) { .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.2em; } .halves .did { margin: 0; } }
-.work { display: grid; gap: .85em; }
-.work li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(46%); align-items: baseline; gap: .1em 1em; min-width: 0; } .work .bar { grid-column: 1 / -1; } .work b { font-size: 1.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.work span { font-size: .93em; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.work { display: grid; gap: .85em; }
+ul.work li { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(46%); align-items: baseline; gap: .1em 1em; min-width: 0; } ul.work .bar { grid-column: 1 / -1; } ul.work b { font-size: 1.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.work span { font-size: .93em; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .bar { position: relative; height: 3px; margin-top: .5em; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--ink) 10%, transparent); } .tile .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--theme); transition: width 1s linear; }
 .tile .bar.open i { animation: about 2.8s ease-in-out infinite; } @keyframes about { from, to { left: -30%; } 50% { left: 100%; } }
-.tile [data-state="waiting"] .bar i { background: var(--soft); animation: none; } .work [data-state="asking"] :is(span) { color: var(--hear); } .tile [data-state="asking"] .bar i { background: var(--hear); } .work [data-state="failed"] span { color: var(--fail); } .tile [data-state="failed"] .bar i { background: var(--fail); }
-.did h3 { margin: 0 0 .35em; font-size: .93em; font-weight: 500; color: var(--soft); } .work + .did { margin-top: 1em; }
+.tile [data-state="waiting"] .bar i { background: var(--soft); animation: none; } ul.work [data-state="asking"] :is(span) { color: var(--hear); } .tile [data-state="asking"] .bar i { background: var(--hear); } ul.work [data-state="failed"] span { color: var(--fail); } .tile [data-state="failed"] .bar i { background: var(--fail); }
+.did h3 { margin: 0 0 .35em; font-size: .93em; font-weight: 500; color: var(--soft); } ul.work + .did { margin-top: 1em; }
 .did li { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: .5em; padding: .1em 0; } .did time { color: var(--soft); } .did span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the weather, reminders, and the ones that are drawn as on the rest of his page */

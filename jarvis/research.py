@@ -237,6 +237,17 @@ def page(job: dict) -> str:
 """
 
 
+class Rivals:
+    """The jobs of all the others whose report "the report" may be about."""
+
+    def __init__(self, *others):
+        self.others = others
+
+    @property
+    def jobs(self) -> list[dict]:
+        return [j for it in self.others for j in getattr(it(), "jobs", [])]
+
+
 class Research(Background):
     NAME, NOUN, START = "research", "research", {"searches": 0, "pages": 0}
 

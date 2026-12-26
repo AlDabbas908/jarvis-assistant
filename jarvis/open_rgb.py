@@ -17,7 +17,7 @@ PORT = 6742
 SPEAKS = 3
 CONNECT, ANSWER = 0.4, 4.0   # seconds. Windows takes two to say that nobody is there, so he doesn't wait for that
 COUNT, DATA, VERSION, NAME, LEDS, MODE = 0, 1, 40, 50, 1050, 1101
-BRIGHTNESS, PER_LED, OWN_COLOURS = 1 << 4, 1 << 5, 1 << 6   # what a mode can do
+SPEED, BRIGHTNESS, PER_LED, OWN_COLOURS = 1, 1 << 4, 1 << 5, 1 << 6   # what a mode can do
 BY_LED, BY_MODE = 1, 2                                     # where a mode takes its colours from
 PLAIN = ("direct", "custom", "static")                     # modes that just show a colour, best first
 MOST = 1 << 24                                             # bytes of one answer; anything more isn't OpenRGB
@@ -311,8 +311,8 @@ def dim(talk: Talk, d: Device, to: float) -> bool:
     return True
 
 
-def move(talk: Talk, d: Device, names) -> bool:
-    """An effect of its own, by what the makers call it."""
+def move(talk: Talk, d: Device, names, pace: float | None = None) -> bool:
+    """An effect of its own, by what the makers call it. pace: from 0, its slowest, to 1, where the device lets that be set."""
     from dataclasses import replace
 
     at = _find(d, names)
@@ -323,5 +323,8 @@ def move(talk: Talk, d: Device, names) -> bool:
         m = replace(m, colours=[(255, 255, 255)] * max(1, len(m.colours)))
     if m.flags & BRIGHTNESS and m.brightness == m.dimmest:
         m = replace(m, brightness=m.brightest)
+    if pace is not None and m.flags & SPEED:
+        slowest, fastest = m.speeds  # the slowest can be the larger number
+        m = replace(m, speed=round(slowest + pace * (fastest - slowest)))
     talk.set_mode(d, at, m)
     return True

@@ -399,6 +399,19 @@ def test_a_download(w):
     assert w.done == [("open my newest download", "Your download finished, sir: essay final.", False)]
 
 
+def test_an_old_file_with_a_new_name_is_no_download(w):
+    w.t = datetime.now()
+    old = put(w, "scan 1.pdf", age=3600)
+    w.set("When my download finishes, open it")
+    w.step()
+    old.rename(w.folder / "Lab report.pdf")
+    w.step(), w.step(), w.step()
+    assert not w.done
+    put(w, "essay.pdf", age=-60)
+    w.step(), w.step()
+    assert len(w.done) == 1
+
+
 def test_all_the_downloads(w):
     w.set("When my downloads are done, open Spotify")
     put(w, "one.zip")

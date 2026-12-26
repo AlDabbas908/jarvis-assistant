@@ -24,11 +24,17 @@ from .personality import normalize
 FILE = STATIC / "phone" / "jarvis.shortcut"  # signed by Apple's tool on a Mac, as an iPhone takes no other. It holds no key
 PATIENCE = 40.0        # seconds the phone is kept waiting, his voice included in the making of it
 SHOWN_FOR = 600.0      # seconds "set up my iPhone button" waits for the page to be opened
+OTHERS = ("car", "watch")  # shortcuts with a key of their own, next to the button's: phone_car.py and phone_watch.py
 
 _IT = r"(?:(?:my|the|your|an?) )?(?:i ?phone(?:'s)? )?(?:action button|button(?: on my i ?phone)?|shortcut(?: on my i ?phone)?)"
 _ASKED = re.compile(rf"(?:please )?(?:(?:help me |let me |i want to |can you |how do i )?(?:set up|add|connect|make|get|use|put you on|install)) (?=.*(?:i ?phone|action button)){_IT}"
                     r"(?: (?:to (?:call|talk to|reach) you|for you))?(?: please)?|"
                     r"(?:let me |i want to |can i |how do i )(?:call|talk to|reach) you (?:with|from|by pressing|using) (?:(?:one press|one tap|the press of a button)(?: on my i ?phone)?|(?=.*(?:i ?phone|action button))" + _IT + ")")
+
+
+def kind(p: dict) -> str:
+    """What the key of this entry of Phone.phones is for: "button", one of OTHERS, or "" for the page itself."""
+    return next((k for k in OTHERS if p.get(k)), "button") if p.get("button") else ""
 
 
 class PhoneButton:
@@ -61,26 +67,26 @@ class PhoneButton:
             return ""
         if self.phone.clock() - self._asked < SHOWN_FOR:
             return "show"
-        return "set" if any(p.get("button") == mark and not p.get("car") for p in self.phone.phones) else "offer"
+        return "set" if any(p.get("button") == mark and kind(p) == "button" for p in self.phone.phones) else "offer"
 
-    def new_key(self, mark: str, car: bool = False) -> str | None:
-        """What is pasted into the shortcut, for the phone with this fingerprint. One it had before stops working. car: for the one in
-        the car (phone_car.py), which has a key of its own."""
+    def new_key(self, mark: str, what: str = "button") -> str | None:
+        """What is pasted into the shortcut, for the phone with this fingerprint. One it had before for the same
+        stops working. what: as kind() says it."""
         from .phone import _print_of
 
         phone, key = self.phone, secrets.token_urlsafe(32)
         with phone._lock:
             mine = next((p for p in phone.phones if p["key"] == mark and not p.get("button")), None)
-            if mine is None or mine["name"] in ("iPad", "tablet"):  # it has neither a button nor a car, and stays in when a lost phone goes
+            if mine is None or mine["name"] in ("iPad", "tablet"):  # it has no button, car or watch, and stays in when a lost phone goes
                 return None
             # In front: the phone used last is the last one
-            phone.phones = [{"key": _print_of(key), "name": mine["name"], "since": phone.today(), "button": mark, **({"car": True} if car else {})},
-                            *(p for p in phone.phones if p.get("button") != mark or bool(p.get("car")) != car)]
+            phone.phones = [{"key": _print_of(key), "name": mine["name"], "since": phone.today(), "button": mark, **({what: True} if what in OTHERS else {})},
+                            *(p for p in phone.phones if p.get("button") != mark or kind(p) != what)]
             phone._save()
-        if not car:
+        if what == "button":
             self._asked = float("-inf")
         if phone.log:
-            phone.log.write("phone", button=mine["name"], car=car)
+            phone.log.write("phone", button=mine["name"], what=what)
         return json.dumps({"at": f"https://{phone.host}:{phone.port}", "key": key})
 
     # ---------- a press ----------

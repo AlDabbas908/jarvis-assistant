@@ -12,6 +12,8 @@ from test_photo import Model, picture
 from jarvis import past_papers as pp
 from jarvis.codex_backend import CodexError
 from jarvis.files import Files, Index
+from jarvis.quiz import OFFER
+from jarvis.router import Decision
 
 SCHEME = """Markscheme. Physics Higher level Paper 2.
 1a gravitational force per unit mass acting on a small test mass [2]
@@ -427,3 +429,16 @@ def test_switched_off():
     cfg = load_config()
     cfg.raw = {**cfg.raw, "past_papers": {"enabled": False}}
     assert pp.make_past_papers(cfg, object(), None) is None
+
+
+def test_a_mark_shifts_the_revision_plan_and_yes_is_still_for_the_quiz(him):
+    him.scheme()
+    season = him.brain.exam_season
+    season.now = him.papers.now
+    him.brain.instant("plan my exam season")
+    him.brain.instant("physics on 5 May and chemistry on 8 May")
+    season.shifted()
+    him.papers.answer = lambda *a: (setattr(him.papers, "paper", types.SimpleNamespace(kept_as="1")), him.papers.kept.append(
+        {"id": "1", "at": "2026-12-24T10:00:00", "name": "x", "subject": "Physics", "got": 4, "of": 60, "lost": [{"topic": "waves", "marks": 9}]}), f"4 out of 60. {OFFER}")[-1]
+    said = him.brain._marked_paper("mark my past paper", Decision("photo", pp.MARK, base=him.papers.route)).text
+    assert said == f"4 out of 60. I've moved more time to Physics, after 4 out of 60 in your last past paper. {OFFER}"

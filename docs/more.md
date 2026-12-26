@@ -4,6 +4,36 @@ What has no page of its own yet.
 
 [All pages](README.md)
 
+## In your Discord call
+
+Say "join my Discord call" while you are in a voice channel, and he comes in. Everyone there can say "Hey Jarvis" and ask him something, and all of you hear the answer.
+
+**Once, to begin with** (free, about two minutes). Say "set up Discord calls" and he opens the page and shows these steps:
+
+1. On [Discord's developer page](https://discord.com/developers/applications), sign in with your own account, press **New Application**, call it Jarvis and create it.
+2. Open **Bot** on the left, press **Reset Token**, then **Copy**.
+3. Say "connect my Discord bot". He takes the token from your clipboard, keeps it in the computer's own keychain and empties the clipboard.
+4. Discord asks which server he may come into. Pick yours and press **Authorise**. You need "Manage Server" there.
+
+| Say | And he |
+| --- | --- |
+| "Join my Discord call", "hop in the voice chat" (to him, at the computer) | Comes into the voice channel you are in, and tells everyone what he is and that he listens |
+| "Hey Jarvis, who won the 2018 World Cup?" (anyone, in the call) | Answers there |
+| "Hey Jarvis, stop" (anyone) | Stops talking |
+| "Hey Jarvis, don't listen to me" (anyone) | Leaves that person out for the rest of the call |
+| "Hey Jarvis, leave" (anyone), or "leave the call" at the computer | Goes. He also goes when you do |
+| "Forget my Discord bot" | Deletes the token here |
+
+- **Voice channels in a server only.** Discord lets no bot into a private call or a group's. He never uses your own account, as Discord bans accounts that a program works.
+- **Nobody in the call can reach anything of yours**, whoever they say they are: no files, messages, email, memory or computer. That goes for you there too, as he can't be sure
+  whose voice it is. What answers has a web search and nothing else. For the Jarvis who can do all the rest, mute yourself on Discord first, or click him, or type.
+- **Everyone knows.** He says that he listens as he comes in, and to whoever comes later. Until someone has been told, he doesn't listen to them.
+- **Nothing is kept:** no recording, and nothing in the log or in what he remembers. Speech becomes words on your computer, and what is said to him goes to Claude or ChatGPT.
+- While someone in the call talks, the computer's own microphone is kept from him, so that a friend coming out of your speakers can't give him orders. A click on him lets your own voice through for 25 seconds, and nobody else's.
+- During a game that has the graphics card he only hears "Hey Jarvis", not "Jarvis" alone. Mute him (microphone or voice) and he hears nobody in the call. The same if someone who runs the server mutes him there.
+- He answers at most 6 questions a minute for one person and 80 an hour for all of you, as they come off your own plan.
+- Switch it off with `discord_calls: enabled: false`.
+
 ## His name, voice and colours
 
 He comes as Jarvis, in gold. Each of these can be yours, in his settings under **Name and style** or by asking. They are kept in
@@ -26,6 +56,35 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
 - **Pace.** "Talk a bit slower", "talk faster", "set your pace to 1.3".
 - **Colour.** Seventeen, or any other from the colour picker. "Always be violet", "keep this colour". "Go violet" alone still lasts until he starts again.
 - **What keeps saying Jarvis:** his window's title and icon, his folders and files, and the small strip on the lock screen.
+
+## Subtitles for anything
+
+Say "put subtitles on this" while a video, a stream or a game is playing in another language. What is said appears in English at the bottom of
+the screen while it is being said, whatever program it comes from.
+
+| Say | What happens |
+| --- | --- |
+| "Put subtitles on this", "turn on subtitles", "subtitle this film" | They start in a few seconds. The first time, he may have to download what he translates with (up to 3.1 GB) |
+| "It's in Korean", "subtitles from Japanese" | He goes by that instead of working out the language by its sound |
+| "Subtitle the English too", "leave out the English" | English is left out as soon as another language has been heard. This changes that |
+| "Make the subtitles bigger", "move the subtitles to the top", "move the subtitles to the other screen" | He keeps the size and whether they are at the top |
+| "Subtitles off" | They go, and so does what they took of the graphics card |
+
+**How far behind they run**, by a stopwatch, with recordings in Spanish, Japanese, Arabic, Russian and Chinese, one with
+music behind it: on an RTX 4070 the first words are up 1 second after somebody begins to speak, and a line stands as it will stay about 0.8 seconds
+after its last word. The newest word on the screen is 1 to 1.5 seconds old on average. The card was busy with it for a quarter to half of the time, and 1.4 GB of its
+memory. Without an NVIDIA card the small model runs on the processor: on four slow cores it was 4 to 6 seconds behind, and it gets more wrong.
+
+**They make mistakes.** Names, numbers, slang and people talking at once are where most of them are, and Japanese, Chinese and Hindi come out worse
+than European languages. The words of a line may change until it is finished. They are always English, never another language.
+
+**It all happens on the PC.** The sound becomes words there, no model outside it is asked, and nothing is written to a file or the log. **Subtitles on**
+shows at the top of the HUD for as long as they are; click it to turn them off. They are off each time he starts.
+
+**In a game** they take turns with it on the graphics card, so they come in larger steps, and the game may lose some frames. They show over borderless games and
+most full screen ones. Over a game with an anti-cheat he leaves them out unless you say "show them anyway", as some of those report any window on top.
+
+It needs Windows 10 from 2020 or later. A Mac doesn't let him hear what it plays. A film that is protected against copying may come through silent.
 
 ## One job at a time you name
 
@@ -86,6 +145,30 @@ Say "help me practise my physics presentation, it has to be 5 minutes", and give
 - **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT for the advice and the questions,
   and are gone when you close him. The time, topic, words and umms of each talk stay in `workspace/.jarvis_talks.json`.
 - `presenting:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
+
+## Practising a language
+
+"Practise Spanish with me", and Jarvis talks with you in Spanish. You just answer: no "Hey Jarvis" in between. When you make a slip he
+tells you the better way in a sentence of English, and carries on. English, Spanish, French, German, Italian, Portuguese and Arabic.
+
+| Say | What happens |
+|---|---|
+| "Practise Spanish with me", "help me practise my German, I'm a beginner", "be my Italian conversation partner" | He starts at your level, or finds it in the first few answers |
+| "Practise ordering food in French with me", "practise a job interview in English" | The same as a role play. You can change the scene in the middle: "you're the waiter" |
+| "Slower", "say that again", "what does *cuenta* mean?", "how do you say *bill*?" | While you talk, in English or in the language |
+| "Make it harder", "that's too hard" | He also does this by himself, as you find it easy or struggle |
+| "How did I do?", "stop practising" | How long you talked, about what level that was, the one thing to remember, and a table of what he put right |
+| "How is my Spanish coming along?" | Your level since you began, and what keeps coming back |
+
+- **He judges the words, not the sound.** Your speech becomes text on this computer first, and only the text is looked at. So he never says
+  anything about your accent, and can't tell you whether you said a word well.
+- **Some slips get past him.** Speech recognition tidies up. Tried with 72 sentences with one mistake in each, read by two made-up voices, it kept
+  three mistakes in four and quietly put right one in six. In 144 readings of correct sentences it never made up the mistake that was tested. He only corrects words he really
+  heard you say, and never two that sound the same, such as *mangé* and *manger*. "I heard nothing to put right" doesn't mean that all was perfect.
+- What he remembers for the next time stays in `workspace/.jarvis_partner.json`: level, minutes, slips and new words for each language. He brings a slip
+  up again until you get it right twice. It's on "what do you know about me?", with a button to delete it.
+- The first time, a language may need a download for his ears and voice. He tells you when it's ready.
+- One model call for each answer. `speaking_partner:` in `config.yaml` has the settings.
 
 ## Putting himself right
 
@@ -182,6 +265,24 @@ back, so on the first evening he also fills in the last days he still knows abou
   out what the last two weeks say about it. "Stop keeping my diary" ends it and keeps what's there. It is on the page of all he knows about you too.
 - It stays in `workspace/.jarvis_diary.json`, and on your other computer if you share his memory. What he reads out isn't kept in the
   conversation or the log, and its card stays off the lock screen. Settings are under `diary:` in `config.yaml`.
+
+## The same thing for less
+
+| Say | What happens |
+|---|---|
+| "Find me this cheaper", with the shop's page open | He looks for shops that deliver to your country, and says which costs least with delivery and import tax |
+| "Where can I buy a Kindle Paperwhite the cheapest?", "Find me a better price for the PS5 Pro in Dubai" | The same, for something you name, and for another country if you say one |
+| "Is this discount real?", "Is this a good price?" | Whether the thing usually costs that anyway |
+| "Open the deal", "Open the comparison" | The page of the best one, or the whole list: price, delivery and tax at each shop, and what isn't certain |
+| "How's the deal hunt going?", "Cancel the deal hunt" | How far he is, or stops it |
+
+- **He never buys.** He signs in nowhere and puts nothing in a basket. The rest is yours to do.
+- **He says what he doesn't know.** A delivery cost he couldn't find is never counted as free, and a price in other money is given as "about".
+  He opens the pages of the cheapest few himself to check their prices, and says so when a shop doesn't let him.
+- **A discount looks fake** when other shops, or its own price history, have it at about the "reduced" price anyway. With too little to compare, he says he can't tell.
+- A price far below everybody else's is left out of the running and marked in the list.
+- Claude does the looking on your Claude plan, for at most 8 minutes. It is given the name of the thing, the shop's address without anything after the "?", and your country.
+- Prices change, so check the total at the shop. Lists are kept in `workspace/deals`. Settings are under `deals:` in `config.yaml`.
 
 ## Work he does for you
 

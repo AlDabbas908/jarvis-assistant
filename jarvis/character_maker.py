@@ -81,7 +81,7 @@ _NOT_THIS = re.compile(r"\b(?:story|stories|novel|game|play|book|essay|campaign|
 _FOR_ELSEWHERE = re.compile(r" (?:for (?!me\b|us\b|you\b|my own\b)|in|on|at|into|from|of|the|my|our|to (?!talk|speak|sound|be|act|help|chat|call|keep|replace|sit|live)|as (?:the|my)\b)")
 _NAMED = re.compile(r"\b(?:called|named|(?:his|her|their|its|the) name (?:is|should be|will be)|name (?:it|him|her|them)|call (?:it|him|her|them)) (?P<name>[^\W\d_][\w'-]*(?: [A-Z][\w'-]*)?)")
 _CHANGES_OF_MIND = re.compile(r"(?:no|nah|nope|cancel(?: that| it)?|stop|never ?mind|forget (?:it|that|about it)|not now|leave it|(?:no )?another time|(?:maybe )?later|don't(?: bother)?|nothing|no one|nobody)(?: (?:thanks|thank you|please|jarvis|sir))*")
-_SOMETHING_ELSE = re.compile(r"(?:(?:thanks|thank you|yes|yeah|yep|sure|cool|great|good|hello|hi|hey|maybe|hmm|well)$|"
+_SOMETHING_ELSE = re.compile(r"(?:(?:thanks|thank you|yes|yeah|yep|sure|cool|great|good|hello|hi|hey|maybe|hmm|well|make (?:it|that|this) (?:(?:a (?:bit|little)|much|even) )?(?:loud|quiet|bigg|small|bright|dark)er|(?:double|halve) the volume)$|"
                              r"(?:lock|unlock|take|book|check|go|give|do|does|did|is|are|am|will|can|write|put|create|draw|increase|lower|raise|mute|unmute|translate|explain|summari[sz]e|define|convert|calculate|order|buy|type|scroll|click|move|copy|paste|save|delete|print|record|wake|let me|look|note|make (?:a|an|the|my|me)|call (?!(?:it|him|her|them)\b)|thanks|thank)\b|"
                              r"what(?:'s| is| are| time| does| do)|when|where|why|how (?:do|is|are|many|much|long|far)|who (?:is|was|are)|open|play|pause|resume|skip|stop|set|remind|turn|switch|send|text|message|email|show|search|find|close|tell me|read|add|start|volume|louder|quieter|"
                              r"(?:hey|wake up|bring) \w+$|goodbye|good night|undo|test yourself|how's (?:the|my)|remember that|cancel the|change yourself|make (?:your|this)|i've done|don't (?:start|be))\b|"
@@ -301,7 +301,9 @@ class Maker:
     def _about(self, text: str) -> tuple | None:
         """What is to be done with the one there is, by what `text` says: the name of a method and what it takes, or ("model",). None if it isn't about it."""
         if not self.own.design:
-            return ("none",) if re.fullmatch(rf"(?:show me|what's|what is|who is|who's|describe|delete|remove|change|edit) {_MY}", self._bare(text)) else None
+            if re.fullmatch(rf"(?:delete|remove) {_MY}", self._bare(text)):
+                return ("nothing_to_delete",)
+            return ("none",) if re.fullmatch(rf"(?:show me|what's|what is|who is|who's|describe|change|edit) {_MY}", self._bare(text)) else None
         here, them = self.here(), self.own.them
         t = self._bare(them.clean(text) if here else text)
         t = re.sub(r"\s+", " ", t)
@@ -358,6 +360,9 @@ class Maker:
     # ---------- each of them ----------
     def _none(self) -> str:
         return self._asks("who", f"You haven't made one yet, {self.user}. {WHAT.format(user=self.user).replace(f', {self.user},', '')}")
+
+    def _nothing_to_delete(self) -> str:
+        return f"You haven't made one, {self.user}, so there's nothing to delete."  # and no question, or what they say next would describe one
 
     def _said(self, said) -> str:
         return said()

@@ -56,7 +56,7 @@ class Config:
 
     @property
     def voice(self) -> dict:
-        return self.raw.get("voice", {})
+        return self.raw.get("voice") or {}
 
     def path(self, value: str) -> Path:
         """Resolve a path from the config relative to the project folder."""
@@ -125,6 +125,7 @@ def load_config(path: str | Path | None = None) -> Config:
     raw = on_top(raw, read_settings(path.parent))
     # Inside he is always Jarvis; what the user calls him goes on at the doors (known_as.py).
     raw["known_as"], raw["assistant_name"] = str(raw.get("known_as") or raw.get("assistant_name") or "Jarvis"), "Jarvis"
+    raw["user_name"] = str(raw.get("user_name") or "sir")  # left blank by hand, nothing could be said, and he wouldn't start
 
     routes: dict[str, Route] = {}
     for name, spec in (raw.get("routes") or {}).items():

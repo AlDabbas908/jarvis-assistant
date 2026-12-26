@@ -415,3 +415,9 @@ def test_the_ears_for_umms_are_there_and_quick():
     um = _voice(0.45, ((620, 1.0), (1200, 0.5), (2500, 0.15)))
     got = find(np.concatenate([quiet(1.5), um, quiet(2.0), um, quiet(1.5)]))
     assert len(got) == 2 and got[0] == pytest.approx(1.5, abs=0.3) and got[1] == pytest.approx(3.95, abs=0.3)
+
+
+@pytest.mark.parametrize("kept", ["null", "5", "{}", '"talks"', "[1, null]", "[", ""])
+def test_a_damaged_file_of_talks_does_not_stop_him_starting(tmp_path, kept):
+    (tmp_path / "talks.json").write_text(kept)
+    assert Coach(ears=lambda: None, path=tmp_path / "talks.json").record == []

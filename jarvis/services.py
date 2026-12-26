@@ -70,7 +70,7 @@ FABLE = "claude-fable"
 LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
 
 # These sort, translate or read, and do nothing for the user in a way of their own, so what the user has corrected isn't put before them.
-_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates"}
+_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates", "discord_call"}  # the last is asked by others, who mustn't learn them
 
 SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
 
@@ -210,15 +210,22 @@ class Services:
     def can_stream(self, r: Route) -> bool:
         return r.service == CLAUDE or bool(getattr(self._codex(), "streams", False))
 
-    def _send(self, r: Route, prompt: str, on_text=None, no_tools: bool = False, **kw) -> str:
+    def _send(self, r: Route, prompt: str, on_text=None, no_tools: bool = False, only_web: bool = False, **kw) -> str:
+        """only_web: for someone who isn't the user. The model may search the web, and gets no other tool."""
+        if only_web and (no_tools or kw.get("output_schema") is not None or kw.get("sandbox") != "read-only"):
+            raise CodexError("A stranger's question is answered read-only, in words.")
         if no_tools and (kw.get("output_schema") is None or kw.get("sandbox") != "read-only"):
             raise CodexError("A private question needs a read-only JSON answer.")
         if r.service == CLAUDE:
-            ask = self.claude  # an output schema gives Claude an empty tool list
+            ask = self.claude  # an output schema gives Claude an empty tool list, and a read-only answer in words the web search alone
         else:
             ask = self._codex()
             if no_tools:
                 ask = getattr(ask, "without_tools", None)
+                if ask is None:
+                    raise CodexError("I couldn't ask without tools just now.")
+            elif only_web:
+                ask = getattr(ask, "only_web", None)
                 if ask is None:
                     raise CodexError("I couldn't ask without tools just now.")
             if r.fast and self.cfg.codex.get("fast_mode", True):

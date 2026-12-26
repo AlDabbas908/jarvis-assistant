@@ -596,9 +596,12 @@ def test_what_is_in_3d_comes_back_after_the_graphics_card_was_reset(tmp_path, sc
     hud = Hud(CFG, port=0)
     url = hud.start(open_window=False)
 
-    def until(page, what):  # asked again and again, as a computer that draws this without a graphics card can take long over each picture
-        end = time.monotonic() + 90
-        while not (yes := page.eval(f"!!({what})")) and time.monotonic() < end:
+    def until(page, what):
+        """Asked again and again. A busy computer without a graphics card can take seconds over each picture, and it comes up
+        in fifteen of them, so it has failed when many were drawn, not only when much time went by."""
+        page.eval("window.pictures = 0, window.count ||= (function next() { pictures += 1; requestAnimationFrame(next); return true; })()")
+        began = time.monotonic()
+        while not (yes := page.eval(f"!!({what})")) and (took := time.monotonic() - began) < 300 and (took < 90 or page.eval("pictures") < 200):
             time.sleep(0.1)
         return yes
     try:
@@ -611,7 +614,7 @@ def test_what_is_in_3d_comes_back_after_the_graphics_card_was_reset(tmp_path, sc
                 pytest.skip("no WebGL here")
             page.eval("window.shrank = false, window.watch = setInterval(() => { shrank = shrank || solid.grown < 1; }, 20), 0")
             page.eval("window.gl = solid.canvas.getContext('webgl2'), window.reset = gl.getExtension('WEBGL_lose_context'), reset.loseContext(), setTimeout(() => reset.restoreContext(), 300), 0")
-            assert until(page, "shrank") and until(page, f"shrank && {up}")
+            assert until(page, "shrank") and until(page, f"shrank && {up}"), page.eval("JSON.stringify([solid.kind, solid.grown, !!solid.paint, gl.isContextLost(), pictures])")
             assert not page.eval("new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(gl.getError()))))")  # nothing from before the reset is drawn with
     finally:
         hud.stop()

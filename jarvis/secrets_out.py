@@ -11,7 +11,7 @@ GONE = "(secret, left out)"
 
 _KEYS = re.compile(
     r"\bsk-[\w-]{16,}|\b(?:gh[pousr]|github_pat)_\w{16,}|\bglpat-[\w-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[\w-]{30,}|\bya29\.[\w.-]{20,}|\bxox[a-z]-[\w-]{10,}|"
-    r"\bhf_[A-Za-z0-9]{20,}|\b[rs]k_(?:live|test)_\w{12,}|\btskey-[\w-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+    r"\bhf_[A-Za-z0-9]{20,}|\b[rs]k_(?:live|test)_\w{12,}|\btskey-[\w-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}(?:\.[\w-]*)?|\b[MNO][\w-]{22,27}\.[\w-]{6,7}\.[\w-]{27,}|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     re.S)
 _IN_A_LINK = re.compile(r"(?P<keep>[?&#](?:access_token|refresh_token|id_token|token|api_?key|key|secret|password|passwd|pwd|sig|signature|auth|code)=)[^&\s\"'<>]+|(?P<who>://[^/\s:@]+:)[^/\s@]+(?=@)", re.I)
 _BEARER = re.compile(r"\b(?P<keep>(?:bearer|basic) )[\w.~+/-]{16,}=*", re.I)

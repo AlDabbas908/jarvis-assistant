@@ -54,7 +54,7 @@ ASKING = 110.0        # how long an answer to a question from there is taken for
 UNDO_FOR = 900.0
 OFF_FOR = 24 * 3600.0
 MISSED_FOR = 900.0    # how long "try now" may mean what couldn't be asked there
-KINDS = ("ask", "page", "text", "file", "come", "stop")
+KINDS = ("ask", "page", "text", "file", "come", "party", "stop")
 
 _WORK = re.compile(r"([0-9a-f]{12})\.work\.json")
 _BLOB = re.compile(r"([0-9a-f]{12})\.[0-9a-f]{16}\.blob")
@@ -313,6 +313,7 @@ class OtherComputer:
         self.do = None                         # do(text) -> {"said", "card", "asking", "private"}
         self.busy = lambda: ""                 # why nothing can be done here just now, speakable from there: "is busy with something else"
         self.came = None                       # came(talk, card): he was sent here from there, in the middle of a conversation (follow.py)
+        self.party_here = None                 # party_here(on): the house party began or ended there (house_party.py)
         self.spoken = lambda: None             # the last thing said on this computer
         self.stopped = lambda: None            # hands off the mouse and keyboard
         self.open_page = self.open_file = self.show_file = self.copy = lambda what: None
@@ -558,7 +559,7 @@ class OtherComputer:
             why = "can't be asked for things the way it was started"
         if not why and self._running:
             why = "is still doing the last thing you asked"
-        if not why and m["kind"] in ("ask", "come"):
+        if not why and (m["kind"] in ("ask", "come") or m["kind"] == "party" and m.get("on") is True):
             why = self._not_now(m)
         self.log(asked=m["kind"], text=m.get("text", "")[:300] if m["kind"] == "ask" else "", refused=why)
         if why:
@@ -582,7 +583,7 @@ class OtherComputer:
     def _job(self, m: dict):
         self.from_there.on = True
         try:
-            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come}[m["kind"]](m)
+            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come, "party": self._do_party}[m["kind"]](m)
         except CantDo as e:
             done = {"said": str(e).rstrip("."), "failed": True}
         except (ActionError, OSError) as e:
@@ -621,6 +622,12 @@ class OtherComputer:
         if self.came is None:
             raise CantDo("I can't come over there")
         self.came(m.get("talk"), m.get("card"))
+        return {"said": ""}
+
+    def _do_party(self, m: dict) -> dict:
+        if self.party_here is None:
+            raise CantDo("the house party is switched off there")
+        self.party_here(m.get("on") is True)
         return {"said": ""}
 
     def _do_file(self, m: dict) -> dict:
@@ -717,8 +724,9 @@ class OtherComputer:
                     return found
                 self._news.wait(min(left, 1.0))
 
-    def _send(self, kind: str, telling, blobs=(), **more) -> str:
-        """Ask it, and what to say about how that went. telling(answer): what to say once it is done."""
+    def _send(self, kind: str, telling, blobs=(), quietly: bool = False, **more) -> str:
+        """Ask it, and what to say about how that went. telling(answer): what to say once it is done. quietly: with no "one moment"."""
+        wait_line = (lambda: None) if quietly else self.wait_line
         if not self._one.acquire(blocking=False):
             return f"I'm still waiting for {self.them} to finish the last thing, {self.user}."
         handed_over = False
@@ -730,7 +738,7 @@ class OtherComputer:
                 self._waiting[id] = kind
             first = self._await(id, SAY_SO, "got", "no", "done")
             if not first:
-                self.wait_line()
+                wait_line()
                 first = self._await(id, NO_ANSWER - SAY_SO, "got", "no", "done")
             if not first:
                 return f"{self.them[0].upper()}{self.them[1:]} isn't answering, {self.user}. I've called it off, so nothing should happen there later."
@@ -745,7 +753,7 @@ class OtherComputer:
             done = first if first["kind"] == "done" else self._await(id, min(SAY_SO, left), "done")
             if not done and left > SAY_SO:
                 if time.time() - began < SAY_SO * 2 + 1:
-                    self.wait_line()
+                    wait_line()
                 done = self._await(id, here_for - (time.time() - began), "done")
             if done:
                 return telling(done)
@@ -779,7 +787,8 @@ class OtherComputer:
             pass
         self._open = self.card = None
         said = telling(done) if done else f"I never heard back from {self.them} about what you asked, {self.user}, so I can't say whether it was done."
-        self.announce(said, self.card)
+        if said:
+            self.announce(said, self.card)
 
     def _turned_down(self, why: str) -> str:
         name = f"{self.them[0].upper()}{self.them[1:]}"
@@ -919,6 +928,17 @@ class OtherComputer:
                 there()
             return self._how(done, f"I'm on {self.them}, {self.user}.")
         return self._send("come", telling, talk=talk, card=card)
+
+    def party(self, on: bool) -> str:
+        """Begin or end the house party there (house_party.py). "" once it has, else what to say. Raises what ready() does."""
+        went = []
+
+        def telling(done: dict) -> str:
+            went.append(not done.get("failed"))
+            return self._how(done, "")
+        self.ready()
+        said = self._send("party", telling, quietly=True, on=on)
+        return "" if any(went) else said
 
     # what comes back
     def _its_words(self, done: dict) -> str:

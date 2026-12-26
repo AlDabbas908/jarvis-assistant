@@ -46,17 +46,23 @@ NEEDS = {
     "stage.wallpaper.available": "Windows, with Edge or Chrome installed.",
     "clips.here": "a Windows PC with an NVIDIA card and the NVIDIA app.",
     "replays": "my going through clips, which is off in config.yaml (replays).",
+    "reels": "my making of highlight reels, which is off in config.yaml (reels).",
     "recordings.here": _WINDOWS,
     "missed.here": _WINDOWS,
+    "subtitles.here": _WINDOWS,
     "gaming.captions": "my display, which is off.",
     "dictation.past": "voice typing with its list of past dictations, which is off.",
     "other": "me running on your other computer too, with the two of us linked. “Share your memory with my other computer” starts that.",
     "shared": "Syncthing on both computers.",
     "vault": "a folder of notes. “Build me a vault” makes one from your files, or name yours in config.yaml (vaults: folders).",
     "coach": "my presentation coach, which is off in config.yaml (presenting).",
+    "partner": "my speaking practice, which is off in config.yaml (speaking_partner).",
     "lessons": "my listening to lessons, which is off in config.yaml (lessons).",
     "vault_maker": "a place for vaults, and Claude signed in.",
+    "legion": "my Iron Legion, which is off in config.yaml (legion).",
     "gadgets": "my building of little tools, which is off in config.yaml (little_tools).",
+    "discord_call": "my joining of Discord calls, which is off in config.yaml (discord_calls).",
+    "deals": "my looking for better prices, which is off in config.yaml (deals).",
     "podcasts": "my making of episodes, which is off in config.yaml (podcast).",
     "workshop": "my workshop, which is off in config.yaml (workshop).",
     "lab": "my physics lab, which is off in config.yaml (physics_lab).",
@@ -182,9 +188,9 @@ def for_plans(guide, tools=None) -> str:
 # A model reads more than the user's words: an email in the conversation, a page it looked up. So its wording alone starts only the known
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
-_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "council", "vault", "song", "party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "look",
+_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "look",
              "show_how", "circle", "photo", "sketch", "past_paper", "vision", "whiteboard", "heavens", "physics_lab", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
-             "fullscreen", "easy", "figure", "orb", "missed", "usage", "trouble", "settings", "weather", "welcome_back"}
+             "fullscreen", "easy", "figure", "orb", "missed", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)
 _TO_LOSE = re.compile(r"\b(?:forget|delet\w+|eras\w+|clear\w*|remov\w+|wip\w+|empty|get rid|scrap|throw|drop|lose|bin|destroy|uninstall|take (?:it|that|them|this) (?:off|out|away))\b", re.I)
 

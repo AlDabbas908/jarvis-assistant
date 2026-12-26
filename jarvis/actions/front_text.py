@@ -20,6 +20,7 @@ from .windows import BROWSERS
 
 BROWSER_NAME = re.compile(r"(?: - Profile \d+| - [^-]{1,30})? [-—–] (?:Google Chrome|Microsoft\u200b? Edge|Mozilla Firefox|Brave|Opera|Vivaldi|Arc)$")
 FILE_NAME = re.compile(r"([^\\/:*?\"<>|]+\.(?:pdf|docx|pptx|md|txt))\b", re.I)
+_BARE = re.compile(r"^(?:https?://)?(?:www\.)?")  # what a browser may leave out of an address
 WAIT = 4.0         # seconds for a browser to describe its page: it only starts once asked
 MOST = 40_000      # elements of a page
 
@@ -129,7 +130,8 @@ class FrontText:
             found.url = u._replace(query="", fragment="").geturl()
         return found
 
-    def _address(self, window: int) -> str:
+    def _bar(self, window: int):
+        """(a browser window's address bar, what is in it as something to read and change), or (None, None)."""
         u, m = self._start()
         import comtypes
 
@@ -139,9 +141,37 @@ class FrontText:
                                       u.CreatePropertyCondition(m.UIA_NamePropertyId, "Address and search bar"))
             found = u.ElementFromHandle(window).FindFirst(m.TreeScope_Descendants, u.CreateAndCondition(edit, bar))
             p = found.GetCurrentPattern(m.UIA_ValuePatternId) if found else None
-            return (p.QueryInterface(m.IUIAutomationValuePattern).CurrentValue or "") if p else ""
+            return (found, p.QueryInterface(m.IUIAutomationValuePattern)) if p else (None, None)
+        except comtypes.COMError:
+            return None, None
+
+    def _address(self, window: int) -> str:
+        import comtypes
+
+        try:
+            value = self._bar(window)[1]
+            return (value.CurrentValue or "") if value else ""
         except comtypes.COMError:
             return ""
+
+    def go_to(self, window: int, url: str) -> bool:
+        """Have the tab that window shows go to `url`, as if it had been typed in its address bar. False, with nothing pressed, if that isn't possible."""
+        import comtypes
+
+        try:
+            bar, value = self._bar(window)
+            if not bar:
+                return False
+            self.desktop.use(window)
+            bar.SetFocus()
+            value.SetValue(url)
+            time.sleep(0.1)
+            if _BARE.sub("", value.CurrentValue or "") != _BARE.sub("", url) or not bar.CurrentHasKeyboardFocus or self.desktop.front() != window:
+                return False  # Enter would land somewhere else
+            self.desktop.pc.press("enter")
+            return True
+        except comtypes.COMError:
+            return False
 
     # ---------- anything, through UI Automation ----------
     def _start(self):

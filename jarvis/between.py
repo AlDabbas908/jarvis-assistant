@@ -621,9 +621,10 @@ class Hearing:
         return self.ears.write_down(audio, code)
 
 
-def make_between(cfg, ask, tongues) -> Between | None:
+def make_between(cfg, ask, tongues, always: bool = False) -> Between | None:
+    """always: also when interpreting is off, for the ears and voices alone (partner.py)."""
     options = cfg.raw.get("interpreting") or {}
-    if not options.get("enabled", True):
+    if not options.get("enabled", True) and not always:
         return None
     user = str(cfg.raw.get("user_name", "sir"))
 

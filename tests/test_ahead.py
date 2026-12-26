@@ -76,6 +76,7 @@ def did(pc):
     return [c for c in pc.calls if c[0] == "open"]
 
 
+@on_a_busy_computer
 def test_the_plan_is_written_while_the_route_is_picked():
     ask = Ask(slow=0.7)
     brain, pc = make(ask)
@@ -85,6 +86,7 @@ def test_the_plan_is_written_while_the_route_is_picked():
     assert len(ask.plans) == 1 and len(did(pc)) == 1
 
 
+@on_a_busy_computer
 def test_a_plan_nobody_wanted_does_nothing():
     ask = Ask(route="chat", chat="It is a bright evening, sir.")
     brain, pc = make(ask)
@@ -126,6 +128,7 @@ def test_what_may_be_a_job_with_none_before_it(said, likely):
     assert brain.likely_job(said) is likely
 
 
+@on_a_busy_computer
 def test_a_job_the_chat_model_hands_over_is_planned_meanwhile():
     ask = Ask(slow=0.7)
     brain, pc = make(ask)
@@ -215,6 +218,7 @@ def test_a_plan_made_before_something_changed_is_not_used():
     assert did(pc) == [("open", "x")]  # the folder
 
 
+@on_a_busy_computer
 def test_one_that_fails_says_so_once():
     ask, speaker = Ask(fails=True), Quiet()
     brain, pc = make(ask)

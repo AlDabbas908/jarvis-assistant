@@ -299,7 +299,10 @@ PAGES = (
         S("voice.whisper_model", "Hearing", "The first start with another one downloads it.", "choice", (("tiny.en", "Quickest"), ("base.en", "Quick"), ("small.en", "Balanced"), ("medium.en", "Careful"), ("large-v3", "Most careful"))),
         S("arabic.enabled", "Arabic", "Talk to him in Arabic too. About 400 MB, downloaded once.", names=r"arabic"),
         S("languages", "More languages", "Spanish, French, German, Italian and Portuguese. Tick them in the setup, or say “learn Spanish”.", "action", say="Run your setup", button="Open the setup"),
+        S("speaking_partner.enabled", "Practises languages with you", "“Practise Spanish with me.” He puts right one slip at a time, and gets harder as you improve.", names=r"(?:the |my |your )?(?:speaking|language|conversation) (?:partner|practi[sc]e)"),
         S("interpreting.enabled", "Interprets between two people", "“Interpret between English and Spanish.” He says each side aloud for the other.", names=r"interpreting|(?:the |live )?interpreter"),
+        S("discord_calls.enabled", "Joins your Discord calls", "“Join my Discord call.” Everyone there can ask him things, and none of them can reach anything of yours.", names=r"(?:joining )?discord calls?"),
+        S("subtitles.model", "Live subtitles", "Large translates best and takes 1.5 GB of an NVIDIA card while subtitles are on. Small is for a PC without one.", "choice", (("auto", "By your PC"), ("large", "Large"), ("medium", "Medium"), ("small", "Small"))),
         S("hud.sounds", "Tones when the microphone opens", "", apply=AT_ONCE, names=r"(?:the |your )?(?:microphone |mic |listening )?(?:tones|beeps|chimes)"),
     ), r"listening|microphone|mic|hearing|voice"),
     Page("screen", "Screen", "What is on it, and what comes up by itself.", (

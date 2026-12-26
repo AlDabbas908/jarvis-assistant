@@ -81,6 +81,23 @@ def _weather(t: Bench):
         raise Broken("has no days in it")
 
 
+def _videos(t: Bench):
+    """The first video ever put on YouTube, which has captions. If they no longer come up, YouTube's page has changed (video_words.py)."""
+    from .page_look import Trouble
+
+    asks = getattr(t.brain, "ask_video", None)
+    if asks is None or not asks.words.looker.chrome:
+        raise NotHere("no browser to read them with")
+    try:
+        v = asks.words.read("https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    except Trouble as e:
+        if e.why in ("unread", "none"):
+            raise Broken("a video's captions didn't come up") from None
+        raise Unsure("YouTube didn't let me look") from None
+    if not v.lines:
+        raise Broken("a video's captions came up empty")
+
+
 def _pictures(t: Bench):
     from . import pictures
 
@@ -616,6 +633,7 @@ def _phone(t: Bench):
 TRIALS = (
     Trial("weather", "the weather", ("weather", "briefing"), _weather, online=True),
     Trial("pictures", "looking up pictures", ("pictures",), _pictures, online=True),
+    Trial("videos", "reading what is said in a video", ("ask_video",), _videos, online=True, seconds=120),
     Trial("lyrics", "looking up lyrics", ("lyrics",), _lyrics, online=True),
     Trial("news", "the news", ("paper",), _news, online=True),
     Trial("scores", "the football scores", ("match",), _scores, online=True),

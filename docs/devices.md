@@ -21,6 +21,7 @@ and the weather.
 | "Set up my iPhone button" | Opens the steps for it on your phone |
 | "Set yourself up in my car" | Opens the steps for CarPlay on your iPhone |
 | "Use Siri's voice in the car", "use your own voice in the car" | Who reads his answers there |
+| "Set yourself up on my Apple Watch", "disconnect my watch" | Opens the steps for the watch on your iPhone, or ends it |
 | "Is my phone connected?" | Says which phones and iPads can reach him |
 | "Disconnect my phone", "I lost my phone" | Locks out every phone at once. An iPad stays connected, and he says so. "Disconnect all my phones" ends that too |
 | "Connect my iPad", "disconnect my iPad" | The same for an iPad, without touching the phone |
@@ -31,7 +32,7 @@ and the weather.
 he stands large in the middle, with your day by the hour and the weather on one side, and what needs you, his jobs and what
 he has done today on the other. Held upright, it is all on one side. Tap him and talk, or just type if it has a keyboard; Esc
 stops him. "Keep the screen on" is for an iPad that stands beside you. In a narrow window beside another app it looks as on
-the phone. The iPhone button and the car below are for a phone only.
+the phone. The iPhone button, the car and the watch below are for a phone only.
 
 **The holo table:** tap "Holo table" on the iPad, or lay it flat with his page open. One finger turns what is on it, and two
 spread it apart and then enlarge it. Hold a part to pull it out, tap it to read what it does, and double tap to put everything back.
@@ -59,6 +60,14 @@ every now and then when something takes longer. "Set yourself up in my car" open
 an Apple shortcut to add, and a first try before you drive, as the iPhone asks then what the shortcut may use. The computer
 and Tailscale have to be on. Siri may run it while the iPhone is locked, so whoever has your phone in their hand could use it
 too: "disconnect my phone" ends it.
+
+**On an Apple Watch:** raise your wrist, say "Hey Siri, ask Jarvis", wait for "Yes?", and ask. Siri reads you his answer in a
+sentence or two, and listens again if he asked you something. What takes too long follows as an alert, which your watch shows
+as well if alerts are on. "Set yourself up on my Apple Watch" opens the steps on the iPhone: a key to paste, an Apple shortcut
+to add, and a first try. You can also start it from the Shortcuts app on the watch, from the watch face, or with the Action
+button of an Apple Watch Ultra. A watch has no Tailscale of its own and goes through the iPhone, so that has to be near and
+have Tailscale on: with the iPhone left at home he can't be reached. It is Siri's voice and not his, as Apple doesn't say
+whether a watch can play his. "Disconnect my watch" ends it, and so does "disconnect my phone".
 
 **Alerts:** open him from the home screen and tap "Turn on alerts". From then on, what he would have said by himself goes
 to your phone when you have left the computer, and he doesn't say it to an empty room: timers, reminders, events about to

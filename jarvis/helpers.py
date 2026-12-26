@@ -13,7 +13,7 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts"}
+QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "reel": "reels", "deal": "deals"}
 LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
@@ -49,10 +49,15 @@ def _brief(words):
 
 def _doing(kind, owner, j):
     """A few words for the display, and completed steps out of a known total if there is one."""
-    if kind == "research":
+    if kind in ("research", "deal"):
         searches, pages = j.get("searches", 0), j.get("pages", 0)
-        detail = f"{searches} search{'es' if searches != 1 else ''} · {pages} page{'s' if pages != 1 else ''} read" if searches or pages else "Looking on the web"
+        detail = f"{searches} search{'es' if searches != 1 else ''} · {pages} page{'s' if pages != 1 else ''} read" if searches or pages else "Looking on the web" if kind == "research" else "Looking through the shops"
         return j.get("topic"), detail, 0, 0
+    if kind == "legion" and "mark" not in j:
+        return j.get("title") or j["topic"], "Putting it all together" if j["stage"] == "joining" else "Splitting it up between them", 0, 0
+    if kind == "legion":
+        searches, pages = j["searches"], j["pages"]
+        return j["name"], f"{searches} search{'es' if searches != 1 else ''} · {pages} page{'s' if pages != 1 else ''} read" if searches or pages else "On its way", 0, 0
     if kind in ("skill", "plugin"):
         from .skills import spoken
 
@@ -84,6 +89,8 @@ def _doing(kind, owner, j):
     if kind == "replay":
         at = j.get("step", 0)
         return j["title"][:1].upper() + j["title"][1:], ("Watching the clip", "Finding the moments that mattered", "Looking closer at those", "Working out what to say")[at], at, 4
+    if kind == "reel":
+        return j["title"], "Putting it together" if j.get("step") else "Going through your clips", j.get("seen", 0) if not j.get("step") else len(j["clips"]), len(j["clips"]) + 1
     if kind == "watch":
         n = len(j["done"])
         return j["called"], f"Answered {n} time{'s' if n != 1 else ''}" if n else "Watching", 0, 0
@@ -97,6 +104,8 @@ def _doing(kind, owner, j):
 
 
 def _jobs(kind, owner):
+    if kind == "legion":
+        return owner.rows()
     if kind in QUEUES or kind == "edit":
         return owner.jobs
     if kind == "watch":
@@ -127,7 +136,7 @@ def _view(kind, owner, job, now):
     duration = None
     if state == "running" and job["state"] == "running":
         if kind in QUEUES:
-            duration = _usual(kind, job, owner.jobs)
+            duration = _usual(kind, job, owner.jobs if kind != "legion" else owner.flights() if "mark" in job else [])
         elif kind == "preview":
             duration = _usual(kind, job, owner.previews)
     progress = None
@@ -153,7 +162,7 @@ def _view(kind, owner, job, now):
     if "_helper" not in job:
         job["_helper"] = uuid.uuid4().hex
     return {"id": job["_helper"], "kind": kind, "state": state, "title": _brief(title) or kind.capitalize(), "detail": detail,
-            "since": since, "elapsed": elapsed, "duration": duration, "progress": progress, "steps": total, "listening": job["state"] == "listening",
+            "mark": job.get("mark"), "since": since, "elapsed": elapsed, "duration": duration, "progress": progress, "steps": total, "listening": job["state"] == "listening",
             "left": LINGER[state] - (now - ended) if state in LINGER else None}
 
 

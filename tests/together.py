@@ -96,6 +96,12 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     hands.second_look = make_second_look(brain.cfg, brain)
     web = test_research.Web(wait=True)  # never comes back, so it is always still going
     brain.research = hands.research = Research(web, folder=folder / "reports", opener=opened.append, now=lambda: TUESDAY)
+    import test_legion
+    from jarvis.legion import Legion
+
+    out = test_legion.Claude(wait=True)
+    brain.legion = Legion(out.ask, out.think, folder=folder / "legion", opener=opened.append, now=lambda: TUESDAY)
+    brain.legion._go = lambda: None
     brain.skills = hands.skills = test_skills.skills(folder / "skills", test_skills.FakeClaude({**test_skills.DONE, "question": "Which subject?"}))
     brain.skills._go = lambda: None  # never comes back either
     from jarvis.skill_maker import SkillMaker
@@ -122,10 +128,17 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_between
 
     brain.between = test_between.make()
+    import test_discord_call
+
+    brain.discord_call = test_discord_call.make()
     import test_replays
 
     brain.replays = test_replays.make(folder / "replays")[0]
     brain.replays._go = lambda: None
+    import test_reels
+
+    brain.reels = test_reels.make(folder / "reels")
+    brain.reels._go = lambda: None
     import test_vault_maker
 
     brain.use_vault_maker(test_vault_maker.make(folder / "vault maker")[0])
@@ -143,6 +156,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.use_podcasts(test_podcast.make(folder / "podcasts", vault=brain.vault, aloud=brain.aloud))
     test_podcast.with_one(brain.podcasts)
     brain.podcasts._go = lambda: None
+    import test_deals
+
+    brain.use_deals(test_deals.make(folder / "deals", opener=opened.append, browse=opened.append)[0])
+    brain.deals._go = lambda: None
     import test_workshop
 
     brain.use_workshop(test_workshop.make(folder / "workshop", stage=brain.stage))
@@ -167,6 +184,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_friend_talk
 
     brain.friend_talk = test_friend_talk.with_friends(hands, folder / "friends", "Mum", "Dad", now=TUESDAY)
+    from jarvis.friend_plans import make_friend_plans
+
+    brain.friend_plans = make_friend_plans(brain.friend_talk)
     hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
     games = [{"Name": n, "AppID": f"steam://rungameid/{i}"} for i, n in enumerate(("Rocket League", "Stardew Valley", "Elden Ring"))]
     hands.pc.game_asked, hands.pc.game = lambda text: my_games.asked(text, games), lambda name: my_games.find(name, games)

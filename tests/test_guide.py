@@ -121,6 +121,7 @@ FIRST = {
     "How should I reply to this email?": lambda b: (b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Can you send yours?", 1)),
                                                       setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Say yes", "Say no"]}')),
     "Less piano": lambda b: b.playlists._keep(Playlist("spotify:playlist:" + "A" * 22, "Calm Study", "calm study music", 60, [{"uri": "x", "title": "Nights", "artist": "", "ms": 1}], time.time())),
+    "Leave the call": lambda b: b.instant("Join my Discord call"),
     "Stop interpreting": lambda b: b.instant("Interpret between English and Spanish"),
     "Did I get this right?": _a_photo, "Add these to my calendar": _a_photo,
     "Where were we?": lambda b: b.instant("Read this page to me"),
@@ -238,7 +239,7 @@ def test_without_a_display_he_gives_an_example():
 
 
 def test_what_is_off_is_not_offered(jarvis):
-    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.actions.pc.game_asked = jarvis.replays = None
+    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.actions.pc.game_asked = jarvis.replays = jarvis.reels = None
     keys = [f.key for f in jarvis.guide.features()]
     assert "study" in keys and not {"toddle", "quiz", "games", "chess", "game_mode"} & set(keys)
     assert "games" not in [t["key"] for t in jarvis.guide.picture()["topics"]]

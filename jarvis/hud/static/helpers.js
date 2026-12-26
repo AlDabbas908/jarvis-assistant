@@ -2,9 +2,9 @@
 /* Little pieces of the hologram. The core's own clock moves the threads and brings a finished job home. */
 const Helpers = (() => {
   const box = $("helpers"), threads = box.querySelector("svg"), buttons = $("helper-buttons"), panel = $("helper-info"), self = document.querySelector(".self");
-  const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", design: "Design", tool: "Tool", watch: "Watching" };
+  const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", reel: "Highlight reel", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", legion: "Legion", design: "Design", tool: "Tool", watch: "Watching" };
   const states = { running: "Running", waiting: "Waiting", paused: "Paused", asking: "Needs you", failed: "Failed", done: "Done" };
-  const nodes = new Map(), limit = 6, more = "more";
+  const nodes = new Map(), limit = 6, more = "more", called = (job) => job.mark ? "Mark " + job.mark : kinds[job.kind];
   let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null;
 
   // A small copy made once per colour. Sample the same discs and glyphs as holo.js, at the size of a button.
@@ -57,13 +57,14 @@ const Helpers = (() => {
     $("core-spot").classList.toggle("with-helpers", !!jobs.length);
     if (!jobs.length) return;
     shown.forEach((job, i) => {
-      const { id, state, title, kind } = job, n = nodes.get(id) || make(id);
+      const { id, state, title } = job, fresh = !nodes.has(id), n = nodes.get(id) || make(id);
+      if (fresh && job.mark && job.elapsed < 4 && (state === "running" || state === "waiting") && !calm()) n.launch = performance.now() + 170 * (job.mark - 1);  // not again when the page is loaded afresh
       if (n.job?.state !== state && selected === id) confirming = false;
       n.job = job; n.slot = i;
       n.b.dataset.state = n.line.dataset.state = state || "more";
       n.b.classList.toggle("untimed", state === "running" && job.progress == null);
-      n.b.setAttribute("aria-label", id === more ? title : kinds[kind] + ", " + title + ", " + states[state]);
-      n.b.querySelector("span").textContent = kinds[kind] || "";
+      n.b.setAttribute("aria-label", id === more ? title : called(job) + ", " + title + ", " + states[state]);
+      n.b.querySelector("span").textContent = id === more ? "" : called(job) || "";
       n.b.querySelector("b").textContent = id === more ? "+" + (jobs.length - limit) : state === "asking" ? "?" : state === "failed" ? "×" : "";
       n.b.disabled = state === "done";
       if (state === "done" && n.done == null) n.done = performance.now();
@@ -88,7 +89,7 @@ const Helpers = (() => {
   function drawPanel() {
     for (const n of nodes.values()) n.b.setAttribute("aria-expanded", String(!!selected && n === anchor()));
     if (!selected) return;
-    const job = chosen(), list = selected === more, head = list ? "Helpers" : kinds[job.kind] + " · " + states[job.state];
+    const job = chosen(), list = selected === more, head = list ? "Helpers" : called(job) + " · " + states[job.state];
     const key = [selected, job?.state, confirming, job?.listening, list && jobs.slice(limit).map((j) => j.id + j.state).join()].join();
     if (panel.key !== key) {
       const focus = panel.contains(document.activeElement);
@@ -100,7 +101,7 @@ const Helpers = (() => {
         for (const item of jobs.slice(limit)) {
           const b = document.createElement("button");
           b.type = "button"; b.className = "choice"; b.textContent = item.title;
-          const state = document.createElement("small"); state.textContent = kinds[item.kind] + " · " + states[item.state];
+          const state = document.createElement("small"); state.textContent = called(item) + " · " + states[item.state];
           b.append(state); b.onclick = () => open(item.id); panel.append(b);
         }
       } else {
@@ -109,7 +110,7 @@ const Helpers = (() => {
           const f = document.createElement("footer");
           if (confirming) {
             const ask = document.createElement("p");
-            ask.textContent = job.listening ? "Stop listening and write up the notes?" : job.kind === "lesson" ? "Stop writing? I'll keep the words for another try." : "Stop this job? Work already done will stay.";
+            ask.textContent = job.listening ? "Stop listening and write up the notes?" : job.kind === "lesson" ? "Stop writing? I'll keep the words for another try." : job.mark ? "Call this one back? The others go on without it." : "Stop this job? Work already done will stay.";
             panel.append(ask);
             f.innerHTML = '<button type="button">Keep going</button><button type="button">Stop now</button>';
             f.firstChild.onclick = () => { confirming = false; drawPanel(); };
@@ -165,6 +166,27 @@ const Helpers = (() => {
     }
   }, true);
 
+  // One of the legion leaves him: up and out past its place, then back into it, with a streak of light behind.
+  function launch(n, now, x, y, r) {
+    const t = (now - n.launch) / 1000, at = (e) => {
+      const k = 1 - (1 - e) ** 3, dx = n.x - x, dy = n.y - y, swing = Math.sin(Math.PI * k) * r * .62;
+      return [x + dx * (k + .2 * Math.sin(Math.PI * e)), y + dy * k - swing];
+    };
+    const e = Math.max(0, Math.min(1, t / 1.5)), [bx, by] = at(e), size = .16 + .84 * ramp(e, .1, .85);
+    if (!n.glow) { n.glow = document.createElement("i"); n.glow.className = "return"; box.append(n.glow); }
+    const wide = r * (.7 + 1.5 * e);
+    n.glow.style.cssText = "width:" + wide + "px;height:" + wide + "px;transform:translate(" + (x - wide / 2) + "px," + (y - wide / 2) + "px);opacity:" + (t < 0 ? 0 : .55 * (1 - ramp(e, 0, .6)));
+    n.b.style.opacity = t < 0 ? "0" : String(ramp(e, 0, .1));
+    n.b.style.transform = "translate(" + (bx - n.r).toFixed(1) + "px," + (by - n.r).toFixed(1) + "px) scale(" + size.toFixed(3) + ")";
+    const from = Math.max(0, e - .3 * (1 - e) - .06), tail = Array.from({ length: 9 }, (_, i) => at(from + (e - from) * i / 8).map((v) => v.toFixed(1)));
+    n.line.classList.add("launch"); n.line.style.opacity = t < 0 ? "0" : String(1 - ramp(e, .75, 1));
+    n.path = "M" + tail.join("L");
+    for (const p of n.line.children) p.setAttribute("d", n.path);
+    if (e < 1) return;
+    n.launch = null; n.glow.remove(); n.glow = null;
+    n.line.classList.remove("launch"); n.b.style.opacity = n.line.style.opacity = "";
+  }
+
   // Arcs either side of his body. Keep the middle clear for his hands, the timer and his words.
   function frame(now, dt, held) {
     if (jobs.some((j) => now >= j.expires)) {
@@ -195,6 +217,7 @@ const Helpers = (() => {
       n.arc.toggleAttribute("hidden", !fraction);
       if (fraction) n.arc.setAttribute("stroke-dashoffset", (100 - fraction * 100).toFixed(2));
 
+      if (n.launch && job.state !== "done") { launch(n, now, handX, handY, r); continue; }
       const age = (now - n.done) / 1000, done = job.state === "done", fly = done && !calm() ? ramp(age, .3, 1.6) : 0;
       if (done) {
         b.style.opacity = line.style.opacity = String(1 - ramp(age, .8, 1.55));
@@ -215,5 +238,5 @@ const Helpers = (() => {
   }
   /* The same jobs as a list, for the command centre: how far along each is, or null when that can't be told. */
   const rows = () => jobs.map((j) => ({ title: j.title, detail: j.detail, state: j.state, fraction: j.state === "running" && j.duration && !j.steps ? Math.min(.95, (j.elapsed + (performance.now() - j.received) / 1000) / j.duration) : j.progress }));
-  return { set, frame, rows, get active() { return !!jobs.length; } };
+  return { set, frame, rows, get active() { return !!jobs.length; }, get flying() { for (const n of nodes.values()) if (n.launch) return true; return false; } };
 })();
