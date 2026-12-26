@@ -186,7 +186,7 @@ def test_only_while_the_track_is_the_topic(tmp_path):
     assert h.handle("slower", h.said) is None
     h.other = lambda: False
     assert h.handle("slower", "Here is your story.") is None
-    h.touched = 0
+    h.touched = -float("inf")  # long ago, on a computer switched on a minute ago too
     assert h.handle("slower", h.said) is None
     assert "microphone" in h.handle("turn my humming into a song")
 

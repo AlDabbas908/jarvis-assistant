@@ -266,7 +266,8 @@ def test_everything_at_once_but_the_ways_in_and_settings(his):
     (b.actions.chrome.folder / "Default" / "Cookies").write_text("signed in")
     got = b.known.delete_everything()
     assert got["ok"], got
-    assert not anywhere(folder, "zq")
+    left = anywhere(folder, "zq")
+    assert not left, {f: re.findall(rb".{0,80}zq.{0,80}", (folder / f).read_bytes(), re.S) for f in left}
     assert (folder / "workspace" / ".jarvis_volumes.json").exists() and (b.actions.chrome.folder / "Default" / "Cookies").exists()
     b.actions.chrome.close = lambda: None
     assert kinds(b)["chrome"]["there"]
