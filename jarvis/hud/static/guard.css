@@ -1,0 +1,21 @@
+/* On guard (guard.js): he alone on the window, brighter once somebody has come. */
+#guard { position: fixed; z-index: 90; left: 50%; bottom: max(7vh, 28px); transform: translateX(-50%); width: max-content; max-width: 90vw; text-align: center; text-shadow: 0 1px 8px var(--bg); }
+.guarded { overflow: hidden; }
+body.guarded > :not(#guard, #holo, #deep) { visibility: hidden !important; }
+body.guarded > :not(#guard, #holo, #deep) * { visibility: hidden !important; }
+#guard h2 { font-size: clamp(28px, 5vmin, 72px); font-weight: 300; line-height: 1.15; color: var(--ink); }
+#guard p { margin-top: .5em; font-size: clamp(16px, 2vmin, 26px); color: var(--ink); }
+#guard form { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+#guard form[hidden] { display: none; }
+#guard input { width: 9em; padding: 8px 14px; font: inherit; font-size: 24px; letter-spacing: .3em; text-align: center; color: var(--ink); background: var(--plate); border: 1px solid var(--soft); border-radius: 4px; }
+#guard .btn { font-size: 18px; min-height: 44px; }
+#guard #guard-said { min-height: 1.5em; color: var(--fail); }
+#guard:not([data-state="asking"], [data-state="locked"], [data-state="set"]) #guard-said { display: none; }
+#guard i { display: none; height: 3px; margin-top: 14px; background: var(--work); transform-origin: left; }
+#guard[data-state="asking"] i { display: block; }
+#guard[data-state="watching"] h2, #guard[data-state="leaving"] h2 { font-size: clamp(18px, 2.4vmin, 32px); font-weight: 400; }
+#guard[data-state="watching"] p { color: var(--soft); }
+#guard[data-state="set"] { bottom: 50%; transform: translate(-50%, 50%); padding: 32px 40px 20px; background: var(--bg); border: 1px solid var(--rule); border-radius: 8px; }
+#guard[data-state="leaving"] { pointer-events: none; }
+@keyframes guard-left { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.known-photo { display: block; width: min(100%, 360px); margin: 2px 0 8px; border-radius: 4px; }

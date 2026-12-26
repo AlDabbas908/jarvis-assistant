@@ -227,6 +227,8 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
         r = "when?" if re.fullmatch(r"wake me(?: up)?|(?:set |put on |make )?(?:an |my |a )?alarm", tidy(plain)) else parse(re.sub(r"\ba alarm", "an alarm", plain), now)
         return Reminder(r.due, r.kind, style) if isinstance(r, Reminder) and r.kind == "alarm" else r if r == "when?" else None
     t = minutes_past(tidy(text))
+    if not any(word in t for word in ("timer", "alarm", "wake me", "remind")):
+        return None
     m = (re.fullmatch(rf"(?:set|start|put on|give me|make|create|i need)?(?: me)?(?: an?| another)? ?(?:(?P<name>[\w ]+?) )?timer (?:for |of )?(?P<span>{_SPAN})", t)
          or re.fullmatch(rf"(?:set|start|put on|give me|make|create|i need)?(?: me)?(?: an?| another)? ?(?P<span>{_SPAN}) (?:(?P<name>[\w ]+?) )?timer", t)
          or re.fullmatch(rf"(?:set|start) (?:an? )?timer (?:for )?(?P<span>{_SPAN}) (?:for )(?:the |my )?(?P<name>[\w ]+)", t))
@@ -459,6 +461,8 @@ class Reminders:
             self._changed.set()
             self._newest = longer
             return f"Done. {say_length(longer.at - now).capitalize()} left."
+        if not self._rang:
+            return None
         m = re.fullmatch(rf"snooze(?: (?:it|that|the alarm|the reminder))?(?: for)?(?: (?P<span>{_SPAN}))?|(?:give me |just |let me (?:sleep |lie in |have )?(?:for )?|i need )*(?:(?P<n>{_NUM}) more (?P<u>{_UNIT})|another (?P<span3>{_SPAN}))|"
                          rf"(?:remind|wake) me(?: up)? again in (?P<span2>{_SPAN})", t)
         if not m or not self._rang or now - self._rang[1] > timedelta(minutes=10):

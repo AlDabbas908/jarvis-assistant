@@ -24,7 +24,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import corrections, known_as
-from ..centre import make_centre
 from ..song_panel import picture_type
 from .easy import Easy
 from .floating import Floating
@@ -255,6 +254,8 @@ class Server(ThreadingHTTPServer):
 
 class Hud:
     def __init__(self, cfg, weather=None, port: int = 7777):
+        from ..centre import make_centre
+
         self.cfg, self.weather, self.port = cfg, weather, port
         self.bus = EventBus()
         h = cfg.raw.get("hud") or {}
@@ -321,6 +322,7 @@ class Hud:
             "muted_until": self.bus.muted_until,
             "hands": hands.state() if (hands := getattr(self.brain, "hands", None)) else None,
             "missed": missed.state() if (missed := getattr(self.brain, "missed", None)) else {"on": False},
+            "rewind": rewind.state() if (rewind := getattr(self.brain, "rewind", None)) else {"on": False},
             "subtitles": subtitles.state() if (subtitles := getattr(self.brain, "subtitles", None)) else {"on": False},
             "always_allow": allow.shown() if (allow := getattr(self.brain, "always_allow", None)) else {"on": False},
             "can_mute": self.can_mute,
@@ -515,6 +517,9 @@ class Hud:
                     self.show_number = hud.bus.show_number
                     if hud.bus.showcase and path not in ("/api/info", "/api/status", "/api/lock", "/api/lists", "/api/weather"):
                         return self._send(404, b"")
+                    guard = getattr(hud.brain, "guard", None)
+                    if guard and guard.guarding and path in ("/paper", "/api/settings", "/api/stars", "/api/view.jpg", "/api/rewind-picture"):
+                        return self._send(404, b"")  # not for whoever is there
                 if path == "/events":
                     return self._events()
                 if path == "/api/info":
@@ -554,10 +559,19 @@ class Hud:
                     from ..media_preview import serve
 
                     return serve(self, hud)
+                if path == "/api/guard-photo":  # who touched the computer (guard.py)
+                    guard = getattr(hud.brain, "guard", None)
+                    got = guard.photo(parse_qs(urlsplit(self.path).query).get("id", [""])[0]) if guard else b""
+                    return self._send(200, got, "image/jpeg") if got else self._send(404, b"", "text/plain")
                 if path == "/api/picture":  # one of the pictures on a card (pictures.py)
                     asked, pictures = parse_qs(urlsplit(self.path).query), hud.stage.pictures
                     key, n = asked.get("key", [""])[0], asked.get("n", [""])[0]
                     got = pictures.picture(key, int(n)) if pictures and re.fullmatch(r"\d{1,2}", n) else b""
+                    return self._send(200, got, "image/jpeg") if got else self._send(404, b"", "text/plain")
+                if path == "/api/rewind-picture":  # the screen as it was (rewind.py), for the card that is up
+                    asked, rewind = parse_qs(urlsplit(self.path).query), getattr(hud.brain, "rewind", None)
+                    n = asked.get("n", [""])[0]
+                    got = rewind.picture(asked.get("card", [""])[0], int(n)) if rewind and re.fullmatch(r"\d{1,9}", n) else b""
                     return self._send(200, got, "image/jpeg") if got else self._send(404, b"", "text/plain")
                 if path == "/api/replay-video":  # the clip he goes through (replays.py), and no other file
                     replays = hud.stage.replays
@@ -594,7 +608,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -603,7 +617,12 @@ class Hud:
                 except ValueError:
                     sent = {}
                 sent = sent if isinstance(sent, dict) else {}
+                guard = getattr(hud.brain, "guard", None)
+                if self.path == "/api/guard":  # the PIN that calls him off, or a new one. It goes nowhere else
+                    return self._json(guard.from_page(sent) if guard else {"ok": False})
                 if hud.bus.showcase and self.path not in ("/api/ask", "/api/talk", "/api/mute", "/api/hands", "/api/stop-recording", "/api/window", "/api/easy"):
+                    return self._json({"ok": False}, 409)
+                if guard and guard.guarding and self.path != "/api/entrance":  # whoever is at his window isn't known to be the user
                     return self._json({"ok": False}, 409)
                 if self.path == "/api/helpers":
                     key, confirmed = sent.get("id"), sent.get("confirmed", False)
@@ -677,6 +696,14 @@ class Hud:
                     if missed:
                         missed.turn_off()
                     return self._json({"ok": bool(missed)})
+                if self.path == "/api/rewind":  # which picture is up. Otherwise only off
+                    rewind = getattr(hud.brain, "rewind", None)
+                    if rewind and sent.get("off") is True:
+                        rewind.turn_off()
+                        return self._json({"ok": True})
+                    if not rewind or type(sent.get("n")) is not int:
+                        return self._json({"ok": False}, 400)
+                    return self._json({"ok": rewind.from_page(str(sent.get("card")), sent["n"])})
                 if self.path == "/api/subtitles":  # and only turn these off
                     subtitles = getattr(hud.brain, "subtitles", None)
                     if subtitles:
@@ -702,6 +729,9 @@ class Hud:
                     if not replays or n is not None and type(n) is not int:
                         return self._json({"ok": False}, 400)
                     return self._json({"ok": replays.from_page(str(sent.get("key")), str(sent.get("do")), n)})
+                if self.path == "/api/place":  # they walked up to something in a memory palace by themselves
+                    palaces = hud.stage.palaces
+                    return self._json({"ok": bool(palaces) and palaces.from_page(str(sent.get("key")), str(sent.get("spot")))})
                 if self.path == "/api/window":  # how his own window is, or a press of one of its buttons
                     if sent.get("do") == "open":  # he was started a second time (supervisor.py)
                         open_app_window(hud.url)

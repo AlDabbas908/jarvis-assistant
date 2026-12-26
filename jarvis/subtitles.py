@@ -45,26 +45,9 @@ NAMES = {code: name.title() for name, code in reversed(LANGUAGES.items())}
 _LANG = "|".join(sorted(LANGUAGES, key=len, reverse=True))
 _KIND = (r"(?:videos?|films?|movies?|streams?|shows?|series|episodes?|games?|anime|clips?|cutscenes?|match|broadcast|livestreams?|dramas?|documentary|documentaries|lectures?|news|"
          r"podcasts?|songs?|call|meeting|trailer|tv|youtube|twitch|netflix|screen|pc|computer)")
-_FILM = r"(?:videos?|films?|movies?|streams?|livestreams?|shows?|series|episodes?|anime|clips?|cutscenes?|broadcast|dramas?|documentary)"
-_THIS = (rf"(?:(?:this|that|the|my|these|any|every)(?: (?:whole|other|{_LANG}))? {_KIND}|{_KIND}|this|that|it|everything|anything|whatever(?: is|'s)? (?:playing|on)(?: (?:my|the) (?:screen|pc|computer))?|"
-         r"what(?:'s| is| i'm| i am) (?:playing|watching|on)(?: (?:my|the) (?:screen|pc|computer))?|what i(?:'m| am) (?:watching|playing|listening to))")
 _TOO = r"(?: (?:too|as well|also))"
-_FROM = rf"(?:(?:from|for the) (?:{_LANG})(?: (?:in)?to english)?|(?:in|into|to) (?:{_LANG})|(?:which is |it's |its |it is |that's |they(?:'re| are) (?:speaking |talking )?)(?:in )?(?:{_LANG}))"
-_TAIL = rf"(?:(?: (?:for|on|to|over|onto|in|of))? {_THIS}| {_FROM}| (?:now|live|please|again|on|as it plays|as i watch|on (?:my|the) screen|at the bottom))*"
-_ADJ = rf"(?:(?:the|some|your|my|live|english|real ?time|automatic|translated|a few|{_LANG}) )*"
 _IT = r"(?:the |your |my |these |those |live |english )*subtitles?"
-_THINGS = rf"(?:{_ADJ}subtitles|{_ADJ}live captions)"
-_START = r"(?:turn on|switch on|start|put on|put|show(?: me)?|give me|get me|get|add|enable|use|bring up|bring back|i want|i need|i'd like|can i (?:have|get)|may i have)"
-_ON = re.compile(rf"{_START} {_THINGS}{_TAIL}|(?:turn|switch|put) {_THINGS} (?:back )?on{_TAIL}|{_THINGS}(?: on)?{_TAIL}|"
-                 rf"{_START} {_ADJ}captions (?:for|on|over|to) (?:this|the|that) {_FILM}{_TAIL}|translate (?:this|that|the) (?:(?:whole|{_LANG}) )?{_FILM}(?: (?:in)?to english)?|"
-                 rf"(?:live )?(?:subtitle|caption) {_THIS}{_TAIL}|start (?:live )?(?:subtitling|captioning)(?: {_THIS})?{_TAIL}|"
-                 rf"translate (?:(?:this|that|the|my) (?:{_KIND}|(?:{_LANG}) {_KIND})|whatever(?:'s| is) playing|what(?:'s| is| i'm| i am) (?:playing|watching))(?: (?:in)?to english)?(?: (?:for me|live|as it plays|as i watch|while i watch))+|"
-                 rf"translate what (?:they|he|she|people|everyone)(?:'re| are|'s| is)? (?:say|says|saying|talking about) (?:in|on) (?:this|that|the|my) {_KIND}(?: (?:in)?to english)?")
 _MEDIA = re.compile(rf"\b{_KIND}\b|\bplaying\b|\bwatching\b|\blive\b|\benglish\b")  # it says more than "turn on subtitles", which on a Mac is a player's own
-_MINE = re.compile(rf"(?:add|put) {_THINGS} (?:to|on|in|into) my {_FILM}{_TAIL}")  # a file of theirs, to be edited
-_INTO = re.compile(rf"\b(?!english)(?:{_LANG}) (?:live )?(?:subtitles|captions)\b|\b(?:subtitles|captions)(?: (?!it's|its|it|that's|they|which|from)\S+)* (?:in|into|to) (?!english)(?:{_LANG})\b")
-_OFF = re.compile(rf"(?:turn|switch) off {_IT}{_TAIL}|(?:turn|switch) {_IT} off{_TAIL}|{_IT} off|(?:stop|end|hide|remove|close|get rid of|lose|kill|cancel|disable|take off|no more)(?: (?:showing|putting)(?: me)?)? {_IT}{_TAIL}|"
-                  rf"stop (?:subtitling|captioning)(?: {_THIS})?|(?:no|i don't (?:need|want)) {_IT}(?: any ?more| now)?|take {_IT} (?:off|away|down)")
 _LANGUAGE = re.compile(rf"(?:no )?(?:it's|it is|this is|that's|that is|they(?:'re| are)(?: speaking| talking)?|he(?:'s| is) speaking|she(?:'s| is) speaking|(?:this|that|the) {_KIND} is|(?:the )?language is|{_IT} (?:are )?from)(?: actually)?(?: in)? (?P<lang>{_LANG})(?: not (?:{_LANG}))?")
 _ANY = re.compile(r"(?:work out|find out|detect|guess|figure out) (?:the|what|which) language(?: (?:it is|it's in|they're speaking))?(?: (?:yourself|again|by yourself))?|(?:any|every|all) languages?")
 _ENGLISH = re.compile(rf"(?:(?:subtitle|caption|show|include|write|do|put)(?: me)? )?(?:{_IT} for )?(?:the )?english(?: (?:ones|parts?|bits?|lines?|speech|subtitles))?{_TOO}|{_IT} for (?:the )?english(?: (?:ones|parts?|bits?|lines?))?{_TOO}")
@@ -203,7 +186,12 @@ class Subtitles:
             return ""
         if _ANYWAY.fullmatch(t):
             return "anyway" if self.clock() - self._warned < ASKED and self._game() else ""
-        if _OFF.fullmatch(t):
+        change = ""
+        if "subtitl" in t or "caption" in t or t.startswith("translate "):
+            from .subtitle_switch import switch
+
+            change = switch(t)
+        if change == "off":
             return "off" if self.on or self.mac or t == "subtitles off" else ""  # with none of his up, they mean the ones of the player
         if _STATUS.fullmatch(t):
             return "status"
@@ -222,9 +210,7 @@ class Subtitles:
             return f"from {LANGUAGES[m['lang']]}" if m["lang"] != "english" else "english"
         if self.on and _ANY.fullmatch(t):
             return "any"
-        if not _ON.fullmatch(t) or _MINE.fullmatch(t):
-            return ""
-        return "into" if _INTO.search(t) else "on"
+        return change
 
     def _status(self) -> str:
         if not self.on:

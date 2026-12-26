@@ -3,21 +3,25 @@ does it.
 
 ## New in this version
 
-- **Live subtitles for anything:** say "put subtitles on this", and a film, stream or game in another language gets English subtitles, made on your own PC (Windows).
-- **In your Discord call:** "join my Discord call", and your friends can ask him things too. They can't reach anything of yours. "Set up Discord calls" shows the two-minute set-up.
-- **The Iron Legion:** "Send the legion to find me a gaming PC under 700 dollars", and small Jarvises fly out, share the job and come back with one answer.
-- **Find me this cheaper:** he looks for shops that deliver to your country, adds up price, delivery and import tax, and tells you when a discount looks fake. He never buys.
-- **Ask about a video:** "Where does he explain torque?" takes you to that moment on YouTube, and "sum up this video" tells you what's in it.
-- **Practise a language:** "Practise Spanish with me." He chats with you, puts right one slip at a time, and gets harder as you get better.
-- **Plan something together:** "Plan a beach weekend with Omar and Sara in June." Their Jarvises work out the days, the costs and who brings what.
-- **Plan my exam season:** he plans your revision day by day, with more time for what went badly in your past papers and quizzes.
-- **Highlight reels:** "Make my highlight reel", and the best of your week's game clips become one video, cut to the beat and ready to share.
-- **House party protocol:** every screen he is on lights up, your lights drift through the colours and the music starts. "Party's over" puts it all back.
-- **On your Apple Watch:** "Hey Siri, ask Jarvis" works from your wrist, with your iPhone near. "Set yourself up on my Apple Watch" opens the steps.
-- **Safer yes:** a "yes" said after you've moved on to something else no longer sends a message that was waiting.
-- **Put right:** he starts even if one of his own files is damaged, a mission's jobs are no longer cut off, and a renamed file is no finished download.
+- **Scan it:** say "scan this" on your phone and film a thing from all sides. A few minutes later it's a hologram to spin, resize or send to a 3D printer.
+- **Dream worlds:** "Build me a world where the mountains are glass", then fly through it by voice, keys, mouse or a controller, and change it as you go.
+- **Guard my PC:** if anyone touches it while you're away, he asks who they are, takes a photo, locks it and alerts your phone. Your voice or a PIN calls him off.
+- **Memory palaces:** he turns your notes into a 3D place full of odd things to remember them by, walks you through it, then tests you in it.
+- **Finish this:** he does the rest of a message, a form, slides or a Word document you left half done. He only adds to it, and never sends it.
+- **Ask any web page:** "Which of these has the longest battery?" He reads it all and highlights the answer on the page.
+- **Hum a track:** say "I want to hum something", and he turns your tune into piano, bass and drums. Then "slower", "add strings" or "undo that".
+- **Hold my place:** "I'm switching to gaming" puts all your windows aside, and "bring it all back" returns each one to its place, even after a restart.
+- **Rewind my screen:** say "keep my screen" once, then "what was on my screen 10 minutes ago?" The last hour, only in your PC's memory (Windows).
+- **Explain it later:** "Save this for later" on anything that confuses you, and "explain what I saved" when you have time: one short lesson of it all.
+- **Screenshots you can find again:** say "sort my screenshots" and he names and files each new one. Then "find the screenshot with the bus times".
+- **Clean up my tabs:** he groups your browser tabs and shows which he'd close. After your yes he saves the list first. "Bring those tabs back" undoes it.
+- **Easier phone and iPad set-up:** one list on his page shows what's left, and he tells you if your phone isn't on Tailscale.
+- **Quicker again:** he starts a little faster, and gets to everyday answers like "what time is it?" sooner.
+- **Put right:** new times for reminders, "tell me when they message me" and "reopen what I had open" go where they should again.
 
-Many of these are new and were tried with stand-ins more than in real life, so tell him "report a problem" if one goes wrong.
+These are new and were tried with stand-ins, not yet on real phones, webcams, screenshots, microphones or lock screens, nor in real browsers, WhatsApp or Word.
+Look over the list before you say yes to closing tabs: a page he opens again starts afresh, without what you had typed in it.
+Tell him "report a problem" if one goes wrong.
 The iPhone, iPad, watch and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
 
 Already have him? Say "update yourself". What is yours stays.

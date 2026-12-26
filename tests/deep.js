@@ -11,13 +11,14 @@ function page(more = {}) {
   const room = vm.createContext({ document: { body, getElementById: () => canvas, querySelector: () => null, querySelectorAll: () => [] }, console,
     getComputedStyle: () => ({ getPropertyValue: () => " #04060b" }), innerWidth: 2560, innerHeight: 1440, devicePixelRatio: 2, DEMO: false, Wall: { plain: false },
     hud: { game: "", state: "standby", stage: { colour: "gold", space: true } }, core: { x: 1280, y: 600, host: "jarvis", chill: 0, dim: 1 }, party: { on: false }, still: { matches: false },
-    inFilm: () => false, lyricsUp: () => false, TONES: { gold: white, friday: white }, COOL: [1, 2, 3], ...more });
+    inFilm: () => false, Place: { flying: () => false }, lyricsUp: () => false, TONES: { gold: white, friday: white }, COOL: [1, 2, 3], ...more });
   vm.runInContext(source + ";globalThis.Deep = Deep;", room);
   let now = 1000;
   const run = (seconds, s = {}) => { const from = drawn; for (let i = 0; i < seconds * 60; i++) { now += 1000 / 60; room.Deep.step(now, 1 / 60, { loud: 0, inward: false, busy: false, kick: 0, moving: false, ...s }); } return (drawn - from) / seconds; };
   return { room, canvas, run };
 }
 
+{ const flown = page({ Place: { flying: () => true } }); assert.equal(flown.run(4), 0, "not behind a world that is flown through"); }
 const him = page();
 him.run(8);
 const quiet = him.run(20), working = him.run(5, { busy: true });

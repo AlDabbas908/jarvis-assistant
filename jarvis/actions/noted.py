@@ -353,8 +353,10 @@ _NOTES = {
     "little_tool": lambda hands, a, said, was: None,  # deeds_kept.py sees what was built, changed or deleted
     "find_cheaper": lambda hands, a, said, was: None,  # deeds_kept.py sees what was begun
     "podcast": lambda hands, a, said, was: None,  # likewise
+    "memory_palace": lambda hands, a, said, was: None,  # likewise
     "design_3d": lambda hands, a, said, was: None,  # deeds_kept.py sees what was designed, changed or deleted
     "physics_lab": lambda hands, a, said, was: None,  # only shown; "undo that" about it is the lab's own
+    "dream_world": lambda hands, a, said, was: None,  # only shown; "undo that" about it is the world's own
     "globe": _small(lambda a, said: f"showed you {a.target} on the globe" if a.target else "showed you the globe"),
     "own_chrome": _small(lambda a, said: f"opened {a.target.strip() or 'a page'} in my own Chrome"),
     "lock_pc": _small(lambda a, said: "locked the PC"),

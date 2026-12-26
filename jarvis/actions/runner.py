@@ -33,6 +33,7 @@ from ..taste import NoTaste
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
 from ..last_moment import LastMoment, Leaving
 from ..mac import IS_MAC
+from ..request_words import cleaned
 from ..own_chrome import ChromeError
 from ..second_look import EITHER_WAY, NEWER, Going, own_words, say_first
 from ..second_look import MOST as MOST_SAID
@@ -149,9 +150,11 @@ TOOLS = {
     "pictures": "Find photographs or a video on the web and show them on your own display, for 'show me pictures of Petra', 'what does an okapi look like', 'show me a video about volcanoes'. Never for the user's own photos or files (open_file), nor for drawings, diagrams or graphs. If they said YouTube in the browser use search_youtube. target: what of, in a few plain words that name it in full, worked out from the conversation if they said it or that. text: picture (they want one), pictures, or video. It answers by itself, so leave say empty.",
     "little_tool": "Build the user a small working tool on your own display, in the background: a calculator, a converter, a picker, a timer for something special, a score keeper, a planner they click and type in. It is kept, with what they type, and can be opened or changed later. For 'make me something that works out...', 'I want a thing where I put in ... and it tells me ...', and for their tools listed below, by name. Not for a file to keep or print (make_file), a spreadsheet, something to look at in 3D, one sum (answer it), one ordinary timer (timer), or a program for elsewhere. target: make, open, close, change, rename, back (to the version before), delete, list or cancel. to: what the tool is called, two or three words. text: for make, the whole request in full, with what they said earlier that bears on it; for change, what to change; for rename, the new name. It answers by itself, so leave say empty.",
     "podcast": "Make the user an episode of their own podcast, in which you and Friday talk one topic through from the user's own notes, in the background; or play one you have made. For 'make me a 10 minute episode on this topic', 'can you turn this into something I can listen to on the way to school', and for the episodes listed below, by name. Not for a real podcast on Spotify, and not for reading a note out (read_aloud). target: make, play, list, status, cancel or delete. text: the topic in a few words, worked out from the conversation when they say this or it, or 'this page' when they mean what is open in front of them, or empty if nothing says what it is; to play, cancel or delete, which one, empty for the last. count: for make, how many minutes, if they said. It answers by itself, so leave say empty.",
+    "memory_palace": "Build the user a memory palace on your own display, in the background: a place in 3D made from their notes, in which each fact is something odd standing in a room, to learn a topic by heart; or walk them through one you have built, or test them in it. For 'I need something to make these dates stick', 'help me learn the steps of glycolysis by heart, like a palace', and for the palaces listed below, by name. Only when they want such a place or to learn something by heart: a plain quiz is quiz, and a thing to look at is model_3d. target: make, walk, test, open, close, list, status, cancel or delete. text: for make, the topic in a few words, worked out from the conversation when they say this or it, empty if nothing says what it is; for the others which one, empty for the one that is up or the last. count: for make, how many things to remember, if they said. It answers by itself, so leave say empty.",
     "design_3d": "Design the user a real, solid object in 3D on your own display, for a 3D printer, and change it as they say: a stand, a holder, a hook, a box, a case, a gift, a spare part. For 'I need something to hold my headphones on the desk', 'could you make that a bit wider' about a design, and for their designs listed below, by name. Not for showing how a real thing looks or works inside (model_3d), nor for logos, posters, documents or anything flat to look at. target: new, open, change, save (write the files for the printer), back (to the version before), rename, delete, close, list or cancel. to: what the design is called, one to three words. text: for new, the whole request in full, with every measure and what they said earlier that bears on it; for change, what to change, in their words; for rename, the new name. It answers by itself, so leave say empty.",
     "model_3d": "Show a real thing in 3D on your own display, as golden light that turns, comes apart and has its parts named: a machine, a part of the body, a building, a molecule. For 'show me ... in 3D', 'a hologram of ...', 'show me how a gearbox works'. Not for ideas, graphs or processes, and not when they want photographs (pictures). target: the thing, named in full, worked out from the conversation if they said it. text: how (tell how it works, part by part), apart, or show. It answers by itself, so leave say empty.",
     "physics_lab": "Run a physics experiment on your own display, moving, with real figures and graphs worked out from the formulas, and change it as they say. For 'I want to see what happens to a shelf with 20 kilos on it', 'what would that look like on Mars' about one, or 'how far would a ball go at 30 metres a second'. Not for explaining a topic in words or drawing a diagram of it, nor for how a real thing looks inside (model_3d). target: which one, by its name in the list below, change (one that is up) or list. text: for one of them, its sizes with their units and everything else they said about it, such as '3 metre wooden beam with 20 kg in the middle'; for change, what to change, in plain words, such as 'double the weight' or 'on Mars'. It answers by itself, with what it assumes, so leave say empty.",
+    "dream_world": "Build a world of the user's imagination in 3D on your own display, which they then fly through, and change it as they say. For 'I'd love to see a city under the ice', 'could you make somewhere calm with a lake and lanterns', 'put a lighthouse on that island' about the one that is up, and for the worlds listed below, by name. Not for a real thing to look at from outside (model_3d), a real place's distance (globe), pictures, or a trip. target: new, change, fly (move about in the one that is up), open, list or close. text: for new, the whole description in their words, with what they said earlier that bears on it; for change, what to change; for fly, such as 'turn left' or 'take me to the lighthouse'; for open, its name. It answers by itself, so leave say empty.",
     "globe": "Become a globe on your own display that turns to a place, and say how far it is, how long a flight takes and the time there. For 'how far is ...', 'where in the world is ...', their trips on the globe, or the news from a country. Only straight distances and flights: how long a drive takes is leave. target: the town or country, with the country after a comma if it could be another (Tripoli, Lebanon); empty for trips or globe. text: far, where, news (of that country), trips, or globe (just the world). to: the place it is measured from, or empty for where they are. It answers by itself, so leave say empty.",
     "mission": "Plan something of the user's own that is bigger than one errand, with your whole display as its board: a map, a timeline, a budget and the jobs, which you work through live in the background. For a trip, a holiday, a weekend away, a party or an event they want planned ('plan my Aqaba trip', 'mission mode: my birthday'), and to add to or change a mission that is there. Only when they want it planned: a trip they merely tell you about is trip, and a job to be done while they are away is errand. It books and pays for nothing. target: start, add (more to do or something to change in the one there is), show, close, status, stop, pause or resume. text: for start and add, the whole request in the user's own words, with the days, the money and the people they said. It asks what it needs by itself, so leave say empty.",
     "take_correction": "Learn from the user correcting you: how they want something done, said or shown from now on, or what you are to stop doing for good ('I'd like the lights warmer whenever I study', 'that should have been my other account, as always'). Only when it is meant to last, never for a change to what is being done now, and not for a routine, a repeating job or a reminder. It reads what they said by itself and answers by itself, so leave all fields and say empty.",
@@ -171,9 +174,11 @@ MESSAGE_TOOLS = {"message"}  # needs messages switched on
 CHAT_TOOLS = {"whatsapp_read", "whatsapp_alerts"}  # needs reading WhatsApp switched on
 PICTURE_TOOLS = {"pictures"}  # needs pictures.py switched on, and the HUD
 PODCAST_TOOLS = {"podcast"}  # needs podcast.py switched on
+PALACE_TOOLS = {"memory_palace"}  # needs palace.py switched on, and the HUD
 GADGET_TOOLS = {"little_tool"}  # needs gadgets.py switched on, and the HUD
 LAB_TOOLS = {"physics_lab"}  # needs the lab switched on, and the HUD
 DESIGN_TOOLS = {"design_3d"}  # needs workshop.py switched on, and the HUD
+DREAM_TOOLS = {"dream_world"}  # needs dream.py switched on, and the HUD
 SOLID_TOOLS = {"model_3d"}  # needs solids.py switched on, and the HUD
 GLOBE_TOOLS = {"globe"}  # needs globe.py switched on
 MISSION_TOOLS = {"mission"}  # needs missions.py, so Claude
@@ -201,7 +206,7 @@ _WHOLE = re.compile(r"\b(cancel|stop|abort|forget|never ?mind|nothing|everything
 # Apps where Enter only starts a new line. Anywhere else it may send what was typed.
 EDITORS = re.compile(r"\b(notepad|word|excel|powerpoint|onenote|code|vs code|vscode|visual studio code|wordpad|notes)\b", re.I)
 # How these went is only known once Outlook has been asked, so the plan's own line isn't spoken.
-OUTCOME_TOOLS = {"find_cheaper", "podcast", "physics_lab", "when_happens", "inbox_sort", "person_brief", "little_tool", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "edit_media", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "design_3d", "globe", "mission", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
+OUTCOME_TOOLS = {"find_cheaper", "podcast", "memory_palace", "physics_lab", "dream_world", "when_happens", "inbox_sort", "person_brief", "little_tool", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "lights", "make_playlist", "shown_task", "file_job", "edit_media", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "design_3d", "globe", "mission", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
 TAKE_CONTROL = re.compile(r"(?:take over|(?:take|get)(?: (?:full|complete|total))? control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:can you|are you able to|are you allowed to|do you have permission to) (?:fully )?(?:control|use|take control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:do you have|have you got) (?:full |complete )?control of (?:my |the |this )?(?:pc|computer|laptop|mac)")
@@ -384,6 +389,7 @@ class Pending:
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
 
 
+@cleaned
 def tidy(text: str) -> str:
     """The request without "Hey Jarvis", politeness and end punctuation. Keeps capitals."""
     t = re.sub(r"^(hey |ok |okay )?jarvis[,.!]?\s*", "", text.strip(), flags=re.IGNORECASE)
@@ -412,6 +418,7 @@ _RUN_OFF = re.compile(
 _TWICE = re.compile(r"^(\w+(?: [\w']+)+)(?:[.,!?]+ \1)+[.,!?]*$", re.I)  # "Stop my music. Stop my music."
 
 
+@cleaned
 def plain(text: str) -> str:
     """The request without the run-up, hesitations and pleasantries of real speech. Keeps capitals."""
     t = re.sub(r"\b(?:uh+|um+|erm)\b[,.]?\s*", "", text.strip().replace("’", "'"), flags=re.I)
@@ -599,7 +606,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
                    earlier=(), signature: str = "", undone: str = "", weather: str = "", school: bool = False, hand_in: bool = False,
                    profiles: str = "", files: bool = True, sound: str | None = None,
                    windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, inbox: bool = False, people: bool = False, gather: bool = False, answers: bool = False, health: bool = False, memory: str = "", deeds: str = "",
-                   later: str | None = None, orders: bool = False, trackers: str | None = None, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None, making: str | None = None, workshop: str | None = None, lab: str | None = None, gadgets: str | None = None, podcasts: str | None = None,
+                   later: str | None = None, orders: bool = False, trackers: str | None = None, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None, making: str | None = None, workshop: str | None = None, lab: str | None = None, dreams: str | None = None, gadgets: str | None = None, podcasts: str | None = None, palaces: str | None = None,
                    repeats: str | None = None, one_jobs: str | None = None, reactions: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, deals: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, file_moves: bool = False, looks: bool = False, lights: bool = False, other: str = "", shown: str = "", corrections: bool = False, errands: str | None = None, missions: str | None = None, watching: bool = False, progress: str = "", features=None, aside: bool = False, timers: str = "", own_jobs: str = "") -> str:
     """aside: Jarvis has a monitor of his own (own_monitor.py). recent: the email Jarvis has just written, still being talked about. gone: it has been sent.
     display: what is on the HUD now (None: there is no HUD). projects: names of the user's Claude projects.
@@ -608,7 +615,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
     sound: the user's speakers and headphones, and the one in use (None: sound can't be moved).
     trips: the trips the user has planned (None: trips are switched off).
     research: what is being looked into, and the reports there are (None: research is switched off).
-    vaults: the vaults he has made for them (None: that is switched off). making: the files, the same way. workshop: what he has designed with them. lab: the experiments, and the one that is up. gadgets: the little tools. podcasts: the episodes, the same way.
+    vaults: the vaults he has made for them (None: that is switched off). making: the files, the same way. workshop: what he has designed with them. lab: the experiments, and the one that is up. dreams: the worlds there are, the same way. gadgets: the little tools. podcasts: the episodes, the same way. palaces: the memory palaces.
     skills: the user's own Claude skills, by name (None: there is no Claude, or they are switched off).
     plugins: their ChatGPT plugins, the same way.
     repeats: the jobs they have set to repeat, or that this is one of them (None: that is switched off).
@@ -630,14 +637,16 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
           and (projects or k not in PROJECT_TOOLS) and (school or k not in SCHOOL_TOOLS) and (hand_in or k not in HAND_IN_TOOLS)
           and (files or k not in ("open_file", "email_attach")) and (file_jobs or k not in ("file_job", "edit_media")) and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (inbox or k not in INBOX_TOOLS) and (people or k not in PEOPLE_TOOLS) and (gather or k not in GATHER_TOOLS) and (answers or k not in ANSWER_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
           and (health or k not in HEALTH_TOOLS) and (trips is not None or k != "trip") and (leaving or k != "leave") and (orders or k != "orders") and (trackers is not None or k != "track") and (reading or k != "read_aloud")
-          and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (errands is not None or k != "errand") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (making is not None or k != "make_file") and (gadgets is not None or k not in GADGET_TOOLS) and (podcasts is not None or k not in PODCAST_TOOLS) and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS or one_jobs is not None and k == "do_later") and (one_jobs is not None or k not in ONE_JOB_TOOLS) and (reactions is not None or k not in REACTION_TOOLS) and (corrections or k not in CORRECTION_TOOLS) and (pages or k not in PAGE_TOOLS) and (deals or k not in DEAL_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (workshop is not None or k not in DESIGN_TOOLS) and (lab is not None or k not in LAB_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (missions is not None or k not in MISSION_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (own_jobs or k not in OWN_JOB_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
+          and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (errands is not None or k != "errand") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (making is not None or k != "make_file") and (gadgets is not None or k not in GADGET_TOOLS) and (podcasts is not None or k not in PODCAST_TOOLS) and (palaces is not None or k not in PALACE_TOOLS) and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS or one_jobs is not None and k == "do_later") and (one_jobs is not None or k not in ONE_JOB_TOOLS) and (reactions is not None or k not in REACTION_TOOLS) and (corrections or k not in CORRECTION_TOOLS) and (pages or k not in PAGE_TOOLS) and (deals or k not in DEAL_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (workshop is not None or k not in DESIGN_TOOLS) and (lab is not None or k not in LAB_TOOLS) and (dreams is not None or k not in DREAM_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (missions is not None or k not in MISSION_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (own_jobs or k not in OWN_JOB_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
         *([f"The other computer, for other_computer: {other}."] if other else []),
         *([f"What the user has shown you how to do, for shown_task: {shown}."] if shown else []),
         *([f"The user's lists, for track: {trackers}."] if trackers else []),
         *([f"The missions there are, for mission: {missions}."] if missions else []),
         *([f"The user's little tools, for little_tool: {gadgets}."] if gadgets else []),
         *([f"For podcast: {podcasts}"] if podcasts else []),
+        *([f"The user's memory palaces, for memory_palace: {palaces}."] if palaces else []),
         *([f"Experiments, for physics_lab: {lab}"] if lab else []),
+        *([f"Worlds, for dream_world: {dreams}."] if dreams else []),
         *([f"The user's designs, for design_3d: {workshop}."] if workshop else []),
         "",
         "Rules:",
@@ -905,9 +914,11 @@ class ActionRunner:
         self.solids = None  # a Solids (solids.py), likewise
         self.workshop = None  # a Workshop (workshop.py), likewise
         self.lab = None  # a Lab (lab/), likewise
+        self.dreams = None  # a Dreams (dream.py), likewise
         self.globe = None  # a Globe (globe.py), likewise
         self.gadgets = None  # a Gadgets (gadgets.py), likewise
         self.podcasts = None  # a Podcasts (podcast.py), likewise
+        self.palaces = None  # a Palaces (palace.py), likewise
         self.deals = None  # a Deals (deals.py), likewise
         self.playlists = None  # a PlaylistMaker (playlist_maker.py), likewise
         self.file_jobs = None  # a FileJobs (file_jobs.py), set by Brain
@@ -2346,6 +2357,10 @@ class ActionRunner:
             if self.solids is None:
                 raise ActionError("Showing things in 3D is switched off in my settings.")
             return "data", self.solids.act(a.target, a.text)
+        if t == "dream_world":
+            if self.dreams is None:
+                raise ActionError("Building worlds is switched off in my settings.")
+            return "data", self.dreams.act(a.target, a.text)
         if t == "little_tool":
             if self.gadgets is None:
                 raise ActionError("Building little tools is switched off in my settings.")
@@ -2367,6 +2382,13 @@ class ActionRunner:
                 return "data", self.podcasts.act(a.target, a.text, str(a.count or ""), just=self.brain.just_read if self.brain else None)
             except ValueError as e:
                 raise ActionError("I didn't catch what to do with that episode.") from e
+        if t == "memory_palace":
+            if self.palaces is None:
+                raise ActionError("Building memory palaces is switched off in my settings.")
+            try:
+                return "data", self.palaces.act(a.target, a.text, int(a.count or 0))
+            except ValueError as e:
+                raise ActionError("I didn't catch what to do with that palace.") from e
         if t == "design_3d":
             if self.workshop is None:
                 raise ActionError("My workshop is switched off in my settings.")

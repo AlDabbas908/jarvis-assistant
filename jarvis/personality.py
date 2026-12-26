@@ -7,6 +7,7 @@ from collections import deque
 from datetime import datetime
 
 from .commands import ANOTHER_STEP
+from .request_words import cleaned
 from .weather_advice import advise, local_now, rain_time
 
 # Lines starting with "~" are the witty ones. They are used only now and then
@@ -220,6 +221,7 @@ def part_of_day(now: datetime | None = None) -> str:
     return "Good morning" if h < 12 else "Good afternoon" if h < 18 else "Good evening"
 
 
+@cleaned
 def normalize(text: str) -> str:
     text = re.sub(r"^(hey |ok |okay )?jarvis[,.!]?\s*", "", text.strip().lower())
     text = re.sub(r"[^\w\s']", " ", text)

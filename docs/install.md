@@ -205,3 +205,64 @@ window. He never comes up over a game, a film or a presentation: his window open
   There, Control Command F takes the place of F11.
 
 An icon from before starts using this by itself the next time he starts. The artwork is made by `tools/icon.py`.
+
+## Always there
+
+**With the computer.** Off until you ask: "**start with my computer**" (or the switch in his settings, under About), and "don't start with
+my computer" ends it. He then starts quietly when you sign in to the computer, with no window and no entrance, and hears "Hey Jarvis" as usual;
+his icon opens his window. `window: true` under `always:` in `config.yaml` has him come with his window instead. On Windows he is in Task
+Manager's list of startup apps, on a Mac under Login Items in System Settings, and you can switch him off there too.
+
+**After an error.** If he stops because of an error, he starts again by himself a moment later, says so when you're there, and says what was cut off:
+"I stopped unexpectedly, sir, and I'm back. I was cut off at "what's due tomorrow"." "**Try again**" does it. He does nothing again by himself, and if
+it may have sent, moved or bought something, he tells you to look first and "try again" isn't offered. "**Did you crash?**" and "what was cut off?" say it again.
+
+- **He doesn't go round in circles.** He waits longer each time, and after the fourth time in half an hour he stays closed, with the reason in
+  `logs/why-he-stopped.txt`. If he fails before he is up, he doesn't try again at all.
+- "Goodbye", ending him in Task Manager or with Force Quit, and shutting down the computer are no errors: he stays closed. `come_back: false` under `always:` turns it off.
+- What you ask is in `workspace/.jarvis_doing.json` only until it is answered.
+
+**The morning check.** Once each morning, from 7:00, he looks whether WhatsApp, Toddle, Outlook, Spotify, ChatGPT and Claude are still signed
+in, as far as you use them. He says nothing if they are. If not: "WhatsApp has unlinked, sir. Everything else works." and what to do about it, once, and
+again after a week. He looks in the background, not while you play, and what merely didn't load he tries again before he says anything. It opens no chat or
+email and asks no model anything. "**Check my sign-ins**" does it now and tells you either way, "what did the morning check find?" says it again, and
+"stop the morning check" ends it. The hour is under `morning_check:`.
+
+**The self-test.** Once a night, when nobody has touched the computer for 20 minutes and it is plugged in, he tries himself out and tells you in the
+morning what is broken, once, and again after a week. "**Test yourself**" does it now, "**how did your self-test go?**" shows the whole list, and "stop testing yourself at night" ends it.
+
+- **For real:** some 35 things that nobody notices. He looks up the weather, a song's words and a picture, reads the list of your emails, chats and lessons without opening one, works out his voice
+  without playing it and listens to that, opens his own screen in a Chrome nobody sees, and makes a document, a PDF, a film and a 3D part that he throws away.
+- **In a sealed copy of him:** every example in his guide, over 500. The copy can't reach the internet, your apps or your files, so this shows errors in his own code, and nothing about the apps behind them.
+- **Never by himself:** anything that sends, plays, clicks, types, prints, deletes or buys, your microphone and your camera. The list says so too.
+- What he reads of yours on the way is only counted, and none of it is kept. He stops when you come back. ChatGPT and Claude get one tiny question each.
+- An error in his own code goes to "fix yourself", which asks you first, as always.
+
+## Putting himself right
+
+When something in his own code fails, Jarvis looks for the cause while you're away and has a tested fix waiting for your yes. The first time it happens he asks
+whether he may do that at night from then on; it uses some of your Claude plan, and he needs Claude for it: ChatGPT's helper could run commands before anybody has looked. "**Fix yourself**" does it at once, and "fix that yourself tonight" once you've left.
+
+| Say | What happens |
+|---|---|
+| "Fix yourself", "fix that yourself tonight" | He looks into the last error in his code, now or once you've left the computer |
+| "Fix yourself at night", "stop fixing yourself at night" | Whether he does it by himself. Also in his settings, under Notifications |
+| "Show me your fix", "put your fix in", "drop your fix" | What went wrong, what is different, how it was tested and every line. Then yes or no |
+| "Take your fix out" | Back to how he was before it, the last one first |
+| "What have you fixed in yourself?", "how's your fix going?" | Where he is with it |
+| "Pass your fix on" | Gives it to your Jarvis project, or offers it on the public GitHub page after another yes |
+
+- **When.** At night (the quiet hours under `headsup:`) once the computer has been left alone for 20 minutes, or by day after an hour and a half, for errors of an earlier day. Only while it is
+  on, plugged in and awake, and not in a game. When you come back he waits with the next step until you've gone. At most two errors a night, and at most two nights on the same one.
+- **Which errors.** Ones in his own code, where Python itself says something is wrong. A wrong answer, a misheard word or a program that isn't there is no such error: "report this" is for those.
+  One that may come from another program has to happen twice.
+- **He is told only where it went wrong.** The kind of error, and the files, functions and lines it came through, checked against his own code. Not what you said, what he answered or read, nor
+  the words of the error unless they are Python's own. So an email or a web page can't talk him into changing himself.
+- **How it is tested.** In a copy: a new test has to make the same error happen without the change and pass with it, and the tests that have to do with those files may find nothing new.
+- **What a fix may not do.** Touch how he is updated, what is sent, what he asks you first or these rules; start programs, reach the network, open files or keys where he didn't before; or grow beyond
+  80 lines in three files. A program checks that before anything runs. Nor may it change a function that sends, asks, opens or starts something.
+- **The tests are shut in.** They run what a model wrote before you've seen it, so Python refuses them the network and anything outside the copy; the new test can't start programs or read your files either.
+- **Nothing goes in without your yes**, given at this computer; "always allow" doesn't cover it. If he doesn't start with it, he takes it out again by himself.
+- **An update replaces it.** The new version's own files go in, and if the error is still there he starts again. So pass a good fix on.
+
+Turn it off, or change the model, under `fixes:` in `config.yaml`.

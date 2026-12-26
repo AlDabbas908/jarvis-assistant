@@ -42,6 +42,7 @@ class Window:
     maximised: bool = False
     resizable: bool = True
     on_top: bool = False  # always on top, such as picture in picture
+    pid: int = 0
 
 
 @dataclass
@@ -210,9 +211,12 @@ class Desktop:
                 display = exe in BROWSERS and is_display(title)
                 if pid == os.getpid() or exe is None or own not in (None, display) or title.startswith("Jarvis at work"):
                     return
-                found.append(Window(window, title, exe, path, self._seen(window), bool(win32gui.IsIconic(window)),
-                                    win32gui.GetWindowPlacement(window)[1] == win32con.SW_SHOWMAXIMIZED,
-                                    bool(looks & win32con.WS_THICKFRAME), bool(extra & win32con.WS_EX_TOPMOST)))
+                flags, show, _, _, normal = win32gui.GetWindowPlacement(window)
+                small = bool(win32gui.IsIconic(window))
+                # Iconic windows can report a rectangle at -32000 instead of their place on the monitor.
+                found.append(Window(window, title, exe, path, tuple(normal) if small else self._seen(window), small,
+                                    show == win32con.SW_SHOWMAXIMIZED or small and bool(flags & 2),
+                                    bool(looks & win32con.WS_THICKFRAME), bool(extra & win32con.WS_EX_TOPMOST), pid))
             win32gui.EnumWindows(look, None)
         return found
 
@@ -327,6 +331,15 @@ class Desktop:
 
         _to_front(window)
 
+    def restore_focus(self, window: int):
+        """Ask for the keyboard without the Alt key used when switching apps by voice."""
+        import win32gui
+
+        try:
+            win32gui.SetForegroundWindow(window)
+        except win32gui.error:
+            pass  # the caller checks which window actually got it
+
     # ---------- putting back ----------
     def snapshot(self, own: bool = False) -> list[tuple]:
         """Where every window is, back to front, for put_back. own: Jarvis's display too."""
@@ -381,7 +394,7 @@ class Desktop:
 
         The browser's own buttons and bars are walked, never the page itself: reading into that makes the browser keep
         a description of every page for good, which slows it down."""
-        if w.exe not in BROWSERS or w.minimised:
+        if w.exe not in BROWSERS:
             return None
         try:
             u, m, root = self._browser_window(w.id)

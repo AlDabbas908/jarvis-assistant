@@ -9,7 +9,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from ..actions.front_text import Found, FrontText, file_text, name_of
-from ..aloud_text import Node, page_parts
+from ..aloud_text import Node
 from . import native
 from .reach import Element
 
@@ -102,7 +102,8 @@ class MacFrontText(FrontText):
         best: list = []
         pages = [e for e in top.inside(400) if e.role == "AXWebArea"][:6] or [e for e in top.inside(400) if e.role == "AXTextArea"][:3]
         for e in pages:
-            parts = [("", e.text)] if e.role == "AXTextArea" and e.text.strip() else page_parts(node(e, [6000]))
+            left = [6000]
+            parts = [("", e.text)] if e.role == "AXTextArea" and e.text.strip() else self.shape(node(e, left))
             if sum(len(p[1]) for p in parts) > sum(len(p[1]) for p in best):
-                best = parts
+                best, self.cut = parts, left[0] <= 0
         return best

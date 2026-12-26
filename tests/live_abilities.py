@@ -19,6 +19,7 @@ import sys
 import time
 from contextlib import redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,9 +34,10 @@ ASKED = [  # (feature, what is said). Several may do where two features serve it
     ("heavens", "is there a planet up there I could see from the garden right now"), ("chess", "fancy a board game, the one with the kings and queens"),
     ("ultron", "let the evil robot from the second film have a go"), ("ultron", "do you have an Ultron thing"), ("sharing", "make it so you know the same stuff on my laptop as you do here"),
     ("sharing", "do both of my computers have the same memory of me"), ("friends", "can you sort out with my mate's Jarvis when we're both around"), ("other_computer", "get Chrome up over on the MacBook"), ("other_computer", "can you do stuff on my Mac from here"),
-    ("week", "give me that little film of how my week went"), ("my_day", "how many hours did I waste on YouTube so far today"), ("party", "make the place look like a disco"), ("house_party", "do the thing from the third film where every screen and light in the room joins in"),
+    ("week", "give me that little film of how my week went"), ("my_day", "how many hours did I waste on YouTube so far today"), ("party", "make the place look like a disco"), ("guard", "I'm popping out, see that nobody gets at this machine"), ("house_party", "do the thing from the third film where every screen and light in the room joins in"),
     ("cite", "I need the bibliography entry for this website"), ("word_count", "is my essay too long, how long is it"), ("school_bag", "what should be in my backpack tomorrow"),
     ("council", "I can't make my mind up, let the three of you argue it out for me"), ("debate", "take the opposite side to me on whether homework should exist"), ("speaking_partner", "my Italian is getting rusty, could you keep me talking in it for a while and catch my mistakes"), ("present", "I've got to give a speech in class, can I run it by you out loud first"), ("quiz", "test my knowledge of ionic bonding, one question at a time"),
+    ("memory_palace", "I can never keep the steps of glycolysis in my head, put them somewhere I can walk around in"),
     ("podcast", "I have a long drive tomorrow, get me something to listen to on osmosis out of my own notes"), ("interpreting", "sit between me and my Spanish neighbour and pass on what each of us says"), ("lesson", "sit in on this physics class and write it up for me"),
     ("discord_call", "me and the boys are in voice on Discord, come hang out with us"), ("captions", "can you write what you say on top of my game"), ("game_mode", "I'm about to play so keep it down and don't bother me"), ("clip", "save what just happened in the game"), ("reel", "do one of those edits with my best goals from this week"), ("replay", "watch my last goal back with me and tell me where I messed up"),
     ("recording", "film what I'm doing on the screen for a minute"), ("needs", "is there anything I'm supposed to be dealing with"), ("wrap_up", "I'm off to sleep soon, anything I should know"),
@@ -48,7 +50,7 @@ ASKED = [  # (feature, what is said). Several may do where two features serve it
     ("reports", "something's broken in you and I want to let the developers know"), ("project_screen", "bring up the Jarvis project so I can see its threads"), ("helpers", "is anything still running in the background"),
     ("show", "my friend is here, impress them"), ("fullscreen", "take up the whole monitor"), ("easy", "I can't read this, the letters are tiny on your screen"), ("figure", "get up on your feet"),
     ("orb", "that little ball in the corner is annoying, make it go away"), ("wallpaper", "could you live on my desktop background"), ("gestures", "I want to wave at you to make you stop"),
-    ("missed", "I didn't catch that line in the film, what was it"), ("usage", "how close am I to running out of Claude"), ("trouble", "is something wrong with you today"), ("settings", "where do I change your options"),
+    ("missed", "I didn't catch that line in the film, what was it"), ("rewind", "I closed something a while ago, can you bring back what my display had on it"), ("usage", "how close am I to running out of Claude"), ("trouble", "is something wrong with you today"), ("settings", "where do I change your options"),
     ("setup", "take me through the first-time configuration once more"), ("undo", "whoops, take back what you just did"), ("lights", "kill the RGB"), ("globe", "what's the distance from here to Tokyo"),
     ("physics_lab", "I'd like to watch what a plank does when somebody heavy stands in the middle of it"), ("design_3d", "my earbuds keep rolling off the desk, could we come up with something for them that I can print"), ("little_tool", "I keep having to work out what I need in my finals, could I have something on screen for that"), ("model_3d", "I want to see the inside of an engine that I can spin round"), ("pictures", "I've never seen Petra, what's it like to look at"), ("lyrics", "put up the words so I can sing along"),
     ("make_playlist", "put together an hour of calm stuff for revising"), ("email_alerts", "let me know the moment my economics teacher writes to me by email"), ("deals", "I bet some other shop sells these headphones for less money, go and see"), ("page_watch", "keep an eye on this shop page until it's under fifty"),
@@ -94,7 +96,7 @@ def tried(job, folder: Path, monkeypatch) -> tuple[bool, str]:
     began = time.monotonic()
     try:
         with redirect_stdout(io.StringIO()):
-            jarvis = test_guide.everything.__wrapped__(folder, monkeypatch)
+            jarvis = test_guide.everything.__wrapped__(folder, monkeypatch, SimpleNamespace(addfinalizer=lambda close: None))
             vars(jarvis.services).pop("ask", None)  # the real one again
             if not CHATGPT:
                 found = Path.home() / ".local/bin/claude.exe"

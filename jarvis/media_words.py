@@ -230,6 +230,10 @@ def understand(text: str, *, with_media=None):
         edits.append(edit)
     if not edits:
         return None
+    # "Make it 6:30" after an alarm or a meeting is a new time, not a length to cut a video to.
+    retimed = len(edits) == 1 and edits[0][0] == "first" and re.search(r"\bmake (?:it|that) ", said) and not re.search(r"\blong\b", said) and not _MEDIA.search(said)
+    if retimed and re.search(r"\d:\d\d|minute|\bmin\b", said):
+        return None
     if len(edits) == 1:
         op = edits[0][0]
         if op in ("sound", "smaller") and not _TARGET.search(said) and not said.startswith("keep the sound"):
@@ -239,4 +243,4 @@ def understand(text: str, *, with_media=None):
         if op == "smaller" and not re.match(r"make ", said):
             return None  # existing shrink-to-size jobs, including "shrink this video"
     sure = len(edits) > 1 or bool(_MEDIA.search(said)) or (edits[0][0] == "background" or bool(_TARGET.search(said))) and edits[0][0] not in ("sound", "speed", "smaller", "brightness", "warmth", "contrast")
-    return Action("edit_media", target, json.dumps(edits, separators=(",", ":"))), sure
+    return Action("edit_media", target, json.dumps(edits, separators=(",", ":"))), sure and not retimed  # then only with a video selected

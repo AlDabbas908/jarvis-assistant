@@ -147,7 +147,7 @@ const Deep = (() => {
 
   /* How much of it there is now: all, less behind the notes as stars and song words, none where something else has the window. */
   function wanted() {
-    if (hud.stage.space === false || hud.game || party.on || inFilm() || document.body.classList.contains("dead") || document.querySelector(".night")) return 0;
+    if (hud.stage.space === false || Place.flying() || hud.game || party.on || inFilm() || document.body.classList.contains("dead") || document.querySelector(".night")) return 0;
     if (core.fell) return 0.25;
     if (core.enter && !core.enter.hit) return core.enter.mend ? 0.2 : 0;  // he brings it with him
     return hud.stage.sky ? 0.3 : lyricsUp() ? 0.55 : hud.state === "offline" ? 0.5 : 1;

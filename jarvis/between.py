@@ -77,9 +77,7 @@ _BEGIN = (rf"(?:(?:be|act as|work as|become) (?:my |our |the |an? )?(?:live |per
           rf"translation mode|live translation)|(?:the )?live (?:{_JOB}|interpreting|translating|interpretation|translation)|(?:(?:open|enter|go into) )?(?:{_JOB}|interpretation|interpreting) mode|interpreting|interpret live)")
 _OURS = r"(?:interpret (?:our|this|the|a|my)|translate our) (?:conversation|talk|chat|discussion)|(?:interpret|translate) (?:everything |what )?(?:we|he|she|they|each of us|both of us)(?: both|'re|'s| are| is)? (?:say|says|saying)"
 _HELP = rf"help (?:me|us) (?:to )?(?:talk|speak|chat|communicate|understand)(?: (?:to|with|each other|one another|{_WHOM}))*"
-_ASKS = re.compile(rf"(?:{_BEGIN}|{_OURS}){_TAIL}")
-_VERB = re.compile(rf"(?:interpret|translate){_TAIL}")
-_HELPS = re.compile(rf"{_HELP}{_TAIL}")
+_ASKS = re.compile(rf"(?:(?P<job>{_BEGIN}|{_OURS})|(?P<help>{_HELP})|(?P<verb>interpret|translate)){_TAIL}")
 _FOR_TWO = re.compile(rf"\b(?:between|for (?:both of |the two of |all of )?us|for me and|for {_WHOM} and|speaks?|talks?|understands?)\b")
 _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|yo|so|please|now|right|jarvis|friday|ultron|can you|could you|would you|will you|you can|i need you to|i want you to|i'd like you to|"
                      r"let's|go ahead and|would you mind|do you mind) )+|(?: (?:please|jarvis|friday|ultron|for me please|thanks|thank you|now|would you|will you|could you))+$")
@@ -103,11 +101,14 @@ def starts(text: str) -> list[str] | None:
     name = re.escape(_bare(known_as.name()))
     t = re.sub(rf"^(?:(?:hey|hi|ok|okay|yo) )?{name} | {name}$", "", t)
     t = _POLITE.sub("", _POLITE.sub("", t))
-    if _ASKS.fullmatch(t):
+    match = _ASKS.fullmatch(t)
+    if not match:
+        return None
+    if match["job"]:
         return _named(t)
-    if _HELPS.fullmatch(t) and re.search(rf"\b(?:speaks|talks|understands|knows|they (?:only |just |mostly )?speak) (?:only |just )?{_LANG}", t):
+    if match["help"] and re.search(rf"\b(?:speaks|talks|understands|knows|they (?:only |just |mostly )?speak) (?:only |just )?{_LANG}", t):
         return _named(t)
-    if _VERB.fullmatch(t) and (_FOR_TWO.search(t) or t.startswith("interpret ") and (_named(t) or re.search(r"\bfor\b", t))):
+    if match["verb"] and (_FOR_TWO.search(t) or t.startswith("interpret ") and (_named(t) or re.search(r"\bfor\b", t))):
         return _named(t)
     return None
 

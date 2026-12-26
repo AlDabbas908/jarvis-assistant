@@ -473,6 +473,19 @@ def _solid(t: Bench):
         p.fine()
 
 
+def _place(t: Bench):
+    with _Page(t) as p:
+        p.page.call("Emulation.setDeviceMetricsOverride", width=320, height=240, deviceScaleFactor=1, mobile=False)
+        p.page.ws.settimeout(60)
+        p.open("?demo=dream")
+        if not p.until("document.createElement('canvas').getContext('webgl2')", 10):
+            raise Unsure("a Chrome nobody sees can't draw in 3D here")
+        if not p.until("typeof Place !== 'undefined' && Place.up() && Place.now.wave > 60", 90):
+            p.fine()
+            raise Unsure("it wasn't drawn in a minute and a half")
+        p.fine()
+
+
 _TOOL = {"body": '<p id="said">Ready</p><button id="go" type="button">Count</button>', "css": "p{font-size:1.2rem}",
          "js": 'const said = document.getElementById("said"); let n = 0;\nfunction press() { n += 1; said.textContent = `Counted to ${n}`; }\n'
                'document.getElementById("go").addEventListener("click", press);\nfunction check() { press(); return said.textContent === "Counted to 1" ? "" : "it does not count"; }'}
@@ -659,6 +672,7 @@ TRIALS = (
     Trial("wake", "waking to my name", (), _wake),
     Trial("hud", "my screen", ("display", "show"), _hud, seconds=180),
     Trial("solid", "things in 3D", ("model_3d",), _solid, seconds=150),
+    Trial("place", "worlds to fly through", ("dream_world",), _place, seconds=180),
     Trial("tool", "little tools", ("little_tool",), _tool, seconds=120),
     Trial("documents", "making documents", ("make_file",), _documents),
     Trial("pdfs", "joining PDFs", ("file_job",), _pdfs),

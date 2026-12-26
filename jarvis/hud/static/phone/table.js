@@ -20,7 +20,7 @@ window.Table = (() => {
     if (c.model) return { mid: c.model.mid, size: c.model.size, loose: c.model.loose, units: c.model.parts.map((p) => { const s = Solid.strokes(p.shapes); return { ...p, tone: undefined, pts: some(s, Solid.SIZE), subs: [{ mesh: paint.load(s), tone: p.tone }] }; }) };
     const d = c.design, units = Solid.design(d).map((p) => {
       const pts = some(p.points, 6), b = box(pts.length ? pts : [NONE]);
-      return { name: p.name, does: "", apart: p.apart, mid: b.map(([a, z]) => (a + z) / 2), pts, subs: p.parts.map((q) => ({ tone: q.tone, mesh: q.lines.length ? paint.load(q.lines) : null, skin: q.faces.length ? paint.surface(p.points, q.faces) : null })) };
+      return { name: p.name, does: "", apart: p.apart, mid: b.map(([a, z]) => (a + z) / 2), pts, subs: p.parts.map((q) => ({ tone: q.tone, mesh: q.lines.length ? paint.load(q.lines) : null, skin: q.faces.length ? paint.surface(p.points, q.faces, p.paint) : null })) };
     });
     const spread = box(units.flatMap((u) => u.pts.map((q) => q.map((v, i) => v + u.apart[i])))), size = Math.hypot(...d.size) / 2 / d.unit;
     return { mid: NONE, size, units, loose: units.length > 1 ? { mid: spread.map(([a, z]) => (a + z) / 2), size: Math.max(size, Math.hypot(...spread.map(([a, z]) => z - a)) / 2) } : { mid: NONE, size } };
@@ -330,7 +330,7 @@ window.Table = (() => {
   }
 
   return {
-    put, told, start, leave, get open() { return open; },
+    put, can, told, start, leave, get open() { return open; },
     /* What goes along with a request (jarvis/holo_table.py, begin). null: this page can't be a table. */
     has: () => (!can() ? null : !open || !on || !on.id ? "-" : away ? "~" + encodeURIComponent(on.id) : [encodeURIComponent(on.id), +((goal?.apart ?? apart) > 0.5), yaw.toFixed(3), pitch.toFixed(3)].join(";")),
     get state() { return { yaw, pitch, zoom, apart, shift, lit, away, fly, id: on?.id, units: on?.units.map((u) => ({ name: u.name, pulled: u.pulled, at: seen(lens(), u, u.mid).slice(0, 2) })) }; },  // for the tests

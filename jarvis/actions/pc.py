@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from .. import my_games
+from .. import my_games, own_hand
 from . import apps as names
 from .profiles import Profiles, open_in
 
@@ -700,6 +700,7 @@ def _send(inputs):
     import ctypes
 
     arr = (_INPUT * len(inputs))(*inputs)
+    own_hand.moved()
     ctypes.windll.user32.SendInput(len(inputs), arr, ctypes.sizeof(_INPUT))
 
 

@@ -75,7 +75,7 @@ _COPIED = re.compile(rf"(?:connect|link|pair)(?: (?:me|us|yourself))?(?: (?:to|w
 _LIST = re.compile(rf"(?:who(?:se)?|which friends|what friends|which)(?:'s| is)?(?: {_J})? (?:are you|am i|are we|is) (?:connected|linked) (?:to|with)|(?:whose|which) {_J} (?:can you|do you) (?:talk to|reach|know|ask)|"
                    rf"(?:list|show me|show) (?:the |my )?(?:connected |friends'? )(?:{_J}|friends)", re.I)
 _LAST = re.compile(rf"(?:s|s'|friend) ({_J})[\s?!.,]*(?:(?:please|now|again)[\s?!.,]*)?$", re.I)
-_NOT_WHO = re.compile(r"(?:me|us|you|it|he|she|they|my|our|your|him|her|them|his|their|friday|ultron|google|siri|alexa|claude|chat ?gpt|(?:.* )?(?:mac(?: ?book)?|pc|computer|laptop|phone|ipad|friends?|everyone|everybody)|(?:me|us) .+)", re.I)
+_NOT_WHO = re.compile(r"(?:me|us|you|it|he|she|they|my|our|your|him|her|them|his|their|friday|ultron|google|siri|alexa|claude|chat ?gpt|(?:.* )?(?:mac(?: ?book)?|pc|computer|laptop|phone|ipad|friends?|everyone|everybody)|(?:me|us|it|him|her|them) .+|(?:the )?project\b.*)", re.I)  # "project Jarvis" is a Claude project
 _BUSY = re.compile(r"(?:(?:no|yes|just|ok|okay|please|say|tell (?:him|her|them)(?: that)?|that|well),? )*(?:i'?m|i am|i'll be) (?:busy|not free|not available|unavailable|away)(?: (?:then|all (?:week|weekend|day)))?|(?:just )?(?:say|tell (?:him|her|them)) (?:that )?(?:i can'?t|no|i'?m busy)", re.I)
 _CANT = re.compile(r"(?:(?:no|sorry|just|please),? )*(?:(?:say|tell (?:him|her|them)(?: that)?) (?:no\b|i can'?t|i'?m busy).*|i can'?t(?: make (?:it|that))?|i'?m busy(?: then)?|decline(?: it)?)", re.I)
 _CAN_DO = re.compile(r"(?:(?:say|tell (?:him|her|them)(?: that)?),? )?(?:yes|yeah|sure|ok|okay|i can|i'?m in|i'?ll be there)\b.{0,20}", re.I)

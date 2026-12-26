@@ -160,6 +160,10 @@ def _whats_open(s, v):
     s.brain.whats_open._settings("on" if v else "off")
 
 
+def _rewind(s, v):
+    s.brain.rewind.turn(v)
+
+
 def _my_voice(s, v):
     s.brain.my_voice.handle("only listen to me" if v else "listen to everyone")
 
@@ -331,7 +335,7 @@ PAGES = (
         S("messages.undo_seconds", "Time to undo a message", "After your yes, before it goes. 0 sends at once.", "slider", low=0, high=30, step=1, unit="seconds", apply=_last_moment, there=_has("actions.last_moment"),
           names=r"(?:the )?undo (?:time|seconds)"),
         S("messages.second_look", "Second look before sending", "Tells you about a missing or old file, a wrong date or the wrong person. Checked on this computer only.", default=True,
-          apply=lambda s, v: setattr(s.brain.actions.second_look, "on", v), there=_has("actions.second_look"), names=r"(?:the |my )?second (?:look|pair of eyes)"),
+          apply=lambda s, v: setattr(s.brain.actions.second_look, "on", v), there=_has("actions.second_look"), names=r"(?:(?:the|my|that) )?second (?:look|pair of eyes)(?: thing)?"),
         S("toddle.enabled", "Toddle", "Your school site. He reads it, and hands in a file when you say yes."),
         S("toddle.hand_in", "Handing in on Toddle", "He always asks first.", there=lambda s: s.value_of("toddle.enabled")),
         S("sound.music_to_speaker", "Music goes to the speaker", "Even when your headset is on.", apply=lambda s, v: setattr(s.brain.actions.sound, "music_to_speaker", v),
@@ -362,6 +366,7 @@ PAGES = (
         S("memory.learn", "Learns about you", "From what you say. Never passwords, health, money or religion.", read=lambda b: b.memory.learning, apply=lambda s, v: (setattr(s.brain.memory, "may_learn", v or s.brain.memory.may_learn), setattr(s.brain.memory, "paused", not v), s.brain.memory._save()),
           there=_has("memory")),
         S("my_voice.enabled", "Only listens to you", "Once he knows your voice, he leaves other people and the TV alone.", read=lambda b: not b.my_voice.now() < b.my_voice.anyone_until, apply=_my_voice, there=_has("my_voice")),
+        S("guard.photo", "A photo while guarding", "If someone touches this computer while I guard it. The photo stays here.", default=True, apply=lambda s, v: setattr(s.brain.guard, "photos", v), there=_has("guard")),
         S("past_conversations.enabled", "Remembers past conversations", "“What did we talk about yesterday?”", names=r"(?:remembering )?past conversations"),
         S("versions.enabled", "Older file versions", "On this computer, for your IA drafts, files I revise and anything you name. Turning this off leaves existing copies intact.",
           apply=lambda s, v: s.brain.versions.switch(v), there=_has("versions"), names=r"(?:older )?file versions"),
@@ -369,6 +374,8 @@ PAGES = (
           apply=lambda s, v: s.brain.versions.limit(v), there=_has("versions")),
         S("whats_open.enabled", "Remembers what you had open", "For “where was I?” and “where did my day go?”, and “what was that site I saw?” for a month. Never private windows. Turning it off clears it.",
           read=lambda b: not b.whats_open.off, apply=_whats_open, there=_has("whats_open")),
+        S("rewind.on", "Keeps the last hour of your screen", "For “show me what was on my screen 10 minutes ago”. In memory on this PC only. Never private windows, sign-in pages, passwords or games. Turning it off deletes it.",
+          read=lambda b: b.rewind.on, kept=_rewind, default=False, there=_has("rewind.here"), names=r"(?:the |your )?(?:screen rewind|rewind(?:ing)?(?: (?:of )?my screen)?)"),
         S("diary.write", "Keeps your diary", "A few lines about each day, written at night, to look back on. Turning it off keeps what's in it.", read=lambda b: not b.diary.off, apply=lambda s, v: s.brain.diary.set_off(not v), there=_has("diary")),
         S("copied.enabled", "Remembers what you copied", "Until the end of the day, in memory only."),
         S("debug_log.enabled", "Keeps a log", "What you asked and what he answered, for two weeks. Past conversations need it.", apply=_log, there=_has("log.enabled"), names=r"(?:the |your )?(?:debug )?log(?:s|ging)?"),
@@ -618,7 +625,9 @@ class Settings:
         return next((s for s in self._all() if s.names and self._there(s) and re.fullmatch(rf"(?:your |the )?(?:{s.names})", name)), None)
 
     def _by_name(self, t: str) -> str | None:
-        m = re.fullmatch(r"(?:turn|switch) (?P<on>on|off) (?P<name>.+)|(?:turn|switch) (?P<name2>.+) (?P<on2>on|off)", t)
+        if (m := re.fullmatch(r"stop (?:doing|using) (?P<name>.+)", t)) and (s := self._named(m["name"])) and s.kind == "switch":
+            return self._say_changed(s, False)
+        m = re.fullmatch(r"(?:turn|switch) (?:back )?(?P<on>on|off) (?P<name>.+)|(?:turn|switch) (?P<name2>.+?)(?: back)? (?P<on2>on|off)(?: again)?", t)
         if m:
             s = self._named(m["name"] or m["name2"])
             return self._say_changed(s, (m["on"] or m["on2"]) == "on") if s and s.kind == "switch" else None

@@ -31,7 +31,8 @@ At the very end of any line, after its points or words, there may be "turn A B C
 
 
 # ---------- sizes with names ----------
-_WORDS = frozenset("cut smooth box lathe tube rod plate ball ring text at size round corners radius thick high turn repeat by around x y z front back left right top".split())
+_SCAN = re.compile(r"scan_[0-9a-f]{12}")  # which one, in scan_kept.py
+_WORDS = frozenset("scan cut smooth box lathe tube rod plate ball ring text at size round corners radius thick high turn repeat by around x y z front back left right top".split())
 _DOES = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b, ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b}
 _KNOWS = {"sin": lambda v: math.sin(math.radians(v)), "cos": lambda v: math.cos(math.radians(v)), "tan": lambda v: math.tan(math.radians(v)), "sqrt": math.sqrt, "min": min, "max": max}
 
@@ -95,7 +96,7 @@ def _worked_out(line: str, sizes: dict) -> str:
         words = ":" + words
 
     def one(t: str) -> str:
-        return t if t in _WORDS or re.fullmatch(_N, t) else f"{_sum(t, sizes):.5f}".rstrip("0").rstrip(".")
+        return t if t in _WORDS or re.fullmatch(_N, t) or _SCAN.fullmatch(t) else f"{_sum(t, sizes):.5f}".rstrip("0").rstrip(".")
     return _each(head, one) + words
 
 
@@ -109,6 +110,7 @@ _FORMS = (
     ("plate", re.compile(rf"(smooth )?plate ([xyz]) at {_XYZ} thick ({_N}) ?:(.+)")),
     ("ball", re.compile(rf"ball {_XYZ} size {_XYZ}")),
     ("ring", re.compile(rf"ring ([xyz]) at {_XYZ} radius ({_N}) thick ({_N})")),
+    ("scan", re.compile(rf"scan scan_([0-9a-f]{{12}}) at {_XYZ} high ({_N})")),
     ("text", re.compile(rf"text (front|back|left|right|top) at {_XYZ} high ({_N}) thick ({_N}) ?:(.+)", re.S)),
 )
 _REPEAT = re.compile(rf"(.+?),? repeat (\d+)(?:\.0*)? (?:around ([xyz])|by {_XYZ})")
@@ -182,6 +184,9 @@ def read_shape(line: str, sizes: dict) -> dict:
         _above(line, thickness=out["thick"], radius=out["r"])
         if out["thick"] >= out["r"]:
             raise CantBuild(f"the ring in {line!r} is so thick that it has no hole")
+    elif kind == "scan":
+        out = {"scan": m[1], "at": _xyz(m, 2), "high": float(m[5])}
+        _above(line, height=out["high"])
     else:
         out = {"face": m[1], "at": _xyz(m, 2), "high": float(m[5]), "thick": float(m[6]), "text": re.sub(r"\s+", " ", m[7].replace("’", "'")).strip().upper()}
         _above(line, thickness=out["thick"])

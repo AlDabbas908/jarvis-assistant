@@ -1,0 +1,13 @@
+/* The screen as it was (rewind.js) */
+.stage[data-count] .panel[data-panel="card"] .body:has(.rewound) { max-height: none; padding: 5px; }
+.rewound { --tall: max(180px, min(58vh, 100vh - 400px)); }
+.stage:not([data-count="1"]) .rewound { --tall: max(160px, 34vh); }
+.rw-shot { display: grid; place-items: center; width: 100%; height: var(--tall); padding: 0; background: #0a0806; outline: 1px solid var(--rule); outline-offset: 4px; cursor: zoom-in; }
+.rw-shot img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; } .rw-shot span { display: none; color: var(--soft); }
+.rw-shot:focus-visible { outline: 2px solid var(--ink); }
+.rw-shot:fullscreen { height: 100vh; outline: 0; cursor: zoom-out; }
+.gone .rw-shot img { display: none; } .gone .rw-shot span { display: block; }
+.rw-line { display: flex; align-items: end; gap: 14px; margin-top: 18px; }
+.rw-line label { flex: 1; display: grid; justify-items: center; gap: 6px; min-width: 0; } .rw-line b { font-size: 22px; font-weight: 500; }
+.rw-line input { width: 100%; margin: 0; accent-color: var(--theme); cursor: pointer; }
+.rw-ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--soft); font-size: 14px; } .rw-ends small { font-size: 14px; }

@@ -90,6 +90,7 @@ const PANEL = {
       const n = c.qr.length, dark = c.qr.map((row, y) => [...row].map((on, x) => on === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "").join("")).join("");
       return { title: c.title, tool: turn, html: `<div class="scan"><svg viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Code for your phone's camera"><path d="${dark}"/></svg><div class="md">${md(c.text)}</div></div>` };
     }
+    if (c.kind === "touched") return { title: c.title, side: c.text, tool: turn, key: c.shot, html: `<div class="shot"><img src="${DEMO ? demoShot() : `/api/guard-photo?id=${encodeURIComponent(c.shot)}`}" alt="Whoever sat there"></div>` };
     if (c.kind === "walk") return Walk.card(c, turn);
     if (c.kind === "board") {
       return { title: c.title, tool: `${turn}<button class="btn" data-say="draw it again">Again</button>`, key: c.key, html: Board.html(c), after: (body) => Board.at(body, c, c.at, !c.over) };
@@ -107,10 +108,12 @@ const PANEL = {
       const v = c.items[c.at || 0], next = c.items.length > (c.at || 0) + 1 ? '<button class="btn" data-say="next video">Next video</button>' : "";
       return { title: v.title, side: v.by, tool: turn + next, html: Film.html(c), after: (body) => Film.at(body, c) };
     }
+    if (c.kind === "rewind") return { title: c.title, tool: turn, key: c.key, html: Rewound.html(c), after: (body) => Rewound.at(body, c) };
     if (c.kind === "replay") return { title: c.title, tool: turn, key: c.key, html: Replay.html(c), after: (body) => Replay.at(body, c) };
     if (c.kind === "model") return { title: c.title, tool: `${turn}<button class="btn" data-say="${c.apart ? "put it back together" : "take it apart"}">${c.apart ? "Put it together" : "Take it apart"}</button>`, html: solid.html(), after: (body) => solid.after(body) };
     if (c.kind === "design") return Workshop.card(c, turn);
     if (c.kind === "lab") return Lab.card(c, turn);
+    if (c.kind === "place") return Place.card(c, turn);
     if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
     if (c.kind === "mission") return { title: c.title, side: c.mission.when, tool: turn, html: Mission.html(c), after: (body) => Mission.after(body, c) };
     if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
@@ -202,7 +205,7 @@ function renderStage() {
   const s = hud.stage, box = $("stage"), open = s.panels, self = document.querySelector(".self"), was = self.getBoundingClientRect();
   tint(s.colour); document.body.dataset.colour = s.colour;
   if (s.colour[0] === "#") document.body.style.setProperty("--own", `rgb(${TONES[s.colour][1]})`);
-  solid.stage(s);
+  solid.stage(s); Place.stage(s);
   document.body.classList.toggle("on-mission", open.length === 1 && open[0] === "card" && !!s.card && s.card.kind === "mission");  // alone on the display it has the whole of it
   $("scene").classList.toggle("showing", open.length > 0);
   box.dataset.count = open.length;

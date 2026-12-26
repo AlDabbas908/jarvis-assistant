@@ -110,7 +110,7 @@ const Solid = (() => {
       const raw = new Int16Array(bytes(p.points)), points = new Float32Array(raw.length), tri = new Uint32Array(bytes(p.faces)), skins = d.parts.map(() => []);
       for (let i = 0; i < raw.length; i++) points[i] = raw[i] * k;
       for (let i = 0; i < tri.length; i += 4) skins[tri[i + 3]].push(tri[i], tri[i + 1], tri[i + 2]);
-      return { name: p.name, apart: p.apart, points, parts: d.parts.map((part, i) => ({ name: part.name, tone: part.tone, lines: new Float32Array(rows[i]), faces: new Uint32Array(skins[i]) })) };
+      return { name: p.name, apart: p.apart, points, paint: p.paint ? new Uint8Array(bytes(p.paint)) : null, parts: d.parts.map((part, i) => ({ name: part.name, tone: part.tone, lines: new Float32Array(rows[i]), faces: new Uint32Array(skins[i]) })) };
     });
   }
 
@@ -165,20 +165,21 @@ const Solid = (() => {
   }`;
   /* Surfaces, for what is solid (workshop.js): dark glass that catches the light at its edges and hides what is behind it. */
   const SKIN = `#version 300 es
-  layout(location=0) in vec3 a; layout(location=1) in vec3 n;
+  layout(location=0) in vec3 a; layout(location=1) in vec3 n; layout(location=2) in vec4 paint;
   uniform mat3 turn, view; uniform vec3 gone, mid; uniform vec2 centre, size; uniform float scale, reach;
-  out vec3 way; out float up;
+  out vec3 way; out float up; out vec4 own;
   void main() {
     vec3 v = view * ((turn * a + gone - mid) * scale); float near = 4.2 / (4.2 - v.z);
-    way = view * n; up = a.y; vec2 at = centre + vec2(v.x, -v.y) * near * reach;
+    way = view * n; up = a.y; own = paint; vec2 at = centre + vec2(v.x, -v.y) * near * reach;
     gl_Position = vec4(at / size * 2. - 1., clamp(1. - .5 * near, -1., 1.), 1.); gl_Position.y *= -1.;
   }`;
   const GLASS = `#version 300 es
-  precision highp float; in vec3 way; in float up; uniform vec3 body, bright; uniform float solid, glow, level; out vec4 colour;
+  precision highp float; in vec3 way; in float up; in vec4 own; uniform vec3 body, bright; uniform float solid, glow, level; out vec4 colour;
   void main() {
     if (up > level) discard;
     vec3 n = normalize(way); float rim = pow(1. - abs(n.z), 2.6), lamp = max(0., dot(n, normalize(vec3(-.45, .75, .5)))), fresh = level < 1.5 ? exp(-(level - up) * 14.) : 0.;
     vec3 shown = (body * (.05 + .26 * lamp + .42 * rim) + bright * (.09 * pow(lamp, 6.) + .55 * fresh)) * glow;
+    shown = mix(shown, (own.rgb * (.42 + .62 * lamp) + body * (.03 + .4 * rim) + bright * .55 * fresh) * min(1., glow * 1.5), own.a);  // something scanned has its own colours (scan.py)
     colour = vec4(shown, solid * max(shown.r, max(shown.g, shown.b)));
   }`;
   function mount(canvas) {
@@ -197,7 +198,7 @@ const Solid = (() => {
     if (!program) return null;
     const quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.clearColor(0, 0, 0, 0); gl.vertexAttrib4f(2, 0, 0, 0, 0);  // no colour of its own, unless a surface has them
     return {
       load(data) {
         const set = gl.createVertexArray(), buffer = gl.createBuffer();
@@ -208,15 +209,17 @@ const Solid = (() => {
         gl.bindVertexArray(null);
         return { set, buffer, count: data.length / SIZE };
       },
-      /* A surface: its points (where, which way it faces, as 16-bit numbers) and its triangles. */
-      surface(points, faces) {
+      /* A surface: its points (where, which way it faces, as 16-bit numbers), its triangles, and the colour of each point if it has its own. */
+      surface(points, faces, paint) {
         const set = gl.createVertexArray(), buffer = gl.createBuffer(), index = gl.createBuffer();
         gl.bindVertexArray(set); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
         for (let i = 0; i < 2; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12); }
+        const own = paint ? gl.createBuffer() : null;
+        if (own) { gl.bindBuffer(gl.ARRAY_BUFFER, own); gl.bufferData(gl.ARRAY_BUFFER, paint, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, 4, 0); }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW); gl.bindVertexArray(null);
-        return { set, buffer, index, count: faces.length };
+        return { set, buffer, index, own, count: faces.length };
       },
-      free(mesh) { if (mesh) { gl.deleteVertexArray(mesh.set); gl.deleteBuffer(mesh.buffer); if (mesh.index) gl.deleteBuffer(mesh.index); } },
+      free(mesh) { if (mesh) { gl.deleteVertexArray(mesh.set); gl.deleteBuffer(mesh.buffer); if (mesh.index) gl.deleteBuffer(mesh.index); if (mesh.own) gl.deleteBuffer(mesh.own); } },
       clear() { gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT); },
       /* f: what holds for all of it. each: { mesh, body, bright, glow } and, for a part, how it is posed. */
       draw(f, each) {

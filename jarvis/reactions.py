@@ -86,6 +86,8 @@ _JOB_NAMES = {"research": "research", "legion": "legion", "report": "research|fi
               "document": "file", "doc": "file", "slides": "file", "presentation": "file", "spreadsheet": "file", "sheet": "file"}
 _JOB = re.compile(rf"(?:you(?:'re| are|'ve| have)?(?: all)? (?:finish(?:ed)?|done|complete)(?: (?:with )?(?:it|that|everything|all of (?:it|that)|{_MY}(?P<who>[\w ]+?)))?|{_MY}(?P<who2>{'|'.join(_JOB_NAMES)})(?: (?:on|about|for) .+?)?(?:'s)? {_DONE})", re.I)
 _SAYS = re.compile(r"(?P<who>[\w][\w .&-]{0,40}?) (?:says?|writes?|texts?(?: me)?|messages?(?: me)?|tells me|confirms|replies|answers) (?P<about>(?:that |saying |with )?.+)|(?P<who2>[\w][\w .&-]{0,40}?) (?P<about2>(?:asks|mentions|talks about|agrees|cancels) ?.*)", re.I)
+# What "... messages ME on Discord" and "the second law says that" have after the verb: nothing a message could be about.
+_SAYS_NOTHING = re.compile(r"that|so|it|this|something|(?:(?:to )?(?:me|us))?(?: ?(?:on|over|via|through|in) (?:whats ?app|discord))?(?: ?(?:too|as well|again))?", re.I)
 _ABOUT = re.compile(r"(?P<x>.+?) (?P<about>(?:about|regarding|saying|that says|mentioning|with|to say) .+)", re.I)
 _NOBODY = re.compile(r"(?:i|you|we|it|this|that|there|something|(?:the |my |this |that )?(?:page|site|website|screen|window|app|game|terminal|timer|clock|weather|forecast|news|sign|door|light|teacher)|he|she|they|claude|chatgpt|jarvis|"
                      r"someone|somebody|anyone|anybody|everyone|everybody|people|who|what|the .+ (?:app|page|site))", re.I)
@@ -319,7 +321,7 @@ class Reactions:
             who, about = (m["who"], m["about"]) if m["who"] else (m["who2"], m["about2"])
             if who and re.fullmatch(r"(?:he|she|they)", who, re.I):
                 who = self.lately()
-            if who and not _NOBODY.fullmatch(who):
+            if who and not _NOBODY.fullmatch(who) and not _SAYS_NOTHING.fullmatch(about):
                 return Event("whatsapp", who.strip(), about if m["who2"] else f"saying {re.sub(r'^(?:that|saying|with) ', '', about, flags=re.I)}")
         return None
 

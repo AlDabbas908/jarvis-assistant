@@ -1,4 +1,5 @@
 """Every feature switched on at once: each request goes to the one it is meant for."""
+import types
 import time
 from datetime import datetime, timedelta
 
@@ -68,6 +69,8 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("turn on captions", "display: Captions are on"), ("captions off", "display: Captions are off"), ("make your text bigger", "display: Bigger"), ("high contrast", "display"), ("move less", "display"), ("show me your keyboard shortcuts", "display"),
     ("make the text bigger", "-> "), ("turn on subtitles", "subtitles"), ("turn on game captions", "gaming"), ("message Abbas on WhatsApp move less", "-> pc (a message"), ("remind me to turn on captions at 8 tonight", "reminder"), ("note this down: bigger text", "my_note"), ("make the text bigger in my essay", "-> "),
     ("party mode", "display"), ("party mode on", "display"), ("party mode off", "display"), ("stop the party", "display"),
+    ("guard my PC", "guard"), ("Jarvis, guard my computer while I'm at lunch", "guard"), ("stop guarding my PC", "guard"), ("who touched my PC?", "guard"), ("set a guard PIN", "guard"),
+    ("remind me to guard my PC at 8 tonight", "reminder"), ("message Abbas on WhatsApp guard my PC", "-> pc (a message"),
     ("House party protocol", "house_party"), ("activate the house party protocol", "house_party"), ("end the house party", "house_party"),
     ("message Abbas on WhatsApp house party protocol", "-> pc (a message"), ("remind me to start the house party protocol at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp stop the party", "-> pc (a message"), ("remind me to turn on party mode at 8 tonight", "reminder"),
@@ -140,6 +143,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("record my screen for a minute", "recording"), ("record this window", "recording"), ("record Chrome", "recording"),
     ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
     ("record this lesson", "lesson"), ("record the last minute", "clip"), ("stop recording games", "clip"),
+    ("show me what was on my screen 10 minutes ago", "rewind: I haven't"), ("keep my screen", "rewind: I'll keep"), ("keep my screen on", "quick_command keep_awake"), ("remind me in 10 minutes what was on my screen", "reminder"),
     ("what did he just say?", "missed: I haven't"), ("catch what I miss", "missed: I'm keeping"), ("listen to this film", "missed: I'm keeping"), ("what did he say?", "->"), ("play it again", "->"), ("message Abbas on WhatsApp what did he just say", "-> pc (a message"),
     ("remind me to catch what I miss at 8 tonight", "reminder"), ("listen to my physics lesson", "lesson"),
     ("cite this page", "cite"), ("message Abbas on WhatsApp to cite this page", "-> pc (a message"), ("use APA for my citations", "cite"), ("how many words is this?", "word_count"), ("how many words are in the Quran?", "->"),
@@ -457,6 +461,62 @@ def test_the_lab_among_everything_else(tmp_path, monkeypatch):
                         ("close it", "physics_lab: Gone"), ("remind me to throw a ball at 8 tonight", "reminder"), ("make me a grade calculator", "little_tool")]:
         got = owner(brain, said)
         assert got.startswith(whose) and got.startswith("physics_lab") == whose.startswith("physics_lab"), (said, got)
+
+
+def test_dream_worlds_among_everything_else(tmp_path, monkeypatch):
+    """What is said while flying is about the world, and nothing else that is said with one up is."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.dreams.stage = brain.stage
+    if brain.stage:
+        brain.stage.window = lambda what: True
+    for said, whose in [("take me to a glowing forest", "dream_world: A forest"), ("faster", "dream_world: Faster"), ("turn left", "dream_world: Left"), ("make it night", "dream_world: Lights"), ("undo that", "dream_world: Back"), ("where can I go?", "dream_world: There's"),
+                        ("take me to the great mushroom", "dream_world: The oldest"), ("go up", "dream_world: Climbing"), ("let it snow", "dream_world: Here comes"), ("land here", "dream_world: You're on"), ("show me around", "dream_world: The oldest"),
+                        ("turn it up", "quick_command volume"), ("what time is it?", ""), ("set a timer for ten minutes", ""), ("add milk to my shopping list", ""), ("turn right", "dream_world: Right"), ("add a dragon", "-> pc (something to show)"), ("build me a world where the mountains are glass", "-> pc (something to show)"),
+                        ("show me a beam with a weight on it", "physics_lab"), ("make it wood", "physics_lab"), ("take me back to the glowing forest", "dream_world: "), ("close it", "dream_world: Back to the real one"), ("make me a grade calculator", "little_tool")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and got.startswith("dream_world") == whose.startswith("dream_world"), (said, got)
+
+
+def test_what_is_new_in_1_2_0_side_by_side(tmp_path, monkeypatch):
+    """The words that several of them listen for go to the one that is up, or was just talked of."""
+    import test_rewind
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    if not brain.palaces.stage:
+        pytest.skip("no display here")
+    brain.stage.window = lambda what: True
+    brain.rewind = test_rewind.live()
+    for said, whose in [("hold my place", "held_place: I'm holding"), ("guard my PC", "guard: I'll guard"), ("it's me", "guard: I've stopped"), ("back to work", "held_place: Your windows"), ("back to work", "->"),
+                        ("take me to a glowing forest", "dream_world: A forest"), ("make it night", "dream_world"), ("undo that", "dream_world"), ("the next one", "dream_world"), ("show me around", "dream_world"), ("leave", "dream_world: Back to the real one"), ("leave", "->"),
+                        ("show me what was on my screen 10 minutes ago", "rewind: Your screen"), ("next", "rewind"), ("a minute earlier", "rewind"), ("save this for later", "explain_later: Saved"), ("explain what I saved", "-> explain_later"),
+                        ("walk me through my palace", "memory_palace"), ("next", "memory_palace"), ("show me around", "memory_palace"), ("close it", "memory_palace: Gone"), ("next", "quick_command media"),
+                        ("hold my place", "held_place: I'm holding"), ("undo that", "deeds: Your windows are back"), ("finish this", "-> finish_this"), ("scan this", "scan"), ("sort my screenshots", "screenshots"),
+                        ("hold my place", "held_place"), ("clean up my tabs", "tab_cleaner"), ("bring those tabs back", "tab_cleaner"), ("bring it all back", "held_place: Your windows"), ("clean up my windows", "windows")]:
+        got = owner(brain, said)
+        assert got.startswith(whose), (said, got)
+
+
+def test_a_palace_among_everything_else(tmp_path, monkeypatch):
+    """Walking through it, a bare "next" is the next thing; once it is shut that is Spotify's again. A test in it goes by the quiz."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    if not brain.palaces.stage:
+        pytest.skip("no display here")
+    brain.palaces.stage.window = lambda what: True
+    for said, whose in [("show me pictures of Buckingham Palace", "-> pc"), ("walk me through my palace", "memory_palace: How enzymes work"), ("next", "memory_palace"), ("what does this stand for?", "memory_palace"), ("turn it up", "quick_command volume"),
+                        ("what time is it?", ""), ("go to the melting egg", "memory_palace: "), ("close it", "memory_palace: Gone"), ("next", "quick_command"), ("quiz me on enzymes", ""), ("make me a podcast on enzymes", "podcast"), ("make me a memory palace on bonding", "memory_palace")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and got.startswith("memory_palace") == whose.startswith("memory_palace"), (said, got)
+        brain.palaces.at = max(0, brain.palaces.at)  # nobody speaks here, so nobody is led anywhere
+    brain.quiz._clear()
+    first = brain.instant("test me in my palace")
+    assert first.board and brain.quiz.asking and first.details["local"] == "memory_palace"
+    second = brain.instant("skip")
+    assert second.board and second.details["local"] == "quiz" and brain.quiz.at == 1
+    plan = types.SimpleNamespace(actions=[types.SimpleNamespace(tool="memory_palace")])  # and when it was a model that understood it
+    brain.quiz._clear()
+    said = brain.palaces.act("walk", "")
+    assert brain._planned_walk(said, plan) and brain.palaces.walk is None
+    assert brain._planned_walk(brain.palaces.act("test", ""), plan) and brain.palaces.testing() and brain._planned_walk("x", types.SimpleNamespace(actions=[])) is None
 
 
 def test_the_sky_among_everything_else(tmp_path, monkeypatch):

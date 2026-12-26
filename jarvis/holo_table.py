@@ -27,7 +27,7 @@ def angle(said, otherwise: float) -> float:
 
 
 _TABLE = r"(?:(?:my |the |your |a )?holo(?:gram|graphic)? ?table|(?:my|the|your) 3 ?d table|tony(?: stark)?'s table)"  # "a 3D table" is a table to be built
-_OPEN = re.compile(rf"(?:(?:open|show(?: me)?|bring up|start|give me|switch on|turn on|be) {_TABLE}|{_TABLE}|(?:turn|make) (?:(?:my |the |this )?(?:i ?pad|tablet)|your ?self)(?: into| in to)? {_TABLE}|become {_TABLE})")
+_OPEN = re.compile(rf"(?:(?:open(?: up)?|show(?: me)?|bring up|start|give me|switch on|turn on|be) {_TABLE}|{_TABLE}|(?:turn|make) (?:(?:my |the |this )?(?:i ?pad|tablet)|your ?self)(?: into| in to)? {_TABLE}|become {_TABLE})")
 _CLOSE = re.compile(rf"(?:close|leave|put away|switch off|turn off|exit) (?:{_TABLE}|the table)")
 _IT = r"(?:it|this|that|(?:the|this|that) (?:model|hologram|thing|design|one))"
 _THERE = r"(?:(?:my|the|your) )?(?:big |main |other )?(?:pc|computer|mac|laptop|screen|display|monitor|desktop)(?:(?:'s)? (?:screen|display|monitor))?"

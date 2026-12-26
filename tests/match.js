@@ -17,7 +17,7 @@ async function demo(scene) {
   const timers = [], document = { body: element(), getElementById: (id) => ids[id], querySelector: () => null, querySelectorAll: () => [] };
   const page = vm.createContext({ document, URLSearchParams, location: { search: "?demo=" + scene }, core: { host: "jarvis" }, addEventListener: noop,
     clearInterval: noop, clearTimeout: noop, setTimeout: (fn, ms) => timers.push({ fn, ms }), performance: { now: () => 0 }, still: { matches: false },
-    party: { on: false, sync: noop }, House: { told: noop }, Easy: { suggest: noop, told: noop }, Settings: { shown: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Council: { told: noop }, renderSky: noop, renderLyrics: noop, interpreting: () => false, setBetween: noop, setPaper: noop, revive: noop, RING: [] });
+    party: { on: false, sync: noop }, House: { told: noop }, Guard: { told: noop }, Easy: { suggest: noop, told: noop }, Settings: { shown: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Council: { told: noop }, renderSky: noop, renderLyrics: noop, interpreting: () => false, setBetween: noop, setPaper: noop, revive: noop, RING: [] });
   const run = (code) => vm.runInContext(code, page);
   run(source);
   run("tick = gotWeather = drawPanel = renderStage = renderMic = setMuted = coreButton = () => {}");

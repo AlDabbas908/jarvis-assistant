@@ -8,6 +8,7 @@
 <link rel="preload" href="saira.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="hud.css">
 <link rel="stylesheet" href="replay.css">
+<link rel="stylesheet" href="rewind.css">
 <link rel="stylesheet" href="mission.css">
 <link rel="stylesheet" href="match.css">
 <link rel="stylesheet" href="walk.css">
@@ -15,9 +16,11 @@
 <link rel="stylesheet" href="paper.css">
 <link rel="stylesheet" href="gadgets.css">
 <link rel="stylesheet" href="lab.css">
+<link rel="stylesheet" href="place.css">
 <link rel="stylesheet" href="known.css">
 <link rel="stylesheet" href="party.css">
 <link rel="stylesheet" href="house_party.css">
+<link rel="stylesheet" href="guard.css">
 <link rel="stylesheet" href="show.css">
 <link rel="stylesheet" href="settings.css">
 <link rel="stylesheet" href="style.css">
@@ -42,11 +45,14 @@
 <canvas id="party-light" width="1" height="1" aria-hidden="true" hidden></canvas>
 <p id="party-hint" hidden><i class="fill">Say “go full screen” <span>·</span> </i>Esc or click to leave</p>
 <section id="house" aria-label="House party" role="status" hidden><h2>House party protocol</h2><ul></ul></section>
+<section id="guard" aria-labelledby="guard-title" hidden><h2 id="guard-title"></h2><p id="guard-how"></p><form autocomplete="off"><input id="guard-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" aria-label="PIN" aria-describedby="guard-said"><button class="btn yes" type="submit"></button><button class="btn" type="button">Cancel</button></form><p id="guard-said" role="alert"></p><i></i></section>
 <div id="party-question" class="confirm" role="alert" hidden>
   <p></p><div><button type="button" class="btn yes">Yes</button><button type="button" class="btn">No</button></div>
 </div>
 <canvas id="atlas" width="1" height="1" aria-hidden="true"></canvas>
 <canvas id="solid" width="1" height="1" aria-hidden="true"></canvas>
+<canvas id="place" width="1" height="1" aria-hidden="true" hidden></canvas>
+<div id="place-names" hidden></div>
 <div id="globe-names" aria-hidden="true"></div>
 <div id="heavens" aria-hidden="true"><svg id="heavens-ground"><path/><path class="edge"/><path class="lamps"/></svg><div id="heavens-names"></div></div>
 <svg id="power-rings" viewBox="-100 -100 200 200" aria-hidden="true"></svg>
@@ -83,6 +89,9 @@
   </button>
   <button class="camera live" id="hearing" type="button" title="Stop hearing this PC" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M8.5 20h7M8 9.5v2M12 7.5v6M16 9v3"/></svg><span role="status">Hearing this PC</span>
+  </button>
+  <button class="camera live" id="rewinding" type="button" title="Stop keeping your screen, and delete what was kept" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M7 3v4h4M12 8v4.5l3 1.8"/></svg><span role="status">Keeping your screen</span>
   </button>
   <button class="camera live" id="subtitling" type="button" title="Turn the subtitles off" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M6.5 12.5h4M13 12.5h4.5M6.5 15.8h7M16 15.8h1.5"/></svg><span id="subtitling-text" role="status">Subtitles on</span>
@@ -182,6 +191,7 @@
 <script src="needs.js"></script>
 <script src="pictures.js"></script>
 <script src="replay.js"></script>
+<script src="rewind.js"></script>
 <script src="projects.js"></script>
 <script src="gadgets.js"></script>
 <script src="lab.js"></script>
@@ -201,6 +211,10 @@
 <script src="globe.js"></script>
 <script src="mission.js"></script>
 <script src="heavens.js"></script>
+<script src="place.js"></script>
+<script src="place_draw.js"></script>
+<script src="place_move.js"></script>
+<script src="palace.js"></script>
 <script src="chess.js"></script>
 <script src="workshop.js"></script>
 <script src="deep.js"></script>
@@ -211,6 +225,7 @@
 <script src="party_light.js"></script>
 <script src="party.js"></script>
 <script src="house_party.js"></script>
+<script src="guard.js"></script>
 <script src="sky.js"></script>
 <script src="lyrics.js"></script>
 <script src="between.js"></script>

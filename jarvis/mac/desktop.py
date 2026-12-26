@@ -44,7 +44,7 @@ class MacDesktop(Desktop):
                     continue
                 full = d["full"]
                 found.append(Window(number, title, exe, path, d["rect"], d["minimised"],
-                                    not full and any(_near(d["rect"], w) for w in work), not full))
+                                    not full and any(_near(d["rect"], w) for w in work), not full, pid=pid))
         return sorted(found, key=lambda w: order.get(w.id, len(order)))
 
     def _own_chrome(self) -> set[int]:
@@ -86,17 +86,21 @@ class MacDesktop(Desktop):
         element, pid = self._element(window)
         native.raise_window(element, pid)
 
+    restore_focus = use  # raising an Accessibility window needs no keystroke
+
     def snapshot(self, own: bool = False) -> list[tuple]:
         return [(w.id, w.minimised, w.rect) for w in reversed(self.windows(None if own else False))]
 
     def put_back(self, before: list[tuple]) -> int:
         done = 0
-        now = {w.id for w in self.windows(None)}
+        now = {w.id: w for w in self.windows(None)}
         for window, minimised, rect in before:
             if window not in now:
                 continue
             try:
                 if minimised:
+                    if tuple(now[window].rect) != tuple(rect):
+                        self.place(window, rect)
                     self.minimise(window)
                 else:
                     self.place(window, rect)
@@ -136,12 +140,14 @@ class MacDesktop(Desktop):
     def page(self, w: Window) -> Page | None:
         """As on Windows. Safari doesn't say which of its windows are private, so what it shows is never told."""
         app = SCRIPTED.get(w.exe)
-        if not app or w.minimised:
+        if not app:
             return None
-        try:  # its windows go front to back, and only the one in front is asked about
-            rows = osa(f'set sep to character id 9\ntell application "{app}"\nset w to front window\nif mode of w is not "normal" then return ""\n'
-                       "set out to (title of active tab of w) & sep & (URL of active tab of w)\nrepeat with t in tabs of w\nset out to out & linefeed & (title of t)\nend repeat\n"
-                       "return out\nend tell").splitlines()
+        try:  # Match a single window, including ones behind the front. An ambiguous or private one stays out.
+            rows = osa(f'if application "{app}" is not running then return ""\nset wanted to item 1 of argv\nset bareTitle to item 2 of argv\ntell application "{app}"\n'
+                       'set candidates to every window whose title is wanted or title is bareTitle\n'
+                       'if (count of candidates) is not 1 then return ""\nset w to item 1 of candidates\nif mode of w is not "normal" then return ""\n'
+                       'set out to (title of active tab of w) & (character id 9) & (URL of active tab of w)\nrepeat with t in tabs of w\n'
+                       'set out to out & linefeed & (title of t)\nend repeat\nreturn out\nend tell', w.title, page_title(w.title)).splitlines()
         except ActionError:
             return None
         title, _, url = rows[0].rpartition("\t") if rows else ("", "", "")

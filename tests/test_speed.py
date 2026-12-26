@@ -247,3 +247,26 @@ def test_weather_follow_up_stays_on_the_place():
     assert "London" in brain.instant("what's the weather on Thursday").text
     brain.instant("what time is it")
     assert "Amman" in brain.instant("will it rain tomorrow").text
+
+
+def test_cold_brain_loads_only_the_recognisers_it_needs(tmp_path):
+    from pathlib import Path
+    from tools.speed import prepare, sample
+
+    code = tmp_path / "code"
+    prepare(Path(jmain.__file__).resolve().parents[1], code)
+    loaded = sample(code, mode="modules", seconds=0)
+    assert "jarvis.partner" not in loaded["imported"] and "jarvis.partner" in loaded["ready"]
+    assert "jarvis.centre" not in loaded["ready"]
+    assert "jarvis.subtitles" in loaded["ready"] and "jarvis.subtitle_switch" not in loaded["ready"]
+
+
+def test_ordinary_answer_skips_feature_search_but_denial_still_checks(monkeypatch):
+    from jarvis import abilities
+
+    searched = []
+    monkeypatch.setattr(abilities, "about", lambda text, said: searched.append(text) or [])
+    assert abilities.second_look(None, "why is the sky blue", "Sunlight scatters in the air.") == ""
+    assert searched == []
+    assert abilities.second_look(None, "show my week", "I can't show your week.") == ""
+    assert searched == ["show my week"]

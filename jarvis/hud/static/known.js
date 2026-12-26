@@ -101,7 +101,7 @@ const Known = (() => {
     if (!got) return el("p", { id, className: "known-none" }, "Looking…");
     if (got.trouble) return el("p", { id, className: "known-said bad" }, "I couldn't read this just now. You can still delete all of it.");
     const list = el("ul", { id, className: "known-rows" }, ...got.rows.map((r) => el("li", {},
-      el("div", {}, el("span", { dir: "auto" }, r.text), el("time", {}, r.when),
+      el("div", {}, el("span", { dir: "auto" }, r.photo && el("img", { className: "known-photo", src: `/api/guard-photo?id=${r.photo}`, alt: "Whoever sat there", loading: "lazy" }), r.text), el("time", {}, r.when),
         k.each && el("button", { type: "button", "aria-label": `Delete: ${r.text}`, disabled: busy, on: () => sure(k.key, r.id) }, "Delete")),
       asking && asking.kind === k.key && asking.id === r.id && confirm(["Delete this?", k.shared && `It goes from ${page.other} too.`, k.key !== "talk" && k.note], { kind: k.key, ids: [r.id] }, "Delete"))),
       got.more > 0 && el("li", {}, `And ${got.more} older. “Delete all” takes those too.`));

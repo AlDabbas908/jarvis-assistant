@@ -305,7 +305,7 @@ def in_view(windows: list[Window]) -> dict[int, float]:
 
 
 class Workspaces:
-    def __init__(self, desktop, pc, *, file: Path | None = None, modes: dict | None = None, user: str = "sir", clock=time.monotonic, song=None):
+    def __init__(self, desktop, pc, *, file: Path | None = None, modes: dict | None = None, user: str = "sir", clock=time.monotonic, song=None, hold=True):
         """desktop: a Desktop (actions/windows.py). modes: name -> what it opens, its music and volume. song(): what is playing."""
         self.desktop, self.pc, self.file, self.user, self.clock = desktop, pc, file, user, clock
         self.modes = modes if modes is not None else {"study": STUDY}
@@ -318,6 +318,9 @@ class Workspaces:
         self.moves = 0        # how often that was noted, so an "undo that" knows whether it is still about the same ones
         self._on: dict = {}   # the mode that is on, and what it started
         self.layouts: dict[str, list[dict]] = {}
+        from .held_place import HeldPlace
+
+        self.held = HeldPlace(self, file.with_name(".jarvis_held_place.json") if file else None) if hold else None
         try:
             saved = json.loads(file.read_text(encoding="utf-8")) if file and file.exists() else {}
             self.layouts = {str(k): [e for e in v if isinstance(e, dict) and e.get("exe") and len(e.get("part") or []) == 4] for k, v in saved.items()}
@@ -882,7 +885,7 @@ def _will_do(e: dict, w: Window) -> bool:
     return not (e.get("url") or e.get("vault") or e.get("folder"))
 
 
-def make_workspaces(cfg, pc) -> Workspaces | None:
+def make_workspaces(cfg, pc, *, files=None) -> Workspaces | None:
     """From the config's `workspaces:` section. On, with study mode, when there isn't one."""
     from .mac import IS_MAC
     from .nowplaying import now_playing
@@ -902,4 +905,11 @@ def make_workspaces(cfg, pc) -> Workspaces | None:
         elif not m:
             modes.pop(name, None)
     folder = cfg.path(cfg.codex.get("workspace", "./workspace"))
-    return Workspaces(Desktop(pc), pc, file=folder / ".jarvis_layouts.json", modes=modes, user=cfg.raw.get("user_name", "sir"), song=now_playing)
+    ws = Workspaces(Desktop(pc), pc, file=folder / ".jarvis_layouts.json", modes=modes, user=cfg.raw.get("user_name", "sir"), song=now_playing, hold=c.get("hold_my_place", True))
+    if ws.held:
+        from .saved import make_saved
+        from .whats_open import Eyes
+
+        ws.held.open_docs = make_saved(files).office.open_now
+        ws.held.document = Eyes(ws.desktop, files)._document
+    return ws

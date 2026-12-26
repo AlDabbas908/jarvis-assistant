@@ -82,7 +82,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "little_tool": "apps", "podcast": "apps", "find_cheaper": "web", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "dream_world": "apps", "little_tool": "apps", "podcast": "apps", "memory_palace": "apps", "find_cheaper": "web", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -162,8 +162,10 @@ def describe(a) -> str:
         "model_3d": f"Show you {t} in 3D",
         "little_tool": {"make": f"Build you a {who.lower() or 'little tool'}", "change": f"Change your {who.lower() or 'tool'}", "delete": f"Delete your {who.lower() or 'tool'}", "list": "See your little tools"}.get(t, f"Open your {who.lower() or 'tool'}"),
         "podcast": {"make": f"Make you an episode on {a.text or 'that'}", "list": "See your episodes", "status": "See how the episode is going", "cancel": "Stop making the episode", "delete": "Delete your episode"}.get(t, "Play your episode"),
+        "memory_palace": {"make": f"Build you a memory palace on {a.text or 'that'}", "walk": "Walk you through your memory palace", "test": "Test you in your memory palace", "list": "See your memory palaces", "status": "See how the palace is coming along", "cancel": "Stop building the palace", "delete": "Delete your memory palace", "close": "Put the palace away"}.get(t, "Open your memory palace"),
         "design_3d": {"new": f"Design you a {who.lower() or 'new thing'}", "change": f"Change your {who.lower() or 'design'}", "save": f"Save your {who.lower() or 'design'} for the printer", "delete": f"Delete your {who.lower() or 'design'}", "list": "See your designs"}.get(t, f"Open your {who.lower() or 'design'}"),
         "physics_lab": "Change the experiment" if t == "change" else "Open the physics lab" if t in ("", "list") else f"Set up the {t} in the physics lab",
+        "dream_world": {"new": "Build a world for you", "change": "Change your world", "list": "See your worlds", "close": "Leave the world", "fly": "Fly on"}.get(t, f"Open {a.text or 'your world'}"),
         "globe": f"Get the news from {t}" if a.text == "news" else f"Find {t} on the globe" if t else "Show you the globe",
         "mission": {"show": "Bring up the mission", "add": "Add that to the mission", "status": "See how the mission is going", "stop": "Stop the mission", "pause": "Pause the mission", "resume": "Carry on with the mission", "close": "Put the mission away"}.get(t, "Plan the mission"),
         "get_answer": {"news": f"See whether {who} has answered", "stop": f"Stop asking {who}", "list": "See whose answers I'm waiting for"}.get(t, f"Get an answer from {who}"),
@@ -225,6 +227,7 @@ class Stage:
         self.space = True  # the stars and dust behind him (deep.js); False: plain black
         self.song = True   # whether the Now Playing panel is up while music is on (song_panel.py)
         self.party = self._told_party = False
+        self.guard: dict | None = None        # how he guards the computer, while he does (guard.py)
         self.house: list[dict] | None = None  # the screens of the house party, while there is one (house_party.py): their "name" and "state"
         self.lyrics = None  # a Lyrics (lyrics.py), when there is a Now Playing panel to follow
         self.task: dict | None = None
@@ -250,6 +253,7 @@ class Stage:
         self.sky: dict | None = None  # it is up: who by, and the notes an answer came from (None until that is known)
         self.forecast = {"place": "", "day": ""}  # whose weather is up ("" is home) and which day (YYYY-MM-DD, "" is today)
         self.replays = None      # a Replays (replays.py), which has the video of its cards
+        self.palaces = None      # a Palaces (palace.py), which is told where in one the user has walked to
         self.pictures = None     # a Pictures (pictures.py), which has what the cards of its own show
         self.own_window = None   # his window as an app (window.py), when there is a HUD
         self.floating = None     # the small Jarvis over other windows (floating.py), when there is a HUD
@@ -306,7 +310,7 @@ class Stage:
             if picture := getattr(self.bus, "showcase", None):
                 return picture
             return {"panels": list(self.open), "focus": self.focus if self.focus in self.open else None,
-                    "party": self.party, "house": self.house, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
+                    "party": self.party, "house": self.house, "guard": self.guard, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
                     "colour": self.colour, "space": self.space, "form": self.form, "faculty": self.faculty, "task": self.task, "card": self.card,
                     "view": self.view, "card_at": self._card_at(), "card_count": len(self.cards), "forecast": self.forecast,
                     "paper": self.paper["id"] if self.paper else None,
@@ -382,8 +386,8 @@ class Stage:
         with self._lock:
             if self.presenting:
                 return
-            # Two length-limited voice notes can exceed MAX_CARD. Never cut the closing privacy mark off.
-            text = text.strip() if kind in ("voice", "spending") else text.strip()[:MAX_CARD]
+            # Keep complete reviewed tab plans and private records, including their closing privacy marks.
+            text = text.strip() if kind in ("voice", "spending", "tabs") else text.strip()[:MAX_CARD]
             self.card = {"title": title.strip()[:80] or "For you", "text": shown(text), "kind": kind, **more}
             if hidden(text) != shown(text):  # words of other people's that no model is to be told
                 self.card["about"] = hidden(text)
@@ -864,6 +868,12 @@ class Stage:
                 return "Party mode on. I can't hear Spotify alone on this Mac, so I'll use my own rhythm with the cover colours." + more
             return "Party mode on." + more
 
+    def hold_guard(self, how: dict | None):
+        """How he guards the computer, or None (guard.py). It has his whole window while he does."""
+        with self._lock:
+            self.guard = how
+            self._changed()
+
     def hold_house_party(self, screens: list[dict] | None, party: bool | None = None):
         """Which screens the house party is on, None once it is over (house_party.py). party: party mode here from now on, None to leave that."""
         with self._lock:
@@ -970,7 +980,7 @@ class Stage:
                 # One quick command ("volume up") only lights the ring; anything more gets the panel.
                 if self.show_work and (self.source or len(d["actions"]) > 1 or
                                        any(a.tool == "use_screen" or a.tool == "shown_task" and a.target == "do" for a in d["actions"])) \
-                        and any(a.tool not in ("display", "show_card", "pictures", "model_3d", "design_3d", "physics_lab", "little_tool", "globe", "mission") for a in d["actions"]):
+                        and any(a.tool not in ("display", "show_card", "pictures", "model_3d", "design_3d", "physics_lab", "dream_world", "little_tool", "globe", "mission") for a in d["actions"]):
                     self.show("task", by="jarvis")
             elif self.task is None:
                 return

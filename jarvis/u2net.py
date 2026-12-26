@@ -100,23 +100,40 @@ def _session(path):
     return ort.InferenceSession(_verified(path), sess_options=settings, providers=["CPUExecutionProvider"])
 
 
+def _mask(session, im):
+    """How surely each point of a picture is its subject, 0 to 1, SIDE by SIDE."""
+    import numpy as np
+    from PIL import Image
+
+    small = im.convert("RGB").resize((SIDE, SIDE), Image.Resampling.BILINEAR)
+    rgb = np.asarray(small, dtype=np.float32)
+    rgb /= max(float(rgb.max()), 1)
+    rgb -= (0.485, 0.456, 0.406)
+    rgb /= (0.229, 0.224, 0.225)
+    inputs = {session.get_inputs()[0].name: np.ascontiguousarray(rgb.transpose(2, 0, 1)[None])}
+    mask = session.run([session.get_outputs()[0].name], inputs)[0].squeeze()
+    if mask.ndim != 2 or not np.isfinite(mask).all() or np.ptp(mask) < 1e-6:
+        raise CantDo("I couldn't tell the subject from the background in that photo.")
+    return (mask - mask.min()) / np.ptp(mask)
+
+
+class Outliner:
+    """The same for many pictures of one thing (scan_shape.py): the model is loaded once."""
+
+    def __init__(self, path):
+        self.session = _session(path)
+
+    def __call__(self, im):
+        return _mask(self.session, im)
+
+
 def foreground(im, path):
     """Find the subject before any colour adjustments or a new background."""
     import numpy as np
     from PIL import Image, ImageChops
 
     try:
-        session = _session(path)
-        small = im.convert("RGB").resize((SIDE, SIDE), Image.Resampling.BILINEAR)
-        rgb = np.asarray(small, dtype=np.float32)
-        rgb /= max(float(rgb.max()), 1)
-        rgb -= (0.485, 0.456, 0.406)
-        rgb /= (0.229, 0.224, 0.225)
-        inputs = {session.get_inputs()[0].name: np.ascontiguousarray(rgb.transpose(2, 0, 1)[None])}
-        mask = session.run([session.get_outputs()[0].name], inputs)[0].squeeze()
-        if mask.ndim != 2 or not np.isfinite(mask).all() or np.ptp(mask) < 1e-6:
-            raise CantDo("I couldn't tell the subject from the background in that photo.")
-        mask = ((mask - mask.min()) * (255 / np.ptp(mask))).round().astype(np.uint8)
+        mask = (_mask(_session(path), im) * 255).round().astype(np.uint8)
         alpha = Image.fromarray(mask).resize(im.size, Image.Resampling.BILINEAR)
         if "A" in im.getbands():
             alpha = ImageChops.multiply(alpha, im.getchannel("A"))

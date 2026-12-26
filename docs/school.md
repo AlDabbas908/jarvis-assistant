@@ -98,6 +98,39 @@ topic, linked to each other, in which every point names the file and page it cam
 - **Check what matters:** a point without a source is left out, but he can still misread one. The link beside it opens the file.
 - Settings are under `vaults: build:` in `config.yaml`. The rules for writing in a vault are in `jarvis/vault_files.py`.
 
+## A memory palace of your notes
+
+"Make me a memory palace on ionic bonding", or "turn my notes on enzymes into a memory palace". It's the old trick for learning by
+heart: each fact becomes something odd standing in a room, and you walk from one to the next. It takes a few minutes in the
+background, and he tells you when it's ready.
+
+| Say | What happens |
+| --- | --- |
+| "Walk me through my palace" | He walks you from room to room in 3D, and says what stands there and what it stands for |
+| "Next", "go back", "go to the melting egg", "the third room", "what does this stand for?" | You move about in it |
+| "Test me" | He walks you back through with the things gone and asks at each place. The thing comes back once you have answered |
+| "Give me a hint" | A look at the thing, without its name |
+| "What memory palaces do I have?", "delete my palace on enzymes", "stop building the palace" | As it says |
+
+- **What it is made of:** your notes and nothing else. If they have next to nothing on it, he says so and asks before building one from
+  what he knows himself. A model picks the facts and can get one wrong, so check what matters.
+- **The test is a quiz:** "skip", "what's my score" and "carry on with the quiz" work, and what you missed comes back in your quizzes.
+- **How big:** 8 things unless you say ("with ten things"), from 4 to 12, two to a room.
+- **On your phone:** he can test you there by voice. The rooms are only on his screen at the computer.
+- **Private:** the passages that match go to Claude or ChatGPT, as when he answers from your notes. The palaces stay on your computer.
+  Change it under `memory_palace:` in `config.yaml`. To see one: `?demo=palace`.
+
+## Explaining it later
+
+Something confuses you, and there's no time for it now. Say **"save this for later"**, and he keeps the text you highlighted, or a picture of the screen if nothing is
+highlighted. "Save that for later" keeps his last answer. When you have time, say **"explain what I saved"** and he makes one short lesson of it all.
+
+- "What did I save for later?" lists it, "forget that one" and "forget everything I saved" clear it, and "give me that lesson again" repeats the last one.
+- Up to six things go into one lesson, and are deleted once he has explained them. The rest wait for the next.
+- Saving uses no model and stays on your computer. The lesson goes to Claude, or to ChatGPT if Claude can't answer, with the text and pictures you saved.
+
+He never brings it up himself. Change it under `explain_later:` in `config.yaml`.
+
 ## Notes from a lesson
 
 Say "take notes on this physics lesson" and Jarvis listens until you say "Hey Jarvis, stop". A minute or two later the notes are ready:
@@ -201,3 +234,96 @@ it. He never makes up a due date: where the school has none, he asks. A week end
 moves to the next one, and until a draft has been read the steps are the usual ones for that kind of work. Orals and
 exhibitions are only planned if you ask for one by name. He never changes a draft and won't write any of one: it has to be your own work. Only Word files can be read, not
 PDFs, and he can't see graphs or equations. Settings are under `ia:` in `config.yaml`.
+
+## Practising a presentation
+
+Say "help me practise my physics presentation, it has to be 5 minutes", and give it. Jarvis doesn't say a word until "Hey Jarvis, I'm done".
+
+| Say | What happens |
+|---|---|
+| "Help me practise my presentation", "listen to my speech about bees", "practise my English oral, ten minutes, no questions" | He listens. The clock on his screen starts, against your time if you gave one |
+| "Hey Jarvis, I'm done", or "how was that?" | How long it took, your umms and your pace, the best thing about it and what to change. Then he asks what a teacher would |
+| Just answer him | He says what was right or missing and asks the next one, four in all. "That's enough questions" ends it sooner, with a table of your answers |
+| "Hey Jarvis, pause", "carry on", "start over", "never mind" | While you're talking |
+| "Run it again" | The same talk again. He tells you if you said fewer umms than last time |
+| "Am I getting better at presenting?" | Your last ten, side by side |
+
+- **Umms are counted by their sound.** Speech recognition leaves them out, so he has a small listener of his own for "um", "uh" and "er". In 40
+  minutes of podcasts, with voices he had never heard, he found 3 in 4 and took another sound for one about as often as he missed one: he
+  counted 200 where there were 199. So he says "about". If he couldn't listen for them he says that, and gives no number.
+- **He only heard you.** He can't see your slides, your hands or your face, and says nothing about them.
+- If you stop and forget to tell him, he takes a minute's silence as the end.
+- **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT for the advice and the questions,
+  and are gone when you close him. The time, topic, words and umms of each talk stay in `workspace/.jarvis_talks.json`.
+- `presenting:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
+
+## Practising a language
+
+"Practise Spanish with me", and Jarvis talks with you in Spanish. You just answer: no "Hey Jarvis" in between. When you make a slip he
+tells you the better way in a sentence of English, and carries on. English, Spanish, French, German, Italian, Portuguese and Arabic.
+
+| Say | What happens |
+|---|---|
+| "Practise Spanish with me", "help me practise my German, I'm a beginner", "be my Italian conversation partner" | He starts at your level, or finds it in the first few answers |
+| "Practise ordering food in French with me", "practise a job interview in English" | The same as a role play. You can change the scene in the middle: "you're the waiter" |
+| "Slower", "say that again", "what does *cuenta* mean?", "how do you say *bill*?" | While you talk, in English or in the language |
+| "Make it harder", "that's too hard" | He also does this by himself, as you find it easy or struggle |
+| "How did I do?", "stop practising" | How long you talked, about what level that was, the one thing to remember, and a table of what he put right |
+| "How is my Spanish coming along?" | Your level since you began, and what keeps coming back |
+
+- **He judges the words, not the sound.** Your speech becomes text on this computer first, and only the text is looked at. So he never says
+  anything about your accent, and can't tell you whether you said a word well.
+- **Some slips get past him.** Speech recognition tidies up. Tried with 72 sentences with one mistake in each, read by two made-up voices, it kept
+  three mistakes in four and quietly put right one in six. In 144 readings of correct sentences it never made up the mistake that was tested. He only corrects words he really
+  heard you say, and never two that sound the same, such as *mangé* and *manger*. "I heard nothing to put right" doesn't mean that all was perfect.
+- What he remembers for the next time stays in `workspace/.jarvis_partner.json`: level, minutes, slips and new words for each language. He brings a slip
+  up again until you get it right twice. It's on "what do you know about me?", with a button to delete it.
+- The first time, a language may need a download for his ears and voice. He tells you when it's ready.
+- One model call for each answer. `speaking_partner:` in `config.yaml` has the settings.
+
+## Marking a past paper
+
+Do a past paper by hand, then on [his page on your phone or iPad](devices.md#on-your-phone) take a photo of each page, up to 12 at a time, and tap
+**Mark my past paper**. He marks it by the mark scheme, says where you lost marks and why, and offers to quiz you on those bits.
+
+| Say | What happens |
+|---|---|
+| "Mark my past paper" | Your marks, a table of every question on the screen, and rings on your photos where marks were lost |
+| "It's physics paper 2, May 2023" | If the photos don't show which paper it is |
+| "The second one", "it's called bio p1 ms", "it's in my downloads" | Which mark scheme he should use, if he asks |
+| "Here's question 3 again" with a closer photo | He adds what he couldn't read before |
+| "Look at 2b again, I did write the unit" | He looks once more, and changes the mark only if the mark scheme and your photo support it |
+| "Yes" after his offer, or later "quiz me on what I got wrong in my last paper" | A [quiz](#quizzes) on the ideas behind the marks you lost |
+| "How are my past papers going?" | The ones he has marked, with your marks |
+
+- **The mark scheme** can be among your photos, or a file on this computer (PDF, Word or a picture) with the subject, the paper and "mark scheme",
+  "markscheme" or "MS" in its name or in the names of its folders. If more than one could be it, or the photos
+  don't show which year it is, he asks. He never gets one from the web.
+- **He makes no mark up.** With no mark scheme he says so and gives none. The same for a question he can't read, or whose marks he can't find in the mark scheme:
+  it is left out of the total, and he tells you which. If the mark scheme turns out to be for another paper, he says that and marks nothing.
+- He can still misread handwriting or judge a point differently from an examiner. He says which marks he isn't sure of.
+- The photos and the mark scheme go to Claude, or to ChatGPT if Claude can't answer. The photos are never saved, and go ten minutes after you last
+  asked about them. Your marks and where you lost them are kept in `workspace/.jarvis_past_papers.json`; "show me what you know about me" lists
+  them and can delete them.
+- Settings are under `past_papers:` in `config.yaml`.
+
+## Planning your exam season
+
+Say **"plan my exam season"**. He takes your exam dates from the school calendar and your own, asks for any he doesn't have, and gives you a
+revision plan for every day until the last one.
+
+| Say | What happens |
+|---|---|
+| "Physics paper 1 is on 5 May and paper 2 on the 6th" | He notes the dates and plans around them |
+| "What should I revise today?", "what's my revision for tomorrow?", "what should I revise this week?" | The day's blocks out loud, the week and your exams on the screen |
+| "I've done my physics revision", "I've done the first one", "that's done" | Ticked off. A study session on that subject ticks it off too |
+| "Start my revision" | A [study session](#study-sessions) on the next block |
+| "I can revise two hours a day", "an hour on Mondays", "no revision on Fridays", "I can't revise tomorrow", "less revision" | He plans again around that |
+| "Why so much physics?", "what changed in my revision plan?" | What it goes by |
+| "I don't have a chemistry exam", "take chemistry off my revision plan", "stop my revision plan" | Out it goes |
+
+- **It shifts by itself.** The nearer an exam is, and the lower your marks in [past papers](#marking-a-past-paper) and [quizzes](#quizzes), the more time that subject gets,
+  starting with the topics you lost marks on. The day before an exam belongs to that exam. What you miss is spread over the days left.
+- He never makes a date up, and never brings the plan up by himself, except to say after marking a paper that it has changed.
+- Until you say otherwise it is 90 minutes on a school day and 3 hours on a day off, in blocks of 45. That, and the days of your weekend, are under `exam_season:` in `config.yaml`.
+- No model is used. It is kept in `workspace/.jarvis_exam_season.json`; "show me what you know about me" can delete it.

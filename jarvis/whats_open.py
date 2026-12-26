@@ -50,7 +50,7 @@ DAY_STARTS = 4           # o'clock: work at 1 AM belongs to the evening before
 
 VIDEO = re.compile(r"(?:^|\.)(?:youtube\.com|youtu\.be|netflix\.com|twitch\.tv|spotify\.com|tiktok\.com|disneyplus\.com|primevideo\.com|shahid\.net|vimeo\.com)$")  # these would all start playing
 _NOT_KEPT = re.compile(r"\b(?:log-?in|sign-?in|sign-?on|signup|sso|oauth2?|auth|password|passwd|checkout|payments?|billing|2fa|mfa|verify)\b|[?&#](?:[\w-]*token|code|key|sig|signature|password|session\w*|auth\w*)=", re.I)
-_NOT_KEPT_HOST = re.compile(r"(?:^|\.)(?:accounts?|login|signin|auth|sso|id|pay|payments?|secure|wallet)\.|bank|paypal|stripe\.com$|localhost$|^127\.|^\[")
+_NOT_KEPT_HOST = re.compile(r"(?:^|\.)(?:accounts?|login|signin|auth|sso|id|pay|payments?|secure|wallet)\.|(?:^|\.)(?:bitwarden|1password|lastpass|dashlane)\.(?:com|eu)$|bank|paypal|stripe\.com$|localhost$|^127\.|^\[")
 _NAMED = re.compile(r"([^\\/:*?\"<>|]+\.[A-Za-z0-9]{2,5})\b(?: *\*)?(?: [-–—(\[]|$)")
 _NOTE = re.compile(r"(?P<note>.+) - (?P<vault>[^-]+(?:-[^-\s]+)*) - Obsidian\b[^-]*$")
 _OFFICE = {"winword.exe": "Word", "excel.exe": "Excel", "powerpnt.exe": "PowerPoint"}
@@ -147,7 +147,11 @@ class Eyes:
         """What is in front. None if there is nothing, or it isn't to be noted."""
         front = self.desktop.front()
         w = next((w for w in windows if w.id == front), None)
-        if w is None or not w.title or w.exe.removesuffix(".exe").replace(" ", "") in OFF_LIMITS:
+        return self.window(w) if w else None
+
+    def window(self, w, *, folders=None, document=None, keep_app=False) -> Seen | None:
+        """Read one window without activating it. A layout can supply its folder list and per-window document lookup."""
+        if not w.title or w.exe.removesuffix(".exe").replace(" ", "") in OFF_LIMITS:
             return None
         from .workspaces import called
 
@@ -157,11 +161,17 @@ class Eyes:
         if w.exe == "obsidian.exe" and (m := _NOTE.fullmatch(w.title)):
             return Seen(Thing("note", f"{m['vault']}/{m['note']}", m["note"], app), w, w.title, more={"vault": m["vault"], "note": m["note"]})
         if w.exe in ("explorer.exe", "finder.exe"):
-            path = self.desktop.folders().get(w.id, "")
-            return Seen(Thing("folder", path, f"your {File(path, 0, 0, folder=True).said} folder", "File Explorer"), w, w.title) if path and os.path.isdir(path) else None
-        path, place = self._document(w)
-        if path:
-            return self._file(path, app, w, {"place": place} if place else {})
+            path = (self.desktop.folders() if folders is None else folders).get(w.id, "")
+            if path and os.path.isdir(path):
+                return Seen(Thing("folder", path, f"your {File(path, 0, 0, folder=True).said} folder", "File Explorer"), w, w.title)
+            if not keep_app:
+                return None
+        else:
+            path, place = (document or self._document)(w)
+            if path:
+                seen = self._file(path, app, w, {"place": place} if place else {})
+                if seen or not keep_app:
+                    return seen
         return Seen(Thing("app", w.exe, app, app), w, w.title)
 
     @staticmethod
@@ -179,8 +189,13 @@ class Eyes:
             seen = self._file(path, app, w, {}) if os.path.isfile(path) else None
         else:
             url = web_address(page.address)
-            host = (urlsplit(url).hostname or "").removeprefix("www.")
-            if not url or not host or "@" in urlsplit(url).netloc or _NOT_KEPT.search(url) or _NOT_KEPT_HOST.search(host):
+            try:
+                parts = urlsplit(url)
+                host = (parts.hostname or "").removeprefix("www.")
+            except ValueError:
+                return None
+            if not url or not host or "@" in parts.netloc or _NOT_KEPT.search(url) or _NOT_KEPT_HOST.search(host) \
+                    or re.match(r"(?:sign[ -]?in|log[ -]?in)\b", page.title, re.I):
                 return None
             seen = Seen(Thing("page", url, _page_name(page.title) or host, app, host), w)
         if seen:
@@ -449,10 +464,13 @@ class WhatsOpen:
     def asked(self, text: str) -> Ask | None:
         ask = asked(text)
         if ask is None or ask.do != "again":
-            self._told = ()  # on to something else, so "open it" is no longer about these
+            self.moved_on()  # on to something else, so "open it" is no longer about these
         elif not (self._told and self.clock() - self._told[0] < FOLLOWS):
             return None
         return ask
+
+    def moved_on(self):
+        self._told = ()
 
     @staticmethod
     def left(s: dict) -> list[dict]:
@@ -607,7 +625,8 @@ class WhatsOpen:
             said.append(f"I've left the video off: {videos[0]['name']}." if len(videos) == 1 else f"I've left {len(videos)} videos off.")
         return " ".join(s[0].upper() + s[1:] for s in said)
 
-    def _reopen(self, group: list[dict], ws):
+    @staticmethod
+    def _reopen(group: list[dict], ws):
         """Open these, which share a window, and return it."""
         desktop, e = ws.desktop, group[0]
         before = desktop.windows()

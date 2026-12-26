@@ -1,0 +1,29 @@
+/* A place that the user moves about in (place_move.js): it has the whole window. He stands small at its foot, with what he says beside him. */
+#place { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; opacity: 0; }
+#place-names { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+#place-names button { position: absolute; left: 0; top: 0; padding: 3px 12px 4px; border: 0; border-radius: 3px; background: rgba(5, 8, 14, .62); color: #fff; font: inherit; font-size: 17px; font-weight: 500; white-space: nowrap; pointer-events: auto; cursor: pointer; visibility: hidden; }
+#place-names button::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: rgba(255, 255, 255, .7); }
+#place-names button:hover { background: var(--theme); color: #14100a; }
+.placed .scene.showing { position: relative; display: block; }
+.placed .home, .placed #threads, .placed .scene > .used { display: none; }
+.placed .showing .stage { position: absolute; inset: 0; display: block; padding: 0; overflow: visible; }
+.placed .stage .panel:not([data-panel="card"]) { position: absolute; right: var(--gap); top: 60px; width: min(34vw, 560px); max-height: 70%; z-index: 2; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+.placed .stage .panel[data-panel="card"] { position: static; height: 100%; padding: 0; background: none; border: 0; border-image: none; box-shadow: none; }
+.placed .panel[data-panel="card"] > header { position: absolute; z-index: 1; left: var(--gap); top: 6px; width: auto; max-width: 60vw; gap: 14px; }
+.placed .panel[data-panel="card"] h2 { flex: 0 1 auto; font-size: clamp(24px, 1.7vw, 36px); font-weight: 500; }
+.placed .stage[data-count] .panel[data-panel="card"] .body { position: static; max-height: none; height: auto; overflow: visible; }
+.place-hold { position: fixed; inset: 0; cursor: grab; touch-action: none; outline: none; } .place-hold:active { cursor: grabbing; }
+.keys .place-hold:focus-visible { box-shadow: inset 0 0 0 3px var(--theme); }
+.place-foot { position: absolute; right: var(--gap); bottom: 8px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; max-width: 34vw; } .place-foot p { flex: 0 0 100%; margin: 0; text-align: right; font-size: 16px; }
+.place-foot .btn { background: rgba(5, 8, 14, .62); }
+.placed .self { position: absolute; z-index: 1; left: var(--gap); bottom: 0; width: min(58vw, 1080px); display: grid; grid-template-columns: 17vh minmax(0, 1fr); column-gap: 26px; align-items: center; padding: 0; pointer-events: none; }
+.placed .self button { pointer-events: auto; }
+.placed .showing .core-spot { grid-row: 1 / 3; width: 14vh; margin: 0 auto; }
+.placed .self .state { margin: 0; text-align: left; align-self: end; } .placed .self .state h1 { font-size: 22px; } .placed .self .state p, .placed .self .mic { display: none; }
+.placed .showing .caption { grid-column: 2; align-self: start; min-height: 3.4em; max-width: none; margin: 0; text-align: left; }
+.placed :is(.top, .foot, .self, .place-foot, .panel[data-panel="card"] > header) { text-shadow: 0 0 10px rgba(3, 5, 10, .9), 0 0 4px rgba(3, 5, 10, .9), 0 0 2px rgba(3, 5, 10, .8); }
+.placed .top { position: relative; z-index: 1; } .placed .foot { position: relative; z-index: 1; }
+.placed::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(rgba(3, 5, 10, .5), transparent 15%, transparent 72%, rgba(3, 5, 10, .62)); }
+@media (max-width: 1000px) { .placed .self { width: calc(100vw - 2 * var(--gap)); } .place-foot { bottom: 21vh; max-width: 80vw; } }
+@media (prefers-contrast: more) { #place-names button { background: #000; } }
+.placed .foot .shelf { display: none; }

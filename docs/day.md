@@ -150,6 +150,44 @@ to do it for you: "I've noticed that you usually open Obsidian and Spotify aroun
 `workspace/.jarvis_habits.json` on that computer, for four weeks, and no model is told. `habits: enabled: false` in
 `config.yaml` turns it off.
 
+## One job at a time you name
+
+"Pause the music in ten minutes", "at 1 tonight, build my chemistry vault", "at 6 tomorrow, research padel rackets", "do that at 3 AM", "overnight, compare three
+laptops". He does it once, then, and tells you what came of it when you're next at the computer.
+
+- **Questions come first.** What he needs to know, he asks when you set it, not at 1 AM. If you never answer, he tells you he
+  couldn't start.
+- **Waking the computer:** where Windows allows it, he sets it to wake a minute and a half before, and Windows puts it back to
+  sleep afterwards. Where it can't be relied on (a Mac, many newer laptops, or "Allow wake timers" turned off), he keeps the
+  computer awake instead, in the twelve hours before and only while it is plugged in. On battery he says that he can't promise.
+  He changes none of your computer's settings. Switched off, it can't wake, so he warns you before shutting it down.
+- **At night** (`quiet_from` and `quiet_until` under `headsup:`) he makes no sound. **Sending still waits for your yes**, in the morning, unless "always allow" is on.
+- **Missed ones are told.** Up to an hour late he just does it. After that he says why and asks whether to do it now.
+- **Seeing to them:** "what jobs are set for tonight?", "move the chemistry job to 2", "start it now", "cancel tonight's job".
+
+Leave him running. "Overnight" with no time means 1 AM: `night_at` under `one_jobs:` in `config.yaml`, where `enabled: false`
+turns this off. They are kept in `workspace/.jarvis_one_jobs.json`.
+
+## When something happens, do something
+
+"When Omar replies, open my physics notes and tell me." "When my download finishes, shut down the PC." "Whenever I open Rocket League, mute Discord."
+"When" is once, "whenever" and "every time" is every time.
+
+- **What can happen:** someone messages you on WhatsApp or emails you, a web page changes, drops below a price or has tickets, a mark arrives on
+  Toddle, a file finishes downloading (in your Downloads folder), a program or a game opens or closes, you come back to the computer, one of his own
+  longer jobs is done, or something is to be seen in a window ("when the render finishes").
+- **What the message says:** "when Omar says he's coming, play some music." Claude or ChatGPT, with no tools, is shown what that person writes and answers yes or no.
+  If it can't tell, he says so and does nothing.
+- **What he does** is anything you can ask him for. If "the doc" could be several, he asks when you set it. **Sending still waits for your yes**, unless "always allow" is on.
+  Shutting down is agreed when you set it, and comes with a minute's warning.
+- **When you're away** he does it without a sound and tells you afterwards. In the middle of something else, he waits until that is over.
+- **Seeing to them:** "what are you waiting for?", "cancel that", "don't open my notes when Omar replies".
+- **Safety and privacy:** what others write only decides when, never what he does. It isn't kept or logged. He knows a message by its last line in WhatsApp's
+  list, so nobody sees that it was read.
+
+He has to be running. A "when" that hasn't come after three months is dropped, and he says so. They are kept in `workspace/.jarvis_reactions.json`.
+`reactions: enabled: false` in `config.yaml` turns this off.
+
 ## Your own notes
 
 Say it and Jarvis writes it down, word for word, with no model call:
@@ -169,6 +207,23 @@ Say it and Jarvis writes it down, word for word, with no model call:
 - **Not the same as** "remember that ...", which is for Jarvis to know ([the names](talking.md#your-notes-names-jarvis-should-know)), or "my notes on
   enzymes", which are your [school notes](school.md#answers-from-your-notes). "Note down that Mr Haddad is my physics teacher" still goes with the names.
 - If you have no notes of your own yet, "read my notes" and "open my notes" mean your files, as before.
+
+## Your diary
+
+> "What was I up to this time last year?" "What did I do on 3 March?" "Read me yesterday's diary." "When did I last play padel?"
+
+Each night, once you've gone quiet, he writes a few lines about your day. If he was closed by then he does it the next time he is on, up to two weeks
+back, so on the first evening he also fills in the last days he still knows about. He never reads from it unless you ask.
+
+- **What it is made from:** what you studied, played, finished and handed in, what he did for you, your calendar if Outlook is open, and what you
+  asked him. One short call to Claude or ChatGPT turns that into sentences. A sentence with a name or number he wasn't given is thrown out.
+- **What never goes in:** health, money, religion, love life, passwords and the like, websites and apps, and what other people wrote to you.
+- **Your own words:** "Dear diary, we won the final" or "write in my diary that today was a good day" goes in as you said it, whatever it's about.
+  "Put the dentist in my diary for Friday" is still your calendar.
+- **Taking things out:** "Leave today out of my diary", "delete yesterday's diary", "delete my diary" (he asks first). "Forget that I ..." takes
+  out what the last two weeks say about it. "Stop keeping my diary" ends it and keeps what's there. It is on the page of all he knows about you too.
+- It stays in `workspace/.jarvis_diary.json`, and on your other computer if you share his memory. What he reads out isn't kept in the
+  conversation or the log, and its card stays off the lock screen. Settings are under `diary:` in `config.yaml`.
 
 ## Keeping track of anything
 

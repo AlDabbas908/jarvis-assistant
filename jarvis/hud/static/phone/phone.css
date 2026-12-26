@@ -63,6 +63,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .steps-for li::before { content: counter(step); position: absolute; left: 0; color: var(--theme); font-weight: 600; font-size: 22px; line-height: 1.2; }
 .steps-for b { font-weight: 600; }
 .steps-for li button, .steps-for a { min-height: 48px; padding: 0 18px; display: grid; place-items: center; background: var(--theme); color: #1a1204; font-weight: 600; text-decoration: none; border-radius: 4px; }
+#setup-list { list-style: none; margin: 22px 0; padding: 0; }
+#setup-list li { border-top: 1px solid var(--rule); padding: 0; justify-items: stretch; } #setup-list li::before { content: none; }
+#setup-list li > * { width: 100%; min-height: 60px; display: grid; gap: 4px; align-content: center; text-align: left; justify-items: start; padding: 10px 0 10px 30px; position: relative; background: none; color: inherit; font-weight: 400; border-radius: 0; }
+#setup-list li > *::before { content: ""; position: absolute; left: 2px; top: 16px; width: 12px; height: 12px; border: 2px solid var(--theme); border-radius: 50%; }
+#setup-list li.done > *::before { background: var(--theme); }
+#setup-list b { font-weight: 600; } #setup-list span { font-size: 16px; line-height: 1.35; color: var(--soft); }
 .copied:empty { display: none; } .copied { color: var(--soft); } .steps-for .bad { color: var(--fail); }
 .steps-for .note { margin: 0 0 22px; font-size: 16px; line-height: 1.4; color: var(--soft); }
 .steps-for > button { min-height: 48px; width: 100%; border: 1px solid var(--rule); border-radius: 4px; }
@@ -195,6 +201,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 #flip { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); right: calc(env(safe-area-inset-right) + 10px); min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--soft); font-size: 16px; }
 #bar { display: contents; }
 .typing #flip, .drawing #flip { display: none; }
+#left { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); left: calc(env(safe-area-inset-left) + 10px); min-height: 44px; padding: 0 10px; color: var(--theme); font-size: 16px; }
+#left[hidden], #bar:has(#house-end:not([hidden])) #left, .typing #left, .drawing #left, .seeing #left, .table #left { display: none; }
 @media (orientation: landscape) and (max-height: 520px) { #day { grid-area: said; } }
 
 /* a wide page, as on an iPad: his day and his jobs beside him, him large in the middle until the talk begins */

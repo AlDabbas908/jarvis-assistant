@@ -10,7 +10,7 @@ const Workshop = (() => {
   const line = (out, a, b, light, width) => out.push(...a, ...b, 0, 0, 0, light, width, Math.random());
   /* What /api/design sends (workshop_solid.drawing), as one mesh for each part of each piece. */
   function load(paint, d) {
-    const pieces = Solid.design(d).map((p) => ({ apart: p.apart, parts: p.parts.map((q) => ({ tone: q.tone, fresh: (card.changed || []).includes(q.name) ? 1 : 0, mesh: q.lines.length ? paint.load(q.lines) : null, skin: q.faces.length ? paint.surface(p.points, q.faces) : null })) }));
+    const pieces = Solid.design(d).map((p) => ({ apart: p.apart, parts: p.parts.map((q) => ({ tone: q.tone, fresh: (card.changed || []).includes(q.name) ? 1 : 0, mesh: q.lines.length ? paint.load(q.lines) : null, skin: q.faces.length ? paint.surface(p.points, q.faces, p.paint) : null })) }));
     return { pieces, size: d.size, unit: d.unit, level: -1.2, glow: 1, from: null };
   }
   const drop = (paint, t) => { if (t) for (const p of t.pieces) for (const q of p.parts) { paint.free(q.mesh); paint.free(q.skin); } };

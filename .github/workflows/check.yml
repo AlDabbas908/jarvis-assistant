@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13"}
-      - run: pip install -q pyyaml numpy pillow psutil websocket-client pypdfium2 python-docx python-pptx pypdf XlsxWriter livekit cryptography av "discord.py[voice]<2.8" "davey<0.2" manifold3d pytest pytest-xdist  # the tests need no more
+      - run: pip install -q pyyaml numpy pillow psutil websocket-client pypdfium2 python-docx python-pptx pypdf XlsxWriter livekit cryptography av scipy "discord.py[voice]<2.8" "davey<0.2" manifold3d pytest pytest-xdist  # the tests need no more
       - run: python -m pytest -q -n 4 $(ls tests/test_*.py | awk "NR % 2 == ${{ matrix.half }} % 2")
 
   start:

@@ -50,6 +50,7 @@ NEEDS = {
     "recordings.here": _WINDOWS,
     "missed.here": _WINDOWS,
     "subtitles.here": _WINDOWS,
+    "rewind.here": _WINDOWS,
     "gaming.captions": "my display, which is off.",
     "dictation.past": "voice typing with its list of past dictations, which is off.",
     "other": "me running on your other computer too, with the two of us linked. “Share your memory with my other computer” starts that.",
@@ -64,8 +65,10 @@ NEEDS = {
     "discord_call": "my joining of Discord calls, which is off in config.yaml (discord_calls).",
     "deals": "my looking for better prices, which is off in config.yaml (deals).",
     "podcasts": "my making of episodes, which is off in config.yaml (podcast).",
+    "palaces": "my building of memory palaces, which is off in config.yaml (memory_palace).",
     "workshop": "my workshop, which is off in config.yaml (workshop).",
     "lab": "my physics lab, which is off in config.yaml (physics_lab).",
+    "dreams": "my dream worlds, which are off in config.yaml (dream_worlds).",
     "maker": "my making of files, which is off in config.yaml (making).",
     "errands": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
     "errands.cloud": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
@@ -80,10 +83,12 @@ NEEDS = {
     "skill_maker": "Claude, signed in.",
     "shown": "my use of the mouse and keyboard, which is off.",
     "selection": "Windows or a Mac.",
+    "finisher": "Windows or a Mac, with my finishing of things switched on (finish_this in config.yaml).",
     "reports.github.available": "a copy of me that is registered with GitHub, which this one isn't.",
     "files": "my finding files, which is off.",
     "vision": "my page on your phone or iPad. “Connect my phone” starts that.",
     "past_papers": "my page on your phone, for the photos. “Connect my phone” starts that.",
+    "scan": "my page on your phone. “Connect my phone” starts that.",
     "photos": "my page on your phone. “Connect my phone” starts that.",
     "holo_table": "my page on your iPad, and my display. “Connect my iPad” starts that.",
     "sketches": "my page on your iPad or phone. “Connect my iPad” starts that.",
@@ -188,9 +193,9 @@ def for_plans(guide, tools=None) -> str:
 # A model reads more than the user's words: an email in the conversation, a page it looked up. So its wording alone starts only the known
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
-_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "look",
-             "show_how", "circle", "photo", "sketch", "past_paper", "vision", "whiteboard", "heavens", "physics_lab", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
-             "fullscreen", "easy", "figure", "orb", "missed", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back"}
+_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "ask_page", "look",
+             "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
+             "fullscreen", "easy", "figure", "orb", "missed", "rewind", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)
 _TO_LOSE = re.compile(r"\b(?:forget|delet\w+|eras\w+|clear\w*|remov\w+|wip\w+|empty|get rid|scrap|throw|drop|lose|bin|destroy|uninstall|take (?:it|that|them|this) (?:off|out|away))\b", re.I)
 
@@ -301,8 +306,10 @@ def second_look(guide, text: str, said: str, tools=None) -> str:
     """What to add to the prompt after an answer that denies something, or "" if it isn't about anything he has.
     tools: for a plan, the actions it has."""
     plan = tools is not None
+    if not denies(said):
+        return ""
     nearest = about(text, said)
-    if not nearest or not denies(said):
+    if not nearest:
         return ""
     lines = [f"You were about to say: \"{said.strip()[:400]}\"", "It hasn't been said yet. Check it against what you can do. The nearest to this request:"]
     for f in nearest:

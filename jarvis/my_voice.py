@@ -293,6 +293,19 @@ class MyVoice:
         except Exception:
             return False
 
+    def surely(self, heard: Heard) -> bool | None:
+        """For guarding the computer (guard.py), where a stranger mustn't pass: True only for what is really like the user's own requests,
+        False for what is clearly someone else, None in between, for what is too short, and while he doesn't know the user's voice.
+        A voice that got in with "it's me" counts for nothing here, and nor does "listen to everyone"."""
+        with self._lock:
+            if not self.known or heard.print is None or heard.seconds < ENOUGH:
+                return None
+            like = float(heard.print @ _unit(np.mean(self.prints, axis=0)))
+            usual = float(np.percentile(self.likes, 10)) if len(self.likes) >= 5 else SAME
+            if like >= max(HIGHEST, min(SAME, usual)):
+                return True
+            return False if like < self.needs() else None
+
     # ----- turning away, and being wrong about it -----
     def leave(self, text: str, heard: Heard):
         """Someone else said this, and nobody called him: nothing is said about it, but "it's me" still gets it done."""

@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/table.css">
 <link rel="stylesheet" href="/sketch.css">
 <link rel="stylesheet" href="/party.css">
+<link rel="stylesheet" href="/scan.css">
 </head>
 <body data-state="waking">
 <section id="table" aria-label="Holo table" hidden>
@@ -48,9 +49,9 @@
   <p id="state" role="status"></p>
   <section id="day" aria-label="Your day"></section>
   <div id="said" aria-live="polite"></div>
-  <div id="bar"><button id="house-end" type="button" hidden>End the party</button><button id="flip" type="button" hidden></button><button id="lay" type="button" hidden>Holo table</button><button id="awake" type="button" aria-pressed="false" hidden>Keep the screen on</button></div>
+  <div id="bar"><button id="left" type="button" hidden></button><button id="house-end" type="button" hidden>End the party</button><button id="flip" type="button" hidden></button><button id="lay" type="button" hidden>Holo table</button><button id="awake" type="button" aria-pressed="false" hidden>Keep the screen on</button></div>
   <div id="offer" hidden><p id="offer-why">Reminders and alerts can reach you here when you're away from your computer.</p><button id="offer-yes" type="button">Turn on alerts</button></div>
-  <div id="press-offer" hidden><p>Call me with one press, without opening this page.</p><button id="press-no" type="button">Not now</button><button id="press-yes" type="button">Set it up</button></div>
+  <div id="press-offer" hidden><p id="press-why"></p><button id="press-no" type="button">Not now</button><button id="press-yes" type="button">Show me</button></div>
   <section id="shot" aria-label="Your photos" hidden>
     <div id="shot-strip"><div id="shot-pics"></div><button id="shot-more" type="button" aria-label="Add another photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add page</button></div>
     <p id="shot-note" role="status"></p>
@@ -78,6 +79,13 @@
     <button id="send" type="submit" aria-label="Send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     <button id="quiet" type="button" aria-pressed="false" aria-label="Mute his voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   </form>
+</main>
+
+<main id="setup" class="steps-for" hidden>
+  <h1 id="setup-title">Set up this phone</h1>
+  <ul id="setup-list"></ul>
+  <p id="setup-note" class="note" role="status"></p>
+  <button id="setup-done" type="button">Back to Jarvis</button>
 </main>
 
 <main id="press" class="steps-for" hidden>
@@ -140,5 +148,6 @@
 <script src="/solid.js"></script>
 <script src="/table.js"></script>
 <script src="/sketch.js"></script>
+<script src="/scan.js"></script>
 </body>
 </html>

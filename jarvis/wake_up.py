@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import own_hand
 from .lead_in import without
 from .mac import IS_MAC
 from .personality import normalize, part_of_day
@@ -474,6 +475,7 @@ def plugged_in() -> bool:
 
 def monitor_on():
     """Turn the monitor on if it has gone off by itself. Neither system does that for a program that only draws something."""
+    own_hand.moved()
     if IS_MAC:
         import subprocess
 

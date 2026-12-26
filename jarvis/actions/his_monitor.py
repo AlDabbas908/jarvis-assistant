@@ -26,6 +26,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .. import own_hand
 from .pc import EXTENDED, KEYS, ActionError, pick_window
 from .screen import Stopped, WindowsScreen
 from .windows import BROWSERS, Desktop, Screen, Window, fills, screen_of
@@ -869,6 +870,7 @@ class Borrowed(HisMonitor):
         from .pc import _to_front
 
         def pointer():
+            own_hand.moved()
             self._user32().SetCursorPos(*self._was)
 
         def window():

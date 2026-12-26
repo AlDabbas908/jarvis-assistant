@@ -22,6 +22,7 @@ if _own_print is None:
 import test_messages
 import test_photo
 import test_selection
+import test_subtitles
 import together
 from test_stage import stage as make_stage
 
@@ -72,10 +73,12 @@ def test_the_list_itself_is_in_order():
 
 # ---------- and what it says works ----------
 @pytest.fixture
-def everything(tmp_path, monkeypatch):
+def everything(tmp_path, monkeypatch, request):
     """Jarvis with all of it switched on, where nothing is real and no model answers."""
     brain, _ = together.everything(tmp_path, monkeypatch)
     brain.services.ask = lambda *a, **k: (_ for _ in ()).throw(CodexError("no model in this test", "missing"))
+    brain.subtitles = test_subtitles.make(tmp_path)  # the guide includes the Windows-only examples on either host
+    request.addfinalizer(brain.subtitles.close)
     brain.actions.pc.spotify_volume = lambda how, amount: amount
     whatsapp = brain.actions.messages.whatsapp  # the examples name family, never a real person
     whatsapp.people = [*whatsapp.people, "Dad"]
@@ -88,6 +91,7 @@ def everything(tmp_path, monkeypatch):
     window = brain.stage.own_window = AppWindow(EventBus(), tmp_path / "window")
     window.mine = window.in_front = window.fill = lambda *a: True
     window.move, window.full = window.mine, True
+    brain.ask_page.front, brain.ask_page.browser_first = lambda: ("https://shop.example.com/laptops", "Laptops"), lambda: True  # and no other example may be taken for a question about it
     return brain
 
 
@@ -124,6 +128,7 @@ FIRST = {
     "Leave the call": lambda b: b.instant("Join my Discord call"),
     "Stop interpreting": lambda b: b.instant("Interpret between English and Spanish"),
     "Did I get this right?": _a_photo, "Add these to my calendar": _a_photo,
+    **{said: lambda b: b.instant("Save this for later") for said in ("Explain what I saved", "What did I save for later?")},
     "Where were we?": lambda b: b.instant("Read this page to me"),
     "Read this page to me": lambda b: setattr(b.selection.desk, "text", ""),
     **{said: lambda b: b.instant("Track my uni applications: UCL and Leeds") for said in ("How are my uni applications going?", "What's next for UCL?", "UCL is due on 15 January")},

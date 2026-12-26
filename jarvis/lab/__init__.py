@@ -23,7 +23,7 @@ ABOUT_IT = 900      # seconds "make it longer" is about the experiment
 VERSIONS = 40
 
 _IT = r"(?:it|that|this|(?:the|this|that) (?:experiment|simulation|run|animation|whole thing|{noun}))"
-_LIST = re.compile(r"(?:open|show me|start|go to|let's go to|take me to|bring up) (?:the |your |my )?(?:physics|science) lab(?:oratory)?|(?:the )?physics lab|(?:what|which) (?:physics )?(?:experiments|simulations) (?:can you (?:do|show me|run)|do you have|have you got|are there)|what can you (?:do|show me|simulate) in (?:the|your) (?:physics )?lab|(?:show me|list) (?:the |your |all the )?(?:physics )?(?:experiments|simulations)")
+_LIST = re.compile(r"(?:open(?: up)?|show me|start|go to|let's go to|take me to|bring up) (?:the |your |my )?(?:physics|science) lab(?:oratory)?|(?:the )?physics lab|(?:what|which) (?:physics )?(?:experiments|simulations) (?:can you (?:do|show me|run)|do you have|have you got|are there)|what can you (?:do|show me|simulate) in (?:the|your) (?:physics )?lab|(?:show me|list) (?:the |your |all the )?(?:physics )?(?:experiments|simulations)")
 _AGAIN = r"(?:play|run|show me|show|do) {it}(?: once)?(?: again| once more| over)|(?:once more|replay(?: {it})?|(?:run|play) again|from the (?:start|beginning|top))"
 _SLOW = r"(?:(?:show me |play |run )?(?:{it} )?(?:again )?in slow motion|slow motion|slow {it} down|(?:play|run) {it} slower|slower motion)"
 _NORMAL = r"(?:(?:back to |at )?(?:normal|full|real|the normal) speed|(?:show me |play |run )?(?:{it} )?in real time|no slow motion|speed {it} (?:back )?up(?: again)?)"

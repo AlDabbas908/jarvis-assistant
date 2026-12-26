@@ -120,7 +120,7 @@ class InFront:
         from .mac.native import ax_windows, on_screen
 
         try:
-            pid = next((x["pid"] for x in on_screen() if x["id"] == w.id), 0)
+            pid = getattr(w, "pid", 0) or next((x["pid"] for x in on_screen() if x["id"] == w.id), 0)
             ref = ax_windows(pid).get(w.id) if pid else None
             return file_of(str(Element(ref).get("AXDocument") or "")) if ref is not None else ""
         except Exception:

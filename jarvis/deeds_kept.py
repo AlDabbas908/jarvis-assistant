@@ -1055,6 +1055,7 @@ KEPT = [
     Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
     Jobs("gadget_job", lambda b: getattr(b, "gadgets", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
     Jobs("podcast_job", lambda b: getattr(b, "podcasts", None), lambda k: f"started on an episode about {_topic(k)}", lambda o, k: o.cancel_begun(k)),
+    Jobs("palace_job", lambda b: getattr(b, "palaces", None), lambda k: f"started on a memory palace about {_topic(k)}", lambda o, k: o.cancel_begun(k)),
     Jobs("design_job", lambda b: getattr(b, "workshop", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
     Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
     Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
@@ -1327,6 +1328,12 @@ def _copied(brain, how):
     brain.copied.undo(how["window"])
 
 
+def _finish_form(brain, how):
+    if not brain.finisher:
+        raise ActionError("Ctrl+Z in those boxes will take it out.")
+    return brain.finisher.undo_form(how)
+
+
 def _memory(brain, how):
     said = brain.memory._put_back() if brain.memory and brain.memory._undo else None
     if not said:
@@ -1345,8 +1352,11 @@ def _inbox(brain):
 
 HOW = {
     **{k.name: k.undo for k in KEPT},
+    "held_place": lambda b, h: b.workspaces.held.undo(h["id"]),
+    "tabs": lambda b, h: b.tab_cleaner.undo(h["id"]),
     "walk": lambda b, h: b.walk.undo(h),
     "helpers": lambda b, h: b.helpers.show(h["was"]),
+    "screenshots": lambda b, h: b.screenshots.undo(h),
     "downloads": lambda b, h: b.downloads.undo(h),
     "versions": lambda b, h: b.versions.undo(h),
     "inbox": lambda b, h: _inbox(b).undo(h),
@@ -1358,7 +1368,7 @@ HOW = {
     "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
     "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
-    "selection": _selection, "copied": _copied, "memory": _memory, "correction": _correction,
+    "selection": _selection, "copied": _copied, "finish_form": _finish_form, "memory": _memory, "correction": _correction,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
     "forget_playlist": lambda b, h: _playlists(b).forget(h["uri"], h["name"]),
     "playlist_songs": lambda b, h: _playlists(b).put_back(h["uri"], h["was"], h["now"]),

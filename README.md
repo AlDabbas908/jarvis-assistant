@@ -8,7 +8,7 @@ writes the email, finds the file, messages your friend, plans your day or explai
 - **Runs on the plan you have.** He uses your own ChatGPT or Claude account through their makers' own programs (Codex and Claude Code). No API key and no extra bill.
 - **Hears and speaks on your computer.** The wake word, speech recognition and his voice are free and work offline.
 - **Asks before it matters.** He waits for your yes before he sends, deletes or buys something, and "undo that" takes back most of the rest.
-- **Windows and Mac**, and your phone when you're out.
+- **Windows and Mac**, and your phone, iPad, watch or car when you're away from them.
 
 [Install](#install) · [What he can do](#what-he-can-do) · [Your privacy](#your-privacy) · [Good to know first](#good-to-know-first) · [The whole guide](docs/README.md)
 
@@ -20,8 +20,17 @@ writes the email, finds the file, messages your friend, plans your day or explai
 | "What did Sam say on WhatsApp?", "send it at 6", "find a time for dinner with Leo and Sara" | [Messages](docs/messages.md) |
 | "Good morning", "remind me to call mum at six", "every Sunday at 6, check my email", "when should I leave?" | [Your day](docs/day.md) |
 | "Quiz me on chemistry", "what do my notes say about ionic bonding?", "take notes on this lesson" | [School and studying](docs/school.md) |
+| "Plan my exam season", "mark my past paper", "practise Spanish with me", "make me a 10 minute episode on enzymes" | [School and studying](docs/school.md) |
+| "While I'm out, put my receipts in a spreadsheet", "plan my weekend in Aqaba", "send the legion to find me a gaming PC" | [Jobs he does for you](docs/jobs.md) |
+| "Find me this cheaper", "where does he explain torque?", "put subtitles on this" (subtitles on Windows) | [Your computer](docs/computer.md) and [his screen](docs/screen.md) |
+| "Make my highlight reel", "house party protocol", "join my Discord call" | [Your computer](docs/computer.md), [his screen](docs/screen.md) and [Messages](docs/messages.md) |
 | "What does this error mean?", "show me how to turn on dark mode", "take apart a jet engine" | [His screen, and yours](docs/screen.md) |
-| "Walk me through making pancakes", "design me a phone stand", "make me a grade calculator", "follow the Madrid game" | [His screen, and yours](docs/screen.md) and [the rest](docs/more.md) |
+| "Walk me through making pancakes", "design me a phone stand", "make me a grade calculator", "follow the Madrid game" | [His screen, and yours](docs/screen.md) and [Your computer](docs/computer.md) |
+| "Which of these has the longest battery?" on any web page, "finish this", "save this for later" | [His screen, and yours](docs/screen.md) and [School and studying](docs/school.md) |
+| "Make me a memory palace on ionic bonding", "build me a world where the mountains are glass", "scan this" (on your phone) | [School and studying](docs/school.md) and [his screen](docs/screen.md) |
+| "I want to hum something", "hold my place", "sort my screenshots", "clean up my tabs" | [Your computer](docs/computer.md) |
+| "Guard my PC", and "what was on my screen 10 minutes ago?" once you have said "keep my screen" (that one on Windows only) | [Your computer](docs/computer.md) |
+| "Connect my phone", "come to my iPad", "set yourself up in my car" | [Your phone and your other computer](docs/devices.md) |
 | "Play some jazz", "clean up my Downloads", "turn these into one PDF", "why is my PC slow?" | [Your computer](docs/computer.md) |
 | "When I say movie night, ...", "watch me do this", "use my slides skill on this" | [Teaching him](docs/computer.md#show-him-once) and [ChatGPT and Claude](docs/models.md) |
 
@@ -66,7 +75,8 @@ To update him, say "update yourself". For removing him, running him from the cod
   to answer, along with your notes about people and places and what he remembers about you. The time, timers, music and many other things need no model.
 - **Your email, calendar and messages** are read for what you ask, for your daily briefing, and for what you switched on, such as "tell me when
   Leo writes". What he reads may go to ChatGPT or Claude when you ask about it.
-- **A picture of your screen** goes there only when you ask about what you see, or have him use the screen or learn something on it.
+- **A picture of your screen** goes there only when you ask about what you see, have him use the screen, learn something on it or finish what is on it, or ask him to
+  explain what you saved for later. "Keep my screen" and sorted screenshots stay on your computer, and so does a webcam photo of whoever touched it.
 - **In a Discord call** he first says that he listens. Speech becomes text on your computer, and what is said to him goes to ChatGPT or Claude.
   Nobody in the call can reach anything of yours.
 - **He keeps a log of your requests** on your computer for two weeks, to find out what went wrong. Don't share that folder.
@@ -77,6 +87,10 @@ Each page of the [guide](docs/README.md) says what a feature reads, keeps and se
 ## Good to know first
 
 - **He's a hobby project and he's new.** He has been used most on Windows. The Mac version does less and has been tried less.
+- **Much of what's newest hasn't met the real thing.** As of version 1.2.0, the iPhone, iPad, Apple Watch and car, the Discord call and planning
+  with friends' Jarvises were tried with stand-ins, not on real devices or with real people. So were many other new features, such as live
+  subtitles, price hunting, guarding your PC and scanning. Tell him "report a problem" when one goes wrong.
+- **Phone, iPad, watch and car** need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
 - **He uses up your plan.** Every request to ChatGPT or Claude counts towards your own limits.
 - **He makes mistakes.** He can mishear, and models get facts wrong. Listen to what he reads back before you say yes.
 - **Watch him when he uses the mouse and keyboard himself.** There, asking before he sends or buys relies partly on the model noticing. Press

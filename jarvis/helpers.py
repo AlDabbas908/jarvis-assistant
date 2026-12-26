@@ -13,7 +13,7 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "reel": "reels", "deal": "deals"}
+QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "palace": "palaces", "reel": "reels", "deal": "deals"}
 LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
@@ -72,11 +72,14 @@ def _doing(kind, owner, j):
     if kind == "tool":
         return j["name"], f"{'Changing it' if j['change'] else 'Building it'}: {j.get('at') or 'getting started'}", 0, 0
     if kind == "design":
-        return j["name"], f"{'Changing it' if j['change'] else 'Designing it'}: {j.get('at') or 'getting started'}", 0, 0
+        return j["name"], f"{'Changing it' if j['change'] else 'Scanning it' if j.get('scan') else 'Designing it'}: {j.get('at') or 'getting started'}", 0, 0
     if kind == "episode":
         said, of = j.get("heard") or (0, 0)
         detail = j.get("at") or "getting started"
         return j.get("title") or j["topic"], detail[:1].upper() + detail[1:], said, of
+    if kind == "palace":
+        detail = j.get("at") or "getting started"
+        return f"Memory palace: {j.get('title') or j['topic']}", detail[:1].upper() + detail[1:], 0, 0
     if kind == "edit":
         return j["title"], j["detail"], 0, 0
     if kind == "errand":

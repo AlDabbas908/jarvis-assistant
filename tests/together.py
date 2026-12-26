@@ -50,6 +50,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     desk.add("Spotify.exe", "Spotify")
     ws.focus, ws.toddle = brain.focus, hands.toddle
     brain.workspaces = hands.workspaces = ws
+    import test_subtitles
+
+    brain.subtitles = test_subtitles.make(folder)  # the all-features PC, with stand-ins for its ears and overlay
     from jarvis.own_monitor import OwnMonitor
 
     hands.screen.own = OwnMonitor(desk, hands.pc, file=folder / "own_monitor.json", pick=ws._pick)
@@ -156,6 +159,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.use_podcasts(test_podcast.make(folder / "podcasts", vault=brain.vault, aloud=brain.aloud))
     test_podcast.with_one(brain.podcasts)
     brain.podcasts._go = lambda: None
+    import test_palace
+
+    brain.use_palaces(test_palace.make(folder / "palaces", stage=brain.stage, vault=brain.vault, quiz=brain.quiz))
+    test_palace.with_one(brain.palaces)
+    brain.palaces._go = lambda: None
     import test_deals
 
     brain.use_deals(test_deals.make(folder / "deals", opener=opened.append, browse=opened.append)[0])
@@ -166,6 +174,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_lab
 
     brain.use_lab(test_lab.lab(brain.stage))
+    import test_dream
+
+    brain.use_dreams(test_dream.dreams(test_dream.GLASS, test_dream.DRAGON, stage=brain.stage))
     import test_shown
 
     brain.use_shown(test_shown.make(folder / "shown.json")[0])
@@ -218,6 +229,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_missed
 
     brain.missed = test_missed.live()[0]
+    import test_rewind
+
+    brain.rewind = test_rewind.live(on=False)
     import test_on_watch
     import test_page_watch
 
@@ -232,6 +246,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_fixes
 
     brain._mend(test_fixes.waiting(folder / "fixes", hands.updates))  # one fix waits for a yes
+    import test_finish_this
+
+    brain.use_finisher(test_finish_this.make(folder / "finished"))  # a chat in front, with half a message in it
     import test_leaving
 
     brain.leaving._drive, brain.leaving._find = test_leaving.Roads(), test_leaving.Map()  # or looking a place up goes to the internet

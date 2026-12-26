@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 from gadget_samples import GRADES
+from test_dream import GLASS
+from palace_sample import ENZYMES
 
 from jarvis import known
 from jarvis.workshop_library import READY
@@ -57,11 +59,15 @@ def test_every_kind_can_be_read_and_deleted(his):
 # ---------- really kept, and really gone: every store with its own file ----------
 def full(folder: Path, monkeypatch):
     """Everything he can keep, in its real files, with a word in each that is found nowhere else: "zq" and the kind."""
+    from jarvis.own_monitor import OwnMonitor
+
     monkeypatch.setattr("jarvis.own_chrome.OwnChrome._start", no_browser)
     monkeypatch.setenv("HOME", str(folder / "home"))
     monkeypatch.setenv("USERPROFILE", str(folder / "home"))
     w, now = folder / "workspace", datetime.now().replace(microsecond=0)
     w.mkdir()
+    monkeypatch.setattr("jarvis.own_monitor.make_own_monitor", lambda cfg, workspaces, pc:
+                        OwnMonitor(types.SimpleNamespace(screens=lambda: []), pc, file=w / ".jarvis_own_monitor.json"))
     then, soon, secs = (now - timedelta(hours=3)).isoformat(), (now + timedelta(days=2)).isoformat(), now.timestamp() - 9000
     day = (now - timedelta(hours=5)).date().isoformat()
     kept = {
@@ -80,6 +86,7 @@ def full(folder: Path, monkeypatch):
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
         "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
         "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "tab_lists": [{"id": str(n), "at": then, "pages": [{"title": f"zqtab_lists {n}", "url": f"https://example.com/{n}", "group": "School"}]} for n in (1, 2)],
         "had_open": {"since": secs - 90000, "things": [{"kind": "page", "key": f"https://a.example/{n}", "name": f"zqhad_open {n}", "title": f"zqhad_open {n}", "app": "Chrome", "site": "a.example", "exe": "chrome.exe", "secs": 60,
                                                         "seen": [[secs - 80000 + n, secs - 80000 + n]]} for n in (1, 2)]},
         "diary": {"me": "aa", "off": False, "calls": ["", 0], "done": {}, "kept": {f"{day}|aa": {"lines": ["You saw zqdiary."], "at": then}, "2020-01-02|aa": {"lines": ["You saw zqdiary two."], "at": then}}},
@@ -92,6 +99,7 @@ def full(folder: Path, monkeypatch):
         "reactions": {"rules": [{"id": "r1", "kind": "whatsapp", "who": "Omar", "do": "open zqreactions", "made": then}, {"id": "r2", "kind": "back", "do": "open zqreactions two", "made": then}], "news": []},
         "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
+        "explain_later": {"items": [{"id": f"e{n}", "at": secs, "where": "", "text": f"zqexplain_later {n}", "asked": "", "picture": ""} for n in "ab"], "last": None},
         "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
         "missions": [{"id": f"mission-{n}", "name": f"zqmissions {n}", "request": "", "made": then, "state": "done", "trip": False, "start": "", "end": "", "limit": None, "currency": "", "home": None, "places": [], "timeline": [],
                       "costs": [], "jobs": [], "before": [], "ask": "", "focus": "", "packed": False} for n in "ab"],
@@ -100,6 +108,8 @@ def full(folder: Path, monkeypatch):
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
         "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
         "own_monitor": {"name": "D1", "label": "zqown_monitor", "said": "the zqown_monitor one"},
+        "held_place": {"boot": 1, "front": 7, "windows": [{"id": 7, "pid": 2, "exe": "word.exe", "title": "Essay", "name": "zqheld_place essay", "kind": "app", "key": "word.exe",
+                                                           "spot": {"screen": "D1", "part": [0, 0, 1, 1]}, "native": [7, False, [0, 0, 800, 600]], "work": [0, 0, 800, 600], "minimised": False}]},
         "layouts": {"zqlayouts": [], "zqlayouts b": []},
         "mail_watch": {"people": [{"name": "zqwatches Omar", "since": then}], "told": ["1"], "taught": 0},
         "page_watch": {"items": [{"id": "p1", "kind": "page", "url": "https://example.com/zqwatches", "next": 0, "what": "zqwatches page"}], "news": []},
@@ -112,13 +122,22 @@ def full(folder: Path, monkeypatch):
         "cloud": {"session": "session_zqcloud"}, "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
         "designs": {"designs": {k: {"name": "zqdesigns", "asked": "", "made": day, "at": 0, "v": 1, "gone": gone, "versions": [{"rev": k, "design": READY[0]["design"]}]} for k, gone in (("d1", ""), ("d2", now.isoformat()))}},
         "character": {"name": "Zqcharacter", "trait": "a sleepy zqcharacter", "manner": "slow", "look": "sun", "lines": {}},
+        "dreams": [{"id": "w1", "raw": {**GLASS, "title": "zqdreams"}, "seed": 1, "asked": "", "made": day}],
+        "palaces": {"palaces": {k: {**ENZYMES, "title": "zqpalaces", "topic": "enzymes", "made": day, "gone": gone} for k, gone in (("m1", ""), ("m2", now.isoformat()))}},
         "gadgets": {"tools": {k: {**GRADES, "name": "zqgadgets", "asked": "", "made": day, "v": 1, "rev": k, "parts": GRADES, "gone": gone} for k, gone in (("g1", ""), ("g2", now.isoformat()))}},
         "needle": {"playlist": "zqneedle songs"}, "taught_skills": {"taught": {"zqtaught": "zqtaught words", "zqtaught-two": "zqtaught more"}, "phrases": {"polish my zqtaught": ["zqtaught"]}},
         "friends": {"friends": {f"f{n}": {"name": f"zqfriends {n}", "secret": "A" * 43, "ours": "A" * 43, "theirs": "A" * 43, "since": secs, "sure": True} for n in ("one", "two")}},
         "friend_asks": {"asks": [], "came": [{"q": "0" * 16, "from": "fone", "kind": "question", "body": {"text": "zqfriends coming?", "want": True}, "at": now.isoformat(), "told": 0, "last": "", "left": False}], "news": []},
         "friend_plans": [{"id": "ab" * 8, "mine": False, "from": "fone", "what": "zqfriends Aqaba", "trip": True, "first": day, "last": soon[:10], "long": 1, "with": [], "made": now.isoformat(), "state": "asked", "tell": "", "told": 1, "last_told": then}],
+        "guard": {"on": False, "pin": None, "seen": [{"id": c * 16, "at": secs, "locked": True, "photo": True} for c in "ab"]},
         "friend_tricks": [{"from": "fone", "name": "zqfriends trick", "body": {}, "at": now.isoformat(), "told": True}],
     }
+    for n in (1, 2):
+        track = w / "Hum tracks" / f"{n:032x}"
+        track.mkdir(parents=True)
+        name = f"zqhum_tracks {n}"
+        (track / "score.json").write_text(json.dumps({"name": name, "wav": name+".wav", "changed": n}))
+        (track / (name+".wav")).write_bytes(b"zqhum_tracks")
     for name, text in kept["taught_skills"]["taught"].items():
         (folder / "home" / ".claude" / "skills" / name).mkdir(parents=True)
         (folder / "home" / ".claude" / "skills" / name / "SKILL.md").write_text(text, encoding="utf-8")
@@ -126,13 +145,25 @@ def full(folder: Path, monkeypatch):
         (w / f".jarvis_{name}.json").write_text(json.dumps(d), encoding="utf-8")
     (w / "pipelines.json").write_text(json.dumps({"pipelines": [{"name": f"zqroutines {n}", "kind": "open", "steps": [{"tool": "open", "target": "Word"}], "triggers": [f"zqroutines {n}"]} for n in "ab"]}))
     (w / ".jarvis_vaults.db").write_text("zqindex")
-    from jarvis import version_fs, version_store
+    (w / ".jarvis_guard_photos").mkdir()
+    for c in "ab":
+        (w / ".jarvis_guard_photos" / f"{c * 16}.jpg").write_text("zqguard")
+    from jarvis import downloads_fs, version_fs, version_store
 
     store = version_store.Store(w / "versions")
     for name in ("a", "b"):
         draft = folder / f"zqversions {name}.md"
         draft.write_text("Draft")
         store.capture(store.track(draft, mode=1), version_fs.mark(draft))
+    from jarvis.screenshot_store import Store as ScreenshotStore
+
+    shots = ScreenshotStore(w)
+    with shots.db() as db:
+        for n in (1, 2):
+            picture = folder / f"Bus times {n}.png"
+            picture.write_bytes(b"picture")
+            db.execute("INSERT INTO shots VALUES (?,?,?,?,?,?)", (str(n), str(picture), f"zqscreenshots {n}.png", secs, "Bus times",
+                                                                  version_fs.identity(downloads_fs.stamp(picture))))
     (w / "before-linking-20260101").mkdir()
     (w / "before-linking-20260101" / "notes.md").write_text("zqcopies")
     (folder / "notes.md").write_text("# People\n\n- Omar, zqnotes from padel\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n", encoding="utf-8")
@@ -164,6 +195,9 @@ def build(folder: Path):
     cfg.raw["messages"] = {**(cfg.raw.get("messages") or {}), "contacts_file": str(folder / "contacts.md")}
     notes, reminders = Notes(folder / "notes.md"), Reminders(w / ".jarvis_reminders.json")
     b = Brain(cfg, notes=notes, cache=ResponseCache(w / ".jarvis_cache.json"), log=make_log(cfg), reminders=reminders, focus=make_focus(cfg, reminders))
+    from jarvis.own_monitor import OwnMonitor
+
+    b.actions.screen.own = OwnMonitor(None, None, file=w / ".jarvis_own_monitor.json")  # read the made-up monitor on either OS
     b.use_memory(make_memory(cfg, no_model, notes))
     b.use_copied(Copied(None))
     b.use_my_notes(MyNotes(folder / "own" / "My notes.txt"))
@@ -184,7 +218,7 @@ def no_model(*a, **k):
     raise AssertionError("no model is needed")
 
 
-LEFT = {"chrome", "phones", "copied", "voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+LEFT = {"chrome", "phones", "copied", "rewind", "voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
 
 
 @pytest.fixture
@@ -197,11 +231,11 @@ def anywhere(folder: Path, word: str) -> list[str]:
 
 
 WORD = {"people": "zqpeople"}
-SHOWN = {"speaking_partner": "answers"}  # what is in the rows of a kind that shows only how much there is
+SHOWN = {"speaking_partner": "answers", "guard": "someone"}  # what is in the rows of a kind that shows only how much there is
 FILLED = [k.key for k in KINDS if k.key not in LEFT | {"computer"}]
 
 
-def test_all_of_it_is_shown_and_can_be_deleted(his):
+def test_all_of_it_is_shown_and_can_be_deleted(on_a_pc, his):
     """Every kind in turn, on one Jarvis. The words are looked for in every file there is, not only in the ones he names."""
     b, folder = his
     for key in FILLED:

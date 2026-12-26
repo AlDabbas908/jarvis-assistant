@@ -437,7 +437,7 @@ def test_forgetting_reaches_the_conversation_and_saved_answers(tmp_path):
 def test_forget_that_still_cancels_a_waiting_question(tmp_path):
     brain, _ = jarvis(tmp_path)
     brain.memory.after({"text": "I play padel on Sundays", "route": "chat", "reply": "Good."})
-    brain.actions.awaiting, brain.actions.pending = lambda: True, types.SimpleNamespace(parked=False, sending=False, question="")
+    brain.actions.awaiting, brain.actions.pending = lambda: True, types.SimpleNamespace(parked=False, sending=False, question="", about="")
     brain.actions.answer_pending = lambda text: "Cancelled."
     assert brain.instant("forget that").text == "Cancelled." and brain.memory.waiting
 

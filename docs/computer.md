@@ -189,65 +189,6 @@ While he reads, talk over him:
 - **Privacy:** a question in the middle sends the last few paragraphs with it to ChatGPT or Claude. The text itself is
   kept in `workspace/reading`. Vaults and files are only read. Switch it off with `reading: enabled: false`.
 
-### Getting an answer from someone
-
-- "Ask Omar if he has the notes, and chase him tomorrow if he hasn't said." He reads back the WhatsApp question and each follow-up with its time.
-  One yes covers all of it. "Don't chase him", "chase him on Saturday instead" or "make it friendlier" changes it first.
-- He follows up only if you want that, and twice at the most. Then you hear the answer, or a day after the last message that none came.
-- Just before a follow-up he looks at the chat. It doesn't go if they have answered, asked you something, or sent a voice message,
-  or if you've written there yourself. If he can't tell, he sends nothing and says so.
-- "Any word from Omar?", "who are you waiting for?" and "stop chasing Omar" work at any time.
-- **Read ticks and privacy:** as for finding a time, above. The model that reads what they wrote has no tools, and nothing they write makes him send anything.
-- He has to be running at the time. If he wasn't, a follow-up goes when he is back, between 9 AM and 9 PM and within two days.
-- WhatsApp only, and one person at a time. `get_answers: enabled: false` switches it off.
-
-### Asking a friend's Jarvis
-
-- **Connecting, once:** "Connect me with Omar's Jarvis" makes an invitation and copies it. Send it to Omar on WhatsApp or wherever you talk. He copies
-  your message and tells his Jarvis "use the invitation I copied". It is for one person, works once and lasts three days. Both need this version
-  of Jarvis or a newer one, and a connection is between two computers: connect your other computer too if you want it there.
-- "Ask Omar's Jarvis when he's free this weekend", "find a time for padel with Omar's and Sara's Jarvis". Omar's Jarvis works out the hours from
-  Omar's calendar, tells him what it would say, and sends only that, and only after his yes. He can say "only Saturday after four", "say I'm
-  busy", or no, which tells you nothing. When you want to do something together, yours then offers to suggest a time you both have.
-- "Suggest padel to Omar's Jarvis on Saturday at 5": a yes there puts it on his calendar, and yours asks whether to put it on yours.
-- "Ask Omar's Jarvis if he has the physics notes" and "tell Omar's Jarvis I'm on my way" are read to him, and so is his answer to you.
-- "Any news from Omar's Jarvis?", "what did Omar's Jarvis ask?", "stop asking Omar's Jarvis", "whose Jarvis are you connected with?" and
-  "disconnect Omar's Jarvis" do what they say.
-- **Nothing goes without a yes** from whoever it is about, to those very words, each time. "Always allow" doesn't cover any of it. A friend's Jarvis
-  can only ask: nothing it sends does anything by itself, and no model gets to read it, except the steps of a [trick](#swap-tricks-with-friends) you added.
-- **How it gets there:** through [ntfy.sh](https://ntfy.sh), a free relay that needs no account. Every message is locked on your computer first, so that
-  only that friend's Jarvis can open it. The relay sees your internet address, and when something goes. A friend you're connected with can tell when your computer is on. It holds a message for 12 hours, and he hands it over
-  again for three days if the other computer is off. `friends: server:` takes an ntfy server of your own, and `friends: enabled: false` switches it all off.
-
-### Planning something together
-
-- "Plan Aqaba with Omar and Sara in January for two nights" works once you're connected with their Jarvises. They needn't be connected with each other.
-- **Their part first.** Each Jarvis works out from the calendar which days its own user could do, and asks them. They can add what it may cost them, what
-  they'd like and anything else ("up to 80 dinars, I want to snorkel, and ask if we can leave after noon"). It is read back, and only that goes to you after
-  their yes. The others never see it, and a plain no tells you nothing.
-- **Then the plan.** You hear what each of them said and which days suit you all. A yes has him work out the rest as a [mission](more.md#mission-mode), within the least
-  anyone can spend. Change what you like: "Omar brings the tent", "I'll drive", "make it 70 dinars each", "start on Friday", "without the timeline".
-- **"Propose the plan"** shows you exactly what they get before it goes: the days, their share, who does what and the timeline. Each of them says yes to their
-  part, says what they'd change, or says they can't come. After a change everyone is asked again.
-- **It's settled** once everyone has said yes to the same plan and you've told him to say so. Then each Jarvis offers to put it on its own user's calendar.
-- "How's the Aqaba plan?", "leave Sara out of the Aqaba plan", "call off the Aqaba plan", and for a friend's plan "I can't come to Aqaba" and "what did Lina's Jarvis ask?".
-- What friends write is read out and shown as theirs, and no model gets it. Only the days, the numbers and wishes from a fixed list go into the mission, without names.
-  He books and pays for nothing. Everyone needs this version or a newer one. It comes with `friends:` in `config.yaml`.
-
-### Before you see someone
-
-- "What do I need to know before I see Omar?" puts up one card and tells you the main points: when you're seeing them, what you last talked
-  about on WhatsApp and by email, what you said you'd do, what they said they'd do, what they asked and you never answered, their birthday,
-  and any message, reminder or question he has waiting for them. "Brief me before my next meeting" takes the person from your calendar.
-- "What did I promise Omar?", "what did Omar promise me?", "when is Omar's birthday?" and "any birthdays coming up?" give just that part.
-  Birthdays come from your calendar and from what you've told him: "remember that Omar's birthday is 5 March".
-- **Read ticks:** he never opens a chat that has something new in it without asking, as that shows them you've read it. Emails stay unread.
-- **Two people of one name** are never mixed: he asks which one, or leaves out what may be the other's and says so.
-- **Privacy:** he looks only when you ask, and keeps none of it: not in his log, his memory or on the lock screen. ChatGPT or Claude gets that one
-  chat (about 80 messages) and at most eight emails, with no tools to act on them. Your calendar, notes and reminders aren't sent for this. Each
-  promise has to come from a message the right person wrote, or it is left out. He can still misread one, so check what matters.
-- Groups and Discord are left out. On a Mac he goes by the start of each email that Outlook's list shows. `people: enabled: false` switches it off.
-
 ### Sort my inbox
 
 - "Sort my inbox" goes through the emails of the last week (at most 40) and puts up one card: replies written for you, word for
@@ -319,6 +260,15 @@ modern Word, text and Markdown files on this computer. **“Bring it back”** a
 Ask what he's keeping, tell him to stop, or say **“Delete the old versions of my essay”** to remove saved copies after a check.
 In `workspace/versions` he keeps every save he catches for two days, then one a day for two months and one a week after that.
 He thins the oldest first at the space limit, initially 2 GB. You can change it in Privacy settings.
+
+### Sorting and finding screenshots
+
+Say **“Sort my screenshots”** and answer yes. Jarvis reads new system screenshots with Windows OCR or Apple Vision, names them with a short title and date, and files them under folders such as School, Receipts, or Other. He uses the screenshot folder set on your Mac (usually the Desktop), or Pictures/Screenshots on Windows, including OneDrive. Screenshots he takes for you are included.
+
+- **“Sort my old screenshots too.”** He counts them and asks first. **“Stop sorting my screenshots”** switches off the watcher.
+- **“Find the screenshot of the bus times from last week.”** Matches appear on your screen. Say **“the second one”** to select it, **“yes”** to open it, or **“read that screenshot”** to hear the kept text.
+- **“What was that called before?”** shows the original name. **“Undo that”** takes back the last move. **“Put my screenshots back”** restores the journalled moves whose original names are free.
+- Sorting starts off. The switch, search text and undo journal stay in `workspace/.jarvis_screenshots.sqlite3` on this computer. Recognised credentials are left out. On **“show me what you know about me”**, delete one entry or the whole screenshot index. The pictures stay in their folders.
 
 ### Tidying Downloads
 
@@ -417,147 +367,6 @@ He can already open things, find files, lock it and work the screen with the mou
 of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
 Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
 
-### Marking a past paper
-
-Do a past paper by hand, then on [his page on your phone or iPad](devices.md#on-your-phone) take a photo of each page, up to 12 at a time, and tap
-**Mark my past paper**. He marks it by the mark scheme, says where you lost marks and why, and offers to quiz you on those bits.
-
-| Say | What happens |
-|---|---|
-| "Mark my past paper" | Your marks, a table of every question on the screen, and rings on your photos where marks were lost |
-| "It's physics paper 2, May 2023" | If the photos don't show which paper it is |
-| "The second one", "it's called bio p1 ms", "it's in my downloads" | Which mark scheme he should use, if he asks |
-| "Here's question 3 again" with a closer photo | He adds what he couldn't read before |
-| "Look at 2b again, I did write the unit" | He looks once more, and changes the mark only if the mark scheme and your photo support it |
-| "Yes" after his offer, or later "quiz me on what I got wrong in my last paper" | A [quiz](school.md#quizzes) on the ideas behind the marks you lost |
-| "How are my past papers going?" | The ones he has marked, with your marks |
-
-- **The mark scheme** can be among your photos, or a file on this computer (PDF, Word or a picture) with the subject, the paper and "mark scheme",
-  "markscheme" or "MS" in its name or in the names of its folders. If more than one could be it, or the photos
-  don't show which year it is, he asks. He never gets one from the web.
-- **He makes no mark up.** With no mark scheme he says so and gives none. The same for a question he can't read, or whose marks he can't find in the mark scheme:
-  it is left out of the total, and he tells you which. If the mark scheme turns out to be for another paper, he says that and marks nothing.
-- He can still misread handwriting or judge a point differently from an examiner. He says which marks he isn't sure of.
-- The photos and the mark scheme go to Claude, or to ChatGPT if Claude can't answer. The photos are never saved, and go ten minutes after you last
-  asked about them. Your marks and where you lost them are kept in `workspace/.jarvis_past_papers.json`; "show me what you know about me" lists
-  them and can delete them.
-- Settings are under `past_papers:` in `config.yaml`.
-
-### Planning your exam season
-
-Say **"plan my exam season"**. He takes your exam dates from the school calendar and your own, asks for any he doesn't have, and gives you a
-revision plan for every day until the last one.
-
-| Say | What happens |
-|---|---|
-| "Physics paper 1 is on 5 May and paper 2 on the 6th" | He notes the dates and plans around them |
-| "What should I revise today?", "what's my revision for tomorrow?", "what should I revise this week?" | The day's blocks out loud, the week and your exams on the screen |
-| "I've done my physics revision", "I've done the first one", "that's done" | Ticked off. A study session on that subject ticks it off too |
-| "Start my revision" | A [study session](school.md#study-sessions) on the next block |
-| "I can revise two hours a day", "an hour on Mondays", "no revision on Fridays", "I can't revise tomorrow", "less revision" | He plans again around that |
-| "Why so much physics?", "what changed in my revision plan?" | What it goes by |
-| "I don't have a chemistry exam", "take chemistry off my revision plan", "stop my revision plan" | Out it goes |
-
-- **It shifts by itself.** The nearer an exam is, and the lower your marks in [past papers](#marking-a-past-paper) and [quizzes](school.md#quizzes), the more time that subject gets,
-  starting with the topics you lost marks on. The day before an exam belongs to that exam. What you miss is spread over the days left.
-- He never makes a date up, and never brings the plan up by himself, except to say after marking a paper that it has changed.
-- Until you say otherwise it is 90 minutes on a school day and 3 hours on a day off, in blocks of 45. That, and the days of your weekend, are under `exam_season:` in `config.yaml`.
-- No model is used. It is kept in `workspace/.jarvis_exam_season.json`; "show me what you know about me" can delete it.
-
-### Turning a sketch into a diagram or a 3D model
-
-On [his page](devices.md#on-your-phone) on your iPad or phone, tap the pencil and draw, with a finger or an Apple Pencil, as roughly as you like.
-Then tap **Clean diagram** or **3D model**, or **Tell him what it is** and say it. It comes up on the page and on his display.
-
-| Say | What happens |
-|---|---|
-| "Turn this into a clean diagram" | Boxes line up, lines are straight, arrows go from edge to edge and labels fit. Flow charts, geometry, circuits, sets, graphs, labelled pictures |
-| "Make this a 3D model" | The thing you drew, which you can turn with a finger and take apart |
-| "Make the arrow to Rain dashed", "call the second box Steam", "make the wheels bigger" | Changes that and leaves the rest |
-| "Make it 3D", "make it a diagram" | The other kind, from the same sketch |
-| "Undo that" | The one before it |
-| "Is this right?" | He looks at the sketch and tells you, as with a photo |
-| "Forget my sketch" | Drops it at once |
-
-- **Save** under a diagram gives you a picture of it on white, for a document. **Change my sketch** opens the pad again with what you drew.
-- A photo of a drawing on paper works too: tap the camera and say "turn this into a clean diagram".
-- He draws what you drew, a mistake in it too, and tells you if he notices one. In 3D he has to guess what the sketch doesn't show.
-- It takes a little while, as a model looks at it. The sketch goes to your computer and from there to Claude, or ChatGPT if Claude can't
-  answer. It is never saved: he drops it half an hour after you last asked about it.
-- A 3D model from a sketch is to look at. To print something, ask him to [design it](#the-workshop).
-- Settings are under `sketches:` in `config.yaml`.
-
-### Little tools
-
-"Make me a grade calculator", "build me a tool that splits a bill with a tip", "make me a random name picker for my class", "I want a unit converter".
-He builds it in a minute or two, and it comes up on his screen, working. It is kept, with what you typed into it.
-
-| Say | What happens |
-| --- | --- |
-| "Open my grade calculator", "show me my tools" | It comes back as you left it, or he tells you which there are |
-| "Add a box for the exam weight", "make it round up", "make the grade calculator show letters" | He changes it. You can go on using it meanwhile |
-| "Go back to how it was" | The version before the last change. Say it again for the newer one |
-| "It doesn't work", "fix my grade calculator" | He mends it, with the error it stopped with. The card has a button for that when something went wrong |
-| "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for two days, with what was in it |
-
-- Claude Opus writes the tool, or ChatGPT when Claude can't answer. Before you see it he opens it out of sight in Chrome or Edge without internet and has it
-  work out an example of its own. One that fails goes back to be put right, twice at most, and one that never works isn't kept. That catches a tool that is
-  broken, not every wrong formula, so check the first answer you rely on.
-- What a model wrote is code, so it runs in a sealed frame. It can't load or open anything on the internet, or reach your files, his other pages or anything you have open, and only the
-  code he read through may run in it. All it can do is ask him to keep what you type into it, up to 20,000 letters.
-- What is kept of what you type goes to no model. When you ask him to mend a tool, the error goes along, and an error can hold a word that you typed.
-- They can't fetch anything, so a currency converter asks you for the rate.
-- They work on his screen at the computer, not on the phone. Settings are under `little_tools:` in `config.yaml`.
-
-### The workshop
-
-"Design me a phone stand", "design a box with a lid", "design me a hook for my headphones", "I need something I can 3D print to hold my pens".
-It is built up in light on his screen, standing on a plate marked in centimetres, with its measures along its sides. It is a real solid in millimetres, so
-what you see is what a 3D printer makes.
-
-| Say | What happens |
-| --- | --- |
-| "Wider", "a bit taller", "make it 12 cm tall", "2 cm wider and a little deeper", "twice as big", "make the walls 3 mm", "make the handle thicker" | It changes at once. The list beside it has every size, with a minus and a plus |
-| "Add a handle", "round the corners more", "put my name on it", "make room for the cable" | Claude Opus draws the change, in about a minute. You can go on looking and changing sizes meanwhile |
-| "Go back to how it was", "go back to the first one", "go forward again" | An older version, or the newer one. He keeps the last 25 |
-| "Take it apart", "put it back together" | For what is printed in pieces, such as a box and its lid |
-| "Turn it left", "from the top", "zoom in" | Turns it. The mouse works too |
-| "How big is it?", "how much plastic does it need?", "will it print?" | He measures it |
-| "Save it for the printer", "open it in my slicer" | Writes a 3MF and an STL file into `3D designs` in your documents, lying the way it prints best |
-| "Open my phone stand", "show me my designs", "call it Desk stand", "delete the mug" | They are all kept. "Undo that" brings a deleted one back for two days |
-
-- Seven are ready and come up at once: a phone stand, a mug, a pen cup, a box with a lid, a plant pot with a saucer, a wall hook and a name tag. For
-  anything else Opus writes the shapes. It comes up only if it holds together, stands up, has no wall he finds too thin to print and no pieces in each other's way. If
-  not, it goes back to be put right, twice at most. That it fits your phone or bears the weight you hang on it is not checked, so look at the sizes first.
-- "Bigger" makes the design bigger. For a closer look say "zoom in".
-- He can't start a printer. The files open in PrusaSlicer, Cura, Bambu Studio and the others. How big your printer is goes under `workshop:` in `config.yaml`.
-- Printed plastic isn't safe for food or drinks. He designs no weapons.
-- The solids are made by [Manifold](https://github.com/elalish/manifold) (Apache License 2.0), on your computer.
-
-### The physics lab
-
-"Show me a beam with a weight on it", then "now double the weight". It moves on his screen, with real figures, two graphs, the figures from before
-beside the new ones, the formulas, and what the model leaves out. Everything is worked out on your computer from the formulas, at once and with no model.
-
-| Say | What comes up |
-| --- | --- |
-| "Show me a beam with a weight on it", "a 3 metre wooden beam with 20 kilos in the middle", "show me a cantilever" | How far it sags, the stress in it, and whether it would hold |
-| "Show me a block on a slope" | Whether it slides, how fast, and the forces on it |
-| "Throw a ball at 30 metres per second", "drop a ball from 100 metres" | How far, how high, how fast it lands, with or without air |
-| "Show me a pendulum", "show me a mass on a spring" | One swing, the speed and the energy, also for wide swings and with damping |
-| "Simulate two carts colliding" | The speeds after, the momentum, and the energy that is lost |
-| "Show me a satellite in orbit" | Once round, for a circle or an ellipse, and when it falls or gets away |
-| "Show me a standing wave on a string", "show me a converging lens", "show me a circuit with two resistors" | The note, the image, the current |
-| "Show me radioactive decay of carbon 14", "show me an ideal gas" | Atoms going one by one, and pressure as you squeeze or heat it |
-
-With one up, say what to change: "double the weight", "make it 3 metres long", "make it wood", "fix both ends", "what if it was on the moon?", "add
-air resistance", "they stick together", "undo that", "start over". "In slow motion", "pause it" and "play it again" work too, and the card has buttons
-for all of it. Ask "how much does it bend?", "will it hold?", "how did you work that out?" or "what are you assuming?".
-
-- Every model leaves something out. He says the most important part aloud, the rest is on the card, and he says so when a figure is past what its model is good for.
-- These are school models with typical values for materials. Don't build anything that has to hold someone by them.
-- On the phone he tells you the figures, without the picture. Switch it off with `physics_lab:` in `config.yaml`.
-
 ### Using the screen
 
 For anything the ready-made actions can't do, Jarvis takes a screenshot of your main monitor,
@@ -620,23 +429,29 @@ there, without your mouse and keyboard, while you type, watch or play on the oth
 - He does one job at a time. While one runs, Windows is told to let no other program jump in front of yours.
 - If his monitor is off or unplugged, he works on your main one as before. A Mac has no way to give him one yet.
 
+## The same thing for less
+
+| Say | What happens |
+|---|---|
+| "Find me this cheaper", with the shop's page open | He looks for shops that deliver to your country, and says which costs least with delivery and import tax |
+| "Where can I buy a Kindle Paperwhite the cheapest?", "Find me a better price for the PS5 Pro in Dubai" | The same, for something you name, and for another country if you say one |
+| "Is this discount real?", "Is this a good price?" | Whether the thing usually costs that anyway |
+| "Open the deal", "Open the comparison" | The page of the best one, or the whole list: price, delivery and tax at each shop, and what isn't certain |
+| "How's the deal hunt going?", "Cancel the deal hunt" | How far he is, or stops it |
+
+- **He never buys.** He signs in nowhere and puts nothing in a basket. The rest is yours to do.
+- **He says what he doesn't know.** A delivery cost he couldn't find is never counted as free, and a price in other money is given as "about".
+  He opens the pages of the cheapest few himself to check their prices, and says so when a shop doesn't let him.
+- **A discount looks fake** when other shops, or its own price history, have it at about the "reduced" price anyway. With too little to compare, he says he can't tell.
+- A price far below everybody else's is left out of the running and marked in the list.
+- Claude does the looking on your Claude plan, for at most 8 minutes. It is given the name of the thing, the shop's address without anything after the "?", and your country.
+- Prices change, so check the total at the shop. Lists are kept in `workspace/deals`. Settings are under `deals:` in `config.yaml`.
+
 ## Setting up your PC
 
 "Study mode" opens Toddle and a vault side by side, with quiet music. "Study mode for physics for 45 minutes" picks
 the physics vault and times the session too; with no subject he picks the one with work due next. "Study mode off"
 pauses the music he started and puts your windows back.
-
-Arrange your windows how you like and say "save this layout as homework". "Homework layout" brings it back, opening
-what isn't open: apps, vaults, folders and web pages (a Word document only as far as Word). "What layouts do I have?"
-and "forget the homework layout" work too. Save one as "study" and study mode uses it.
-
-"Where was I?" (or "pick up where I left off", "reopen what I had open yesterday") brings back the files, vault notes, folders
-and web pages you were using last time, in the same places. In Word and PowerPoint he also goes to where your cursor or slide was.
-"What was I working on last night?" only tells you, then "bring it back" opens it. Videos stay closed, so nothing starts playing.
-For this he notes which file or page is in front, about every 20 seconds while you're using the computer: its name and address,
-never what's in it. Private windows, sign-in and payment pages and games are left out. It stays on this computer for a week, in
-`workspace/.jarvis_open.json`. "Forget what I had open" clears it, and "stop keeping track of what I open" turns it off
-(or `whats_open:` in `config.yaml`). Web pages are noted from Chrome, Edge and Brave, not from Safari or Firefox.
 
 ### Finding something you had open
 
@@ -793,7 +608,7 @@ and sites or works the sound, music, lights and windows.
 | Say | What happens |
 |---|---|
 | "Share my CAS hours trick", "Share what I just showed you" | Puts it in your Downloads as a small file, and shows you everything that is in it. Send it any way you like |
-| "Send my CAS hours trick to Omar", "Teach Omar's Jarvis how to log my CAS hours" | Shows you everything that is in it, and once you say yes sends it straight to Omar's Jarvis, if the two are [connected](#asking-a-friends-jarvis). Otherwise it offers WhatsApp |
+| "Send my CAS hours trick to Omar", "Teach Omar's Jarvis how to log my CAS hours" | Shows you everything that is in it, and once you say yes sends it straight to Omar's Jarvis, if the two are [connected](messages.md#asking-a-friends-jarvis). Otherwise it offers WhatsApp |
 | "Add the trick I downloaded", "Add the trick Omar sent me" | Shows you what it does, step by step, and adds it once you say yes. One that Omar's Jarvis sent he brings up by himself, at a good moment |
 | "Log my CAS hours with two hours of padel" | Does a friend's trick, with what you said where it had a blank |
 | "What tricks do you know?", "Forget the CAS hours trick" | Lists them, or drops one |
@@ -895,6 +710,20 @@ Of clips longer than ten minutes he takes the last ten. By himself he only picks
 a folder of their game's name, so that a private video never goes along by mistake. For others (OBS, Xbox, a Mac) set `folder:`
 under `replays:` in config.yaml, or select the file: he asks before he sends pictures from one that doesn't look like a clip.
 
+## Hum a track
+
+Say “I want to hum something”, wait for the prompt, then hum, sing la-la or whistle one melody.
+Pause for two seconds to finish, or say “stop”. He listens for up to 45 seconds. You can also say “turn this audio file into a track”
+with a file selected, or “turn the hum in Rainy Day.wav into a song”. He finds the notes and makes a stereo track
+with piano, bass and drums on this computer. The microphone recording is discarded.
+
+Say “play my hummed track”. While it is the topic, try “a lot faster”, “at 90 beats a minute”, “higher”, “make it sadder”,
+“add strings”, “guitar louder”, “no drums”, “just the piano”, “make it lofi”, “longer” or “undo that”.
+The styles are calm, lofi, rock and dance. “Start again” takes a fresh hum. “Save it as Rainy Day” names the WAV and
+“where is it?” gives its location. Later, “edit my hummed track” returns to the most recently saved tune, or say “edit my hummed track called Rainy Day”.
+The WAV and score are in `workspace/Hum tracks`. Delete a track and its notes from “show me what you know about me”.
+The setting is `hum_it.enabled` in `config.yaml`.
+
 **Highlight reels.** "Make my highlight reel" cuts the best of this week's clips into one video of about 45 seconds, with each big
 moment landing on the beat. Say more if you like: "make a one minute highlight reel of my Rocket League clips from last week with
 heavy music". It takes a few minutes, in the background and never while a game is on. Then "show me my highlight reel", "make it
@@ -936,6 +765,81 @@ off. It hears the other people on a call too, so tell them. He can't be told to 
 
 What was playing while Jarvis talked is left out. Some protected films play as silence to every other program, and then he
 says that he heard nothing. It needs Windows 10 version 2004 or later, and doesn't work on a Mac.
+
+## Your screen, a while ago
+
+Something was on your screen and now it isn't: a page you closed, a message that went by, text you deleted. Say "keep my screen" once, and from then on
+you can go back up to an hour.
+
+| Say | What happens |
+| --- | --- |
+| "Show me what was on my screen 10 minutes ago", "what was on my screen at 3:15?", "rewind my screen" | The screen as it was, with a slider under it for the rest of the hour |
+| "Earlier", "a minute later", "at 3:10" | Another time, while the picture is up |
+| "Save that picture" | It goes into your Pictures, in Screen rewind, and stays there |
+| "Forget the last 10 minutes of my screen", "forget my screen pictures" | Those are gone |
+| "Stop keeping my screen" | He stops, and all he had is gone |
+
+**It is off** until you turn it on, by voice or in Settings, Privacy, and then stays on until you turn it off. **Keeping your screen** shows at the top of the HUD for as
+long as it is; click it to turn it off.
+
+**Where the pictures are**: in the PC's memory, for an hour. They aren't written to a file, no model is sent them, and they can't be asked for from your phone or your
+other computer. They are gone when he is closed, and they are on the page of what he knows about you, with a delete button.
+
+**What is left out**: no picture is taken while a private window, a sign-in or payment page, a password manager, a terminal or a box for a password can be seen on that
+monitor, nor when he can't tell which page a browser shows. That goes for all of Firefox. His own window, games and an empty chair are left out too. Add
+more words to `rewind: leave_out` in `config.yaml`. He can't read the pictures, so a password written out in an ordinary document does get into one.
+
+A picture is taken every ten seconds, of the monitor you are using, and only if something on it has changed. What was up for a few seconds can be missed. Windows only.
+
+## Holding your place
+
+Say **"hold my place"** or **"I'm switching to gaming"** to minimise your windows. You can name a saved layout or mode
+to open next, as in "hold my place, I'm switching to homework". Game detection works as usual. "What are you holding?"
+names the windows. "Bring it all back", "I'm back" or "back to work" restores their positions and the window in front.
+Windows that were already minimised stay that way. Anything opened in between stays open.
+
+The held place survives a restart in `workspace/.jarvis_held_place.json`. Jarvis can reopen a file, folder, note or page
+he could identify. He tells you if something couldn't come back. Only the window is put away. If Word reports changes or
+a document title marks them, he tells you so you can save before restarting. Private windows, sensitive pages and pages he
+can't verify are put away and brought back too, but nothing about them is written down, so after a restart they are gone. A second hold keeps the first. "Forget my place" drops it.
+
+Arrange your windows how you like and say "save this layout as homework". "Homework layout" brings it back, opening
+what isn't open: apps, vaults, folders and web pages (a Word document only as far as Word). "What layouts do I have?"
+and "forget the homework layout" work too. Save one as "study" and study mode uses it.
+
+"Where was I?" (or "pick up where I left off", "reopen what I had open yesterday") brings back the files, vault notes, folders
+and web pages you were using last time, in the same places. In Word and PowerPoint he also goes to where your cursor or slide was.
+"What was I working on last night?" only tells you, then "bring it back" opens it. Videos stay closed, so nothing starts playing.
+For this he notes which file or page is in front, about every 20 seconds while you're using the computer: its name and address,
+never what's in it. Private windows, sign-in and payment pages and games are left out. It stays on this computer for a week, in
+`workspace/.jarvis_open.json`. "Forget what I had open" clears it, and "stop keeping track of what I open" turns it off
+(or `whats_open:` in `config.yaml`). Web pages are noted from Chrome, Edge and Brave, not from Safari or Firefox.
+
+## Cleaning up browser tabs
+
+Say **“clean up my tabs”**, **“sort out my tabs”** or **“I have too many tabs”**. The card groups ordinary tabs by site and title and shows each proposed close by browser, window and position. Start with repeats, or say **“save and close the rest”** for a new plan. **“Leave the shopping ones”**, **“only the repeats”** and **“no”** work while the question is open.
+
+A yes saves the listed addresses locally before closing anything. On Windows he asks separately before briefly selecting background tabs to read their addresses, and puts the selected tab back. He keeps each window's selected tab, pinned or audible tabs, likely drafts, forms, calls and checkouts, and anything he can't check. He leaves Safari out because it doesn't reliably identify private windows. A browser that doesn't report pin or sound status can still contribute to the list.
+
+**“What tabs did you save?”** shows the latest list. **“Open my saved tabs”** reopens it. **“Open the shopping tabs from yesterday”** uses the latest matching list from that day. **“Bring those tabs back”** or **“undo that”** reopens the tabs he actually closed in his last cleanup this session. **“Delete that list”** follows saving, showing or opening a list. Older lists can be deleted under **Saved tab lists** on the page of what he knows. The file is `workspace/.jarvis_tab_lists.json`, and the switch is `tab_cleaner.enabled` in `config.yaml`.
+
+## Guarding your PC
+
+Say **"Guard my PC"** before you walk away. Once nobody has touched it for ten seconds, he watches. If someone then uses the mouse or the
+keyboard, he fills the screen, asks who they are and takes a photo with the webcam. If they don't answer as you within twenty seconds, he locks
+the PC and alerts your phone, if it takes his alerts.
+
+- **To call him off**, just talk to him, type your PIN, ask him from your phone, or sign in to Windows as usual. Signing in always works, and he locks the
+  PC once at most each time he guards, so you can't be locked out.
+- **Your voice** counts once he knows it, which takes about ten requests. It is checked more strictly here than elsewhere, but a good recording of you could still pass.
+- **A PIN** is worth having if there's no microphone: say "set a guard PIN" and type four to eight digits on his screen. Only a scrambled form is kept.
+  After three wrong ones he locks the PC and takes none for five minutes. If you forget it, sign in to Windows and set a new one.
+- **No webcam?** Then there's no photo, and the rest is the same.
+- **"Who touched my PC?"** shows the last photo, on your phone too if you ask there. All of them are on the page of what he keeps about you, each with a delete button.
+  They stay on this PC and go after thirty days. If you were the one, no photo is kept.
+
+While he guards, he takes no requests from anyone else, spoken or typed. Your Windows account needs a password or a PIN of its own, or
+the lock keeps nobody out. In some places you have to tell people that a camera may photograph them. Change it under `guard` in `config.yaml`.
 
 ## Hand gestures
 

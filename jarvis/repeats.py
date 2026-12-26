@@ -268,7 +268,11 @@ class Repeats:
             plain, self._style = film(text)  # "wake me up like Tony Stark every weekday at 7" (wake_up.py)
             text = plain if self._style else text
             t = _TAIL.sub("", _LEAD.sub("", tidy(text)))
-            said = self._answer(t, text) or self._manage(t) or self._remind_inside(minutes_past(t), text) or self._new(minutes_past(t), text)
+            said = self._answer(t, text) or self._manage(t)
+            if not said:
+                when = minutes_past(t)
+                if RECURS.search(when) or "alarm" in when:  # a repeating alarm can leave the days unsaid
+                    said = self._remind_inside(when, text) or self._new(when, text)
             if said is None:
                 self._about = self._open = self._heard = None
             return said

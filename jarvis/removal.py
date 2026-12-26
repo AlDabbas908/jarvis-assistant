@@ -27,7 +27,7 @@ KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
     "reminders": "my reminders", "trips": "my trips", "designs": "what he designed for me"}.items()}
 KEPT_FOR_THEM["workspace/versions"] = "Older file versions"
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.
-HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", ".jarvis_spending.json", "skills", "shared-memory", "reading", "podcasts", "bin", "clips", "replays", "reels", "changes", "fixes", "window", "wallpaper", "setup.json", ".jarvis_walk.json", ".jarvis_match.json"}
+HIS = {"updates", "chrome", "pages-chrome", "plugins", "orders", ".jarvis_spending.json", "skills", "shared-memory", "reading", "podcasts", "bin", "clips", "replays", "reels", "changes", "fixes", "window", "wallpaper", "setup.json", ".jarvis_walk.json", ".jarvis_match.json", "explain_later"}
 # What the makers' installers leave, and where each keeps its sign-in.
 TOOLS = {
     "chatgpt": ((".codex",), ("Programs/OpenAI/Codex",), (".local/bin/codex",)),

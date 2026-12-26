@@ -102,6 +102,65 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   While he waits, WhatsApp stays open out of sight on the computer you asked on. `find_time: enabled: false` switches it off.
 - WhatsApp only, and one person at a time: he can't write to groups, and Discord doesn't allow programs to send or read for you.
 
+## Getting an answer from someone
+
+- "Ask Omar if he has the notes, and chase him tomorrow if he hasn't said." He reads back the WhatsApp question and each follow-up with its time.
+  One yes covers all of it. "Don't chase him", "chase him on Saturday instead" or "make it friendlier" changes it first.
+- He follows up only if you want that, and twice at the most. Then you hear the answer, or a day after the last message that none came.
+- Just before a follow-up he looks at the chat. It doesn't go if they have answered, asked you something, or sent a voice message,
+  or if you've written there yourself. If he can't tell, he sends nothing and says so.
+- "Any word from Omar?", "who are you waiting for?" and "stop chasing Omar" work at any time.
+- **Read ticks and privacy:** as for finding a time, above. The model that reads what they wrote has no tools, and nothing they write makes him send anything.
+- He has to be running at the time. If he wasn't, a follow-up goes when he is back, between 9 AM and 9 PM and within two days.
+- WhatsApp only, and one person at a time. `get_answers: enabled: false` switches it off.
+
+## Asking a friend's Jarvis
+
+- **Connecting, once:** "Connect me with Omar's Jarvis" makes an invitation and copies it. Send it to Omar on WhatsApp or wherever you talk. He copies
+  your message and tells his Jarvis "use the invitation I copied". It is for one person, works once and lasts three days. Both need this version
+  of Jarvis or a newer one, and a connection is between two computers: connect your other computer too if you want it there.
+- "Ask Omar's Jarvis when he's free this weekend", "find a time for padel with Omar's and Sara's Jarvis". Omar's Jarvis works out the hours from
+  Omar's calendar, tells him what it would say, and sends only that, and only after his yes. He can say "only Saturday after four", "say I'm
+  busy", or no, which tells you nothing. When you want to do something together, yours then offers to suggest a time you both have.
+- "Suggest padel to Omar's Jarvis on Saturday at 5": a yes there puts it on his calendar, and yours asks whether to put it on yours.
+- "Ask Omar's Jarvis if he has the physics notes" and "tell Omar's Jarvis I'm on my way" are read to him, and so is his answer to you.
+- "Any news from Omar's Jarvis?", "what did Omar's Jarvis ask?", "stop asking Omar's Jarvis", "whose Jarvis are you connected with?" and
+  "disconnect Omar's Jarvis" do what they say.
+- **Nothing goes without a yes** from whoever it is about, to those very words, each time. "Always allow" doesn't cover any of it. A friend's Jarvis
+  can only ask: nothing it sends does anything by itself, and no model gets to read it, except the steps of a [trick](computer.md#swap-tricks-with-friends) you added.
+- **How it gets there:** through [ntfy.sh](https://ntfy.sh), a free relay that needs no account. Every message is locked on your computer first, so that
+  only that friend's Jarvis can open it. The relay sees your internet address, and when something goes. A friend you're connected with can tell when your computer is on. It holds a message for 12 hours, and he hands it over
+  again for three days if the other computer is off. `friends: server:` takes an ntfy server of your own, and `friends: enabled: false` switches it all off.
+
+## Planning something together
+
+- "Plan Aqaba with Omar and Sara in January for two nights" works once you're connected with their Jarvises. They needn't be connected with each other.
+- **Their part first.** Each Jarvis works out from the calendar which days its own user could do, and asks them. They can add what it may cost them, what
+  they'd like and anything else ("up to 80 dinars, I want to snorkel, and ask if we can leave after noon"). It is read back, and only that goes to you after
+  their yes. The others never see it, and a plain no tells you nothing.
+- **Then the plan.** You hear what each of them said and which days suit you all. A yes has him work out the rest as a [mission](jobs.md#mission-mode), within the least
+  anyone can spend. Change what you like: "Omar brings the tent", "I'll drive", "make it 70 dinars each", "start on Friday", "without the timeline".
+- **"Propose the plan"** shows you exactly what they get before it goes: the days, their share, who does what and the timeline. Each of them says yes to their
+  part, says what they'd change, or says they can't come. After a change everyone is asked again.
+- **It's settled** once everyone has said yes to the same plan and you've told him to say so. Then each Jarvis offers to put it on its own user's calendar.
+- "How's the Aqaba plan?", "leave Sara out of the Aqaba plan", "call off the Aqaba plan", and for a friend's plan "I can't come to Aqaba" and "what did Lina's Jarvis ask?".
+- What friends write is read out and shown as theirs, and no model gets it. Only the days, the numbers and wishes from a fixed list go into the mission, without names.
+  He books and pays for nothing. Everyone needs this version or a newer one. It comes with `friends:` in `config.yaml`.
+
+## Before you see someone
+
+- "What do I need to know before I see Omar?" puts up one card and tells you the main points: when you're seeing them, what you last talked
+  about on WhatsApp and by email, what you said you'd do, what they said they'd do, what they asked and you never answered, their birthday,
+  and any message, reminder or question he has waiting for them. "Brief me before my next meeting" takes the person from your calendar.
+- "What did I promise Omar?", "what did Omar promise me?", "when is Omar's birthday?" and "any birthdays coming up?" give just that part.
+  Birthdays come from your calendar and from what you've told him: "remember that Omar's birthday is 5 March".
+- **Read ticks:** he never opens a chat that has something new in it without asking, as that shows them you've read it. Emails stay unread.
+- **Two people of one name** are never mixed: he asks which one, or leaves out what may be the other's and says so.
+- **Privacy:** he looks only when you ask, and keeps none of it: not in his log, his memory or on the lock screen. ChatGPT or Claude gets that one
+  chat (about 80 messages) and at most eight emails, with no tools to act on them. Your calendar, notes and reminders aren't sent for this. Each
+  promise has to come from a message the right person wrote, or it is left out. He can still misread one, so check what matters.
+- Groups and Discord are left out. On a Mac he goes by the start of each email that Outlook's list shows. `people: enabled: false` switches it off.
+
 ## WhatsApp heads-ups
 
 - "Tell me when Abbas messages me" and Jarvis speaks up a few seconds after he writes, with the point of it. It works for a
@@ -114,3 +173,35 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 - While someone is picked, WhatsApp's list of chats stays open in his own Chrome with no window. It takes about 650 MB of
   memory, closes during games, doesn't show you as online and doesn't mark anything as read. The names are kept in his workspace folder,
   the messages nowhere. What the people you picked write goes to ChatGPT or Claude to be summed up, nobody else's. Switch it off with `messages: alerts: false`.
+
+## In your Discord call
+
+As of version 1.2.0 this has been tried with stand-ins and not yet in a real call.
+
+Say "join my Discord call" while you are in a voice channel, and he comes in. Everyone there can say "Hey Jarvis" and ask him something, and all of you hear the answer.
+
+**Once, to begin with** (free, about two minutes). Say "set up Discord calls" and he opens the page and shows these steps:
+
+1. On [Discord's developer page](https://discord.com/developers/applications), sign in with your own account, press **New Application**, call it Jarvis and create it.
+2. Open **Bot** on the left, press **Reset Token**, then **Copy**.
+3. Say "connect my Discord bot". He takes the token from your clipboard, keeps it in the computer's own keychain and empties the clipboard.
+4. Discord asks which server he may come into. Pick yours and press **Authorise**. You need "Manage Server" there.
+
+| Say | And he |
+| --- | --- |
+| "Join my Discord call", "hop in the voice chat" (to him, at the computer) | Comes into the voice channel you are in, and tells everyone what he is and that he listens |
+| "Hey Jarvis, who won the 2018 World Cup?" (anyone, in the call) | Answers there |
+| "Hey Jarvis, stop" (anyone) | Stops talking |
+| "Hey Jarvis, don't listen to me" (anyone) | Leaves that person out for the rest of the call |
+| "Hey Jarvis, leave" (anyone), or "leave the call" at the computer | Goes. He also goes when you do |
+| "Forget my Discord bot" | Deletes the token here |
+
+- **Voice channels in a server only.** Discord lets no bot into a private call or a group's. He never uses your own account, as Discord bans accounts that a program works.
+- **Nobody in the call can reach anything of yours**, whoever they say they are: no files, messages, email, memory or computer. That goes for you there too, as he can't be sure
+  whose voice it is. What answers has a web search and nothing else. For the Jarvis who can do all the rest, mute yourself on Discord first, or click him, or type.
+- **Everyone knows.** He says that he listens as he comes in, and to whoever comes later. Until someone has been told, he doesn't listen to them.
+- **Nothing is kept:** no recording, and nothing in the log or in what he remembers. Speech becomes words on your computer, and what is said to him goes to Claude or ChatGPT.
+- While someone in the call talks, the computer's own microphone is kept from him, so that a friend coming out of your speakers can't give him orders. A click on him lets your own voice through for 25 seconds, and nobody else's.
+- During a game that has the graphics card he only hears "Hey Jarvis", not "Jarvis" alone. Mute him (microphone or voice) and he hears nobody in the call. The same if someone who runs the server mutes him there.
+- He answers at most 6 questions a minute for one person and 80 an hour for all of you, as they come off your own plan.
+- Switch it off with `discord_calls: enabled: false`.

@@ -1,6 +1,6 @@
 "use strict";
 /* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
-   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), dream, dream-building (a world he built, place.js), palace, palace-test (a memory palace, palace.js), globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
    power, power-on, power-friday, power-on-friday (shut down, and started again with the button, power.js),
    week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
    sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
@@ -428,6 +428,9 @@ const SCENES = {
     SCENES.party();
     demoStage({ party: true, house: [{ name: "this PC", state: "on" }, { name: "Mac", state: "on" }, { name: "iPad", state: "on" }, { name: "iPhone", state: "asked" }] });
   },
+  guard() { SCENES.idle(); demoStage({ guard: { state: "asking", pin: true, voice: true, left: 20 } }); },
+  "guard-watching"() { SCENES.idle(); demoStage({ guard: { state: "watching", pin: true, voice: false, left: 0 } }); },
+  "guard-pin"() { SCENES.idle(); demoStage({ guard: { state: "set" } }); },
   "party-standing"() { SCENES.party(); demoStage({ party: true, form: "figure" }); core.up = 1; core.stands = "jarvis"; },
   "song-paused"() { SCENES.idle(); setSong({ ...DEMO_SONG(), playing: false }); hearWave({ wave: Array(32).fill(0) }); },
   "song-table"() { SCENES.table(); setSong(DEMO_SONG()); demoWave(); },
@@ -531,6 +534,18 @@ const SCENES = {
     heard(said); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: c?.said || "", model: "instant", seconds: 0 });
     if (c) demoStage({ panels: ["card"], card: c.card, card_at: 0, card_count: 1 });
   },
+  /* A world of dream.py: the one that is ready with a castle in the snow, and what is there while he builds one. */
+  dream(place = hud.demoWorld, said = ["Take me to a castle in the snow", "Snow over the mountains, sir, a castle on the lake, and the northern lights above it."], more = {}) {
+    heard(said[0]); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: said[1], model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { title: place ? place.title : "Your world", kind: "place", key: "dream:demo", text: "", place, order: { n: 0, do: "" }, ...more }, card_at: 0, card_count: 1 });
+  },
+  /* A memory palace (palace.py), at its door or at a thing by its number, and the test in it, made with tests/palace_sample.py. */
+  palace(key = "palace", said = ["Walk me through my palace", "How enzymes work, 6 things in 3 rooms. Follow me."], order = {}) {
+    const p = hud.demoPalace; heard(said[0]); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: said[1], model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { ...p[key], order: { n: 0, do: "" }, ...order }, card_at: 0, card_count: 1 });
+  },
+  "palace-test"() { SCENES.palace("test", ["Test me in my palace", "Back to the front door, sir, and the things are gone."]); },
+  "dream-building"() { SCENES.dream(null, ["Build me a world with a castle in the snow", "Building it now, sir."]); },
   "lab-double"() { SCENES.lab("double", "Now double the weight"); },
   "model-part"() { SCENES.model(true, "Turbine"); },
   globe(card = { title: "Amman to London", look: [16, 44, 1.75], marks: [["Amman", 35.94, 31.96], ["London", -0.13, 51.51]], routes: [[0, 1]], facts: { big: "3,650 km", lines: ["About five hours by plane", "It is 7:52 PM there, three hours behind you"] } }) {
@@ -660,6 +675,11 @@ const SCENES = {
   game() { SCENES.idle(); handle({ event: "game", on: true, name: "Rocket League" }); },
   leaving() { SCENES.idle(); handle({ event: "leaving", on: true, page: true, who: "Omar", words: "Running ten minutes late", app: "WhatsApp", seconds: 5 }); },
   hand() { SCENES.idle(); setHands({ on: true, live: true, seen: true, text: "Camera on" }); },
+  rewind() {
+    heard("Show me what was on my screen ten minutes ago"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); setRewind({ on: true });
+    handle({ event: "reply", text: "Your screen at 3:12 PM, 10 minutes ago.", model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { title: "Your screen", text: "Only on this PC, for an hour.", kind: "rewind", key: "rewind", show: "demo", at: 50, times: [...Array(60)].map((_, i) => [i, `${i < 38 ? 2 : 3}:${String((22 + i) % 60).padStart(2, "0")} PM`, i * 60]) }, card_at: 0, card_count: 1 });
+  },
   subtitles() { SCENES.idle(); setSubtitles({ on: true, text: "Subtitles on" }); },
   missed() { SCENES.idle(); setMissed({ on: true }); demoStage({ panels: ["card"], card: { title: "What you missed", kind: "missed", key: "missed", when: "12 seconds ago", text: "“If the bridge is out, we take the old road north.”" } }); },
   unasked() { SCENES.idle(); setUnasked({ on: true }); },
@@ -706,6 +726,8 @@ async function runDemo() {
     needs: { items: scene.startsWith("calm") ? [] : DEMO_NEEDS, sure: true }, events: DEMO_DAY, usage: [["ChatGPT", "this session", 34, 2], ["ChatGPT", "this week", 58, 70], ["Claude", "this week", 21, 90]].map(([service, period, used, h]) => ({ service, period, used, resets: Date.now() / 1000 + h * 3600 })) };
   hud.canCall = true; hud.model = "gpt-6.3-astra";
   tick(); setMuted(hud.muted);
+  if (scene === "dream") hud.demoWorld = await get("demo_world.json");
+  if (scene.startsWith("palace")) hud.demoPalace = await get("demo_palace.json");
   if (scene.startsWith("lab")) hud.demoLab = await get("demo_lab.json");
   if (scene.startsWith("design")) hud.demoDesign = await get("demo_design.json");
   if (scene.startsWith("model")) hud.demoModel = await get("demo_model.json");

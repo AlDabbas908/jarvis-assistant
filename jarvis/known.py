@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import u2net
+from . import scan, u2net
 from .personality import normalize
 
 MOST = 400        # rows of one kind sent to the page at a time
@@ -325,6 +325,11 @@ def _had_open_rows(h):
         return [_row(_id(e["kind"], e["key"]), f"{e['title'] or e['name']}{' (' + e['site'] + ')' if e['site'] else ''}", _time(datetime.fromtimestamp(e["seen"][-1][1]).isoformat())) for e in things]
 
 
+def _drop_rewind(r, ids):
+    gone = {s for s, _, _ in r.rows() if _id("screen", s) in ids}
+    r.forget(lambda f: f.stretch in gone)
+
+
 def _diary_rows(d):
     return [_row(day.isoformat(), d._told(his, own), _day(day.isoformat())) for day, his, own in reversed(d.days())]
 
@@ -344,6 +349,9 @@ def _drop_deeds(d, ids):
         tickets = [i.tag for i in d.items if _id(i.at, i.did) in ids and (i.how or {}).get("do") == "versions"]
         if tickets:
             d.brain.versions.store.forget_undo(tickets)
+        shots = [i.tag for i in d.items if _id(i.at, i.did) in ids and (i.how or {}).get("do") == "screenshots"]
+        if shots:
+            d.brain.screenshots.store.forget_undo(shots)
         d.items = [i for i in d.items if _id(i.at, i.did) not in ids]
         d._last_undone = None
         d._save()
@@ -535,7 +543,7 @@ def _wipe_school(b):
 
 
 JOBS = (("research", "Looked into", "topic"), ("legion", "Sent the legion for", "topic"), ("reviser", "Worked on", "name"), ("lessons", "Lesson notes:", "subject"), ("skills", "Ran a skill:", "request"), ("errands", "Did a job:", "title"),
-        ("plugins", "Used a plugin:", "request"), ("vault_maker", "Made a vault:", "subject"), ("maker", "Made a file:", "heard"), ("workshop", "Designed in 3D:", "name"), ("replays", "Went through your", "title"), ("gadgets", "Built a little tool:", "name"), ("podcasts", "Made an episode:", "topic"), ("reels", "Made a reel:", "title"), ("deals", "Looked for a better price on", "topic"))
+        ("plugins", "Used a plugin:", "request"), ("vault_maker", "Made a vault:", "subject"), ("maker", "Made a file:", "heard"), ("workshop", "Designed in 3D:", "name"), ("replays", "Went through your", "title"), ("gadgets", "Built a little tool:", "name"), ("podcasts", "Made an episode:", "topic"), ("palaces", "Built a memory palace:", "topic"), ("reels", "Made a reel:", "title"), ("deals", "Looked for a better price on", "topic"))
 
 
 def _job_rows(b):
@@ -708,6 +716,8 @@ KINDS = (
       _drop_habits, lambda h: h.forget(), unit="thing"),
     K("time", "did", "Where your time went", "Minutes in each app, website and game, for two weeks.", "my_day", (".jarvis_my_day.json",), _time_rows, _drop_days, unit="day"),
     K("open", "did", "What you had open", "Files, notes and pages, for a week, to bring them back.", "whats_open", (".jarvis_open.json",), _open_rows, _drop_open, unit="sitting"),
+    K("tab_lists", "found", "Saved tab lists", "The titles and addresses you asked me to keep, grouped by subject on this computer.", "tab_cleaner", (".jarvis_tab_lists.json",),
+      lambda s: [_row(r["id"], ", ".join(p["title"] for p in r["pages"]), _day(r["at"])) for r in reversed(s.lists())], lambda s, ids: s.forget(ids), unit="list"),
     K("had_open", "did", "Sites and files, for a month", "What was in front and when, to find it again: “what was that site I saw on Tuesday?” Names and addresses, never private windows, mail or chats.", "had_open", (".jarvis_had_open.json",),
       _had_open_rows, lambda h, ids: h.drop_ids(ids, _id), lambda h: h.wipe(), unit="thing", note="They go from “What you had open” too."),
     K("week", "did", "Your week", "Games played and schoolwork handed in, for your Friday film.", "week", (".jarvis_week.json",), _week_rows, _drop_week, unit="thing"),
@@ -718,11 +728,16 @@ KINDS = (
     K("deeds", "did", "What I did for you", "For “undo that” and “what did you do today?”, for two weeks.", "deeds", (".jarvis_deeds.json",),
       lambda d: [_row(_id(i.at, i.did), i.did[:1].upper() + i.did[1:], _time(i.at)) for i in reversed(d.items)], _drop_deeds, _wipe_deeds, unit="thing",
       note="Nothing is undone. I only forget that I did it, so I can't take it back any more."),
+    K("screenshots", "asked", "Your screenshot index", "Names, dates and searchable text from sorted screenshots on this computer.", "screenshots", (".jarvis_screenshots.sqlite3",),
+      lambda s: s.rows(), lambda s, ids: s.forget(ids), lambda s: s.forget(), unit="screenshot", note="Deleting an entry also forgets its old name and undo. The picture stays in its folder."),
     K("versions", "asked", "Older file versions", "The files and folders I watch and the size of each history. Identical copies share space on this computer.", "versions", ("versions",),
       lambda v: v.rows(), lambda v, ids: v.forget(ids), lambda v: v.forget(), at=lambda b: [b.versions.store.index], unit="history",
       note="Deleting a history also removes its restore undo. Your working files stay where they are."),
     K("dictations", "did", "What you dictated", "The last 50 things you had me type.", "dictation.past", (".jarvis_dictations.json",),
       lambda p: [_row(_id(i["at"]), i["text"], _time(i["at"])) for i in reversed(p.items)], _drop_dictations, unit="dictation"),
+    K("rewind", "did", "Your screen, the last hour", "Pictures of your screen, only in memory. Off until you say “keep my screen”. They go after an hour, when you turn it off, or when I'm closed.", "rewind", (),
+      lambda r: [_row(_id("screen", s), text, _time(datetime.fromtimestamp(at).isoformat())) for s, text, at in r.rows()], _drop_rewind, wipe=lambda r: r.wipe(), unit="stretch",
+      note="Deleting them doesn't turn it off."),
     K("copied", "did", "What you copied today", "Only in memory. It goes at 4 AM, or when I'm closed.", "copied", (),
       lambda c: [_row(_id(id(i)), i.text or ", ".join(map(str, getattr(i, "files", None) or ())) or "A picture") for i in reversed(c.items)], _drop_copied, unit="thing"),
 
@@ -756,6 +771,8 @@ KINDS = (
       at=lambda b: [b.pipelines.path], unit="routine"),
     K("shown", "asked", "Jobs you showed me", "The steps of what I watched you do.", "shown", (".jarvis_shown.json",),
       lambda s: [_row(t.id, t.name, _day(t.made)) for t in s.items], _drop_shown, _wipe_shown, unit="job"),
+    K("held_place", "asked", "Your held place", "The windows you asked me to hold, and where they go.", "workspaces.held", (".jarvis_held_place.json",),
+      lambda h: [_row("place", h.description() or "Unreadable held place")] if h.place or h.unreadable else [], lambda h, ids: h.forget() if "place" in ids else None, unit="place"),
     K("layouts", "asked", "Window layouts", "Which windows went where, and the pages in them.", "workspaces", (".jarvis_layouts.json",),
       lambda w: [_row(_id(k), k) for k in w.layouts], _drop_layouts, unit="layout"),
     K("own_monitor", "asked", "My own monitor", "Which one you gave me to work on.", "actions.screen.own", (".jarvis_own_monitor.json",),
@@ -767,14 +784,19 @@ KINDS = (
       note="I ask again which one it is."),
     K("taught", "asked", "Skills you taught me", "What you want done, in your own words, and what you say for it.", "skill_maker", (".jarvis_taught_skills.json",), _taught_rows, _drop_taught, unit="thing",
       note="A skill whose file you changed yourself stays in your skills folder."),
+    K("dreams", "asked", "Worlds I built for you", "Each world, and what you asked for.", "dreams", (".jarvis_dreams.json",),
+      lambda d: [_row(w["id"], w["raw"]["title"], _day(w["made"])) for w in reversed(d.worlds)], lambda d, ids: d.forget(set(ids)), unit="world"),
     K("gadgets", "asked", "Little tools I built you", "Each tool, and what you typed into it.", "gadgets", (".jarvis_gadgets.json",),
       lambda g: [_row(k, t["name"] + (", which you deleted" if t["gone"] else ""), _day(t["gone"] or t["made"])) for k, t in reversed([*g.gone.items(), *g.tools.items()])],
       lambda g, ids: [g.forget(k) for k in [*g.tools, *g.gone] if k in ids], unit="tool", note="One you had me delete stays here for two days, for “undo that”."),
+    K("palaces", "asked", "Memory palaces I built you", "The facts from your notes, what stands for each, and how your tests in it went.", "palaces", (".jarvis_palaces.json",),
+      lambda p: [_row(k, x["title"] + (", which you deleted" if x["gone"] else ""), _day(x["gone"] or x["made"])) for k, x in reversed([*p.gone.items(), *p.palaces.items()])],
+      lambda p, ids: [p.forget(k) for k in [*p.palaces, *p.gone] if k in ids], unit="palace", note="One you had me delete stays here for two days, for “undo that”."),
     K("character", "asked", "The character you made", "The name, the manner, the voice and the lines.", "maker_of_characters.own", (".jarvis_character.json",),
       lambda o: [_row("own", f"{o.design['name']}, {o.design['trait'] or 'a character of your own'}")] if o.design else [], lambda o, ids: o.put(None), unit="character", note="“Undo that” brings it back, until I'm closed."),
-    K("designs", "asked", "What I designed with you", "Each design, with its older versions.", "workshop", (".jarvis_designs.json",),
+    K("designs", "asked", "What I designed with you", "Each design, with its older versions.", "workshop", (".jarvis_designs.json", ".jarvis_scans"),
       lambda w: [_row(k, t["name"] + (", which you deleted" if t["gone"] else ""), _day(t["gone"] or t["made"])) for k, t in reversed([*w.gone.items(), *w.designs.items()])],
-      lambda w, ids: [w.forget(k) for k in [*w.designs, *w.gone] if k in ids], unit="design", note="Files I saved for the printer stay in your documents. One you had me delete stays here for two days, for “undo that”."),
+      lambda w, ids: [w.forget(k) for k in [*w.designs, *w.gone] if k in ids], unit="design", note="A scanned one goes with its scan. The film never leaves your phone, and I delete the pictures from it as soon as the hologram is made. Files I saved for the printer stay in your documents. One you had me delete stays here for two days, for “undo that”."),
     K("playlists", "asked", "Playlists I made you", "What you asked for, and the songs.", "playlists", (".jarvis_made_playlists.json",),
       lambda m: [_row(_id(p.uri), f"{p.name}: {p.what}" if p.what else p.name, _day(p.at)) for p in reversed(m.made)], _drop_playlists, unit="playlist",
       note="They stay in your Spotify."),
@@ -787,11 +809,18 @@ KINDS = (
       note="I read it again when you next ask. Sign out below to stop that."),
     K("ias", "found", "Your IAs", "Topics, drafts, dates and steps.", "", (".jarvis_ias.json",), wipe=lambda b: _wipe_ias(b), count=lambda b: sum(map(len, b.ias.kept.values())) if b.ias else 0,
       note="Your documents stay where they are."),
+    K("guard", "found", "Who touched your computer", "While I was guarding it: when, and a photo from the webcam. They stay on this computer, and go by themselves after thirty days.", "guard", (".jarvis_guard.json", ".jarvis_guard_photos"),
+      lambda g: [{**_row(s["id"], "Someone was here, and I locked it" if s["locked"] else "Someone was here", _time(datetime.fromtimestamp(s["at"]).isoformat())), **({"photo": s["id"]} if s["photo"] else {})} for s in reversed(g.seen)],
+      lambda g, ids: g.forget(ids), lambda g: g.forget(), unit="visit", note="Your guard PIN stays. Say “forget my guard PIN” for that."),
     K("quiz", "found", "Quiz results", "How you did in each topic.", "quiz", (".jarvis_quiz.json",), wipe=_wipe_quiz, count=lambda q: sum(map(len, q.record.topics.values()))),
     K("past_papers", "found", "Past papers I marked", "Your marks, and where you lost them and why. The photos aren't kept.", "past_papers", (".jarvis_past_papers.json",),
       lambda p: [_row(k["id"], f"{k['name']}: {k['got']} of {k['of']}", _day(k["at"])) for k in p.kept], lambda p, ids: p.forget(ids), unit="paper"),
     K("exam_season", "found", "Your revision plan", "Your exam dates, how much you revise a day, and which blocks you have done.", "exam_season", (".jarvis_exam_season.json",), wipe=lambda s: s.forget(),
       count=lambda s: sum(len(s.kept[part]) for part in ("exams", "found", "hours", "done")), note="Your marks stay, under quiz results and past papers."),
+    K("explain_later", "found", "Things to explain later", "What you saved because it confused you: the words you highlighted, or a picture of your screen. Deleted once I've explained it.", "explain_later", (".jarvis_explain_later.json", "explain_later"),
+      lambda x: [_row(i["id"], x.label(i), _day(i["at"])) for i in reversed(x.items)], lambda x, ids: x.drop(ids), lambda x: x.forget(), unit="thing"),
+    K("hum_tracks", "found", "Tracks you hummed", "The finished music and editable notes of each tune.", "hum_tracks", (),
+      lambda h: [_row(k, data["name"]) for k, data in h.records()], lambda h, ids: h.forget(ids), lambda h: h.forget(), unit="track"),
     K("presenting", "found", "Talks you practised", "How long each was, its topic, and how many words and umms. Not what you said.", "coach", (".jarvis_talks.json",),
       lambda c: [_row(_id("talk", r["at"]), f"{r.get('topic') or r.get('kind') or 'A talk'}, {round(r['seconds'] / 60, 1):g} min", _day(r["at"])) for r in reversed(c.record)],
       lambda c, ids: c.forget({r["at"] for r in c.record if _id("talk", r["at"]) in ids}), lambda c: c.forget(), unit="talk"),
@@ -801,7 +830,7 @@ KINDS = (
     K("walk", "found", "Walkthrough", "Today's steps, sources and your place.", "walk", (".jarvis_walk.json",),
       wipe=lambda w: w.forget(), count=lambda w: int(bool(w.plan or w.busy)), note="Timers you started keep running."),
     K("jobs", "found", "Longer jobs", "What you had me research, write or run.", "",
-      (".jarvis_research.json", ".jarvis_legion.json", ".jarvis_revisions.json", ".jarvis_lessons.json", ".jarvis_skills.json", ".jarvis_errands.json", ".jarvis_plugins.json", ".jarvis_vault_jobs.json", ".jarvis_making.json", ".jarvis_design_jobs.json", ".jarvis_replays.json", ".jarvis_gadget_jobs.json", ".jarvis_podcasts.json", ".jarvis_reels.json", ".jarvis_deals.json"), _job_rows, _drop_jobs, unit="job",
+      (".jarvis_research.json", ".jarvis_legion.json", ".jarvis_revisions.json", ".jarvis_lessons.json", ".jarvis_skills.json", ".jarvis_errands.json", ".jarvis_plugins.json", ".jarvis_vault_jobs.json", ".jarvis_making.json", ".jarvis_design_jobs.json", ".jarvis_replays.json", ".jarvis_gadget_jobs.json", ".jarvis_podcasts.json", ".jarvis_palace_jobs.json", ".jarvis_reels.json", ".jarvis_deals.json"), _job_rows, _drop_jobs, unit="job",
       note="The documents I made stay where they are. An episode goes with its recording."),
     K("projects", "found", "Your Claude projects", "The last I read of each, and the ideas I drew.", "", (".jarvis_projects.json",), wipe=_wipe_projects,
       count=lambda b: len(b.room.shots) + len(b.room.previews) if b.room else 0),
@@ -834,7 +863,7 @@ PLAIN = {
     ".jarvis_health.json": "which trouble was mentioned", ".jarvis_lights.json": "how the lights were", ".jarvis_house_party.json": "the same, while there is a party", ".jarvis_mapbox": "the key for the traffic",
     ".jarvis_microphone.json": "how loud the room is", ".jarvis_needs.json": "what was waved away today", ".jarvis_needle.json": "which playlist the record player starts", ".jarvis_project_messages.json": "whether to ask before a message",
     ".jarvis_reports.json": "reports opened on the public page", ".jarvis_shared.json": "the same things again, for the other computer: they go from it too",
-    ".jarvis_station.txt": "the space station's path", ".jarvis_subtitles.json": "where the subtitles go, and how large", ".jarvis_toddle_queries.json": "how the school's site is asked", ".jarvis_volumes.json": "volumes",
+    ".jarvis_station.txt": "the space station's path", ".jarvis_rewind.json": "whether your screen is kept for an hour", ".jarvis_subtitles.json": "where the subtitles go, and how large", ".jarvis_toddle_queries.json": "how the school's site is asked", ".jarvis_volumes.json": "volumes",
     ".jarvis_wake_volume.json": "a volume", ".jarvis_wallpaper.json": "a setting", ".jarvis_welcome_back.json": "a setting", ".jarvis_work.new": "on its way to the other computer",
     ".jarvis_lessons": "a lesson's words while its notes are written", ".jarvis_storage.json": "in COMPUTER", ".jarvis_apps.json": "in COMPUTER", ".jarvis_playlists.json": "in COMPUTER",
 }
@@ -877,6 +906,7 @@ LEAVES = (
     Goes("Wikipedia, Openverse and YouTube", "What you want pictures or a video of.", "When you ask to see something, or for slides with pictures. My self-test looks the same thing up for everybody once a night.",
          ("en.wikipedia.org", "commons.wikimedia.org", "api.openverse.org", "www.youtube.com", "youtu.be", "www.youtube-nocookie.com"), _has("pictures")),
     Goes("The site of a video", "Which video it is, as when anyone opens its page. What is said in it then goes to the model with your question, and I forget it when I close.", "When you ask me something about a video. My self-test opens the same old one for everybody once a night.", (), _has("ask_video")),
+    Goes("A web page you ask about", "Nothing goes to the site: I read the page from your browser. Its words then go to the model with your question, also if you're signed in there, and I forget them when I close.", "When you ask me something about the page in front of you.", (), _has("ask_page")),
     Goes("LRCLIB", "The title and artist of the song that's on.", "When you ask for the lyrics. My self-test looks the same thing up for everybody once a night.", ("lrclib.net",), _has("stage.lyrics")),
     Goes("ESPN", "Just the date for a day's football fixtures.", "When you ask about a match, while I follow it for you, and once a night in my self-test.", ("site.api.espn.com",), _has("match")),
     Goes("Spotify", "Songs you ask for and playlists you want made. The app sends them, as when you press play.", "When you ask.", ("open.spotify.com", "www.spotify.com"), _has("actions")),
@@ -886,7 +916,8 @@ LEAVES = (
     Goes("NASA", "Nothing about you. I fetch the space station's path.", "When you ask about it, once a day at most.", ("nasa-public-data.s3.amazonaws.com",), _has("heavens")),
     Goes("Web pages you point me at", "What any visit tells a site: your internet address.", "When you ask me to watch, cite or research a page, or to find something for less.", ("doi.org",), lambda b: bool(b.pages or b.citer or b.research or b.deals or b.legion)),
     Goes("U²-Net model download", "A request for the background model. The photo stays on this computer.", "Only the first time, after you agree.",
-         u2net.HOSTS, lambda b: u2net.configured() and bool(_at(b, "file_jobs"))),
+         u2net.HOSTS, lambda b: u2net.configured() and bool(_at(b, "file_jobs") or _at(b, "scan"))),
+    Goes("PyPI", "A request for COLMAP, the program that scans with. Your pictures stay on this computer.", "Only the first time you scan something, after you agree.", scan.HOSTS, _has("scan")),
 )
 # Named in the code, and nothing goes there from him unasked.
 OTHER_HOSTS = {
@@ -1051,7 +1082,8 @@ class Known:
             it = self._it(k)
             if it is None:  # nothing holds it, so the file is all there is
                 for f in k.files:
-                    (_workspace(self.brain) / f).unlink(missing_ok=True)
+                    file = _workspace(self.brain) / f
+                    shutil.rmtree(file) if file.is_dir() else file.unlink(missing_ok=True)
                 return ""
             before = {f: self._stamp(f) for f in self._files(k)}
             before = {f: s for f, s in before.items() if s}

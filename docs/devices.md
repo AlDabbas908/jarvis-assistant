@@ -6,6 +6,9 @@ Talking to him when you're out, and one Jarvis on two computers.
 
 ## On your phone
 
+As of version 1.2.0 the iPhone, iPad, Apple Watch and CarPlay parts have been tried with stand-ins, and not yet on a real iPhone, iPad,
+watch or car.
+
 Talk to Jarvis from anywhere: tap him on your phone and say it, or type. He answers in his own voice, and does what you
 ask on your computer. His cards, lists and tables show on the phone too. It opens on your day: what is next, what needs you
 and the weather.
@@ -14,6 +17,7 @@ and the weather.
    account, and turn it on. It is a private network of your own devices.
 2. Say "connect my phone". He shows a code on his display: point your phone's camera at it and open the link.
 3. On an iPhone, tap Share, then Add to Home Screen, and he opens like an app.
+4. The page shows how many things are left to set up, such as alerts, the button, the car and the watch. Tap that for the list.
 
 | Say | What happens |
 |---|---|
@@ -23,6 +27,7 @@ and the weather.
 | "Use Siri's voice in the car", "use your own voice in the car" | Who reads his answers there |
 | "Set yourself up on my Apple Watch", "disconnect my watch" | Opens the steps for the watch on your iPhone, or ends it |
 | "Is my phone connected?" | Says which phones and iPads can reach him |
+| "What's left to set up on my phone?" | Says what is missing, and opens the list on the phone |
 | "Disconnect my phone", "I lost my phone" | Locks out every phone at once. An iPad stays connected, and he says so. "Disconnect all my phones" ends that too |
 | "Connect my iPad", "disconnect my iPad" | The same for an iPad, without touching the phone |
 | "Test my phone alerts" | Sends one now |

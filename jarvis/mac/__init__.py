@@ -23,12 +23,12 @@ def ask_to_allow(what: str, pane: str) -> str:
             f"switch on {TERMINAL}, then restart me.")
 
 
-def osa(script: str, *args: str, timeout: float = 15) -> str:
+def osa(script: str, *args: str, timeout: float = 15, own_handler: bool = False) -> str:
     """Run a line or more of AppleScript. args reach it as `item 1 of argv` and so on, so nothing said by the
-    user is ever part of the script itself. Raises ActionError with something to say."""
+    user is ever part of the script itself. Set own_handler for a script that declares its own run handler."""
     from ..actions.pc import ActionError
 
-    if args:
+    if args and not own_handler:
         script = f"on run argv\n{script}\nend run"
     try:
         p = subprocess.run(["osascript", "-e", script, *args], capture_output=True, text=True, timeout=timeout)

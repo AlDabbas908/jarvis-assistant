@@ -78,6 +78,8 @@ class FrontText:
     def __init__(self, desktop, find=lambda name, within="": None):
         """desktop: windows.Desktop. find(name, within): the path of the newest file with that name, in a folder called `within` if given."""
         self.desktop, self.find = desktop, find
+        self.shape = page_parts  # what makes parts of a page's elements (ask_page.py has another)
+        self.cut = False         # the last page had more elements than are looked at
         self._uia = self._mod = None
 
     def look(self, page_only: bool = False) -> Found | None:
@@ -223,11 +225,11 @@ class FrontText:
             for i in range(min(docs.Length, 6)):
                 e = docs.GetElement(i)
                 left = [MOST]
-                parts = page_parts(_node(e.BuildUpdatedCache(wanted), left))
+                parts = self.shape(_node(e.BuildUpdatedCache(wanted), left))
                 if not parts:
                     parts = self._plain(e, m)
                 if sum(len(p[1]) for p in parts) > sum(len(p[1]) for p in best):
-                    best = parts
+                    best, self.cut = parts, left[0] <= 0
             return best
         except comtypes.COMError:  # the page changed under it
             return []

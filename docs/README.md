@@ -15,6 +15,8 @@ How to install, update and remove Jarvis, and what to do when something doesn't 
 - [Run it](install.md#run-it)
 - [On a Mac](install.md#on-a-mac)
 - [His icon and his own window](install.md#his-icon-and-his-own-window)
+- [Always there](install.md#always-there)
+- [Putting himself right](install.md#putting-himself-right)
 
 ## [Talking to him](talking.md)
 
@@ -25,9 +27,10 @@ His voice, how he knows it's you, the names he should know and what he remembers
 - [Your notes (names Jarvis should know)](talking.md#your-notes-names-jarvis-should-know)
 - [What Jarvis remembers about you](talking.md#what-jarvis-remembers-about-you)
 - [What you talked about](talking.md#what-you-talked-about)
+- [Without a microphone or a mouse](talking.md#without-a-microphone-or-a-mouse)
 - [Interpreting between two people](talking.md#interpreting-between-two-people)
 - [The council](talking.md#the-council)
-- [The Iron Legion](talking.md#the-iron-legion)
+- [His name, voice and colours](talking.md#his-name-voice-and-colours)
 - [Speed and personality](talking.md#speed-and-personality)
 
 ## [Your day](day.md)
@@ -41,7 +44,10 @@ Briefings, reminders, deadlines, trips and parcels.
 - [Timers, alarms and reminders](day.md#timers-alarms-and-reminders)
 - [Jobs that repeat](day.md#jobs-that-repeat)
 - [Habits he notices](day.md#habits-he-notices)
+- [One job at a time you name](day.md#one-job-at-a-time-you-name)
+- [When something happens, do something](day.md#when-something-happens-do-something)
 - [Your own notes](day.md#your-own-notes)
+- [Your diary](day.md#your-diary)
 - [Keeping track of anything](day.md#keeping-track-of-anything)
 - [When to leave](day.md#when-to-leave)
 - [Trips](day.md#trips)
@@ -55,6 +61,8 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 
 - [Quizzes](school.md#quizzes)
 - [Answers from your notes](school.md#answers-from-your-notes)
+- [A memory palace of your notes](school.md#a-memory-palace-of-your-notes)
+- [Explaining it later](school.md#explaining-it-later)
 - [Notes from a lesson](school.md#notes-from-a-lesson)
 - [Study sessions](school.md#study-sessions)
 - [Debates](school.md#debates)
@@ -62,12 +70,17 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 - [Counting words](school.md#counting-words)
 - [Your school bag](school.md#your-school-bag)
 - [Your IAs](school.md#your-ias)
+- [Practising a presentation](school.md#practising-a-presentation)
+- [Practising a language](school.md#practising-a-language)
+- [Marking a past paper](school.md#marking-a-past-paper)
+- [Planning your exam season](school.md#planning-your-exam-season)
 
 ## [Your computer, email and calendar](computer.md)
 
 What he can do on your computer, and how to teach him more.
 
 - [Doing things on your PC and in Outlook](computer.md#doing-things-on-your-pc-and-in-outlook)
+- [The same thing for less](computer.md#the-same-thing-for-less)
 - [Setting up your PC](computer.md#setting-up-your-pc)
 - [New playlists](computer.md#new-playlists)
 - [Pipelines: he learns your recurring tasks](computer.md#pipelines-he-learns-your-recurring-tasks)
@@ -76,7 +89,12 @@ What he can do on your computer, and how to teach him more.
 - [How your PC is doing](computer.md#how-your-pc-is-doing)
 - [The PC's lights](computer.md#the-pcs-lights)
 - [Game mode](computer.md#game-mode)
+- [Hum a track](computer.md#hum-a-track)
 - [A line you missed](computer.md#a-line-you-missed)
+- [Your screen, a while ago](computer.md#your-screen-a-while-ago)
+- [Holding your place](computer.md#holding-your-place)
+- [Cleaning up browser tabs](computer.md#cleaning-up-browser-tabs)
+- [Guarding your PC](computer.md#guarding-your-pc)
 - [Hand gestures](computer.md#hand-gestures)
 
 ## [Messages](messages.md)
@@ -88,7 +106,12 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 - [Reading your WhatsApp](messages.md#reading-your-whatsapp)
 - [Who needs a reply, and what to say back](messages.md#who-needs-a-reply-and-what-to-say-back)
 - [Finding a time that suits everyone](messages.md#finding-a-time-that-suits-everyone)
+- [Getting an answer from someone](messages.md#getting-an-answer-from-someone)
+- [Asking a friend's Jarvis](messages.md#asking-a-friends-jarvis)
+- [Planning something together](messages.md#planning-something-together)
+- [Before you see someone](messages.md#before-you-see-someone)
 - [WhatsApp heads-ups](messages.md#whatsapp-heads-ups)
+- [In your Discord call](messages.md#in-your-discord-call)
 
 ## [His screen, and yours](screen.md)
 
@@ -96,10 +119,20 @@ The hologram and what he shows on it, and asking about what is on your own scree
 
 - [His display](screen.md#his-display)
 - [Asking about what's on the screen](screen.md#asking-about-whats-on-the-screen)
+- [Asking the page in front of you](screen.md#asking-the-page-in-front-of-you)
+- [Finishing what you left half done](screen.md#finishing-what-you-left-half-done)
 - [Showing you where to click](screen.md#showing-you-where-to-click)
 - [The whiteboard](screen.md#the-whiteboard)
 - [Pictures and videos](screen.md#pictures-and-videos)
+- [Asking about a video](screen.md#asking-about-a-video)
+- [Subtitles for anything](screen.md#subtitles-for-anything)
+- [Turning a sketch into a diagram or a 3D model](screen.md#turning-a-sketch-into-a-diagram-or-a-3d-model)
 - [Things in 3D](screen.md#things-in-3d)
+- [Little tools](screen.md#little-tools)
+- [The workshop](screen.md#the-workshop)
+- [Scan it: a real thing as a hologram](screen.md#scan-it-a-real-thing-as-a-hologram)
+- [The physics lab](screen.md#the-physics-lab)
+- [Dream worlds](screen.md#dream-worlds)
 - [The globe](screen.md#the-globe)
 - [Tonight's sky](screen.md#tonights-sky)
 - [Chess](screen.md#chess)
@@ -112,6 +145,16 @@ Talking to him when you're out, and one Jarvis on two computers.
 - [Asking about a photo from your phone](devices.md#asking-about-a-photo-from-your-phone)
 - [Names on what your camera sees](devices.md#names-on-what-your-camera-sees)
 - [The same memory on two computers](devices.md#the-same-memory-on-two-computers)
+
+## [Jobs he does for you](jobs.md)
+
+Whole jobs he works through by himself, some of them while you are away.
+
+- [Work he does for you](jobs.md#work-he-does-for-you)
+- [A whole job while you're away](jobs.md#a-whole-job-while-youre-away)
+- [The Iron Legion](jobs.md#the-iron-legion)
+- [Mission mode](jobs.md#mission-mode)
+- [Watching a window for you](jobs.md#watching-a-window-for-you)
 
 ## [ChatGPT and Claude](models.md)
 
@@ -134,24 +177,3 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 - [Debug log](project.md#debug-log)
 - [Tests](project.md#tests)
 - [Making a release](project.md#making-a-release)
-
-## [More](more.md)
-
-What has no page of its own yet.
-
-- [In your Discord call](more.md#in-your-discord-call)
-- [His name, voice and colours](more.md#his-name-voice-and-colours)
-- [Subtitles for anything](more.md#subtitles-for-anything)
-- [One job at a time you name](more.md#one-job-at-a-time-you-name)
-- [When something happens, do something](more.md#when-something-happens-do-something)
-- [Practising a presentation](more.md#practising-a-presentation)
-- [Practising a language](more.md#practising-a-language)
-- [Putting himself right](more.md#putting-himself-right)
-- [Always there](more.md#always-there)
-- [Without a microphone or a mouse](more.md#without-a-microphone-or-a-mouse)
-- [Your diary](more.md#your-diary)
-- [The same thing for less](more.md#the-same-thing-for-less)
-- [Work he does for you](more.md#work-he-does-for-you)
-- [A whole job while you're away](more.md#a-whole-job-while-youre-away)
-- [Mission mode](more.md#mission-mode)
-- [Watching a window for you](more.md#watching-a-window-for-you)

@@ -212,6 +212,39 @@ Straight after, "and the next one?" makes him look again.
 what you'd like to know, or say it in one go: "I'll circle it, what does it mean?". "And how do you pronounce it?" straight
 after is still about that. Esc or the right button leaves it. Switch it off with `screen_help: circle: false`.
 
+## Asking the page in front of you
+
+With any web page open in your browser, ask it something:
+
+> "Which of these laptops has the longest battery?" "Only show me the ones under 50 dollars." "Does this page say when they deliver?" "Sum up this page."
+
+He reads the whole page, not just the part you can see, tells you the answer, and your browser highlights it and scrolls there. Then
+"the next one", "the second one" or "and the cheapest?" goes on from it. The list is on his display too.
+
+- He reads what the page has loaded. Items on page two, or that only load as you scroll down, aren't there yet: load them first.
+- The highlighting is the browser's own, and the site isn't told about it. It stays until the page loads again, so "clear the highlights"
+  asks first, as loading it again also clears what you've typed there. If the browser can't tell the words from the same ones higher up,
+  or they are part of a picture, he says he couldn't mark them.
+- **What a page says can't give him orders.** The model that reads it has no tools, and all that comes back is a sentence and some places on
+  the page. A page could still be wrong or try to mislead about itself, so check before you buy.
+- **Privacy:** the page's words go to Claude or ChatGPT with your question, also on a page you're signed in to. Boxes you type in are left
+  out, and he keeps only the last page, in memory. Only from the computer itself, not from your phone.
+- Google Docs and pages made of pictures can't be read. Switch it off with `ask_page: enabled: false`.
+
+## Finishing what you left half done
+
+"Finish this." He looks at what is open in front of you and does the rest: a message, a form on a page, slides or a Word document. Also "finish
+this form" and "finish my slides".
+
+- **A message** goes on from where you stopped. Only new words are added, behind yours. If you moved to another window meanwhile, they wait on the clipboard.
+- **A form** gets answers in its empty boxes only, from the page and what he remembers about you. Ticks, signatures, passwords and card numbers are left to you, and he
+  says what is left.
+- **Slides and Word documents** are finished in a copy, in their own style, and the copy is opened. Every word of yours stays.
+- **He never sends, submits or presses Enter**, so read it first. "Undo that" takes it out again.
+
+What is in front goes to Claude or ChatGPT, with what is around it. Not inside Google Docs or Slides: download the file first. On a Mac, save slides and documents before
+you ask. As of version 1.2.0 this has been tried with stand-ins, and not yet in real WhatsApp, Outlook or Word. Change it under `finish_this:` in `config.yaml`.
+
 ## Showing you where to click
 
 "Show me how to turn on dark mode", "where do I click to export this?", "where is the share button?". Jarvis circles the next
@@ -263,6 +296,68 @@ They go up on Jarvis's own screen beside him, not in your browser, and nothing e
 - He won't start a video while you're in a game. Asked from your phone, the pictures come to the phone, and a video comes as a link.
 - Pictures are kept in memory only. Settings are under `pictures:` in `config.yaml`.
 
+## Asking about a video
+
+| Say | What happens |
+| --- | --- |
+| "Where in this video does he explain torque?" | He goes to that moment. Then "take me there", "the second one" or "where else?" |
+| "Sum up this video", "what does he say about friction in this video?" | He tells you, from the video's captions |
+
+It works with the YouTube video on his screen or in the browser window in front, or one whose link you give him. It needs captions, and he says
+so when there are none. Settings are under `ask_video:` in `config.yaml`.
+
+## Subtitles for anything
+
+Say "put subtitles on this" while a video, a stream or a game is playing in another language. What is said appears in English at the bottom of
+the screen while it is being said, whatever program it comes from.
+
+| Say | What happens |
+| --- | --- |
+| "Put subtitles on this", "turn on subtitles", "subtitle this film" | They start in a few seconds. The first time, he may have to download what he translates with (up to 3.1 GB) |
+| "It's in Korean", "subtitles from Japanese" | He goes by that instead of working out the language by its sound |
+| "Subtitle the English too", "leave out the English" | English is left out as soon as another language has been heard. This changes that |
+| "Make the subtitles bigger", "move the subtitles to the top", "move the subtitles to the other screen" | He keeps the size and whether they are at the top |
+| "Subtitles off" | They go, and so does what they took of the graphics card |
+
+**How far behind they run**, by a stopwatch, with recordings in Spanish, Japanese, Arabic, Russian and Chinese, one with
+music behind it: on an RTX 4070 the first words are up 1 second after somebody begins to speak, and a line stands as it will stay about 0.8 seconds
+after its last word. The newest word on the screen is 1 to 1.5 seconds old on average. The card was busy with it for a quarter to half of the time, and 1.4 GB of its
+memory. Without an NVIDIA card the small model runs on the processor: on four slow cores it was 4 to 6 seconds behind, and it gets more wrong.
+
+**They make mistakes.** Names, numbers, slang and people talking at once are where most of them are, and Japanese, Chinese and Hindi come out worse
+than European languages. The words of a line may change until it is finished. They are always English, never another language.
+
+**It all happens on the PC.** The sound becomes words there, no model outside it is asked, and nothing is written to a file or the log. **Subtitles on**
+shows at the top of the HUD for as long as they are; click it to turn them off. They are off each time he starts.
+
+**In a game** they take turns with it on the graphics card, so they come in larger steps, and the game may lose some frames. They show over borderless games and
+most full screen ones. Over a game with an anti-cheat he leaves them out unless you say "show them anyway", as some of those report any window on top.
+
+It needs Windows 10 from 2020 or later. A Mac doesn't let him hear what it plays. A film that is protected against copying may come through silent.
+
+## Turning a sketch into a diagram or a 3D model
+
+On [his page](devices.md#on-your-phone) on your iPad or phone, tap the pencil and draw, with a finger or an Apple Pencil, as roughly as you like.
+Then tap **Clean diagram** or **3D model**, or **Tell him what it is** and say it. It comes up on the page and on his display.
+
+| Say | What happens |
+|---|---|
+| "Turn this into a clean diagram" | Boxes line up, lines are straight, arrows go from edge to edge and labels fit. Flow charts, geometry, circuits, sets, graphs, labelled pictures |
+| "Make this a 3D model" | The thing you drew, which you can turn with a finger and take apart |
+| "Make the arrow to Rain dashed", "call the second box Steam", "make the wheels bigger" | Changes that and leaves the rest |
+| "Make it 3D", "make it a diagram" | The other kind, from the same sketch |
+| "Undo that" | The one before it |
+| "Is this right?" | He looks at the sketch and tells you, as with a photo |
+| "Forget my sketch" | Drops it at once |
+
+- **Save** under a diagram gives you a picture of it on white, for a document. **Change my sketch** opens the pad again with what you drew.
+- A photo of a drawing on paper works too: tap the camera and say "turn this into a clean diagram".
+- He draws what you drew, a mistake in it too, and tells you if he notices one. In 3D he has to guess what the sketch doesn't show.
+- It takes a little while, as a model looks at it. The sketch goes to your computer and from there to Claude, or ChatGPT if Claude can't
+  answer. It is never saved: he drops it half an hour after you last asked about it.
+- A 3D model from a sketch is to look at. To print something, ask him to [design it](#the-workshop).
+- Settings are under `sketches:` in `config.yaml`.
+
 ## Things in 3D
 
 "Show me how a jet engine works", "show me a human heart in 3D", "take apart a car engine", "show me a hologram of a bicycle".
@@ -280,6 +375,111 @@ It appears on his screen as golden light, turns, and has every part named. "How 
 - For anything else Claude Opus describes the shapes, which takes about a minute and a little of your plan. What it says is checked for shapes that can be
   drawn and names that match, not for whether every part is true to life.
 - What is an idea or a graph, such as photosynthesis or a price ceiling, still goes on the whiteboard. Settings are under `models_3d:` in `config.yaml`.
+
+## Little tools
+
+"Make me a grade calculator", "build me a tool that splits a bill with a tip", "make me a random name picker for my class", "I want a unit converter".
+He builds it in a minute or two, and it comes up on his screen, working. It is kept, with what you typed into it.
+
+| Say | What happens |
+| --- | --- |
+| "Open my grade calculator", "show me my tools" | It comes back as you left it, or he tells you which there are |
+| "Add a box for the exam weight", "make it round up", "make the grade calculator show letters" | He changes it. You can go on using it meanwhile |
+| "Go back to how it was" | The version before the last change. Say it again for the newer one |
+| "It doesn't work", "fix my grade calculator" | He mends it, with the error it stopped with. The card has a button for that when something went wrong |
+| "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for two days, with what was in it |
+
+- Claude Opus writes the tool, or ChatGPT when Claude can't answer. Before you see it he opens it out of sight in Chrome or Edge without internet and has it
+  work out an example of its own. One that fails goes back to be put right, twice at most, and one that never works isn't kept. That catches a tool that is
+  broken, not every wrong formula, so check the first answer you rely on.
+- What a model wrote is code, so it runs in a sealed frame. It can't load or open anything on the internet, or reach your files, his other pages or anything you have open, and only the
+  code he read through may run in it. All it can do is ask him to keep what you type into it, up to 20,000 letters.
+- What is kept of what you type goes to no model. When you ask him to mend a tool, the error goes along, and an error can hold a word that you typed.
+- They can't fetch anything, so a currency converter asks you for the rate.
+- They work on his screen at the computer, not on the phone. Settings are under `little_tools:` in `config.yaml`.
+
+## The workshop
+
+"Design me a phone stand", "design a box with a lid", "design me a hook for my headphones", "I need something I can 3D print to hold my pens".
+It is built up in light on his screen, standing on a plate marked in centimetres, with its measures along its sides. It is a real solid in millimetres, so
+what you see is what a 3D printer makes.
+
+| Say | What happens |
+| --- | --- |
+| "Wider", "a bit taller", "make it 12 cm tall", "2 cm wider and a little deeper", "twice as big", "make the walls 3 mm", "make the handle thicker" | It changes at once. The list beside it has every size, with a minus and a plus |
+| "Add a handle", "round the corners more", "put my name on it", "make room for the cable" | Claude Opus draws the change, in about a minute. You can go on looking and changing sizes meanwhile |
+| "Go back to how it was", "go back to the first one", "go forward again" | An older version, or the newer one. He keeps the last 25 |
+| "Take it apart", "put it back together" | For what is printed in pieces, such as a box and its lid |
+| "Turn it left", "from the top", "zoom in" | Turns it. The mouse works too |
+| "How big is it?", "how much plastic does it need?", "will it print?" | He measures it |
+| "Save it for the printer", "open it in my slicer" | Writes a 3MF and an STL file into `3D designs` in your documents, lying the way it prints best |
+| "Open my phone stand", "show me my designs", "call it Desk stand", "delete the mug" | They are all kept. "Undo that" brings a deleted one back for two days |
+
+- Seven are ready and come up at once: a phone stand, a mug, a pen cup, a box with a lid, a plant pot with a saucer, a wall hook and a name tag. For
+  anything else Opus writes the shapes. It comes up only if it holds together, stands up, has no wall he finds too thin to print and no pieces in each other's way. If
+  not, it goes back to be put right, twice at most. That it fits your phone or bears the weight you hang on it is not checked, so look at the sizes first.
+- "Bigger" makes the design bigger. For a closer look say "zoom in".
+- He can't start a printer. The files open in PrusaSlicer, Cura, Bambu Studio and the others. How big your printer is goes under `workshop:` in `config.yaml`.
+- Printed plastic isn't safe for food or drinks. He designs no weapons.
+- The solids are made by [Manifold](https://github.com/elalish/manifold) (Apache License 2.0), on your computer.
+
+## Scan it: a real thing as a hologram
+
+Say "scan this" or "scan my mug" on [his page](devices.md#on-your-phone) on your phone or iPad. He shows you how to film it: standing on something with a pattern, slowly, all
+the way round, once with the phone low and once looking down on it. A few minutes later it is a hologram, on your phone and on his screen, in its own colours.
+
+It is then a design in [the workshop](#the-workshop) like any other: "make it 12 cm tall", "add a handle", "save it for the printer", "undo it". On an iPad,
+**Put it on the table** lays it on the holo table. "Show me my scans" lists them, and "how's the scan going?" and "stop the scan" work meanwhile.
+
+**How good it gets.** It is a likeness, not an exact copy. On test pictures from an iPhone, a model bus 35 cm long came out about 3 mm off its
+real shape and a model car of 30 cm about 5 mm, with their windows and wheels to be seen and their edges soft. Filmed only from above, the lower half is a guess, and he says so.
+
+- Best: a shoe, a toy, a figure, a vase with a pattern. Bad: anything plain, shiny, black or see-through, hair and leaves, and anything thin. People, pets and rooms don't work at all.
+- A deep inside, such as that of a mug, may come out filled, and the underside is always flat, as no film shows it.
+- A film doesn't show how big a thing is. Tell him how tall it is, or he makes it 10 cm at its longest.
+- The page takes about 50 pictures out of the film and sends only those to your computer, where the shape is worked out with no model. The pictures are deleted afterwards.
+- The first scan downloads [COLMAP](https://github.com/colmap/colmap) (BSD) and U²-Net (Apache 2.0), about 200 MB, once you say yes. It needs Windows on an ordinary PC, or a Mac with
+  Apple's own chip and macOS 14 or newer. Switch it off with `scan:` in `config.yaml`.
+
+## The physics lab
+
+"Show me a beam with a weight on it", then "now double the weight". It moves on his screen, with real figures, two graphs, the figures from before
+beside the new ones, the formulas, and what the model leaves out. Everything is worked out on your computer from the formulas, at once and with no model.
+
+| Say | What comes up |
+| --- | --- |
+| "Show me a beam with a weight on it", "a 3 metre wooden beam with 20 kilos in the middle", "show me a cantilever" | How far it sags, the stress in it, and whether it would hold |
+| "Show me a block on a slope" | Whether it slides, how fast, and the forces on it |
+| "Throw a ball at 30 metres per second", "drop a ball from 100 metres" | How far, how high, how fast it lands, with or without air |
+| "Show me a pendulum", "show me a mass on a spring" | One swing, the speed and the energy, also for wide swings and with damping |
+| "Simulate two carts colliding" | The speeds after, the momentum, and the energy that is lost |
+| "Show me a satellite in orbit" | Once round, for a circle or an ellipse, and when it falls or gets away |
+| "Show me a standing wave on a string", "show me a converging lens", "show me a circuit with two resistors" | The note, the image, the current |
+| "Show me radioactive decay of carbon 14", "show me an ideal gas" | Atoms going one by one, and pressure as you squeeze or heat it |
+
+With one up, say what to change: "double the weight", "make it 3 metres long", "make it wood", "fix both ends", "what if it was on the moon?", "add
+air resistance", "they stick together", "undo that", "start over". "In slow motion", "pause it" and "play it again" work too, and the card has buttons
+for all of it. Ask "how much does it bend?", "will it hold?", "how did you work that out?" or "what are you assuming?".
+
+- Every model leaves something out. He says the most important part aloud, the rest is on the card, and he says so when a figure is past what its model is good for.
+- These are school models with typical values for materials. Don't build anything that has to hold someone by them.
+- On the phone he tells you the figures, without the picture. Switch it off with `physics_lab:` in `config.yaml`.
+
+## Dream worlds
+
+"Build me a world where the mountains are glass", "imagine a forest of giant mushrooms at night". He builds it in 3D on his screen in about a minute, and you fly through
+it. Six are ready and come up at once: "take me to a glowing forest", or "surprise me with a dream world".
+
+| Say | What happens |
+| --- | --- |
+| "Faster", "turn left", "go up", "land here" | You fly. W A S D and the mouse work too, and a game controller |
+| "Take me to the castle", "where can I go?", "show me around" | He takes you there, or tells you about each place as you reach it |
+| "Make it night", "let it snow", "more trees", "make the towers red", "undo that" | It changes at once, with no model |
+| "Add a dragon over the lake" | A model draws it in |
+| "Leave", "take me back to the glass world" | Out of it, and back another day. He keeps the last twelve |
+
+What you describe goes to Claude or ChatGPT, and nothing they write is run as a program. Ask from your phone, and the world waits on your computer.
+Change it under `dream_worlds:` in `config.yaml`.
 
 ## The globe
 

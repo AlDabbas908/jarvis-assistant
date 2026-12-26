@@ -260,11 +260,20 @@ class Quiz:
         self._on_paper: dict | None = None  # the one the last round was on
         self._last_request = ""
         self._for_test: dict | None = None  # the test the last round was for: {"subject", "day", "test"}
+        self._own: dict | None = None       # the last round was set by another part of him (begin): {"again", "done"}
         self._asked_which = ""              # "help me get ready for my test", while waiting to hear which
 
     def _clear(self):
         self.title, self.questions, self.at, self.marks = "", [], 0, []
         self.paused, self._until = False, 0.0
+
+    def begin(self, title: str, questions: list[dict], again, done) -> str:
+        """Ask questions somebody else has set (palace.py), and what to say. again() sets the same round once more. done(points, total): how it went."""
+        self._clear()
+        self._topic_until = self._again_until = self._paper_until = 0.0
+        self._for_test, self._asked_which, self._on_paper = None, "", None
+        self.questions, self.title, self._own = questions, title, {"again": again, "done": done}
+        return self._ask(first=True)
 
     # --- where things stand --------------------------------------------------
     @property
@@ -349,6 +358,8 @@ class Quiz:
             return f"Where were we? {self._ask(again=True)}"
         if self.asking:
             return self._answered_here(t)
+        if self._own and self._waiting() == "again" and _AGAIN.fullmatch(t):
+            return self._own["again"]()
         if self._waiting() and _NO.fullmatch(t):
             self._topic_until = self._again_until = self._paper_until = 0.0
             return f"Very good, {self.user}."
@@ -450,7 +461,7 @@ class Quiz:
             return str(d.get("problem") or "").strip() or f"I couldn't put a quiz together on that, {self.user}. Try naming a subject or topic."
         self._clear()
         self._topic_until = self._again_until = self._paper_until = 0.0
-        self._for_test, self._asked_which, self._on_paper = exam, "", paper
+        self._for_test, self._asked_which, self._on_paper, self._own = exam, "", paper, None
         self.questions, self.title = questions, str(d.get("title") or questions[0]["subject"]).strip()
         self._last_request = request if waiting != "again" or self.starts(text) else self._last_request
         n = len(questions)
@@ -523,7 +534,7 @@ class Quiz:
         """The current question, with its lead-in."""
         self._until = time.time() + OPEN_SECONDS
         n, total = self.at + 1, len(self.questions)
-        self.card = {"title": f"{self.title}: question {n} of {total}",
+        self.card = None if self._own else {"title": f"{self.title}: question {n} of {total}",
                      "text": self.now["question"] + (f"\n\nScore so far: {self._score()}" if self.marks else "")}
         lead = "" if again or total == 1 else "First: " if first else "Last one: " if n == total else random.choice(NEXT)
         return lead + self.now["question"]
@@ -561,13 +572,15 @@ class Quiz:
         missed = list(dict.fromkeys(q["topic"] for q, m in zip(self.questions, self.marks) if m < 1))
         rows = [f"| {q['question']} | {q['answer']} | {'Right' if m == 1 else 'Half' if m else 'Missed'} |".replace("\n", " ")
                 for q, m in zip(self.questions, self.marks)]
-        self.card = {"title": f"{self.title}: {self._score()}", "text": "\n".join(["| Question | Answer | You |", "| --- | --- | --- |", *rows])}
+        self.card = None if self._own else {"title": f"{self.title}: {self._score()}", "text": "\n".join(["| Question | Answer | You |", "| --- | --- | --- |", *rows])}
         if self._for_test and self._for_test["subject"]:
             self.card["text"] += "\n\n" + self._progress_text(self._for_test["subject"])
         said = f"That's {out_of(points, total)}" + (", full marks." if points == total and total > 1 else ".")
         if missed:
             names = _and([*missed[:3], *(["the rest"] if len(missed) > 3 else [])])
             said += f" {names[:1].upper()}{names[1:]} will be back in your quizzes from tomorrow."
+        if self._own:
+            self._own["done"](points, total)
         self._clear()
         self._again_until = time.time() + AGAIN_SECONDS
         return f"{said} Another round?"

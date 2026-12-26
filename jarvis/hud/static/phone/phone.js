@@ -52,6 +52,7 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
         if (e.solid) sketch.stands(e.solid);
         if (e.marks) ring(e.marks);
         if (e.vision) e.vision === "open" ? vision.open() : vision.close();
+        if (e.scan && turn === now.asked) scan.open(e.name || "");
         if (sees && turn === now.asked) sees.take(e);
         if (e.table && turn === now.asked) window.Table?.told(e.table, audio.ctx ? player.until - audio.ctx.currentTime : 0);  // his voice comes a little ahead
         if (e.episode) goes = e.episode;
@@ -91,7 +92,7 @@ async function look() {
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
-    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.offer(s.button); car.offer(s.car); watch.offer(s.watch);
+    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); scan.offer(s.scans); now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup);
     document.body.dataset.character = s.character; him.own = s.own || null;
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
@@ -671,16 +672,18 @@ const alerts = {
     } finally { this.busy = false; }
   },
 };
-$("offer-yes").addEventListener("click", async () => {
+$("offer-yes").addEventListener("click", () => turnOnAlerts());
+async function turnOnAlerts() {
   if (alerts.busy) return;
   const may = await Notification.requestPermission();  // first, as only a tap may ask
   if (may === "default") return;
   if (may === "denied") { $("offer").hidden = true; return add({ who: "tip", text: `This ${IT} doesn't allow it. You can change that in its settings, under Notifications${IOS ? ", Jarvis" : ""}.` }); }
-  try { await alerts.on(); $("offer").hidden = true; } catch { $("offer-why").textContent = "That didn't work. Check that Tailscale is on, then try again."; }
-});
+  try { await alerts.on(); $("offer").hidden = true; } catch { $("offer-why").textContent = $("setup-note").textContent = "That didn't work. Check that Tailscale is on, then try again."; return; }
+  setup.offer(setup.got);
+}
 
 /* ---------- the shortcuts on an iPhone: one press (jarvis/phone_button.py), Siri in the car (jarvis/phone_car.py), and on a watch (jarvis/phone_watch.py) ---------- */
-const HERE = ["talk", "press", "car", "watch"];
+const HERE = ["talk", "setup", "press", "car", "watch"];
 function steps(id) { HERE.forEach((m) => { $(m).hidden = m !== (id || "talk"); }); document.body.classList.toggle("steps", !!id); }
 const shortcut = (id, ask) => ({
   key: "", seen: "",
@@ -702,18 +705,11 @@ const shortcut = (id, ask) => ({
       note.textContent = "Copied.";
     } catch { note.className = "copied bad"; note.textContent = this.key ? "Tap once more to copy it." : LOST; }
   },
-  close() { steps(""); look(); },
+  close() { steps(""); if (setup.from) setup.open(); look(); },
 });
 const press = shortcut("press", {}), car = shortcut("car", { car: true }), watch = shortcut("watch", { watch: true });
-press.no = { get: () => { try { return localStorage.getItem("no-button"); } catch { return ""; } }, set: () => { try { localStorage.setItem("no-button", "1"); } catch { /* asked again next time */ } } };
-press.offer = (may) => {
-  press.asked(may);
-  $("press-offer").hidden = !(IOS && !PAD && may === "offer" && !press.no.get() && $("offer").hidden);  // one thing at a time
-};
 car.offer = (may) => { $("press-car").hidden = !may; car.asked(may); };
 watch.offer = (may) => { $("press-watch").hidden = !may; watch.asked(may); };
-$("press-yes").addEventListener("click", () => press.open());
-$("press-no").addEventListener("click", () => { press.no.set(); $("press-offer").hidden = true; });
 $("press-car").addEventListener("click", () => car.open());
 $("press-watch").addEventListener("click", () => watch.open());
 for (const [id, it] of [["press", press], ["car", car], ["watch", watch]]) {
@@ -721,11 +717,64 @@ for (const [id, it] of [["press", press], ["car", car], ["watch", watch]]) {
   $(`${id}-done`).addEventListener("click", () => it.close());
 }
 
+/* ---------- what is set up on this one, and what is still missing ---------- */
+const SHORTCUTS = [["button", press, "One press", "Call me without opening this page"], ["car", car, "In the car", "“Hey Siri, talk to Jarvis”"], ["watch", watch, "On your watch", "“Hey Siri, ask Jarvis”"]];
+const setup = {
+  got: {}, from: false, asked: false,
+  /* [what it is, its name, how it stands, whether it is done, what a tap does] */
+  rows() {
+    const rows = [], may = "Notification" in window ? Notification.permission : "";
+    if (IOS && !HOME) rows.push(["home", "On your home screen", "Tap Share, then Add to Home Screen, and open me from there", false]);
+    if (now.alerts) {
+      if (IOS && !HOME) rows.push(["alerts", "Alerts", "Possible once I'm on your home screen", false]);
+      else if (may === "denied") rows.push(["alerts", "Alerts", `Switched off on this ${IT}. Allow them in Settings, under Notifications`, false]);
+      else if (alerts.can()) rows.push(["alerts", "Alerts", may === "granted" ? "Done" : "Reminders reach you when you're out. Tap to turn on", may === "granted", may === "granted" ? null : () => turnOnAlerts()]);
+    }
+    if (IOS && !PAD) for (const [id, it, name, does] of SHORTCUTS) {
+      const at = this.got[id];
+      if (at) rows.push([id, name, at === "ok" ? "Done" : at === "untried" ? "Key made, but never used. Try it once, or set it up again" : does, at === "ok", () => { this.from = true; it.open(); }]);
+    }
+    return rows;
+  },
+  left() { return this.rows().filter((r) => !r[3]).length; },
+  no: { get: () => { try { return localStorage.getItem("no-setup"); } catch { return ""; } }, set: () => { try { localStorage.setItem("no-setup", "1"); } catch { /* asked again next time */ } } },
+  offer(got) {
+    this.got = got || {};
+    if (this.got.show && !this.asked) this.open();
+    this.asked = !!this.got.show;
+    const n = this.left();
+    $("left").hidden = !n; $("left").textContent = `${n} to set up`;
+    $("press-why").textContent = `${n === 1 ? "One thing is" : `${n} things are`} still to set up on this ${IT}.`;
+    $("press-offer").hidden = !(n && !this.no.get() && $("offer").hidden);  // one thing at a time
+    if (!$("setup").hidden) this.draw();
+  },
+  draw() {
+    const rows = this.rows();
+    $("setup-title").textContent = `Set up this ${IT}`;
+    $("setup-list").replaceChildren(...rows.map(([id, name, how, done, tap]) => {
+      const li = document.createElement("li"), el = document.createElement(tap ? "button" : "div");
+      if (tap) { el.type = "button"; el.addEventListener("click", tap); }
+      li.dataset.what = id; li.className = done ? "done" : "";
+      el.innerHTML = `<b>${esc(name)}</b><span>${esc(how)}</span>`;
+      li.append(el); return li;
+    }));
+    $("setup-note").textContent = rows.every((r) => r[3]) ? "Everything is set up." : "";
+  },
+  open() {
+    if (ears.on) ears.stop(false);
+    this.from = false; $("press-offer").hidden = true; steps("setup"); this.draw();
+  },
+};
+$("left").addEventListener("click", () => setup.open());
+$("press-yes").addEventListener("click", () => setup.open());
+$("press-no").addEventListener("click", () => { setup.no.set(); $("press-offer").hidden = true; });
+$("setup-done").addEventListener("click", () => { setup.from = false; steps(""); look(); });
+
 /* ---------- being let in ---------- */
 function pairing(why) {
   if (seeing()) vision.close();
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;
-  $("talk").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
+  $("talk").hidden = $("setup").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
   $("pair-what").textContent = `Connect this ${IT}`;
   $("pair-why").textContent = why || `Say “connect my ${IT}” to Jarvis on your computer. Then type the code he shows.`;
 }

@@ -263,6 +263,15 @@ marks:
 selection:
   enabled: true
 
+# "Finish this": the rest of a message, a form, slides or a Word document you left half done. He looks at what is in front when you ask, and
+# it goes to Claude or ChatGPT with what is around it. He only adds, never sends or submits, and slides and documents are finished in a copy.
+finish_this:
+  enabled: true
+  prefer: claude
+  claude: {model: opus, effort: low}
+  model: gpt-6.3-astra    # when Claude can't answer
+  effort: low
+
 # What you copied today: "paste the link I copied before lunch", "what did I copy today?", "forget what I copied".
 # Only ever in memory: not saved, not in the debug log, shown to no model, and gone at the end of the day (4 AM) or when he closes.
 # Passwords, codes and card numbers are left out, and so is anything from a password manager, a terminal or a private window.
@@ -319,6 +328,10 @@ past_papers:
   effort: medium
   prefer: claude
 
+# "Clean up my tabs": show the groups and proposed closes. A yes saves the list on this computer first.
+tab_cleaner:
+  enabled: true
+
 # "Plan my exam season": a revision plan for each day, from the exam dates you tell him or the ones in the school calendar and yours. A subject gets more
 # time the nearer its exam is and the lower your marks are in past papers and quizzes. Nothing here uses a model.
 exam_season:
@@ -327,6 +340,14 @@ exam_season:
   school_day_minutes: 90      # or say "I can revise two hours a day", "no revision on Fridays"
   free_day_minutes: 180       # on the weekend and in the school's holidays
   weekend: [friday, saturday]
+
+# "Save this for later" on anything confusing: what is highlighted, else a picture of the screen, else after "save that" his last answer. When you
+# have time, "explain what I saved" makes one short lesson of it all, and what it covered is deleted. Saving uses no model.
+explain_later:
+  enabled: true
+  claude: {model: sonnet, effort: medium}   # the lesson; ChatGPT uses `model` and `effort` if Claude can't answer
+  model: gpt-6.2-sol
+  effort: medium
 
 # A rough sketch made clean: tap the pencil on his page on your iPad or phone and draw, with a finger or an Apple Pencil. "Clean diagram"
 # gives you a neat one, "3D model" a thing you can turn round and take apart. Then "make that arrow dashed", "make it 3D", "undo that".
@@ -369,6 +390,10 @@ whiteboard:
 files:
   enabled: true
   folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
+
+# "Sort my screenshots" asks before turning this on. The spoken switch is remembered on this computer.
+screenshot_brain:
+  enabled: false
 
 # Only confirmed IA drafts, files revised for you, and files or folders you name. Copies stay on this computer.
 versions:
@@ -523,6 +548,15 @@ ask_video:
   model: gpt-6.2-sol      # when Claude can't answer
   effort: low
 
+# Questions about the web page in front of you: "which of these has the longest battery?", "only show me the ones under 50 dollars". He reads
+# the whole page from your browser and has the browser mark the answer on it. Nothing is pressed, and the page can't tell him what to do.
+ask_page:
+  enabled: true
+  prefer: claude
+  claude: {model: sonnet, effort: medium}
+  model: gpt-6.2-sol      # when Claude can't answer
+  effort: low
+
 # Things in 3D on his own screen, made of light: "show me how a jet engine works", "show me a human heart in 3D". They turn, come apart
 # and have every part named. Ten are drawn already. For anything else ("a hologram of a bicycle") a model describes the shapes, which
 # takes about a minute. Claude Opus does that, however much of the plan is used; ChatGPT (`model`) steps in only if Claude can't answer.
@@ -556,6 +590,16 @@ podcast:
   effort: medium
   prefer: claude
 
+# A memory palace: "make me a memory palace on ionic bonding", then "walk me through it" and "test me". Each fact from your notes becomes
+# something odd standing in a room on his screen. The passages about the topic go to the model, nothing else of your notes does.
+memory_palace:
+  enabled: true
+  things: 8               # how many when you don't say. 4 to 12
+  claude: {model: opus, effort: medium}
+  model: gpt-6.3-astra
+  effort: medium
+  prefer: claude
+
 # His workshop: "design me a phone stand", then "wider", "add a handle", "save it for the printer". It is a real solid in millimetres.
 # Sizes change at once, with no model. Anything new is drawn by a model, which is checked before you see it. The files (3MF and STL) go to
 # "3D designs" in your documents, or to `folder`. printer_bed is what your printer takes in mm (across, deep, high), to say when one is too big.
@@ -567,10 +611,25 @@ workshop:
   prefer: claude
   printer_bed: [220, 220, 250]
 
+# Scan it: say "scan this" on his page on your phone and film a thing from all sides. A few minutes later it is a hologram, and a design like
+# any other in his workshop. It is worked out on this computer, with no model, and the pictures are deleted afterwards. The first scan
+# downloads what it takes (about 200 MB), once you've said yes. Needs Windows, or a Mac with Apple's own chip and macOS 14.
+scan:
+  enabled: true
+
 # His physics lab: "show me a beam with a weight on it", then "now double the weight", "make it wood", "what if it was on the moon?".
 # It moves on his screen with real figures and graphs, all worked out on this computer from the formulas, with no model.
 physics_lab:
   enabled: true
+
+# Dream worlds: "build me a world where the mountains are glass", "imagine a forest of giant mushrooms at night". He builds it on his screen and
+# you fly through it by voice, keys, mouse or a game controller. A model writes one in about a minute; six are ready and need none.
+dream_worlds:
+  enabled: true
+  claude: {model: opus, effort: low}
+  model: gpt-6.2-sol
+  effort: low
+  prefer: claude
 
 # He becomes a globe: "how far is London?", "where is Kyoto?", "show my trips on the globe", "show me the news from Japan".
 # Towns, countries and distances are on this computer. Only the news is looked up, in Google News.
@@ -648,6 +707,11 @@ replays:
   claude: {model: opus, effort: medium}
   prefer: claude
 
+# "I want to hum something": up to 45 seconds from the microphone, or a local audio file.
+# Only the synthesised WAV and editable notes are saved, under Hum tracks in the workspace.
+hum_it:
+  enabled: true
+
 # "Make my highlight reel": the best of the week's saved clips in one video, cut to the beat, with a tune he makes up himself. Then "make it shorter",
 # "calmer music", "send it to Omar". Nothing leaves this computer until you send it, and your clips aren't touched. He takes the same clips as `replays:` above.
 reels:
@@ -663,6 +727,14 @@ reels:
 missed_lines:
   enabled: true           # false = no such thing. true only means you can turn it on
 
+# Rewind my screen: "show me what was on my screen 10 minutes ago", then "earlier", "a minute later" or "save that picture". Say "keep my screen"
+# first: it is off until then, and stays as you leave it. A picture every ten seconds, for an hour, in this PC's memory and nowhere else. None at all
+# while a private window, a sign-in or payment page, a password box, a password manager, a terminal or his own window shows on that monitor, in
+# games, or while nobody is there. "Keeping your screen" shows on the HUD for as long as it is on; click it, or say "stop keeping my screen". Windows only.
+rewind:
+  enabled: true           # false = no such thing. true only means you can turn it on
+  leave_out: []           # more to leave out, by a word in a window's title, a program or an address: [diary, telegram]
+
 # Live subtitles: "put subtitles on this", and whatever this PC plays is in English at the bottom of the screen while it is being said. "It's in
 # Korean", "make the subtitles bigger", "move the subtitles to the other screen", "subtitle the English too", "subtitles off". Off each time Jarvis
 # starts. The sound becomes words here on the PC, is sent nowhere and kept nowhere. Not over games with an anti-cheat, unless you say so. Windows only.
@@ -676,6 +748,14 @@ subtitles:
 # saved or sent anywhere. "Camera on" shows on the HUD for as long as it is; click it, or say "hand gestures off".
 gestures:
   enabled: true           # false = no such thing. true only means you can turn them on
+  camera: ""              # part of a camera's name, if he picks the wrong one
+
+# "Guard my PC": if anyone touches it while you're away, he lights up, asks who they are, takes a photo with the webcam, locks the PC and
+# alerts your phone. Your voice, a PIN ("set a guard PIN") or signing in to Windows as usual calls him off. Photos stay on this PC for 30 days.
+guard:
+  enabled: true           # false = no such thing. true only means you can ask for it
+  seconds: 20             # how long they have to say who they are
+  photo: true             # false: never use the camera for this
   camera: ""              # part of a camera's name, if he picks the wrong one
 
 # Spoken quizzes: "quiz me on chemistry", "ten questions on supply and demand from my notes". One question at a time,
@@ -1142,6 +1222,7 @@ plugins:
 # with work due next. A layout saved under a mode's name is used in its place.
 workspaces:
   enabled: true
+  hold_my_place: true     # "Hold my place" minimises windows and keeps one place locally until brought back or forgotten.
   modes:                  # add your own, e.g. coding: {open: [VS Code, GitHub], music: "", screen: other}
     study: {open: [Toddle, vault], music: lofi beats, volume: 30, screen: main}   # music: "" = none. volume is the PC's
 

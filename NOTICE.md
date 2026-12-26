@@ -26,7 +26,9 @@ other people's.
 | Whisper, by way of faster-whisper | MIT |
 | His ears for "um" and "uh" (`jarvis/umms.npz`), trained by `tools/umms/train.py` on the AMI Meeting Corpus, groups.inf.ed.ac.uk/ami/corpus | The corpus is CC BY 4.0 |
 | Hand tracking models, from OpenCV's model zoo | Apache 2.0 |
-| U²-Net, for removing photo backgrounds on this computer | Apache 2.0 |
+| U²-Net, for removing photo backgrounds and for scanning things on this computer | Apache 2.0 |
+| COLMAP (pycolmap), which finds where the phone was when you scan something | BSD 3-Clause |
+| Manifold, which makes his designs and scans solid | Apache 2.0 |
 | Cohere Transcribe 2 Nano, which hears languages other than English | Apache 2.0 |
 | tiny-voca-neural, his voice in Arabic | Apache 2.0 |
 | Piper's French voice "upmc" (Pierre and Jessica), made from recordings of UPMC, by way of MaryTTS | CC BY-SA 4.0 |

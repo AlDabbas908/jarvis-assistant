@@ -12,6 +12,7 @@ import re
 import subprocess
 import time
 
+from .. import own_hand
 from ..actions.pc import ActionError
 from . import ask_to_allow
 
@@ -329,6 +330,7 @@ def press(keys: list[str]):
     def post(code, down, flags, own=False):
         e = Q.CGEventCreateKeyboardEvent(None, code, down)
         Q.CGEventSetFlags(e, flags | (Q.CGEventGetFlags(e) & _KEPT_FLAGS if own else 0))
+        own_hand.moved()
         Q.CGEventPost(SESSION, e)
     try:
         for k in keys:
@@ -358,6 +360,7 @@ def type_text(text: str):
             e = Q.CGEventCreateKeyboardEvent(None, 0, down)
             Q.CGEventSetFlags(e, 0)
             Q.CGEventKeyboardSetUnicodeString(e, len(ch.encode("utf-16-le")) // 2, ch)
+            own_hand.moved()
             Q.CGEventPost(SESSION, e)
         time.sleep(0.004)
 
@@ -372,6 +375,7 @@ def media_key(which: str):
     for state in (0xA, 0xB):  # down, up
         e = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
             14, (0, 0), state << 8, 0, 0, None, 8, (code << 16) | (state << 8), -1)
+        own_hand.moved()
         Q.CGEventPost(0, e.CGEvent())
 
 
@@ -388,12 +392,14 @@ def mouse(kind: int, x: float, y: float, button: int = 0, clicks: int = 0):
     e = Q.CGEventCreateMouseEvent(None, kind, (x, y), button)
     if clicks:
         Q.CGEventSetIntegerValueField(e, 1, clicks)  # which click of a double click this is
+    own_hand.moved()
     Q.CGEventPost(SESSION, e)
 
 
 def scroll(lines: int):
     ax()
     Q = quartz()
+    own_hand.moved()
     Q.CGEventPost(SESSION, Q.CGEventCreateScrollWheelEvent(None, 1, 1, lines))
 
 

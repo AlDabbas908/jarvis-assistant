@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
+from . import scan_kept
 from .solid_shapes import TONES, CantBuild
 from .workshop_shapes import _WORDS, LARGEST, LETTERS, called, read_shape
 
@@ -164,6 +165,8 @@ def _solid(m, s: dict):
     elif k == "ring":
         bar = m.CrossSection.circle(s["thick"], quality=_round(s["thick"])).translate((s["r"], 0))
         made = _along(bar.revolve(quality=_round(s["r"] + s["thick"])), s["a"], s["at"])
+    elif k == "scan":
+        made = scan_kept.solid(m, s["scan"], s["at"], s["high"])
     else:
         made = _text(m, s["text"], s["high"]).extrude(s["thick"]).translate((0, 0, -s["thick"] / 2))
         turn = _FACES[s["face"]]
@@ -188,7 +191,7 @@ def _area(line) -> float:
 # ---------- the whole design ----------
 def _work(s: dict) -> int:
     """How much there is to one shape, roughly: a flowing or a round one has many more faces than a plain one."""
-    return {"box": 12 if s.get("round") else 2, "ball": 12, "ring": 12, "tube": 4 * len(s.get("p", ())), "lathe": len(s.get("p", ())) * (3 if s.get("smooth") else 1), "plate": len(s.get("p", ()))}.get(s["k"], 2 * len(s.get("text", "")))
+    return {"box": 12 if s.get("round") else 2, "ball": 12, "ring": 12, "scan": 100, "tube": 4 * len(s.get("p", ())), "lathe": len(s.get("p", ())) * (3 if s.get("smooth") else 1), "plate": len(s.get("p", ()))}.get(s["k"], 2 * len(s.get("text", "")))
 
 
 def tidy(design: dict) -> dict:
@@ -374,7 +377,8 @@ def check(built: Built) -> list[str]:
         out.append(f"it is only {max(size):g} mm across: sizes are millimetres")
     if max(size) > LARGEST:
         out.append(f"it is {max(size):.0f} mm long, and {LARGEST} is the most: sizes are millimetres")
-    for x in built.pieces:
+    scanned = scan_kept.scans_in(built.design)  # a real thing is as thin as it is, and stands as it stood
+    for x in built.pieces if not scanned else ():
         if thin := _too_thin(x.solid):
             out.append(f"{x.name} is only {thin[0]:.1f} mm thick in places, such as around {' '.join(map(str, thin[2]))}. Under {THIN} mm it can't be printed, and walls want 1.6 or more")
     for i, x in enumerate(built.pieces):
@@ -382,7 +386,7 @@ def check(built: Built) -> list[str]:
             both = (x.solid ^ y.solid).volume()
             if both > max(2.0, 0.002 * min(x.solid.volume(), y.solid.volume())):
                 out.append(f"{x.name} and {y.name} are in the same place by {both:.0f} mm3, so they wouldn't go together. Leave 0.3 mm between pieces that fit in each other")
-    if built.design["stands"] and not out:
+    if built.design["stands"] and not out and not scanned:
         whole = m.Manifold.batch_boolean([x.solid for x in built.pieces], m.OpType.Add)
         if tips := _tips(whole):
             out.append(tips)
@@ -416,6 +420,7 @@ def drawing(built: Built) -> dict:
     mid = np.array([(a + b) / 2 for a, b in zip(built.low, built.high)])
     unit = max(1e-6, max(built.size) / 2)
     step, pieces = built.size[1] / LEVELS, []
+    scanned = np.array(scan_kept.of_scans(built.design))
     for x in built.pieces:
         mesh = x.solid.to_mesh()
         v, tri = np.asarray(mesh.vert_properties)[:, :3].astype(float), np.asarray(mesh.tri_verts).astype(int)
@@ -434,7 +439,7 @@ def drawing(built: Built) -> dict:
         one, two = order[::2], order[1::2]
         f, g = face[one], face[two]
         turn = np.einsum("ij,ij->i", n[f], n[g])
-        sharp = (turn < SHARP) & (long[f] > 1e-9) & (long[g] > 1e-9)
+        sharp = (turn < SHARP) & ~(scanned[owner[f]] & scanned[owner[g]]) & (long[f] > 1e-9) & (long[g] > 1e-9)
         way = n[f] + n[g]
         way /= np.maximum(np.linalg.norm(way, axis=1), 1e-6)[:, None]
         edges = np.hstack([v[a[one]], v[b[one]], way, np.where(turn < 0.6, 1.0, 0.7)[:, None], owner[f][:, None]])[sharp]
@@ -455,18 +460,25 @@ def drawing(built: Built) -> dict:
                 ends.append((cross, q[:, i] + t[:, None] * (q[:, j] - q[:, i])))
             first = np.where(ends[0][0][:, None], ends[0][1], ends[1][1])
             last = np.where(ends[2][0][:, None], ends[2][1], ends[1][1])
-            rows.append(np.hstack([first, last, n[on], np.full((len(on), 1), 0.3), owner[on][:, None]]))
+            rows.append(np.hstack([first, last, n[on], np.where(scanned[owner[on]], 0.14, 0.3)[:, None], owner[on][:, None]]))
         s = np.vstack(rows)
         s = s[np.linalg.norm(s[:, :3] - s[:, 3:6], axis=1) > unit * 1e-4]
         s[:, :3], s[:, 3:6] = (s[:, :3] - mid) / unit, (s[:, 3:6] - mid) / unit
-        soft = x.solid.calculate_normals(35).to_mesh()
+        soft = x.solid.calculate_normals(70 if scanned.any() else 35).to_mesh()
         sv, st = np.asarray(soft.vert_properties).astype(float), np.asarray(soft.tri_verts).astype(int)
         whose = np.zeros(len(st), int)
         for i, k in enumerate(soft.run_original_id):
             whose[soft.run_index[i] // 3:soft.run_index[i + 1] // 3] = built.owners.get(int(k), 0)
+        paint = {}
+        if scanned.any():  # its own colours, and the last number is whether it has any there
+            rgb = np.zeros((len(sv), 4), np.uint8)
+            own = np.zeros(len(sv), bool)
+            own[st[scanned[whose]].ravel()] = True
+            rgb[own] = np.hstack([np.clip(sv[own, 6:9] * 255, 0, 255), np.full((own.sum(), 1), 255)])
+            paint = {"paint": base64.b64encode(rgb.tobytes()).decode("ascii")}
         points = np.hstack([(sv[:, :3] - mid) / unit, sv[:, 3:6]])
         pieces.append({"name": x.name, "apart": [round(v / unit, 4) for v in x.apart], "lines": _packed(s, 10),
-                       "points": _packed(points, 6), "faces": base64.b64encode(np.hstack([st, whose[:, None]]).astype("<u4").tobytes()).decode("ascii")})
+                       "points": _packed(points, 6), "faces": base64.b64encode(np.hstack([st, whose[:, None]]).astype("<u4").tobytes()).decode("ascii"), **paint})
     return {"pieces": pieces, "parts": [{"name": p["name"], "tone": p["tone"]} for p in built.design["parts"]], "size": list(built.size), "unit": round(unit, 4)}
 
 
