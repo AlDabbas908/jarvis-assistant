@@ -473,7 +473,7 @@ def test_not_knowing_what_went_wrong_is_fine(said):
     r = make()
     r.after(ex("Tell my dad I'm late"))
     r.handle("Report a problem")
-    assert "Shall I" in r.handle(said) and "Something went wrong with Jarvis" in card(r) and "dad" not in card(r)
+    assert "Shall I" in r.handle(said) and "Something went wrong with Jarvis" in card(r) and not re.search(r"\bdad\b", card(r))  # the made-up reference can have those letters in it
 
 
 @pytest.mark.parametrize("ask", [lambda p, **k: 1 / 0, lambda p, **k: "not json", lambda p, **k: "[1]", lambda p, **k: '{"title": 3, "what": null, "steps": 1, "about": "x"}'])
