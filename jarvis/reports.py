@@ -7,8 +7,8 @@ All of that is put on the display and a yes posts it, as them, with their sign-i
 the sign-in, once, and it is posted as soon as they are in. "Use the form" opens GitHub's own form in the browser instead, filled in,
 and so does a copy without a sign-in or a display: they press Create there. The conversation goes along only if it fits in the address.
 
-- Private things are left out by in_public.py. The words of errors and all he read for the user are never in it, and
-  his own answers only where they were about something harmless, like the volume.
+- Private things are left out by in_public.py, which says in a few fixed words what kind of thing each was. The words of errors and all
+  he read for the user are never in it, and his own answers only where what was asked was harmless.
 - Before opening the form he looks whether the page has it already. He opens MOST_A_DAY at most.
 - He looks now and then whether one was answered or closed, and says so. That needs no sign-in on a public page.
 - What others write on the page is only ever compared, or shown on the display as their words. No model is given it and nothing in it
@@ -110,6 +110,7 @@ class Draft:
     steps: list[str] = field(default_factory=list)  # how to make it happen again
     log: list[str] = field(default_factory=list)    # the conversation around it, one text for each exchange
     why: set[str] = field(default_factory=set)      # the signs of trouble it was made for
+    left: str = ""                 # what stands for the request when that is left out: the kind of thing it was
     vague: bool = False            # `name` only says how it went, so another of that name need not be the same
     same: dict | None = None       # the one like it on the page, once the user has heard of it
 
@@ -131,14 +132,14 @@ class Draft:
         if self.headline:
             return self.what + (f'\n\nIn their own words: "{self.words}"' if self.words else "")
         what = self.what if self.own or not self.what else f'I asked: "{self.what}"'
-        return what or "(What I asked is left out, as it may be personal.)"
+        return what or "(What I asked is left out, as it may be personal" + (f": {self.left}" if self.left else "") + ".)"
 
     def noted(self) -> str:
         return "\n".join(f"- {x}" for x in [*self.notes, *([f"Code: {self.code}"] if self.code else []), f"Reference: {self.ref}"])
 
     def _parts(self) -> list[tuple[str, str]]:
         return [*([("How to make it happen again", "\n".join(f"{n}. {s}" for n, s in enumerate(self.steps, 1)))] if self.steps else []), ("What Jarvis noted", self.noted()),
-                *([("The conversation around it", "Private things were taken out.\n\n```text\n" + "\n".join(self.log) + "\n```")] if self.log else [])]
+                *([("The conversation around it", "Private things were taken out. [Brackets] say what kind of thing was there.\n\n```text\n" + "\n".join(self.log) + "\n```")] if self.log else [])]
 
     def fields(self) -> dict[str, str]:
         """What GitHub's form is filled in with. The names are those of the forms' own fields (.github/ISSUE_TEMPLATE)."""
@@ -316,9 +317,14 @@ class Reports(Suggestions):
         """A draft of what happened from exchange `since` on, with nothing in it that may be private."""
         names, draft = self._names(), Draft("problem", expires=time.time() + OFFER_SECONDS, why=set(why))
         draft.notes = [w for w in dict.fromkeys(why) if w != "The user asked me to report this."]
-        for x in (x for x in self._recent if x.n >= since):
+        about = in_public.topics([x.entry for x in self._recent], names, grumble=_grumble)
+        for x, topic in ((x, topic) for x, (topic, _) in zip(self._recent, about) if x.n >= since):
             steps = [s for s in x.entry.get("steps") or [] if isinstance(s, dict)]
-            draft.what = draft.what or in_public.asked(x.entry.get("text", ""), steps, names)
+            said = str(x.entry.get("text", ""))
+            if said and not draft.what and not _grumble(said):  # a complaint is in the conversation, and isn't what they wanted done
+                draft.what = in_public.asked(said, names=names, topic=topic)
+            if said and not draft.left and (topic or not _grumble(said)):
+                draft.left = in_public.kind_of(said, topic)
             for s in steps:
                 if s.get("traceback") and not draft.code:
                     self._failed(draft, str(s.get("tool") or "a step"), s.get("error", ""), s["traceback"])
@@ -338,9 +344,9 @@ class Reports(Suggestions):
         self._finish(draft)
 
     def _log(self, exchanges, names) -> list[str]:
-        clauses = lambda text: [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", text.lower())]
-        return in_public.conversation([(x.at, x.entry) for x in exchanges], names, same=alike, cant=lambda reply: bool(_CANT.search(reply.lower())),
-                                      grumble=lambda text: any(p.match(c) for c in clauses(text) for p in (_COMPLAINT, _CORRECTION, _FED_UP, _HUFF)))
+        first = min((x.n for x in exchanges), default=0)
+        return in_public.conversation([(x.at, x.entry) for x in exchanges], names, before=[x.entry for x in self._recent if x.n < first],
+                                      same=alike, cant=lambda reply: bool(_CANT.search(reply.lower())), grumble=_grumble)
 
     def _write_up(self, d: Draft, said: str = ""):
         """Have a model turn it into a report. It gets what may be public and nothing else. Without one the draft stays as it is."""
@@ -477,7 +483,7 @@ class Reports(Suggestions):
             d.name, d.vague = UNSAID, True
         if d.empty:
             return self._what()
-        if d.code or any(in_public.LEFT_OUT not in x.split("\n")[0] for x in d.log):  # else there is nothing to write from
+        if d.code or any(in_public.tells(x) for x in d.log):  # else there is nothing to write from
             self._write_up(d)
         self._finish(d)
         return self._ready()
@@ -825,6 +831,12 @@ class Reports(Suggestions):
                     for s in self.sent:
                         s["next"] = max(s.get("next", 0), time.time() + LOOK_SOON)
         threading.Thread(target=loop, name="reports", daemon=True).start()
+
+
+def _grumble(text: str) -> bool:
+    """Whether they are complaining about him."""
+    clauses = [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", str(text).lower().replace("’", "'"))]
+    return any(p.match(c) for c in clauses for p in (_COMPLAINT, _CORRECTION, _FED_UP, _HUFF))
 
 
 def _plain(tool: str) -> str:

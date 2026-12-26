@@ -194,3 +194,33 @@ say "Let my computers work together" on each.
 - `work_together: false` under `sharing:` in `config.yaml` switches it off.
 
 To switch the feature off altogether, set `enabled: false` under `sharing:`.
+
+## A new computer like your old one
+
+He remembers which apps and settings a computer has, and puts them on another one.
+
+| Say | What he does |
+|---|---|
+| "Remember this computer" | Notes down its apps and settings, and looks again once a week, so the list still holds on the day it dies |
+| "Save my setup to a file", "Save my setup to a USB stick" | Writes that list to a small file you can take along |
+| "Set this computer up like my old PC", "Set up this computer" | On the new one: shows every app and setting that is missing, and asks once |
+| "Leave out Steam", "Only the apps", "Only the settings" | Changes the list while he is asking |
+| "How's the setup going?", "Stop the setup", "Finish the setup" | How far he is, stops it, or tries again what is left |
+| "What's left to set up on this computer?" | What he couldn't install, and what only you can do |
+| "Which computers do you remember?", "Forget this computer's setup" | The lists he has, or one fewer |
+
+1. On the old computer, say "Remember this computer".
+2. If the two already share his memory (above), that is all. If not, say "Save my setup to a USB stick", or save it to a file and send it to yourself.
+3. On the new one, install him, put the stick in or the file in Downloads, and say "Set up this computer".
+
+- **What is in it:** the names of your apps, looks and habits of the computer (dark mode, taskbar or Dock, mouse, keyboard languages, when the screen
+  goes off) and his own settings, with your name and city. No files, no passwords and no sign-ins. You sign in to each app yourself.
+- **Where apps come from:** only the official packages of winget, the Microsoft Store and Homebrew. The list shows the exact package of each, so
+  look it over. What isn't there, such as a game from Steam or a school's own program, is listed for you to get.
+- **From a PC to a Mac, or back,** the common apps are matched, and the settings both have. The rest is listed.
+- **It goes on by itself:** one app at a time, not during a game, again when the internet is back, and after a restart. Windows may ask for
+  permission for some apps, and only you can press yes there.
+- "Undo that" puts the settings back. The apps stay until you uninstall them.
+- **A setup file is only a list.** One that somebody else wrote can't make him run anything, but it could name an app you don't want, so say yes only
+  to your own.
+- The lists are kept in `workspace/.jarvis_setups.json`. Settings are under `new_pc:` in `config.yaml`.

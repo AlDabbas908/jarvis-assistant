@@ -166,11 +166,14 @@ def handle_command(command: str | None, text: str, brain: Brain, speaker, bus=Nu
             " I'll write up your lesson when I'm back." if getattr(brain, "lessons", None) and brain.lessons.busy() else "") + (
             " I'll finish that research when I'm back." if getattr(brain, "research", None) and brain.research.busy() else "") + (
             " I'll go on looking for that better price when I'm back." if getattr(brain, "deals", None) and brain.deals.busy() else "") + (
+            " I'll go on with that scam check when I'm back." if getattr(brain, "scam_check", None) and brain.scam_check.busy() else "") + (
             " The legion goes back out when I'm back." if getattr(brain, "legion", None) and brain.legion.busy() else "") + (
             " I'll carry on with your vault when I'm back." if getattr(brain, "vault_maker", None) and brain.vault_maker.busy() else "") + (
             " I'll finish what I'm making for you when I'm back." if getattr(brain, "maker", None) and brain.maker.busy() else "") + (
             " I'll carry on with your clip when I'm back." if getattr(brain, "replays", None) and brain.replays.busy() else "") + (
             " I'll finish your highlight reel when I'm back." if getattr(brain, "reels", None) and brain.reels.busy() else "") + (
+            f" I was still {brain.apps.busy} {brain.apps.at[2] if brain.apps.at else 'apps'}, so ask me again if that isn't finished when I'm back." if getattr(brain, "apps", None) and brain.apps.busy else "") + (
+            " I'll carry on setting up this computer when I'm back." if getattr(brain, "new_pc", None) and brain.new_pc.busy() else "") + (
             " I'll finish the tool I'm building for you when I'm back." if getattr(brain, "gadgets", None) and brain.gadgets.busy() else "") + (
             " We'll finish your episode when I'm back." if getattr(brain, "podcasts", None) and brain.podcasts.busy() else "") + (
             " I'll finish your memory palace when I'm back." if getattr(brain, "palaces", None) and brain.palaces.busy() else "") + (
@@ -2786,6 +2789,27 @@ def _house_party(brain, announce):
         threading.Thread(target=house.mend, name="house party", daemon=True).start()
 
 
+def _tune_games(brain, speaker, announce):
+    """Let him say how a game runs once he has measured it, and hear the yes to what he would change (game_tuner.py)."""
+    tuner = getattr(brain, "game_tuner", None)
+    if not tuner:
+        return
+
+    def tell(text: str, yes=None, no=None, instead: str = ""):
+        hands = brain.actions
+        # Another question, or a draft that waits for its "send it", keeps its place, so that a yes goes where it was meant to.
+        asks = bool(yes and hands and not hands.awaiting() and not brain.quizzing())
+        if yes and not asks:
+            text = instead
+        aloud = announce(text, why="how the user's game runs", here=True, sound=False)
+        if asks and aloud and not getattr(speaker, "last_interrupted", False) and not hands.awaiting():
+            hands._ask(text, yes, about="game-tuner")
+            hands.pending.refused = no
+            _offered.set()
+    tuner.tell = tell
+    tuner.watch()
+
+
 def _follow_match(brain, bus, announce):
     """Recheck at the microphone. A goal mustn't wait in the game's news or in a lesson's notes."""
     from . import welcome_back
@@ -3408,6 +3432,24 @@ def _remind_of_updates(brain, speaker, bus, announce):
     threading.Thread(target=reminders.run, name="updates", daemon=True).start()
 
 
+def _warn_of_no_copy(brain, speaker, bus, announce):
+    """Let him say that a file has no second copy, and offer to keep one (backups.py)."""
+    from .headsup import AWAY_AFTER, idle_seconds
+
+    def offer(text: str, ask) -> bool:
+        aloud = announce(text, why="files without a second copy", urgent=False, here=True, check=still)
+        if aloud and ask and still() and not getattr(speaker, "last_interrupted", False):  # else he is being talked to already
+            ask()
+            _offered.set()
+        return aloud
+
+    def still() -> bool:
+        return not (brain.actions.awaiting() or brain.quizzing() or _still_asking(brain) or (brain.dictation and brain.dictation.on))
+    if brain.actions:
+        brain.backups.free = lambda: _may_offer(brain, bus) and not brain.actions.awaiting() and not _reserved(brain) and min(idle_seconds(), time.time() - _last_request[0]) < AWAY_AFTER
+        brain.backups.offer = offer
+
+
 def _reach_friends(brain, speaker, bus, announce):
     """Let friends' Jarvises be asked and ask (friend_talk.py), and have him bring up what comes from them."""
     talk = getattr(brain, "friend_talk", None)
@@ -3463,8 +3505,8 @@ def _put_himself_right(brain, speaker, bus, announce):
     idle = lambda: min(idle_seconds(), time.time() - max(_last_request[0], _last_phone[0]))
 
     def engaged() -> bool:
-        others = (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "gadgets", "podcasts", "palaces", "workshop", "replays", "reels", "deals", "self_test", "discord_call"))
-        return _busy.locked() or _together(brain) or _guarding(brain) or bool(brain.gaming and brain.gaming.playing) or any(j.busy() for j in others if j)
+        others = (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "gadgets", "podcasts", "palaces", "workshop", "replays", "reels", "deals", "new_pc", "scam_check", "self_test", "discord_call"))
+        return _busy.locked() or _together(brain) or _guarding(brain) or bool(getattr(brain, "apps", None) and brain.apps.busy) or bool(brain.gaming and brain.gaming.playing) or any(j.busy() for j in others if j)
 
     def still() -> bool:
         return not (brain.actions.awaiting() or brain.quizzing() or _still_asking(brain) or (brain.dictation and brain.dictation.on))
@@ -3590,7 +3632,7 @@ def _tell_jobs(brain, bus, announce, speaker=None):
         tracks.tell = track_ready
     if getattr(brain, "file_jobs", None):
         brain.file_jobs.announce = lambda text: announce(text, why="news of a video the user asked for", urgent=False, keep=True)  # it has no queue to go back to
-    for job in (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "workshop", "gadgets", "podcasts", "palaces", "replays", "reels", "deals")):
+    for job in (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "vault_maker", "maker", "workshop", "gadgets", "podcasts", "palaces", "replays", "reels", "deals", "new_pc", "scam_check")):
         if job:
             job.announce = lambda text, card=None, job=job: say(text, card, job.NOUN)
             job.muted = lambda: getattr(bus, "muted", {}).get("voice", False) and not _to_phone(brain)
@@ -3765,8 +3807,8 @@ def _try_himself_out(brain, bus, announce, log, speaker, ears):
     from .wake_up import plugged_in
 
     def engaged() -> bool:
-        others = (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "fixes", "vault_maker", "maker", "gadgets", "podcasts", "palaces", "workshop", "replays", "discord_call", "reels", "deals"))
-        return _busy.locked() or _together(brain) or _guarding(brain) or bool(getattr(brain, "between", None) and brain.between.on) or bool(brain.lessons and brain.lessons.on) or bus.state == "booting" or _shutdown.is_set() or bool(brain.gaming and brain.gaming.playing) or any(j.busy() for j in others if j)
+        others = (getattr(brain, k, None) for k in ("errands", "research", "legion", "skills", "plugins", "lessons", "changes", "fixes", "vault_maker", "maker", "gadgets", "podcasts", "palaces", "workshop", "replays", "discord_call", "reels", "deals", "new_pc", "scam_check"))
+        return _busy.locked() or _together(brain) or _guarding(brain) or bool(getattr(brain, "apps", None) and brain.apps.busy) or bool(getattr(brain, "between", None) and brain.between.on) or bool(brain.lessons and brain.lessons.on) or bus.state == "booting" or _shutdown.is_set() or bool(brain.gaming and brain.gaming.playing) or any(j.busy() for j in others if j)
 
     def say(text: str, card: dict | None) -> bool:
         said = bool(announce(text, why="he tried himself out", urgent=False, here=True))
@@ -4100,8 +4142,11 @@ def _run(args, cfg, log, welcomed=False):
                 reply = Reply(said, clean_for_speech(said), Decision("instant", f"about {about}"), "instant")
                 _deliver(reply, "instant", time.time(), _speaking(brain, speaker), bus, stage=brain.stage)
     brain.downloads.ready = lambda finish: ready(finish, "Downloads")
+    if brain.apps:
+        brain.apps.ready = lambda finish: ready(finish, "your apps")
     brain.screenshots.start(lambda line: ready(lambda: line, "your screenshots"))
     brain.versions.start(lambda finish: ready(finish, "file versions"))
+    brain.backups.start(lambda finish: ready(finish, "backups"))
     if brain.inbox:
         brain.inbox.ready = lambda finish: ready(finish, "the inbox")
     _announce_sending(brain, speaker)
@@ -4141,6 +4186,8 @@ def _run(args, cfg, log, welcomed=False):
             brain.gaming.watch(brain.replays.on_game)
         if getattr(brain, "reels", None):
             brain.gaming.watch(brain.reels.on_game)
+        if getattr(brain, "new_pc", None):
+            brain.gaming.watch(brain.new_pc.on_game)
         threading.Thread(target=brain.gaming.run, daemon=True).start()
     if not isinstance(bus, NullBus):  # both can be switched on and off while he runs, and do nothing while they are off
         from .music_pulse import MusicPulse
@@ -4162,8 +4209,11 @@ def _run(args, cfg, log, welcomed=False):
     brain.needs.hold = lambda: bool(brain.gaming and brain.gaming.playing) or min(idle_seconds(), time.time() - max(_last_request[0], _last_phone[0])) > AWAY_AFTER
     _watch_hands(brain, speaker, bus, announce, cfg)
     _watch_health(brain, bus, announce)
+    if brain.changed:
+        brain.changed.run()
     _watch_lights(brain, announce)
     _house_party(brain, announce)
+    _tune_games(brain, speaker, announce)
     _guard(brain, bus, announce)
     _listen_in(brain, speaker, bus)
     _catch_lines(brain, speaker, bus, announce, ears[0] if ears else None)
@@ -4198,6 +4248,7 @@ def _run(args, cfg, log, welcomed=False):
     _keep_screen(brain, bus)
     _spot_habits(brain, speaker, bus, announce)
     _remind_of_updates(brain, speaker, bus, announce)
+    _warn_of_no_copy(brain, speaker, bus, announce)
     _reach_friends(brain, speaker, bus, announce)
     _put_himself_right(brain, speaker, bus, announce)
     _tell_cut_off(brain, bus, announce, log)
@@ -4257,7 +4308,7 @@ def _run(args, cfg, log, welcomed=False):
         if getattr(brain.actions, "mail_alerts", None):
             brain.actions.mail_alerts.close()
         brain.match.close()
-        for job in (getattr(brain, k, None) for k in ("discord_call", "guard", "house_party", "missed", "rewind", "subtitles", "hands", "showing", "repeats", "reactions", "one_jobs", "later", "habits", "on_watch", "update_reminders", "friend_talk", "morning", "self_test", "marks", "pages", "other", "shared", "orders", "errands", "research", "legion", "skills", "plugins", "lessons", "changes", "fixes", "vault_maker", "maker", "replays", "reels", "gadgets", "podcasts", "palaces", "workshop", "deals", "shown", "wake_up", "copied")):
+        for job in (getattr(brain, k, None) for k in ("discord_call", "guard", "house_party", "game_tuner", "missed", "rewind", "subtitles", "hands", "showing", "repeats", "reactions", "one_jobs", "later", "habits", "on_watch", "update_reminders", "backups", "friend_talk", "morning", "self_test", "marks", "pages", "other", "shared", "orders", "errands", "research", "legion", "skills", "plugins", "lessons", "changes", "fixes", "vault_maker", "maker", "replays", "reels", "gadgets", "podcasts", "palaces", "workshop", "deals", "new_pc", "scam_check", "shown", "wake_up", "copied")):
             if job:
                 job.close()
         if brain.phone:

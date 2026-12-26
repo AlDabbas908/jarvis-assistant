@@ -28,7 +28,7 @@ writes the email, finds the file, messages your friend, plans your day or explai
 | "Walk me through making pancakes", "design me a phone stand", "make me a grade calculator", "follow the Madrid game" | [His screen, and yours](docs/screen.md) and [Your computer](docs/computer.md) |
 | "Which of these has the longest battery?" on any web page, "finish this", "save this for later" | [His screen, and yours](docs/screen.md) and [School and studying](docs/school.md) |
 | "Make me a memory palace on ionic bonding", "build me a world where the mountains are glass", "scan this" (on your phone) | [School and studying](docs/school.md) and [his screen](docs/screen.md) |
-| "I want to hum something", "hold my place", "sort my screenshots", "clean up my tabs" | [Your computer](docs/computer.md) |
+| "I want to hum something", "hold my place", "sort my screenshots", "clean up my tabs", "make this game run smoother" (Windows) | [Your computer](docs/computer.md) |
 | "Guard my PC", and "what was on my screen 10 minutes ago?" once you have said "keep my screen" (that one on Windows only) | [Your computer](docs/computer.md) |
 | "Connect my phone", "come to my iPad", "set yourself up in my car" | [Your phone and your other computer](docs/devices.md) |
 | "Play some jazz", "clean up my Downloads", "turn these into one PDF", "why is my PC slow?" | [Your computer](docs/computer.md) |

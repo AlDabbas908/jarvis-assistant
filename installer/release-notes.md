@@ -3,26 +3,22 @@ does it.
 
 ## New in this version
 
-- **Scan it:** say "scan this" on your phone and film a thing from all sides. A few minutes later it's a hologram to spin, resize or send to a 3D printer.
-- **Dream worlds:** "Build me a world where the mountains are glass", then fly through it by voice, keys, mouse or a controller, and change it as you go.
-- **Guard my PC:** if anyone touches it while you're away, he asks who they are, takes a photo, locks it and alerts your phone. Your voice or a PIN calls him off.
-- **Memory palaces:** he turns your notes into a 3D place full of odd things to remember them by, walks you through it, then tests you in it.
-- **Finish this:** he does the rest of a message, a form, slides or a Word document you left half done. He only adds to it, and never sends it.
-- **Ask any web page:** "Which of these has the longest battery?" He reads it all and highlights the answer on the page.
-- **Hum a track:** say "I want to hum something", and he turns your tune into piano, bass and drums. Then "slower", "add strings" or "undo that".
-- **Hold my place:** "I'm switching to gaming" puts all your windows aside, and "bring it all back" returns each one to its place, even after a restart.
-- **Rewind my screen:** say "keep my screen" once, then "what was on my screen 10 minutes ago?" The last hour, only in your PC's memory (Windows).
-- **Explain it later:** "Save this for later" on anything that confuses you, and "explain what I saved" when you have time: one short lesson of it all.
-- **Screenshots you can find again:** say "sort my screenshots" and he names and files each new one. Then "find the screenshot with the bus times".
-- **Clean up my tabs:** he groups your browser tabs and shows which he'd close. After your yes he saves the list first. "Bring those tabs back" undoes it.
-- **Easier phone and iPad set-up:** one list on his page shows what's left, and he tells you if your phone isn't on Tailscale.
-- **Quicker again:** he starts a little faster, and gets to everyday answers like "what time is it?" sooner.
-- **Put right:** new times for reminders, "tell me when they message me" and "reopen what I had open" go where they should again.
+- **Fix my PC:** "My printer won't work", "nobody can hear me" or "Spotify is frozen": he finds the likeliest cause, asks, and fixes it.
+- **Install and update apps:** say "install OBS" or "update all my apps", and he does it from the official sources, with no installers to click through.
+- **Is this legit?** Ask it about any link, email, shop or download, and he checks who is really behind it and tells you why to trust it or not.
+- **Backups:** he keeps a second copy of your coursework on OneDrive, iCloud or a USB stick, and warns you when one is missing. "Back up my essay", or "I lost my essay".
+- **What changed on my PC?** Say "my PC was fine yesterday", and he tells you what changed since then and puts back what is safe to put back.
+- **Privacy sweep:** see which apps can use your camera, microphone and location, and say "stop Zoom using my camera" to turn one off.
+- **Smoother games:** "Make this game run smoother". He measures it, changes what holds it back once you say yes, and shows the frame rate before and after (Windows).
+- **A new PC or Mac:** say "remember this computer" on the old one and "set this computer up like my old PC" on the new one. He asks once, then installs your apps.
+- **Help a friend:** "Help Omar fix his printer" has your Jarvis work out what's wrong through Omar's, and Omar says yes to each step.
+- **His voice:** ask "is there a way to change your voice?" and he tells you which he has and how to try them.
+- **Reports you can read:** "report a problem" no longer blanks out nearly everything. What is private still comes out, and it says what kind of thing was there.
 
-These are new and were tried with stand-ins, not yet on real phones, webcams, screenshots, microphones or lock screens, nor in real browsers, WhatsApp or Word.
-Look over the list before you say yes to closing tabs: a page he opens again starts afresh, without what you had typed in it.
+These are new. Most were tried with stand-ins, not yet with real broken printers, a real move to a new computer or two friends' computers, and less on a Mac.
+He asks before he installs or repairs anything. Save your work before you say yes to updating apps.
+No check can prove that a page is honest, so be careful with money and passwords even if he finds nothing wrong.
 Tell him "report a problem" if one goes wrong.
-The iPhone, iPad, watch and car need [Tailscale](https://tailscale.com/download), which is free, and your computer switched on.
 
 Already have him? Say "update yourself". What is yours stays.
 

@@ -50,6 +50,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     desk.add("Spotify.exe", "Spotify")
     ws.focus, ws.toddle = brain.focus, hands.toddle
     brain.workspaces = hands.workspaces = ws
+    import test_fix_pc
+    from jarvis.repairs import Repairs
+
+    brain.use_repairs(Repairs(test_fix_pc.Side(), settle=0, sleep=lambda s: None))  # a computer where all is well
     import test_subtitles
 
     brain.subtitles = test_subtitles.make(folder)  # the all-features PC, with stand-ins for its ears and overlay
@@ -92,6 +96,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.needle = Needle(names=lambda: ["Gym", "Late Night Drive"])  # off in config.yaml
     brain.trackers = brain.briefing.trackers = hands.trackers = Trackers(now=lambda: TUESDAY)  # off in config.yaml
     brain.gaming = GameMode()
+    brain.game_tuner.pc = types.SimpleNamespace(here=True, game=lambda: None, in_front=lambda: False, installed=lambda: [])  # a Windows PC with no game on
     brain.gaming.captions = Captions(brain.gaming, guarded=lambda game: False)
     brain.headsup = make_headsup(brain.cfg, brain, muted=lambda: False)
     from jarvis.second_look import make_second_look
@@ -168,6 +173,16 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.use_deals(test_deals.make(folder / "deals", opener=opened.append, browse=opened.append)[0])
     brain.deals._go = lambda: None
+    import test_new_pc
+
+    brain.use_new_pc(test_new_pc.make(folder / "new pc", here=test_new_pc.WINGET[:3], hands=brain.actions))
+    brain.new_pc._go = lambda: None
+    import test_scam_check
+
+    route = brain.scam_check.route
+    brain.use_scam_check(test_scam_check.make(folder / "scams")[0])
+    brain.scam_check.route = route
+    test_scam_check.in_front(brain.scam_check)
     import test_workshop
 
     brain.use_workshop(test_workshop.make(folder / "workshop", stage=brain.stage))
@@ -198,6 +213,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.friend_plans import make_friend_plans
 
     brain.friend_plans = make_friend_plans(brain.friend_talk)
+    brain.help_friends()
     hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
     games = [{"Name": n, "AppID": f"steam://rungameid/{i}"} for i, n in enumerate(("Rocket League", "Stardew Valley", "Elden Ring"))]
     hands.pc.game_asked, hands.pc.game = lambda text: my_games.asked(text, games), lambda name: my_games.find(name, games)

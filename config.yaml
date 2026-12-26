@@ -328,8 +328,24 @@ past_papers:
   effort: medium
   prefer: claude
 
+# "Remember this computer" notes down which apps and settings are on it: names only, no files and no passwords. On a new one, "set this computer up
+# like my old PC" shows what is missing, asks once, and puts it there. It gets across with the rest your computers share, or in a file you take along.
+new_pc:
+  enabled: true
+  every_days: 7               # how often he looks again at a computer he was told to remember
+
 # "Clean up my tabs": show the groups and proposed closes. A yes saves the list on this computer first.
 tab_cleaner:
+  enabled: true
+
+# "Do a privacy sweep", "which apps can use my camera?", "stop Zoom using my microphone". These are Windows' own switches (or macOS'). What only
+# affects the app you named is done at once. He never turns off the microphone he hears you by on a yes alone.
+privacy_sweep:
+  enabled: true
+
+# "Install OBS", "update all my apps", "which apps need updating?". winget does it on Windows and Homebrew on a Mac, so everything comes from the
+# official lists and is checked before it runs. He asks first, and leaves an app that is open alone.
+app_manager:
   enabled: true
 
 # "Plan my exam season": a revision plan for each day, from the exam dates you tell him or the ones in the school calendar and yours. A subject gets more
@@ -399,6 +415,13 @@ screenshot_brain:
 versions:
   enabled: true
   limit_mb: 2048          # distinct file contents, shared across all histories
+
+# A second copy of your IA drafts and of files or folders you name, on a USB stick or other disk, or in the folder of your own OneDrive,
+# iCloud, Google Drive or Dropbox. He asks before the first one, and warns you when changes have gone too long without a copy.
+backups:
+  enabled: true
+  remind_days: 7
+  limit_gb: 10            # in all, with the older copies
 
 # Jobs on your files, by voice: select some in their folder and say "turn these into one PDF", "make this small enough to email" or
 # "rename these to Petra trip". What he makes is a new file beside yours. "Undo that" gives renamed files their old names back.
@@ -504,7 +527,7 @@ get_answers:
   enabled: true
 
 # Friends' Jarvises: "ask Omar's Jarvis when he's free this weekend", "suggest padel to Omar's Jarvis on Saturday at 5". Connect once: "connect me
-# with Omar's Jarvis" copies an invitation for them. Nothing about you is told without your yes to it, each time, and nor is anything about them.
+# with Omar's Jarvis" copies an invitation for them. "Help Omar fix his printer" goes the same way: each step waits for Omar's own yes at his computer. Nothing about you is told without your yes to it, each time, and nor is anything about them.
 # The two reach each other through ntfy.sh, a free relay with no account. Everything is locked first, so it can't read any of it. It sees your
 # internet address, and when something goes. It is contacted only once you have invited someone or are connected. server: one of your own.
 friends:
@@ -556,6 +579,18 @@ ask_page:
   claude: {model: sonnet, effort: medium}
   model: gpt-6.2-sol      # when Claude can't answer
   effort: low
+
+# "Is this legit?" about a link, a page or shop, an email, a message or something you downloaded, with the reasons why. He never opens a link:
+# he looks up whose address it is, how new it is and whether it is on Cloudflare's list of dangerous sites. A model with no tools reads the
+# words for the usual tricks, and Claude looks up what others say of a shop he doesn't know, which takes a few minutes.
+scam_check:
+  enabled: true
+  prefer: claude
+  claude: {model: sonnet, effort: low}
+  model: gpt-6.2-sol      # when Claude can't answer
+  effort: low
+  minutes: 5              # the longest a look at what others say may take
+  per_day: 12             # he asks before going over this
 
 # Things in 3D on his own screen, made of light: "show me how a jet engine works", "show me a human heart in 3D". They turn, come apart
 # and have every part named. Ten are drawn already. For anything else ("a hologram of a bicycle") a model describes the shapes, which
@@ -687,6 +722,11 @@ game_mode:
   captions_place: top right   # or top left, bottom right, bottom left. "Move your answers to the bottom left" changes it too
   games: []               # programs he should treat as games but doesn't, e.g. [mygame.exe]
   not_games: []           # and ones he wrongly takes for games
+
+# "Make this game run smoother": he measures the frame rate, says what he would change in the game and in Windows, and asks. "Measure it
+# again" shows before and after, "put my game settings back" undoes it. Windows only. A game with an anti-cheat keeps its files as they are.
+game_tuner:
+  enabled: true
 
 # Game clips: "clip that" saves the last 30 seconds of your game, "clip the last two minutes", "send that clip to Omar on
 # Discord". The NVIDIA app does the recording, so it needs an NVIDIA card, that app, and In-Game Overlay switched on in it
@@ -996,6 +1036,11 @@ house_party:
   lights: true            # false: leave the lights alone
   music: ""               # what to play, such as AC/DC. Empty: your own party playlist if you have one, else a party mix
 
+# "My PC was fine yesterday", "what changed on my PC this week?": programs, drivers, Windows updates, settings and what starts by itself, compared every few
+# hours with how they were (workspace/.jarvis_pc_changes.json: names and versions, for two months). He puts something back only after a yes. No model is asked.
+what_changed:
+  enabled: true
+
 # How this PC is doing: "why is my PC slow?", "how hot is my graphics card?", "what's using my storage?", "is my internet
 # down?". No ChatGPT or Claude call. He may offer to close a program, only after your yes, and never deletes files.
 health:
@@ -1003,6 +1048,16 @@ health:
   warnings: true          # speak up once if a drive is nearly full, memory stays full, the graphics card overheats or a disk is
                           # failing. Not while you're away, muted or playing, nor in the quiet hours above
   disk_space_gb: 0        # warn when a drive has less than this left. 0 = under 25 GB, or under a tenth of a small drive
+
+# "My printer won't work", "nobody can hear me", "Spotify is frozen", "fix my PC": he finds the likeliest cause, asks, fixes it and goes on until it
+# works. The looking is done on this PC. Only when he has run out of causes does he offer to think harder, with one Claude or ChatGPT call that
+# gives advice and can't do anything.
+fix_pc:
+  enabled: true
+  model: gpt-6.2-sol
+  effort: low
+  claude: {model: opus, effort: low}
+  prefer: claude
 
 # "Is there an update?", "update yourself", "go back to the last version", "what's new?". Never without your word, and only
 # from this repository's main branch. Your settings and files are kept. If a new version doesn't start, he goes back by himself.

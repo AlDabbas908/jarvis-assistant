@@ -1049,6 +1049,7 @@ KEPT = [
     PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), OwnCharacter(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
+    Jobs("scam_job", lambda b: getattr(b, "scam_check", None), lambda k: f"started looking up what others say about {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("legion_job", lambda b: getattr(b, "legion", None), lambda k: f"sent the legion out for {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
     Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
@@ -1344,21 +1345,59 @@ def _memory(brain, how):
 def _correction(brain, how):
     if not brain.corrections or not brain.corrections.put(how["was"], [c["id"] for c in how["now"]]):
         raise ActionError(CHANGED)
+
+
+def _tuner(brain):
+    if not getattr(brain, "game_tuner", None):
+        raise ActionError("Tuning games is switched off in my settings, so I can't put those back.")
+    return brain.game_tuner
+
+
+def _privacy(brain, how):
+    if not brain.privacy:
+        raise ActionError("Those switches are off in my settings. Windows' own are in its settings, under Privacy.")
+    return brain.privacy.undo(how)
+
+
 def _inbox(brain):
     if not brain.inbox:
         raise ActionError("Sorting your inbox is switched off in my settings. They are in the folder I put them in.")
     return brain.inbox
 
 
+def _changed(brain):
+    if not brain.changed:
+        raise ActionError("Keeping an eye on what changes is switched off in my settings, so I've left it.")
+    return brain.changed
+
+
+def _new_pc(brain, how):
+    if not brain.new_pc:
+        raise ActionError("Setting up computers is switched off in my settings.")
+    return brain.new_pc.undo(how)
+
+
+def _repair(brain, how):
+    if not brain.actions.repairs:
+        raise ActionError("Putting this computer right is switched off in my settings.")
+    return brain.actions.repairs.undo(how)
+
+
 HOW = {
     **{k.name: k.undo for k in KEPT},
     "held_place": lambda b, h: b.workspaces.held.undo(h["id"]),
     "tabs": lambda b, h: b.tab_cleaner.undo(h["id"]),
+    "game_tuner": lambda b, h: _tuner(b).put_back(h["id"]),
+    "privacy": _privacy,
+    "pc_change": lambda b, h: _changed(b).undo(h),
+    "new_pc": _new_pc,
     "walk": lambda b, h: b.walk.undo(h),
+    "repair": _repair,
     "helpers": lambda b, h: b.helpers.show(h["was"]),
     "screenshots": lambda b, h: b.screenshots.undo(h),
     "downloads": lambda b, h: b.downloads.undo(h),
     "versions": lambda b, h: b.versions.undo(h),
+    "backups": lambda b, h: b.backups.undo(h),
     "inbox": lambda b, h: _inbox(b).undo(h),
     "restore_recording": lambda b, h: b.recordings.files.undo(h),
     "edit_media": undo_edit,
@@ -1381,7 +1420,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

@@ -177,6 +177,33 @@ def test_voices(style):
     assert "can't change" in style.handle("Use Emma's voice") and style.voice == "bm_fable"
 
 
+@pytest.mark.parametrize("text", ["Is there a way to change your voice?", "Jarvis, how do I change your voice?", "Can I change your voice?", "Can your voice be changed?",
+                                  "I want to change your voice", "Do you have any other voices?", "Is there any way of changing your voice?"])
+def test_asking_whether_his_voice_can_change_tells_the_choice(style, text):
+    """Issue 1 of the public page: it went to a model, which didn't have to know."""
+    said = style.handle(text)
+    assert "12 voices" in said and "use Emma's voice" in said and not style.kept()
+
+
+@pytest.mark.parametrize("text", ["Can you use my voice?", "Can you use my own voice as yours?", "Clone my voice", "Could you talk in my voice?", "Can you sound like me?", "Change your voice to mine",
+                                  "Can I give you a recording of my own voice to use as yours?", "I want to upload a voice recording of me for you to use as your voice", "Can I send you my voice recording so you can sound like me?",
+                                  "Can I give you a custom voice?", "Do you support voice cloning?"])
+def test_someones_own_voice_is_a_plain_no_with_what_there_is(style, text):
+    said = style.handle(text)
+    assert said.startswith("I can't speak in a recorded or copied voice") and "12 voices" in said and not style.kept()
+
+
+@pytest.mark.parametrize("text", ["Do you know my voice?", "Learn my voice", "Forget my voice", "Use my voice note as the reminder", "Write it like me", "Send my voice recording to Omar", "Use your own voice in the car",
+                                  "Can you copy my voice note to the desktop?", "Upload a recording of my voice to Drive", "Talk to me", "Can I change your colour?"])
+def test_other_things_about_voices_are_left_alone(style, text):
+    assert style.handle(text) is None and not style.kept()
+
+
+def test_the_choice_where_there_is_only_one_voice(style, monkeypatch):
+    monkeypatch.setattr(style.settings, "find", lambda key: None)
+    assert "only the one" in style.handle("Is there a way to change your voice?")
+
+
 def test_pace(style):
     style.handle("Talk a bit slower")
     assert style.pace == 1.05 and style.settings.speaker.now == {"speed": 1.05}
@@ -210,3 +237,9 @@ def test_the_whole_of_it_through_brain(called):
     called("Nova")
     prompt = brain.build_prompt("who are you?")
     assert "You are Nova" in prompt and "[[become: jarvis]]" in prompt and "Jarvis," not in prompt
+
+
+@pytest.mark.parametrize("text, part", [("Is there a way to change your voice?", "12 voices"), ("Can you use a recording of my own voice as your voice?", "recorded or copied voice")])
+def test_a_question_about_his_voice_needs_no_model(text, part):
+    got = Brain(load_config(), ask=lambda *a, **k: "Fine.").instant(text)
+    assert got.details["local"] == "style" and part in got.text

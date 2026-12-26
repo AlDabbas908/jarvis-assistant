@@ -31,7 +31,7 @@ from .reminders import _SPAN, say_length, span, tidy
 KINDS = {  # what a question can be marked with, and what he writes down if the job itself leaves no trace of it
     "message": "sent a message", "email": "sent an email", "project": "sent a message to a project", "calendar": "changed your calendar", "delete": "deleted something",
     "close": "closed a program", "screen": "pressed on with a step on the screen", "power": "saw to the PC's power", "read": "opened a chat, which shows it as read",
-    "plugin": "let a plugin change something"}
+    "plugin": "let a plugin change something", "install": "installed or updated an app"}
 LEAD = {"message", "email", "project"}  # what he read back before the question is still worth hearing: whom it went to, and the words
 ACCEPT_SECONDS = 180
 OWN_HANDS = 20      # seconds after he typed or clicked himself in which something typed to him may have been his own doing

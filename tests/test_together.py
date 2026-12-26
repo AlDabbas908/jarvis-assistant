@@ -70,6 +70,8 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("make the text bigger", "-> "), ("turn on subtitles", "subtitles"), ("turn on game captions", "gaming"), ("message Abbas on WhatsApp move less", "-> pc (a message"), ("remind me to turn on captions at 8 tonight", "reminder"), ("note this down: bigger text", "my_note"), ("make the text bigger in my essay", "-> "),
     ("party mode", "display"), ("party mode on", "display"), ("party mode off", "display"), ("stop the party", "display"),
     ("guard my PC", "guard"), ("Jarvis, guard my computer while I'm at lunch", "guard"), ("stop guarding my PC", "guard"), ("who touched my PC?", "guard"), ("set a guard PIN", "guard"),
+    ("do a privacy sweep", "privacy_sweep"), ("which apps can use my camera?", "privacy_sweep"), ("is anything listening to me?", "privacy_sweep"), ("stop Zoom using my microphone", "privacy_sweep"), ("mute my mic", "own_sound"), ("open your privacy settings", "settings"),
+    ("remind me to do a privacy sweep at 8 tonight", "reminder"), ("message Abbas on WhatsApp to stop Zoom using my camera", "-> pc (a message"), ("show me what you know about me", "known"),
     ("remind me to guard my PC at 8 tonight", "reminder"), ("message Abbas on WhatsApp guard my PC", "-> pc (a message"),
     ("House party protocol", "house_party"), ("activate the house party protocol", "house_party"), ("end the house party", "house_party"),
     ("message Abbas on WhatsApp house party protocol", "-> pc (a message"), ("remind me to start the house party protocol at 8 tonight", "reminder"),
@@ -136,6 +138,9 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("tell me when my parcel arrives", "orders"), ("tell me when my Nike order is out for delivery", "orders"), ("stop watching for my parcels", "orders"), ("tell me when Ms Dina emails me", "quick_command email_alerts"),
     ("tell me when this drops below 50", "-> pc (a page to watch)"), ("tell me when tickets go on sale", "-> pc (a page to watch)"), ("tell me when to leave for padel at 6", "leave"), ("stop watching that page", "page_watch"),
     ("find me this cheaper", "deals: I'll see who has that"), ("where can I buy a PS5 the cheapest?", "deals"), ("is this discount real?", "deals"), ("tell me when this gets cheaper", "-> pc (a page to watch)"),
+    ("remember this computer", "new_pc: I'll note down"), ("set this computer up like my old PC", "-> new_pc"), ("save my setup to a file", "new_pc"), ("what's left to set up on this computer?", "new_pc"),
+    ("remember that my computer is slow", "note_added"), ("remind me to set up my new PC at 8 tonight", "reminder"), ("message Abbas on WhatsApp set up this computer", "-> pc (a message"), ("install all my apps on this computer", "-> new_pc"), ("forget this computer's setup", "->"),
+    ("is this legit?", "-> scam_check"), ("is this email a scam?", "-> scam_check"), ("is example.com a scam?", "-> scam_check"), ("is this discount legit?", "deals"), ("how's the scam check going?", "scam_check"),
     ("how's the deal hunt going?", "deals"), ("remind me to find this cheaper at 8 tonight", "reminder"), ("message Abbas on WhatsApp to find me this cheaper", "-> pc (a message"),
     ("what are you watching?", "page_watch"), ("stop watching me", "gestures"), ("wake up Friday", "cast"), ("show my week on Fridays", "week"), ("remind me on Friday to call Omar", "reminder"), ("what do I have on Friday?", "quick_command calendar"),
     ("take notes on this lesson", "lesson"), ("note this down, zoos are cruel", "my_note"), ("only listen to me", "my_voice"), ("what habits have you noticed?", "habits"), ("draw supply and demand", "-> board"), ("explain osmosis", "-> chat"),
@@ -164,6 +169,9 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("what changed since yesterday?", "->"), ("open the document from yesterday", "file"), ("what's changed in the world today?", "->"), ("put yesterday's version back", "versions"),
     ("delete the old versions of my essay", "versions"), ("stop keeping versions of my essay", "versions"),
     ("the version before this one", "versions"), ("remind me to keep versions of my essay at 8", "reminder"),
+    ("are my IAs backed up?", "backups"), ("back up my files", "backups"), ("back up my essay", "backups"), ("stop backing up my essay", "backups"), ("is my physics IA backed up?", "backups"),
+    ("keep my backups on my USB stick", "backups"), ("get back my essay from the backup", "backups"), ("I lost my phone", "phone"), ("I lost my keys", "->"), ("back up a bit", "->"), ("remind me to back up my files at 8", "reminder"),
+    ("message Abbas on WhatsApp to back up my files", "-> pc (a message"), ("restore my last clip", "->"), ("bring yesterday's version back", "versions"), ("back up my pipelines", "->"),
     ("What's in my Downloads?", "file"),
     ("find the physics PDF in my downloads", "file"), ("open my downloads", "quick_command open"),
     ("clean up my windows", "windows"), ("remind me to clean up my downloads at 8", "reminder"),
@@ -491,7 +499,8 @@ def test_what_is_new_in_1_2_0_side_by_side(tmp_path, monkeypatch):
                         ("show me what was on my screen 10 minutes ago", "rewind: Your screen"), ("next", "rewind"), ("a minute earlier", "rewind"), ("save this for later", "explain_later: Saved"), ("explain what I saved", "-> explain_later"),
                         ("walk me through my palace", "memory_palace"), ("next", "memory_palace"), ("show me around", "memory_palace"), ("close it", "memory_palace: Gone"), ("next", "quick_command media"),
                         ("hold my place", "held_place: I'm holding"), ("undo that", "deeds: Your windows are back"), ("finish this", "-> finish_this"), ("scan this", "scan"), ("sort my screenshots", "screenshots"),
-                        ("hold my place", "held_place"), ("clean up my tabs", "tab_cleaner"), ("bring those tabs back", "tab_cleaner"), ("bring it all back", "held_place: Your windows"), ("clean up my windows", "windows")]:
+                        ("hold my place", "held_place"), ("clean up my tabs", "tab_cleaner"), ("bring those tabs back", "tab_cleaner"), ("bring it all back", "held_place: Your windows"), ("clean up my windows", "windows"),
+                        ("make this game run smoother", "game_tuner"), ("why is my game so slow", "quick_command pc_health"), ("make it faster", "->"), ("what's my frame rate", "game_tuner"), ("game mode on", "gaming")]:
         got = owner(brain, said)
         assert got.startswith(whose), (said, got)
 
@@ -617,3 +626,16 @@ def test_someone_among_the_rest(tmp_path, monkeypatch, said, whose):
     brain, _ = everything(tmp_path, monkeypatch)
     took = owner(brain, said)
     assert took.startswith(whose) and (whose or "someone you know" not in took), took
+
+
+def test_putting_the_computer_right_among_everything_else(tmp_path, monkeypatch):
+    """What doesn't work is his to put right, whatever else has "printer", "sound" or a name in it. The questions keep their own."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    side = brain.actions.repairs.side
+    side.vol[1] = True
+    for said, whose in [("my printer won't work", "fix_pc: Nothing looks wrong with HP Envy"), ("no", ""), ("I have no sound", "fix_pc: This computer's sound is muted"), ("yes", ""), ("no, still not working", "fix_pc"), ("it still doesn't work", "fix_pc"),
+                        ("what else can we try?", "fix_pc"), ("nobody can hear me on Discord", "fix_pc"), ("Spotify won't open", "fix_pc"), ("my wifi keeps dropping", "fix_pc"), ("yes, that fixed it", "fix_pc: Good"), ("my second monitor isn't showing up", "fix_pc"), ("fix my PC", "fix_pc: Gladly"),
+                        ("the mouse", "fix_pc"), ("done", "fix_pc"), ("yes", "fix_pc: Good"),
+                        ("why is my PC slow?", "quick_command pc_health"), ("fix my grammar", "-> "), ("turn it up", "quick_command volume"), ("mute my mic", ""), ("my essay is broken", "-> "), ("what time is it?", "")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and (whose or not got.startswith("fix_pc")), (said, got)

@@ -141,9 +141,9 @@ def test_offers_are_an_hour_apart(clock):
 
 # ---------- what is private ----------
 @pytest.mark.parametrize("said,kept", [
-    ("Turn the volume up", "Turn the volume up"), ("Open Spotify", "Open Spotify"), ("open sarah's folder", "open [...] folder"),
-    ("Open Khoury Holdings", ""), ("Play the song I like", "Play the song I like"), ("Close the window with Omar in it", "Close the window with [...] in it"),
-    ("Message Omar that I'm late", ""), ("open the message from dad", ""), ("Why does nobody like me?", ""), ("What's 12 times 9", ""), ("Send it", ""),
+    ("Turn the volume up", "Turn the volume up"), ("Open Spotify", "Open Spotify"), ("open sarah's folder", "open [a word] folder"),
+    ("Open Khoury Holdings", "Open [a name]"), ("Play the song I like", "Play the song I like"), ("Close the window with Omar in it", "Close the window with [a name] in it"),
+    ("Message Omar that I'm late", ""), ("open the message from dad", ""), ("Why does nobody like me?", ""), ("What's 12 times 9", "What's 12 times 9"), ("Is there a way to change your voice?", "Is there a way to change your voice?"), ("Can you copy my voice?", "Can you copy my voice?"), ("Send it", ""),
     ("I feel awful today", ""), ("Open it and tell my teacher", "")])
 def test_only_everyday_words_of_what_was_asked(said, kept):
     assert in_public.asked(said) == kept
@@ -158,8 +158,8 @@ def test_what_the_user_tells_him_to_report_loses_what_can_be_recognised(monkeypa
     monkeypatch.setattr(in_public, "this_computer", lambda: ["sam", "SAM-PC"])
     said = in_public.told("Emails to omar@site.com and Sara Khoury fail, call +962 79 123 4567, see https://x.io/a?b=1 or C:\\Users\\sam\\My Files\\a.txt",
                           ["Sara Khoury", "Will"])
-    assert said == "Emails to [...] and [...] fail, call [...], see [...] or [...]"
-    assert in_public.told("Will's timer will not ring, essay final.docx is lost on SAM-PC", ["Will"]) == "[...] timer will not ring, essay [...] is lost on [...]"
+    assert said == "Emails to [an email address] and [a name] fail, call [a number], see [a link] or [a file]"
+    assert in_public.told("Will's timer will not ring, essay final.docx is lost on SAM-PC", ["Will"]) == "[a name] timer will not ring, essay [a file] is lost on [a name]"
     assert "hunter2" not in in_public.told("My password is hunter2.")
     assert in_public.told("It should support Deezer and Tidal, version 2.0, in 2027") == "It should support Deezer and Tidal, version 2.0, in 2027"
 
@@ -167,7 +167,7 @@ def test_what_the_user_tells_him_to_report_loses_what_can_be_recognised(monkeypa
 def test_a_complaint_with_a_personal_request_says_nothing_of_it():
     r = make()
     r.after(ex("Why didn't you tell Omar I'm sick?"))
-    assert "Problem: Jarvis handled a request badly" in card(r) and "left out, as it may be personal" in card(r)
+    assert "Problem: Jarvis handled a request badly" in card(r) and "left out, as it may be personal: [asked a question about something personal]" in card(r)
     assert "press Create" in r.handle("yes")
     for private in ("Omar", "sick", "Sara"):
         assert private not in card(r) + r.opened[0]
@@ -452,7 +452,7 @@ def test_rough_words_become_a_report():
     assert "Shall I" in r.handle("idk bro the music thing Omar likes is just broken") and waits == [1]
     shown = card(r)
     assert "**Problem: Music does not start**" in shown and "nothing played" in shown and "1. Say" in shown
-    assert 'In their own words: "Idk bro the music thing [...] likes is just broken"' in shown
+    assert 'In their own words: "Idk bro the music thing [a name] likes is just broken"' in shown
     assert "User: Play some music" in shown and "Jarvis did: play music" in shown
     assert "Peru" not in shown and "volume up" not in shown.lower()  # only the part it is about
     assert "Omar" not in shown + r.write.asked[0]
@@ -549,11 +549,100 @@ def test_nothing_private_is_in_the_conversation(entry):
 
 def test_what_messages_and_emails_say_is_never_in_it():
     said = log(ex("Send it to dad: can you come home", "Sent.", steps=[{"tool": "whatsapp_send"}]), ex("Draft an email saying the work is broken", "The draft is open.", steps=[{"tool": "email_draft"}]))
-    assert "come home" not in said and "broken" not in said and "whatsapp send" in said and said.count(in_public.LEFT_OUT) == 4
+    assert "come home" not in said and "broken" not in said and "whatsapp send" in said and said.count("[") == 4
+    assert "User: [spoke about a message]" in said and "User (20 s later): [spoke about an email]" in said
 
 
 def test_a_grumble_stays_as_it_says_what_was_wrong():
     assert "User: I shouldn't have to do that" in log(ex("I shouldn't have to do that"))
+
+
+# The first real report: a question about his voice, of which nearly every word was gone.
+VOICE = [ex("Is there a way to change your voice?", "I can change how I sound, sir. Say \"sound more British\" or pick one of my other voices in the settings."),
+         ex("No, I mean can you clone my voice and use it?", "I can't take on a recording of your own voice as mine, sir. The closest thing is choosing a different voice for me, or I can learn to recognise yours if you ask."),
+         ex("Okay, so can I give you a sample of a voice and you mimic it?", "I can't do that either, sir.")]
+
+
+def test_a_talk_about_jarvis_himself_can_be_read_whole():
+    said = log(*VOICE)
+    assert "[" not in said and all(e["text"] in said and e["reply"] in said for e in VOICE)
+    r = make()
+    for e in VOICE:
+        r.after(e)
+    r.handle("Report this")
+    assert "clone my voice" in card(r) and "[Brackets] say what kind of thing was there" in card(r)
+
+
+@pytest.mark.parametrize("entry,said", [
+    (ex("Play Blinding Lights by The Weeknd", "I couldn't find that one, sir."), ["User: Play [a name] by [a name]", "Jarvis: I couldn't find that one, sir."]),
+    (ex("Set the volume to 50%", "Volume at 50%.", steps=[{"tool": "volume"}]), ["Set the volume to 50%", "Volume at 50%."]),
+    (ex("Message Omar about the party", "Who is Omar, sir?"), ["[spoke about a message]", "[asked something back about a message]"]),
+    (ex("Can you email my teacher?", "I can't do that."), ["[asked a question about an email]", "[said that he couldn't, about an email]"]),
+    (ex("Move my dentist appointment", "Done."), ["[asked him to do something about something personal]"]),
+    (ex("What did Omar want?", "That you come home."), ["What did [a name] want?", "[answered about someone or something they named]"]),
+    (ex("what did omar say", "That you come home."), ["what did [a word] say", "[answered about someone or something they named]"]),
+    (ex("Why is my computer so slow?", "Your computer is busy. Your mum wrote that dinner is ready. Come home now."), ["Your computer is busy. [and a part about"]),
+    (ex("open https://x.io/omar", "I can't open that."), ["open [a link]"])])
+def test_what_was_taken_out_is_named_by_its_kind(entry, said):
+    got = log(entry)
+    assert all(x in got for x in said), got
+    for private in ("Omar", "omar", "Weeknd", "dentist", "teacher", "party", "come home", "Come home", "dinner", "mum"):
+        assert private not in got
+
+
+CRASHED = ex("Turn it up", steps=[{**CRASH, "tool": "volume"}])
+
+
+def test_an_answer_to_him_belongs_to_what_he_asked():
+    asked = ex("I want to tell dad something", "What shall I say?")
+    said = log(asked, ex("Come home now, the car is broken", "Shall I send that?"), ex("Yes, and be quick", "Sent."), ex("Turn the volume up", "Volume up.", steps=[{"tool": "volume"}]))
+    assert "home" not in said and "car" not in said and "quick" not in said and "Turn the volume up" in said
+    r = make()  # also where the exchange it belongs to isn't in the report, and in what they asked for
+    for e in (asked, ex("Go home now, the car is broken", "Okay."), CRASHED):
+        r.after(e)
+    assert "car is broken" not in card(r)
+
+
+@pytest.mark.parametrize("said,reply", [
+    ("how did the test go", "You got a four on the last test, sir."), ("good morning", "Good morning, sir. The test is at ten."), ("is there school tomorrow", "The trip to town leaves at eight."),
+    ("can you tell me the plan for tonight", "The film is at seven."), ("that's wrong", "The test is at ten, sir."), ("what is on at ten", "I couldn't find it. The test is at ten.")])
+def test_what_he_may_know_from_elsewhere_is_not_in_it(said, reply):
+    got = log(ex(said, reply))
+    assert not any(x in got for x in ("test is", "four", "trip", "film"))
+
+
+def test_a_personal_exchange_goes_on_until_something_else_is_asked():
+    got = log(ex("Read my last message", "It says hello.", steps=[{"tool": "whatsapp_read"}]), ex("is the trip still on for tomorrow night", "Yes, the car leaves at eight."),
+              ex("did the one about being late go through", "It did. It said running late."), ex("Why is your voice so quiet?", "Your speaker volume is low."))
+    assert "trip" not in got and "late go" not in got and "running" not in got and "Why is your voice so quiet?" in got and "Your speaker volume is low." in got
+
+
+@pytest.mark.parametrize("said", [
+    "i need a reason to keep going", "how can i stop being so sad all the time", "is it normal for me to be tired all the time", "i guess nobody cares", "i don't want another night alone",
+    "can i get in trouble for skipping school", "i said yes to the job", "play something sad i'm really upset tonight", "lock the pc i'm going out tonight and nobody will be home until tomorrow",
+    "you're useless, i'm so tired of everything and nobody would notice if i was gone", "that's not what i said, i'm sixteen not seventeen", "will said the test is tomorrow",
+    "may is coming over tonight", "press 4 7 1 2 then enter", "enter four seven one two"])
+def test_what_they_say_of_themselves_is_not_in_it(said):
+    got = log(ex(said, "Very good, sir."))
+    for private in ("reason", "being", "normal", "nobody", "night", "school", "yes to", "tomorrow", "sixteen", "4 7", "four", "gone"):
+        assert private not in got, got
+
+
+@pytest.mark.parametrize("said", [
+    "you cut me off", "you interrupted me", "i was still talking", "i wasn't talking to you", "i can barely hear you", "we can't hear you", "you don't understand what i say",
+    "the wake word doesn't work when i say it", "what did i just say", "why did you call me sir", "Why does my screen keep going dark?", "Can you open Chrome for me?", "Play the song I like",
+    "I said open Spotify", "How do I change your voice?", "I want you to talk slower", "Why can't you hear me?"])
+def test_everyday_trouble_can_be_read(said):
+    assert f"User: {said}\n" in log(ex(said, "Sorry, sir."))
+
+
+def test_brackets_of_their_own_are_no_kind():
+    assert "sick" not in in_public._readable("open [omar is zick] and [a name]zick") and "zick" not in in_public._readable("open [omar is zick] and [a name]zick")
+
+
+def test_the_words_for_reports_are_not_for_tricks():
+    from jarvis.plain_words import WORDS
+    assert "clone" not in WORDS and in_public._everyday("clone it") == "[...] it"
 
 
 # ---------- when he offers by himself ----------
@@ -575,3 +664,10 @@ def test_two_loops_need_not_be_the_same_problem():
     r.after(ex("Play the gym one", "I couldn't find that one."))
     r.after(ex("Play the gym one", "I couldn't find that one."))
     assert "press Create" in r.handle("yes")
+
+
+def test_trouble_with_the_computer_can_be_read_and_the_names_of_things_cannot():
+    talk = [("my printer won't work", "Khoury-Home is offline. Shall I restart the print service?"), ("my printer won't print my payslip", "Two jobs are stuck: payslip Khoury.docx.")]
+    first, second = (in_public.conversation([(0, {"text": a, "reply": b, "steps": [], "local": "fix_pc"})])[0] for a, b in talk)
+    assert "User: my printer won't work" in first and "offline. Shall I restart the print service?" in first
+    assert "payslip" not in second and "Khoury" not in first + second

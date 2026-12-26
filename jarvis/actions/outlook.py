@@ -442,6 +442,45 @@ class Outlook:
             return self._whole(found[0]) if found else None
         return self._call(get)
 
+    def look_into(self, query: str = "", shown: bool = False) -> dict | None:
+        """An email with what tells whether it is real: {sender, address, reply_to, subject, body, headers, links, files}. With no query, the one
+        that is open or selected if Outlook is `shown`, else the one last read out, else the newest. It isn't opened or marked as read."""
+        def get():
+            mail = None if query or not shown else self._on_show()
+            if mail is None and not query and self._last_read:
+                mail = self._by_id(self._last_read)
+            if mail is None:
+                mail = next(iter(self._find(query, 1)), None)
+            return self._label(mail) if mail is not None else None
+        return self._call(get)
+
+    def _on_show(self):
+        """The received email the user has open in a window of its own if that is in front, else the one selected in the list."""
+        app = self._running()
+        try:
+            window = app.ActiveWindow()
+            item = window.CurrentItem if window.Class == 35 else window.Selection.Item(1)  # 35: an email's own window
+            return item if item.Class == 43 and item.Sent else None
+        except Exception:  # nothing selected, or Outlook isn't open
+            return None
+
+    @staticmethod
+    def _label(m) -> dict:
+        from ..html_links import links
+
+        headers = str(Outlook._prop(m, "http://schemas.microsoft.com/mapi/proptag/0x007D001F") or "")
+        try:
+            address = _address(m.Sender) or ""
+        except Exception:  # sent by nobody Outlook can name
+            address = getattr(m, "SenderEmailAddress", "") or ""
+        back = re.search(r"^Reply-To:((?:.*(?:\n[ \t].*)*))", headers.replace("\r\n", "\n"), re.I | re.M)
+        try:
+            files = [str(m.Attachments.Item(i).FileName) for i in range(1, m.Attachments.Count + 1)]
+        except Exception:  # one that holds another email has no file name
+            files = []
+        return {"sender": _sender(m), "address": address, "reply_to": back[1].strip() if back else "", "subject": m.Subject or "", "body": (m.Body or "")[:60_000],
+                "headers": headers, "links": links(m.HTMLBody or ""), "files": files}
+
     def between(self, name: str, most: int = 4) -> list[dict]:
         """The newest emails from someone and those the user wrote to them, at most `most` of each, as {mine, who, subject, at, body}.
         who: the names on it that fit, as two people may have that one. None is marked as read."""

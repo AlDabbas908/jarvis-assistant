@@ -42,6 +42,21 @@ _VOICE = re.compile(rf"(?:use|try|take|switch to|change (?:your voice )?to|speak
 _VOICE_SORT = re.compile(rf"(?:use|try|take|switch to|change to|speak (?:with|in)|talk (?:with|in)|give yourself|change your voice to|i want) (?:a |an |the )?(?:more )?{_SORT} ?(?:accent|voice)")
 _ANOTHER = re.compile(r"(?:change your voice|(?:use|try) (?:another|a different|the next) voice|(?:give yourself|get) (?:another|a different|a new) voice|next voice)")
 _VOICES = re.compile(r"(?:what|which) (?:other )?voices (?:do you have|can you (?:use|do)|are there|have you got)|(?:list|show me|tell me) your voices")
+# "Is there a way to change your voice?" asks what there is, where "change your voice" and "can you change your voice?" have him do it.
+_ASKS_VOICE = re.compile(r"(?:(?:is there|do you have|is there any|have you got) (?:a|any|some|another)? ?(?:way|option|setting|chance) (?:for me |of |for you )?(?:to )?(?:chang(?:e|ing)|switch(?:ing)?|pick(?:ing)?|choos(?:e|ing)) your voice|"
+                         r"(?:how|where) (?:do|can|could|would|should) (?:i|you|we) (?:change|switch|pick|choose|set) your voice|how to change your voice|"
+                         r"(?:can|could|may) (?:i|we) (?:change|switch|pick|choose|set) your voice|(?:is it possible|am i able) to change your voice|(?:can|could) your voice be changed|"
+                         r"i(?:'d like to| would like to| want to|'d love to| wanna) (?:change|switch|pick|choose) your voice|"
+                         r"do you have (?:any )?(?:other|more|different) voices|(?:can|could) (?:you|i) (?:have|get|give you) (?:a different|another|a new) voice)(?: to (?:something|someone) else)?")
+# Someone's own voice for his. "Do you know my voice?" and "learn my voice" are my_voice.py's.
+_OWNER = r"(?:my(?: own)?|(?:a|some)(?: real)? (?:person|friend|celebrity|actor)'s|someone(?: else)?'s|somebody(?: else)?'s)"
+_TAPE = r"(?:recordings?|samples?|audio|clips?|voice (?:notes?|recordings?|samples?|clips?))"
+_AS_HIS = r"(?:(?:to use |and use it |and have it |to be used |for you to use )?(?:as|for|instead of|to replace) (?:yours|your (?:own )?voice|you)|(?:for you )?to (?:speak|talk|sound) (?:with|in|like)|(?:and|so you can|for you to|to) (?:sound|speak|talk) like (?:me|it|that|them))"
+_SOMEONES = re.compile(rf"(?:clone|copy|mimic|imitate) {_OWNER} voice(?: {_AS_HIS})?|"
+                       rf"(?:use|take|take on|have) {_OWNER} voice(?: {_AS_HIS})?|(?:speak|talk|answer|reply) (?:to me )?(?:in|with|using) {_OWNER} (?:own )?voice|"
+                       rf"(?:sound|speak|talk) (?:just |exactly )?like me|(?:change|switch|set) your voice (?:to|into) (?:mine|{_OWNER} voice|{_OWNER} (?:own|{_TAPE})|a (?:custom|cloned|recorded) (?:one|voice))|make your voice (?:mine|{_OWNER} voice|sound like (?:me|mine))|"
+                       rf"(?:(?:can|could|may) i |i want to |i'd like to |let me |is there a way to )?(?:give|send|upload|add|record|use|play)(?: you)? (?:(?:a |an |some |the )?{_TAPE} of (?:my(?:self| own voice| voice)|me(?: talking| speaking)?|{_OWNER} voice)|{_OWNER} (?:own )?(?:voice {_TAPE}|voice|{_TAPE})) {_AS_HIS}|"
+                       rf"(?:(?:can|could|may) i |i want to |i'd like to |let me |is there a way to )?(?:give you|upload|add|use|make) (?:a |my own )(?:custom|cloned) voice(?: {_AS_HIS})?|do you (?:do|have|support) voice cloning")
 _USUAL = re.compile(r"(?:go back to|use|change back to|switch back to) your (?:usual|normal|old|own|original|first) voice")
 _A_BIT = r"(?:a (?:little )?bit |a little |much |even )?"
 _PACE = re.compile(rf"(?:talk|speak) {_A_BIT}(?P<how>slower|faster|quicker|more slowly|more quickly)(?: (?:from now on|always|in general))?|(?:slow down|speed up) (?:your voice|when you (?:talk|speak))|"
@@ -169,6 +184,8 @@ class Style:
     def handle(self, text: str) -> str | None:
         """What he says if `text` changes or asks about one of these, else None."""
         t = re.sub(r"^(?:(?:so|and|ok|okay|hey|please|jarvis|can you|could you|now|from now on) )+|(?: (?:please|now|from now on|instead|then))+$", "", normalize(text))
+        if t and len(t.split()) <= 24 and _SOMEONES.fullmatch(t):
+            return f"I can't speak in a recorded or copied voice, {self.user}, yours or anyone else's. {self._choice()}"
         if not t or len(t.split()) > 12:
             return None
         m = _CALLED.fullmatch(t)
@@ -198,6 +215,8 @@ class Style:
         if _VOICES.fullmatch(t):
             return ("I have " + ", ".join(f"{n}" for n, *_ in list(VOICES.values())[:-1]) + f" and {list(VOICES.values())[-1][0]}, {self.user}. "
                     f"I'm {VOICES[self.voice][0] if self.voice in VOICES else 'someone else'} now. Say “use Emma's voice” to try one.")
+        if _ASKS_VOICE.fullmatch(t):
+            return self._choice()
         m = _PACE.fullmatch(t)
         if m:
             if m["usual"]:
@@ -210,6 +229,13 @@ class Style:
         if m and (t.startswith(("always", "from now on")) or re.search(r"colou?r|from now on|for good", t[m.start("colour"):])):
             return self.set_colour(m["colour"])[1]
         return None
+
+    def _choice(self) -> str:
+        """What there is to choose from, and how."""
+        if self.settings.find("voice.kokoro_voice") is None:
+            return f"The voice engine running here has only the one, {self.user}."
+        return (f"I have {len(VOICES)} voices to choose from, British and American, men and women, {self.user}. Say “use Emma's voice” or “use an American voice”, "
+                "or “try another voice” to go through them. “Show me your settings” lets you hear each one first.")
 
     def _sort(self, sort: str) -> str:
         words = set(sort.replace("'s", "").split())

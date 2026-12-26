@@ -62,6 +62,7 @@ QUIET = {
     "orders": "speaking up about parcels and subscriptions",
     "study game": "speaking up when a game is opened during a study session",
     "internet": "saying that the internet is back",
+    "backups": "speaking up about files that have no second copy (backup)",
     "tips": "tips about what else he can do",
     "report offers": "offering to report a problem he had",
     "jokes": "jokes and witty remarks",
@@ -77,6 +78,7 @@ _WHY = {
     "a calendar event is about to start": "events", "schoolwork is due soon": "schoolwork", "a habit of the user's he noticed": "habits",
     "it is time for the user's week in thirty seconds": "week", "about how the PC is doing": "pc", "the user's parcels and subscriptions": "orders",
     "a game is open during a study session": "study game", "the internet is back": "internet",
+    "files without a second copy": "backups",
 }
 
 SCHEMA = {

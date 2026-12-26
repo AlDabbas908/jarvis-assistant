@@ -156,6 +156,35 @@ He remembers what you copy until the end of the day, so you can have something b
 - On a Mac, macOS may ask whether he may paste from other apps. Allow it under System Settings, Privacy & Security.
 - Switch it off with `copied: enabled: false`.
 
+### Is this a scam?
+
+Ask before you click, pay or open something:
+
+| Say | He looks at |
+|---|---|
+| "Is this legit?", "Is this a scam?" | What is highlighted, or the email, page or file in front of you |
+| "Can I trust this shop?", "Is example.com a scam?", "Is Temu legit?" | The site's address, the page, and what others say of it |
+| "Is this email a scam?", "Is this email from PayPal real?" | Who really sent it, where its links go, its attachments and what it asks for |
+| "Is this link safe?" | The link you highlighted or copied (right-click it, copy link) |
+| "Is this message a scam?" | The text you highlighted or copied |
+| "Is the file I just downloaded safe?" | Who signed it, where it came from, and what Windows Defender finds in it |
+| "How's the scam check going?", "Open the scam report" | The look-up of what others say, and its sources |
+
+He says whether to trust it and the two or three reasons that decide it. The rest is on his display.
+
+- **Nothing is opened, answered or deleted.** Only the name of a site is looked up: when it was registered, and whether it's on Cloudflare's list of dangerous sites.
+  For a short link, the shortening service is asked where it leads, which it may count as a click.
+- **The verdict comes from fixed rules.** A model with no tools reads the words, and can only tick which of the usual tricks are there, so an email can't talk him into
+  calling it safe.
+- **"I found nothing wrong" isn't proof**, and he says so. New scams are on no list yet. "Really is PayPal's own" is said only of an address known to be
+  theirs, or an email that your mail server found to be from them.
+- For a site he doesn't know, Claude looks up what others say for a few minutes, on your Claude plan. Until he's back, don't pay.
+- **Limits:** in Gmail and Outlook on the web he can't see where links go. Many countries' registers, Jordan's too, don't tell how old a site is. On a Mac there is no virus
+  scan, only the signature. He doesn't look people up.
+- **Privacy:** the words of the email, message or page go to Claude or ChatGPT. Files stay on your computer. Change it under `scam_check:` in `config.yaml`.
+
+As of version 1.2.1 this has been tried with made-up emails and files, not yet with real Outlook or Windows Defender.
+
 ### Reading things aloud
 
 Listen instead of reading. Jarvis reads in his own voice, on your PC, with no model involved:
@@ -188,6 +217,17 @@ While he reads, talk over him:
 - He can't read scans (unless your vaults hold a text copy), Google Docs in the browser, or languages other than English.
 - **Privacy:** a question in the middle sends the last few paragraphs with it to ChatGPT or Claude. The text itself is
   kept in `workspace/reading`. Vaults and files are only read. Switch it off with `reading: enabled: false`.
+
+### Helping with a friend's computer
+
+- "Help Omar fix his printer" or "Omar's Wi-Fi isn't working, help him", once you're [connected](messages.md#asking-a-friends-jarvis). Omar's Jarvis asks him whether it may look,
+  tells him what it finds, and asks before you hear any of it. You then get the likeliest fix to suggest, and "what else?" for the next one.
+- **Omar says yes to each step at his own computer,** after hearing there what it does and what it may cost him. Then his own Jarvis does it, looks again, and yours tells you how it went.
+- The other way round: "Ask Omar to help fix my Wi-Fi" looks at yours first, and asks before Omar is told what is wrong.
+- "How's it going with Omar's printer?", "what else can Omar try?", "stop helping Omar", and for your own computer "stop letting Omar help me", after which his Jarvis can't bring it up again for a day. It's over by itself after a day of nothing.
+- **What can't get through:** a command, a file, the screen, a password, or anything typed or clicked. The two only send which part it is about, what was found and which fix, each from a fixed list, with no names in it.
+  Only fixes that Omar's Jarvis itself offered for what it found, and that are marked as fit for a friend to suggest, can be asked about, and one you've said no to isn't asked again. Unmuting a microphone or switching a camera back on isn't among them. "Always allow" covers none of it, nor does a yes from the phone.
+- Looking at someone's computer lets you know what is wrong with it, so help only people you know, and take help only from them. Both need this version or a newer one, and it is off when `friends:` is.
 
 ### Sort my inbox
 
@@ -261,6 +301,19 @@ Ask what he's keeping, tell him to stop, or say **“Delete the old versions of 
 In `workspace/versions` he keeps every save he catches for two days, then one a day for two months and one a week after that.
 He thins the oldest first at the space limit, initially 2 GB. You can change it in Privacy settings.
 
+### Second copies of your files
+
+Older versions are on the same disk as the file. For the day that disk fails, say **“Back up my files”**. Jarvis asks before the first
+copy where it may go: the folder of your own OneDrive, iCloud Drive, Google Drive or Dropbox, or a USB stick or other disk. After that he
+copies your IA drafts by himself a few minutes after each change, and anything you name.
+
+- **“Back up my essay”**, **“back up my Physics folder”**, **“back this up”**, **“stop backing up my essay”**, **“use my USB stick for backups”**.
+- **“Are my IAs backed up?”** He only says yes to a copy he has read back, and says so when a cloud drive hasn't uploaded it yet or doesn't tell.
+- **“I lost my essay”**, **“get back my essay from the backup”**, **“get back yesterday's essay from the backup”**, **“what's missing from my backup?”** He never writes over a file: if there is one with that name, the copy goes beside it. **“Undo that”** takes it out again.
+- He warns you when changes have gone a week without a copy, for example because the stick wasn't plugged in. If an IA is only on this computer he offers to back it up, twice at most.
+- The copies are ordinary files in a folder called `Jarvis backup`, so you can get at them on any computer. A new computer's Jarvis finds them there too. What a copy replaces is kept in `Older copies`, thinned out with time. Nothing there is deleted because the original went missing.
+- He uses 10 GB at most. Change that, or the days before a warning, in his settings. He doesn't copy whole computers, programs, or to another computer or a NAS.
+
 ### Sorting and finding screenshots
 
 Say **“Sort my screenshots”** and answer yes. Jarvis reads new system screenshots with Windows OCR or Apple Vision, names them with a short title and date, and files them under folders such as School, Receipts, or Other. He uses the screenshot folder set on your Mac (usually the Desktop), or Pictures/Screenshots on Windows, including OneDrive. Screenshots he takes for you are included.
@@ -269,6 +322,32 @@ Say **“Sort my screenshots”** and answer yes. Jarvis reads new system screen
 - **“Find the screenshot of the bus times from last week.”** Matches appear on your screen. Say **“the second one”** to select it, **“yes”** to open it, or **“read that screenshot”** to hear the kept text.
 - **“What was that called before?”** shows the original name. **“Undo that”** takes back the last move. **“Put my screenshots back”** restores the journalled moves whose original names are free.
 - Sorting starts off. The switch, search text and undo journal stay in `workspace/.jarvis_screenshots.sqlite3` on this computer. Recognised credentials are left out. On **“show me what you know about me”**, delete one entry or the whole screenshot index. The pictures stay in their folders.
+
+### Seeing which apps can watch or hear you
+
+Say **“do a privacy sweep”**. Jarvis tells you which apps may use your camera, microphone and location, shows when each last did, and offers to turn off the ones that haven't in three months. Also **“which apps can use my camera?”**, **“is anything listening to me?”** and **“what used my microphone last?”**
+
+- **“Stop Zoom using my camera”**, **“don't let Roblox use my mic”**, **“turn off my microphone for every app except Discord”**, **“turn off my location”**. One app you name is done at once. He asks before anything wider. **“Let Zoom use my camera again”** or **“undo that”** puts it back.
+- **On Windows**, apps from the Store have a switch each. All desktop programs, such as Discord, Chrome and Jarvis himself, share one, so he can't turn off just one of them, and says who else it would stop. The newest test versions of Windows have a switch for each, and he uses it where there is one. Windows can't promise to stop every desktop program.
+- **His own hearing** goes by that shared microphone switch. A list, “for everything” or a yes never turns it off. He tells you what would happen, and only “turn it off for you too” does it. To bring him back, type “let yourself use the microphone”.
+- **On a Mac**, he can take an app off the camera or microphone list, and it then has to ask you again. Only you can let one in or change the location, so he opens the page. macOS hides the list from him unless Terminal has Full Disk Access, which he doesn't ask for.
+
+He reads the system's own switches each time and keeps no list. The switch is `privacy_sweep.enabled` in `config.yaml`.
+
+### Installing and updating apps
+
+Say **"install OBS"**, or several at once: **"install OBS, Discord and VLC"**. He finds it, says whose it is and where it comes from, and installs
+it once you say yes, with no website to find and no installer to click through. **"Install Discord and open it"** works too.
+
+- **"Update all my apps"** or **"which apps need updating?"** shows the whole list first. "Not Obsidian" or "only Zoom" changes it. He leaves alone what is
+  open (updating would close it), what updates itself, and what he may be running on, such as Python. **"Update Discord"** does just that one.
+- He carries on with other things meanwhile and tells you how it went. **"How's the install going?"** and **"stop installing"** work until then. A setup that
+  has already begun is left to finish.
+- Everything comes from the official lists only: on Windows Microsoft's own list (winget) and then the Microsoft Store, on a Mac Homebrew. They fetch each app
+  from its maker and check the file before it is run. What isn't in a list he doesn't install.
+- Windows may still ask for permission in its own window, and only you can press that. On a Mac you need [Homebrew](https://brew.sh), and an app whose setup wants your
+  password is left to you: he shows the line to run in Terminal. There he only updates what Homebrew installed, as the rest update themselves.
+- Only at the computer, not from the phone. An app he installed is taken off in Windows' settings, not with "undo that". The switch is `app_manager.enabled` in `config.yaml`.
 
 ### Tidying Downloads
 
@@ -640,6 +719,43 @@ his display. No ChatGPT or Claude call.
 - The internet check asks two public name servers and Microsoft's test page. The speed test downloads from Cloudflare for
   a few seconds. Settings are under `health:` in `config.yaml`.
 
+### What changed on your PC
+
+Say **"My PC was fine yesterday"**, **"What changed on my PC this week?"**, **"Did Windows update last night?"** or
+**"What was installed since Monday?"** He names the changes most likely to be felt first, and puts the whole list on the
+display: Windows updates, drivers, programs, Steam games, what starts by itself, and settings such as the power plan, the
+screen's refresh rate and a proxy. Being first on the list is a reason to look there, not proof.
+
+He can put some of it back, one at a time and only after a yes: a program that now starts with the PC, the power plan, the
+screen's mode, and a proxy that was switched on. "Undo that" turns it round again. **"Stop Discord starting with my PC"**
+does it at once. He never uninstalls anything. For programs, drivers and Windows updates he offers to open the page where you can.
+
+He looks at how things are a few minutes after he starts and every six hours, but not during a game. For the days before
+his first look he only knows what Windows dated itself: updates, installs, drivers and Steam games, not settings or what
+was switched on at startup. On a Mac he lists apps, updates and background items, and puts nothing back. Names and versions
+are kept for two months in `workspace/.jarvis_pc_changes.json`, and can be deleted on the page of what he knows. No model is
+asked for it. `what_changed: enabled: false` in config.yaml switches it off.
+
+## Fixing your PC
+
+"My printer won't work", "I have no sound", "nobody can hear me", "my wifi keeps dropping", "my mouse isn't working", "my second monitor isn't
+showing up", "the taskbar is frozen", "Spotify won't open", or just "fix my PC". Jarvis looks for the cause, names the likeliest one and offers
+the one thing that puts it right. Then he asks whether it works. If it doesn't, he goes on to the next cause.
+
+- **What he looks at:** printers and what is waiting to print, sound, the microphone, the camera, Bluetooth, Wi-Fi and the internet, screens,
+  things plugged in, the taskbar and desktop, an app that hangs or crashes, Windows Update and the clock.
+- **Nothing changes without your yes**, to that one thing. He says first what you would lose, such as unsaved work in an app he closes by force.
+  Some repairs need Windows' own permission, so press Yes on the screen when it asks. If things changed since he looked, he leaves them alone.
+- **What only you can do** (paper, a cable, a switch) he tells you, one thing at a time. Say "I've done that", "still not working" or "what else can we try?".
+- **"Undo that"** puts back the usual printer, where the sound goes, a mute or a proxy he changed.
+- **What he never does:** delete your files, install anything, or touch your accounts, antivirus or firewall.
+- **When he runs out of causes,** he offers to think harder. That is one Claude or ChatGPT call, with what you said and in general words what he found and tried.
+  It gives advice to try by hand, and can't do anything to your PC.
+- **On a Mac** he can do less: printers, sound, Wi-Fi, stuck apps and the Dock. For the rest he looks and tells you what to do.
+- From your phone he looks and advises. Repairs that need someone at the PC wait until you're there.
+
+Settings are under `fix_pc:` in `config.yaml`.
+
 ## The PC's lights
 
 "Turn off my lights", "lights back on", "are my lights on?", and with OpenRGB also "make my lights blue", "dim my lights", "set my
@@ -709,6 +825,34 @@ computer. He only looks at saved files: nothing runs while a game is on, and a b
 Of clips longer than ten minutes he takes the last ten. By himself he only picks clips he made or that NVIDIA's app keeps in
 a folder of their game's name, so that a private video never goes along by mistake. For others (OBS, Xbox, a Mac) set `folder:`
 under `replays:` in config.yaml, or select the file: he asks before he sends pictures from one that doesn't look like a clip.
+
+## Making a game run smoother
+
+Say **"make this game run smoother"** while you play, somewhere busy. Jarvis watches 20 seconds of it, says how many frames a second it
+runs at and how low it drops, and names what he would change. A yes does it. Then go back to the same place and say **"measure it
+again"**: a card shows the frame rate before and after, and he says so if it made no difference. **"Even smoother"** goes a step
+further, **"what's my frame rate?"** only measures, and **"put my game settings back"** or "undo that" takes it all back.
+
+What he can change, on Windows only:
+
+| Where | What |
+|---|---|
+| Windows, for any game | A monitor running slower than it can, Game Mode switched off, the Power saver plan, a laptop's game on the slower of its two graphics cards |
+| The game's own settings | For most games made with Unreal Engine (Ready or Not, Satisfactory, Subnautica 2 and many more): shadows, lighting, reflections, effects and the like, one or two steps, never to the lowest. A frame limit below what your monitor shows is raised |
+| Any other game | Nothing in the game. He shows what to set in its own menu, best first, for your graphics card |
+
+- He goes by what holds the game back. When it's the graphics card he lowers what costs that most, when it's the processor he lowers
+  what costs *that*, and when it's only a frame limit he leaves the picture alone.
+- A game writes over its settings when it closes, so he waits until you have closed it, then changes them. He never closes it himself.
+- **Anti-cheat.** In a game with one (Fortnite, Valorant, Rainbow Six Siege and the like) he never touches the game's files, and measures only
+  if you say "measure it anyway" for that game, at your own risk.
+- **The first time**, Windows has to let your account read frame rates, as it does for the counter in its own Game Bar. He asks, Windows
+  asks you once, and it counts from your next sign-in. "Without measuring" goes ahead by your graphics card alone.
+- Frame rates are read with Intel's free [PresentMon](https://github.com/GameTechDev/PresentMon), downloaded once and checked. It reads Windows' own
+  record of each frame, puts nothing into the game and draws nothing over it. What it reads stays on your computer.
+
+What he changed is kept in `workspace/.jarvis_game_tuner.json`, so that it can be put back. `game_tuner: enabled: false` in `config.yaml`
+turns it off.
 
 ## Hum a track
 

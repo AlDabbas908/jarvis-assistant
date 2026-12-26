@@ -313,6 +313,17 @@ class TrackerList(Part):
         self.it.take_in(changes)
 
 
+class Setups(Part):
+    """Which apps and settings each computer has (new_pc.py). Each looks at itself."""
+    name = "setups"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
 class DiaryDays(Part):
     """The few lines about each day (diary.py). Each computer writes its own."""
     name = "diary"

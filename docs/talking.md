@@ -330,7 +330,8 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
   next start, "switch back" returns to your choice, and "always be Jarvis" makes him the usual one again. In a try with four made-up voices
   "Hey Friday" was heard four times and "Hey Ultron" three. Jarvis's entrance is not played when one of the others is there from the start.
 - **Voice.** Twelve, British and American; each can be heard before you take it. "Use Emma's voice", "try another voice", "use an American
-  voice", "which voices do you have?", "go back to your usual voice".
+  voice", "which voices do you have?", "go back to your usual voice". "Is there a way to change your voice?" tells you all this. He can't
+  speak in a recorded or copied voice, yours or anyone else's, and says so.
 - **Pace.** "Talk a bit slower", "talk faster", "set your pace to 1.3".
 - **Colour.** Seventeen, or any other from the colour picker. "Always be violet", "keep this colour". "Go violet" alone still lasts until he starts again.
 - **What keeps saying Jarvis:** his window's title and icon, his folders and files, and the small strip on the lock screen.

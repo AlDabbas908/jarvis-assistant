@@ -145,6 +145,7 @@ _JUNK = {"node_modules", "__pycache__", "site-packages", "$recycle.bin", "appdat
 _BUILT = {"build", "dist", "target", "bin", "obj", "vendor", "pods", "out", "coverage", "packages", "env"}  # in code only
 _CODE = {".git", "package.json", "pubspec.yaml", "cargo.toml", "pyproject.toml"}
 _CODE_DEEP = 1  # folders down into a coding project: past that it is all code and test pictures
+BACKUP_FOLDER = "Jarvis backup"  # second copies (backup_store.py): finding those too would offer every file twice
 _PASSING = re.compile(r"^(~\$|\.)|\.(tmp|crdownload|part|partial|download|lnk|url|ini|db)$", re.I)
 
 
@@ -236,6 +237,8 @@ class Index:
             self._done.set()
 
     def _list_one(self, folder: str, deep: int, top: bool) -> list[tuple[str, int]]:
+        if os.path.basename(folder) == BACKUP_FOLDER:
+            return []
         try:
             with os.scandir(folder) as it:
                 entries = list(it)

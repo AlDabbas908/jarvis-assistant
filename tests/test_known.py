@@ -86,7 +86,9 @@ def full(folder: Path, monkeypatch):
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
         "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
         "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "game_tuner": {"games": [{"id": str(n), "game": f"zqtuned_games {n}", "exe": "", "at": then, "state": "done", "changes": [], "before": None, "after": None} for n in (1, 2)]},
         "tab_lists": [{"id": str(n), "at": then, "pages": [{"title": f"zqtab_lists {n}", "url": f"https://example.com/{n}", "group": "School"}]} for n in (1, 2)],
+        "pc_changes": {"first": then, "at": then, "last": {}, "changes": [{"kind": "program", "what": "added", "name": f"zqpc_changes {n}", "at": then, "key": str(n)} for n in (1, 2)]},
         "had_open": {"since": secs - 90000, "things": [{"kind": "page", "key": f"https://a.example/{n}", "name": f"zqhad_open {n}", "title": f"zqhad_open {n}", "app": "Chrome", "site": "a.example", "exe": "chrome.exe", "secs": 60,
                                                         "seen": [[secs - 80000 + n, secs - 80000 + n]]} for n in (1, 2)]},
         "diary": {"me": "aa", "off": False, "calls": ["", 0], "done": {}, "kept": {f"{day}|aa": {"lines": ["You saw zqdiary."], "at": then}, "2020-01-02|aa": {"lines": ["You saw zqdiary two."], "at": then}}},
@@ -129,7 +131,9 @@ def full(folder: Path, monkeypatch):
         "friends": {"friends": {f"f{n}": {"name": f"zqfriends {n}", "secret": "A" * 43, "ours": "A" * 43, "theirs": "A" * 43, "since": secs, "sure": True} for n in ("one", "two")}},
         "friend_asks": {"asks": [], "came": [{"q": "0" * 16, "from": "fone", "kind": "question", "body": {"text": "zqfriends coming?", "want": True}, "at": now.isoformat(), "told": 0, "last": "", "left": False}], "news": []},
         "friend_plans": [{"id": "ab" * 8, "mine": False, "from": "fone", "what": "zqfriends Aqaba", "trip": True, "first": day, "last": soon[:10], "long": 1, "with": [], "made": now.isoformat(), "state": "asked", "tell": "", "told": 1, "last_told": then}],
+        "setups": {"me": "a" * 12, "on": True, "computers": {c * 12: {"name": f"zqsetups {c}", "system": "win", "at": then, "apps": [{"name": "Spotify", "id": "Spotify.Spotify", "source": "winget"}], "by_hand": [], "settings": {"dark": True}, "jarvis": {}} for c in "ab"}},
         "guard": {"on": False, "pin": None, "seen": [{"id": c * 16, "at": secs, "locked": True, "photo": True} for c in "ab"]},
+        "friend_help": [{"id": "cd" * 8, "mine": False, "who": "fone", "area": "printer", "what": "zqfriends LaserJet", "state": "open", "found": [], "tried": [], "wants": None, "tell": "", "told": True, "at": now.isoformat(), "n": 1, "m": 1}],
         "friend_tricks": [{"from": "fone", "name": "zqfriends trick", "body": {}, "at": now.isoformat(), "told": True}],
     }
     for n in (1, 2):
@@ -164,6 +168,10 @@ def full(folder: Path, monkeypatch):
             picture.write_bytes(b"picture")
             db.execute("INSERT INTO shots VALUES (?,?,?,?,?,?)", (str(n), str(picture), f"zqscreenshots {n}.png", secs, "Bus times",
                                                                   version_fs.identity(downloads_fs.stamp(picture))))
+    record = {"rel": "a.docx", "size": 1, "mtime": 1, "hash": "a" * 64, "at": secs, "checked": secs, "older": []}
+    (w / ".jarvis_backups.json").write_text(json.dumps({"place": {"kind": "drive", "name": "the drive zqbackups", "root": str(folder / "stick"), "others": False, "folder": "PC", "id": "x"},
+                                                        "chosen": {str(folder / "zqbackups essay.docx"): {"folder": False, "at": day}}, "of": "x",
+                                                        "files": {str(folder / f"zqbackups {n}.docx"): record for n in ("essay", "IA")}}), encoding="utf-8")
     (w / "before-linking-20260101").mkdir()
     (w / "before-linking-20260101" / "notes.md").write_text("zqcopies")
     (folder / "notes.md").write_text("# People\n\n- Omar, zqnotes from padel\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n", encoding="utf-8")

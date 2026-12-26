@@ -180,6 +180,14 @@ def no_real_versions(monkeypatch, tmp_path, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_real_backups(monkeypatch):
+    """No real disk or cloud drive is looked at, let alone written to."""
+    monkeypatch.setattr("jarvis.backup_places.all_places", lambda: [])
+    monkeypatch.setattr("jarvis.backup_places.uploaded", lambda path: None)
+    monkeypatch.setattr("jarvis.backups.Backups._go", lambda self: None)  # tests call run() by hand
+
+
+@pytest.fixture(autouse=True)
 def no_real_downloads(monkeypatch, tmp_path):
     """Even the file index refreshed after a tidy-up must stay out of the owner's folders."""
     folder = tmp_path / "Downloads"

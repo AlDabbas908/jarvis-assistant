@@ -180,6 +180,13 @@ def _health(t: Bench):
         raise Broken("sees no disk")
 
 
+def _repairs(t: Bench):
+    side = _has(getattr(t.brain.actions, "repairs", None), "putting the computer right is off").side
+    side.service("printing")  # only looks, like everything here
+    side.printers()
+    side.net()
+
+
 def _files(t: Bench):
     index = _has(getattr(t.brain, "files", None), "finding files is off").index
     if not index.files(fresh=True):
@@ -662,6 +669,7 @@ TRIALS = (
     Trial("outputs", "the list of speakers", ("sound",), _outputs),
     Trial("playing", "seeing which song is on", ("song",), _playing),
     Trial("health", "looking at how the computer is", ("health",), _health),
+    Trial("repairs", "looking for what is wrong with the computer", ("fix_pc",), _repairs),
     Trial("files", "finding your files", ("files",), _files),
     Trial("notes", "searching your notes", ("vault",), _notes),
     Trial("printer", "finding the printer", ("paper",), _printer),

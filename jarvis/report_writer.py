@@ -26,7 +26,7 @@ What they said: {said}
 
 What Jarvis noted: {notes}
 
-The last things said to Jarvis, oldest first. Private parts were taken out, so [...] and "left out" are not part of the problem:
+The last things said to Jarvis, oldest first. Private parts were taken out. What is in [brackets] only says what kind of thing stood there, and is not part of the problem:
 {log}
 
 Answer with JSON:

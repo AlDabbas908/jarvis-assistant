@@ -32,10 +32,11 @@ signed in to GitHub?" and "sign out of GitHub" do what they say.
   GitHub cancel it. So does removing Jarvis.
 
 - **What is in it:** what you told him, written up; the kind of error and where in his code it happened; his version and Windows
-  or macOS; and up to six things you said around it, with what he did. Those are in everyday words only: any name or word he
-  doesn't know becomes [...], and anything that may be personal is left out whole.
-- **What never is:** the words of an error, emails, messages, notes, calendars, files, folders, and his answers unless they were
-  about something harmless like the volume. In what you tell him to report he takes out links, addresses, phone numbers,
+  or macOS; and up to six things you said around it, with what he did. Those are in everyday words only. In place of a
+  name or a word he doesn't know it says what kind of thing was there, like [a name] or [a file], and in place of anything that may be personal
+  only what it was about, like [asked him to do something about a message]. Those are fixed phrases, so they never give away what they stand for.
+- **What never is:** the words of an error, emails, messages, notes, calendars, files, folders, and his answers unless what you asked was
+  harmless, like the volume or his voice. In what you tell him to report he takes out links, addresses, phone numbers,
   paths and the names in your notes and contacts. The model that writes it up is given no more than that either. He can't know
   every private thing, so do look at it.
 - **Changing it:** "leave out Omar", "leave out the conversation", "take out what I asked", "yes, and say it only happens at night".

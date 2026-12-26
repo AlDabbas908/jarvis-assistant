@@ -36,6 +36,7 @@ NEEDS = {
     "actions.screen": "my use of the mouse and keyboard, which is off in config.yaml (actions: screen).",
     "actions.sound": "my control of the speakers, which isn't there on this computer.",
     "actions.saved": "my finding files, which is off.",
+    "pc_fixer": "my control of this computer, which is off in config.yaml (actions).",
     "actions.updates": "my updates, which are off in config.yaml.",
     "actions.pc.game_asked": "Steam or the Epic Games Launcher, on a Windows PC or a Mac.",
     "actions.lights.here": "lights I can reach: Armoury Crate with a switch set up for them, or OpenRGB running with its server on.",
@@ -44,12 +45,14 @@ NEEDS = {
     "stage": "my display, which isn't open just now.",
     "stage.own_window": "my own window, and I am in a browser just now.",
     "stage.wallpaper.available": "Windows, with Edge or Chrome installed.",
+    "game_tuner.here": _WINDOWS,
     "clips.here": "a Windows PC with an NVIDIA card and the NVIDIA app.",
     "replays": "my going through clips, which is off in config.yaml (replays).",
     "reels": "my making of highlight reels, which is off in config.yaml (reels).",
     "recordings.here": _WINDOWS,
     "missed.here": _WINDOWS,
     "subtitles.here": _WINDOWS,
+    "apps": "my installing of apps, which is off in config.yaml (app_manager).",
     "rewind.here": _WINDOWS,
     "gaming.captions": "my display, which is off.",
     "dictation.past": "voice typing with its list of past dictations, which is off.",
@@ -63,7 +66,9 @@ NEEDS = {
     "legion": "my Iron Legion, which is off in config.yaml (legion).",
     "gadgets": "my building of little tools, which is off in config.yaml (little_tools).",
     "discord_call": "my joining of Discord calls, which is off in config.yaml (discord_calls).",
+    "new_pc": "my remembering and setting up of computers, which is off in config.yaml (new_pc).",
     "deals": "my looking for better prices, which is off in config.yaml (deals).",
+    "scam_check": "my checking for scams, which is off in config.yaml (scam_check).",
     "podcasts": "my making of episodes, which is off in config.yaml (podcast).",
     "palaces": "my building of memory palaces, which is off in config.yaml (memory_palace).",
     "workshop": "my workshop, which is off in config.yaml (workshop).",
@@ -193,7 +198,7 @@ def for_plans(guide, tools=None) -> str:
 # A model reads more than the user's words: an email in the conversation, a page it looked up. So its wording alone starts only the known
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
-_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "ask_page", "look",
+_HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "ask_page", "scam_check", "look",
              "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
              "fullscreen", "easy", "figure", "orb", "missed", "rewind", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)

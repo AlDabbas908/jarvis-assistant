@@ -87,8 +87,10 @@ What he can do on your computer, and how to teach him more.
 - [Show him once](computer.md#show-him-once)
 - [Swap tricks with friends](computer.md#swap-tricks-with-friends)
 - [How your PC is doing](computer.md#how-your-pc-is-doing)
+- [Fixing your PC](computer.md#fixing-your-pc)
 - [The PC's lights](computer.md#the-pcs-lights)
 - [Game mode](computer.md#game-mode)
+- [Making a game run smoother](computer.md#making-a-game-run-smoother)
 - [Hum a track](computer.md#hum-a-track)
 - [A line you missed](computer.md#a-line-you-missed)
 - [Your screen, a while ago](computer.md#your-screen-a-while-ago)
@@ -145,6 +147,7 @@ Talking to him when you're out, and one Jarvis on two computers.
 - [Asking about a photo from your phone](devices.md#asking-about-a-photo-from-your-phone)
 - [Names on what your camera sees](devices.md#names-on-what-your-camera-sees)
 - [The same memory on two computers](devices.md#the-same-memory-on-two-computers)
+- [A new computer like your old one](devices.md#a-new-computer-like-your-old-one)
 
 ## [Jobs he does for you](jobs.md)
 

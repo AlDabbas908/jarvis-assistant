@@ -337,6 +337,13 @@ class WindowsSound:
         """How loud the output in use is, in percent, and whether it is muted."""
         return self._do(lambda com: com.level())
 
+    def mic_level(self) -> tuple[int, bool] | None:
+        """The same of the microphone in use. None if there is none."""
+        return self._do(lambda com: com.level(mic=True) if com.has_mic() else None)
+
+    def mute_mic(self, silent: bool):
+        self._do(lambda com: com.mute(silent, mic=True))
+
 
 def _core_audio():
     """The few parts of Core Audio used here (https://learn.microsoft.com/windows/win32/coreaudio/).
@@ -447,16 +454,19 @@ def _core_audio():
             for role in (0, 1):  # not 2, calls: they stay where they are
                 policy.SetDefaultEndpoint(output_id, role)
 
-        def _master(self):
-            device = devices.GetDefaultAudioEndpoint(0, 1)
+        def has_mic(self):
+            return devices.EnumAudioEndpoints(1, 1).GetCount() > 0
+
+        def _master(self, mic=False):
+            device = devices.GetDefaultAudioEndpoint(int(mic), 1)
             return device.Activate(byref(IAudioEndpointVolume._iid_), comtypes.CLSCTX_ALL, None).QueryInterface(IAudioEndpointVolume)
 
-        def level(self):
-            volume = self._master()
+        def level(self, mic=False):
+            volume = self._master(mic)
             return round(volume.GetMasterVolumeLevelScalar() * 100), bool(volume.GetMute())
 
-        def mute(self, silent):
-            volume = self._master()
+        def mute(self, silent, mic=False):
+            volume = self._master(mic)
             volume.SetMute(silent, None)
             if bool(volume.GetMute()) != silent:
                 raise ActionError("Windows wouldn't change the sound.")

@@ -13,7 +13,7 @@ from statistics import median
 
 from .conversation import hidden
 
-QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "palace": "palaces", "reel": "reels", "deal": "deals"}
+QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "palace": "palaces", "reel": "reels", "deal": "deals", "setup": "new_pc", "scam": "scam_check"}
 LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
 
@@ -94,6 +94,9 @@ def _doing(kind, owner, j):
         return j["title"][:1].upper() + j["title"][1:], ("Watching the clip", "Finding the moments that mattered", "Looking closer at those", "Working out what to say")[at], at, 4
     if kind == "reel":
         return j["title"], "Putting it together" if j.get("step") else "Going through your clips", j.get("seen", 0) if not j.get("step") else len(j["clips"]), len(j["clips"]) + 1
+    if kind == "setup":
+        apps = j.get("apps") or []
+        return j["title"], f"Installing {j['at']}" if j.get("at") else "Waiting" if apps else "Looking at your apps", sum(a["state"] != "todo" for a in apps), len(apps)
     if kind == "watch":
         n = len(j["done"])
         return j["called"], f"Answered {n} time{'s' if n != 1 else ''}" if n else "Watching", 0, 0
