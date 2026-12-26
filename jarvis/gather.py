@@ -784,6 +784,11 @@ class Gather:
                     if r:
                         self._heard(p, r)
 
+    def expects(self, row: dict) -> bool:
+        """Whether he waits for an answer in this chat, so that nothing else answers there (busy_replies.py)."""
+        with self._lock:
+            return any(self._open(g) and any(p.is_(row) for p in g.those()) for g in self.items)
+
     def _heard(self, p: Guest, r: dict):
         """Take in the last message of their chat, if it is theirs and new."""
         p.row, p.unread = r, r["unread"]

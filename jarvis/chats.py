@@ -277,6 +277,7 @@ class Chats:
         self.about, self.at = "", 0.0  # whose chat was last read, for "what did he say?"
         self.group = False  # whether that's a group
         self.alerts = None  # speaks up when someone picked writes (alerts.py), set by make_messages
+        self.busy = None  # answers for the user while they are busy (busy_replies.py), the same
         self._told = ""   # the id of the oldest message of it read out, for "any earlier ones?"
         self._talk: list[tuple[str, str]] = []  # what was asked about it, and answered
         self._read: tuple[float, dict, list[dict]] = (0.0, {}, [])  # when, which chat, and its messages
@@ -396,6 +397,11 @@ class Chats:
             raise ActionError(str(e).replace("nothing was sent", "I couldn't read it")) from e
 
     def _new(self, words: bool = False) -> tuple[str, str]:
+        kind, said = self._unread(words)
+        told = self.busy.report() if self.busy else ""  # those show as read since he answered them
+        return kind, f"{told} {said.replace('Nothing new', 'Nothing else new')}" if told else said
+
+    def _unread(self, words: bool) -> tuple[str, str]:
         rows = self.unread()
         new, muted = [r for r in rows if not r["muted"]], sum(r["muted"] for r in rows)
         quiet = f" {_count(muted, 'muted chat')} {'has' if muted == 1 else 'have'} new ones too." if muted else ""

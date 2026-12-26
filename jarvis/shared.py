@@ -313,6 +313,17 @@ class TrackerList(Part):
         self.it.take_in(changes)
 
 
+class TeamWork(Part):
+    """Who does what in the user's group projects (group_projects.py)."""
+    name = "group_projects"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
 class Setups(Part):
     """Which apps and settings each computer has (new_pc.py). Each looks at itself."""
     name = "setups"

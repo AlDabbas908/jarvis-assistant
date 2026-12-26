@@ -28,6 +28,7 @@ from ..song_panel import picture_type
 from .easy import Easy
 from .floating import Floating
 from ..model_names import job
+from ..own_port import OwnPort
 from ..style import colour_of
 from ..weather import for_screen
 from .lock import LockScreen
@@ -41,6 +42,10 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon"}
 
 
+# What the page may still be told when the user's phone last had the mouse and keyboard (phone_remote.py): what it says by itself, and what only shows, hides
+# or turns something off. The rest, above all what is typed to him, counts as coming from someone at this computer, and that isn't known then.
+FROM_THE_REMOTE = {"/api/entrance", "/api/week", "/api/window", "/api/pictures", "/api/replay", "/api/place", "/api/easy", "/api/stage", "/api/card", "/api/talk", "/api/paper", "/api/centre", "/api/undo",
+                   "/api/hands", "/api/always-allow", "/api/missed", "/api/subtitles", "/api/room", "/api/rewind", "/api/remote", "/api/stop-recording"}
 _LEVELS = ("level", "voice_level")  # ten times a second, and only numbers
 _PUBLIC = {"state": ("state",), "voice": ("on",), "mic": ("mode",), "mute": ("mic", "voice", "until"),
            "alert": (), "level": ("value",), "voice_level": ("value",), "hands": ("on", "live"),
@@ -75,6 +80,7 @@ class EventBus:
         self.taps: list = []  # called with (event, data) before the pages are told
         self.showcase: dict | None = None  # the only picture allowed out while a visitor is watching
         self.show_number = 0
+        self.share = None  # a ScreenShare (screen_share.py) while the user shares their screen: the picture is its curtain, and it says what may be heard
         self.camera = None
 
     def subscribe(self, without: tuple | set = (), behind: bool = False) -> queue.Queue:
@@ -144,10 +150,12 @@ class EventBus:
     def project(self, picture: dict):
         """Replace the whole stage at once, including anything queued for a slow page."""
         with self._lock:
+            cue, before = (picture.get("show") or {}).get("cue"), self.showcase
             self.showcase = picture if picture.get("show") else None
-            new = (picture.get("show") or {}).get("cue") == "ready"
+            new = cue == "ready" or cue == "sharing" and before is None
             if new:
                 self.show_number += 1
+            if cue == "ready":
                 self.log.clear()
             for q in self._clients:
                 if new or q.full():  # levels may be dropped, never the last clear screen
@@ -246,10 +254,19 @@ def is_local(host: str, port: int) -> bool:
     return host.lower() in (f"127.0.0.1:{port}", f"localhost:{port}")
 
 
-class Server(ThreadingHTTPServer):
+class Server(OwnPort, ThreadingHTTPServer):
     # A page asks for all its files at once. Windows refuses whoever doesn't fit in the queue (5 unless told otherwise), and a page
     # that is missing one of its scripts comes up blank.
     request_queue_size = 64
+
+
+def listen(port: int, handler) -> Server:
+    """On that port, or on any that is free if another copy of him keeps it: his window then still shows him, and not the other one."""
+    try:
+        return Server(("127.0.0.1", port), handler)
+    except OSError as e:
+        print(f"Port {port} is taken ({e}), perhaps by another copy of me. My window gets a port of its own.")
+        return Server(("127.0.0.1", 0), handler)
 
 
 class Hud:
@@ -324,7 +341,10 @@ class Hud:
             "missed": missed.state() if (missed := getattr(self.brain, "missed", None)) else {"on": False},
             "rewind": rewind.state() if (rewind := getattr(self.brain, "rewind", None)) else {"on": False},
             "subtitles": subtitles.state() if (subtitles := getattr(self.brain, "subtitles", None)) else {"on": False},
+            "room": ears.state() if (ears := getattr(self.brain, "room_ears", None)) else {"on": False},
+            "walkie": walkie.state() if (walkie := getattr(self.brain, "walkie", None)) else {"on": False},
             "always_allow": allow.shown() if (allow := getattr(self.brain, "always_allow", None)) else {"on": False},
+            "remote": remote.shown() if (remote := getattr(self.brain, "remote", None)) else {"on": False},
             "can_mute": self.can_mute,
             "can_call": self.can_call,
             "home": self.home,
@@ -333,6 +353,7 @@ class Hud:
             "recording": recorder.shown() if (recorder := getattr(self.brain, "recordings", None)) else {},
             "watching": shown.shown_now() if (shown := getattr(self.brain, "shown", None)) else {},
             "wake": wake.shown() if (wake := getattr(self.brain, "wake_up", None)) else {"do": "end"},
+            "fireworks": slate.shown() if (slate := getattr(self.brain, "clean_slate", None)) else None,
             "game": getattr(getattr(self.brain, "gaming", None), "playing", None),
             "sounds": bool((c.raw.get("hud") or {}).get("sounds", True)),
             "song": self.song.shown() if self.song else {"title": ""},
@@ -608,7 +629,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
+                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -624,6 +645,12 @@ class Hud:
                     return self._json({"ok": False}, 409)
                 if guard and guard.guarding and self.path != "/api/entrance":  # whoever is at his window isn't known to be the user
                     return self._json({"ok": False}, 409)
+                remote = getattr(hud.brain, "remote", None)
+                if remote and (self.path not in FROM_THE_REMOTE or self.path == "/api/talk" and sent.get("on") is not False) and remote.at_it():  # there it can only be silenced
+                    remote.refused()
+                    return self._json({"ok": False}, 409)
+                if self.path == "/api/remote":  # the page can only end it
+                    return self._json({"ok": bool(remote and remote.end("his window"))})
                 if self.path == "/api/helpers":
                     key, confirmed = sent.get("id"), sent.get("confirmed", False)
                     if set(sent) - {"id", "confirmed"} or not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or type(confirmed) is not bool:
@@ -709,6 +736,14 @@ class Hud:
                     if subtitles:
                         subtitles.turn_off()
                     return self._json({"ok": bool(subtitles)})
+                if self.path == "/api/room":  # and only stop listening to the room
+                    ears = getattr(hud.brain, "room_ears", None)
+                    if ears:
+                        ears.turn_off()
+                    return self._json({"ok": bool(ears)})
+                if self.path == "/api/walkie":  # and only shut the microphone, or stop a friend's voice
+                    walkie = getattr(hud.brain, "walkie", None)
+                    return self._json({"ok": bool(walkie and walkie.hush())})
                 if self.path == "/api/paper":  # folded away by hand
                     return self._json({"ok": hud.stage.paper_away()})
                 if self.path == "/api/needs":  # one waved away
@@ -720,10 +755,10 @@ class Hud:
                         return self._json({"ok": True})
                     return self._json({"ok": sent.get("do") == "hide" and hud.centre.take(sent.get("panel"))})
                 if self.path == "/api/pictures":  # one was clicked, or the player says how the video is going
-                    n, pictures = sent.get("n"), hud.stage.pictures
-                    if not pictures or n is not None and type(n) is not int:
+                    n, at, pictures = sent.get("n"), sent.get("at"), hud.stage.pictures
+                    if not pictures or n is not None and type(n) is not int or at is not None and type(at) not in (int, float):
                         return self._json({"ok": False}, 400)
-                    return self._json({"ok": pictures.from_page(str(sent.get("key")), str(sent.get("do")), n)})
+                    return self._json({"ok": pictures.from_page(str(sent.get("key")), str(sent.get("do")), n, at)})
                 if self.path == "/api/replay":  # the clip has stopped where it was to, runs, or a moment was clicked
                     n, replays = sent.get("n"), hud.stage.replays
                     if not replays or n is not None and type(n) is not int:
@@ -826,11 +861,11 @@ class Hud:
                 finally:
                     hud.bus.unsubscribe(q)
 
-        self.server = Server(("127.0.0.1", self.port), Handler)
-        if self.port:
+        self.server = listen(self.port, Handler)
+        if self.port and self.port == self.server.server_address[1]:
             self.lock.started(self.port)
         self.server.daemon_threads = True
-        self.port = self.server.server_address[1]  # in case port 0 asked for any free port
+        self.port = self.server.server_address[1]  # in case port 0 asked for any free port, or his was taken
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{self.port}/"
         self.url = url
@@ -935,8 +970,11 @@ class HudSpeaker:
         return getattr(self.inner, name)
 
     def say(self, text, began=None, pace: float = 1.0):
-        if not self.bus.showcase:
-            self.say_public(text, began, pace)
+        if self.bus.showcase:
+            text = self.bus.share.aloud(text) if self.bus.share else None
+            if text is None:
+                return
+        self.say_public(text, began, pace)
 
     def resume(self):
         getattr(self.inner, "resume", lambda: None)()  # the built-in voice has none
@@ -954,7 +992,7 @@ class HudSpeaker:
 
     def _say(self, text, began, pace):
         before, mic_before = self.bus.state, dict(self.bus.mic)
-        filler = before in ("routing", "thinking") or bool(self.bus.showcase and self.bus.showcase["show"]["cue"] != "end")
+        filler = before in ("routing", "thinking") or bool(self.bus.showcase and self.bus.showcase["show"]["cue"] not in ("end", "sharing"))
         shown = text if isinstance(text, str) else ""
         if not filler:
             self.bus.publish("state", state="speaking", text=shown)

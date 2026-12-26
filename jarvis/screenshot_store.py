@@ -10,6 +10,7 @@ from . import downloads_fs as fs, downloads_moves as moves, downloads_plan as pl
 from .downloads_log import Journal, outstanding
 
 FILE = ".jarvis_screenshots.sqlite3"
+IN_PLACE = "read-"  # how the ticket of a picture that was read, but not moved, begins
 
 
 class Store:
@@ -26,6 +27,7 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS shots (ticket TEXT PRIMARY KEY, path TEXT UNIQUE, name TEXT,
                        at REAL, text TEXT, identity TEXT)""")
             db.execute("CREATE TABLE IF NOT EXISTS restored (identity TEXT PRIMARY KEY)")
+            db.execute("CREATE TABLE IF NOT EXISTS left_out (identity TEXT PRIMARY KEY)")
             yield db
 
     def setting(self, key, default=0):
@@ -43,6 +45,28 @@ class Store:
     def restored(self):
         with self.db() as db:
             return {r[0] for r in db.execute("SELECT identity FROM restored")}
+
+    def known(self):
+        """{path: identity} as written down, unchecked, and the pictures that are never to be read."""
+        with self.db() as db:
+            return dict(db.execute("SELECT path, identity FROM shots").fetchall()), {r[0] for r in db.execute("SELECT identity FROM left_out")}
+
+    def add(self, path, identity, at, name, text):
+        """A picture that was read where it is. It has no journal, as nothing was moved."""
+        ticket = IN_PLACE + uuid.uuid4().hex
+        with self.db() as db:
+            db.execute("INSERT OR REPLACE INTO shots VALUES (?,?,?,?,?,?)", (ticket, str(path), name, at, text, identity))
+        return ticket
+
+    def leave_out(self, identity):
+        with self.db() as db:
+            db.execute("INSERT OR IGNORE INTO left_out VALUES (?)", (identity,))
+
+    def forget_read(self):
+        """Everything known of the pictures that were read where they are. What sorting needs stays, and so does which ones never to read."""
+        if self.path.exists():
+            with self.db() as db:
+                db.execute("DELETE FROM shots WHERE ticket LIKE ?", (IN_PLACE + "%",))
 
     def entries(self, ticket=None, *, including_unavailable=False):
         if not self.path.exists():
@@ -67,17 +91,21 @@ class Store:
                 db.execute("DELETE FROM shots WHERE ticket=?", (r["ticket"],))
             return present
 
-    def forget(self, keys=None):
+    def forget(self, keys=None, *, for_good=False):
+        """`for_good`: the user deleted these, so the pictures aren't read again."""
         if not self.path.exists():
             return
         with self.db() as db:
             if keys is None:
                 db.execute("DELETE FROM shots")
                 db.execute("DELETE FROM restored")
+                db.execute("DELETE FROM left_out")
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='tidy'").fetchone():
                     db.execute("DELETE FROM tidy")
                 return
             keys = list(keys)
+            if for_good:
+                db.executemany("INSERT OR IGNORE INTO left_out SELECT identity FROM shots WHERE ticket=?", ((k,) for k in keys))
             db.executemany("DELETE FROM shots WHERE ticket=?", ((k,) for k in keys))
             self._drop_journals(db, keys)
 

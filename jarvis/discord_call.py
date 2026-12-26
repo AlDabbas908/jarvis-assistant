@@ -119,6 +119,7 @@ _NOT_ME = re.compile(rf"{_NOW}(?:(?:don't|do not|stop|quit|never|not to) (?:list
 
 class _Words(str):
     """A sentence for the call: how the user likes to be addressed is not put into it (corrections.py)."""
+    to_others = True  # so never in a voice the user recorded
 
 
 def _bare(text: str) -> str:

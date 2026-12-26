@@ -17,6 +17,19 @@ function call(path, body, more = {}) {
   return fetch(path, { method: body === undefined ? "GET" : "POST", cache: "no-store", body: body === undefined ? undefined : sound ? body : JSON.stringify(body), ...more,
     headers: { ...(kept.key ? { Authorization: `Bearer ${kept.key}` } : {}), ...(body === undefined ? {} : { "Content-Type": sound ? "application/octet-stream" : "application/json" }), ...more.headers } });
 }
+/* A connection can die without a word: Tailscale was off for a moment, or the phone went from one network to another. An iPhone then waits for ever, on an
+   answer that can't come. So whoever waits for one says for how long. heard() starts that again, and over() ends it. */
+function patience(ms) {
+  const stop = new AbortController(); let timer = 0;
+  const it = { stop, signal: stop.signal, over() { clearTimeout(timer); },
+    heard(next = ms) {
+      const due = Date.now() + next;
+      clearTimeout(timer); timer = setTimeout(() => (Date.now() - due > 2000 ? it.heard(5000) : stop.abort()), next);  // so late, the phone was asleep: what came meanwhile is read first
+    } };
+  it.heard();
+  return it;
+}
+const LOOKING = 10e3, SILENT = 20e3, SENDING = 120e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
 const LOST = "I can't be reached. Check that Tailscale is on here, and that your computer is on.";
 
 async function ask(body, by, two = false) {  // two: recorded while he interpreted, so it is never a request
@@ -29,14 +42,16 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
   const sees = seeing() && !two ? vision.asked(body) : null, drawn = !sees && !two && shot.drawn, photos = sees || two ? [] : shot.take(), figures = addPhotos(photos), bare = photos.map((p) => p.slice(p.indexOf(",") + 1));
   sketch.asks(sees || photos.length, drawn);
   if (sees) body = { photo: sees.photo, live: true, ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
+  const wait = patience(sees || bare.length ? SENDING : body instanceof ArrayBuffer ? 2 * SILENT : SILENT);  // photos take a while to get there
   if (bare.length) body = { photo: bare.length > 1 ? bare : bare[0], ...(drawn ? { sketch: true } : {}), ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
   try {
-    got = await call("/api/say", body, { headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } });
+    got = await call("/api/say", body, { signal: wait.signal, headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } });
     if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
     if (!got.ok) throw new Error(got.status);
     const reader = got.body.getReader(), text = new TextDecoder();
     let rest = "";
     for (;;) {
+      wait.heard(SILENT);
       const { value, done: over } = await reader.read();
       if (over) break;
       rest += text.decode(value, { stream: true });
@@ -54,6 +69,7 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
         if (e.vision) e.vision === "open" ? vision.open() : vision.close();
         if (e.scan && turn === now.asked) scan.open(e.name || "");
         if (sees && turn === now.asked) sees.take(e);
+        if (e.remote && turn === now.asked) remote.open();
         if (e.table && turn === now.asked) window.Table?.told(e.table, audio.ctx ? player.until - audio.ctx.currentTime : 0);  // his voice comes a little ahead
         if (e.episode) goes = e.episode;
         if (e.between) setTwo(e.between);
@@ -66,9 +82,9 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
     if (!goes) episode.held = false;  // he was told to stop it
   } catch {
     if (photos.length && !got && !shot.pics.length) { (figures[0].closest(".pages") || figures[0]).remove(); sent = sent.filter((f) => !figures.includes(f)); shot.put(photos, drawn); }  // it never left: they can ask again
-    if (turn === now.asked) { show("lost"); setTimeout(look, 2500); episode.release(); }
+    if (turn === now.asked) { show("lost"); setTimeout(look, 2500); episode.release(); }  // if he did hear it, look() brings the answer
     return;
-  }
+  } finally { wait.over(); }
   growing("");
   if (turn !== now.asked) return;
   if (!sketch.settled() && photos.length) from(photos.length === 1 && figures[0].querySelector("ellipse") ? figures[0] : [...said.querySelectorAll(".him")].pop());
@@ -82,8 +98,9 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
 /* What was said while this page was away or shut. */
 async function look() {
   if (document.hidden || !kept.key || $("talk").hidden) return;
+  const wait = patience(LOOKING);
   try {
-    const got = await call(`/api/state?after=${now.seen}`);
+    const got = await call(`/api/state?after=${now.seen}`, undefined, { signal: wait.signal });
     if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
     if (!got.ok) throw new Error(got.status);
     const s = await got.json();
@@ -92,12 +109,12 @@ async function look() {
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
-    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); scan.offer(s.scans); now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup);
+    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); scan.offer(s.scans); $("remote-go").hidden = !s.remote; now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup);
     document.body.dataset.character = s.character; him.own = s.own || null;
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
     awake.offer();
-  } catch { if (now.state === "ready") show("lost"); }
+  } catch { if (now.state === "ready") show("lost"); } finally { wait.over(); }
 }
 setInterval(() => { if (["ready", "lost"].includes(now.state)) look(); }, 8000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { day.left = Date.now(); if (now.state === "listening") ears.stop(false); } else { if (now.state === "ready" && !shot.pics.length && !seeing() && Date.now() - Math.max(day.left, day.talked) > 6e4 && Date.now() - day.talked > DAY_AFTER) day.show(true); look(); } });
@@ -109,7 +126,7 @@ const follow = {
   async wait() {  // one request is always open while this page is in sight: it is answered the moment he moves, or something is said elsewhere
     for (;;) {
       if (document.hidden || !kept.key || $("talk").hidden) { await new Promise((go) => setTimeout(go, 700)); continue; }
-      this.stop = new AbortController();
+      const wait = patience(NEAR); this.stop = wait.stop;
       try {
         const got = await call(`/api/near?n=${this.n}&after=${this.said}&party=${House.id}`, undefined, { signal: this.stop.signal });
         if (!got.ok) throw new Error(got.status);
@@ -119,7 +136,7 @@ const follow = {
         if (moved) await this.told(s);
         else if (fresh && ["ready", "lost"].includes(now.state)) await look();
         Object.assign(this, { n: s.n, said: s.said, met: true });  // not before: if one of these fails, it is told the same again
-      } catch { await new Promise((go) => setTimeout(go, document.hidden ? 100 : 3000)); }
+      } catch { await new Promise((go) => setTimeout(go, document.hidden ? 100 : 3000)); } finally { wait.over(); }
     }
   },
   async told(s) {
@@ -279,6 +296,7 @@ function addCard(c) {
   atEnd(() => {
     const box = document.createElement("section"); box.className = "card";
     box.innerHTML = `<h2>${esc(c.title)}</h2>` + (c.to ? `<p>To ${esc(c.to)}</p><div class="letter">${esc(c.text)}</div>` : c.pictures ? c.pictures.map((p) => `<img src="${esc(p)}" alt="">`).join("") + `<p class="from">${esc(c.text)}</p>` : `<div class="md">${md(c.text)}</div>`) +
+      (c.figures || []).map((p) => `<img src="${esc(p)}" alt="">`).join("") +
       (c.link ? `<a class="watch" href="${esc(c.link)}" target="_blank" rel="noopener">Watch it</a>` : "");
     said.append(box);
   });
@@ -773,6 +791,7 @@ $("setup-done").addEventListener("click", () => { setup.from = false; steps("");
 /* ---------- being let in ---------- */
 function pairing(why) {
   if (seeing()) vision.close();
+  if (typeof remote !== "undefined") remote.close();  // it comes after this
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;
   $("talk").hidden = $("setup").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
   $("pair-what").textContent = `Connect this ${IT}`;

@@ -171,6 +171,10 @@ _WORDS = {
     "clock": r"(?:(?:computer|pc)(?:'s)? )?clock",
 }
 _MINE = r"(?:(?:my|the|our|this|any|all) )*(?:(?:pc|computer|laptop|mac)(?:'s)? )?"
+_GOOD = r"(?:(?:just |perfectly )?(?:fine|ok|okay|good)|well|perfectly)"
+_WAS_FINE = re.compile(rf"(?P<what>(?:my|the|our|this) {_WORDS['printer']}|printers?|printing|{_MINE}wi[ -]?fi(?: connection)?) "
+                       rf"(?:(?:was|were) {_GOOD}|(?:worked|was working|were working)(?: {_GOOD})?) "
+                       r"(?:until )?(?:yesterday(?: morning| afternoon| evening)?|last night|last week|this morning|this afternoon|earlier(?: today)?)")
 _LATELY = r"(?: (?:again|right now|now|today|at all|any ?more|all of a sudden|suddenly|on (?:my|this|the) (?:pc|computer|laptop|mac)|properly|either|for some reason|lately|when i .{2,40}|to (?:my|the|this) (?:pc|computer|laptop|mac|wi-?fi|internet|network|printer)))*"
 _SO = r"(?:just|still|suddenly|really|always|now|completely|totally|kind of|sort of|all|also|again) "
 _VERB = r"(?:work|connect|pair|print|turn on|switch on|come on|respond|start|load|show(?: up)?|stay connected|charge|move|click|type|open|go|scan|pick (?:me|anything) up|do anything|appear|install|finish|play)"
@@ -214,6 +218,8 @@ def area_of(text: str, app=lambda name: False) -> tuple[str, str] | None:
     t = plainly(text)
     if not t or len(t.split()) > 22:
         return None
+    if m := _WAS_FINE.fullmatch(t):
+        t = m["what"].replace("wi fi", "wifi") + " won't work"
     # "Why won't my printer print" says the same as "my printer won't print".
     t = re.sub(r"^why (won't|isn't|aren't|doesn't|don't|can't|is|are|does|do|has|did) ((?:my |the |our )?.+?) (?=(?:" + _DOING + "|" + _VERB + "|" + _BROKEN + r"|not |frozen|crash|freez|keep|stop|hear|launch|clos|quit|run)\b)", r"\2 \1 ", t)
     t = re.sub(r"^why (?=i |nobody |no one |there's |there is )", "", t)

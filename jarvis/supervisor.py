@@ -2,7 +2,7 @@
 himself as its child.
 
 He can't swap his own files or see that he failed to start again, so this small program does. It was loaded before
-the swap, so a broken new version can't break it, and it uses nothing but Python's standard library (release.py and off.py too). In workspace/updates:
+the swap, so a broken new version can't break it, and it uses nothing but Python's standard library (release.py, off.py and own_port.py too). In workspace/updates:
 
 - request.json  what he asked for as he closed: which version, and the files with the user's own changes in them; or, after a goodbye,
                 that his window stays open with a power button in it (off.py)

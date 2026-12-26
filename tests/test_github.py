@@ -416,6 +416,18 @@ def test_a_yes_signs_in_and_then_posts_it():
     assert sent["title"] in shown and sent["body"] in shown  # word for word what they saw
 
 
+def test_it_can_become_a_suggestion_while_they_sign_in():
+    r, hub, said = not_yet()
+    r.handle("Report that you should do Deezer")
+    go = threading.Event()
+    r.github._sleep = lambda s: go.wait(5)
+    r.handle("yes")
+    assert "post it as a suggestion" in r.handle("Oh, it's a suggestion") and not hub.posted
+    go.set()
+    until(lambda: said)
+    assert [p["title"] for p in hub.posted] == ["Suggestion: You should do Deezer"] and "as a suggestion" in said[0]
+
+
 def test_called_off_before_they_are_in():
     r, hub, said = not_yet()
     go = threading.Event()

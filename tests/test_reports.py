@@ -671,3 +671,134 @@ def test_trouble_with_the_computer_can_be_read_and_the_names_of_things_cannot():
     first, second = (in_public.conversation([(0, {"text": a, "reply": b, "steps": [], "local": "fix_pc"})])[0] for a, b in talk)
     assert "User: my printer won't work" in first and "offline. Shall I restart the print service?" in first
     assert "payslip" not in second and "Khoury" not in first + second
+
+
+# ---------- a problem or a suggestion ----------
+WISH = ex("Is there a way to change your voice?", "I can't do that, sir.")
+
+
+def test_a_wish_for_what_he_cannot_do_is_offered_as_a_suggestion():
+    r = make()
+    r.after(WISH)
+    offer = r.after(ex("Can you clone my voice, then?", "I can't do that either, sir."))
+    assert "as a suggestion" in offer and "a problem instead, just say so" in offer and offer.count("?") == 1
+    assert r.stage.card["title"] == "Suggestion" and card(r).startswith("**This is filed as a suggestion**") and "say “it's a problem”" in card(r)
+    assert "**Suggestion: Is there a way to change your voice?**" in card(r)
+    r.handle("yes")
+    assert filled(r)["template"] == "suggestion.yml"
+
+
+@pytest.mark.parametrize("entry", [
+    ex("Can you open Spotify?", "I couldn't open that, sir."),  # he can, and it went wrong
+    ex("Can you turn it up?", "I can't do that, sir.", steps=[{"tool": "volume", "error": "x"}]),
+    ex("Why can't you do it?", "I can't say, sir."), ex("Open Spotify", "I can't do that, sir."), ex("Can you search my email?", "I can't do that.", steps=[CRASH])])
+def test_what_went_wrong_stays_a_problem(entry):
+    r = make()
+    r.after(entry)
+    r.handle("Report this")
+    assert card(r).startswith("**This is filed as a problem**")
+
+
+def test_he_says_that_he_offers_a_problem():
+    r = make()
+    offer = r.after(ex("Why can't you do it?"))
+    assert "as a problem" in offer and "an idea instead, just say so" in offer and r.stage.card["title"] == "Problem report"
+    r = make()
+    assert "instead" not in r.after(ex("Search my email", steps=[CRASH]))  # a crash is no idea
+
+
+@pytest.mark.parametrize("said", [
+    "It's a suggestion", "No, it's an idea", "That's a feature request, not a problem", "I meant it as a suggestion", "make it a suggestion", "yes, but as a suggestion", "It's not a bug",
+    "I was suggesting a feature, not reporting a problem", "It's not a problem, it's a suggestion", "Actually it's more of an idea", "send it as a suggestion please", "I was making a suggestion", "suggestion"])
+def test_a_problem_becomes_a_suggestion(said):
+    r = make()
+    r.handle("Report that you should do Deezer")
+    again = r.handle(said)
+    assert "put it down as a suggestion" in again and "Shall I" in again and "instead" not in again and not r.opened
+    assert "**Suggestion: You should do Deezer**" in card(r)
+    r.handle("yes")
+    assert filled(r)["template"] == "suggestion.yml" and filled(r)["title"].startswith("Suggestion: ")
+
+
+@pytest.mark.parametrize("said", ["It's a problem", "no, that's a bug", "It's not a suggestion", "I was reporting a problem", "change it to a problem"])
+def test_a_suggestion_becomes_a_problem(said):
+    r = make()
+    r.handle("I have an idea for you: the timer should really ring")
+    assert "put it down as a problem" in r.handle(said) and "**Problem: The timer should really ring**" in card(r)
+
+
+def test_changing_the_kind_while_he_waits_to_hear_what_it_is():
+    r = make()
+    r.handle("Report a problem")
+    assert r.handle("No, it's a suggestion") == "What's the idea, sir?"
+    r.handle("Do Deezer as well, please")
+    assert "**Suggestion: Do Deezer as well" in card(r)
+    r.handle("Report a problem")
+    assert r.handle("No, I have an idea for you") == "What's the idea, sir?"
+
+
+@pytest.mark.parametrize("said, kind", [("Report this as a suggestion", "suggestion"), ("Report it on GitHub as a feature request", "suggestion"), ("Suggest this to your makers", "suggestion"),
+                                        ("Report this bug", "problem"), ("Report this as a problem", "problem"), ("Report this", "suggestion")])
+def test_what_they_call_it_counts(said, kind):
+    r = make()
+    r.after(WISH)
+    r.handle(said)
+    assert card(r).startswith(f"**This is filed as a {kind}**")
+
+
+@pytest.mark.parametrize("said", ["I want to suggest a feature", "Request a feature", "I'd like to report a suggestion", "Can I suggest a new feature for you?"])
+def test_more_ways_to_begin_a_suggestion(said):
+    assert make().handle(said) == "What's the idea, sir?"
+
+
+@pytest.mark.parametrize("said", ["Suggest an improvement", "Suggest an idea", "It's a suggestion", "It's a problem"])
+def test_these_begin_no_report(said):
+    r = make()
+    r.after(ex("Open Spotify"))
+    assert r.handle(said) is None
+
+
+def test_the_model_says_which_it_is_only_when_they_did_not():
+    for said, kind in (("Report this", "suggestion"), ("Report this problem", "problem")):
+        r = make()
+        r.write = Writer(kind="suggestion", title="Choose another voice")
+        r.after(ex("Turn the volume up", "I couldn't, sir."))
+        r.handle(said)
+        assert f"**{kind.capitalize()}: Choose another voice**" in card(r)
+
+
+def test_a_wish_that_may_be_personal_is_named_by_no_more_than_that():
+    r = make()
+    r.after(ex("Can you call my friend Tariq?", "I can't do that, sir."))
+    r.handle("Report this")
+    assert "**Suggestion: Something Jarvis can't do yet**" in card(r) and "Tariq" not in card(r)
+
+
+def test_the_kind_through_jarvis(monkeypatch):
+    monkeypatch.setattr(mod, "installed", lambda root: {"version": "1.2.0", "repository": REPO})
+    b = brain()
+    b.stage = b.suggestions.stage = Stage(EventBus())
+    b.instant("Report that you should do Deezer")
+    for said, kind in (("It's a suggestion", "suggestion"), ("No, it's a problem", "problem"), ("It's not a problem", "suggestion")):
+        assert f"as a {kind}" in b.instant(said).text
+
+
+# ---------- names he doesn't know, addresses and schools ----------
+@pytest.mark.parametrize("said, public", [
+    ("Copy the voice of my friend Tariq Mansour, as Tariq likes it", "Copy the voice of my friend [a name], as [a name] likes it"),
+    ("It's for my cousin Zaina's party", "It's for my cousin [a name] party"), ("it's for my cousin zaina's party", "it's for my cousin [a name] party"),
+    ("My brother is called fadi", "My brother is called [a name]"), ("Tell my teacher Ms. Khoury about it", "Tell my teacher Ms. [a name] about it"),
+    ("my friends Tariq and Zaina hear nothing", "my friends [a name] and [a name] hear nothing"), ("My friend Will can't hear it, and he will not", "My friend [a name] can't hear it, and he will not"),
+    ("she lives at 14 Rainbow Street", "she lives at [an address]"), ("it says 14 rainbow street, flat 3", "it says [an address]"), ("He is at 7 King Hussein Drive", "He is at [an address]"),
+    ("My friend from Petra Academy", "My friend from [a school]"), ("I go to petra academy", "I go to [a school]"), ("At the International Academy of Petra it fails", "At the [a school] it fails"),
+    ("The University of Jordan blocks it", "The [a school] blocks it"), ("I am at Rainbow High School", "I am at [a school]")])
+def test_people_places_and_schools_he_does_not_know(said, public):
+    assert in_public.told(said) == public
+
+
+@pytest.mark.parametrize("said", [
+    "My friend can't open Spotify", "My friend Spotify link fails", "It should support Deezer, Tidal and Khan Academy", "My brother's timer never rings", "My high school timetable is wrong", "It forgets my school and my friends",
+    "Open Google Drive and 2 hard drives", "Play it after 10 minutes on the road", "My sister said I should tell you", "Google Classroom for school does not open", "Turn it off at school", "Jarvis mixes up the school timetable",
+    "My mum's phone rings", "Remind me before school", "Volume 20 is too loud in the street"])
+def test_apps_and_plain_words_stay(said):
+    assert in_public.told(said) == said

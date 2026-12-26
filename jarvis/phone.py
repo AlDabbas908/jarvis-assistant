@@ -62,7 +62,7 @@ MOST_PHOTO = 40_000_000          # characters of a request with photos in it, up
 NEAR = 20.0                      # seconds an open page waits for news before it asks again
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
 PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/mic.js": "phone/mic.js",
-         "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/scan.js": "phone/scan.js", "/scan.css": "phone/scan.css", "/party.js": "phone/party.js", "/party.css": "phone/party.css", "/solid.js": "solid.js",
+         "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/scan.js": "phone/scan.js", "/scan.css": "phone/scan.css", "/remote.js": "phone/remote.js", "/remote.css": "phone/remote.css", "/party.js": "phone/party.js", "/party.css": "phone/party.css", "/solid.js": "solid.js",
          "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/track.js": "phone/track.js", "/vision.js": "phone/vision.js", "/vision.css": "phone/vision.css", "/friday.js": "friday.js", "/own.js": "own.js", "/saira.woff2": "saira.woff2"}
 GUARD = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
                                     "img-src 'self' data:; media-src 'self' blob:; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -295,6 +295,7 @@ class Phone:
         self.episodes = None                  # a Podcasts (podcast.py): what the page can play by itself. Set by main
         self.guard = None                     # a Guard (guard.py), for the photo of who touched the computer. Set by Brain
         self.needs = None                     # a Needs (needs.py): their day, for the cards on the page. Set by main
+        self.remote = None                    # a Remote (phone_remote.py): this computer's mouse and keyboard, from the page. Set by Brain
         self.table = None                     # a HoloTable (holo_table.py): an iPad as a table with things of light on it. Set by the Brain
         self.announce = lambda text: None
         self.did = lambda what, **how: None   # for the list of what he has done (deeds.py)
@@ -584,12 +585,12 @@ class Phone:
 
     def _to_show(self, card: dict | None) -> dict | None:
         """What a phone is given of something on the display."""
-        if not card or card.get("kind") in ("phone", "reading", "spending", "rewind") or card.get("key") == "phone":  # connecting one is for this screen
+        if not card or card.get("kind") in ("phone", "reading", "spending", "rewind") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
         small = self.stage.pictures.small(card) if card.get("kind") == "pictures" and self.stage.pictures else self.guard.small(card["shot"]) if card.get("kind") == "touched" and card.get("far") and self.guard else []
-        return {"title": card["title"], "text": card["text"], "to": card.get("to", ""), **({"pictures": small} if small else {}), **({"link": card["link"]} if card.get("link") else {})}
+        return {"title": card["title"], "text": card["text"], "to": card.get("to", ""), **({"pictures": small} if small else {}), **({"link": card["link"]} if card.get("link") else {}), **({"figures": card["figures"]} if card.get("figures") else {})}
 
     def asked_from(self) -> float:
         """Until when what happened on this computer was a phone's doing."""
@@ -649,11 +650,15 @@ class Phone:
         plays: it can play an episode by itself. playing: the one that was on when they spoke, and how far it was.
         two: it was recorded while he interpreted between two people (between.py). wrist: it comes from their watch (phone_watch.py)."""
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
+        if self.remote:
+            self.remote.no_code()  # "what's on my screen?" mustn't give it away
         out: queue.Queue = queue.Queue()
         hung_up = threading.Event()
 
         def work():
             with self._turn:
+                if self.remote:
+                    self.remote.no_code()
                 before = self.stage.card if self.stage else None
                 self._board = (before or {}).get("key"), None
                 if self.vision:
@@ -936,6 +941,13 @@ class Phone:
                         return self._json({"ok": phone.table.back(name)})
                     wrong = phone.table.throw(name, angle(sent.get("yaw"), -0.55) % (2 * math.pi), max(-1.5, min(1.5, angle(sent.get("pitch"), 0.32))), sent.get("apart") is True)
                     return self._json({"ok": not wrong, "why": wrong})
+                if path == "/api/remote":
+                    if not phone.remote:
+                        return self._json({"error": "not there"}, 404)
+                    if sent.get("do") in ("make", "open", "allow"):
+                        phone.in_use(self._key())
+                    got = phone.remote.ask(_print_of(self._key()), sent)
+                    return self._json(got, 400 if got.get("error") else 200)
                 if path == "/api/stop":
                     phone.hush()
                     return self._json({"ok": True})
@@ -1027,7 +1039,7 @@ class Phone:
     def picture(self, after: int = 0, mark: str = "") -> dict:
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
-        return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "voice": bool(self.speaker and self.speaker.can),
+        return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
                 "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark)}
 
     def busy_with_one(self) -> bool:

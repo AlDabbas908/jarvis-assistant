@@ -98,7 +98,7 @@ def say(due: datetime, now: datetime) -> str:
 
 
 # ---------- understanding ----------
-_IT = r"(?:it|that|this|(?:the|that|this|my) (?:message|text|e ?mail|mail|reply|draft|whatsapp|one))"
+_IT = r"(?:it|that|this|them both|them|both|(?:the|that|this|my) (?:message|text|e ?mail|mail|reply|draft|whatsapp|one))"
 _BEFORE = (r"(?:yes|yeah|yep|yup|sure|ok|okay|alright|right|fine|good|great|perfect|no|nope|nah|not (?:now|yet)|actually|wait|well|but|and|then|please|just|sorry|um|uh|oh|sir|"
            r"can you|could you|would you|will you|let's|i want you to|i'd like you to|you can|jarvis|instead|"
            rf"(?:don't|do not) (?:send|do) {_IT}(?: (?:now|yet|right now|just yet))?)")

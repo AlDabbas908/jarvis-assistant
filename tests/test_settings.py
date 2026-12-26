@@ -54,7 +54,7 @@ def test_every_setting_is_one_that_config_yaml_has():
         if s.kind in ("action", "open"):
             assert s.say and s.button, s.key
             continue
-        if s.key == "rewind.on":  # off until the user turns it on, and then as they left it, in a file of its own (rewind.py)
+        if s.key in ("rewind.on", "room_ears.bell", "room_ears.name"):  # off until the user turns it on, and then as they left it, in a file of its own (rewind.py, room_ears.py)
             assert s.read and s.there and s.default is False
             continue
         if s.kept:  # it is part of the character the user made up (own_character.py), in a file of its own

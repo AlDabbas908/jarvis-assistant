@@ -149,7 +149,7 @@ Jarvis project, sir?" Say yes and he sends it what happened, so Claude there can
   another question is waiting, more than once in ten minutes, or for two hours after a no. Usage limits and being signed out don't count.
 - **Answering:** "yes", "no", or "yes, and say it should learn my friends' names". "What would you send?" puts the
   report on the display first. Say anything else and he drops it.
-- **Asking yourself:** "suggest that to the project" or "report this problem", any time.
+- **Asking yourself:** "suggest that to the project", "report a problem" or "report a problem, you keep getting it wrong", any time.
 - **What is sent:** your last few requests as he heard them, the steps he took, any error, and what he answered.
   He doesn't guess at the cause. Emails he opens or reads out of Outlook are left out, but your own words and his
   other answers are sent as they were (long ones cut short).

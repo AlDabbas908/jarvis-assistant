@@ -28,6 +28,7 @@ SOUNDS = "Sound's"
 QUIET = 0.15             # other programs' volume while the user is talking, as a share of what it was
 
 _SPEAKER = re.compile(r"\b(?:loud ?)?speakers?\b", re.I)
+_MACS_OWN = re.compile(r"\b(?:macbook|imac|mac ?mini|mac studio|studio display)\b.*\bspeakers?\b", re.I)  # with headphones plugged in they are called something else
 _HEADPHONES = re.compile(r"\b(?:head ?sets?|head ?phones?|ear ?phones?|ear ?buds?|air ?pods?)\b", re.I)
 _FILLER = {"the", "my", "a", "device", "output", "bluetooth", "big", "one", "please"}
 
@@ -202,6 +203,24 @@ class Sound:
             return current, bool(loud and self.windows.others_playing())
         except Exception:
             return "", False
+
+    def on_speaker(self) -> bool:
+        """Whether the sound comes out of one of the user's speakers. False when that can't be told: headphones on a cable are "Speakers" to Windows."""
+        try:
+            current = self.windows.current()
+            on = next((o for o in self.windows.outputs() if o.id == current), None)
+            return on is not None and (any(_called(on, n) for n in self.speakers) or bool(_MACS_OWN.search(on.name)))
+        except Exception:
+            return False
+
+    def on_headphones(self) -> bool:
+        """Whether it surely comes out of headphones, by their name or the user's settings."""
+        try:
+            current = self.windows.current()
+            on = next((o for o in self.windows.outputs() if o.id == current), None)
+            return on is not None and (any(_called(on, n) for n in self.headphones) or bool(_HEADPHONES.search(on.name)))
+        except Exception:
+            return False
 
     def noisy(self) -> bool:
         return self.around()[1]

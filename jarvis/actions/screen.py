@@ -771,11 +771,11 @@ class WindowsScreen:
 
     def idle(self) -> float:
         """Seconds since the mouse or keyboard was touched, the wheel too. Jarvis's own presses count."""
-        from ..headsup import idle_seconds
+        from ..headsup import input_seconds
 
         if any([self._user32().GetAsyncKeyState(button) & 0x8000 for button in (1, 2, 4)]):
             return 0.0  # held still, in the middle of a drag
-        return idle_seconds()
+        return input_seconds()
 
     # ---------- which window ----------
     def front_window(self) -> str:

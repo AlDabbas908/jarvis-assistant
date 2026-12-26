@@ -56,7 +56,9 @@ def test_every_package_is_pinned_and_none_is_missing():
         pins = {m[1].lower() for m in re.finditer(r"^([\w.-]+)(?:\[.*\])?==\S+", text, re.M)}
         assert len(re.findall(r"^[\w.-]+(?:\[.*\])?==", text, re.M)) <= text.count("--hash=sha256:")
         for w, line in wanted:
-            if "sys_platform" not in line or platform in line:
+            if name == "mac-intel" and 'platform_machine == "arm64"' in line:
+                assert w.lower() not in pins  # there is none for it
+            elif "sys_platform" not in line or platform in line:
                 assert w.lower() in pins, f"{w} isn't in installer/{name}.txt: run installer/lock.sh"
         assert ("onnxruntime-gpu" in pins) != ("onnxruntime" in pins)
         assert ("msvc-runtime" in pins) == (platform == "win32")

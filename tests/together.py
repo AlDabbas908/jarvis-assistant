@@ -32,6 +32,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
         raise AssertionError("no model is needed")
+    from jarvis.actions.windows import Desktop
+
+    monkeypatch.setattr(Desktop, "windows", lambda self: [])  # what is open on the computer of whoever runs this is nobody's business
+    monkeypatch.setattr(Desktop, "front", lambda self: 0)
     brain, _ = live_tasks.make(folder, "claude", ask=no_model)
     hands = brain.actions
     (folder / "ia").mkdir()
@@ -72,6 +76,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.my_day import make_my_day
 
     brain.my_day = make_my_day(brain.cfg, brain, keep=False)
+    from jarvis.clean_junk import Loose
+    from jarvis.clean_slate import make_clean_slate
+
+    brain.clean_slate = make_clean_slate(brain.cfg, brain, native=False)
+    brain.clean_slate.look_for_junk = lambda: ([], Loose())  # the folders of whoever runs this are left alone
     brain.reminders.now = lambda: datetime.now().replace(hour=15, minute=0)  # "at 9 tonight" is still to come, whenever this runs
     brain.deeds.now = lambda: brain.reminders.now()  # one clock, or a timer set at 3 PM is long over by the evening
     Sky(monkeypatch)
@@ -95,8 +104,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     brain.needle = Needle(names=lambda: ["Gym", "Late Night Drive"])  # off in config.yaml
     brain.trackers = brain.briefing.trackers = hands.trackers = Trackers(now=lambda: TUESDAY)  # off in config.yaml
+    brain.group_projects.now = lambda: TUESDAY
+    brain.group_projects.ask = lambda prompt, schema: '{"jobs": [{"do": "the research", "size": 2, "stage": 1}, {"do": "the slides", "size": 2, "stage": 2}]}'
     brain.gaming = GameMode()
     brain.game_tuner.pc = types.SimpleNamespace(here=True, game=lambda: None, in_front=lambda: False, installed=lambda: [])  # a Windows PC with no game on
+    brain.mods.side = types.SimpleNamespace(windows=True, installed=lambda: [], minecrafts=lambda: [], playing=lambda: "", newest=lambda: None)  # and none to put mods into
     brain.gaming.captions = Captions(brain.gaming, guarded=lambda game: False)
     brain.headsup = make_headsup(brain.cfg, brain, muted=lambda: False)
     from jarvis.second_look import make_second_look
@@ -198,6 +210,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_phone
 
     brain.phone = test_phone.line(folder / "phone")
+    brain.remote = brain._make_remote()
     brain.lay_table()
     from test_shared import Net
 
@@ -213,6 +226,16 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.friend_plans import make_friend_plans
 
     brain.friend_plans = make_friend_plans(brain.friend_talk)
+    from jarvis.friend_beam import FriendBeam
+    from jarvis.friend_line import Lines
+
+    brain.friend_beam = FriendBeam(brain.friend_talk, Lines(brain.friend_talk.friends, relay=None), folder / "friends" / "beams.json", lambda: brain.clips, lambda: brain.files, downloads=folder / "friends")
+    from jarvis.watch_together import WatchTogether
+
+    brain.watch_together = WatchTogether(brain.friend_talk, brain.friend_beam.lines, brain.pictures, own=lambda: False)
+    from jarvis.walkie import Walkie
+
+    brain.walkie = Walkie(brain.friend_talk, brain.friend_beam.lines)
     brain.help_friends()
     hands.pc.apps = lambda: [{"Name": "Spotify", "AppID": "Spotify"}]
     games = [{"Name": n, "AppID": f"steam://rungameid/{i}"} for i, n in enumerate(("Rocket League", "Stardew Valley", "Elden Ring"))]
@@ -280,8 +303,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     test_solids.nowhere(brain.solids)
     test_globe.nowhere(brain.globe)
     import test_heavens
+    import test_planes
 
     test_heavens.nowhere(brain.heavens)
+    test_planes.grounded(brain.planes)
     import test_file_jobs
 
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made

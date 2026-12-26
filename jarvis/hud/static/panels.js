@@ -117,6 +117,7 @@ const PANEL = {
     if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
     if (c.kind === "mission") return { title: c.title, side: c.mission.when, tool: turn, html: Mission.html(c), after: (body) => Mission.after(body, c) };
     if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
+    if (c.kind === "planes") return { title: c.title, tool: turn, html: Planes.html(c) };
     if (c.kind === "chess") return { title: c.title, side: c.state, tool: ChessBoard.tools(c), html: ChessBoard.html(c), after: (body) => ChessBoard.after(body) };
     if (c.kind === "missed") {
       return { title: c.title, side: c.when, tool: turn, key: c.key, html: `<div class="missed"><p>${esc(c.text)}</p><button class="btn" data-say="play that line again">Play it again</button></div>` };

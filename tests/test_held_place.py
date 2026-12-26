@@ -1,4 +1,8 @@
 """Holding a whole desktop, using only stand-in windows, files and Office programs."""
+import sys
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
+
 import pytest
 
 from jarvis.actions.pc import ActionError
@@ -274,6 +278,8 @@ def test_mac_puts_a_window_back_that_was_already_in_the_dock(tmp_path, world, pc
     draft.touch()
     world.elements[8]["AXDocument"] = draft.as_uri()
     monkeypatch.setattr("jarvis.mac.front_text.Element", lambda element: element)
+    if sys.platform == "win32":  # a file's address has a drive in it here, which it hasn't on a Mac
+        monkeypatch.setattr("jarvis.mac.front_text.file_of", lambda url: url2pathname(urlsplit(url).path))
     held.document = lambda w: (InFront._mac_document(w), 0)
     held.handle("hold my place")
     assert any(e["key"] == str(draft) for e in held.place["windows"])

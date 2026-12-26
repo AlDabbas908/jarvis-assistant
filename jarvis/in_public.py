@@ -3,7 +3,8 @@
 Three ways, because there are three kinds of text:
 - asked(): something the user said to Jarvis for another reason. They weren't thinking of a public page, so only everyday words
   he knows (plain_words.py) are left in, and a request that is about people, messages or themselves is left out whole.
-- told(): something they said to be published. It stays as they put it, without names he knows, addresses, numbers and paths.
+- told(): something they said to be published. It stays as they put it, without names he knows, addresses, numbers and paths,
+  nor the name after "my friend" or "my cousin", a street address or the name of a school. Names of apps stay.
 - conversation(): what was said around a problem. Everyday words only, from both of them. An exchange that may be personal becomes
   a few words on its kind: "[asked him to do something about a message]". His answers stay where what was asked was harmless and
   nothing was read out, up to the first sentence that may be about someone.
@@ -23,6 +24,7 @@ from .secrets_out import GONE as SECRET
 from .secrets_out import without_secrets
 
 GONE = "[left out]"         # taken out because the user said so
+A_SCHOOL, AN_ADDRESS = "[a school]", "[an address]"
 A_NAME, A_WORD, SOME_WORDS, A_NUMBER = "[a name]", "[a word]", "[some words]", "[a number]"
 A_SECRET, UNSEEN = "[a password or a code]", "[words he read out]"
 # What he did with tools like these says nothing about anyone. After any other, the user's words are left out.
@@ -81,7 +83,7 @@ _FRAME = re.compile(r'File "[^"]*?[\\/]jarvis[\\/]((?:\w+[\\/])*\w+\.py)", line 
 
 
 # Everything that can stand in place of a few words. Brackets the user typed themselves are none of these.
-_KIND = re.compile(r"\[(?:left out|a name|a word|some words|a number|a password or a code|words he read out|a link|an email address|a file|an address|a username)\]")
+_KIND = re.compile(r"\[(?:left out|a name|a school|a word|some words|a number|a password or a code|words he read out|a link|an email address|a file|an address|a username)\]")
 
 
 def straight(text: str) -> str:
@@ -96,6 +98,46 @@ def without_names(text: str, names) -> str:
             continue
         text = re.sub(rf"(?<!\w){re.escape(p)}(?:'s)?(?!\w)", A_NAME, text, flags=0 if p.lower() in MORE else re.I)
     return text
+
+
+# "My friend Tariq", "her cousin Dr. Zaina Haddad", "my brother is called omar", "my cousin zaina's party". In small letters only where it can't be anything else.
+_RELATED = (r"\b(?i:my|our|his|her|their)(?: (?i:best|good|old|close|little|big|older|younger|elder|new|school))* (?i:friends?|mates?|buddy|cousins?|brothers?|sisters?|sons?|daughters?|kids?|wife|husband|girlfriend|boyfriend|"
+            r"partner|fianc[eé]e?|uncle|aunt|aunty|auntie|nephew|niece|mum|mom|dad|mother|father|grand(?:ma|pa|mother|father)|teacher|tutor|boss|manager|colleague|classmate|roommate|flatmate|neighbou?r|doctor|dentist|coach)")
+_TITLED = r"(?:(?i:mr|mrs|ms|miss|dr|sir)\.? )?"
+_CAPITAL = r"(?!I\b)[A-Z][\w-]+"
+_FRIENDS = (re.compile(rf"{_RELATED},? {_TITLED}(?P<name>{_CAPITAL}(?: {_CAPITAL}){{0,3}})(?:,? and {_TITLED}(?P<other>{_CAPITAL}(?: {_CAPITAL}){{0,3}}))?"),
+            re.compile(rf"{_RELATED}(?:,? (?:is |who is |who's )?(?:called|named)|(?:'s)? name is) (?P<name>[\w-]+(?: {_CAPITAL}){{0,3}})"), re.compile(rf"{_RELATED} (?P<name>[a-z][\w-]+)'s\b"))
+_ROAD = r"(?:street|road|avenue|boulevard|lane|str\.|rd\b\.?|ave\b\.?|blvd\b\.?)"
+_ADDRESS = re.compile(rf"\b\d{{1,5}}[a-zA-Z]?,? (?:(?!(?:on|in|the|at|to|of|for|from|a|and|or|down|up|minutes?|seconds?|hours?|days?|times?|people|cars?|percent|way)\b)[\w'-]+ ){{1,4}}?(?i:{_ROAD})(?!\w)|\b\d{{1,5}}[a-zA-Z]? (?:{_CAPITAL} ){{1,3}}(?:Drive|Close|Court|Way|Place|Square|Crescent|Terrace|Gardens|St)\b|"
+                      rf"(?:\b{_CAPITAL} ){{1,3}}(?:Street|Road|Avenue|Boulevard|Lane)\b|\b(?i:apartment|flat|apt\.?) (?:number |no\.? )?\d+\w?\b")
+_SCHOOLS = r"(?i:academy|school|college|university|kindergarten)"
+_SCHOOL = re.compile(rf"(?P<before>(?:\b[\w'&.-]+ ){{0,5}})(?P<kind>\b{_SCHOOLS})\b(?P<of> (?:of|for) (?:the )?{_CAPITAL}(?: {_CAPITAL}){{0,3}})?")
+_NO_SCHOOL = frozenset("high primary middle secondary elementary old new summer after night driving public private whole next online to in at up the a an my our his her their your this that every no about before during from for on of and or with is".split())
+
+
+def _schools(m) -> str:
+    """The name of a school goes, "my school" and "high school" stay."""
+    words = m["before"].split()
+    name = []
+    while words:
+        low = words[-1].lower().strip(".'")
+        if words[-1][:1].isupper() and low not in PROGRAMS and (low not in _NO_SCHOOL or name or low in {"high", "primary", "middle", "secondary", "elementary", "public", "private"}):
+            if low in {"the", "my", "at", "from", "in", "our"}:
+                break
+        elif not (low not in MORE and low not in PROGRAMS and low not in _NO_SCHOOL and low.isalpha()):
+            break
+        name.append(words.pop())
+    named = [w for w in name if w.lower() not in _NO_SCHOOL]
+    if " ".join(reversed(name)).lower() == "khan" or not named and not m["of"]:  # Khan Academy is a site
+        return m[0]
+    return " ".join([*words, A_SCHOOL])
+
+
+def _friends(text: str) -> list[str]:
+    """The names they give the people they mention, so that these go wherever else they are said too."""
+    found = [n for p in _FRIENDS for m in p.finditer(text) for n in m.groupdict().values() if n]
+    names = [w for n in found for w in n.removesuffix("'s").split()]
+    return [w for w in names if w.lower() not in PROGRAMS and w.lower() not in LANGUAGES and (w[:1].isupper() or w not in MORE)]
 
 
 def this_computer() -> list[str]:
@@ -114,7 +156,8 @@ def told(text: str, names=()) -> str:
     text = without_secrets(straight(hidden(text, UNSEEN))).replace(SECRET, A_SECRET)
     for private, kind in ((_LINK, "[a link]"), (_MAIL, "[an email address]"), (_PATH, "[a file]"), (_FILE, "[a file]"), (_IP, "[an address]"), (_NUMBER, A_NUMBER), (_AT_NAME, "[a username]")):
         text = private.sub(kind, text)
-    text = without_names(text, [*names, *this_computer()])
+    text = _SCHOOL.sub(_schools, _ADDRESS.sub(AN_ADDRESS, text))
+    text = without_names(text, [*names, *this_computer(), *_friends(text)])
     return re.sub(rf"({_KIND.pattern})(?:[\s,]*\1)+", r"\1", text).strip()
 
 
@@ -182,8 +225,8 @@ def _harmless(steps) -> bool:
 _LONGEST, _LONGEST_REPLY = 240, 400
 _ABOUT_SELF = re.compile(r"\b(?:i|i'\w+|me|my|mine|myself|we|we'\w+|us|our|ours|they|they'\w+|their|theirs)\b")
 # Answered on the computer itself, and about nothing but Jarvis or the computer. After any other of its kinds, what was said is left out.
-_OPEN_LOCAL = {None, "", "quick_command", "own_sound", "which_ai", "usage", "style", "gaming", "clip", "guide", "trouble", "language", "instant_answer", "cache", "cast", "version", "health",
-               "chess", "globe", "heavens", "fix_pc"}
+_OPEN_LOCAL = {None, "", "quick_command", "own_sound", "which_ai", "usage", "style", "recorded_voice", "gaming", "clip", "guide", "trouble", "language", "instant_answer", "cache", "cast", "version", "health",
+               "chess", "globe", "heavens", "planes", "fix_pc", "insides"}
 # In an order "my" is only whose thing it is, but "I" begins something about themselves: "play something sad, I'm ...".
 _I = re.compile(r"\b(?:i|i'\w+|myself|we|we'\w+|they|they'\w+)\b")
 _STATE = re.compile(r"\bi(?:'m| am| was|'ve been| have been| feel)\b")
@@ -228,6 +271,22 @@ def topics(exchanges: list[dict], names=(), *, grumble=lambda text: False) -> li
         found.append((topic, answer))
         before, asked_back = answer if answer != ASKED else "", str(entry.get("reply", "")).rstrip().endswith("?")
     return found
+
+
+def of_theirs(text: str) -> bool:
+    """Whether an answer of his speaks of the user's own things: "your appointment", "you were in". Not "your screen"."""
+    return bool(_OF_YOU.search(_FINE_YOURS.sub(" , ", _FINE.sub(" , ", _plain(text)))))
+
+
+def matter(line: str, names=()) -> bool:
+    """Whether a line of his may tell something of the user or of someone else."""
+    fine = _FINE_YOURS.sub(" , ", _FINE.sub(" , ", _plain(line)))
+    return bool(_topic(fine) or _OF_YOU.search(fine) or A_NAME in _readable(line, names))
+
+
+def tame(line: str, names=()) -> bool:
+    """Whether a line of his says nothing about anyone: only everyday words, no name, number or matter of theirs (screen_share.py)."""
+    return not (matter(line, names) or _KIND.search(_readable(line, names)))
 
 
 _QUESTION = re.compile(r"(?:(?:hey|ok|okay|please|jarvis|friday|ultron|so|and|but) )*(?:what|when|where|who|whose|why|how|which|is|are|am|was|were|do|does|did|has|have|had|will|would|should|may|might|can (?!you)|could (?!you)|(?:can|could) you tell me)\b")

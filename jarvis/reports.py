@@ -7,6 +7,8 @@ All of that is put on the display and a yes posts it, as them, with their sign-i
 the sign-in, once, and it is posted as soon as they are in. "Use the form" opens GitHub's own form in the browser instead, filled in,
 and so does a copy without a sign-in or a display: they press Create there. The conversation goes along only if it fits in the address.
 
+- It is a problem or a suggestion. What they call it counts. When they don't say, he goes by what happened: a wish for something he can't do
+  is a suggestion. He says which it is, aloud and on the display, before it goes, and "it's a suggestion" or "it's a problem" changes it.
 - Private things are left out by in_public.py, which says in a few fixed words what kind of thing each was. The words of errors and all
   he read for the user are never in it, and his own answers only where what was asked was harmless.
 - Before opening the form he looks whether the page has it already. He opens MOST_A_DAY at most.
@@ -54,11 +56,14 @@ _REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[\w.-]+")
 _WHOM = r"(?:github|the github(?: page)?|your (?:github(?: page)?|makers?|developers?|creators?|team)|the (?:makers?|developers?|creators?|team|jarvis (?:project|team|page|github))|whoever (?:makes|made) you|the people who (?:make|made) you|the user)"
 _TO = rf"(?: (?:to|on|with) {_WHOM})?"
 _BUG = r"(?:problem|bug|issue|fault|error)"
+_WISHED = r"(?:suggestion|idea|feature(?: request| suggestion| idea)?|improvement)"
+_AS = rf"(?: as (?:a|an) (?:(?P<as_bug>{_BUG})|(?P<as_idea>{_WISHED})))?"
 # "Report this", about what just happened.
-_THIS = re.compile(rf"(?:report|flag) (?:this|that|it)(?: {_BUG})?{_TO}|(?:pass|send) (?:this|that|it) on to {_WHOM}|(?:report|suggest|send|tell) (?:this|that|it) to {_WHOM}|tell {_WHOM} about (?:this|that|it)")
+_THIS = re.compile(rf"(?:report|flag|suggest|send in|file) (?:this|that|it) as (?:a|an) (?:(?P<a_bug>{_BUG})|(?P<an_idea>{_WISHED})){_TO}|(?:report|flag) (?:this|that|it)(?: (?P<bug>{_BUG}))?{_TO}{_AS}|(?P<idea>suggest (?:this|that|it) to {_WHOM})|(?:pass|send) (?:this|that|it) on to {_WHOM}|(?:report|send|tell) (?:this|that|it) to {_WHOM}|tell {_WHOM} about (?:this|that|it)")
 # "Report a problem", "I have an idea for you": what it is comes after it, or is asked for.
 _NEW = re.compile(rf"(?:(?:i(?:'d like| want| need) to |let me |let's )?(?:report|file|send in|open) (?:a|an|another|the) (?P<bug>(?:new )?{_BUG})(?: with (?:you|jarvis|yourself))?{_TO}|"
                   rf"(?:i(?:'d like| want) to |let me )?(?:make|send(?: in)?|have|give) (?:a|an|another) (?P<idea>(?:new )?(?:suggestion|idea|feature request))(?: (?:for|to) (?:you|jarvis|yourself|improve you))?{_TO}|"
+                  rf"(?:(?:i(?:'d like| want| need) to|let me|(?:can|could|may) i) )?(?:(?:report|file|submit|send in) (?:a|an|another) (?P<filed>(?:new )?{_WISHED})|(?:suggest|request) (?:a|an|another) (?P<feature>(?:new )?feature))(?: (?:for|to) (?:you|jarvis|yourself))?{_TO}|"
                   rf"i(?: have|'ve got| got) (?:a|an|another) (?P<mine>suggestion|idea|feature request) (?:for|about) (?:you|jarvis|yourself|{_WHOM}))"
                   r"(?:(?:\s*[:,]\s*|\s+(?:that|which is(?: that)?)\s+)(?P<more>\S.*))?")
 _SAID = re.compile(rf"report (?:to {_WHOM} )?that (?P<bug>(?!to\b|on\b)\S+(?: \S+){{2,}})|"
@@ -79,23 +84,42 @@ _THE_LOG = re.compile(r"(?:the |our |my |all of the |that )?(?:whole )?(?:conver
 _FORM = re.compile(r"(?:(?:yes|no|but|please|just|ok|okay) )*(?:use|open|show me|give me|i'd rather use|i'll use|with|in|on)(?: it| that)?(?: in| with| as)? (?:the |my |a |github's )?(?:(?:github )?form|browser)(?: instead| please)*|(?:no )?(?:without|don't) (?:signing|sign) in(?: please)?")
 _DUNNO = re.compile(r"(?:i )?(?:don't|do not) (?:really )?know(?: how to (?:say|explain|describe) (?:it|that))?|(?:i'm )?not (?:really )?sure|no idea|(?:i )?can't (?:explain|describe)(?: it| that)?|dunno|idk|"
                     r"(?:just )?(?:everything|all of it|what just happened|that just now|you (?:saw|heard|know)(?: it| what)?|you tell me|figure it out|work it out(?: yourself)?|look at (?:the|our) (?:chat|conversation|log))")
+# "It's a suggestion", "no, I meant it as an idea, not a problem", "it's not a bug", "I was suggesting a feature": which kind it is.
+_IT_IS = r"(?:(?:it|that|this)(?:'s| is| was| should be)|(?:make|call|mark) (?:it|that|this)|(?:post|send|report|file|put|list|open) (?:it|that|this)(?: down| in)? as|(?:change|switch|turn) (?:it|that|this) (?:in)?to|i mean|i meant(?: (?:it|that|this))?(?: as| to be)?|as)"
+_NOT_IT = r"(?:(?:it|that|this)(?:'s| is| was) not|(?:it|that|this) (?:isn't|wasn't))"
+_SORT = re.compile(rf"(?:(?:no|yes|yeah|well|but|oh|wait|actually|sorry|please|ok|okay|sure|jarvis|sir|and|only) )*(?:"
+                   rf"(?:(?:{_NOT_IT}|not) (?:a|an) {_BUG} (?:but )?)?(?:{_IT_IS} )?(?:(?:actually|really|just|more|only|meant|supposed|to be|of|like) )*(?:(?:a|an) )?(?:(?:new )?(?P<idea>{_WISHED})|(?P<bug>{_BUG})(?: report)?)"
+                   rf"(?: (?:and )?(?:not|rather than|instead of) (?:a |an )?(?:{_BUG}|{_WISHED}))?|"
+                   rf"{_NOT_IT} (?:(?:really|actually) )?(?:a|an) (?:(?P<no_bug>{_BUG})|(?P<no_idea>{_WISHED}))|"
+                   rf"i(?:'m| am| was) (?:(?:just|only|actually|really) )*(?:(?P<suggesting>suggesting|making a suggestion|requesting|asking for)|(?P<reporting>reporting))(?: (?:it|this|that|something|(?:a|an) (?:new )?(?:{_WISHED}|{_BUG})))?(?: (?:and )?not (?:reporting|suggesting)\b.*)?"
+                   r")(?: (?:instead|though|actually|please|really|then))*")
 _CALL_OFF = re.compile(r"(?:(?:actually|no|ok|okay|please|jarvis) )*(?:(?:cancel|stop|drop|forget|scrap|never ?mind) (?:(?:the|my|that) )?(?:report|sign ?in)(?: that)?|(?:don't|do not) (?:send|post|report) (?:it|that|the report))")
 _LITTLE = frozenset("a an the to of for on in and or is it that you jarvis should could would i my me with when he please be can".split())
 
-OFFERS = ["Shall I report that on my GitHub page, {user}? It's public, so",
-          "Might I report that, {user}, so it can be fixed? My GitHub page is public, so"]
-SORRY = ["I'm sorry, {user}, I'm not doing well here. Shall I report it, so it gets fixed? My GitHub page is public, so"]
-LATE = "Shall I report that earlier trouble on my GitHub page, {user}? It's public, so"
+OFFERS = ["Shall I report that as a problem on my GitHub page, {user}? It's public, so",
+          "Might I report that as a problem, {user}, so it can be fixed? My GitHub page is public, so"]
+SORRY = ["I'm sorry, {user}, I'm not doing well here. Shall I report it as a problem, so it gets fixed? My GitHub page is public, so"]
+LATE = "Shall I report that earlier trouble as a problem on my GitHub page, {user}? It's public, so"
+IDEAS = ["I can't do that yet, {user}. Shall I pass it on as a suggestion? My GitHub page is public, so",
+         "Shall I put that on my GitHub page as a suggestion, {user}, so I might learn it? It's public, so"]
+# A wish for something he can't do is no fault of his. "I couldn't" is not here: he can, and it went wrong.
+_CANT_YET = re.compile(r"\bi(?:'m afraid i)? (?:can't|cannot)\b|\bi(?:'m| am) (?:unable|not able) to\b|\bi have no (?:tool|way)\b|\bi don't know how to\b")
+_COULD_YOU = re.compile(r"(?:(?:no|ok|okay|so|and|but|well|hey|jarvis|i mean|i meant) )*(?:is there (?:a|any|some) way|is it possible|would it be possible|can (?:you|i|we)|could (?:you|i|we)|are you able|do you (?:have|support)|"
+                        r"i(?:'d| would) (?:like|love) (?:it if|you to be able|to be able)|i wish|it would be|you should be able|will you (?:ever )?be able)\b")
+CANT = "I said I couldn't do something."
+UNABLE = "Something Jarvis can't do yet"
+MEANT = {"problem": "something he did wrong", "suggestion": "something he should be able to do, or do better"}
 # What a report is called when all there is to go by is how it went. The first that fits.
 _CALLED = ((LOOPING, "Jarvis kept repeating himself"), ("The user had to ask for the same thing again.", "Jarvis had to be asked twice"), (FED_UP, "Jarvis got something wrong and it was frustrating"),
            ("The user complained about how I handled it.", "Jarvis handled a request badly"), ("The user had to correct me.", "Jarvis had to be corrected"),
-           ("I said I couldn't do something.", "Jarvis couldn't do something he was asked"), ("The model I asked failed to answer.", "Jarvis got no answer from the model"))
+           (CANT, "Jarvis couldn't do something he was asked"), ("The model I asked failed to answer.", "Jarvis got no answer from the model"))
 UNSAID = "Something went wrong with Jarvis"
 
 
 @dataclass
 class Draft:
     kind: str                      # problem or suggestion
+    sure: bool = False             # they said themselves which of the two it is
     what: str = ""                 # what the user wants said, or asked for, cleaned
     own: bool = False              # `what` was said to be published
     notes: list[str] = field(default_factory=list)  # from Jarvis's own record
@@ -120,8 +144,14 @@ class Draft:
         return not (self.what or self.code or self.name)
 
     @property
+    def called(self) -> bool:
+        """Whether its name says what it is about. How it went does not, and a suggestion is named after what they wanted."""
+        return not self.vague or bool(self.kind == "suggestion" and self.what)
+
+    @property
     def title(self) -> str:
-        about = self.headline or (self.what if self.own or not self.name else self.name)
+        wish = self.kind == "suggestion" and self.vague
+        about = self.headline or (self.what if self.own or not self.name or wish and self.what else UNABLE if wish else self.name)
         about = re.split(r"(?<=[.!?])\s", about)[0].rstrip(".")
         if len(about) > LONGEST_TITLE:
             about = about[:LONGEST_TITLE].rsplit(" ", 1)[0].rstrip(",;:") + "..."
@@ -229,7 +259,7 @@ def _about(title: str) -> set[str]:
 
 def like(draft: Draft, issues: list[dict]) -> dict | None:
     """The one on the page that is about the same thing: an open one first, then the newest."""
-    if draft.vague and not draft.code:
+    if not draft.called and not draft.code:
         return None
 
     def same(i: dict) -> bool:
@@ -301,7 +331,9 @@ class Reports(Suggestions):
         if seen:
             self._offered.add(seen)
             self._save()
-        if draft.why & {FED_UP, LOOPING} and offer != self.late.format(user=self.user):
+        if draft.kind == "suggestion":
+            offer = random.choice(IDEAS).format(user=self.user)
+        elif draft.why & {FED_UP, LOOPING} and offer != self.late.format(user=self.user):
             offer = random.choice(SORRY).format(user=self.user)
         return f"{offer} {self._shown()}"
 
@@ -310,8 +342,13 @@ class Reports(Suggestions):
         if self.offer.empty:
             return "I'd only send what you tell me."
         if self._show():
-            return "what I'd send is on your display, with private things left out." + ("" if self.posts or not self.can_sign_in else " You'd sign in to GitHub once first.")
-        return "I'd leave private things out, and GitHub shows you all of it before it goes."
+            return "what I'd send is on your display, with private things left out." + self._or_else() + ("" if self.posts or not self.can_sign_in else " You'd sign in to GitHub once first.")
+        return "I'd leave private things out, and GitHub shows you all of it before it goes." + self._or_else()
+
+    def _or_else(self) -> str:
+        """How to say that it is the other kind. After a crash, or when they said which it is, there is nothing to ask."""
+        d: Draft = self.offer
+        return "" if d.sure or d.code else f" If it's {'an idea' if d.kind == 'problem' else 'a problem'} instead, just say so."
 
     def _make(self, since: int, why: list[str]):
         """A draft of what happened from exchange `since` on, with nothing in it that may be private."""
@@ -338,10 +375,18 @@ class Reports(Suggestions):
         if not (draft.code or draft.name):
             draft.name = next((called for sign, called in _CALLED if sign in why), "")
             draft.vague = bool(draft.name)
+            if self._wished(since, set(why)):
+                draft.kind = "suggestion"
         recent = list(self._recent)
         first = next((i for i, x in enumerate(recent) if x.n >= since), len(recent))
         draft.log = self._log(recent[max(0, first - 1):][-MOST_SAID:], names)  # from just before it began
         self._finish(draft)
+
+    def _wished(self, since: int, why: set[str]) -> bool:
+        """Whether all that happened is that they asked for something he can't do."""
+        asked = [x.entry for x in self._recent if x.n >= since and _COULD_YOU.match(_words(str(x.entry.get("text", ""))))
+                 and not x.entry.get("steps") and _CANT_YET.search(str(x.entry.get("reply", "")).lower().replace("’", "'"))]
+        return bool(asked) and why <= {CANT, "The user had to ask for the same thing again.", LOOPING}
 
     def _log(self, exchanges, names) -> list[str]:
         first = min((x.n for x in exchanges), default=0)
@@ -352,8 +397,9 @@ class Reports(Suggestions):
         """Have a model turn it into a report. It gets what may be public and nothing else. Without one the draft stays as it is."""
         names, recent = self._names(), list(self._recent)
         log = d.log or ([] if d.kind == "suggestion" else self._log(recent, names))
-        got = report_writer.write(self.write, d.kind, said, d.notes, log, names, meanwhile=self.holding)
+        got = report_writer.write(self.write, d.kind, said, d.notes, log, names, meanwhile=self.holding, sure=d.sure or bool(d.code))
         if got:
+            d.kind = got.kind or d.kind
             d.headline, d.what, d.own, d.steps, d.words, d.vague = got.title, got.what, True, got.steps, said, False
         if d.log or d.kind == "suggestion":
             return
@@ -396,7 +442,8 @@ class Reports(Suggestions):
             (f"where anyone can read it. You aren't signed in to GitHub yet: on your yes I open that, once, and post this as soon as you're in. An account is free, at {JOIN}\n\n"
              "Say “use the form” to send it from your browser without signing in here.") if self.can_sign_in else \
             "under your GitHub name, where anyone can read it. You can change it there before you press Create."
-        return (f"This would go to github.com/{self.page.repository}, {how} "
+        kind, other = self.offer.kind, "suggestion" if self.offer.kind == "problem" else "problem"
+        return (f"**This is filed as a {kind}**: {MEANT[kind]}. If it's {MEANT[other]}, say “it's a {other}”.\n\nThis would go to github.com/{self.page.repository}, {how} "
                 f"Say “leave out ...” to take something out now{', “leave out the conversation” to send it without that,' if self.offer.log else ''} or “yes, and say ...” to add to it."
                 f"\n\n---\n\n**{f['title']}**\n\n{f['body']}")
 
@@ -412,7 +459,7 @@ class Reports(Suggestions):
 
     def _show(self) -> bool:
         if self.stage:
-            self.stage.put_up("Report" if self.offer.kind == "problem" else "Suggestion", self._text(), key="report")
+            self.stage.put_up("Problem report" if self.offer.kind == "problem" else "Suggestion", self._text(), key="report")
         return bool(self.stage)
 
     # --- the user's answer ---------------------------------------------------------
@@ -445,6 +492,10 @@ class Reports(Suggestions):
             self._held = None
             self.github.stop()
             return f"Very good, {self.user}. I won't post it."
+        held, sort = self._held, _sort(text)
+        if held and sort:
+            held.kind, held.sure = sort, True
+            return f"I'll post it as a {sort} then, {self.user}, once you're signed in."
         said = re.sub(r"^(?:(?:hey|ok|okay) )?jarvis\b[,:]? ?|[.?!]+$", "", " ".join(text.replace("’", "'").split()), flags=re.I)
         said = said[len(said) - len(_LEAD.sub("", said.lower())):]  # "can you", "please"
         plain = _words(said)
@@ -454,7 +505,8 @@ class Reports(Suggestions):
         if said_of_it:
             return said_of_it
         new, told = _NEW.fullmatch(said.lower()), _SAID.fullmatch(said.lower())
-        if not (new or told or _THIS.fullmatch(plain)):
+        this = _THIS.fullmatch(plain)
+        if not (new or told or this):
             return None
         if self.far():
             return f"I'll need you at your computer for that, {self.user}. GitHub opens in the browser there."
@@ -462,23 +514,26 @@ class Reports(Suggestions):
             return f"I've opened {MOST_A_DAY} reports today, {self.user}, which is as many as I do in a day, so the page stays useful. Tell me again tomorrow."
         if told or new:
             m, by = told or new, (told or new).groupdict()
-            idea = any(by.get(k) for k in ("idea", "mine", "also"))
+            idea = any(by.get(k) for k in ("idea", "mine", "also", "filed", "feature"))
             at = next((k for k in (("more",) if new else ("bug", "idea", "also")) if by.get(k)), None)
-            self._finish(Draft("suggestion" if idea else "problem"))
+            self._finish(Draft("suggestion" if idea else "problem", sure=True))
             if at:
                 return self._told(said[m.start(at):m.end(at)])
             return self._what()
         if not self._recent:
             return f"There's nothing to report yet, {self.user}. Nothing has happened since I started."
-        return self._from_the_log()
+        by = this.groupdict()
+        return self._from_the_log("suggestion" if by["idea"] or by["an_idea"] or by["as_idea"] else "problem" if by["bug"] or by["a_bug"] or by["as_bug"] else "")
 
-    def _from_the_log(self, unsaid: bool = False) -> str:
-        """A report of what just happened, with nothing more from them. unsaid: they can't say what it was, so it goes all the same."""
+    def _from_the_log(self, kind: str = "", unsaid: bool = False) -> str:
+        """A report of what just happened, with nothing more from them. kind: what they called it, if they did.
+        unsaid: they can't say what it was, so it goes all the same."""
         if not self._recent:
             return self._what()
         self._make(self._troubles[0].n if self._troubles else self._recent[-1].n, [t.what for t in self._troubles])
         self._troubles = []
         d: Draft = self.offer
+        d.kind, d.sure = kind or d.kind, bool(kind)
         if d.empty and unsaid:
             d.name, d.vague = UNSAID, True
         if d.empty:
@@ -505,18 +560,25 @@ class Reports(Suggestions):
 
     def _ready(self, first: str = "") -> str:
         self.offer.expires = time.time() + OFFER_SECONDS
-        where = "What I'd send is on your display" if self._show() else f"I'd send this: {self.offer.title}"
+        kind = self.offer.kind
+        where = f"I've put it down as a {kind}, and what I'd send is on your display" if self._show() else f"I'd send this as a {kind}: {self.offer.title.partition(': ')[2]}"
+        where += "." + self._or_else()
         if self.can_sign_in:
-            return f"{first}{where}. My GitHub page is public, {self.user}, and you'd sign in to GitHub once first. Shall I open that, and post it when you're in?"
-        return f"{first}{where}. My GitHub page is public, {self.user}. Shall I {f'post it there as {self.github.login}' if self.posts else 'open it there, filled in'}?"
+            return f"{first}{where} My GitHub page is public, {self.user}, and you'd sign in to GitHub once first. Shall I open that, and post it when you're in?"
+        return f"{first}{where} My GitHub page is public, {self.user}. Shall I {f'post it there as {self.github.login}' if self.posts else 'open it there, filled in'}?"
 
     def _answer(self, text: str) -> str | None:
         d: Draft = self.offer
         said = _words(text)
+        sort = _sort(text)
+        if sort:
+            return self._sorted(sort)
         kind = self._yes_or_no(said)
         if d.asking:
             if d.kind == "problem" and _DUNNO.fullmatch(said):
-                return self._from_the_log(unsaid=True)
+                return self._from_the_log("problem", unsaid=True)
+            if _NEW.fullmatch(re.sub(r"^(?:(?:no|sorry|wait|actually|well|oh)\b[, ]*)+|[.!]+$", "", text.lower().replace("’", "'"))):
+                return None  # "no, I have an idea for you": a new one
             if kind == "no":
                 return self.decline()
             if kind == "yes" or len(said.split()) < 2:
@@ -548,6 +610,17 @@ class Reports(Suggestions):
             return self._go(sure=d.same is not None)
         return self.decline() if kind == "no" else None
 
+    def _sorted(self, kind: str) -> str:
+        """They have said which of the two it is. Nothing goes on that alone: he asks again."""
+        d: Draft = self.offer
+        already, d.kind, d.sure = d.kind == kind, kind, True
+        if d.empty:
+            return self._what()
+        if not already:
+            d.same = None  # what is like it is looked for among the others of its kind
+        self._finish(d)
+        return self._ready()
+
     def _leave_out(self, what: str) -> str:
         """ "Leave out Omar", "take out what I asked"."""
         d: Draft = self.offer
@@ -555,7 +628,7 @@ class Reports(Suggestions):
             d.log = []
         elif _MY_WORDS.fullmatch(what):
             if d.own and not d.words or not (d.code or d.name or d.words):
-                self._finish(Draft(d.kind))
+                self._finish(Draft(d.kind, d.sure))
                 return self._what()
             d.what, d.words, d.log = d.what if d.words else "", "", []
         else:
@@ -609,7 +682,7 @@ class Reports(Suggestions):
             else:
                 self._keep(d, mine=True, n=n)
                 self.offer = None
-                return f"{first}It's posted, {self.user}, as number {n}. I'll tell you when it's answered or {'fixed' if d.kind == 'problem' else 'done'}."
+                return f"{first}It's posted as a {d.kind}, {self.user}, number {n}. I'll tell you when it's answered or {'fixed' if d.kind == 'problem' else 'done'}."
         d.fit(self.page)
         try:
             self.opener(self.page.form(d))
@@ -831,6 +904,14 @@ class Reports(Suggestions):
                     for s in self.sent:
                         s["next"] = max(s.get("next", 0), time.time() + LOOK_SOON)
         threading.Thread(target=loop, name="reports", daemon=True).start()
+
+
+def _sort(text: str) -> str:
+    """Which of the two kinds they say it is, or ""."""
+    m = _SORT.fullmatch(_words(text))
+    if not m:
+        return ""
+    return "suggestion" if m["idea"] or m["no_bug"] or m["suggesting"] else "problem"
 
 
 def _grumble(text: str) -> bool:

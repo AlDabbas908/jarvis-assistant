@@ -467,7 +467,7 @@ def test_all_of_it_through_jarvis(tmp_path, monkeypatch):
         reply = brain.instant(text) or brain.answer(text, brain.local_route(text))
         return reply.text
 
-    assert "Which Omar" in hear("Find a time for padel with Omar and Abbas this week")
+    assert "Which Omar" in hear("Find a time for padel with Omar and Abbas next week")  # by a Saturday evening "this week" has no time left in it
     assert "To Omar Hijazi on WhatsApp" in hear("Hijazi") and not sent()
     assert '"Yo, padel?"' in hear("make it friendlier") and not sent()
     assert "Now the same to Abbas Hourani" in hear("yes") and len(sent()) == 1

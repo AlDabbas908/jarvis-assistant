@@ -52,6 +52,7 @@ QUIET = {
     "briefing trips": "trips in the briefing",
     "briefing orders": "parcels and subscriptions in the briefing",
     "briefing trackers": "tracked applications and lists in the briefing",
+    "briefing group projects": "group projects in the briefing",
     "briefing email": "email in the briefing",
     "briefing whatsapp": "WhatsApp messages in the briefing",
     "events": "speaking up shortly before a calendar event",
@@ -63,6 +64,7 @@ QUIET = {
     "study game": "speaking up when a game is opened during a study session",
     "internet": "saying that the internet is back",
     "backups": "speaking up about files that have no second copy (backup)",
+    "wifi": "saying that a new device has joined the home Wi-Fi",
     "tips": "tips about what else he can do",
     "report offers": "offering to report a problem he had",
     "jokes": "jokes and witty remarks",
@@ -78,7 +80,7 @@ _WHY = {
     "a calendar event is about to start": "events", "schoolwork is due soon": "schoolwork", "a habit of the user's he noticed": "habits",
     "it is time for the user's week in thirty seconds": "week", "about how the PC is doing": "pc", "the user's parcels and subscriptions": "orders",
     "a game is open during a study session": "study game", "the internet is back": "internet",
-    "files without a second copy": "backups",
+    "files without a second copy": "backups", "something new on the home Wi-Fi": "wifi",
 }
 
 SCHEMA = {

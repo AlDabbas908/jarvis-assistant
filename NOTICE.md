@@ -19,12 +19,17 @@ other people's.
 |---|---|
 | Kokoro-82M, his voice | Apache 2.0 |
 | kokoro-onnx | MIT |
+| ZONOS3-Mini, for a voice you record | Apache 2.0 |
+| llama.cpp, which runs it | MIT |
 | phonemizer and eSpeak NG, which say how words sound | GPL 3.0 or later |
 | Piper, another voice | GPL 3.0 or later. Each voice has its own terms |
 | openWakeWord | Apache 2.0 |
 | openWakeWord's "hey jarvis" model | **CC BY-NC-SA 4.0: not for commercial use** |
 | Whisper, by way of faster-whisper | MIT |
 | His ears for "um" and "uh" (`jarvis/umms.npz`), trained by `tools/umms/train.py` on the AMI Meeting Corpus, groups.inf.ed.ac.uk/ami/corpus | The corpus is CC BY 4.0 |
+| CED-tiny, which knows kinds of sound, for hearing the doorbell | Apache 2.0 |
+| His ear for doorbells on top of it (`jarvis/doorbell.npz`), trained by `tools/doorbell/train.py` on recordings of FSD50K (Fonseca and others, zenodo.org/records/4060432), only those that are CC0 or CC BY. The list of them and who made each is in the dataset | The dataset is CC BY 4.0 |
+| The model that listens for a name, k2-fsa's keyword zipformer | Apache 2.0 |
 | Hand tracking models, from OpenCV's model zoo | Apache 2.0 |
 | U²-Net, for removing photo backgrounds and for scanning things on this computer | Apache 2.0 |
 | COLMAP (pycolmap), which finds where the phone was when you scan something | BSD 3-Clause |

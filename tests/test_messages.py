@@ -63,9 +63,11 @@ class FakeWhatsApp:
         n = next((n for n in range(1, len(self.messages) + 1) if enough([m["id"] for m in self.messages[-n:]])), len(self.messages))
         return self.messages[-n:]
 
-    def send_to(self, name, text):
+    def send_to(self, name, text, still=None):
         if self.people.count(name) != 1:
             raise NotThere(f"I couldn't find just one {name} on WhatsApp, so nothing was sent.")
+        if still and not still(next(r for r in self.chats if r["name"] == name)):
+            raise NotThere(f"{name}'s chat isn't as it was, so nothing was sent.")
         return self.send(name, text)
 
     def send(self, phone, text):

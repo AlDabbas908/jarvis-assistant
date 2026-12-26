@@ -12,13 +12,16 @@ A copy installed from a release isn't linked to that project. It reports to the 
 1. Say "report a problem" and then roughly what's wrong ("idk, the music thing is broken"), or only "report this". You don't have
    to know GitHub or explain it well: he works out the title, what happened and how to make it happen again, and adds the part
    of your conversation that is about it, with private things taken out. "I don't know" will do too.
-2. All of it goes on the display, word for word as it would be posted. "Yes" posts it, and he gives you its number. If it has
+2. He says whether he has put it down as a **problem** or a **suggestion**, and the top of the display says so too. Not right? Say "it's a
+   suggestion" or "it's a problem", any time before it goes. When you don't say which it is, he goes by what happened: asking for something he
+   can't do yet is a suggestion.
+3. All of it goes on the display, word for word as it would be posted. "Yes" posts it, and he gives you its number. If it has
    been reported already he adds nothing and follows that one for you.
-3. The first time, your yes opens GitHub's sign-in: he shows a short code, you type it on GitHub's own page and press Authorize,
+4. The first time, your yes opens GitHub's sign-in: he shows a short code, you type it on GitHub's own page and press Authorize,
    and he posts the report as soon as you're in. An account is free. "Use the form" opens GitHub's form in your browser instead,
    filled in, and you press **Create** there. The conversation only goes along on that if it's short.
 
-You can also say "report that the timer never rings", "I have an idea for you" or "suggest that you support Deezer".
+You can also say "report that the timer never rings", "I have an idea for you", "suggest that you support Deezer" or "report this as a suggestion".
 
 **He offers it himself** when something really breaks, when he keeps saying the same thing, and when you run out of patience with him
 ("for the third time", "you're useless"). Once for each problem, and after a "no" he doesn't bring it up again for two hours.
@@ -37,9 +40,9 @@ signed in to GitHub?" and "sign out of GitHub" do what they say.
   only what it was about, like [asked him to do something about a message]. Those are fixed phrases, so they never give away what they stand for.
 - **What never is:** the words of an error, emails, messages, notes, calendars, files, folders, and his answers unless what you asked was
   harmless, like the volume or his voice. In what you tell him to report he takes out links, addresses, phone numbers,
-  paths and the names in your notes and contacts. The model that writes it up is given no more than that either. He can't know
+  paths, street addresses, the names of schools, the names in your notes and contacts and any name after words like "my friend" or "my cousin". Names of apps stay. The model that writes it up is given no more than that either. He can't know
   every private thing, so do look at it.
-- **Changing it:** "leave out Omar", "leave out the conversation", "take out what I asked", "yes, and say it only happens at night".
+- **Changing it:** "leave out Omar", "leave out the conversation", "take out what I asked", "yes, and say it only happens at night", "it's a suggestion".
 - **Afterwards:** he looks every few hours, and tells you when yours is answered, fixed or closed. "Any news on my bug
   reports?" looks at once.
 - **Not too many:** at most three a day, an hour between offers, two after a no, and the same error is only offered once.

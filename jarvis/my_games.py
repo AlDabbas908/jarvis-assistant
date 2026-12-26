@@ -156,6 +156,29 @@ def installed() -> list[dict]:
     return steam(s) + epic(e)
 
 
+def folders() -> list[tuple[str, str, Path]]:
+    """(name, address, folder) of every installed game whose folder its launcher tells."""
+    s, e = _folders()
+    known, found = {g["AppID"]: g["Name"] for g in steam(s)}, []
+    for library in dict.fromkeys([s, *(Path(v) for k, v in _pairs(s / "steamapps" / "libraryfolders.vdf") if k == "path")]):
+        for id, name in known.items():
+            there = dict(reversed(_pairs(library / "steamapps" / f"appmanifest_{id.removeprefix(STEAM)}.acf"))).get("installdir", "")
+            if there and not re.search(r"[\\/:]|^\.+$", there) and (at := library / "steamapps" / "common" / there).is_dir():
+                found.append((name, id, at))
+    here = {g["Name"]: g["AppID"] for g in epic(e)}
+    listed = _rows(_dict(_json(e.parent.parent.parent / "UnrealEngineLauncher" / "LauncherInstalled.dat")).get("InstallationList"))
+    try:
+        manifests = [_dict(_json(f)) for f in sorted(e.glob("*.item"))]
+    except OSError:
+        manifests = []
+    for row in [*manifests, *listed]:
+        at = str(row.get("InstallLocation") or "")
+        name = _clean(str(row.get("DisplayName") or "")) or _spoken(re.split(r"[\\/]", at.rstrip("\\/"))[-1])
+        if name in here and at and Path(at).is_dir() and not any(n == name and i == here[name] for n, i, _ in found):
+            found.append((name, here[name], Path(at)))
+    return found
+
+
 def with_games(apps: list[dict]) -> list[dict]:
     """The Start menu's apps, and the games. A game that is in both is opened by its launcher's address."""
     try:

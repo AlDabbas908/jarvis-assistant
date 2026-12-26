@@ -301,11 +301,12 @@ def waiting(folder: Path, name: str = "") -> list[Path]:
 
 
 class PipelineFiles:
-    def __init__(self, pipelines: Pipelines | None, user: str = "sir", folder=None, *, shown=None, names=lambda: (), runner=None, display: bool = True):
+    def __init__(self, pipelines: Pipelines | None, user: str = "sir", folder=None, *, shown=None, names=lambda: (), runner=None, display: bool = True, apps=None):
         """folder(): where downloads are kept. shown: the Shown (shown.py) that keeps jobs done on the screen. names(): people who are never
-        named in what goes out. runner: the ActionRunner, to send one with. display: whether the user can see a card."""
+        named in what goes out. runner: the ActionRunner, to send one with. display: whether the user can see a card. apps: the GadgetApps (gadget_apps.py), which takes in an app a friend's Jarvis sent."""
         self.pipelines, self.user, self.folder = pipelines, user, folder or _downloads
         self.shown, self.names, self.runner, self.display = shown, names, runner, display
+        self.apps = apps
         self.asks = False  # the last answer was itself a question, about sending
 
     def handle(self, text: str):
@@ -367,6 +368,15 @@ class PipelineFiles:
 
     def offered(self, d, who: str = "", where: str = ""):
         """One from somebody else, however it came: what it does and whether to add it, as in handle, or NotThis. Nothing is added before the yes."""
+        if isinstance(d, dict) and "jarvis_app" in d:
+            from .app_page import NotAnApp
+
+            if self.apps is None:
+                return f"It's an app, {self.user}, and building little tools is switched off in my settings.", None, None
+            try:
+                return self.apps.offered(d, who, where)
+            except NotAnApp as e:
+                raise NotThis(str(e)) from None
         is_trick = isinstance(d, dict) and "jarvis_trick" in d
         if is_trick:
             from . import tricks

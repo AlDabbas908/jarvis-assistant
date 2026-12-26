@@ -517,6 +517,23 @@ class LittleTools(Keyed):
             raise ActionError("I don't have that version any more.")
 
 
+class ToolApps(Keyed):
+    """Which of those tools are an app of their own on this computer, each by the name it was made with (gadget_apps.py)."""
+    name = "gadget_apps"
+
+    def read(self, brain):
+        it = getattr(brain, "gadgets", None)
+        return it.apps.state() if it and it.apps.apps else None
+
+    def words(self, key, was, now):
+        name = f"your {_lower(now or was)}"
+        return (f"made {name} an app", f"The {_lower(now)} app is gone.") if now else (f"took away {name} app", f"{_cap(name)} app is back.")
+
+    def write(self, brain, key, value):
+        if not brain.gadgets.apps.put_back(key, value):
+            raise ActionError("I don't have what it was made of any more.")
+
+
 class OwnCharacter(Keyed):
     """The character the user made up (own_character.py). A voice or a colour of it is a change like any other."""
     name = "character"
@@ -624,6 +641,38 @@ class TrackerList(Kept):
         if any(have.get(k) != v for k, v in how["now"].items()):
             raise ActionError(CHANGED)
         brain.trackers.take_in(copy.deepcopy(how["was"]))
+
+
+class TeamWork(Kept):
+    """The user's group projects (group_projects.py). Splitting the work changes every job, and that is one deed."""
+    name = "group_projects"
+
+    @staticmethod
+    def _plain(v):
+        return {k: x for k, x in v.items() if k != "nudged"} if v else v  # that a reminder went can't be taken back
+
+    def read(self, brain):
+        it = getattr(brain, "group_projects", None)
+        return it.shareable() if it else None
+
+    def told(self, before, after, now):
+        from .group_projects import describe
+
+        keys = [k for k in dict.fromkeys([*before, *after]) if self._plain(before.get(k)) != self._plain(after.get(k))]
+        if keys:
+            was, is_ = ({k: kept.get(k) for k in keys} for kept in (before, after))
+            what, back = describe(was, is_)
+            yield what, {"was": was, "now": is_}, back
+
+    def undo(self, brain, how):
+        have = self.read(brain) or {}
+        if any(self._plain(have.get(k)) != self._plain(v) for k, v in how["now"].items()):
+            raise ActionError(CHANGED)
+        was = copy.deepcopy(how["was"])
+        for k, v in was.items():
+            if v and "nudged" in v and have.get(k) and have[k]["who"] == v["who"]:
+                v["nudged"] = have[k]["nudged"]  # that reminder did go
+        brain.group_projects.take_in(was)
 
 
 class TaughtSkills(Keyed):
@@ -1046,7 +1095,7 @@ KEPT = [
     ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), RevisionPlan(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), OwnCharacter(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TeamWork(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), ToolApps(), OwnCharacter(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("scam_job", lambda b: getattr(b, "scam_check", None), lambda k: f"started looking up what others say about {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
@@ -1172,6 +1221,12 @@ def _moved(brain, how):
     if left or gone:
         n = len(there) - len(left)
         return f"{n} {'is' if n == 1 else 'are'} back. " + (f"{left[0]}{f', and {len(left) - 1} more stayed too' if len(left) > 1 else ''}. " if left else "") + (f"{gone} {'is' if gone == 1 else 'are'} not there any more." if gone else "")
+
+
+def _slate(brain):
+    if not brain.clean_slate:
+        raise ActionError("The clean slate protocol is switched off in my settings.")
+    return brain.clean_slate
 
 
 def _look(brain, how):
@@ -1359,6 +1414,12 @@ def _privacy(brain, how):
     return brain.privacy.undo(how)
 
 
+def _wifi_name(brain, how):
+    if not brain.wifi:
+        raise ActionError("Looking round your Wi-Fi is switched off in my settings.")
+    return brain.wifi.undo(how)
+
+
 def _inbox(brain):
     if not brain.inbox:
         raise ActionError("Sorting your inbox is switched off in my settings. They are in the folder I put them in.")
@@ -1383,11 +1444,19 @@ def _repair(brain, how):
     return brain.actions.repairs.undo(how)
 
 
+def _mods(brain):
+    if not getattr(brain, "mods", None):
+        raise ActionError("Mods are switched off in my settings, so I can't take that one out.")
+    return brain.mods
+
+
 HOW = {
     **{k.name: k.undo for k in KEPT},
     "held_place": lambda b, h: b.workspaces.held.undo(h["id"]),
+    "clean_slate": lambda b, h: _slate(b).undo(h),
     "tabs": lambda b, h: b.tab_cleaner.undo(h["id"]),
     "game_tuner": lambda b, h: _tuner(b).put_back(h["id"]),
+    "mods": lambda b, h: _mods(b).undo(h["id"]),
     "privacy": _privacy,
     "pc_change": lambda b, h: _changed(b).undo(h),
     "new_pc": _new_pc,
@@ -1398,6 +1467,7 @@ HOW = {
     "downloads": lambda b, h: b.downloads.undo(h),
     "versions": lambda b, h: b.versions.undo(h),
     "backups": lambda b, h: b.backups.undo(h),
+    "wifi_name": _wifi_name,
     "inbox": lambda b, h: _inbox(b).undo(h),
     "restore_recording": lambda b, h: b.recordings.files.undo(h),
     "edit_media": undo_edit,
@@ -1420,7 +1490,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

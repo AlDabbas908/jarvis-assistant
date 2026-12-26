@@ -64,7 +64,9 @@ class Microphone:
         self.heard_anything = False  # a real microphone is never quite silent, but one macOS keeps from us is
         self._sound_at = time.monotonic()
         self.silences = 0  # how often it gave nothing for a second or more and then went on by itself (see mic_watch.py)
-        self.aside = None  # while set, what is said goes to this function and nowhere else (hold_key.py)
+        self.room = None   # hears the room itself, whoever is not to be heard by him (room_ears.py). It looks at the user's own mute
+        self.name_only = None  # hears all there is while his ears are shut because a friend talks, for "Hey Jarvis" and nothing else (walkie.py)
+        self.aside = None  # while set, what is said goes to this function and nowhere else (hold_key.py, walkie.py)
         self._opening = threading.RLock()
         self._stream = None
         try:
@@ -150,6 +152,15 @@ class Microphone:
             except Exception as e:  # better to hear him too than nothing
                 self.clean = None
                 print(f"[voice] stopped taking his own voice out of the microphone ({e.__class__.__name__}: {e}).")
+        room = self.room
+        if room:
+            try:
+                room(frame.copy())
+            except Exception:
+                pass
+        name_only = self.name_only
+        if name_only:
+            name_only(frame.copy())
         if self.muted():
             frame[:] = 0
         else:

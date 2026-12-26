@@ -330,8 +330,18 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
   next start, "switch back" returns to your choice, and "always be Jarvis" makes him the usual one again. In a try with four made-up voices
   "Hey Friday" was heard four times and "Hey Ultron" three. Jarvis's entrance is not played when one of the others is there from the start.
 - **Voice.** Twelve, British and American; each can be heard before you take it. "Use Emma's voice", "try another voice", "use an American
-  voice", "which voices do you have?", "go back to your usual voice". "Is there a way to change your voice?" tells you all this. He can't
-  speak in a recorded or copied voice, yours or anyone else's, and says so.
+  voice", "which voices do you have?", "go back to your usual voice". "Is there a way to change your voice?" tells you all this.
+- **A voice of your own.** "Record a voice for you": he shows five lines, you read them aloud, and he speaks in that voice from then on, also
+  after a restart. "Use your usual voice" goes back, "use my recorded voice" returns, "delete my recorded voice" ends it.
+  - Live only. He takes no recordings or clips, nothing from the phone or the other computer, the lines are picked at random, the first says
+    that it is the reader's own voice, and one person has to read them all. That keeps other people's voices out. It isn't a lock.
+  - What is kept is 1024 numbers (`workspace/.jarvis_recorded_voice.npz`), not the sound. They stay on that computer and are never sent.
+    In a Discord call he uses his own voice, so that nobody takes him for you.
+  - It is an extra. Nothing of it comes with him, with an update or with the setup: he says what it takes and downloads it only at your yes.
+    That is about 2 GB, once, and about 2 GB of memory for as long as it is his voice. In any other voice it uses none.
+  - ZONOS3-Mini speaks it, run by llama.cpp on the processor. Windows, and Macs with Apple's own chips. Not Macs with Intel's.
+  - Measured on four cores with no graphics card: a sentence starts after 0.4 to 1.2 seconds, a very short one after up to 2.6 the first time.
+    Two volunteers' voices from an open collection came out word for word in 26 of 26 lines. Not tried yet: Windows, a Mac, a real microphone.
 - **Pace.** "Talk a bit slower", "talk faster", "set your pace to 1.3".
 - **Colour.** Seventeen, or any other from the colour picker. "Always be violet", "keep this colour". "Go violet" alone still lasts until he starts again.
 - **What keeps saying Jarvis:** his window's title and icon, his folders and files, and the small strip on the lock screen.
@@ -369,3 +379,29 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
   adds a useful heads-up. Dry humour turns up in about one reply in five
   (`personality.humour: 0.2`), never on serious topics. Witty stock lines start with `~` in
   `jarvis/personality.py`.
+
+## The doorbell, with headphones on
+
+With a headset on you hear neither the door nor someone calling you. Ask him to listen, and he says so in your ear, also in the middle of a game.
+
+| Say | What happens |
+|---|---|
+| "Tell me if the doorbell rings", "listen out for the door" | He listens from then on, until you say stop |
+| "Tell me if someone calls my name", "listen out for my name" | The same, for the first word of `user_real_name` |
+| "Listen for the name Moe" | Another name you go by |
+| "Learn my doorbell" | Ring it twice within two minutes. He knows yours from then on, and tells you if he can't hear it |
+| "That wasn't the doorbell" | He leaves that sound alone |
+| "Did the doorbell ring?", "are you listening for the doorbell?" | He tells you |
+| "Stop listening for my name", "stop listening to the room" | He stops. So does a click on **Room ears on** on his screen |
+
+**He hears through your headset's microphone**, and many of those take out all that isn't a voice, as NVIDIA Broadcast does. Then he hears no bell
+either. "Learn my doorbell" shows that at once: if he says he heard nothing, turn the noise removal off. He doesn't listen while the microphone is
+muted, or while your sound is on a speaker you named under `sound:`.
+
+**It all happens on this computer**, on the processor, and only when there is something to hear. No sound is kept or sent, and nothing said in the room
+becomes words. He keeps the names you gave him, and a row of numbers for your doorbell. It is off until you ask.
+
+**How well it does**, measured on recordings (`tools/doorbell/train.py`), not yet in a real home: he heard about 3 in 4 doorbells that were new to him and
+95% of those he had been taught. He took 7 of 1,000 household and outdoor sounds for a bell, church bells and alarm clocks above all, and nothing in 52
+minutes of talk. A name is harder. Called in the same room he hears about 8 in 10, from another room 1 in 4 to a half, and he never made one up in half
+an hour of talk. Names that are also English ones do best, and Yousef and Khaled he mostly misses.

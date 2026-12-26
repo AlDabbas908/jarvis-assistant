@@ -5,7 +5,7 @@
 --keep    move what belongs to the user (their vaults, notes, routines, and whatever he made for them) to Documents first
 --tools   also remove Codex and Claude Code with their sign-ins, but only what his setup put on this computer itself
 
-He keeps everything he has in his own folder, but for a sign-in to GitHub and the token of his Discord bot, which are deleted here. So with that folder and his icon gone nothing of him is left. Nothing here deletes anything of the user's:
+He keeps everything he has in his own folder, but for a sign-in to GitHub and the token of his Discord bot, which are deleted here. So with that folder and his icon gone nothing of him is left, but for the apps he made of little tools: those are the user's, and open without him. Nothing here deletes anything of the user's:
 if it can't all be moved, this ends with an error, and the uninstaller then leaves his folder as it is.
 """
 from __future__ import annotations
@@ -23,7 +23,7 @@ from . import release
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
 # What he keeps for them under names of his own, and what each is called in their Documents.
 KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
-    "memory": "what he knew about me", "corrections": "what I corrected him on", "taste": "how I like things written", "trackers": "what he tracked for me", "shown": "jobs I showed him", "repeats": "jobs he repeated",
+    "memory": "what he knew about me", "corrections": "what I corrected him on", "taste": "how I like things written", "trackers": "what he tracked for me", "group_projects": "my group projects", "shown": "jobs I showed him", "repeats": "jobs he repeated",
     "reminders": "my reminders", "trips": "my trips", "designs": "what he designed for me", "setups": "my computers' apps and settings"}.items()}
 KEPT_FOR_THEM["workspace/versions"] = "Older file versions"
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.

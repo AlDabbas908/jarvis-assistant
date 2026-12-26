@@ -1,5 +1,6 @@
 """Made-up screenshots, an in-memory reader and a stand-in opener. No screen, Pictures folder or OCR service."""
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ import pytest
 from jarvis import downloads_fs as fs, screenshot_reader, screenshot_words as words, version_fs
 from jarvis.conversation import hidden
 from jarvis.deeds import Deeds
-from jarvis.screenshot_brain import ASK, UNAVAILABLE, Screenshots
+from jarvis.screenshot_brain import ASK, COVERED, UNAVAILABLE, Screenshots
 
 
 @pytest.fixture
@@ -55,7 +56,7 @@ def test_consent_is_local_explicit_and_survives_restart(desk):
     d = desk
     assert not d.s.store.path.exists()
     assert d.s.poll() == "" and not d.scans
-    assert d.say("find the screenshot about the bus") == ASK
+    assert d.say("sort my screenshots") == ASK
     assert d.b.actions.pending.themselves and not d.scans
     d.say("what time is it")
     d.say("yes")
@@ -64,7 +65,7 @@ def test_consent_is_local_explicit_and_survives_restart(desk):
     assert d.restart().since == d.s.since
     assert "stopped" in d.say("stop sorting my screenshots")
     assert not d.restart().since
-    assert not d.scans and not d.reads
+    assert not d.reads
 
 
 @pytest.mark.parametrize("said", ["take a screenshot", "find my latest screenshot", "sort my Downloads", "sort my pictures",
@@ -406,3 +407,258 @@ def test_mac_bridge_uses_native_options_and_recognized_lines(monkeypatch):
     monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSData=SimpleNamespace(dataWithBytes_length_=lambda data, n: data[:n]),
                                                                   NSDictionary=SimpleNamespace(dictionary=lambda: native_options)))
     assert screenshot_reader._vision(b"image") == "Bus times\nChrome File Edit View\nLine 12"
+
+
+# --- searching them where they are, without sorting ---
+
+def aged(path, seconds):
+    import os
+    at = time.time() - seconds
+    os.utime(path, (at, at))
+    return path
+
+
+def drain(d, most=20):
+    return [line for _ in range(most) if (line := d.s.look())]
+
+
+def test_finds_old_ones_without_moving_them(desk):
+    d = desk
+    bus = aged(d.make(1, "Bus times, line 12"), 9000)
+    aged(d.make(2, "Chicken pasta recipe"), 500)
+    (d.root / "Trip").mkdir()
+    aged(d.make(3, "Hotel in Petra"), 700).rename(d.root / "Trip" / "Screenshot (3).png")
+    (d.root / "Holiday.png").write_text("holiday")
+    said = d.say("find the screenshot with the bus times")
+    assert "your 3 screenshots" in said and "Nothing is moved" in said and d.b.actions.pending.themselves
+    assert not d.s.look() and not d.reads
+    assert "I'll tell you" in d.say("yes")
+    line, = drain(d)
+    assert line.startswith("I've found")
+    assert d.reads == [b"Chicken pasta recipe", b"Hotel in Petra", b"Bus times, line 12"]  # the newest first, and each only once
+    assert d.say("show me that screenshot") == "Shall I open that screenshot?" and bus.name in d.s.card["text"]
+    assert d.say("yes").startswith("Opening") and d.opened == [str(bus)]
+    assert bus.exists() and not d.s.since and not d.s.store.tickets()
+    d.restart()
+    assert "open" in d.say("do I have a screenshot of the hotel in Petra?") and not drain(d) and len(d.reads) == 3
+    assert "haven't renamed" in d.say("what was that called before?")
+
+
+def test_a_new_one_is_read_too_and_none_matching_is_said_once(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    d.say("find the screenshot about giraffes")
+    d.say("yes")
+    assert drain(d) == ["I've read all your screenshots, and none of them matches."]
+    aged(d.make(2, "A tall giraffe"), 50)
+    assert "is one I haven't read" in d.say("find the screenshot about giraffes")
+    assert drain(d)[0].startswith("I've found")
+
+
+def test_stopping_and_deleting(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    aged(d.make(2, "School lunch"), 90)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    keys = {r["text"]: r["ticket"] for r in d.s.store.entries()}
+    d.s.forget([keys["Bus times"]])
+    d.s.seen = None
+    assert not drain(d) and len(d.reads) == 2 and [r["text"] for r in d.s.store.entries()] == ["School lunch"]
+    d.s.forget()
+    assert not d.s.looking and not drain(d) and not d.s.rows()
+    assert "Shall I" in d.say("find the screenshot about lunch")
+    d.say("yes")
+    drain(d)
+    left = d.s.store.entries()[0]["ticket"]
+    d.s.forget([left])
+    assert "forgotten" in d.say("stop reading my screenshots")
+    assert not d.s.rows() and len(list(d.root.iterdir())) == 2
+    d.s = d.restart()
+    assert not d.s.looking
+    before = len(d.reads)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    d.on()
+    assert "1 older" in d.say("sort my old screenshots too")  # one of the two was deleted from the list by hand, so it stays out for good
+    assert len(d.reads) == before + 1 and len(d.s.rows()) == 1
+
+
+def test_a_secret_is_found_but_never_kept(desk):
+    d = desk
+    aged(d.make(1, "Netflix password\nblue flower"), 100)
+    aged(d.make(2, "Bus times"), 90)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    said = d.say("find the screenshot with my Netflix password")
+    assert "can't tell which" in said and "Password (Screenshot (1).png)" in d.s.card["text"] and "Bus" not in d.s.card["text"]
+    assert b"blue flower" not in d.s.store.path.read_bytes()
+    assert "couldn't find" in d.say("find the screenshot with the zebra")
+
+
+def test_nothing_is_put_up_or_opened_while_the_screen_is_shared(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    assert "open" in d.say("find the screenshot with the bus times")
+    d.b.screen_share = SimpleNamespace(on=True, handle=lambda *a, **k: None, ears=True)
+    assert d.s.covered()
+    assert d.b.actions.pending.run() == COVERED and not d.opened
+    d.s._clear()
+    assert d.s.handle("find the screenshot with the bus times") == COVERED and not d.s.card
+
+
+def test_a_password_app_in_front_is_never_read(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    d.s.app = lambda: "1Password"
+    aged(d.make(2, "My vault"), 5)
+    d.clock[0] = datetime.now()
+    drain(d)
+    d.clock[0] += timedelta(minutes=5)
+    d.s.seen = None
+    assert not drain(d) and d.reads == [b"Bus times"]
+
+
+def test_reading_waits_for_a_game_and_gives_up_without_a_text_reader(desk):
+    d = desk
+    for n in range(4):
+        aged(d.make(n, "Bus times"), 100 + n)
+    d.b.gaming = SimpleNamespace(playing="A game")
+    d.say("find the screenshot with the bus times")
+    assert "out of the game" in d.say("yes") and not drain(d)
+    d.b.gaming.playing = ""
+    def broken(data):
+        raise ValueError("no text reader")
+    d.s.read = broken
+    line, = drain(d)
+    assert "text reader isn't working" in line and not d.s.rows()
+
+
+def test_sorting_and_searching_side_by_side(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    d.say("search my screenshots")
+    d.say("yes")
+    drain(d)
+    said = "sort my screenshots"
+    d.say(said)
+    assert "1 already there" in d.say("yes")
+    d.clock[0] = datetime.now() + timedelta(seconds=5)
+    new = d.make(2, "School timetable")
+    d.s.seen = None
+    drain(d)
+    d.s.poll()
+    d.s.poll()
+    drain(d)
+    assert not new.exists() and len(d.reads) == 2 and len(d.s.store.entries()) == 2
+    d.say("sort my old screenshots too")
+    d.say("yes")
+    lines = [line for _ in range(4) if (line := d.s.poll())]
+    assert len(lines) == 1 and "sorted 1 older screenshot." in lines[0]
+    d.s.seen = None
+    drain(d)
+    assert len(d.s.store.entries()) == 2 and len(d.reads) == 3
+    assert "stopped sorting" in d.say("stop sorting my screenshots") and d.s.looking
+    assert "open" in d.say("find the screenshot with the bus times")
+
+
+def test_older_ones_that_cannot_be_moved_are_counted(desk, monkeypatch):
+    d = desk
+    aged(d.make(1, "Bus times"), 100)
+    aged(d.make(2, "Hotel"), 100)
+    d.on()
+    d.say("sort my old screenshots too")
+    d.say("yes")
+    monkeypatch.setattr(fs, "available", lambda p: (_ for _ in ()).throw(OSError("in use")) if "(2)" in p.name else None)
+    line, = [line for _ in range(12) if (line := d.s.poll())]
+    assert "sorted 1 older" in line and "left 1 where it was" in line
+
+
+@pytest.mark.parametrize("said,what", [
+    ("do I have a screenshot of the bus times?", "the bus times"), ("which screenshot has the Wi-Fi password", "the wi-fi password"),
+    ("search my screenshots for chicken pasta", "chicken pasta"), ("find the bus times in my screenshots", "the bus times"),
+    ("find my old screenshots about Petra", "petra"), ("where's the screenshot I took of the recipe", "the recipe"),
+    ("Can you find the screenshot that mentions Omar please?", "omar"), ("find the screenshot of the recipe and open it", "the recipe"),
+])
+def test_ways_to_ask(said, what):
+    assert words.command(said) == ("find", what)
+
+
+@pytest.mark.parametrize("said", ["find the screenshot of the recipe and send it to Omar", "take a screenshot of the recipe",
+                                  "delete the screenshot of the recipe", "find my screenshots", "show me that screenshot"])
+def test_not_for_searching(desk, said):
+    assert desk.s.handle(said) is None and not desk.reads
+
+
+def test_short_words_must_be_right_and_a_misreading_is_forgiven():
+    now = datetime(2026, 12, 26)
+    def row(n, text):
+        return {"ticket": str(n), "at": now.timestamp() - n, "name": "", "text": text}
+    items = [row(1, "but us bug"), row(2, "the bus to town"), row(3, "Chemlstry homework")]
+    assert words.matches("the bus", items, now) == ["2"]
+    assert words.matches("chemistry homework", items, now) == ["3"]
+    assert words.matches("the", items, now) == []
+
+
+def test_a_thousand_screenshots_are_searched_quickly():
+    import random
+    rng, now = random.Random(1), datetime(2026, 12, 26)
+    vocabulary = ["".join(rng.choices("abcdefghijklmnoprstuvw", k=rng.randint(3, 10))) for _ in range(20000)]
+    items = [{"ticket": str(n), "at": n, "name": "", "text": " ".join(rng.choices(vocabulary, k=300))} for n in range(1000)]
+    items[7]["text"] += " chemistry timetable"
+    began = time.process_time()
+    assert words.matches("chemistry timetable", items, now)[0] == "7"
+    assert time.process_time() - began < 2
+
+
+def test_what_cannot_be_read_ends_and_does_not_stop_the_rest_after_a_restart(desk):
+    d = desk
+    aged(d.make(9, "Bus times"), 50)
+    def read(data):
+        if data == b"broken":
+            raise ValueError("not a picture")
+        return data.decode()
+    d.s.read = read
+    for n in range(4):
+        aged(d.make(n, "broken"), 100 + n)
+    aged(d.make(5, ""), 200)
+    d.say("find the screenshot with a zebra")
+    d.say("yes")
+    assert drain(d) == ["I've read all your screenshots, and none of them matches. There were 5 I couldn't read."]
+    d.restart().read = read
+    assert not drain(d) and not d.s.unable
+    aged(d.make(6, "Dentist"), 20)
+    drain(d)
+    assert "open" in d.say("find the screenshot with the dentist")
+
+
+def test_the_found_one_is_shown_once_and_a_date_that_cannot_be_is_said(desk):
+    d = desk
+    aged(d.make(1, "Bus times"), 50)
+    assert "date" in d.say("find the screenshot of the bus from 99999999999 days ago")
+    d.say("find the screenshot of the bus times")
+    d.say("yes")
+    drain(d)
+    assert "open" in d.say("show me that screenshot")
+    assert d.s.handle("show me that screenshot") is None
+
+
+@pytest.mark.parametrize("raw,secret", [
+    ("Kennwort\nSommerregen", "Sommerregen"), ("Senha\ngirassol", "girassol"), ("Wachtwoord zonnebloem", "zonnebloem"), ("Пароль\nподсолнух", "подсолнух"),
+    ("密码 qwertyui", "qwertyui"), ("Şifre papatya", "papatya"), ("SSID Home\nKey sunflower-garden", "sunflower"), ("Sign in\nUsername moh\nBlueGiraffe!", "BlueGiraffe"),
+    ("Email\n••••••••\nBlueGiraffe!", "BlueGiraffe"), ("my login for school\nBlueGiraffe!", "BlueGiraffe"), ("Backup words\n1 apple 2 river", "river"), ("Sicherheitscode Sonne", "Sonne")])
+def test_secrets_in_old_pictures_with_other_labels(raw, secret):
+    assert secret.casefold() not in " ".join(words.describe(raw, "")).casefold()
+
+
+def test_a_sign_in_button_on_a_page_is_no_secret():
+    assert "chicken" in words.describe("Chicken recipes\nSign in  Subscribe", "")[2].casefold()

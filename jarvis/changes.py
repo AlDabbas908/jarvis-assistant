@@ -47,7 +47,7 @@ FORK_SECONDS = 120
 TOLD = "OFFER.json"              # where the model says what it did
 ALWAYS = ("tests/test_guide.py", "tests/test_together.py")
 _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURITY|LICENSE|NOTICE|CODEOWNERS)(?:\.\w+)?$|(?:requirements[\w.-]*\.txt|release\.json|project_links\.yaml|\.git\w+)$|[^/]+\.(?:bat|command|sh|ps1|toml|cfg|ini)$|"
-                      r"tests/conftest\.py$|jarvis/(?:updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|discord_call|discord_voice|phone_button|phone_car|phone_watch|other_computer|hud/__init__|known|pipeline_files|tricks|shown|friends|friend_talk|friend_tricks|friend_plans|friend_help|cloud|reactions|hand_in|fixes|faults|fix_rules|fix_guard|repairs|fix_pc|fix_windows|fix_mac|rehearsal|trials|self_test|gadgets|gadget_page|rewind|rewind_eyes|guard|guard_camera|scan|backups|backup_places|backup_store|scan|app_catalogue|app_installer|app_manager|app_running|changed_back|game_settings|new_pc|new_pc_settings|privacy_sweep|privacy_switches|mac/privacy|scam_check|scam_facts|scam_files)(?:\.py$|/)|jarvis/(?:toddle_hand_in|hud/static/gadgets)\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
+                      r"tests/conftest\.py$|jarvis/(?:handwriting|recorded_voice|voice_recording|voice_worker|group_projects|own_port|updates|release_updates|release|supervisor|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|discord_call|discord_voice|phone_button|phone_car|phone_watch|phone_remote|phone_hands|own_hand|other_computer|hud/__init__|known|pipeline_files|tricks|shown|friends|friend_talk|friend_tricks|friend_plans|friend_help|friend_line|friend_beam|watch_together|walkie|watch_step|watch_players|game_server|minecraft_files|minecraft_keeper|cloud|reactions|busy_replies|hand_in|fixes|faults|fix_rules|fix_guard|repairs|fix_pc|fix_windows|fix_mac|rehearsal|trials|self_test|gadgets|gadget_page|gadget_apps|app_page|app_face|rewind|rewind_eyes|screen_share|quiet_hours|guard|guard_camera|scan|backups|clean_slate|clean_junk|backup_places|backup_store|scan|app_catalogue|app_installer|app_manager|app_running|mods|mod_sites|mod_games|mod_files|changed_back|game_settings|new_pc|new_pc_settings|privacy_sweep|privacy_switches|mac/privacy|wifi_devices|wifi_look|wifi_names|scam_check|scam_facts|scam_files)(?:\.py$|/)|jarvis/(?:toddle_hand_in|hud/static/gadgets)\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
 _TEXT = {".py", ".js", ".css", ".html", ".yaml", ".yml", ".md", ".json", ".txt", ".svg"}
 
 _SELF = r"(?:yourself|you|jarvis|your(?: own)? (?:code|program(?:ming)?|source(?: code)?))"
@@ -349,7 +349,7 @@ class Changes(Background):
             " You'd have to sign in to GitHub before it goes." if self.reports.github and self.reports.github.available else ""
         if not account and not self._can_offer():
             self._wish = None
-            self.reports._finish(Draft("suggestion"))
+            self.reports._finish(Draft("suggestion", sure=True))
             return "I can't offer changes from this version of me, but I can pass it on as an idea. " + self.reports._told(wish.splitlines()[0])
         return (f"I can try that in a copy of myself, {self.user}, and test it. The one you're using stays as it is. It may take half an hour, and uses your {self.service()} plan. "
                 f"Then I show you what I'd offer to the people who make me, on GitHub, and nothing goes without another yes.{account} Shall I start?")
@@ -367,7 +367,7 @@ class Changes(Background):
         return f"I'm on it, {self.user}. Carry on as usual. I'll tell you when there's something to see."
 
     def _as_idea(self, wish: str, summary: str = "") -> str:
-        self.reports._finish(Draft("suggestion"))
+        self.reports._finish(Draft("suggestion", sure=True))
         return self.reports._told(summary or wish.splitlines()[0])
 
     def _state(self) -> str:

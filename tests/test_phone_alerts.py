@@ -258,6 +258,12 @@ def test_here_it_is_said_and_the_phone_stays_quiet(out):
     assert out.sent() == [] and out.room.said == ["Time's up, sir."]
 
 
+def test_one_they_are_waiting_for_buzzes_the_phone_while_they_are_here(out):
+    out.idle = 20.0
+    out.announce("Your match is ready, sir.", buzz=True)
+    assert out.sent() == ["Your match is ready, sir."] and out.room.said == ["Your match is ready, sir."]
+
+
 def test_an_alarm_sounds_here_too(out):
     out.announce("It's 7:00 AM, sir. This is your alarm.", alarm=True)
     until(lambda: len(out.room.said) == jmain.ALARM_TIMES)

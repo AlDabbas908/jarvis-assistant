@@ -110,6 +110,7 @@ def test_understood(text, kind, days):
 
 
 @pytest.mark.parametrize("text", [
+    "I was fine yesterday", "the weather was fine yesterday", "my printer was fine yesterday", "the printer worked yesterday",
     "What changed?", "what changed in my essay since yesterday", "it was fine yesterday", "my day was fine yesterday", "What did you change today?", "why is my PC slow?",
     "my PC was fine", "Install OBS", "update all my apps", "what's new in this version", "my computer science IA was fine yesterday", "my pc was fine until omar broke it",
     "did omar update you yesterday", "what changed in my revision plan", "my pc was stolen yesterday", "update windows", "my game was yesterday", "what was added to my calendar yesterday",

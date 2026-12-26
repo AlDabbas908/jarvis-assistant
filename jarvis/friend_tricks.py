@@ -2,7 +2,7 @@
 and what Omar's Jarvis sends is brought up at a good moment, with what it does and whether to add it.
 
 What travels is exactly what a file would hold (pipeline_files.py, tricks.py), so the same rules keep the private things in and the harmful
-ones out. It is checked when it comes and again before it is offered. Nothing is added without the user's yes, and a friend can't have
+ones out. An app made of a little tool comes the same way (app_page.py). It is checked when it comes and again before it is offered. Nothing is added without the user's yes, and a friend can't have
 more than a few waiting, or be heard more than a few times a day.
 
 Kept in workspace/.jarvis_friend_tricks.json: what came and isn't settled, for a month at most.
@@ -27,6 +27,13 @@ KEEP = timedelta(days=30)
 
 def _check(body: dict) -> dict:
     """The trick with only what counts, whatever else their program put in, or NotThis."""
+    if "jarvis_app" in body:
+        from . import app_page
+
+        try:
+            return app_page.body(*app_page.checked(body))
+        except app_page.NotAnApp as e:
+            raise NotThis(str(e)) from None
     if "jarvis_trick" in body:
         from . import tricks
 
@@ -34,6 +41,10 @@ def _check(body: dict) -> dict:
         return {"jarvis_trick": 1, "name": t.name, "programs": t.programs, "steps": t.moves}
     name, say, steps = check(body)
     return {"jarvis_pipeline": 1, "name": name, "say": say, "steps": steps}
+
+
+def _kind(body) -> str:
+    return "an app" if isinstance(body, dict) and "jarvis_app" in body else "a trick"
 
 
 class FriendTricks:
@@ -115,24 +126,25 @@ class FriendTricks:
                 return f"{e} {instead()}"
             return f"Sent, {self.talk.user}. {friend['name']} gets to see what it does before adding it." if friend["sure"] else \
                 f"It goes as soon as {friend['name']} has used your invitation, {self.talk.user}."
-        return self.talk._question(f"Shall I send {name} to {whose}?", go, f"Sending the trick {name} to {whose}.", to=whose, words=name)
+        return self.talk._question(f"Shall I send {name} to {whose}?", go, f"Sending {name if name.startswith('your ') else f'the trick {name}'} to {whose}.", to=whose, words=name)
 
     # ---------- receiving ----------
     def _arrived(self, friend: dict, body: dict):
         """From the letterbox: only put down. Raises OSError if that fails, and it comes again."""
         now, id = self.talk.now(), friend["id"]
         try:
+            kind = _kind(body)
             body = _check(body)
         except NotThis:
             if self._may_tell(id, now):
-                self.talk._note(f"{friend['name']}'s Jarvis sent me a trick, {self.talk.user}, but I won't take it. It could do more than it says, or one of us needs the newest version.")
+                self.talk._note(f"{friend['name']}'s Jarvis sent me {kind}, {self.talk.user}, but I won't take it. It could do more than it says, or one of us needs the newest version.")
             return
         with self._lock:
             waiting = self._waiting()
             theirs = [c for c in waiting if c["from"] == id]
             if any(c["body"] == body for c in theirs):
                 return
-            again = [c for c in theirs if c["name"] == body["name"]]  # a newer one takes its place
+            again = [c for c in theirs if c["name"] == body["name"] and _kind(c["body"]) == kind]  # a newer one takes its place
             if not again and len(theirs) >= MOST_WAITING:
                 old = next((c for c in theirs if c["told"]), None)
                 if old is None:
@@ -160,7 +172,7 @@ class FriendTricks:
                 continue
             said, card, yes = found
             name = self.talk.friends.get(c["from"])["name"]
-            said = f"{name}'s Jarvis sent you a trick, {self.talk.user}. {unkept(said)}"
+            said = f"{name}'s Jarvis sent you {_kind(c['body'])}, {self.talk.user}. {unkept(said)}"
             return said, (lambda c=c, said=said, card=card, yes=yes: self._ask(c, said, card, yes)) if yes else None, lambda c=c, over=not yes: self._heard(c, over)
         return None
 
@@ -186,7 +198,7 @@ class FriendTricks:
         def no() -> str:
             self._drop(c)
             return f"Then I've left it out, {self.talk.user}."
-        self.talk._question(said, yes, "Adding a trick a friend sent.", refused=no)
+        self.talk._question(said, yes, f"Adding {_kind(c['body'])} a friend sent.", refused=no)
 
     def _heard(self, c: dict, over: bool):
         self._may_tell(c["from"], self.talk.now())
@@ -196,14 +208,14 @@ class FriendTricks:
                 self.came = [x for x in self.came if x is not c]
             self._keep()
 
-    def asked_for(self, name: str = "", who: str = ""):
-        """ "Add the trick Omar sent me": (what to say, a card, what a yes does) for the newest that fits, or None."""
+    def asked_for(self, name: str = "", who: str = "", apps: bool = False):
+        """ "Add the trick Omar sent me": (what to say, a card, what a yes does) for the newest that fits, or None. apps: "the app Omar sent me"."""
         friend = self.talk.friends.find(who) if who else None
         if who and not friend:
             return None
         wanted = set(own_words(name)) - {"the", "a", "my", "new"}
         for c in reversed(self._waiting()):
-            if (not friend or c["from"] == friend["id"]) and wanted <= set(own_words(c["name"])):
+            if ("jarvis_app" in c["body"]) == apps and (not friend or c["from"] == friend["id"]) and wanted <= set(own_words(c["name"])):
                 found = self._offered(c)
                 if found:
                     with self._lock:

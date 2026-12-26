@@ -59,6 +59,11 @@ def system_named(path):
     return False
 
 
+def is_one(path):
+    """Whether a picture in a screenshot folder is a screenshot. On Windows the folder is for nothing else, so one the user renamed is too."""
+    return path.suffix.lower() in EXTENSIONS and (sys.platform == "win32" or system_named(path))
+
+
 def low_battery():
     try:
         import psutil

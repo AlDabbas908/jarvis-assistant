@@ -388,6 +388,9 @@ He builds it in a minute or two, and it comes up on his screen, working. It is k
 | "Go back to how it was" | The version before the last change. Say it again for the newer one |
 | "It doesn't work", "fix my grade calculator" | He mends it, with the error it stopped with. The card has a button for that when something went wrong |
 | "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for two days, with what was in it |
+| "Make it an app", "put my grade calculator on my desktop" | It gets an icon of its own, and opens in its own window without him. "Delete the grade calculator app" takes that away |
+| "Send it to Omar", "share my grade calculator" | Omar's Jarvis gets it if the two are connected. Otherwise it is a file in your Downloads, offered on WhatsApp, that opens in any browser |
+| "Add the app Omar sent me", "add the app I downloaded" | He reads it through, asks, tries it out, and then it is yours as well |
 
 - Claude Opus writes the tool, or ChatGPT when Claude can't answer. Before you see it he opens it out of sight in Chrome or Edge without internet and has it
   work out an example of its own. One that fails goes back to be put right, twice at most, and one that never works isn't kept. That catches a tool that is
@@ -396,7 +399,14 @@ He builds it in a minute or two, and it comes up on his screen, working. It is k
   code he read through may run in it. All it can do is ask him to keep what you type into it, up to 20,000 letters.
 - What is kept of what you type goes to no model. When you ask him to mend a tool, the error goes along, and an error can hold a word that you typed.
 - They can't fetch anything, so a currency converter asks you for the rate.
-- They work on his screen at the computer, not on the phone. Settings are under `little_tools:` in `config.yaml`.
+- An app can do no more than the tool could: the sealed frame is part of its page, and round it is a window with no way to the internet, in a browser of its own (Edge or Chrome) on
+  Windows and in a small window of its own on a Mac. On a Mac without Apple's command line tools it opens in Chrome or Edge. Apps are kept outside his folder and stay if you remove him.
+- The app and the tool on his screen each keep what you type for themselves; a new app starts with what is in the tool. When he changes the tool, the app changes with it the next time you open it.
+- An app sent as a file opens in the friend's ordinary browser. The tool in it is as closed in as ever, but what they type is kept in that browser, where other pages saved on
+  that computer could read it. The page says so. Added to their own Jarvis it gets a window and a place of its own.
+- What you typed never goes to a friend. If the tool itself names someone he knows, he says so before it goes.
+- Of what a friend sends he takes only its name and the tool's own code, reads that through as he does with a model's, and makes the page afresh.
+- They work on his screen at the computer, or as an app there, not on the phone. Settings are under `little_tools:` in `config.yaml`.
 
 ## The workshop
 

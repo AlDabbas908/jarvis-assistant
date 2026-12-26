@@ -29,7 +29,7 @@ RATE, WINDOW, HOP = 16000, 400, 160  # 25 ms of sound for each 10 ms
 WIDE, STEP = 45, 32                  # how many of those the model looks at, and how far it then moves on
 BLANK, START, UNKNOWN = 0, 1, 2      # tokens that aren't pieces of words
 PATHS = 4                            # how many readings of what was said are followed at once
-PUSH = 1.5                           # how much a reading gains for each piece of the name in it
+PUSH = 1.5                           # how much a reading gains for each piece of the name in it, unless it is told otherwise
 
 
 # ---------- sound to what the model was trained on ----------
@@ -136,9 +136,10 @@ class _Path:
 
 class Spotter:
     """Listens for any of `phrases`. It has the few things of openWakeWord's model that voice_in.WakeWord uses."""
+    push = PUSH
 
-    def __init__(self, phrases, folder: Path, threshold: float = 0.1):
-        """threshold: how sure it must be of the name on average, 0 to 1."""
+    def __init__(self, phrases, folder: Path, threshold: float = 0.1, push: float = PUSH):
+        """threshold: how sure it must be of the name on average, 0 to 1. push: how much a reading gains for each piece of the name in it."""
         import onnxruntime as ort
 
         at = fetch(folder)
@@ -150,7 +151,7 @@ class Spotter:
         self.names = [tuple(pieces(p, known)) for p in phrases]
         if not self.names or any(not n or UNKNOWN in n for n in self.names):
             raise ValueError(f"I can't listen for {', '.join(phrases)}")
-        self.threshold = threshold
+        self.threshold, self.push = threshold, push
         self._states = [i for i in self._encoder.get_inputs() if i.name != "x"]
         self._after: dict[tuple, np.ndarray] = {}  # what the decoder makes of two pieces, which are often the same two
         self.reset()
@@ -217,7 +218,7 @@ class Spotter:
                 new = _Path(p.said, score, p.sure, p.quiet + 1)
             else:
                 said = (*p.said, token)[-longest:]
-                score += PUSH * (self._part(said) - self._part(p.said))
+                score += self.push * (self._part(said) - self._part(p.said))
                 new = _Path(said, score, (*p.sure, float(np.exp(odds[i, token])))[-longest:], 0)
             old = kept.get(new.said)
             if old is None:

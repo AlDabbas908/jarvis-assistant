@@ -183,7 +183,7 @@ FIRST = r"""(() => {
   "use strict";
   const up = window.parent, tell = up.postMessage.bind(up), said = document.getElementById("kept").textContent, most = %MOST%;
   const gone = ["fetch", "XMLHttpRequest", "WebSocket", "WebSocketStream", "WebTransport", "EventSource", "Worker", "SharedWorker", "RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceTransport",
-    "RTCDtlsTransport", "open", "alert", "confirm", "prompt", "print", "PresentationRequest", "PaymentRequest", "Notification", "BroadcastChannel", "navigation", "speechSynthesis", "webkitSpeechRecognition", "SpeechRecognition", "postMessage"];
+    "RTCDtlsTransport", "open", "alert", "confirm", "prompt", "print", "PresentationRequest", "PaymentRequest", "Notification", "BroadcastChannel", "navigation", "speechSynthesis", "webkitSpeechRecognition", "SpeechRecognition", "webkit", "postMessage"];
   for (const name of gone) try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch { }
   try { Navigator.prototype.sendBeacon = undefined; } catch { }
   // What has a page or an address of its own is taken out as soon as it is put in. (Another script wouldn't run: the policy knows only these.)

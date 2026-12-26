@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 import urllib.error
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -203,6 +204,10 @@ class SelfTest:
     def _put_off(self):
         self._next = self.now() + AGAIN
 
+    def _new_place(self, name: str) -> Path:
+        """A folder that wasn't used before. Not named after the clock: on Windows it can stand still for 15 ms, and a second try is sooner than that."""
+        return self.folder / f"{name}-{uuid.uuid4().hex[:12]}"
+
     def _try(self, t: Trial, there: bool) -> dict:
         from .actions.pc import ActionError
         from .mac import NotAllowed
@@ -212,7 +217,7 @@ class SelfTest:
             return {"how": "unsure", "why": "there was no internet"}
         if t.key in self._hung and self._hung[t.key].is_alive():
             return {"how": "unsure", "why": "the last try still hasn't ended"}
-        place, out = self.folder / f"{t.key}-{time.monotonic_ns()}", {}
+        place, out = self._new_place(t.key), {}
 
         def go():
             try:
@@ -267,7 +272,7 @@ class SelfTest:
         while True:
             if not self._go_on():
                 return False
-            place = self.folder / f"copy-{time.monotonic_ns()}"  # on Windows the last one can't always be cleared at once
+            place = self._new_place("copy")  # on Windows the last one can't always be cleared at once
             place.mkdir(parents=True)
             put_settings(self.raw, place)
             code = self._ask_copy(place, copy, until)

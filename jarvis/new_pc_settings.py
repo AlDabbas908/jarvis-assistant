@@ -278,6 +278,8 @@ _A_NAME = re.compile(r"[^\W\d_](?:[^\W\d_]|['’-])*(?:\.? [^\W\d_](?:[^\W\d_]|[
 
 def his_fits(key: str, value) -> bool:
     """Whether one of his own settings may come from another computer with this value. Its own limits are checked by settings.py."""
+    if key == "voice.kokoro_voice" and value == "recorded":  # the recording stays where it was made
+        return False
     if key not in HIS_OWN or type(value) not in (bool, int, float, str):
         return False
     return type(value) is str and len(value) <= 40 and (not value or bool(_A_NAME.fullmatch(value))) if key in _WRITTEN else not isinstance(value, str) or len(value) <= 40

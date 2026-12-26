@@ -142,7 +142,8 @@ def test_the_wake_word_asks_for_her_too():
 def test_talk_of_the_day_that_woke_her_is_dropped():
     c = make("friday")
     assert c.overheard("Friday, we have a test") and c.overheard("Friday the shops are closed")
-    assert not any(c.overheard(t) for t in ("Friday, open Spotify", "Friday what's the time", "Hey Friday", "Jarvis, open Spotify", "Friday, switch to Jarvis"))
+    assert c.overheard("Friday, I'm at my cousin's")
+    assert not any(c.overheard(t) for t in ("Friday, I'm sharing my screen", "Friday, I'm done sharing", "Friday, open Spotify", "Friday what's the time", "Hey Friday", "Jarvis, open Spotify", "Friday, switch to Jarvis"))
 
 
 # ---------- nothing else changes ----------

@@ -1,15 +1,17 @@
 "use strict";
 /* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
-   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), dream, dream-building (a world he built, place.js), palace, palace-test (a memory palace, palace.js), globe, globe-news, heavens, heavens-find, heavens-station, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), dream, dream-building (a world he built, place.js), palace, palace-test (a memory palace, palace.js), globe, globe-news, heavens, heavens-find, heavens-station, planes, planes-none, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
    power, power-on, power-friday, power-on-friday (shut down, and started again with the button, power.js),
    week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
    sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
+   clean-slate (what it would do), fireworks (how it ends, fireworks.js),
    mission, mission-planning, mission-asking, mission-way, mission-town, mission-over (a mission's board, mission.js),
    stars (his notes as a sky), stars-lit, stars-song (with an answer from three of them),
    project, project-reading, preview, preview-drawing (a Claude project and an idea of it, project_room.py),
    friday (there), friday-talking, handover, handback, friday-pushed-out, friday-back, friday-shutdown,
    own, own-flame, own-crystal, own-swarm, own-galaxy, own-face (the one the user made up, in each look), own-talking, own-made, own-back, own-new-look, own-shutdown, own-figure, own-figure-shutdown,
    settings-own (its page),
+   insides, insides-run, insides-memory, insides-listening, insides-thinking, insides-table, insides-friday, insides-ultron (taken apart, insides.js),
    figure (on his feet), figure-talking, figure-thinking, figure-table, stand, sit,
    settings, settings-style, settings-privacy, settings-waiting (settings.js),
    replay, replay-held, replay-end (a clip he goes through after a match, replay.js),
@@ -51,6 +53,7 @@ const DEMO_WX = {
 };
 const DEMO_DAY = [["Chemistry HL", "Lab 2", -95, 60], ["Economics HL", "Room 14", -20, 60], ["Maths tutoring", "", 75, 60], ["Padel with Omar", "Court 3", 290, 90]]
   .map(([title, where, from, mins]) => { const at = Math.round(Date.now() / 3e5) * 3e5 + from * 6e4; return { title, where, start: new Date(at).toISOString(), end: new Date(at + mins * 6e4).toISOString(), all_day: false }; });
+const DEMO_PLANES = {"title": "Planes over Amman", "text": "Planes within 100 km of Amman, live.", "over": "Amman", "clock": "21:04", "late": false, "from": "adsb.lol", "reach": 100, "on": "a1", "towns": [["Jerusalem", -68.8, -20.7], ["Irbid", -9, 66.8], ["Nablus", -65.2, 29.6], ["Madaba", -14.2, -26.6], ["Mafraq", 24.8, 43.1]], "planes": [{"id": "a1", "name": "Royal Jordanian 164", "kind": "Boeing 787-8 Dreamliner", "from": "Istanbul", "to": "Amman", "where": "high in the north-west", "x": -9, "y": 11, "up": 8800, "speed": 690, "track": 152, "climb": -340, "turns": false, "say": "tell me about Royal Jordanian 164"}, {"id": "a2", "name": "Flydubai", "kind": "Boeing 737 MAX 8", "from": "Amman", "to": "Dubai", "where": "about halfway up in the south-east", "x": 17, "y": -13, "up": 8200, "speed": 640, "track": 128, "climb": 560, "turns": false, "say": "tell me about Flydubai"}, {"id": "a3", "name": "British Airways", "kind": "Airbus A320neo", "from": "London", "to": "Amman", "where": "low in the west", "x": -38, "y": 14, "up": 6700, "speed": 720, "track": 104, "climb": -420, "turns": false, "say": "tell me about British Airways"}, {"id": "a4", "name": "Etihad Airways 587", "kind": "Airbus A321", "from": "Abu Dhabi", "to": "Amman", "where": "42 kilometres away in the south-east", "x": 28, "y": -46, "up": 4300, "speed": 520, "track": 330, "climb": -380, "turns": false, "say": "tell me about Etihad Airways 587"}, {"id": "a5", "name": "Emirates 903", "kind": "Boeing 777-300ER", "from": "Dubai", "to": "Amman", "where": "71 kilometres away in the south-east", "x": 52, "y": -49, "up": 7900, "speed": 760, "track": 312, "climb": -450, "turns": false, "say": "tell me about Emirates 903"}, {"id": "a6", "name": "Qatar Airways 8371", "kind": "Boeing 777F", "from": "", "to": "", "where": "84 kilometres away in the north-east", "x": 61, "y": 58, "up": 11300, "speed": 880, "track": 295, "climb": 0, "turns": false, "say": "tell me about Qatar Airways 8371"}, {"id": "a7", "name": "Helicopter", "kind": "Black Hawk", "from": "", "to": "", "where": "19 kilometres away in the east", "x": 18, "y": 5, "up": 1500, "speed": 210, "track": 20, "climb": 0, "turns": true, "say": "tell me about Helicopter"}, {"id": "a8", "name": "Turkish Airlines 812", "kind": "Airbus A321neo", "from": "Istanbul", "to": "Amman", "where": "78 kilometres away in the north-west", "x": -34, "y": 70, "up": 9400, "speed": 800, "track": 158, "climb": -300, "turns": false, "say": "tell me about Turkish Airlines 812"}], "order": {"n": 0, "do": ""}};
 const DEMO_SKY = {"title": "Tonight's sky", "text": "", "lat": 31.9552, "lon": 35.945, "at": 1798052400, "look": {"way": 135.0, "high": null}, "facing": "south-east", "clock": "22:00", "over": "Amman", "bodies": [{"name": "Moon", "kind": "moon", "ra": 87.968, "dec": 27.411, "mag": -11.0, "lit": 0.998}, {"name": "Mercury", "kind": "planet", "ra": 266.183, "dec": -24.444, "mag": -0.9}, {"name": "Venus", "kind": "planet", "ra": 223.697, "dec": -13.293, "mag": -4.5}, {"name": "Mars", "kind": "planet", "ra": 160.984, "dec": 11.274, "mag": 0.0}, {"name": "Jupiter", "kind": "planet", "ra": 149.031, "dec": 13.529, "mag": -2.4}, {"name": "Saturn", "kind": "planet", "ra": 8.124, "dec": 0.796, "mag": 0.6}], "sun": [271.73, -23.43], "find": null, "rows": [{"name": "Moon", "where": "high in the east", "say": "where is the Moon"}, {"name": "Saturn", "where": "about halfway up in the south-west", "say": "where is Saturn"}, {"name": "Sirius", "where": "low in the south-east", "say": "where is the star Sirius"}, {"name": "Capella", "where": "high in the north-east", "say": "where is the star Capella"}, {"name": "Jupiter", "where": "from 22:30, in the east", "say": "where is Jupiter", "later": true}, {"name": "Mars", "where": "from 23:30, in the east", "say": "where is Mars", "later": true}, {"name": "Venus", "where": "from 04:40, in the east", "say": "where is Venus", "later": true}], "path": null, "n": 1};
 const DEMO_STATION = {"title": "The space station", "text": "", "lat": 31.9552, "lon": 35.945, "at": 1798603960, "look": {"way": 42.4, "high": 64.8}, "facing": "north-east", "clock": "07:12", "over": "Amman", "bodies": [{"name": "Moon", "kind": "moon", "ra": 179.021, "dec": -3.833, "mag": -11.0, "lit": 0.565}, {"name": "Mercury", "kind": "planet", "ra": 277.287, "dec": -24.862, "mag": -1.1}, {"name": "Venus", "kind": "planet", "ra": 229.79, "dec": -14.831, "mag": -4.5}, {"name": "Mars", "kind": "planet", "ra": 162.069, "dec": 11.071, "mag": -0.1}, {"name": "Jupiter", "kind": "planet", "ra": 148.761, "dec": 13.652, "mag": -2.4}, {"name": "Saturn", "kind": "planet", "ra": 8.283, "dec": 0.893, "mag": 0.6}], "sun": [278.8, -23.19], "find": null, "rows": [{"name": "Wed 30 Dec, 07:09", "where": "from the north-west to the south-east, 65° high"}, {"name": "Thu 31 Dec, 06:22", "where": "from the north to the east, 33° high"}, {"name": "Fri 1 Jan, 05:36", "where": "from the north-east to the east, 19° high"}, {"name": "Fri 1 Jan, 07:09", "where": "from the north-west to the south, 31° high"}, {"name": "Sat 2 Jan, 06:22", "where": "from the north-west to the south-east, 66° high"}], "path": {"line": [[321.03, 10.91], [322.0, 13.33], [323.21, 16.16], [324.76, 19.53], [326.82, 23.65], [329.7, 28.81], [334.01, 35.41], [341.12, 43.86], [354.42, 54.03], [21.83, 63.11], [63.38, 63.44], [91.92, 54.6], [105.77, 44.34], [113.11, 35.74], [117.54, 29.02]], "marks": [[321.03, 10.91, "07:09"], [42.44, 64.81, "07:12"], [117.54, 29.02, "07:14"]]}, "n": 2};
 const DEMO_TIME = [
@@ -125,7 +128,7 @@ const DEMO_REPLAY = { title: "Star Rally clip", kind: "replay", key: "replay-dem
 const demoReplay = (order) => demoStage({ panels: ["card"], card: { ...DEMO_REPLAY, order }, card_at: 0, card_count: 1 });
 function demoPictures(what, n) { if (what === "pick") demoStage({ panels: hud.stage.panels, card: { ...hud.stage.card, at: n }, card_at: 0, card_count: 1 }); }
 const step = (label, tool, state = "todo", more = {}) => ({ label, tool, state, note: "", moves: [], ...more });
-const demoStage = (more) => handle({ event: "stage", panels: [], sky: null, focus: null, centre: hud.stage.centre, colour: hud.stage.colour, form: hud.stage.form, faculty: null, task: hud.stage.task, card: hud.stage.card, view: hud.stage.view, ...more });
+const demoStage = (more) => handle({ event: "stage", panels: [], sky: null, focus: null, centre: hud.stage.centre, colour: hud.stage.colour, form: hud.stage.form, opened: hud.stage.opened, faculty: null, task: hud.stage.task, card: hud.stage.card, view: hud.stage.view, ...more });
 /* A made-up day, with everything on the wall. */
 const DEMO_WALL = () => ({ left: ["day", "weather"], middle: ["jobs"], right: ["messages", "music"], big: ["day", "messages"], words: true });
 const DEMO_MAIL = [["WhatsApp", "Omar", "", "Court 3 at six, I've booked it. Bring the other racket if you can find it", 4, 2], ["WhatsApp", "Physics group", "Sara", "Does anyone have the readings from the second run? Mine stop at 40 cm", 11, 6],
@@ -428,6 +431,11 @@ const SCENES = {
     SCENES.party();
     demoStage({ party: true, house: [{ name: "this PC", state: "on" }, { name: "Mac", state: "on" }, { name: "iPad", state: "on" }, { name: "iPhone", state: "asked" }] });
   },
+  sharing() {
+    SCENES.idle();
+    demoStage({ show: { cue: "sharing", line: "You're sharing your screen, so I've put names, messages and answers away.", still: ["The names on your browser's tabs and bookmarks, and on your taskbar",
+      "Files on your desktop, and anything inside a window that is open", "Chats inside your meeting app", "Pop-ups that apps such as Steam or Discord draw themselves, and a new private window for about a second"] }, card: null });
+  },
   guard() { SCENES.idle(); demoStage({ guard: { state: "asking", pin: true, voice: true, left: 20 } }); },
   "guard-watching"() { SCENES.idle(); demoStage({ guard: { state: "watching", pin: true, voice: false, left: 0 } }); },
   "guard-pin"() { SCENES.idle(); demoStage({ guard: { state: "set" } }); },
@@ -575,6 +583,12 @@ const SCENES = {
     SCENES.heavens({ look: { way: 135.9, high: 32.7 }, find: { name: "Sirius", ra: 101.29, dec: -16.72 } }, ["What's that bright star in the south-east?", "That's Sirius, about halfway up in the south-east. It's the brightest star in the night sky. If it's the one higher up, that's Rigel."]);
   },
   "heavens-station"() { SCENES.heavens(DEMO_STATION, ["When can I see the space station?", "You can next see the space station on Wednesday 30 December at 7:09 AM, for about 5 minutes. Look north-west. At its highest it's high in the north-east, and it leaves towards the south-east."]); },
+  /* What planes.py gives, with made-up places for the planes. */
+  planes(more = {}, said = ["What plane is that?", "That's probably Royal Jordanian 164, a Boeing 787-8 Dreamliner, from Istanbul to Amman. It's about halfway up in the north-west, about 8,800 metres up and coming down."]) {
+    heard(said[0]); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: said[1], model: "instant", seconds: 0 });
+    demoStage({ panels: ["card"], card: { ...DEMO_PLANES, kind: "planes", key: "planes", at: Date.now() / 1000, ...more }, card_at: 0, card_count: 1 });
+  },
+  "planes-none"() { SCENES.planes({ on: "", planes: [] }, ["Show me the planes above me", "I can't find any planes within 100 kilometres of Amman just now. Some don't broadcast where they are."]); },
   chess(more = {}) {
     heard("Bishop takes c6"); SCENES.ultron?.(); handle({ event: "state", state: "standby" }); setMic({ mode: "open", why: "follow-up" });
     handle({ event: "reply", text: "Pawn takes your bishop on c6. Bold. Bold is what people call mistakes.", model: "instant", seconds: 0, who: "Ultron" });
@@ -609,6 +623,16 @@ const SCENES = {
   "sunrise-snooze"() { SCENES.sunrise("sleep"); },
   "sunrise-up"() { SCENES.sunrise("up"); },
   "sunrise-late"() { SCENES.sunrise("", true); },
+  "clean-slate"() {
+    heard("Clean slate protocol"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" });
+    demoStage({ panels: ["card"], card: { title: "Clean slate protocol", kind: "tabs", text: "Say yes for all of it, no, “leave Word open”, “just the windows” or “leave my desktop alone”.\n\n**Closes**\n- `Biology notes in Word`\n- `Moles and molar mass in Chrome`\n- `Discord`\n\n**Goes to the Recycle Bin**\n- `Worksheet 4 (1).pdf` · a copy of Worksheet 4.pdf, 2 megabytes\n- `GameSetup.exe` · an installer from 64 days ago, 1.2 gigabytes\n\n**Goes into folders on your desktop**\n- `beach.jpg` · Pictures\n- `timetable.pdf` · Documents\n\n**Stays open, out of the way**\n- `History essay in Word` · it isn't saved\n\n“Undo that” brings all of it back afterwards." } });
+    handle({ event: "reply", text: "History essay in Word isn't saved, so that stays. The list is on your display. Shall I close 3 windows, put 2 files, 1.2 gigabytes, in the Recycle Bin and sort 2 files on your desktop into folders?", model: "instant", seconds: 0 });
+  },
+  fireworks() {
+    heard("Yes"); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" });
+    handle({ event: "reply", text: "Clean slate, sir. I closed 3 windows, put 2 files in the Recycle Bin and sorted 2 files on your desktop. History essay in Word isn't saved, so it is still open, out of the way.", model: "instant", seconds: 0 });
+    setTimeout(() => handle({ event: "fireworks", at: 0 }), 800);
+  },
   ultron() { character("ultron", false); SCENES.idle(); },
   "ultron-talking"() {
     character("ultron", false); heard("Ultron, how did my mocks go?"); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" });
@@ -668,6 +692,15 @@ const SCENES = {
   },
   "figure-thinking"() { demoStand(true); SCENES.thinking(); },
   "figure-table"() { demoStand(true); SCENES.table(); },
+  /* Taken apart (insides.js). insides-run: he opens, and a request goes through him. */
+  insides() { SCENES.idle(); setTimeout(() => demoOpened(), 100); },
+  "insides-run"() { heard("Take yourself apart"); SCENES.idle(); setTimeout(() => { demoOpened(); handle({ event: "reply", text: "Mind the small pieces.", model: "instant", seconds: 0 }); }, 900); setTimeout(demoInsides, 5200); },
+  "insides-memory"() { SCENES.idle(); setTimeout(() => demoOpened(null, "memory"), 100); },
+  "insides-listening"() { demoOpened(); SCENES.listening(); },
+  "insides-thinking"() { demoOpened(); SCENES.thinking(); },
+  "insides-table"() { demoOpened(); SCENES.table(); },
+  "insides-friday"() { character("friday", true); SCENES.insides(); },
+  "insides-ultron"() { character("ultron", true); SCENES.insides(); },
   stand() { heard("Stand up"); SCENES.idle(); setTimeout(() => demoStage({ form: "figure" }), 1500); },
   sit() { demoStand(true); heard("Sit down"); SCENES.idle(); setTimeout(() => demoStage({ form: "sphere" }), 1500); },
   needs() { heard("What needs me?"); SCENES.idle(); handle({ event: "reply", text: "Four things need you, sir. The Economics IA draft is due today at 8 PM.", model: "instant", seconds: 0 }); demoStage({ panels: ["needs"] }); },
@@ -681,6 +714,7 @@ const SCENES = {
     demoStage({ panels: ["card"], card: { title: "Your screen", text: "Only on this PC, for an hour.", kind: "rewind", key: "rewind", show: "demo", at: 50, times: [...Array(60)].map((_, i) => [i, `${i < 38 ? 2 : 3}:${String((22 + i) % 60).padStart(2, "0")} PM`, i * 60]) }, card_at: 0, card_count: 1 });
   },
   subtitles() { SCENES.idle(); setSubtitles({ on: true, text: "Subtitles on" }); },
+  room() { SCENES.idle(); setRoom({ on: true, text: "Room ears on" }); },
   missed() { SCENES.idle(); setMissed({ on: true }); demoStage({ panels: ["card"], card: { title: "What you missed", kind: "missed", key: "missed", when: "12 seconds ago", text: "“If the bridge is out, we take the old road north.”" } }); },
   unasked() { SCENES.idle(); setUnasked({ on: true }); },
   inbox() {
@@ -708,6 +742,20 @@ const DEMO_OWN = { sun: ["Nova", "#ffb03a"], flame: ["Ember", "#ff6a3d"], crysta
 for (const [look, [name, colour]] of Object.entries(DEMO_OWN)) DEMO_OWN[look] = { name, look, colour };
 function demoOwn(look) { character("own", false, DEMO_OWN[look]); }
 function demoEnd(who) { character(who, false); demoStand(true); SCENES.idle(); setTimeout(() => handle({ event: "state", state: "offline", goodbye: true }), 1500); }
+const demoOpened = (notes = null, part = "", more = {}) => demoStage({ ...more, opened: { part, notes } });
+async function demoInsides() {
+  const claude = "claude-opus-5-6", found = ["Enzymes and activation energy"];
+  const task = (state) => ({ title: "", source: "", state: state === "done" ? "done" : "working", question: "", started: 1, ended: state === "done" ? Date.now() / 1000 : null, steps: [step("Remind you at 7 PM", "reminder", state)] });
+  SCENES.listening(); for (let i = 0; i < 40; i++) { handle({ event: "level", value: 0.02 + 0.14 * Math.abs(Math.sin(i * 0.9) * Math.sin(i * 0.31)) }); await later(80); }
+  setMic({ mode: "off", why: "heard you" }); handle({ event: "state", state: "transcribing" }); await later(700);
+  heard("What do my notes say about enzymes? And remind me at seven to revise them"); handle({ event: "state", state: "routing" }); await later(900);
+  handle({ event: "route", route: "smart", model: claude }); handle({ event: "state", state: "thinking", model: claude }); await later(900);
+  demoOpened("look"); await later(900); demoOpened(found); await later(2600);
+  demoOpened(found, "", { task: task("doing") }); await later(1300); demoOpened(found, "", { task: task("done") });
+  handle({ event: "reply", text: "Enzymes lower the activation energy and aren't used up. I'll remind you at seven.", model: claude, seconds: 5.1 }); handle({ event: "state", state: "speaking" }); handle({ event: "voice", on: true });
+  for (let i = 0; i < 60; i++) { handle({ event: "voice_level", value: 0.02 + 0.15 * Math.abs(Math.sin(i * 0.9) * Math.sin(i * 0.31)) }); await later(80); }
+  handle({ event: "voice", on: false }); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" });
+}
 function demoStand(at) { demoStage({ form: "figure" }); if (at) Object.assign(core, { up: 1, stands: core.host }); }
 function demoChange(from, to, said) {
   character(from, false); heard(said); SCENES.idle(); setTimeout(() => { handle({ event: "state", state: "speaking" }); handle({ event: "character", who: to }); }, 1500);

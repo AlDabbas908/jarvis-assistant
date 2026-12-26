@@ -150,9 +150,17 @@ def test_what_is_said_and_what_it_is_about(area, texts):
 
 @pytest.mark.parametrize("text", ["is my internet down?", "is my wifi working?", "why is my PC slow?", "fix my essay", "fix this sentence", "my friend won't work", "print my essay", "turn up the sound", "mute my mic", "turn off bluetooth",
                                   "open the camera", "connect my headphones", "Omar's printer won't work", "my code won't work", "my alarm didn't go off", "my girlfriend is not responding", "Word", "close Spotify", "they can hear me", "everyone can hear me on Discord", "my friends can see me", "help me with Word", "have a look at Chrome",
-                                  "fix the word", "sort my desktop", "fix settings", "the update is stuck"])
+                                  "fix the word", "sort my desktop", "fix settings", "the update is stuck",
+                                  "I was fine yesterday", "the weather was fine yesterday", "my PC was fine yesterday", "my printer was fine", "my printer works fine now", "which printer worked yesterday?"])
 def test_what_is_none_of_his_business_here(text):
     assert area_of(text, app) is None
+
+
+@pytest.mark.parametrize("text", ["My printer was fine yesterday", "the printer worked yesterday", "Jarvis, my HP printer was working fine last night."])
+def test_printer_used_to_work(brain, side, text):
+    side.there[0]["paused"] = True
+    assert "HP Envy is paused" in say(brain, text)
+    assert side.did == []
 
 
 def test_a_stuck_queue_from_the_first_word_to_the_last(brain, side):
@@ -335,9 +343,11 @@ def test_a_yes_from_the_phone_to_what_needs_someone_there(brain, side):
     assert "at the computer" in say(brain, "yes") and not side.did
 
 
-def test_wifi_off_while_a_cable_is_in(brain, side):
+@pytest.mark.parametrize("text", ["my wifi isn't working", "my Wi-Fi was fine this morning", "my wifi was fine yesterday", "the wi fi worked fine last night"])
+def test_wifi_off_while_a_cable_is_in(brain, side, text):
     side.radio["wifi"] = "off"
-    assert "cable" in say(brain, "my wifi isn't working")
+    assert "cable" in say(brain, text)
+    assert side.did == []
     say(brain, "yes")
     assert ("radio", "wifi") in side.did
 

@@ -61,7 +61,7 @@ let shown = 0;
 function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
   const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && (st === "thinking" || st === "routing" || st === "transcribing");
-  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !solid.up() && !Place.up() && !changing() && !filming() && !waking() && !Helpers.flying && core.song < 0.01 && now - core.born > 4000;
+  const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !Insides.up && !Insides.on && !solid.up() && !Place.up() && !changing() && !filming() && !waking() && !Helpers.flying && core.song < 0.01 && now - core.born > 4000;
   const gap = frameGap(quiet), due = now - shown >= gap;
   /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
   if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);
@@ -152,7 +152,7 @@ function draw(now) {
   if (figure && held) for (const [it, dimmer] of [[her, 0.55], [own, 0.55], [foe, 0.24]]) if (it) { it.at = [held[0], held[1] - (it.rise || 0), 0]; it.size *= held[2]; it.light *= 1 - (1 - dimmer) * (1 - held[2]); }  // Friday's knot beside her, Ultron's shell under his claws
   const ember = (held ? held[3] : 1) * (end && end.ember != null ? end.ember : 1), lit = (tone) => ember === 1 ? tone : tone.map((v) => v * ember);
   const sway = [0.12 * Math.sin(t * 0.3), 0.16 * Math.cos(t * 0.23)], swayed = end ? end.sway || 0 : 1;
-  const became = room ? 0 : solid.became;  // a thing in 3D waits outside the party
+  const became = room ? 0 : Math.max(solid.became, Insides.became);  // a thing in 3D waits outside the party. Taken apart, he is drawn by insides.js
   const seen = (1 - became) * Math.min(1, (1 - core.gone) * 1.6);  // he flies apart into light, and it goes out
   canvas.style.opacity = seen < 1 ? seen : "";
   if (seen > 0) paint?.({
@@ -166,6 +166,7 @@ function draw(now) {
   if (Helpers.active) Helpers.frame(now, dt, held);
   if (room) return party.draw(room);
   Place.frame(now, dt); solid.frame(now, dt, { voice: Math.max(voice, 0.5 * ear), hears: core.chill, breath, kick });
+  Insides.frame(now, dt, { voice, ear, aloud, hears: core.chill, breath, kick, wave, lean: still.matches ? [0.08, 0.1] : sway, scale: core.near * (1 + 0.02 * breath + 0.075 * kick) });
   weekFrame(dt); drawWave(now, dt);
 }
 
@@ -175,7 +176,7 @@ function draw(now) {
    at once, and whoever is there afterwards stands up in turn. Shut down on their feet, each has an end of their own (ENDS). */
 const STAND = 3.4, HELD = { jarvis: 0.24, friday: 0.21, ultron: 0.25, own: 0.24 };  // seconds it takes, and the size of what they hold
 const COLD = [[13, 51, 217], [77, 158, 255], [230, 247, 255]];  // Ultron's own light, as in ultron.js
-const standing = () => !solid.globe() && !Council.on && !Council.up && hud.stage.form === "figure";
+const standing = () => !Insides.on && !solid.globe() && !Council.on && !Council.up && hud.stage.form === "figure";
 const changing = () => standing() ? core.up < 1 : core.up > 0;
 function onFeet(t, dt, ease, now) {
   const last = now.end && now.end.last, busy = core.fell || core.change || core.enter;  // last: how far their own end is
@@ -283,7 +284,7 @@ function character(who, scene, own) {
 }
 /* The council: he, she and Ultron at once, each where council.js puts them. On his feet he first lets go of the figure. */
 function council(dt, ease) {
-  const c = Council.pose(dt, ease, !core.up && !hud.game && !solid.up());
+  const c = Council.pose(dt, ease, !core.up && !hud.game && !solid.up() && !Insides.up);
   if (!c) return null;
   const { jarvis: j, friday: f, ultron: u } = c.all;
   return { ...alone, reach: Council.REACH, floor: c.who || "nobody", place: [j.x, j.y, j.size, j.light],

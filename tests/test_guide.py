@@ -115,9 +115,13 @@ def _two_corrections(b):
 
 # What has to be so for an example to mean anything.
 FIRST = {
+    "Make my grade calculator an app": lambda b: with_a_tool(b),
+    "Send my grade calculator to a friend": lambda b: with_a_tool(b),
     **{said: lambda b: b.instant("Open my command centre") for said in ("Move the music to the top left", "Make the weather bigger", "Swap my day and the messages", "Close the command centre")},
     "Read my notes": lambda b: b.instant("Note this down: buy milk"),  # with none of his own it may be a school one
     "Measure it again": lambda b: b.game_tuner.kept["games"].append({"id": "a", "game": "Rocket League", "at": datetime.now().isoformat(), "state": "done", "changes": []}),
+    **{said: lambda b: b.mods.kept["mods"].append({"id": "a", "game": "Minecraft", "key": "minecraft:a", "kind": "minecraft", "root": "", "mod": "x", "name": "Sodium", "version": "", "needed": False, "needs": [], "loader": False, "files": [], "dirs": []})
+       for said in ("Take that mod out", "What mods do I have?")},
     "What did I miss?": lambda b: setattr(b.gaming, "playing", "Rocket League"),
     "What's left to pack?": lambda b: b.instant("I'm going to Petra from Friday to Sunday"),
     "Help me with this question": lambda b: setattr(b.selection.desk, "text", ""),  # nothing highlighted
@@ -140,6 +144,14 @@ FIRST = {
     "What are you waiting for?": lambda b: b.reactions.act(Action("when_happens", "back", text="open Spotify")),
     "How's the research going?": lambda b: b.instant("Look into electric scooters"),
 }
+
+
+def with_a_tool(brain):
+    from gadget_samples import GRADES
+
+    from jarvis.gadget_page import read
+
+    brain.gadgets.take_in("Grade calculator", read(GRADES), "a friend")
 
 
 def understood(brain, said):
@@ -245,7 +257,7 @@ def test_without_a_display_he_gives_an_example():
 
 
 def test_what_is_off_is_not_offered(jarvis):
-    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.game_tuner = jarvis.actions.pc.game_asked = jarvis.replays = jarvis.reels = None
+    jarvis.actions.toddle = jarvis.quiz = jarvis.chess = jarvis.gaming = jarvis.game_tuner = jarvis.game_server = jarvis.mods = jarvis.actions.pc.game_asked = jarvis.replays = jarvis.reels = None
     keys = [f.key for f in jarvis.guide.features()]
     assert "study" in keys and not {"toddle", "quiz", "games", "chess", "game_mode"} & set(keys)
     assert "games" not in [t["key"] for t in jarvis.guide.picture()["topics"]]

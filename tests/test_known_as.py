@@ -188,9 +188,9 @@ def test_asking_whether_his_voice_can_change_tells_the_choice(style, text):
 @pytest.mark.parametrize("text", ["Can you use my voice?", "Can you use my own voice as yours?", "Clone my voice", "Could you talk in my voice?", "Can you sound like me?", "Change your voice to mine",
                                   "Can I give you a recording of my own voice to use as yours?", "I want to upload a voice recording of me for you to use as your voice", "Can I send you my voice recording so you can sound like me?",
                                   "Can I give you a custom voice?", "Do you support voice cloning?"])
-def test_someones_own_voice_is_a_plain_no_with_what_there_is(style, text):
+def test_someones_voice_only_as_it_is_read_to_him(style, text):
     said = style.handle(text)
-    assert said.startswith("I can't speak in a recorded or copied voice") and "12 voices" in said and not style.kept()
+    assert "read to me here, live" in said and "I don't take recordings" in said and "record a voice for you" in said and not style.kept()
 
 
 @pytest.mark.parametrize("text", ["Do you know my voice?", "Learn my voice", "Forget my voice", "Use my voice note as the reminder", "Write it like me", "Send my voice recording to Omar", "Use your own voice in the car",
@@ -239,7 +239,7 @@ def test_the_whole_of_it_through_brain(called):
     assert "You are Nova" in prompt and "[[become: jarvis]]" in prompt and "Jarvis," not in prompt
 
 
-@pytest.mark.parametrize("text, part", [("Is there a way to change your voice?", "12 voices"), ("Can you use a recording of my own voice as your voice?", "recorded or copied voice")])
+@pytest.mark.parametrize("text, part", [("Is there a way to change your voice?", "12 voices"), ("Can you use a recording of my own voice as your voice?", "read to me here, live")])
 def test_a_question_about_his_voice_needs_no_model(text, part):
     got = Brain(load_config(), ask=lambda *a, **k: "Fine.").instant(text)
     assert got.details["local"] == "style" and part in got.text

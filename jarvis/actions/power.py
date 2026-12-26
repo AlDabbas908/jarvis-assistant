@@ -121,13 +121,13 @@ class Power:
             raise ActionError("That time has already gone.")
         old = self._set()
         instead = f" That's instead of the one {say_when(old.at, now)}." if old else ""
-        return "ask", self.hands._ask(f"{DOES[what]} {say_when(due, now)}, in {say_length(due - now + timedelta(seconds=30)) if due - now < timedelta(hours=1) else say_length(due - now)}?{instead}{self._job_lost(what)}",
+        return "ask", self.hands._ask(f"{DOES[what]} {say_when(due, now)}, in {say_length(due - now + timedelta(seconds=30)) if due - now < timedelta(hours=1) else say_length(due - now)}?{instead}{self._players(what)}{self._job_lost(what)}",
                                       lambda: self._later(what, due), allow="" if self._breaks(what) else "power")
 
     def ask_now(self, what: str) -> str:
         cloud = getattr(getattr(self.hands, "errands", None), "cloud", None)
         offer = cloud.before_off() if cloud and what != "restart" else ""  # after a restart he carries on by himself
-        question = self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._job_lost(what)}{offer}", lambda: self._go(what), allow="" if offer or self._breaks(what) else "power")
+        question = self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._players(what)}{self._job_lost(what)}{offer}", lambda: self._go(what), allow="" if offer or self._breaks(what) else "power")
         if offer:
             going = cloud.going_up()  # just what the question names
             self.hands.pending.answer = lambda said: (lambda: self._once_up(what, cloud, going)) if cloud.chosen(said) else (lambda: self.ask_now(what)) if "cloud" in said.lower() else None
@@ -161,10 +161,25 @@ class Power:
         apps, setup = (getattr(self.hands.brain, k, None) for k in ("apps", "new_pc"))
         if apps and apps.busy:
             return f"{apps.busy} {apps.at[2] if apps.at else 'apps'}"
+        mods = getattr(self.hands.brain, "mods", None)
+        if mods and mods.busy:
+            return f"adding {mods.busy} to your game"
         at = next((j["at"] for j in setup.jobs if j["state"] == "running" and j.get("at")), "") if setup else ""
         return f"installing {at}" if at else ""
 
+    def _players(self, what: str) -> str:
+        """What to say of a Minecraft server that is up (game_server.py)."""
+        games = getattr(self.hands.brain, "game_server", None)
+        return games.before_off() if games else ""
+
+    def _shut_games(self, wait: float = 0):
+        """Its world is saved before Windows ends every program."""
+        games = getattr(self.hands.brain, "game_server", None)
+        if games and games.busy():
+            games.shut(wait)
+
     def _go(self, what: str) -> str:
+        self._shut_games(100)
         if self.hands.lights:
             self.hands.lights.settle()  # "lights off and put the PC to sleep"
         self.hands.pc.power(what)
@@ -185,6 +200,7 @@ class Power:
             return f"I was to {_IS[what]} {say_when(r.at, r.at)}, {user}, but that time went by without me, so I've left it."
         if going_in := self._breaks(what):  # it began after the user said when
             return f"It's time to {_IS[what]}, {user}, but I'm still {going_in}, and stopping that halfway can break it. So I've left the PC on. Tell me again when it's done."
+        self._shut_games()  # it has the minute
         try:
             self.hands.pc.power(what, WARNING)
         except ActionError as e:

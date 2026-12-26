@@ -52,8 +52,12 @@ NEEDS = {
     "recordings.here": _WINDOWS,
     "missed.here": _WINDOWS,
     "subtitles.here": _WINDOWS,
+    "game_server": "my hosting of Minecraft servers, which is off in config.yaml (game_server).",
+    "mods": "my adding of mods to games, which is off in config.yaml (mods).",
+    "room_ears": "my listening to the room, which is off in config.yaml (room_ears).",
     "apps": "my installing of apps, which is off in config.yaml (app_manager).",
     "rewind.here": _WINDOWS,
+    "screen_share": "my hiding of private things, which is off in config.yaml (screen_share), or my display, which isn't open just now.",
     "gaming.captions": "my display, which is off.",
     "dictation.past": "voice typing with its list of past dictations, which is off.",
     "other": "me running on your other computer too, with the two of us linked. “Share your memory with my other computer” starts that.",
@@ -66,6 +70,7 @@ NEEDS = {
     "legion": "my Iron Legion, which is off in config.yaml (legion).",
     "gadgets": "my building of little tools, which is off in config.yaml (little_tools).",
     "discord_call": "my joining of Discord calls, which is off in config.yaml (discord_calls).",
+    "wifi": "my looking round your Wi-Fi, which is off in config.yaml (wifi_devices).",
     "new_pc": "my remembering and setting up of computers, which is off in config.yaml (new_pc).",
     "deals": "my looking for better prices, which is off in config.yaml (deals).",
     "scam_check": "my checking for scams, which is off in config.yaml (scam_check).",
@@ -89,12 +94,16 @@ NEEDS = {
     "shown": "my use of the mouse and keyboard, which is off.",
     "selection": "Windows or a Mac.",
     "finisher": "Windows or a Mac, with my finishing of things switched on (finish_this in config.yaml).",
+    "suggestions": "a GitHub page or a Claude project of mine that I can reach.",
+    "changes": "a copy of me that reports to GitHub. One linked to its own project passes things on there instead.",
     "reports.github.available": "a copy of me that is registered with GitHub, which this one isn't.",
     "files": "my finding files, which is off.",
     "vision": "my page on your phone or iPad. “Connect my phone” starts that.",
     "past_papers": "my page on your phone, for the photos. “Connect my phone” starts that.",
     "scan": "my page on your phone. “Connect my phone” starts that.",
+    "remote": "my page on your phone. “Connect my phone” starts that.",
     "photos": "my page on your phone. “Connect my phone” starts that.",
+    "handwriting": "my page on your phone, for the photos. “Connect my phone” starts that.",
     "holo_table": "my page on your iPad, and my display. “Connect my iPad” starts that.",
     "sketches": "my page on your iPad or phone. “Connect my iPad” starts that.",
     "wake_up": "my control of this computer, which is off.",
@@ -111,7 +120,7 @@ OWN = "own_feature"  # the action for one that has none of its own
 
 
 # What own_job does whole (own_jobs.py), with more of its sentences, so a plan needs to hear of it only once.
-_OWN_JOBS = {"word_count", "school_bag", "cite", "song", "needs", "my_day", "had_open", "heavens", "headsup", "usage", "trouble"}
+_OWN_JOBS = {"word_count", "school_bag", "cite", "song", "needs", "my_day", "had_open", "heavens", "planes", "headsup", "usage", "trouble"}
 
 
 def known_words_only(f, tools=None) -> bool:
@@ -199,8 +208,8 @@ def for_plans(guide, tools=None) -> str:
 # wordings of what shows or tells something, or is easily put back. Any other is checked first by a model that sees nothing but the user's own
 # words (Brain.asked_for), and what isn't asked for in those isn't done.
 _HARMLESS = {"holo_table", "cite", "word_count", "school_bag", "quiz", "debate", "speaking_partner", "council", "vault", "song", "party", "house_party", "chess", "game_mode", "captions", "needs", "wrap_up", "habits", "week", "my_day", "diary", "had_open", "ask_video", "ask_page", "scam_check", "look",
-             "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
-             "fullscreen", "easy", "figure", "orb", "missed", "rewind", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back"}
+             "show_how", "circle", "photo", "sketch", "scan", "past_paper", "vision", "whiteboard", "heavens", "planes", "physics_lab", "dream_world", "memory_palace", "selection", "dictations", "past", "arabic", "interpreting", "known", "style", "character", "mood", "friday", "ultron", "project_screen", "helpers", "show",
+             "fullscreen", "easy", "figure", "insides", "orb", "missed", "rewind", "subtitles", "usage", "trouble", "settings", "weather", "welcome_back", "wifi_devices"}
 _LOSES = re.compile(r"\b(?:forget|delete|erase|clear|remove|wipe|empty|uninstall)\b", re.I)
 _TO_LOSE = re.compile(r"\b(?:forget|delet\w+|eras\w+|clear\w*|remov\w+|wip\w+|empty|get rid|scrap|throw|drop|lose|bin|destroy|uninstall|take (?:it|that|them|this) (?:off|out|away))\b", re.I)
 

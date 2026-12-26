@@ -34,17 +34,19 @@ def newest(folder: Path) -> Path | None:
     return Path(max(there)[1]) if there else None
 
 
-def came_from(path: Path) -> str:
-    """The address it was downloaded from, which the browser leaves with the file. "" if nobody noted it."""
+def came_from(path: Path, itself: bool = False) -> str:
+    """The address it was downloaded from, which the browser leaves with the file. "" if nobody noted it.
+    itself: only the file's own address, and never the page that led to it: that says nothing of whose the file is."""
     try:
         if IS_WINDOWS:
             with open(f"{path}:Zone.Identifier", encoding="utf-8", errors="replace") as f:
                 said = f.read(8000)
             found = dict(re.findall(r"^(HostUrl|ReferrerUrl)=(\S+)", said, re.M))
-            return next((u for u in (found.get("HostUrl", ""), found.get("ReferrerUrl", "")) if re.match(r"https?://", u)), "")
+            return next((u for u in (found.get("HostUrl", ""), "" if itself else found.get("ReferrerUrl", "")) if re.match(r"https?://", u)), "")
         if IS_MAC:
             got = subprocess.run(["/usr/bin/xattr", "-px", "com.apple.metadata:kMDItemWhereFroms", str(path)], capture_output=True, text=True, timeout=10).stdout
-            return next((str(u) for u in plistlib.loads(bytes.fromhex(re.sub(r"\s", "", got))) if re.match(r"https?://", str(u))), "") if got.strip() else ""
+            told = plistlib.loads(bytes.fromhex(re.sub(r"\s", "", got))) if got.strip() else []
+            return next((str(u) for u in (told[:1] if itself else told) if re.match(r"https?://", str(u))), "")
     except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException):
         pass
     return ""

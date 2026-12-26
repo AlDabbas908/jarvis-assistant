@@ -186,7 +186,7 @@ class Installer:
         ours = {b for b, a in by_bundle.items() if any(a.id == f.id for f in found)}
         for a in bundles():
             path = Path(a["AppID"])
-            if path.name.casefold() in ours | there or str(path).startswith("/System/"):
+            if path.name.casefold() in ours | there or path.as_posix().startswith("/System/"):
                 continue
             there.add(path.name.casefold())
             app = by_bundle.get(path.name.casefold())

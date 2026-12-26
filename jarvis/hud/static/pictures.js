@@ -32,20 +32,22 @@ const Pics = {
 
 /* The player is YouTube's own, in a frame that keeps no cookies until it plays. It is spoken to with the messages its own script uses. */
 const Film = {
-  frame: null, volume: 100, low: null, ready: false, done: 0,
+  frame: null, volume: 100, low: null, ready: false, done: 0, step: false, was: 0,
   html(c) {
     const v = c.items[c.at || 0];
-    return `<div class="film" data-id="${esc(v.id)}" data-key="${esc(c.key)}"><div class="screen"></div></div>`;
+    return `<div class="film" data-id="${esc(v.id)}" data-key="${esc(c.key)}"><div class="screen"></div></div><p class="with" role="status"></p>`;
   },
   at(body, c) {
     const box = body.querySelector(".film"), order = c.order || { n: 0, do: "" };
+    body.querySelector(".with").textContent = c.label || "";
+    this.step = !!c.step;  // it is watched with a friend (watch_together.py), so he has to know where it is all along
     if (!box.querySelector(".screen").firstChild) {
-      this.key = c.key; this.n = c.at || 0; this.done = order.n; this.ready = false; this.state = this.time = undefined; this.low = null; this.volume = 100;
+      this.key = c.key; this.n = c.at || 0; this.done = order.n; this.ready = false; this.state = this.time = undefined; this.speed = 1; this.low = null; this.volume = 100;
       box.classList.remove("over");
       if (DEMO) { box.querySelector(".screen").innerHTML = `<img src="${demoPicture(2)}" alt=""><i class="bar"></i>`; return; }
       const f = document.createElement("iframe");
       f.title = c.items[this.n].title; f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen"; f.referrerPolicy = "strict-origin-when-cross-origin";
-      f.src = `${TUBE}/embed/${encodeURIComponent(c.items[this.n].id)}?autoplay=${order.do === "pause" ? 0 : 1}&enablejsapi=1&rel=0&playsinline=1${order.do === "seek" ? `&start=${order.by | 0}` : ""}&origin=${encodeURIComponent(location.origin)}`;
+      f.src = `${TUBE}/embed/${encodeURIComponent(c.items[this.n].id)}?autoplay=${order.do === "pause" || order.do === "place" ? 0 : 1}&enablejsapi=1&rel=0&playsinline=1${order.do === "seek" || order.do === "place" ? `&start=${order.by | 0}` : ""}&origin=${encodeURIComponent(location.origin)}`;
       f.onload = () => this.hello();
       box.querySelector(".screen").append(f);
       this.frame = f;
@@ -53,8 +55,10 @@ const Film = {
     }
     if (order.n === this.done) return;
     this.done = order.n;
+    if (order.do === "rate") return this.ask("setPlaybackRate", order.by);
     if (order.do !== "pause") box.classList.remove("over");
     if (order.do === "pause") return this.ask("pauseVideo");
+    if (order.do === "place") { this.ask("seekTo", order.by, true); return this.ask("pauseVideo"); }
     if (order.do === "again") this.ask("seekTo", 0, true);
     if (order.do === "seek") this.ask("seekTo", order.by, true);
     if (order.do === "ahead" || order.do === "rewind") this.ask("seekTo", Math.max(0, (this.time || 0) + order.by), true);
@@ -74,7 +78,8 @@ const Film = {
     if (!m || typeof m !== "object") return;
     if (!this.ready) { this.ready = true; for (const ev of ["onStateChange", "onError"]) this.ask("addEventListener", ev); this.duck(); }
     const info = m.info && typeof m.info === "object" ? m.info : {};
-    if (typeof info.currentTime === "number") this.time = info.currentTime;
+    if (typeof info.currentTime === "number") { this.time = info.currentTime; this.at_ = performance.now(); }
+    if (typeof info.playbackRate === "number") this.speed = info.playbackRate;
     if (typeof info.volume === "number" && this.low === false) this.volume = info.volume;  // moved by hand
     const state = m.event === "onStateChange" ? m.info : info.playerState;
     if (typeof state === "number" && state !== this.state) {
@@ -83,8 +88,16 @@ const Film = {
       if (state === 0) this.frame.closest(".film").classList.add("over");  // over the suggestions YouTube ends with
       const say = { 0: "over", 1: "on", 2: "off" }[state];
       if (say) tellPictures(this.key, say, this.n);
+      this.tell();
     }
     if (m.event === "onError") tellPictures(this.key, "failed", this.n);
+  },
+  /* Where it is now, for the friend's to be kept in step with. */
+  tell() {
+    if (!this.step || DEMO || !this.ready || !this.frame?.isConnected || typeof this.state !== "number") return;
+    const how = { 0: "over", 1: "on", 2: "off", 3: "loading" }[this.state] || "ready";
+    const at = (this.time || 0) + (how === "on" ? Math.min(2, (performance.now() - (this.at_ || performance.now())) / 1000) * (this.speed || 1) : 0);
+    post("/api/pictures", { key: this.key, do: how, n: this.n, at: Math.round(at * 1000) / 1000 }).catch(() => {});
   },
   /* Quiet while he talks or listens, and silent while he is muted. */
   duck() {
@@ -97,3 +110,4 @@ const Film = {
   },
 };
 addEventListener("message", (e) => Film.hear(e));
+setInterval(() => Film.tell(), 500);

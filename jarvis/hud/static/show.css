@@ -2,7 +2,7 @@
 .wallpaper.visited #wall-next { display: none; }
 body[data-show] .home { visibility: hidden; pointer-events: none; }
 body[data-show] :is(.glance, #song, .leaving, #shelf, .panel .tool, .panel .x) { display: none; }
-body[data-show]:not([data-show="end"]) :is(.now, .ask) { display: none; }
+body[data-show]:not([data-show="end"], [data-show="sharing"]) :is(.now, .ask) { display: none; }
 body[data-show] #mission:not([hidden]) { display: flex; align-items: baseline; gap: 16px; }
 body[data-show] #mission b { font-size: clamp(18px, 2.2vw, 32px); font-weight: 500; letter-spacing: .06em; color: var(--theme); }
 body[data-show] #mission-leg { color: var(--soft); }
@@ -23,4 +23,15 @@ body[data-show] .bars .track:nth-of-type(6) i { animation-delay: .5s; }
   body[data-show] #sky-names span { font-size: 12px; }
   body[data-show] .showing .core-spot { width: min(44vw, 21vh); margin-top: 2vh; }
   body[data-show] .showing .caption { min-height: 0; }
+}
+/* The user shares their screen (jarvis/screen_share.py): him, what he says to it, and what he can't hide */
+#sharing { width: min(34em, 88vw); margin: 18px auto 0; padding-top: 14px; border-top: 1px solid var(--rule); text-align: left; }
+#sharing[hidden] { display: none; }
+#sharing h2 { font-size: 17px; font-weight: 600; color: var(--ink); }
+#sharing ul { margin: 8px 0 14px; padding-left: 1.1em; list-style: disc; color: var(--soft); font-size: 16px; line-height: 1.45; }
+body[data-show="sharing"] .caption { min-height: 0; }
+@media (max-width: 1000px), (max-height: 800px) {  /* the list comes before his looks: it has to be seen without scrolling */
+  body[data-show="sharing"] .core-spot { width: min(40vw, 17vh); margin-top: 3vh; }
+  body[data-show="sharing"] .self .state { margin-top: 12px; } body[data-show="sharing"] .self .mic { margin-top: 8px; }
+  #sharing { margin-top: 10px; padding-top: 10px; } #sharing ul { margin: 4px 0 10px; font-size: 15px; line-height: 1.35; }
 }

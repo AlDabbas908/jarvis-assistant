@@ -29,6 +29,8 @@ and the weather.
 | "Is my phone connected?" | Says which phones and iPads can reach him |
 | "What's left to set up on my phone?" | Says what is missing, and opens the list on the phone |
 | "Disconnect my phone", "I lost my phone" | Locks out every phone at once. An iPad stays connected, and he says so. "Disconnect all my phones" ends that too |
+| "Use my phone as a remote" | Makes it a trackpad and keyboard for this computer, see below |
+| "Stop the remote", "remove the remote" | Ends it now, or for good until you turn it on again |
 | "Connect my iPad", "disconnect my iPad" | The same for an iPad, without touching the phone |
 | "Test my phone alerts" | Sends one now |
 | "Stop sending alerts to my phone", "send my alerts to my phone" | Switches them off and on |
@@ -38,6 +40,17 @@ he stands large in the middle, with your day by the hour and the weather on one 
 he has done today on the other. Held upright, it is all on one side. Tap him and talk, or just type if it has a keyboard; Esc
 stops him. "Keep the screen on" is for an iPad that stands beside you. In a narrow window beside another app it looks as on
 the phone. The iPhone button, the car and the watch below are for a phone only.
+
+**As a remote, from bed or the couch:** say "use my phone as a remote" at the computer, tap Remote on his page on your phone and type
+the code from the computer's screen. Slide to move the mouse, tap to click, use two fingers to scroll, and type with the phone's keyboard.
+Play, skip and volume are at the top, and work without the code. A phone that can move the mouse can do almost anything, so:
+
+- Only a phone you let in at the computer itself can do it, and it asks for your face, finger or passcode each time. A phone that
+  can't do that shows a new code on the computer's screen instead.
+- While it is used the computer says so over your other windows. Esc on the computer's keyboard stops it at once. It also ends after five
+  minutes without a touch, a minute after you put the page away, and with "stop the remote" or "disconnect my phone".
+- It keeps out of terminals, password managers, a locked screen and games with an anti-cheat, and it is off while he guards the computer.
+- It doesn't count as you at the computer: he takes no clicks or words in his own window from it. Ask him on the phone instead.
 
 **The holo table:** tap "Holo table" on the iPad, or lay it flat with his page open. One finger turns what is on it, and two
 spread it apart and then enlarge it. Hold a part to pull it out, tap it to read what it does, and double tap to put everything back.

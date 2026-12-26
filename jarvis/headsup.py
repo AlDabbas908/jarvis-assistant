@@ -384,7 +384,15 @@ def _new_outlook() -> bool:
 
 
 def idle_seconds(unknown=0.0) -> float:
-    """How long since the mouse or keyboard was used. A return needs to distinguish unknown from just used."""
+    """How long since someone here used the mouse or keyboard, which their phone can do from anywhere (phone_remote.py)."""
+    from . import own_hand
+
+    idle = input_seconds(unknown)
+    return own_hand.since_a_hand(idle) if isinstance(idle, (int, float)) else idle
+
+
+def input_seconds(unknown=0.0) -> float:
+    """How long since the mouse or keyboard was used, by whatever it was. A return needs to distinguish unknown from just used."""
     try:
         if IS_MAC:
             from .mac.native import idle_seconds as on_a_mac

@@ -9,6 +9,7 @@ import json
 import re
 from pathlib import Path
 from threading import RLock
+from types import SimpleNamespace
 from uuid import uuid4
 
 from .actions.pc import ActionError
@@ -140,7 +141,8 @@ class HeldPlace:
             except (OSError, ImportError, RuntimeError):
                 return "I couldn't reach your windows just now, sir."
 
-    def _hold(self, destination):
+    def see(self):
+        """Every window there is, and for each that can be brought back what is needed for that. Nothing is moved or written down."""
         screens, windows, front = self.desktop.screens(), self.desktop.windows(), self.desktop.front()
         if not screens:
             raise ActionError("I can't see your screens just now.")
@@ -148,10 +150,9 @@ class HeldPlace:
         here = [w for w in windows if not fills(w, screen_of(w, screens))]
         folders = self.desktop.folders() if any(w.exe in ("explorer.exe", "finder.exe") for w in here) else {}
         docs = self._docs(here)
-        entries = []
-        unsaved = [f"{Path(doc.name).stem} in {doc.program}" for doc in docs if doc.changed]
+        entries, starred, papers = [], {}, {}
         for w in here:
-            doc = self._office_doc(w, docs)
+            doc = papers[w.id] = self._office_doc(w, docs)
             seen = self._read(w, doc, folders)
             if not seen or w.id not in native:
                 continue
@@ -159,22 +160,31 @@ class HeldPlace:
             spot = self.ws._save_as(w, screens, {}, folders)
             title = _doc_name(w.title)
             name = thing.name if thing.kind != "app" else title or thing.app
-            starred = w.exe not in BROWSERS and thing.kind not in ("page", "folder") and re.search(r"^\s*\*|\*(?:\s*[-–—]|\s*$)", w.title)
-            if starred and not doc:
-                unsaved.append(f"{title or name} in {thing.app}")
+            if w.exe not in BROWSERS and thing.kind not in ("page", "folder") and re.search(r"^\s*\*|\*(?:\s*[-–—]|\s*$)", w.title) and not doc:
+                starred[w.id] = f"{title or name} in {thing.app}"
             entries.append(dict(id=w.id, pid=w.pid, exe=w.exe, title=w.title, kind=thing.kind, key=thing.key, name=name,
                                 spot=spot, native=native[w.id], work=screen_of(w, screens).work, minimised=w.minimised, **seen.more))
-        if not entries:
-            return "I couldn't find any ordinary windows I could keep, sir."
-        self._keep({"id": uuid4().hex, "windows": entries, "boot": self.booted(), "front": next((e["id"] for e in entries if e["id"] == front), 0)})
-        visible = [w for w in here if not w.minimised]
+        return SimpleNamespace(windows=windows, here=here, front=front, native=native, docs=docs, papers=papers, entries=entries, starred=starred, id=uuid4().hex)
+
+    def keep(self, seen):
+        """Write the place down, and note the windows that may only be kept in memory."""
+        entries = seen.entries
+        self._keep({"id": seen.id, "windows": entries, "boot": self.booted(), "front": next((e["id"] for e in entries if e["id"] == seen.front), 0)})
         ids = {e["id"] for e in entries}
-        self._aside = [(w.pid, w.exe, native[w.id]) for w in visible if w.id not in ids and w.id in native]
+        self._aside = [(w.pid, w.exe, seen.native[w.id]) for w in seen.here if not w.minimised and w.id not in ids and w.id in seen.native]
+
+    def _hold(self, destination):
+        seen = self.see()
+        if not seen.entries:
+            return "I couldn't find any ordinary windows I could keep, sir."
+        unsaved = [f"{Path(doc.name).stem} in {doc.program}" for doc in seen.docs if doc.changed] + list(seen.starred.values())
+        self.keep(seen)
+        visible = [w for w in seen.here if not w.minimised]
         count = self.ws._minimise(visible)
         said = [f"I'm holding your place, {self.ws.user}."]
         if count < len(visible):
             said.append("Some windows wouldn't minimise.")
-        if len(entries) < len(windows):
+        if len(seen.entries) < len(seen.windows):
             said.append("I keep nothing of windows that are private, full screen or that I can't read, so a restart would lose them.")
         for item in dict.fromkeys(unsaved):
             said.append(f"{item} isn't saved.")
@@ -275,9 +285,9 @@ class HeldPlace:
 
     def _reopen(self, e):
         if e["kind"] != "app":
-            return WhatsOpen._reopen([e], self.ws)
-        # If only the program was identified, a new blank document isn't the window that was lost.
+            return WhatsOpen._reopen([e, *({"key": url} for url in e.get("tabs", ()))], self.ws)  # tabs: the others of a window that was closed (clean_slate.py)
+        # If only the program was identified, a new blank document isn't the window that was lost. One he closed himself was no document (clean_slate.py).
         w = self.ws._reopen(e["spot"])
-        if w.title != e["title"] and e["name"].casefold() != called(w).casefold():
+        if not e.get("closed") and w.title != e["title"] and e["name"].casefold() != called(w).casefold():
             raise ActionError("I could only open the program.")
         return w

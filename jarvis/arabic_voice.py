@@ -32,7 +32,11 @@ VOWELS = ("https://github.com/abjadai/catt/releases/download/v2/ed_model_onnx.zi
 VOICES = ("lv_male", "lv_female")
 
 
-def _fetch(url: str, sha256: str, to: Path) -> Path:
+class GivenUp(RuntimeError):
+    """The download isn't wanted any more. What there is of it stays, for another time."""
+
+
+def _fetch(url: str, sha256: str, to: Path, going=lambda: True) -> Path:
     if to.exists():
         return to
     part = to.with_name(to.name + ".part")
@@ -41,7 +45,10 @@ def _fetch(url: str, sha256: str, to: Path) -> Path:
         ask = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
         try:
             with urllib.request.urlopen(ask, timeout=60) as r, part.open("ab" if r.status == 206 else "wb") as f:
-                shutil.copyfileobj(r, f)
+                while piece := r.read(1 << 18):
+                    if not going():
+                        raise GivenUp(to.name)
+                    f.write(piece)
                 size = f.tell()
             whole = r.headers.get("Content-Range", "").rpartition("/")[2] or r.headers.get("Content-Length") or size
             if size >= int(whole):

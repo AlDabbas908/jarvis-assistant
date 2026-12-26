@@ -1,0 +1,10 @@
+/* The planes above (planes.js). The window is shared out as for tonight's sky (.night in hud.css). */
+#planes-names { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#planes-names span { position: absolute; left: 0; top: 0; opacity: 0; white-space: nowrap; font-size: 15px; line-height: 1.25; text-shadow: 0 0 8px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); transition: opacity .35s; }
+#planes-names b { display: block; font-weight: 500; } #planes-names small { display: block; font-size: 14px; color: var(--soft); }
+#planes-names .on b { font-size: 21px; font-weight: 600; } #planes-names .on small { font-size: 17px; color: color-mix(in srgb, var(--theme) 75%, var(--ink)); }
+#planes-names .way { font-size: 17px; font-weight: 500; color: var(--theme); } #planes-names .you { font-size: 15px; font-weight: 600; } #planes-names :is(.town, .far) { font-size: 14px; color: var(--soft); }
+.air .flight { font-size: 26px; font-weight: 500; line-height: 1.2; margin-bottom: 12px; }
+.air dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0 0 12px; align-items: baseline; } .air dt { color: var(--soft); font-size: 15px; } .air dd { margin: 0; font-size: 21px; }
+.air .there { line-height: 1.45; } .air .source { color: var(--soft); font-size: 14px; margin-top: 16px; } .air .source a { color: inherit; }
+@media (max-height: 850px) { .air li:nth-child(n + 4) { display: none; } .air .flight { font-size: 23px; margin-bottom: 8px; } .air .source { margin-top: 10px; } }

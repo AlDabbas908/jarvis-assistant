@@ -154,7 +154,7 @@ const Deep = (() => {
   }
   function measure() {  // where the words are
     const is = (c) => document.body.classList.contains(c), found = [];
-    for (const el of document.querySelectorAll(`.now, #glance-wx, #glance-timer, .state, .mic, .caption p, #wall-next, .stage .panel, .song${is("resting") ? "" : ", .home > *"}${is("bare") ? "" : ", .ask, .shelf"}`)) {
+    for (const el of document.querySelectorAll(`.now, #glance-wx, #glance-timer, .state, .mic, .caption p, #wall-next, .stage .panel, #insides-names.seen button, .song${is("resting") ? "" : ", .home > *"}${is("bare") ? "" : ", .ask, .shelf"}`)) {
       const b = el.getBoundingClientRect();
       if (b.width && b.height && found.length < CLEAR) found.push([b.left, b.top, b.right, b.bottom]);
     }

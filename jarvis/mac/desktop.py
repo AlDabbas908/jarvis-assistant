@@ -1,4 +1,4 @@
-"""The windows and screens of a Mac: the same methods as windows.py's Desktop. Nothing here closes a window."""
+"""The windows and screens of a Mac: the same methods as windows.py's Desktop."""
 from __future__ import annotations
 
 import subprocess
@@ -81,6 +81,10 @@ class MacDesktop(Desktop):
     def minimise(self, window: int):
         if not native.set_flag(self._element(window)[0], "AXMinimized", True):
             raise ActionError("macOS won't let me minimise that one.")
+
+    def close(self, window: int):
+        if not native.press_close(self._element(window)[0]):
+            raise ActionError("That window won't let me close it.")
 
     def use(self, window: int):
         element, pid = self._element(window)

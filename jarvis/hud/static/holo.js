@@ -289,6 +289,6 @@ const Holo = (() => {
       if (s.foe && (foe ??= Ultron.mount(gl, compile))) foe(s.foe, reach, px, turnOf(0.3 * Math.sin(s.foe.clock * 0.6), s.foe.clock * 0.35, s.foe.clock * 0.12), s.solid);
     };
   }
-  return { LAYERS, REACH, build, mount };
+  return { LAYERS, REACH, turnOf, build, mount };
 })();
 if (typeof module !== "undefined") module.exports = Holo;

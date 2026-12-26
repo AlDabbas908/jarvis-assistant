@@ -1,4 +1,4 @@
-"""The windows and screens of this PC: what is open and where, and moving it about. Nothing here closes a window."""
+"""The windows and screens of this PC: what is open and where, and moving it about. Closing one is only ever asked of it, as its X does."""
 from __future__ import annotations
 
 import os
@@ -324,6 +324,19 @@ class Desktop:
 
         self._check(window)
         win32gui.ShowWindow(window, win32con.SW_SHOWMINNOACTIVE)
+
+    def close(self, window: int):
+        """Ask a window to close, as its X does, so that it can still ask about anything unsaved. Whether it did is for the caller to see."""
+        import win32con
+        import win32gui
+
+        self._check(window)
+        if not win32gui.IsWindowEnabled(window):
+            raise ActionError("That window is waiting for an answer from you, so I've left it.")
+        try:
+            win32gui.PostMessage(window, win32con.WM_CLOSE, 0, 0)
+        except win32gui.error as e:
+            raise ActionError("Windows won't let me close that one.") from e
 
     def use(self, window: int):
         """Give a window the keyboard."""

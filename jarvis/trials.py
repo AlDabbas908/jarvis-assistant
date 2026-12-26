@@ -146,6 +146,19 @@ def _heavens(t: Bench):
         raise Broken("only has old days in it")
 
 
+def _planes(t: Bench):
+    from .planes import SOURCES, read
+
+    sky = _has(getattr(t.brain, "planes", None), "the planes are off")
+    for _, url in SOURCES:
+        try:
+            if read(sky.get(url.format(lat=51.5, lon=0.0, miles=80)), time.time()):
+                return
+        except (OSError, ValueError):
+            continue
+    raise Unsure("no plane tracker answered")
+
+
 # ---------- this computer ----------
 def _apps(t: Bench):
     _windows_or_mac()
@@ -658,6 +671,7 @@ TRIALS = (
     Trial("news", "the news", ("paper",), _news, online=True),
     Trial("scores", "the football scores", ("match",), _scores, online=True),
     Trial("heavens", "finding the space station", ("heavens",), _heavens, online=True),
+    Trial("planes", "finding the planes above", ("planes",), _planes, online=True),
     Trial("chatgpt", "asking ChatGPT", ("answers",), _model("ChatGPT"), online=True, seconds=90),
     Trial("claude", "asking Claude", ("answers",), _model("Claude"), online=True, seconds=90),
     Trial("toddle", "reading Toddle", ("toddle",), _toddle, online=True, seconds=240),

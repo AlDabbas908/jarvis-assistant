@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .actions.discord import Discord
 from .actions.pc import ActionError, NotSent, WhichOne
-from .actions.runner import Action, confirm_reply, normalize, plain
+from .actions.runner import Action, confirm_reply, normalize, plain, says_send
 from .commands import ANOTHER_STEP, ONE_MORE
 from .last_moment import Leaving
 from .later import say, time_of, timed
@@ -27,6 +27,7 @@ from .own_chrome import ChromeError
 from .second_look import Going
 from .whatsapp import NotLinked, NotThere, WhatsApp
 
+SAME_AGAIN = 600    # seconds in which the very same words to the same person are said to have gone already
 LINK_SECONDS = 600  # how long a message waits while WhatsApp is being linked to his Chrome
 APPS = {"whatsapp": "WhatsApp", "discord": "Discord"}
 
@@ -53,7 +54,7 @@ _LATE = [re.compile(p, re.I | re.S) for p in (  # the app said last: "text Abbas
 _ABOUT = re.compile(rf"(?:{_VERB}|tell|ask|send|write|drop|let|say|reply|remind)\b.*\b{_ON}\b|(?:send|write|drop)\b.*\b{_APP} (?:message|text|dm|saying|that|to)\b|"
                     rf"(?:whatsapp|discord) (?!website|app\b|settings)(?:my )?[\w' -]{{2,40}} (?:that|saying|and|to|about)\b".replace("?P<app>", "?:"), re.I | re.S)
 # Who that is depends on the conversation, so the model works it out.
-_VAGUE = re.compile(r"\b(him|her|them|he|she|they|it|someone|everyone|everybody|both|and|group|chat|channel|server|back|the)\b", re.I)
+_VAGUE = re.compile(r"\b(him|her|them|he|she|they|it|someone|everyone|everybody|both|and|group|chat|channel|server|back|the|messages?|texts?)\b", re.I)
 # "That he should bring the ball": to be said to him as "you should", which takes the model.
 _REWORD = re.compile(r"\b(he|he's|he'll|he'd|she|she's|she'll|she'd|him|her|his|hers|they|they're|they'll|them|their)\b", re.I)
 _ANOTHER_PERSON = re.compile(r"\band (?:my )?(?!(?:say|i|we|it|he|she|they|you|so|not|is|was|hope|think|know|now)\b)[\w']+ (?:that|to say|saying)\b", re.I)  # "tell Adam I'm late and mum that I'm fine"
@@ -244,6 +245,46 @@ class Contacts:
         new.replace(self.path)
 
 
+class Several(str):
+    """Messages to one person that were asked for together: read back in one question, and one yes sends each once.
+    left: those that haven't gone. It is one list for as long as they are talked about, so that whatever comes in between
+    (linking WhatsApp, a new name, "carry on"), none that went is there to be sent again."""
+    left: list[str]
+
+    def __new__(cls, texts: list[str]):
+        made = super().__new__(cls, "\n\n".join(texts))
+        made.left = list(texts)
+        return made
+
+
+def each_of(text: str) -> list[str]:
+    """The messages in `text` that are still to go."""
+    return text.left if isinstance(text, Several) else [text]
+
+
+def _whole(text: str) -> str:
+    return "\n\n".join(each_of(text))
+
+
+# "They're one and the same person", to "I can't find Omar Nasser in your WhatsApp, but there's Omar".
+_ALIKE = r"(?:(?:both|all|just|actually|literally|exactly) )*(?:(?:one and )?the same(?: (?:person|guy|girl|man|woman|one|contact))?|same (?:person|guy|girl|man|woman|one|contact)|one person)"
+_ONE_PERSON = re.compile(rf"(?:(?:yes|yeah|yep|yup|no|well|but|jarvis|sir) )*(?:(?:(?:they|he|she|it|that|both|those|these|those two|these two)(?:'re|'s| are| is) |(?P<a>.+?) (?:and|is) (?P<b>.+?) (?:are |is )?)?{_ALIKE}"
+                         rf"|(?:that|it)(?:'s| is) (?:him|her|the right one)|(?P<c>.+?) is (?P<d>.+))(?: (?:sir|jarvis|man|bro))*(?P<rest> .+)?")
+
+
+def one_person(said: str, names: tuple[str, str]) -> str | None:
+    """What was said after "they're the same person" ("" for nothing), or None if that isn't said of these two names."""
+    t = " ".join(re.findall(r"[\w']+", said.lower().replace("’", "'")))
+    m = None if said.rstrip().endswith("?") else _ONE_PERSON.fullmatch(t)
+    if not m or re.fullmatch(r"(?:(?:yes|yeah|no|well|but) )*(?:both )?(?:the same|one person)", t):
+        return None
+    for a, b in ((m["a"], m["b"]), (m["c"], m["d"])):
+        if a and sorted(map(_words, (a, b))) != sorted(map(_words, names)):
+            return None
+    rest = (m["rest"] or "").strip()
+    return rest if not rest or says_send(rest) else None
+
+
 _NTH = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "last": -1}
 
 
@@ -279,6 +320,13 @@ _GOT = {
     "failed": "WhatsApp says it couldn't send that to {}. It's in your chat with them, marked as not sent.",
     "": "I pressed send, but I can't find the message in {}'s chat, so I don't know if it went. I haven't tried again. Check WhatsApp first.",
 }
+# The same for several of them, by the one that got least far.
+_ALL_GOT = {
+    "waiting": "They're in your chat with {}, but they haven't all left this PC yet. WhatsApp should send them once it's connected, so don't send them again.",
+    "sent": "{all} sent to {}. They haven't all reached their phone yet, which is normal if it's off or offline.",
+    "delivered": "{all} sent to {}, and they've been delivered.",
+    "read": "{all} sent to {}, and they've been read.",
+}
 # After "scan it, then say done".
 _LINKED = re.compile(r"(?:(?:ok|okay|yes|right|alright|jarvis) )*(?:(?:i(?:'ve| have)?|it's|it is|that's|they're|my chats are|the chats are|all|should be|it should be|that should be) )?(?:just )?"
                      r"(?:done|linked|scanned|ready|connected|up|there|showing|loaded)(?: it| that| now| up| the code)?")
@@ -296,12 +344,35 @@ class Messages:
         self.default = default
         self.chats = None  # reads WhatsApp when asked (chats.py)
         self.sent_to, self.sent_at = "", 0.0  # the last WhatsApp, for "did it arrive?"
+        self.asks_first = lambda name, text: False  # whether nobody but the user may say yes to a message to them (group_projects.py)
+        self.went = lambda name, text: None         # told of each that has gone, likewise
+        self._gone: list[tuple[float, set, str]] = []  # (when, to whom, the words) of the last that went
         self._typed: dict[str, str] = {}  # what was typed for each person on Discord, to replace when it's changed
+
+    def together(self, actions: list[Action], tied=()) -> list[Action]:
+        """The steps of a plan, with WhatsApps to one person that follow each other as one step (Several)."""
+        out: list[Action] = []
+        for a in actions:
+            if out and self._goes_with(out[-1], a) and not any(x in (id(a), id(out[-1])) for pair in tied for x in map(id, pair)):  # what rests on another step stays as it is
+                out[-1] = replace(out[-1], text=Several([t.strip() for t in (*each_of(out[-1].text), a.text)]))
+            else:
+                out.append(a)
+        return out
+
+    def _goes_with(self, a: Action, b: Action) -> bool:
+        if not self.whatsapp or any(x.tool != "message" or x.subject.strip() or not x.text.strip() for x in (a, b)) or \
+                a.to.strip().lower() != b.to.strip().lower() or app_named(a.target) != app_named(b.target):
+            return False
+        found = self.contacts.find(b.to)
+        told = self.chats.replying_to() if self.chats else ""  # "tell him ..." may be for whoever has just written
+        names = [b.to.strip(), *(p.name for p in found), *([told, self.someone(told).name] if told else [])]
+        return (app_named(b.target) or self._usual(found)) == "whatsapp" and \
+            not any(self.asks_first(name, t) for name in names for t in (*each_of(a.text), b.text))
 
     def act(self, a: Action) -> tuple[str, str]:
         """Start on a message. Returns the (kind, words) of ActionRunner._do."""
         who, at = a.to.strip(), self._when(a.subject)
-        text = timed(a.text.strip(), at)
+        text = a.text if isinstance(a.text, Several) else timed(a.text.strip(), at)
         if not who:
             raise ActionError("I didn't catch who that's for.")
         if app_named(a.target) != "discord" and self.whatsapp:
@@ -333,7 +404,7 @@ class Messages:
 
     def quoted(self, text: str) -> str:
         """What is being sent, as he reads it back. clips.py sends something other than words."""
-        return f'"{text}"'
+        return " Then: ".join(f'"{t}"' for t in each_of(text))
 
     def replying(self, text: str) -> Action | None:
         """ "Reply that I'm on my way", after a WhatsApp was read out, or None. One to be put another way is left to the model."""
@@ -407,9 +478,31 @@ class Messages:
         later, at = self.runner.later, time_of(text)
         about = f"A {APPS[app]} message to {person.name}, not sent yet, to go at {at:%Y-%m-%dT%H:%M} (keep that as the message action's subject, unless they change the time), saying: {text}"
         asked = self._ask(f"{near}To {shown}{number} on {APPS[app]}, {say(at, later.now())}: {self.quoted(text)} Shall I send it then?",
-                          lambda: later.add_message(app, person, text, at), about, allow="" if near else "message", going=self._going(app, person, shown, text))
+                          lambda: later.add_message(app, person, text, at), about, allow="" if near or self.asks_first(person.name, str(text)) else "message", going=self._going(app, person, shown, text))
         self.runner.pending.keep = lambda new: later.add_message(app, person, text, new)
+        self.runner.pending.whom = (shown,) if near else (shown, person.name)
+        if near:
+            self.runner.pending.answer = self._if_one_person(person, text, lambda: later.add_message(app, person, text, at))
         return asked
+
+    def _if_one_person(self, person: Person, text: str, send):
+        """Takes "they're the same person" where whom it is for was a guess: kept in contacts.md, and he asks again without the guess.
+        It says who, not that it may go, so nothing goes unless they said that too."""
+        def answer(said: str):
+            rest = one_person(said, (person.name, person.whatsapp))
+            if rest is None:
+                return None
+
+            def noted() -> str:
+                kept = self._keep(person)
+                if rest:
+                    return send()
+                asked = self._check(person, text)[1]
+                self.runner.pending.allow = ""  # "always allow" is no yes to this either
+                return ("I'll remember that. " if kept else "") + asked
+            noted.sends = bool(rest)
+            return noted
+        return answer
 
     def whose(self, name: str) -> dict:
         """Who on WhatsApp is meant, as send_kept takes them, with nothing asked or sent. Raises WhichOne, or an ActionError when nobody fits."""
@@ -457,14 +550,28 @@ class Messages:
             raise NotSent(str(e)) from e
         self.sent_to, self.sent_at = person.name, time.time()
         self._keep(person)
+        self._went(person, text, got)
+        if got in ("read", "delivered", "sent", "waiting"):
+            self.went(person.name, text)
         return got
 
-    def _keep(self, person: Person):
+    def _went(self, person: Person, text: str, got: str):
+        if self.can_wait and got != "failed":
+            now = time.time()
+            self._gone = [*(g for g in self._gone if now - g[0] < SAME_AGAIN), (now, {person.phone, person.whatsapp, person.name} - {""}, str(text))]
+
+    def _went_already(self, person: Person, text: str) -> bool:
+        """Whether these very words have just gone to them, or may have."""
+        return any(time.time() - at < SAME_AGAIN and words == str(text) and to & {person.phone, person.whatsapp, person.name} for at, to, words in self._gone)
+
+    def _keep(self, person: Person) -> bool:
         """In contacts.md. A message is sent or typed by now, so that file being locked or full mustn't look as if it wasn't."""
         try:
             self.contacts.save(person)
+            return True
         except OSError as e:
             print(f"(contacts.md couldn't be changed: {e})")
+            return False
 
     def _ask(self, question: str, run, about: str = "", answer=None, needs: bool = False, seconds: float = 0, leaving=None, allow: str = "", going=None) -> tuple[str, str]:
         said = self.runner._ask(question, run, about=about, sending=True, leaving=leaving, allow=allow, going=going)
@@ -477,12 +584,13 @@ class Messages:
     def _going(self, app: str, person: Person, shown: str, text: str) -> Going | None:
         """For a second look at it (second_look.py). None for what clips.py sends."""
         who = tuple(dict.fromkeys(n for n in (shown, person.name, person.whatsapp) if n))
-        return Going(APPS[app], who, str(text), asked=self.runner.heard, at=time_of(text)) if self.can_wait else None
+        return Going(APPS[app], who, _whole(text), asked=self.runner.heard, at=time_of(text)) if self.can_wait else None
 
     def _wrote(self, person: Person, text: str):
         """For what he learns of how they like things written (taste.py). Not what clips.py sends."""
         if self.can_wait:
-            self.runner.taste.wrote("message", person.name, str(text), self.runner.reworded())
+            for t in each_of(text):
+                self.runner.taste.wrote("message", person.name, str(t), self.runner.reworded())
 
     def _which(self, who: str, names: list[str], go, app: str, text: str) -> tuple[str, str]:
         def answer(said: str):
@@ -490,7 +598,7 @@ class Messages:
             return None if i is None else lambda: go(i)[1]
         few = names if len(names) <= 4 else [*names[:3], "someone else"]
         return self._ask(f"Which {who}: {_or(few)}?", None, answer=answer, needs=True,
-                         about=f"A message on {APPS[app]} saying \"{text}\", to one of: {', '.join(names)}. You asked which.")
+                         about=f"A message on {APPS[app]} saying \"{_whole(text)}\", to one of: {', '.join(names)}. You asked which.")
 
     def _did(self, who: str, app: str, gone: bool):
         """For the list of what he did: whom it went to, never what it says."""
@@ -503,7 +611,7 @@ class Messages:
 
     def _look(self, person: Person, text: str, name: list[str]) -> tuple[str, str]:
         """Find them in WhatsApp's own chats and contacts, by `name`, or failing that by their first name."""
-        about = f"A WhatsApp message to {person.name}, not sent yet, saying: {text}"
+        about = f"A WhatsApp message to {person.name}, not sent yet, saying: {_whole(text)}"
         queries = [" ".join(name)] + ([name[0]] if len(name) > 1 else [])
         try:
             tried, found = self.whatsapp.find(queries, named)
@@ -541,7 +649,7 @@ class Messages:
             m = _SAVED.fullmatch(normalize(said))
             return (lambda: self._look(person, text, _spoken(m[1]))[1]) if m and _spoken(m[1]) else None
         return self._ask(question, None, answer=answer, needs=True,
-                         about=f"A WhatsApp message to {person.name} saying \"{text}\". You asked for their number.")
+                         about=f"A WhatsApp message to {person.name} saying \"{_whole(text)}\". You asked for their number.")
 
     def _link(self, why: str, then: str, run, about: str, answer=None) -> tuple[str, str]:
         try:
@@ -552,39 +660,86 @@ class Messages:
                          f"Once your chats show up, {then}.", run, about, answer=answer, seconds=LINK_SECONDS)
 
     def _check(self, person: Person, text: str, new: bool = False, near: str = "") -> tuple[str, str]:
-        self._wrote(person, text)
         shown = person.name if person.phone else person.whatsapp
+        again = twice = ""
+        if isinstance(text, Several) and (there := [t for t in text.left if self._went_already(person, t)]) and len(there) < len(text.left):
+            text.left[:] = [t for t in text.left if t not in there]  # planned once more along with what is new
+            again = f"{self.quoted(there[0]) if len(there) == 1 else 'Some of that'} has gone already. "
+        elif any(self._went_already(person, t) for t in each_of(text)):
+            twice = "That has just gone to them, so this would be a second time. "
+        self._wrote(person, text)
         number = f", {spell_phone(person.phone, self.contacts.country)}," if new else ""
-        about = f"A WhatsApp message to {person.name}, not sent yet, saying: {text}"
         if time_of(text):
             return self._for_later("whatsapp", person, shown, text, number, near)
         self.whatsapp.get_ready()  # it loads while he decides
-        leaving = lambda: Leaving(shown, text, "WhatsApp")
+        left, asked_for = each_of(text), len(each_of(text))
+        got_to: list[str] = []  # how far each that has gone got
+        leaving = lambda: Leaving(shown, _whole(text), "WhatsApp")
+
+        def about() -> str:
+            if len(left) < 2:
+                return f"A WhatsApp message to {person.name}, not sent yet, saying: {_whole(text)}"
+            return f"{len(left)} WhatsApp messages to {person.name}, none sent yet, each a message action of its own:\n" + "\n".join(f"{n}. {t}" for n, t in enumerate(left, 1))
+
+        def before() -> str:
+            """Said first when something came in between: what has gone by then."""
+            return "" if not got_to else "The first one has gone. " if len(got_to) == 1 else f"The first {len(got_to)} have gone. "
 
         def go() -> str:
-            try:
-                got = self.whatsapp.send(person.phone, text) if person.phone else self.whatsapp.send_to(shown, text)
-            except NotLinked:
-                question = self._link("WhatsApp isn't linked to me yet.", "say send it", go, about)[1]
-                self.runner.pending.leaving = leaving
-                return question
-            except NotThere as e:
-                if not any(p.whatsapp == shown for p in self.contacts.all()):
-                    raise ActionError(str(e)) from e
-                return self._look(replace(person, whatsapp=""), text, _spoken(person.name))[1]  # saved under another name since
-            except ChromeError as e:
-                raise ActionError(str(e)) from e
-            self._keep(person)
-            self.sent_to, self.sent_at = person.name, time.time()
-            if self.can_wait and self.runner.later:
-                self.runner.later.went("whatsapp", shown)
-            if got in ("read", "delivered", "sent", "waiting"):
-                self._did(person.name, "whatsapp", got != "waiting")
-            return _GOT[got].format(shown)
-        asked = self._ask(f"{near}To {shown}{number} on WhatsApp: {self.quoted(text)} Shall I send it?", go, about, leaving=leaving, allow="" if near else "message", going=self._going("whatsapp", person, shown, text))  # near: whom it is for is a guess
+            while left:
+                try:
+                    got = self.whatsapp.send(person.phone, left[0]) if person.phone else self.whatsapp.send_to(shown, left[0])
+                except NotLinked:
+                    question = self._link("WhatsApp isn't linked to me yet.", "say send it", go, about())[1]
+                    self.runner.pending.leaving, self.runner.pending.whom = leaving, (shown, person.name)
+                    return before() + question
+                except NotThere as e:
+                    if not any(p.whatsapp == shown for p in self.contacts.all()):
+                        raise ActionError(before() + str(e)) from e
+                    return before() + self._look(replace(person, whatsapp=""), text, _spoken(person.name))[1]  # saved under another name since
+                except ChromeError as e:
+                    raise ActionError(before() + str(e)) from e
+                said = str(left[0])
+                if isinstance(text, Several):
+                    left.pop(0)  # whatever comes of it, it is never sent again by himself
+                self._went(person, said, got)
+                self._keep(person)
+                self.sent_to, self.sent_at = person.name, time.time()
+                if self.can_wait and self.runner.later:
+                    self.runner.later.went("whatsapp", shown)
+                if got in ("read", "delivered", "sent", "waiting"):
+                    self._did(person.name, "whatsapp", got != "waiting")
+                    self.went(person.name, said)
+                if not isinstance(text, Several):
+                    return _GOT[got].format(shown)
+                if got not in _ALL_GOT:  # the next may depend on it
+                    return before() + _GOT[got].format(shown) + (f" So I haven't sent {'the second' if asked_for == 2 else 'the rest'}." if left else "")
+                got_to.append(got)
+            if len(got_to) < 2:
+                return _GOT[got_to[0]].format(shown)
+            return next(words for got, words in _ALL_GOT.items() if got in got_to).format(shown, all="Both" if len(got_to) == 2 else f"All {len(got_to)}")
+        many = len(left) > 1
+        asked = self._ask(f"{near}{again}To {shown}{number} on WhatsApp{f', {len(left)} messages' if many else ''}: {self.quoted(text)} {twice}Shall I send {'them' if many else 'it'}{' again' if twice else ''}?", go, about(), leaving=leaving,
+                          allow="" if near or again or twice or any(self.asks_first(person.name, str(t)) for t in left) else "message", going=self._going("whatsapp", person, shown, text))  # near: whom it is for is a guess
+        p = self.runner.pending
+        p.whom = (shown,) if near else (shown, person.name)  # a name that wasn't found is the one in doubt
+        if near:
+            p.answer = self._if_one_person(person, text, go)
         if self.can_wait and self.runner.later:
-            self.runner.pending.keep = lambda at: self.runner.later.add_message("whatsapp", person, text, at)
+            p.keep = lambda at: self._keep_for(person, text, at)
         return asked
+
+    def _keep_for(self, person: Person, text: str, at: datetime) -> str:
+        """ "Send them at six". One that is set is no longer among those to go, as when it is sent."""
+        left, said, many = each_of(text), "", len(each_of(text)) > 1
+        for t in list(left):
+            try:
+                said = self.runner.later.add_message("whatsapp", person, t, at)
+            except ActionError as e:
+                raise ActionError(f"{'Only the first of them is set. ' if many and said else ''}{e}") from e
+            if many:
+                left.remove(t)
+        return said.replace("It goes to", "They go to", 1) if many else said
 
     # ---------- Discord ----------
     def _discord(self, person: Person, text: str) -> tuple[str, str]:
@@ -640,6 +795,7 @@ class Messages:
                 return f"I can't see your chat with {shown} just now, so I can't tell whether it went. If it's still in the box there, press Enter to send it."
             self._typed.pop(shown, None)
             self._did(person.name, "discord", True)
+            self.went(person.name, str(text))
             return "Good, it's gone."
 
         def done(said: str):

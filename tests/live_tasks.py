@@ -1189,6 +1189,10 @@ def make(folder: Path, only: str, ask=None, world=None):
     from jarvis.get_answer import make_answers
 
     hands.answers = make_answers(cfg, hands, hands.messages.chats.ask, keep=False)
+    from jarvis.busy_replies import make_busy_replies
+
+    hands.busy = make_busy_replies(cfg, hands, keep=False)
+    brain._use_busy_replies(hands.busy)
     import test_ia  # drafts of his own, and friends' beside them
 
     (folder / "his").mkdir()

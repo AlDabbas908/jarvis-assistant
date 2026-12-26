@@ -55,13 +55,15 @@ _FILL = r"(?:sir|jarvis|please|now|then|just|already|thanks|thank you|bro|man|ma
 # "That's it, send it", "yep, that one too". Only for sending: "okay, that's it" to "Shut down the PC?" is being finished with him.
 _THAT_ONE = r"(?:that's it|that's the one|(?:(?:and|to) )?(?:that|this|the other)(?: one)? (?:too|as well|also)|and (?:that|this|the other) one)"
 _THEM = r"(?:him|her|them)"
-_WHAT = r"(?:it|that|this|them|the (?:e ?mail|mail|message|text|draft|reply|whatsapp))"
+_WHAT = r"(?:it|that|this|them both|them all|them|both(?: of (?:them|those))?|all of them|the messages|the (?:e ?mail|mail|message|text|draft|reply|whatsapp))"
 _SEND = (rf"(?:(?:you|we) (?:can|may|should|could) |(?:i want|i'd like|i would like|i need) you to |(?:can|could|would|will) you |let's )?(?:just |please |go ahead and )*"
-         rf"send(?: (?:{_WHAT}(?: to {_THEM})?|{_THEM} {_WHAT}))?(?: (?:off|over|through|as it is|as is|like that|like this|the way it is|anyways?|all the same))*")
+         rf"send(?: (?:{_WHAT}(?: to {_THEM})?|{_THEM} {_WHAT}))?(?: (?:off|over|through|as it is|as is|like that|like this|the way it is|anyways?|all the same|again))*")
+# "And then you send it": only with "then" before it, as "you send it" may be the end of "don't you send it".
+_THEN_SEND = r"then you send (?:it|them)"
 _FINE = (r"(?:(?:it|that|this|all|everything)(?:'s| is| looks| sounds| seems)?(?: (?:all|really|pretty|just))? (?:good to go|good|fine|great|perfect|right|correct|okay|ok)(?: to (?:me|go))?"
          r"|(?:looks|sounds) (?:good|great|fine|perfect)(?: to me)?|good to go|(?:it|that|this) works|that'll do|that will do|it is|as it is|like that)")
 _AS_ASKED = r"(?:close it|shut (?:it )?down|shut it|send it|send)"  # to "Close Word?", "Shut down the PC?" and other questions
-_YES_SEND = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_SEND}|{_FINE}|{_FILL}|{_THAT_ONE}) )+")
+_YES_SEND = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_THEN_SEND}|{_SEND}|{_FINE}|{_FILL}|{_THAT_ONE}) )+")
 _A_YES = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_AS_ASKED}|{_FILL}) )+")
 _SAYS_YES = re.compile(rf"\b(?:{_SURE}|{_GO}|{_AS_ASKED})\b")
 _SAYS_SEND = re.compile(rf"\b(?:{_SURE}|{_GO}|{_SEND}|{_FINE})\b")
@@ -74,7 +76,7 @@ _A_NO = re.compile(
     r")(?: (?:yet|now|today|for now|please|sir|jarvis|thanks|thank you|then|bro|man|mate|just yet))* ")
 _THROW_AWAY = re.compile(rf"(?:(?:{_FILL}|actually|no|nope|nah) )*(?:scrap|bin|delete|discard|drop|trash|cancel|get rid of) (?:{_WHAT}|that one)(?: (?:please|sir|jarvis|then|now|for now))* ")
 # His own question, when they talked over the end of it and it was recorded with the answer.
-_HIS_QUESTION = re.compile(r"^(?:shall|should) i (?:have )?send(?: it)? (?=\S)")
+_HIS_QUESTION = re.compile(r"^(?:shall|should) i (?:have )?send(?: it| them)? (?=\S)")
 _HIS_OTHER_QUESTION = re.compile(r"^(?:shall|should) i hand (?:it )?in (?=\S)")
 
 

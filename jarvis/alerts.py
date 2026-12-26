@@ -108,7 +108,7 @@ class Alerts:
         self.people: list[dict] = []   # {name, id, once}: whom to speak up for. id is "" until they are seen in the list
         self.anyone = False            # everyone who isn't muted, except groups
         self.taught = 0
-        self.also = []                 # a Gather (gather.py), an Answers (get_answer.py) and a Reactions (reactions.py), which wait for messages of their own in the same list
+        self.also = []                 # a Gather (gather.py), an Answers (get_answer.py) a Reactions (reactions.py) and a BusyReplies (busy_replies.py), which wait for messages of their own in the same list
         self.say = None                # say(text, why), which speaks; set by main
         self.quiet = lambda: False     # true while he should keep it to himself
         self.playing = lambda: False   # true during a game, when Chrome is closed too
@@ -400,14 +400,18 @@ class Alerts:
         for t in self._threads[:1]:
             t.join(12)
 
+    def _shut(self) -> bool:
+        """Whether Chrome is closed for a game. Not while somebody who writes during it is to get an answer."""
+        return self.playing() and not any([w.in_game() for w in self.also if hasattr(w, "in_game")])
+
     def _done(self) -> bool:
-        return self._stop.is_set() or not self.on or self.playing()
+        return self._stop.is_set() or not self.on or self._shut()
 
     def _watch(self):
         wait = RETRY
         while not self._stop.is_set():
             self._wake.clear()
-            if not self.on or self.playing():
+            if not self.on or self._shut():
                 self._wake.wait(3)
                 continue
             pause = AFTER_OTHERS
@@ -434,7 +438,9 @@ class Alerts:
                 for also in self.also if self.say and not w else ():
                     said = also.due(lambda: self.quiet() or self.playing())
                     if said:
-                        self.say(said, "someone who was asked something on WhatsApp has answered, or hasn't")
+                        got = self.say(said, getattr(also, "why", "someone who was asked something on WhatsApp has answered, or hasn't"))
+                        if got is not False and hasattr(also, "told"):
+                            also.told()
             except Exception as e:
                 print(f"[whatsapp heads-ups] {e.__class__.__name__}")
 

@@ -13,6 +13,11 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   so he doesn't. He types only once he has checked whose chat is open, and leaves a half-written message of yours alone.
 - He finds people by name in WhatsApp's own chats and contacts. If a name fits two people he asks which. Only when nobody
   fits does he ask what name they're saved under, or for their number.
+- **Two messages to one person**, asked for together, are read back in one question, and one yes sends each of them once, on WhatsApp.
+  If the first may not have arrived he stops and says so. "Send it to Omar" is a yes too, when Omar is who it is for.
+- **Two names for one person:** when he says "I can't find Omar Nasser in your WhatsApp, but there's Omar", tell him "they're the same person".
+  He keeps that, asks once more without the doubt, and next time knows.
+- **The same words again:** if they went to that person in the last ten minutes, he says so before he asks.
 - **A few seconds to change your mind:** after your yes, a WhatsApp message or an email waits five seconds before it goes, with a
   strip at the top of the screen saying who it is for. Say "undo", "wait" or "no", press Esc or click **Undo**, and nothing is sent.
   He keeps what you wrote: "send it" still sends it, and "no, make it six" changes it. "Yes, send it" again sends it at once.
@@ -33,7 +38,7 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   stays open for three minutes for whatever you ask next, with no chat open, so nothing new shows as read. That takes about 650 MB of memory.
 - After sending he finds the message in the chat and says how far it got: delivered (two ticks), sent but not on their
   phone yet (one tick), or still on this PC. If he can't find it he says so, and never sends it again by himself.
-- WhatsApp doesn't allow bulk or automatic messages. He sends one message at a time, to one person, after your yes, and
+- WhatsApp doesn't allow bulk or automatic messages. He only ever writes to one person at a time, after your yes, and
   has no way to do more. It still isn't an official way to send, so if you'd rather not, set `messages: whatsapp: false`.
 - He can't message groups.
 

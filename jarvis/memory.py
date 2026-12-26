@@ -107,6 +107,7 @@ _SKIP = {"taste", "new_pc", "diary", "dictation", "copied", "had_open", "ask_vid
          "research", "page_watch", "screen_watch", "shown",  # a question to look up
          "lesson",
          "trackers",  # trackers.py keeps those
+         "group_projects",  # and group_projects.py these
          "correction",  # corrections.py keeps those
          "school_bag", "agreed", "trouble"}  # school_bag.py keeps that
 

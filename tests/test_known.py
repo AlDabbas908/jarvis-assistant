@@ -81,12 +81,15 @@ def full(folder: Path, monkeypatch):
         "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
         "corrections": {"corrections": [{"id": "k1", "will": "I'll leave out zqcorrections.", "said": "stop showing me zqcorrections", "at": secs}, {"id": "k2", "will": "I'll say zqcorrections two.", "said": "always say zqcorrections two", "at": secs + 1}]},
         "taste": {"tastes": [{"id": "z1", "text": "Leave out zqtaste", "kind": "email", "at": secs}, {"id": "z2", "text": "Say zqtaste two", "kind": "message", "at": secs + 1}], "waiting": [], "files": [], "paused": False, "calls": ["", 0]},
+        "room_ears": {"listens_for": ["bell"], "names": ["zqroom_ears", "zqroom_ears two"], "bell": [], "not_bell": []},
         "leaving": {"places": {"home": {"label": "12 zqplaces Street", "lat": 31.9, "lon": 35.9}, "school": {"label": "zqplaces School", "lat": 31.8, "lon": 35.8}}},
         "heard_names": {"zqheard": "Omar"}, "heard_as": {"zqheard two": "Spotify"},
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
         "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
         "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "game_server": {"eula": then, "version": "26.4.1", "me": {"name": "zqgame_server", "uuid": "ab" * 16}, "guests": [], "hosts": [{"who": "fone", "id": "cd" * 8, "v": "26.4.1", "state": "in", "secret": "ef" * 32, "name": "zqgame_server", "n": 1, "m": 1, "tell": "", "open": None, "yes": ""}]},
         "game_tuner": {"games": [{"id": str(n), "game": f"zqtuned_games {n}", "exe": "", "at": then, "state": "done", "changes": [], "before": None, "after": None} for n in (1, 2)]},
+        "mods": {"mods": [{"id": str(n), "game": "zqgame", "key": "k", "kind": "bepinex", "root": "", "mod": f"zq{n}", "name": f"zqmods {n}", "version": "1.0.0", "at": then, "needed": False, "needs": [], "loader": False, "files": [], "dirs": []} for n in (1, 2)], "saves": []},
         "tab_lists": [{"id": str(n), "at": then, "pages": [{"title": f"zqtab_lists {n}", "url": f"https://example.com/{n}", "group": "School"}]} for n in (1, 2)],
         "pc_changes": {"first": then, "at": then, "last": {}, "changes": [{"kind": "program", "what": "added", "name": f"zqpc_changes {n}", "at": then, "key": str(n)} for n in (1, 2)]},
         "had_open": {"since": secs - 90000, "things": [{"kind": "page", "key": f"https://a.example/{n}", "name": f"zqhad_open {n}", "title": f"zqhad_open {n}", "app": "Chrome", "site": "a.example", "exe": "chrome.exe", "secs": 60,
@@ -101,17 +104,22 @@ def full(folder: Path, monkeypatch):
         "reactions": {"rules": [{"id": "r1", "kind": "whatsapp", "who": "Omar", "do": "open zqreactions", "made": then}, {"id": "r2", "kind": "back", "do": "open zqreactions two", "made": then}], "news": []},
         "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
+        "group_projects": {"kept": {"geo": {"name": "zqgroup_projects geo", "people": ["Omar"]}, "geo|a": {"list": "geo", "name": "zqgroup_projects a", "who": "Omar"}, "geo|b": {"list": "geo", "name": "zqgroup_projects b", "who": "me"}}},
         "explain_later": {"items": [{"id": f"e{n}", "at": secs, "where": "", "text": f"zqexplain_later {n}", "asked": "", "picture": ""} for n in "ab"], "last": None},
         "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
         "missions": [{"id": f"mission-{n}", "name": f"zqmissions {n}", "request": "", "made": then, "state": "done", "trip": False, "start": "", "end": "", "limit": None, "currency": "", "home": None, "places": [], "timeline": [],
                       "costs": [], "jobs": [], "before": [], "ask": "", "focus": "", "packed": False} for n in "ab"],
         "trips": [{"id": "t1", "place": "zqtrips", "start": soon[:10], "end": soon[:10], "items": [], "where": "", "said": "", "made": then, "offered": False}],
         "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
+        "busy_replies": {"people": [{"name": "zqbusy_replies", "id": "a@lid", "when": ["game"]}, {"name": "zqbusy_replies two", "id": "b@lid", "when": ["game"]}], "name": "Mohammed", "plain": False, "busy": None,
+                         "sent": {}, "untold": []},
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
         "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
         "own_monitor": {"name": "D1", "label": "zqown_monitor", "said": "the zqown_monitor one"},
         "held_place": {"boot": 1, "front": 7, "windows": [{"id": 7, "pid": 2, "exe": "word.exe", "title": "Essay", "name": "zqheld_place essay", "kind": "app", "key": "word.exe",
                                                            "spot": {"screen": "D1", "part": [0, 0, 1, 1]}, "native": [7, False, [0, 0, 800, 600]], "work": [0, 0, 800, 600], "minimised": False}]},
+        "clean_slate": {"boot": 1, "front": 0, "windows": [{"id": 8, "pid": 3, "exe": "word.exe", "title": "Notes", "name": "zqclean_slate notes", "kind": "app", "key": "word.exe",
+                                                            "spot": {"screen": "D1", "part": [0, 0, 1, 1]}, "native": [8, False, [0, 0, 800, 600]], "work": [0, 0, 800, 600], "minimised": False}]},
         "layouts": {"zqlayouts": [], "zqlayouts b": []},
         "mail_watch": {"people": [{"name": "zqwatches Omar", "since": then}], "told": ["1"], "taught": 0},
         "page_watch": {"items": [{"id": "p1", "kind": "page", "url": "https://example.com/zqwatches", "next": 0, "what": "zqwatches page"}], "news": []},
@@ -127,6 +135,7 @@ def full(folder: Path, monkeypatch):
         "dreams": [{"id": "w1", "raw": {**GLASS, "title": "zqdreams"}, "seed": 1, "asked": "", "made": day}],
         "palaces": {"palaces": {k: {**ENZYMES, "title": "zqpalaces", "topic": "enzymes", "made": day, "gone": gone} for k, gone in (("m1", ""), ("m2", now.isoformat()))}},
         "gadgets": {"tools": {k: {**GRADES, "name": "zqgadgets", "asked": "", "made": day, "v": 1, "rev": k, "parts": GRADES, "gone": gone} for k, gone in (("g1", ""), ("g2", now.isoformat()))}},
+        "kept_back": ["Sara wrote about zqkept_back.", "zqkept_back two"],
         "needle": {"playlist": "zqneedle songs"}, "taught_skills": {"taught": {"zqtaught": "zqtaught words", "zqtaught-two": "zqtaught more"}, "phrases": {"polish my zqtaught": ["zqtaught"]}},
         "friends": {"friends": {f"f{n}": {"name": f"zqfriends {n}", "secret": "A" * 43, "ours": "A" * 43, "theirs": "A" * 43, "since": secs, "sure": True} for n in ("one", "two")}},
         "friend_asks": {"asks": [], "came": [{"q": "0" * 16, "from": "fone", "kind": "question", "body": {"text": "zqfriends coming?", "want": True}, "at": now.isoformat(), "told": 0, "last": "", "left": False}], "news": []},
@@ -134,6 +143,7 @@ def full(folder: Path, monkeypatch):
         "setups": {"me": "a" * 12, "on": True, "computers": {c * 12: {"name": f"zqsetups {c}", "system": "win", "at": then, "apps": [{"name": "Spotify", "id": "Spotify.Spotify", "source": "winget"}], "by_hand": [], "settings": {"dark": True}, "jarvis": {}} for c in "ab"}},
         "guard": {"on": False, "pin": None, "seen": [{"id": c * 16, "at": secs, "locked": True, "photo": True} for c in "ab"]},
         "friend_help": [{"id": "cd" * 8, "mine": False, "who": "fone", "area": "printer", "what": "zqfriends LaserJet", "state": "open", "found": [], "tried": [], "wants": None, "tell": "", "told": True, "at": now.isoformat(), "n": 1, "m": 1}],
+        "friend_beams": {"beams": [{"id": "ef" * 8, "mine": False, "who": "fone", "files": [{"name": "zqfriends clip.mp4", "size": 5}], "state": "came", "at": now.isoformat(), "told": 1, "last": now.isoformat()}], "known": ["fone"], "said": {}},
         "friend_tricks": [{"from": "fone", "name": "zqfriends trick", "body": {}, "at": now.isoformat(), "told": True}],
     }
     for n in (1, 2):
@@ -172,6 +182,12 @@ def full(folder: Path, monkeypatch):
     (w / ".jarvis_backups.json").write_text(json.dumps({"place": {"kind": "drive", "name": "the drive zqbackups", "root": str(folder / "stick"), "others": False, "folder": "PC", "id": "x"},
                                                         "chosen": {str(folder / "zqbackups essay.docx"): {"folder": False, "at": day}}, "of": "x",
                                                         "files": {str(folder / f"zqbackups {n}.docx"): record for n in ("essay", "IA")}}), encoding="utf-8")
+    device = {"name": "", "heard": "zqwifi phone", "kind": "phone", "maker": "", "ip": "192.168.1.7", "home": "aa:bb:cc:00:00:01", "first": day, "last": day, "told": True, "base": True}
+    (w / ".jarvis_wifi.json").write_text(json.dumps({"homes": {"aa:bb:cc:00:00:01": {"home": True, "name": "zqwifi home", "at": day}}, "devices": {"aa:bb:cc:00:00:02": device}}), encoding="utf-8")
+    for key, gone in (("a" * 12, ""), ("b" * 12, now.isoformat())):
+        (folder / "Jarvis apps" / key).mkdir(parents=True)
+        (folder / "Jarvis apps" / key / "app.html").write_text("zqgadget_apps")
+    (folder / "Jarvis apps" / "apps.json").write_text(json.dumps({k * 12: {"name": f"zqgadget_apps {k}", "first": "", "rev": "1", "at": [], "gone": gone} for k, gone in (("a", ""), ("b", now.isoformat()))}))
     (w / "before-linking-20260101").mkdir()
     (w / "before-linking-20260101" / "notes.md").write_text("zqcopies")
     (folder / "notes.md").write_text("# People\n\n- Omar, zqnotes from padel\n- Lina, zqnotes sister\n\n# Places\n\n- the zqnotes gym\n", encoding="utf-8")
@@ -206,6 +222,9 @@ def build(folder: Path):
     from jarvis.own_monitor import OwnMonitor
 
     b.actions.screen.own = OwnMonitor(None, None, file=w / ".jarvis_own_monitor.json")  # read the made-up monitor on either OS
+    from jarvis.gadget_apps import Windows
+
+    b.gadgets.apps.apps = Windows(folder / "Jarvis apps", list, list)
     b.use_memory(make_memory(cfg, no_model, notes))
     b.use_copied(Copied(None))
     b.use_my_notes(MyNotes(folder / "own" / "My notes.txt"))
@@ -226,7 +245,7 @@ def no_model(*a, **k):
     raise AssertionError("no model is needed")
 
 
-LEFT = {"chrome", "phones", "copied", "rewind", "voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+LEFT = {"chrome", "phones", "copied", "rewind", "voice", "recorded_voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
 
 
 @pytest.fixture
@@ -260,7 +279,7 @@ def test_all_of_it_is_shown_and_can_be_deleted(on_a_pc, his):
             rows = b.known.rows(key)["rows"]
             assert rows and (key == "copies" or any(SHOWN.get(key, word) in r["text"].lower() for r in rows)), (key, rows)
             assert len({r["id"] for r in rows}) == len(rows) == (shown["count"] if key != "talk" else 2)
-            if len(rows) > 1 and key != "trackers":  # one of them, and the others stay
+            if len(rows) > 1 and key not in ("trackers", "group_projects"):  # one of them, and the others stay
                 got = b.known.delete(key, [rows[0]["id"]])
                 assert got["ok"], (key, got)
                 left = b.known.rows(key)["rows"]

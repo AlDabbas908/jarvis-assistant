@@ -16,6 +16,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .own_port import OwnPort
+
 STATIC = Path(__file__).resolve().parent / "hud" / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json",
          ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon", ".webp": "image/webp"}
@@ -24,7 +26,7 @@ GONE_SECONDS = 5    # and how long it may be away, as it is while it loads again
 LOOK_SECONDS = 1    # how often it is looked at whether the page is still there
 
 
-class _Server(ThreadingHTTPServer):
+class _Server(OwnPort, ThreadingHTTPServer):
     request_queue_size = 64  # as his own (hud.Server)
     daemon_threads = True
 

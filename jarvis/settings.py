@@ -92,6 +92,11 @@ def _voice(what: str):
     return apply
 
 
+def _recorded(s) -> bool:
+    it = getattr(s.brain, "recorded_voice", None)
+    return bool(it and it.here and it.added)
+
+
 def _home(s, v):
     s.brain.cast.home = v
 
@@ -121,6 +126,16 @@ def _kept(part: str, name: str, off: bool = False):
         setattr(it, name, v != off)
         it._save()
     return {"read": read, "apply": apply, "there": lambda s: getattr(s.brain, part, None) is not None}
+
+
+def _room(what: str):
+    """What he listens for in the room (room_ears.py)."""
+    def apply(s, v):
+        ears = s.brain.room_ears
+        if v and what == "name" and not ears.names:
+            raise Refused("Say “listen for the name”, and then what people call you.")
+        (ears.turn_on if v else ears.turn_off)({what})
+    return {"read": lambda brain: what in brain.room_ears.wants, "apply": apply, "there": lambda s: getattr(s.brain, "room_ears", None) is not None and s.brain.room_ears.can_hear}
 
 
 def _headsup(name: str):
@@ -255,9 +270,11 @@ PAGES = (
         S("known_as", "His name", "What you call him. One or two words.", "text", clean=style.a_name, more=style.about_name),
         S("starts_as", "Who is there", "Each time he starts. The others bring a voice and a look of their own, and the rest of this page is Jarvis's.", "choice",
           lambda s: (("jarvis", "Jarvis"), ("friday", "Friday"), ("ultron", "Ultron"), *((("own", own["name"]),) if (own := getattr(getattr(s.brain, "cast", None), "own_picture", None)) else ())), default="jarvis", apply=_home),
-        S("voice.kokoro_voice", "Voice", "", "choice", tuple((v, about[0]) for v, about in style.VOICES.items()),
-          more=lambda s: {v: about[1] for v, about in style.VOICES.items()},
+        S("voice.kokoro_voice", "Voice", "", "choice", lambda s: (*((v, about[0]) for v, about in style.VOICES.items()), *(((style.RECORDED, "Yours"),) if _recorded(s) else ())),
+          more=lambda s: {**{v: about[1] for v, about in style.VOICES.items()}, **({style.RECORDED: "The one you recorded"} if _recorded(s) else {})},
           apply=_voice("voice"), there=lambda s: s.value_of("voice.tts_engine") == "kokoro", names=r"voice"),
+        S("recorded_voice", "A voice of your own", "An extra, not here until you add it: you read him five lines, and he speaks in that voice. About 2 GB to download, once, and 2 GB of memory while it is his voice. He asks first.", "action", say="Record a voice for you", button="Record",
+          there=lambda s: s.value_of("voice.tts_engine") == "kokoro" and getattr(s.brain, "voice_recording", None) is not None),
         S("voice.speech_speed", "Pace", "How fast he talks.", "slider", low=style.SLOWEST, high=style.FASTEST, step=0.05, unit="x", apply=_voice("speed"), names=r"(?:talking |speaking |speech |voice )?(?:pace|speed)"),
         S("personality.humour", "Dry remarks", "How often he allows himself one.", "slider", low=0, high=1, step=0.05, unit="%", apply=_humour, names=r"humou?r(?: level)?|dry remarks|jokes|sarcasm"),
         S("mood.enabled", "Goes by how you sound", "Quick when you're in a hurry, lighter when you're not, calm when you're fed up. It changes how he talks, never what he does.", default=True, apply=AT_ONCE,
@@ -306,6 +323,8 @@ PAGES = (
         S("speaking_partner.enabled", "Practises languages with you", "“Practise Spanish with me.” He puts right one slip at a time, and gets harder as you improve.", names=r"(?:the |my |your )?(?:speaking|language|conversation) (?:partner|practi[sc]e)"),
         S("interpreting.enabled", "Interprets between two people", "“Interpret between English and Spanish.” He says each side aloud for the other.", names=r"interpreting|(?:the |live )?interpreter"),
         S("discord_calls.enabled", "Joins your Discord calls", "“Join my Discord call.” Everyone there can ask him things, and none of them can reach anything of yours.", names=r"(?:joining )?discord calls?"),
+        S("room_ears.bell", "Tells you when the doorbell rings", "For when you have headphones on. Heard on this computer, and no sound is kept.", default=False, **_room("bell"), names=r"(?:listening for )?(?:the |my )?door ?bell"),
+        S("room_ears.name", "Tells you when someone calls you", "The same, for your name.", default=False, **_room("name"), names=r"listening for my name"),
         S("subtitles.model", "Live subtitles", "Large translates best and takes 1.5 GB of an NVIDIA card while subtitles are on. Small is for a PC without one.", "choice", (("auto", "By your PC"), ("large", "Large"), ("medium", "Medium"), ("small", "Small"))),
         S("hud.sounds", "Tones when the microphone opens", "", apply=AT_ONCE, names=r"(?:the |your )?(?:microphone |mic |listening )?(?:tones|beeps|chimes)"),
     ), r"listening|microphone|mic|hearing|voice"),
@@ -359,6 +378,8 @@ PAGES = (
         S("updates.remind_days", "How often he reminds you of one", "", "slider", low=1, high=14, step=1, unit="days", default=3, apply=lambda s, v: None, there=_has("update_reminders")),
         S("fixes.nights", "Puts his own errors right at night", "He uses some of your plan for it, and changes nothing in himself without a yes.", "choice", (("ask", "Ask me first"), ("always", "Yes"), ("never", "Only when I say so")), default="ask", apply=AT_ONCE, there=_has("fixes")),
         S("health.warnings", "Trouble with your computer", "A full drive, or a hot graphics card.", read=lambda b: b.actions.health.warn, apply=lambda s, v: s.brain.actions.health.answer(f"warnings {'on' if v else 'off'}"), there=_has("actions.health")),
+        S("wifi_devices.tell", "New devices on your Wi-Fi", "He looks round your home network every few minutes, once you've said which one that is. Off, he only looks when you ask.",
+          apply=AT_ONCE, there=_has("wifi"), names=r"new (?:devices|things) on (?:my|the) (?:wi-?fi|network)|(?:wi-?fi|network) (?:alerts|warnings)"),
         S("suggestions.enabled", "Offers to report his mistakes", "He shows you what he would send, and sends nothing without a yes."),
     ), r"alerts?|notifications?|heads?[- ]?ups?|speaking up"),
     Page("privacy", "Privacy", "What he keeps, on this computer. What an answer needs goes to ChatGPT or Claude with your question.", (
@@ -659,6 +680,9 @@ class Settings:
         return self._say_changed(s, " ".join(w[:1].upper() + w[1:] for w in to.split()))
 
     def _say_changed(self, s: Setting, value) -> str:
+        b = self.brain
+        if s.key.startswith("room_ears.") and value and (b._from_elsewhere() or b.perhaps_not_me or b.always_allow.standing_in):
+            return f"I only start listening to the room when you ask me yourself, at the computer, {self.user}."
         done = self.change(s.key, value)
         if not done["ok"]:
             return done["why"]

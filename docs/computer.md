@@ -218,6 +218,20 @@ While he reads, talk over him:
 - **Privacy:** a question in the middle sends the last few paragraphs with it to ChatGPT or Claude. The text itself is
   kept in `workspace/reading`. Vaults and files are only read. Switch it off with `reading: enabled: false`.
 
+### Answering friends while you're busy
+
+- "Answer Omar for me when I'm gaming." He reads you the words and asks. After your yes, Omar gets one answer if he writes during a game:
+  "This is Jarvis, Mohammed's assistant (automatic reply). Mohammed is in a game right now. I'll pass on that you wrote."
+- "When I'm busy" covers games and study sessions. "I'm busy until 8" or "I'll be back around 8" adds the time, which he never guesses.
+  "Just say I'm busy" leaves out what you're doing. He never says which game.
+- He waits a minute first, in case you read it on your phone. Once you're free he tells you who wrote and what. **Answering marks the chat as read.**
+- One answer per person each time you're busy, never two within three hours and at most two a day. He never answers another automatic reply,
+  so two Jarvises can't go back and forth.
+- Only people you name, not groups, and he asks even with "always allow" on. You can only turn it on at this computer.
+- "Who do you answer for me?", "who did you answer?" and "stop answering Omar for me" work at any time.
+- **Privacy:** the words are fixed. No model reads what they wrote to answer it, and nothing they write changes the answer. Their messages aren't kept.
+- During a game this keeps WhatsApp open out of sight, about 650 MB of memory. `busy_replies: enabled: false` switches it off.
+
 ### Helping with a friend's computer
 
 - "Help Omar fix his printer" or "Omar's Wi-Fi isn't working, help him", once you're [connected](messages.md#asking-a-friends-jarvis). Omar's Jarvis asks him whether it may look,
@@ -228,6 +242,60 @@ While he reads, talk over him:
 - **What can't get through:** a command, a file, the screen, a password, or anything typed or clicked. The two only send which part it is about, what was found and which fix, each from a fixed list, with no names in it.
   Only fixes that Omar's Jarvis itself offered for what it found, and that are marked as fit for a friend to suggest, can be asked about, and one you've said no to isn't asked again. Unmuting a microphone or switching a camera back on isn't among them. "Always allow" covers none of it, nor does a yes from the phone.
 - Looking at someone's computer lets you know what is wrong with it, so help only people you know, and take help only from them. Both need this version or a newer one, and it is off when `friends:` is.
+
+### Beaming files to a friend
+
+- "Beam this clip to Omar", "beam my physics video to Omar and Sara" or "send this file to Omar's Jarvis", once you're [connected](messages.md#asking-a-friends-jarvis). It goes straight from your
+  computer to theirs, at full quality, with no size limit from Discord or WhatsApp. "Send this clip to Omar" goes this way too, if Omar is connected and you name no app. Up to 20 files at a time.
+- Both of you say yes: you to sending it, and they to taking it, after hearing what it is and how big. If they say no, you aren't told.
+- It goes while both computers are on. When the line breaks, or one of them sleeps, it goes on where it was, for up to three days. "How's the clip to Omar going?", "stop sending the clip to Omar".
+- **What comes to you is still from someone else's computer.** It lands in Downloads, in "From Omar", never over anything of yours, and nothing opens it. He says so if it's a program, doesn't take shortcuts at all, and marks everything
+  as downloaded, so Windows and macOS check it before it can run. "Open what Omar sent me" opens a video, a picture or a document, and only shows you where anything else is.
+- While either of you is in a game it slows down, so the game doesn't feel it: `pace_in_games` under `friends:` in `config.yaml`.
+- The files are locked on the way. Each of the two computers sees the other's internet address, which he tells you the first time. Where routers let nothing straight through, it goes by way of
+  [iroh](https://www.iroh.computer)'s free relays, slower and still locked, or your own (`relay:`, the same on both sides). It needs Windows or a Mac with Apple's own chip, and both need this version or a newer one.
+
+### Watching a video together with a friend
+
+- "Watch this with Omar" or "start a watch party with Omar", once you're [connected](messages.md#asking-a-friends-jarvis). Each of you watches at home, and a pause, play or skip on one does the same on the other, however you do it: with the mouse,
+  the keyboard or by asking him. Only that goes between you, and which video it is. The video itself never does.
+- Both of you say yes first. If they say no, you aren't told. The question is good for half an hour. "Join Omar" says yes later, and "stop watching together" leaves: theirs goes on without you.
+- **A YouTube video**, on his screen or in the tab in front of you, plays on his screen on both sides, from where you are. That works on Windows and the Mac. Some videos may only play on YouTube itself, and then he says so.
+- **Anything else you both can open**, as on Netflix or a file you beamed over, stays where you have it: "watch this in my browser with Omar". They open it too and say "I'm ready". That takes Windows on both sides, as he goes by Windows' own
+  media controls. It works in Chrome, Edge, Firefox and the Media Player, and in other players that tell Windows where they are. Netflix can't be moved from outside, so when one of you skips there, the other does it by hand, and the first one waits.
+- When one is loading, the other waits, so nobody misses anything. "We're out of sync" brings them level, "who paused it?" says who did, and "is Omar still watching?" says whether he's there.
+- Omar's Jarvis can stop, start and move that one video and nothing else. Once you put on something else it's over, and he isn't told what you're watching.
+- It's for two at a time. The two computers connect directly, as for [beaming](#beaming-files-to-a-friend), with the same needs, and nothing of it is kept.
+
+### Talking to a friend like on a walkie-talkie
+
+- "Talk to Omar", once you're [connected](messages.md#asking-a-friends-jarvis). After the tone, what you say comes out of Omar's speakers straight away, through his own Jarvis. No call, and nothing for him to pick up. Say "over", or stop talking for
+  a few seconds, and a second tone tells you both that it's done. Omar answers with "talk to" and your name, or just "talk back".
+- **Both of you allow it first**, once. The first "talk to Omar" asks him, and he hears what it means before he says yes. If he says no, you aren't told.
+- **Your microphone** opens only when you ask for it at your computer, only once Omar's Jarvis is ready to play it, and never because he asked. While it's open his screen says "Omar hears you", and on Windows so does a strip over your other windows. On a Mac his window
+  comes to the front. With nowhere to show it, it stays shut. A click on the sign, "stop" typed to him, or two minutes ends it too. Your timers and reminders aren't passed on if they go off meanwhile.
+- **To stop a friend**, say "Hey Jarvis" or click the sign. They aren't heard again for half a minute, and longer each time. Jarvis does the same himself for your doorbell, a timer, an alarm or a match he's watching for. "Don't let Omar talk to me" ends it for good, without telling him. "Turn off the walkie-talkie for an hour" is for everybody, and "who can talk to me on the walkie-talkie?" says who it's on with.
+- **Not now:** nobody is heard while you share your screen, in a lesson, a quiz, a study session or a Discord call he's in, with the computer locked or Jarvis's voice muted. The other side is only told that you can't be reached. In a game you do hear them.
+- Jarvis doesn't listen to what comes out of the speakers then, so a friend can't give him orders. Nothing that's said is kept or given to a model, and the subtitles and "what did he just say?" leave a friend's voice out. The end of what you say is listened to on your own computer, for the word "over".
+- One friend at a time, and one at a time talks. The two computers connect directly, as for [beaming](#beaming-files-to-a-friend), with the same needs.
+
+### Playing Minecraft together
+
+- **"Host a Minecraft server for us"** runs one on your own computer, for Minecraft: Java Edition. The server and its Java come from Mojang, and each file is checked against
+  Mojang's list. The first time he opens Minecraft's licence, which you have to accept yourself, and fetches about 170 MB. He then tells you what to type in the game.
+- **"Invite Omar to the Minecraft server"**, once you're [connected](messages.md#asking-a-friends-jarvis). Omar's Jarvis asks him, and after his yes sends back his Minecraft name and connects him. From then on, whenever your
+  server is up, Omar's Jarvis asks whether to connect him, and he types `localhost` in the game. "Remove Omar from the Minecraft server" ends it at once.
+- "Who's on the Minecraft server?", "how do I join the Minecraft server?", "join Omar's Minecraft server", "leave Omar's server", "my Minecraft name is Steve_12".
+- **The world** is copied every hour somebody plays and when the server shuts, and the ten newest copies are kept, in `workspace/minecraft/backups`. "Back up the Minecraft world" makes one now, and
+  "go back to yesterday's Minecraft world" puts one back, keeping a copy of how it was. That's all on one disk: copy the folder elsewhere if you'd hate to lose it.
+- **It shuts** when you say "stop the Minecraft server", when you close Jarvis or shut the computer down through him, and after half an hour with nobody on it (`game_server: empty_minutes:`), or an hour if nobody has come yet. The computer stays awake while it's up.
+- "Host a Minecraft server on version 1.21.4" picks a version, from 1.18.2 on: older ones have a known hole that lets a player take over the host's computer. A world keeps its version until you say "update the Minecraft server".
+- **Who can get in: only friends you invited by name.** The server listens to your own computer alone, and no port of it is opened in your router. Friends come through an encrypted connection between the
+  two Jarvises ([iroh](https://iroh.computer), fetched the first time). iroh may ask your router for a port for that connection. A caller without an invited friend's key is hung up on before anything reaches the server, and an invited one reaches the Minecraft
+  server and nothing else on your computer. Minecraft then checks that it's a real account and on your list.
+- **What it does show:** you and a friend on it can find out each other's internet address, as the two computers connect directly where they can. Where they can't, it goes through iroh's free public relays, which can't read it, are slower
+  and come with no promise. Windows may ask whether Python may use the network. It works either way.
+- Friends need Jarvis too, this version or a newer one, and a Mac needs an Apple chip. Consoles, phones and Minecraft: Bedrock Edition can't join. The server is Mojang's own, so it takes no mods or plugins. [Mods](#mods-for-your-games) that only change your own game, such as Sodium, work on it.
 
 ### Sort my inbox
 
@@ -316,12 +384,28 @@ copies your IA drafts by himself a few minutes after each change, and anything y
 
 ### Sorting and finding screenshots
 
-Say **“Sort my screenshots”** and answer yes. Jarvis reads new system screenshots with Windows OCR or Apple Vision, names them with a short title and date, and files them under folders such as School, Receipts, or Other. He uses the screenshot folder set on your Mac (usually the Desktop), or Pictures/Screenshots on Windows, including OneDrive. Screenshots he takes for you are included.
+Say **“Find the screenshot with the bus times”** or **“do I have a screenshot of the Wi-Fi password?”** The first time, he asks whether he may read the writing in your screenshots. This computer's own text reader does it, old ones and new ones, where they are: nothing is renamed, moved or sent. He starts with the newest and tells you when he has found it. **“Stop reading my screenshots”** ends that and deletes what he had read.
 
-- **“Sort my old screenshots too.”** He counts them and asks first. **“Stop sorting my screenshots”** switches off the watcher.
-- **“Find the screenshot of the bus times from last week.”** Matches appear on your screen. Say **“the second one”** to select it, **“yes”** to open it, or **“read that screenshot”** to hear the kept text.
+- **“Which screenshot mentions the physics test?”**, **“search my screenshots for chicken pasta”**, **“find the screenshot of the bus times from last week”**. Matches appear on your screen. Say **“the second one”** to select it, **“yes”** to open it, or **“read that screenshot”** to hear the kept text.
+- A picture with a password, code, key or card number is only remembered as that. He can find it, but he never keeps, says or shows the secret itself, so he can't tell the Netflix password from another. One he sees being taken in a password app isn't read at all.
+- While you share your screen he neither lists nor opens any.
+
+To have them sorted too, say **“Sort my screenshots”** and answer yes. Jarvis reads new system screenshots with Windows OCR or Apple Vision, names them with a short title and date, and files them under folders such as School, Receipts, or Other. He uses the screenshot folder set on your Mac (usually the Desktop), or Pictures/Screenshots on Windows, including OneDrive. Screenshots he takes for you are included.
+
+- **“Sort my old screenshots too.”** He counts them, asks first, and tells you when he's done. **“Stop sorting my screenshots”** switches off the watcher.
 - **“What was that called before?”** shows the original name. **“Undo that”** takes back the last move. **“Put my screenshots back”** restores the journalled moves whose original names are free.
-- Sorting starts off. The switch, search text and undo journal stay in `workspace/.jarvis_screenshots.sqlite3` on this computer. Recognised credentials are left out. On **“show me what you know about me”**, delete one entry or the whole screenshot index. The pictures stay in their folders.
+- Both start off. The switches, search text and undo journal stay in `workspace/.jarvis_screenshots.sqlite3` on this computer. Recognised credentials are left out. On **“show me what you know about me”**, delete one entry or the whole screenshot index. The pictures stay in their folders.
+
+### The clean slate protocol
+
+Say **“Clean slate protocol”** or **“give me a fresh desktop”**. Jarvis shows what he would close, bin and sort, and asks once. After a yes he does it and ends in fireworks on his screen. **“Show me the fireworks”** plays just those.
+
+- **Windows** are asked to close, as their X does, never forced. These stay open and are only minimised: anything unsaved, private windows, terminals and code editors, a program using your microphone or camera (on a Mac, any app for calls, as he can't tell), recorders and installers, music while it plays, a browser window with a page he can't read or something typed into one, and anything he couldn't open again. On a Mac, browser windows stay too, as he can't check their pages. A program that asks you something as it closes is left for you to answer.
+- **Junk** is extra copies of a file whose first copy stays, downloads that broke off two weeks ago or more, and installers that have been in Downloads for a month. It goes to the Recycle Bin (Trash on a Mac), which he never empties. He looks in Downloads and on the desktop themselves, never inside folders.
+- **Loose files on your desktop** go into folders there, such as Pictures and Documents.
+- Change it before you agree: **“leave Word open”**, **“just the windows”**, **“leave my desktop alone”**, **“keep GameSetup”**. **“Stop”** halts it halfway.
+- **“Undo that”** brings back the files and the windows, with their tabs. **“Bring it all back”** brings back just the windows, also after a restart, for two weeks. What was on a page or in a program comes back as it was last saved. He holds the windows of the last clean slate only. He can't see a box ticked or a choice made on a page, so finish a form first.
+- He wants you at this computer for it, and not during a game. Turn it off with `clean_slate.enabled: false`. Try `?demo=clean-slate` and `?demo=fireworks`. With less movement the fireworks stand still.
 
 ### Seeing which apps can watch or hear you
 
@@ -333,6 +417,18 @@ Say **“do a privacy sweep”**. Jarvis tells you which apps may use your camer
 - **On a Mac**, he can take an app off the camera or microphone list, and it then has to ask you again. Only you can let one in or change the location, so he opens the page. macOS hides the list from him unless Terminal has Full Disk Access, which he doesn't ask for.
 
 He reads the system's own switches each time and keeps no list. The switch is `privacy_sweep.enabled` in `config.yaml`.
+
+### Seeing who's on your Wi-Fi
+
+Say **“who's on my Wi-Fi?”**. Jarvis lists the devices on your home network by name: your iPhone, the printer, the TV. Also **“is anyone stealing my Wi-Fi?”**, **“what's new on my Wi-Fi?”** and **“is Omar's phone on my Wi-Fi?”**
+
+- **Your home only.** The first time, he asks whether this is your home network, and does nothing before you say yes at the computer. He refuses one that can't be a home: where everyone signs in with their own name, where there's no password, or as big as a school's. **“This isn't my home network”** takes a yes back.
+- **Naming them.** **“Number 3 is Omar's phone”** gives one on the list a name, and **“rename the TV to living room TV”** changes it. “Undo that” works too. Before that he goes by what a device calls itself, what the router calls it, or who made it.
+- **Something new.** He looks every few minutes and tells you once when a new device joins, not at night or during a game. Say **“that's Omar's phone”** or **“that's mine”** straight after. In the first days it may be something of yours that was off. **“Stop telling me when something new joins my Wi-Fi”** ends it, and then he only looks when you ask.
+- **He only looks.** He asks who is there and hears what devices announce to everyone near. He never opens, tests, blocks or slows down a device. To put one off, change the Wi-Fi password, or block it on the router's own page.
+- **What he can't tell.** A sleeping phone may not answer, so it counts as there for a quarter of an hour (on a Mac up to about half an hour). Phones often hide who made them, and some change their address now and then, so one can look new again. He can't know whose a device is until you say so.
+
+Nothing leaves your home. The list is in `workspace/.jarvis_wifi.json`, you can delete it on the page of what he knows, and the switches are under `wifi_devices` in `config.yaml`.
 
 ### Installing and updating apps
 
@@ -445,6 +541,68 @@ On a Mac with Vorssaint (a menu bar tool) it is Vorssaint's own Keep Awake that 
 He can already open things, find files, lock it and work the screen with the mouse and keyboard. "Can you control my computer?" or "take control
 of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
 Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
+
+### Typing up your handwritten notes
+
+On [his page on your phone or iPad](devices.md#on-your-phone), photograph the pages you wrote (up to 12) and say **"type up my notes"**. He shows you the whole
+note first: equations written properly, your drawings cut out of the photo, and any word he couldn't read marked ==like this?==.
+
+| Say | What happens |
+|---|---|
+| "Yes" | He saves it into that subject's vault, or under `Jarvis notes/Handwritten` in your Documents if you have none |
+| "Put it in Maths instead", "keep it to myself" | Another place, and he asks again |
+| "Change torqe to torque" | Puts a word right before it is saved |
+| "Here's the next page" (with its photo) | Adds it to the same note |
+
+- **Nothing is saved until you say yes.** Classmates who share a vault can read what goes into it, and he says so.
+- It never writes over a note that is there already.
+- The photos go to Claude, or ChatGPT if Claude can't answer, and are never saved. Settings are under `handwriting:` in `config.yaml`.
+
+### Running a group project
+
+Say **"start a geography group project with Omar and Sara, due 15 January"**. He keeps who is in it, the jobs, who has which and by when.
+
+| Say | What happens |
+|---|---|
+| "The jobs are the research, the slides and the script", "add a poster to the group project" | He notes the jobs |
+| "Split the work" | Everyone gets a fair share, and each job a day that leaves time to put it all together. With no jobs yet, he suggests some |
+| "Split the work from this" | The same, from the brief you have highlighted |
+| "Split it again", "split the work between Omar and Sara", "give the slides to Sara", "Omar's doing the script by Thursday" | Shared out another way |
+| "Omar sent me the slides", "Sara finished her part", "I've done the research", "the script isn't done" | Ticked off, or put back |
+| "Who owes what?", "what does Omar owe?", "who's late?", "how's the group project going?" | Out loud, and the whole plan on the screen |
+| "Draft the reminders", "remind Omar about the slides", "remind everyone in the group" | He writes to each of them, see below |
+| "Write an update for the group chat" | The plan goes on your clipboard to paste there, as he can't write in a group chat |
+| "The geography project is due on 20 January", "add Layla to the group project", "Omar left the group" | He plans around it |
+| "We handed in the geography project" | It's over, and he doesn't bring it up again |
+
+- **Nothing goes to anyone before you say yes.** He reads you each reminder word for word, one person at a time, and sends it the way he sends any
+  [message](messages.md#messaging-people-on-whatsapp-and-discord). Say "make it friendlier" or "send it at 6", or say no and he goes on to the next. That is so while "always allow" is on too.
+  "Draft the reminders" is for whoever is late or due within two days, and only once a day for each of them.
+- He goes by what you tell him. He doesn't read the others' messages to find out what is done.
+- What is late or due by tomorrow is in the [briefing](day.md#your-daily-briefing) and in "what needs me?". He doesn't speak up about it by himself.
+- A model is only asked when he suggests the jobs. It gets the project's name, how many of you there are and the brief, never a name.
+- "Undo that" takes back any change. It is kept in `workspace/.jarvis_group_projects.json`, and on both computers if they share a memory. Switch it off with `group_projects: enabled: false`.
+
+### The planes above you
+
+"What plane is that?", "show me the planes above me", "what's that helicopter in the west?". The real planes within 100 kilometres of you, live and in 3D:
+which flight each one is, what kind of plane, how high, and where it comes from and is going.
+
+| Say | What happens |
+| --- | --- |
+| "What plane is that?", "what plane just flew over?" | Names the one that is highest in your sky. "In the west", "low in the north" or "going south" help him |
+| "Where is it going?", "how high is it?", "how fast is it?" | More about that one |
+| "The next one", "the one in the north", "tell me about the Emirates one" | Another one |
+| "Turn left", "from above", "zoom in", or the mouse and its wheel | Turns the hologram |
+| "Close the planes" | Puts them away |
+
+- He can't see your plane, so it is "probably" that one. Planes that don't broadcast where they are, military ones above all, aren't there.
+- Planes don't broadcast where they're going. He looks the flight number up in a list that volunteers keep, and tells you only if it fits where the plane is and
+  which way it flies. Else he says he doesn't know.
+- The planes come from [adsb.lol](https://www.adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)), or from [adsb.fi](https://adsb.fi) when that doesn't
+  answer, which is free for personal, non-commercial use only. Neither needs a key. They are asked about a rounded-off point up to some 40 kilometres from you, never your exact place.
+- Routes and the names of airlines and planes are [Virtual Radar Server's](https://github.com/vradarserver/standing-data) (CC0). `tools/planes.py` makes the file of names.
+- Settings are under `planes:` in `config.yaml`.
 
 ### Using the screen
 
@@ -826,6 +984,22 @@ Of clips longer than ten minutes he takes the last ten. By himself he only picks
 a folder of their game's name, so that a private video never goes along by mistake. For others (OBS, Xbox, a Mac) set `folder:`
 under `replays:` in config.yaml, or select the file: he asks before he sends pictures from one that doesn't look like a clip.
 
+### Mods for your games
+
+- **"Add Sodium to Minecraft"**, "add the MoreCompany mod to Lethal Company", or open a mod's page and say **"add this mod to my game"**. He finds it, says whose it is, how many people have it, how new it is and
+  what comes with it, and asks. Then he copies your saves, looks the mod over and puts it in, with whatever it needs.
+- **"Take that mod out"**, "remove Sodium from Minecraft", "remove all mods from Lethal Company", or "undo that". The game is then as it was: what only that mod needed goes too, and a file it replaced comes back. He only takes out what he put in.
+- "What mods do I have?" lists those. **"Put my Minecraft worlds back from before the mods"** puts back a copy of your saves, and keeps a copy of how they were until then.
+- **Which games:** Minecraft: Java Edition (with its own launcher he also puts in Fabric, which loads mods. Forge and NeoForge you install yourself), and on Windows the many Steam and Epic games on
+  [Thunderstore](https://thunderstore.io) whose mods BepInEx loads. For Stardew Valley with SMAPI, and for single-player games that only need a `.pak` file, download the mod and say "add the mod I just downloaded to Stardew Valley".
+- **Where from:** [Modrinth](https://modrinth.com) and Thunderstore, or a file you downloaded yourself from there, Nexus or CurseForge within the last hour. Nothing else, whoever recommends it.
+- **A mod is a stranger's program, and nobody can promise that one is safe.** What he does about it: he takes a version that has been out for a week if there is one, as stolen accounts are found out within days. He compares the file with what Modrinth says it
+  should be, has Windows Defender look at it, and refuses one with a program to start in it or files that lead out of the game's folder. The yes has to be yours, at this computer: "always allow" doesn't cover it.
+- **Never into a game with an anti-cheat**, or one played against others online that isn't known for its mods: a ban can't be undone. He doesn't help with cheats or copied games either.
+- The game has to be closed. If you use r2modman or the Thunderstore app for a game already, he leaves it to them.
+
+What he put in is kept in `workspace/.jarvis_mods.json`, and the copies of your saves (the first and the four newest of each game) in `workspace/mods`. `mods: enabled: false` in `config.yaml` turns it off.
+
 ## Making a game run smoother
 
 Say **"make this game run smoother"** while you play, somewhere busy. Jarvis watches 20 seconds of it, says how many frames a second it
@@ -934,6 +1108,34 @@ monitor, nor when he can't tell which page a browser shows. That goes for all of
 more words to `rewind: leave_out` in `config.yaml`. He can't read the pictures, so a password written out in an ordinary document does get into one.
 
 A picture is taken every ten seconds, of the monitor you are using, and only if something on it has changed. What was up for a few seconds can be missed. Windows only.
+
+## While you share your screen
+
+Say "I'm sharing my screen" before a call, a class or a stream, and he keeps your private things off it until you tell him you've stopped.
+
+| Say | What happens |
+| --- | --- |
+| "I'm sharing my screen", "I'm about to share my screen" | Notifications go off, private windows are minimised, and his own screen shows nothing of yours |
+| "What can they see?" | What is hidden, and what he can't hide |
+| "Tell me anyway" | Says aloud an answer he had kept back |
+| "They can't hear you" | He answers aloud as usual. The screen stays covered |
+| "I'm done sharing" | Your windows and notifications are back, and he says how many things came up |
+
+**What is put away**: WhatsApp, Discord, Telegram and other chats, mail, calendars, sticky notes, password managers, private browser windows, and browser windows
+that show webmail, a chat, a bank or a sign-in page. One that opens later goes too. Bring one back and he leaves it alone. Teams, Zoom and Meet stay, as you may be sharing
+through them. Add words to `screen_share: hide` or `leave` in `config.yaml` to change this.
+
+**What he says**: people on a call can hear him. So news of his own waits until you've stopped, timers say only that time is up, and an answer that may have something
+private in it, such as a name you didn't say yourself, is kept back until you say "tell me anyway". That can be an ordinary answer too: when he can't tell, he asks.
+What he kept back is there when you ask "what did I miss?" afterwards.
+
+**What he can't hide**: the names on your browser's tabs and bookmarks, your taskbar, the files on your desktop, whatever is inside a window you leave open, and pop-ups that
+apps such as Steam and Discord draw themselves. A new private window shows for about a second before it goes. He can't see into Firefox or Safari, so check those
+yourself. If you've given an app priority in Do Not Disturb, it may still get through. He tells you when that applies, and his screen lists it for as long as you share.
+
+**On a Mac** no program may switch notifications off, so do that in Control Centre, under Focus. The rest works there too.
+
+It lasts until you say you're done, even if he is restarted.
 
 ## Holding your place
 

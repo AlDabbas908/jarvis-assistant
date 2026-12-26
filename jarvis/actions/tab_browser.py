@@ -4,8 +4,10 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import replace
+from urllib.parse import unquote_plus
 
-from ..tab_plan import Tab, address
+from ..tab_plan import Tab, address, settled
+from .boxes import MOST, SEARCH
 from .windows import BROWSERS, is_display, page_title, private, web_address
 
 _BRANDS = {"chrome.exe": "Google Chrome", "msedge.exe": "Microsoft Edge", "brave.exe": "Brave",
@@ -97,6 +99,34 @@ class Strip:
         return Tab(self.window.exe, self.window.id, list(self.items).index(key) + 1, key, page_title(name), url, selected,
                    pin, audible)
 
+    def typed(self, url, wait=1.5):
+        """Whether something is typed into a box of the page in front, None if that can't be told. What a site puts in its address, as a
+        search does, isn't lost with the page."""
+        m, u = self.m, self.u
+        of = lambda kind: u.CreatePropertyCondition(m.UIA_ControlTypePropertyId, kind)
+        until = time.monotonic() + wait
+        while True:  # a browser only describes its page once it is asked to
+            page = u.ElementFromHandle(self.window.id).FindFirst(m.TreeScope_Descendants, of(m.UIA_DocumentControlTypeId))
+            if page and page.FindFirst(m.TreeScope_Children, u.CreateTrueCondition()):
+                break
+            if time.monotonic() > until:
+                return None
+            time.sleep(.1)
+        found, address_ = page.FindAll(m.TreeScope_Descendants, of(m.UIA_EditControlTypeId)), {unquote_plus(v).strip().casefold() for v in re.split(r"[?&#]", url)[1:] for v in v.split("=", 1)}
+        if found.Length > MOST:
+            return None
+        for i in range(found.Length):
+            e = found.GetElement(i)
+            if e.CurrentIsPassword or SEARCH.search(e.CurrentName or ""):
+                continue
+            pattern = e.GetCurrentPattern(m.UIA_ValuePatternId)
+            if not pattern:
+                return None
+            value = pattern.QueryInterface(m.IUIAutomationValuePattern)
+            if not value.CurrentIsReadOnly and (text := (value.CurrentValue or "").strip().casefold()) and text not in address_:
+                return True
+        return False
+
     def invoke_close(self, key):
         button = self.button(key)
         active = self.selected()
@@ -127,6 +157,42 @@ class WindowsTabs:
             except Exception:
                 notes.append("I couldn't read all the browser windows.")
         return out, list(dict.fromkeys(notes))
+
+    def whole(self, w, most=30):
+        """The address of every tab of a window that is about to be closed, the one in front first, so that all of them can be opened again.
+        [] if any of them can't be, or has something going on in it: then the window is to stay. Each is brought to the front for a moment."""
+        if w.exe not in _BRANDS or is_display(w.title):
+            return []
+        strip = self.strip(self.desktop, w)
+        first = strip.selected() if strip.items and strip.allowed() else None
+        if not first or len(strip.items) > most:
+            return []
+        at, urls = first, []
+        try:
+            for key in [first, *(k for k in strip.items if k != first)]:
+                if strip.selected() != at:
+                    at = None  # the user is choosing tabs himself
+                    return []
+                if key != at and not strip.select(key):
+                    return []
+                at = key
+                tab = strip.tab(key)
+                for _ in range(8):  # the address bar follows a moment after the tab
+                    time.sleep(.06)
+                    before, tab = tab, strip.tab(key)
+                    if tab == before and tab.front and (tab.url or tab.title == "New Tab"):
+                        break
+                else:
+                    return []
+                if tab.title == "New Tab" and not tab.url:
+                    continue
+                if not settled(tab) or strip.typed(tab.url) is not False:
+                    return []
+                urls.append(tab.url)
+            return urls
+        finally:
+            if at and at != first and strip.allowed() and strip.selected() == at:
+                strip.select(first)
 
     def _strip(self, tab):
         w = next((w for w in self.desktop.windows() if w.id == tab.window and w.exe == tab.browser and not is_display(w.title)), None)

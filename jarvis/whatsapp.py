@@ -403,12 +403,19 @@ class WhatsApp:
             page.go(f"{self.site}/send?phone={phone}&text={quote(text)}")
             return self._enter(page, text, self._ready(page, text))
 
-    def send_to(self, name: str, text: str) -> str:
-        """The same, to someone `find` found, by exactly the name WhatsApp shows."""
-        with self._page() as page:
+    def send_to(self, name: str, text: str, still=None) -> str:
+        """The same, to someone `find` found, by exactly the name WhatsApp shows. still(row): for one that goes with nobody there, whether it is still to go,
+        asked with their chat as the list shows it (see `unread`) just before it is opened. Such a one leaves a window the user has open alone."""
+        with self._page(spare=still is not None) as page:
             self._home(page)
             self._search(page, name)
-            self._click(page, name)
+            chat = ""
+            if still:
+                now = [r for r in page.eval(LIST) if r["name"] == name and not r["group"]]
+                if len(now) != 1 or not now[0]["id"] or not still(now[0]):
+                    raise NotThere(f"{name}'s chat isn't as it was, so nothing was sent.")
+                chat = now[0]["id"]
+            self._click(page, name, chat)
             self._opened(page, name)
             now = page.eval(STATE)
             if now["flat"] and now["flat"] != _flat(text):

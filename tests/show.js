@@ -11,7 +11,7 @@ function page(demo) {
   for (const [, id] of read("index.html").matchAll(/ id="([^"]+)"/g)) {
     elements[id] = { hidden: true, textContent: "", value: "", style: {}, dataset: {}, title: "",
       clicks: [], addEventListener(name, fn) { if (name === "click") this.clicks.push(fn); }, setAttribute: noop, removeAttribute: noop, toggleAttribute: noop, replaceChildren: noop, getContext: () => ctx,
-      classList: { toggle: noop, remove: noop, contains: () => false }, closest: () => null, querySelector: () => ({}), getBoundingClientRect: () => ({}) };
+      classList: { toggle: noop, remove: noop, contains: () => false }, closest: () => null, querySelector: () => ({ addEventListener: noop, replaceChildren: noop }), getBoundingClientRect: () => ({}) };
   }
   const document = { body: elements.scene, getElementById: (id) => elements[id], querySelector: () => null, querySelectorAll: () => [] };
   const room = vm.createContext({ document, URLSearchParams, location: { search: demo ? "?demo=show" : "" }, innerHeight: 900, innerWidth: 1440, devicePixelRatio: 1,
@@ -20,8 +20,8 @@ function page(demo) {
     performance: { now: () => now }, clearInterval: noop, clearTimeout: noop, setTimeout(fn, ms) { if (ms > 1000) timers.push(() => { now += ms; fn(); }); },
     fetch(url, sent) { requests.push(url); bodies.push(sent && sent.body); return Promise.reject(Error(url)); },
     core: { beats: [] }, RING: [], still: { matches: true }, calm: () => true, Film: { duck: noop }, Replay: { duck: noop }, reel: {}, filming: () => false,
-    Easy: { told: noop, wear: noop, typed: noop, suggest: noop, byKeys: () => false, keep: (box, draw) => draw() }, solid: { globe: () => false },
-    interpreting: () => false, setBetween: noop, setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, House: { told: noop }, Guard: { told: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
+    Easy: { told: noop, wear: noop, typed: noop, suggest: noop, byKeys: () => false, keep: (box, draw) => draw() }, Insides: { told: noop }, solid: { globe: () => false },
+    interpreting: () => false, setBetween: noop, setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, House: { told: noop }, Fireworks: { told: noop, begin: noop }, Guard: { told: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
   const run = (code) => vm.runInContext(code, room);
   run(source);
   run('renderStage = () => { $("stage").innerHTML = hud.stage.card ? PANEL.card(hud.stage).html : ""; }');

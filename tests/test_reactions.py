@@ -399,7 +399,8 @@ def test_a_download(w):
     assert w.done == [("open my newest download", "Your download finished, sir: essay final.", False)]
 
 
-def test_an_old_file_with_a_new_name_is_no_download(w):
+def test_an_old_file_with_a_new_name_is_no_download(w, monkeypatch):
+    monkeypatch.setattr("jarvis.files._created", lambda st: st.st_mtime)  # Windows knows when a file was really made, which for a made-up old one is now
     w.t = datetime.now()
     old = put(w, "scan 1.pdf", age=3600)
     w.set("When my download finishes, open it")

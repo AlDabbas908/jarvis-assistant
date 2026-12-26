@@ -14,7 +14,7 @@ const hud = {
   mic: { mode: "off" }, voice: false, sounds: true, muted: { voice: false, mic: false }, until: {}, noVoice: false,
   lesson: { on: false }, watching: { on: false },
   stage: { panels: [], focus: null, colour: "gold", form: "sphere", faculty: null, task: null, card: null, view: null, sky: null },
-  home: true, canCall: false, loud: null,  // loud: how loud his voice is now, if the speaker can tell us
+  home: true, canCall: false, toFriend: "", loud: null,  // loud: how loud his voice is now, if the speaker can tell us
 };
 
 /* ---------------- state ---------------- */
@@ -115,7 +115,7 @@ function coreButton() {
 }
 
 /* ---------------- microphone and voice ---------------- */
-const micMode = () => hud.muted.mic ? "off" : hud.mic.mode;
+const micMode = () => hud.muted.mic ? "off" : hud.toFriend ? "open" : hud.mic.mode;
 const talking = () => !hud.muted.voice && (hud.state === "speaking" || hud.voice);
 /* What is off, and until when if a time was asked for. */
 function mutedText(rest) {
@@ -135,6 +135,7 @@ function renderMic() {
   if (m.mode === "open" && m.why === "interpreting" && text === "Listening") text = "Listening to you both";
   if (hud.lesson.on) text = lessonText();
   else if (hud.watching.on && m.mode !== "open") text = watchingText();
+  if (hud.toFriend) text = hud.toFriend;
   if (hud.muted.mic || hud.muted.voice) text = mutedText(text);
   $("mic").dataset.mode = hud.lesson.on && !hud.lesson.paused && !hud.muted.mic ? "open" : micMode();
   const title = WALL ? Wall.title : hud.lesson.on ? `● ${text}` : "Jarvis";  // whatever he is called, and not while he watches: he knows his own window by its title, and leaves out what is done in it
@@ -180,11 +181,23 @@ function setHands(h) {
 /* The last minute of what the PC plays is kept, for "what did he just say?" (missed.py). Never hidden either. */
 /* He does things without asking first (always_allow.py). Never hidden, and one press ends it. */
 function setUnasked(a) { $("unasked").hidden = !(a && a.on); }
+/* The user's phone has the mouse and keyboard (phone_remote.py). */
+function setRemote(r) { $("remote").hidden = !(r && r.on); $("remote-text").textContent = `${(r && r.name) || "Phone"} remote on`; }
 function setMissed(m) { $("hearing").hidden = !(m && m.on); }
 /* The last hour of the screen is kept (rewind.py). */
 function setRewind(r) { $("rewinding").hidden = !(r && r.on); }
 /* What the PC plays is being subtitled (subtitles.py). */
 function setSubtitles(s) { $("subtitling").hidden = !(s && s.on); $("subtitling-text").textContent = (s && s.text) || "Subtitles on"; }
+/* He listens to the room for the doorbell or the user's name (room_ears.py). */
+function setRoom(r) { $("room-ears").hidden = !(r && r.on); $("room-ears-text").textContent = (r && r.text) || "Room ears on"; }
+/* The user talks to a friend, or a friend to them (walkie.py). Lit while the microphone, or their voice, is open. */
+function setWalkie(w) {
+  const b = $("walkie");
+  b.hidden = !(w && w.on);
+  hud.toFriend = w && w.live && w.mine ? w.text : "";
+  if (!b.hidden) { b.classList.toggle("live", !!w.live); b.title = w.mine ? "Shut the microphone" : "Stop hearing them"; $("walkie-text").textContent = w.text; }
+  renderMic();
+}
 /* Short sounds so the state is clear without looking: a rising chime when the mic
    opens, a falling one when Jarvis has heard you, a low note when it stops listening. */
 let audioCtx = null;
@@ -368,12 +381,15 @@ function handle(ev) {
     case "watching": setWatching(ev); break;
     case "missed": setMissed(ev); break;
     case "subtitles": setSubtitles(ev); break;
+    case "room": setRoom(ev); break;
+    case "walkie": setWalkie(ev); break;
     case "rewind": setRewind(ev); break;
     case "always_allow": setUnasked(ev); break;
+    case "remote": setRemote(ev); break;
     case "leaving": setLeaving(ev); break;
     case "game": setGame(ev.on ? ev.name || "a game" : ""); break;
     case "alert": earcon("alert"); break;
-    case "stage": setStage(ev); break;
+    case "stage": setStage(ev); Fireworks.told(ev); break;
     case "settings": Settings.load(); break;
     case "helpers": Helpers.set(ev.jobs); break;
     case "centre": if (Centre.up) loadLists(); break;
@@ -387,6 +403,7 @@ function handle(ev) {
     case "week": weekEvent(ev); break;
     case "known": if (!WALL) { if (ev.do === "forget") { data.log = []; drawPanel("log"); } else if (ev.do === "close") Known.close(true); else Known.open(ev.about); } break;
     case "wake": wakeEvent(ev); break;
+    case "fireworks": Fireworks.begin(ev.at); break;
     case "character": character(ev.who, true, ev.own); break;
     case "away": setAway(ev); break;
     case "council": Council.told(ev); $("by").textContent = !ev.who ? "" : ev.verdict ? "The verdict" : named(ev.who); break;
@@ -411,7 +428,7 @@ function handle(ev) {
     case "error": addLog(ev); $("answer").textContent = ev.message; setState("error"); break;
     case "easy": Easy.wear(ev); Settings.load(); break;
   }
-  Easy.told(ev);
+  Easy.told(ev); Insides.told(ev);
 }
 function linked(ok) {
   ok = ok || hud.state === "offline";  // he said goodbye: nothing is lost
@@ -438,11 +455,12 @@ async function catchUp(first) {
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
   setLesson(info.lesson || {}); setWatching(info.watching || {}); if (!WALL) setRecording(info.recording || {});
-  setAway({ to: info.away }, first); setState(info.state); character(info.character || "jarvis", false, info.own); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setRewind(info.rewind); setSubtitles(info.subtitles); setUnasked(info.always_allow);
+  setAway({ to: info.away }, first); setState(info.state); character(info.character || "jarvis", false, info.own); Council.told(info.council || {}); setMuted(info.muted); setHands(info.hands); setMissed(info.missed); setRewind(info.rewind); setSubtitles(info.subtitles); setRoom(info.room); setWalkie(info.walkie); setUnasked(info.always_allow); setRemote(info.remote);
   if (info.stage) setStage(info.stage);
   Easy.typed(info.can_mute.mic === false);
   if (!WALL) Helpers.set(info.helpers || []);
   wakeEvent(info.wake || { do: "end" }, true);
+  if (info.fireworks != null) Fireworks.begin(info.fireworks);
   if (first) { loadLists(); setTimeout(loadLists, 4000); }  // by then Outlook has answered
 }
 async function connect() {
@@ -484,9 +502,12 @@ function mute(what) {
   post("/api/mute", { what, on }).catch(() => linked(false));
 }
 $("camera").addEventListener("click", () => DEMO ? setHands(null) : post("/api/hands", {}).catch(() => linked(false)));
+$("remote").addEventListener("click", () => DEMO ? setRemote(null) : post("/api/remote", {}).catch(() => linked(false)));
 $("unasked").addEventListener("click", () => DEMO ? setUnasked(null) : post("/api/always-allow", {}).catch(() => linked(false)));
 $("hearing").addEventListener("click", () => DEMO ? setMissed(null) : post("/api/missed", {}).catch(() => linked(false)));
 $("rewinding").addEventListener("click", () => DEMO ? setRewind(null) : post("/api/rewind", { off: true }).catch(() => linked(false)));
+$("room-ears").addEventListener("click", () => DEMO ? setRoom(null) : post("/api/room", {}).catch(() => linked(false)));
+$("walkie").addEventListener("click", () => DEMO ? setWalkie(null) : post("/api/walkie", {}).catch(() => linked(false)));
 $("subtitling").addEventListener("click", () => DEMO ? setSubtitles(null) : post("/api/subtitles", {}).catch(() => linked(false)));
 const asked = []; let back = 0;
 for (const b of document.querySelectorAll("[data-mute]")) b.addEventListener("click", () => mute(b.dataset.mute));
@@ -567,7 +588,7 @@ $("stage").addEventListener("click", async (e) => {
 addEventListener("keydown", (e) => {  // Esc stops him; anything else starts typing
   if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
   const at = document.activeElement || document.body, idle = !at.closest("input, textarea, select, [contenteditable], [role=dialog], iframe");
-  if (e.key === "Escape" && hud.stage.show && hud.stage.show.cue !== "end") return say("stop");
+  if (e.key === "Escape" && hud.stage.show && !["end", "sharing"].includes(hud.stage.show.cue)) return say("stop");
   if (e.key === "Escape" && !$("leaving").hidden) return undoLeaving();
   if (e.key === "Escape" && hud.busy) say("stop");
   else if (e.key === "Escape" && at.closest(".stage .panel") && Easy.byKeys(at)) panel(at.closest(".panel").dataset.panel, "hide");

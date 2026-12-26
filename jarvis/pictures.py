@@ -381,6 +381,7 @@ class Pictures:
         self.on: Up | None = None          # what was put up last
         self.playing = False               # the video goes on, as far as is known (see `loud`)
         self._sets: dict[str, Up] = {}
+        self._hears: dict[str, object] = {}  # key -> who is told all along how that video is going (watch_players.py)
         self._just = False                 # the last thing said was about these, so "next" is too
         self._lock = threading.RLock()
 
@@ -533,7 +534,49 @@ class Pictures:
         self._tell(up, "seek", round(at))
         return True
 
-    def _put_up(self, up: Up, front: bool = True, begin: float = 0):
+    # ---------- a video that is watched with a friend ----------
+    def together(self, id: str, title: str, by: str, at: float, hears) -> Up:
+        """Put up this video, standing still at `at`, or take the one that is up already if it is this. From now on hears(what, at) is told where it is, twice a second and at every change."""
+        up = self.showing()
+        if up and up is self.on and up.kind == "video" and up.items[up.at or 0]["id"] == id:
+            up.items, up.at = [up.items[up.at or 0]], 0
+            self._hears[up.key] = hears
+            self.stage.change_card(up.key, self._stays(up), items=up.items, at=0, step=True)
+        else:
+            self.quiet()
+            up = Up(title or "The video", "video", [{"id": id, "title": title or "The video", "by": by}], at=0)
+            self._hears[up.key] = hears
+            self._put_up(up, begin=at, still=True)
+        self.stage.keep_under(up.key)  # whatever else he shows goes over it, and then it is back
+        return up
+
+    def told(self, up: Up, do: str, by: float = 0):
+        """What the player is to do: play, pause, seek (there, and play), place (there, and stand still) or rate."""
+        if do in ("play", "seek"):
+            self.playing = True
+        elif do != "rate":
+            self.playing = False
+        self._tell(up, do, by)
+
+    def label(self, up: Up, text: str):
+        """A few words under the video."""
+        self.stage.change_card(up.key, self._stays(up), label=text)
+
+    def covered(self, up: Up) -> bool | None:
+        """Whether something else lies over it. None: it is gone."""
+        s = self.stage
+        if s is None or self.on is not up or not ("card" in s.open and s.card):
+            return None
+        return s.card.get("key") != up.key
+
+    def apart(self, up: Up):
+        """It is watched alone again, and goes on as it is."""
+        self._hears.pop(up.key, None)
+        self.stage.change_card(up.key, self._stays(up), step=False, label="")
+        if self.stage.under == up.key:
+            self.stage.keep_under("")
+
+    def _put_up(self, up: Up, front: bool = True, begin: float = 0, still: bool = False):
         self.stage.paper_away()  # an open newspaper covers everything
         with self._lock:
             self.on, self._just = up, True
@@ -541,9 +584,9 @@ class Pictures:
             self._sets[up.key] = up
             for old in list(self._sets)[:-KEEP]:
                 del self._sets[old]
-            self.playing = up.kind == "video"
+            self.playing = up.kind == "video" and not still
             up.order += 1
-            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, web=True, **(self._card(up, "seek", round(begin)) if begin else self._card(up, "play")))
+            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, web=True, **({**self._card(up, "place", round(begin)), "step": True} if still else self._card(up, "seek", round(begin)) if begin else self._card(up, "play")))
             self.stage.change_card(up.key, self._stays(up), about=_for_model(up))
         if front and not self.far() and not self.game():
             self.stage.window("front")
@@ -554,7 +597,7 @@ class Pictures:
         return 3 * 3600 if up.kind == "video" else 600
 
     @staticmethod
-    def _card(up: Up, do: str = "", by: int = 0) -> dict:
+    def _card(up: Up, do: str = "", by: float = 0) -> dict:
         items = [{"title": p.title[:160], "by": p.by[:80], "site": p.site, "w": p.size[0], "h": p.size[1]} for p in up.items] if up.kind == "pictures" else up.items
         return {"items": items, "at": up.at, **({"order": {"n": up.order, "do": do, "by": by}} if do else {})}
 
@@ -649,7 +692,7 @@ class Pictures:
             self.stage.change_card(up.key, self._stays(up), at=to, about=_for_model(up))
         return said
 
-    def _tell(self, up: Up, do: str, by: int = 0):
+    def _tell(self, up: Up, do: str, by: float = 0):
         with self._lock:
             up.order += 1
             self.stage.change_card(up.key, self._stays(up), about=_for_model(up), **self._card(up, do, by))
@@ -662,11 +705,20 @@ class Pictures:
         self.playing = False
 
     # ---------- what the page says ----------
-    def from_page(self, key: str, do: str, n: int | None) -> bool:
-        """A picture was clicked (pick, or None for all of them), or the player says how it is going: on, off, over or failed."""
+    def from_page(self, key: str, do: str, n: int | None, at: float | None = None) -> bool:
+        """A picture was clicked (pick, or None for all of them), or the player says how it is going: on, off, over or failed. With `at`, where it is too,
+        for one that is watched with a friend: then also loading, or ready when it has never run."""
         up = self._sets.get(key)
         if up is None:
             return False
+        if at is not None:
+            hears = self._hears.get(key)
+            if not hears or not 0 <= at < 1e6 or do not in ("on", "off", "over", "loading", "ready"):
+                return False
+            hears(do, at)
+            return True
+        if do == "failed" and key in self._hears:
+            self._hears[key]("failed", 0.0)
         if do == "pick" and up.kind == "pictures" and (n is None or 0 <= n < len(up.items)):
             self._just = True
             self._turn(up, n, "")

@@ -1,0 +1,4 @@
+/* The fireworks at the end of the clean slate protocol (fireworks.js). He and what he says stay, the rest makes room for them. */
+#fireworks { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }  /* over the stars, under him and his words */
+.fireworks .home, .fireworks .stage { opacity: 0 !important; pointer-events: none; transition: opacity .6s; }
+.fireworks .top, .fireworks .foot:not(:focus-within) { opacity: .22; }

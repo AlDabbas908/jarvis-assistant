@@ -16,7 +16,8 @@ from . import in_public
 SECONDS = 15             # he is waited for, so not longer
 LONGEST_TITLE, LONGEST_WHAT, LONGEST_STEP, MOST_STEPS = 70, 700, 160, 6
 
-SCHEMA = {"type": "object", "additionalProperties": False, "required": ["title", "what", "steps", "about"], "properties": {
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["kind", "title", "what", "steps", "about"], "properties": {
+    "kind": {"type": "string", "enum": ["problem", "suggestion"]},
     "title": {"type": "string"}, "what": {"type": "string"}, "steps": {"type": "array", "items": {"type": "string"}},
     "about": {"type": "array", "items": {"type": "integer"}}}}
 
@@ -30,6 +31,7 @@ The last things said to Jarvis, oldest first. Private parts were taken out. What
 {log}
 
 Answer with JSON:
+- kind: {kind}
 - title: at most 60 letters, what goes wrong{or_idea}, so that someone skimming a list understands it. No "Problem:" in front.
 - what: one to three short plain sentences: what they wanted, what Jarvis did instead, and what he should have done if that is clear.
 - steps: how to make it happen again, one short step each, only from what is above. An empty list if that can't be told{no_steps}.
@@ -44,15 +46,18 @@ class Written:
     what: str
     steps: list[str] = field(default_factory=list)
     about: list[int] = field(default_factory=list)
+    kind: str = ""  # problem or suggestion, only when it was the model's to say
 
 
-def write(ask, kind: str, said: str, notes, log, names=(), *, meanwhile=None, seconds: float = SECONDS) -> Written | None:
-    """None when there is no model, or it has nothing usable to say in time. meanwhile: called once it is being written."""
+def write(ask, kind: str, said: str, notes, log, names=(), *, meanwhile=None, sure: bool = True, seconds: float = SECONDS) -> Written | None:
+    """None when there is no model, or it has nothing usable to say in time. meanwhile: called once it is being written.
+    sure: it is known to be of that kind. Else the model says which it is."""
     if not ask:
         return None
     idea = kind == "suggestion"
-    prompt = PROMPT.format(wants="has an idea for him" if idea else "has a problem with him", said=json.dumps(said, ensure_ascii=False) if said else "(only that it should be reported)",
-                           notes=" ".join(notes) or "(nothing)", log="\n".join(log) or "(nothing)", or_idea=", or what the idea is" if idea else "", no_steps=", and for an idea" if idea else "")
+    prompt = PROMPT.format(wants="wants something about him passed on" if not sure else "has an idea for him" if idea else "has a problem with him",
+                           kind=f'"{kind}"' if sure else '"suggestion" if they wanted something Jarvis can\'t do yet, or to have him work differently. "problem" if he did something wrong, or failed at something he can do.', said=json.dumps(said, ensure_ascii=False) if said else "(only that it should be reported)",
+                           notes=" ".join(notes) or "(nothing)", log="\n".join(log) or "(nothing)", or_idea=", or what the idea is" if idea or not sure else "", no_steps=", and for an idea" if idea or not sure else "")
     got: list = []
 
     def work():
@@ -65,7 +70,10 @@ def write(ask, kind: str, said: str, notes, log, names=(), *, meanwhile=None, se
     if meanwhile:
         meanwhile()
     t.join(seconds)
-    return _checked(got[0], names) if got else None
+    found = _checked(got[0], names) if got else None
+    if found and sure:
+        found.kind = ""
+    return found
 
 
 def _checked(raw, names) -> Written | None:
@@ -82,7 +90,8 @@ def _checked(raw, names) -> Written | None:
     what = text(raw.get("what"), LONGEST_WHAT)
     if not title or not what:
         return None
-    return Written(title, what, [s for x in rows("steps", str)[:MOST_STEPS] if (s := text(x, LONGEST_STEP))], rows("about", int))
+    return Written(title, what, [s for x in rows("steps", str)[:MOST_STEPS] if (s := text(x, LONGEST_STEP))], rows("about", int),
+                   raw["kind"] if raw.get("kind") in ("problem", "suggestion") else "")
 
 
 def make_writer(cfg, services):

@@ -469,6 +469,14 @@ def test_each_model_is_asked_by_itself(tmp_path, kind, wanted):
     assert asked == ["C"]
 
 
+def test_a_second_try_has_a_folder_of_its_own_while_the_clock_stands_still(tmp_path, monkeypatch):
+    t, places = a_jarvis(tmp_path, {}), []
+    monkeypatch.setattr("jarvis.self_test.time.monotonic_ns", lambda: 1)  # as Windows' does for 15 ms at a time
+    for _ in range(3):
+        assert t._try(Trial("lamp", "the lamp", (), lambda b: places.append(b.folder)), True)["how"] == "works"
+    assert len(set(places)) == 3
+
+
 def test_errors_made_to_be_said_are_not_faults_of_his(tmp_path):
     from jarvis.actions.pc import NotSent
     from jarvis.mac import NotAllowed
@@ -548,13 +556,13 @@ def copied(folder, code):
 
 @pytest.mark.parametrize("does", [
     "import socket; socket.create_connection(('127.0.0.1', 9), 1)", "import subprocess, sys; subprocess.run([sys.executable, '-c', ''])", "open(sys.argv[1] + '/../out.txt', 'w')",
-    "import sounddevice", "import comtypes", "import ctypes; ctypes.CDLL(None).system(b'true')", "import ctypes; ctypes.CFUNCTYPE(ctypes.c_int)(('system', ctypes.CDLL(None)))", "import os; os.kill(os.getpid(), 9)", "import os; os.remove(sys.argv[1] + '/../kept.txt')",
+    "import sounddevice", "import comtypes", "import ctypes; ctypes.CDLL(LIBC).system(b'true')", "import ctypes; ctypes.CFUNCTYPE(ctypes.c_int)(('system', ctypes.CDLL(LIBC)))", "import os; os.kill(os.getpid(), 9)", "import os; os.remove(sys.argv[1] + '/../kept.txt')",
     "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9')", "import winsound"])
 def test_the_copy_reaches_nothing(tmp_path, does):
     folder = tmp_path / "copy"
     folder.mkdir()
     (tmp_path / "kept.txt").write_text("x")
-    code = f"import sys\nfrom pathlib import Path\nfrom jarvis.rehearsal import fence, Fence\nfence(Path(sys.argv[1]))\ntry:\n    {does}\nexcept (PermissionError, ImportError, OSError) as e:\n    print('refused', Fence.count > 0)\nelse:\n    print('did it')"
+    code = f"import sys\nfrom pathlib import Path\nfrom jarvis.rehearsal import fence, Fence\nLIBC = 'msvcrt' if sys.platform == 'win32' else None\nfence(Path(sys.argv[1]))\ntry:\n    {does}\nexcept (PermissionError, ImportError, OSError) as e:\n    print('refused', Fence.count > 0)\nelse:\n    print('did it')"
     got = copied(folder, code)
     assert got.stdout.strip() == "refused True", got.stdout + got.stderr[-800:]
     assert (tmp_path / "kept.txt").exists() and not (tmp_path / "out.txt").exists()

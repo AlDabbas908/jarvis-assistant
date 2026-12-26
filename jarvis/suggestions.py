@@ -60,10 +60,15 @@ _CANT = re.compile(r"\bi(?:'m afraid i)? (can't|cannot|couldn't)\b|\bi(?:'m| am)
 
 # "Suggest that to the project", "report this problem": asked for outright.
 _ASKED = re.compile(
+    r"(?:(?:i|i've|i have) (?:(?:just|already) )?(?:told|asked) you to |i (?:said|meant) (?:to )?)?(?:"
     r"(suggest|report|flag|pass on|raise)( (this|that|it|a fix|an improvement|the problem|a problem|(this|that) (problem|bug|issue)))"
     r"( on)?( (to|with|in|for) (the |your |my )?((?P<which>\w+) )?(project|project chat|chat)| to (?P<who>\w+))?|"
     r"(pass|send) (this|that|it) on to (the |your |my )?(\w+ )?project( chat)?|"
-    r"(send|take|give) (this|the|our) (chat|chat ?log|log|conversation)( \w+){0,2} to (the |your |my )?(\w+ )?project\b.*")
+    r"(send|take|give) (this|the|our) (chat|chat ?log|log|conversation)( \w+){0,2} to (the |your |my )?(\w+ )?project\b.*)"
+    r"(?: (?:now|right now|right away|already|again|for me|as soon as .+|the (?:second|moment|minute) .+|when(?:ever)? you can))?")
+_TOLD_YOU = re.compile(r"(?:i|i've|i have) (?:(?:just|already) )?(?:told|asked) you to |i (?:said|meant) ")
+# "Pass it on", as it is sometimes heard. Only straight after he offered to, and not with "already", "just" or "myself" in it.
+_PASS_IT_ON = re.compile(r"(?:(?:yes|yeah|ok|okay|sure|and|please|i) )*(?:pass (?:it|this|that)|(?:passed|past) it) on(?: (?:please|then|now|sir|jarvis))*")
 
 _WISH = re.compile(r"(?!.*\b(?:want|need) you to (?:understand|listen|hear|know|stop)\b)\b(?:should|want|need|needs|make|add|let|instead|so that|be able)\b.*\w+ \w+")
 _YES_TOO = {"please", "please do", "yes please do", "by all means", "you may", "yes you may", "be my guest", "go on",
@@ -80,7 +85,7 @@ _PREVIEW = re.compile(r"(suggest |send |report )?what( exactly)?|what (exactly )
 # Failures an improvement to Jarvis wouldn't help with: a usage limit, being signed out, a slow answer.
 _NOT_HIS_FAULT = {"offline", "down", "limit", "login", "missing", "timeout"}
 # What these answer with is read out of the user's mailbox or calendar, so it stays out of the report.
-_PRIVATE = {"email_unread", "email_search", "email_read", "calendar", "whatsapp_read", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer"}
+_PRIVATE = {"email_unread", "email_search", "email_read", "calendar", "whatsapp_read", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "busy_replies"}
 
 
 def going_round(reply: str) -> bool:
@@ -298,17 +303,30 @@ class Suggestions:
         Can you suggest a fix?"). Not when the rest is a request of its own, or it's for another project."""
         said = re.split(r"(?<=[.?!])\s+", text.strip())
         for i, sentence in enumerate(said):
-            m = _ASKED.fullmatch(_LEAD.sub("", _words(sentence)))
+            m, beside = self._asks_in(sentence)
             if not m:
                 continue
             ours = {self.project.lower(), self.assistant.lower(), "claude", "yourself", "them", "it"}
             named = m.group("which") or m.group("who")
-            rest = said[:i] + said[i + 1:]
+            rest = said[:i] + beside + said[i + 1:]
             if (named and named not in ours) or any(quick_actions(r) for r in rest) or \
-                    any(_WISH.search(_words(r)) for r in said[i + 1:]):  # what to suggest was said: that is the message
+                    any(_WISH.search(_words(r)) for r in beside + said[i + 1:]):  # what to suggest was said: that is the message
                 return False, ""
             return True, " ".join(rest)
         return False, ""
+
+    @staticmethod
+    def _asks_in(sentence: str):
+        """(the match, what else is in the sentence) for "report a problem, you keep getting it wrong" and "you misheard, I told you to report it"."""
+        m = _ASKED.fullmatch(_LEAD.sub("", _words(sentence)))
+        if m:
+            return m, []
+        parts = [p for p in re.split(r"[,;:]\s+", sentence) if _words(p)]
+        for n, part in enumerate(parts):
+            asked = _LEAD.sub("", _words(part))
+            if (n == 0 or _TOLD_YOU.match(asked)) and (m := _ASKED.fullmatch(asked)):
+                return m, parts[:n] + parts[n + 1:]
+        return None, []
 
     def _contents(self) -> str:
         n = self.offer.count
@@ -327,6 +345,8 @@ class Suggestions:
         more = _AND_SAY.match(" ".join(text.split()))
         if more:
             return self._send(more["more"])
+        if _PASS_IT_ON.fullmatch(_TO_THEM.sub("", said)):
+            return self._send()
         kind = self._yes_or_no(said)
         if kind == "yes":
             return self._send()

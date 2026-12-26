@@ -405,6 +405,8 @@ class Changed:
                 got = understand(text, self.now(), self._about_it())
                 if not got:
                     return None
+                if got[0] == "fine" and got[3] == "internet" and b.pc_fixer and b.pc_fixer.about(text) == ("internet", "wifi"):
+                    return None  # "my wifi was fine yesterday" gets the Wi-Fi checks first
                 b.actions.moved_on()
                 b.actions.trace = []
                 if not self.state:

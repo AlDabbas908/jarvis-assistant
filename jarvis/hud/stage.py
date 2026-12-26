@@ -82,7 +82,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "dream_world": "apps", "little_tool": "apps", "podcast": "apps", "memory_palace": "apps", "find_cheaper": "web", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "busy_replies": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "group_project": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "dream_world": "apps", "little_tool": "apps", "podcast": "apps", "memory_palace": "apps", "find_cheaper": "web", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -144,6 +144,7 @@ def describe(a) -> str:
         "play_music": f"Play {t} on Spotify", "spotify": {"like": "Like this song", "add": f"Add {a.text or 'this song'} to {who}", "queue": f"Queue {a.text}", "next": "See what's next",
                                                              "shuffle": f"Shuffle {a.text}", "similar": "Play more like this", "mood": f"Find something for {a.text}"}.get(t, "Spotify"), "sound_output": f"Move the sound to {t}", "school": "Look at Toddle", "own_chrome": f"Open {t or 'it'} in my own Chrome",
         "take_correction": "Learn from your correction",
+        "group_project": {"nudge": f"Write a reminder to {a.text or who}", "remind": "Write the reminders", "split": "Split the work", "update": "Write the plan for your group"}.get(t, "See to your group project"),
         "track": f"See to {who or 'what I track for you'}",
         "briefing": "Look over the day", "orders": {"subscriptions": "Look at your subscriptions", "cost": "Look at your subscriptions", "look": "Look for parcels in your email"}.get(t, "Look at your parcels"), "trip": {"weather": "Check the weather for your trip", "cancel": "Drop the trip"}.get(t, "See to your trip"), "leave": f"Look at the traffic{f' to {who}' if who else ''}",
         "own_version": {"update": "Update myself", "back": "Go back a version", "new": "Look at what's new in me"}.get(t, "Check for an update"),
@@ -168,6 +169,7 @@ def describe(a) -> str:
         "dream_world": {"new": "Build a world for you", "change": "Change your world", "list": "See your worlds", "close": "Leave the world", "fly": "Fly on"}.get(t, f"Open {a.text or 'your world'}"),
         "globe": f"Get the news from {t}" if a.text == "news" else f"Find {t} on the globe" if t else "Show you the globe",
         "mission": {"show": "Bring up the mission", "add": "Add that to the mission", "status": "See how the mission is going", "stop": "Stop the mission", "pause": "Pause the mission", "resume": "Carry on with the mission", "close": "Put the mission away"}.get(t, "Plan the mission"),
+        "busy_replies": {"off": "Stop answering for you", "list": "See who I answer for you"}.get(t, f"Answer {who} while you're busy"),
         "get_answer": {"news": f"See whether {who} has answered", "stop": f"Stop asking {who}", "list": "See whose answers I'm waiting for"}.get(t, f"Get an answer from {who}"),
         "inbox_sort": "Sort your inbox",
         "person_brief": "Look for birthdays" if a.text == "birthdays" else f"Look up what to know about {t}" if t else "See who you're meeting next",
@@ -222,6 +224,7 @@ class Stage:
         self.focus: str | None = None
         self.colour = self.usual_colour = "gold"  # one of COLOURS, or "#rrggbb"
         self.form = "sphere"  # or "figure": he stands, with the hologram over his hand (figure.js)
+        self.opened: dict | None = None  # taken apart (insides.py): the part he is telling about, and what he found in the user's notes ("look" while he looks)
         self.dance = True  # whether the hologram moves to the music (music_pulse.py)
         self.helpers = None  # background queues, independent of the current request and the open panels
         self.space = True  # the stars and dust behind him (deep.js); False: plain black
@@ -278,12 +281,32 @@ class Stage:
     def work(self):
         return self.helpers.snapshot() if self.helpers and self.helpers.visible and not self.presenting else []
 
+    def sharing(self, line: str | None, still=()):
+        """The same curtain for when the user shares their screen (screen_share.py): him, `line`, and what he can't hide. None: it is over.
+        Nothing is thrown away, as it is the user who comes back to it."""
+        with self._lock:
+            if line is None:
+                self.bus.project({"panels": [], "show": None})
+                return self._changed()
+            if not self.presenting and self.overlay:
+                self.overlay.hide()
+                self.overlay.unpoint()
+            self.bus.project({"panels": [], "focus": None, "colour": self.colour, "form": self.form, "opened": None, "faculty": None, "card": None, "card_count": 0, "card_at": 0,
+                              "task": None, "view": None, "sky": None, "paper": None, "guide": None, "settings": None, "forecast": {"place": "", "day": ""},
+                              "show": {"cue": "sharing", "line": line, "still": list(still), "who": self.bus.character if self.bus.character != "own" else "jarvis"}})
+
+    @property
+    def shared(self) -> bool:
+        return getattr(self.bus, "share", None) is not None
+
     @property
     def presenting(self):
         return getattr(self.bus, "showcase", None) is not None
 
     def present(self, cue: str | None, line: str = ""):
         """Only a cue and its own line go out. The page builds the props locally, with no way back through the old cards."""
+        if self.shared:
+            return  # the other curtain is up, and stays
         with self._lock:
             if cue in ("ready", "end", None):
                 for p in tuple(self._timers):
@@ -295,9 +318,10 @@ class Stage:
                 self.request = self.source = self.topic = ""
                 self.party, self.house = False, None
                 self.forecast, self.frame = {"place": "", "day": ""}, b""
+            self.opened = None
             self.form = "sphere" if cue in (None, "ready", "hello", "radio", "end") else "figure"
             colour = self.colour if cue in (None, "end") else "violet" if cue in ("violet", "joke") else "gold"
-            self.bus.project({"panels": [], "focus": None, "colour": colour, "form": self.form, "faculty": None,
+            self.bus.project({"panels": [], "focus": None, "colour": colour, "form": self.form, "opened": None, "faculty": None,
                               "card": None, "card_count": 0, "card_at": 0, "task": None, "view": None, "sky": None,
                               "paper": None, "guide": None, "settings": None, "forecast": {"place": "", "day": ""},
                               "show": {"cue": cue, "line": line, "who": self.bus.character if cue == "end" else "jarvis"} if cue else None})
@@ -311,7 +335,7 @@ class Stage:
                 return picture
             return {"panels": list(self.open), "focus": self.focus if self.focus in self.open else None,
                     "party": self.party, "house": self.house, "guard": self.guard, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
-                    "colour": self.colour, "space": self.space, "form": self.form, "faculty": self.faculty, "task": self.task, "card": self.card,
+                    "colour": self.colour, "space": self.space, "form": self.form, "opened": self.opened, "faculty": self.faculty, "task": self.task, "card": self.card,
                     "view": self.view, "card_at": self._card_at(), "card_count": len(self.cards), "forecast": self.forecast,
                     "paper": self.paper["id"] if self.paper else None,
                     "guide": {"topic": self.topic, "newest": self._newer("guide", "card")} if self.guide else None,
@@ -384,10 +408,10 @@ class Stage:
     def put_up(self, title: str, text: str, kind: str = "note", by: str = "jarvis", **more):
         """Show something to read."""
         with self._lock:
-            if self.presenting:
+            if self.presenting and not self.shared:  # what comes while their screen is shared is there afterwards
                 return
             # Keep complete reviewed tab plans and private records, including their closing privacy marks.
-            text = text.strip() if kind in ("voice", "spending", "tabs") else text.strip()[:MAX_CARD]
+            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting") else text.strip()[:MAX_CARD]
             self.card = {"title": title.strip()[:80] or "For you", "text": shown(text), "kind": kind, **more}
             if hidden(text) != shown(text):  # words of other people's that no model is to be told
                 self.card["about"] = hidden(text)
@@ -493,6 +517,9 @@ class Stage:
         with self._lock:
             if self.presenting:
                 return
+            if self.opened and not (self.sky and self.sky["by"] == "user"):  # then his memory lights up, in place of the stars
+                self.opened = {**self.opened, "notes": "look" if what == "look" else [name_of(p) for p in {p.path: p for p in passages}.values()][:3]}
+                return self._changed()
             if what == "used" and not self.sky:
                 return  # sent away while he was thinking, or it never came up
             by = self.sky["by"] if self.sky else "jarvis"
@@ -812,7 +839,7 @@ class Stage:
 
     def act(self, what: str) -> str:
         """The model's `display` action: "show weather", "hide log", "focus card", "clear", "colour gold",
-        "form figure", "form sphere", "wallpaper on", "wallpaper off", "fullscreen on", "fullscreen off", "minimise", "restore", "maximise", "vaults aside", "text bigger", "captions on", "contrast more", "movement less". Raises ValueError if it is none of these."""
+        "form figure", "form sphere", "form apart", "form whole", "wallpaper on", "wallpaper off", "fullscreen on", "fullscreen off", "minimise", "restore", "maximise", "vaults aside", "text bigger", "captions on", "contrast more", "movement less". Raises ValueError if it is none of these."""
         verb, _, arg = what.strip().lower().partition(" ")
         arg = arg.strip()
         if verb in ("vaults", "vault") and self.lock:
@@ -841,6 +868,8 @@ class Stage:
         if verb == "colour" and colour_of(arg):
             self.set_colour(arg)
             return f"The display is {arg}."
+        if verb == "form" and arg in ("apart", "whole"):
+            return self.open_up(arg == "apart")
         if verb == "form" and arg in ("figure", "sphere"):
             return self.stand(arg == "figure")
         if verb in ("show", "hide", "focus") and arg in PANELS:
@@ -893,6 +922,33 @@ class Stage:
             return still_up if up else still_down
         return up_ if up else down
 
+    def open_up(self, on: bool) -> str:
+        """Come apart into what he is made of (insides.py), or be whole again, in the shape he had."""
+        from ..insides import LINES
+
+        opens, still_open, closes, whole = LINES.get(getattr(self.bus, "character", "jarvis"), LINES["jarvis"])
+        with self._lock:
+            there = bool(self.opened) == on
+            if not there:
+                self.opened = {"part": "", "notes": None} if on else None
+                if on and self.sky:
+                    self._sky(None)  # they have the whole window
+                self._changed()
+        if there:
+            return still_open if on else whole
+        return opens if on else closes
+
+    def light_part(self, part: str):
+        with self._lock:
+            if self.opened and self.opened["part"] != part:
+                self.opened = {**self.opened, "part": part}
+                self._changed()
+
+    def recalled(self):
+        """What he knows about the user went to a model. Only of use while he is open."""
+        if self.opened and not self.presenting:
+            self.bus.publish("recalled")
+
     def set_colour(self, colour: str):
         with self._lock:
             self.colour = colour_of(colour) or "gold"
@@ -908,6 +964,8 @@ class Stage:
             locked = f"{up} {locked}".strip()
         if self.form == "figure":
             locked = f"You appear on it as a standing figure of light, as the user asked. {locked}".strip()
+        if self.opened:
+            locked = f"You have taken yourself apart on it, as the user asked: a hologram of your ears, words, judgement, memory, mind, eyes, hands and voice, each lit as it works. {locked}".strip()
         if self.party:
             return f"Party mode is on. The other panels are out of sight. {locked}".strip()
         if self.lyrics and self.lyrics.on:

@@ -132,9 +132,21 @@ Settings are under `missions:` in `config.yaml`. The missions are kept in `works
 
 He looks at the window about once a second on your own computer, which costs nothing. Claude sees a picture only when something has changed, so a
 quiet window can be watched for hours. Moving the mouse doesn't stop him. When there is something to press he waits until you have left the mouse and
-keyboard alone for three seconds, looks again, presses, and gives the mouse and your window back. He doesn't press during a game.
+keyboard alone for three seconds, looks again, presses, and gives the mouse and your window back. He doesn't press during a game, and never in one.
 
 He answers only the kind of thing you named, and picks "Allow once" over "Always allow" unless you said always. A button that sends, buys, deletes
 or installs is left for you if you didn't mention that, and he tells you. He never presses anything in a terminal or a password manager.
 In a browser he sees only the tab in front, so leave the right one showing. The computer and its screen stay awake while he watches. If it gets
 locked, or the window is minimised, he says that he can't see it, and goes on when he can. Settings are under `screen_watch:` in `config.yaml`.
+
+### Tell me when my match is found
+
+| Say | What happens |
+|---|---|
+| "Tell me when my match is found", "Buzz my phone when the queue pops", "Watch my queue" | He watches the game, and says so here and on your iPhone the moment the match is there |
+| "Tell me when the Steam download finishes", "... when Fortnite is done updating" | The same, for a download or an update |
+| "Buzz me when the export is done", "Tell me when the Premiere render finishes" | The same, for a long export |
+
+He only looks and tells: he never presses accept or anything else in a game, and never reads a game's memory or files, so that no anti-cheat has a
+reason to object. You can leave the window behind others, but not minimised, as then there is nothing to see. A queue is given up after two hours,
+a download or export after twelve. Your iPhone is buzzed if it takes his alerts ("connect my phone"), even while you are at the computer.

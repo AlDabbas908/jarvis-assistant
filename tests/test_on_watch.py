@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from jarvis.actions.pc import ActionError
 from jarvis.actions.runner import TOOLS, Action
 from jarvis.claude_backend import ClaudeError
+from jarvis.queue_watch import asked
 from jarvis.on_watch import GAPS, SURE, Motion, OnWatch, Unseen, covered, shrink
 
 ALLOW = "Watch the Claude tab and press Allow whenever it asks for permission"
@@ -486,3 +487,97 @@ def test_covered():
     w = Win(1, "a", rect=(0, 0, 1000, 800))
     assert not covered([w, Win(2, "b")], w) and covered([Win(2, "b"), w], w)
     assert not covered([Win(2, "b", rect=(0, 0, 300, 800)), w], w) and not covered([Win(2, "b", minimised=True), w], w)
+
+
+# ---------- a queue, a download or an export (queue_watch.py) ----------
+@pytest.mark.parametrize("said, kind, named", [
+    ("Tell me when my match is found", "match", ""), ("buzz my phone when the Valorant queue pops", "match", "Valorant"), ("watch my queue", "match", ""),
+    ("when my match starts, tell me", "match", ""), ("let me know once the Steam download is done", "download", "Steam"), ("tell me when Fortnite finishes updating", "download", "Fortnite"),
+    ("ping me when the Premiere export finishes", "export", "Premiere"), ("tell me when it's done exporting", "export", ""),
+])
+def test_what_is_waited_for(said, kind, named):
+    assert asked(said) == (kind, named)
+
+
+@pytest.mark.parametrize("said", [
+    "tell me when my download finishes", "tell me when the download is done",  # the Downloads folder (reactions.py)
+    "tell me when the Madrid game starts", "tell me when my padel match starts", "tell me when the match starts", "tell me when Omar replies", "stop watching the queue", "did my match start?",
+])
+def test_what_is_somebody_elses(said):
+    assert asked(said) is None
+
+
+def queueing(tmp_path, exe="valorant-win64-shipping.exe", phone=True):
+    watch = Watch(tmp_path)
+    watch.screen.open.insert(0, Win(3, "VALORANT", exe))
+    watch.screen.first, watch.screen.at = 3, exe
+    watch.game = lambda e: e.startswith("valorant")
+    watch.buzzed = []
+    watch.buzz = lambda text, locked, lasts: watch.buzzed.append((text, locked))
+    watch.buzzes = lambda: phone
+    watch.model.answer = {"sees": "happened", "what": "A match was found, says xX_stranger_Xx.", "do": "none", "covered": False}
+    return watch
+
+
+def test_a_match_is_told_and_the_phone_is_buzzed(tmp_path):
+    watch = queueing(tmp_path)
+    said = watch.queued("Tell me when my match is found")
+    assert "buzz your phone" in said and "valorant" in said.lower()
+    watch.quiet = lambda: True  # he would keep other news to himself
+    watch.go(20)
+    watch.screen.prompt = "found"
+    watch.go(10)
+    text, locked = watch.buzzed[0]
+    assert text.startswith("Your match is ready, sir.") and locked == "Your match is ready, sir."  # nothing of what the game shows on the locked screen
+    assert not watch.going() and not watch.screen.pressed and not watch.screen.raised and not watch.said
+
+
+def test_with_no_phone_he_says_that_he_can_only_say_it_here(tmp_path):
+    watch = queueing(tmp_path, phone=False)
+    assert "connect my phone" in watch.queued("watch my queue")
+
+
+def test_a_box_on_a_screen_that_never_rests_is_seen_at_once(tmp_path):
+    watch = queueing(tmp_path)
+    watch.queued("tell me when my match is found")
+    watch.screen.busy_text = True
+    watch.go(600)
+    before = watch.model.asked
+    assert before <= 40
+    watch.screen.busy_text, watch.screen.prompt = False, "found"
+    watch.go(21)
+    assert watch.buzzed
+
+
+def test_he_never_presses_in_a_game(tmp_path):
+    watch = queueing(tmp_path)
+    said = watch.start("", "watch this window and press accept when a match is found", heard="watch this window and press accept when a match is found")
+    assert "never press anything in a game" in said and not watch.going()[0]["acts"]
+    watch.go(5)
+    watch.screen.prompt = "Accept the match?"
+    watch.model.answer = {}
+    watch.go(120)
+    assert not watch.screen.pressed
+
+
+def test_nor_in_one_that_comes_up_over_a_watch_of_the_screen(tmp_path):
+    watch = Watch(tmp_path)
+    watch.game = lambda e: e.startswith("valorant")
+    watch.act("the screen", ALLOW)
+    watch.screen.at, watch.screen.prompt = "valorant-win64-shipping.exe", "It asks to accept."
+    watch.go(60)
+    assert not watch.screen.pressed and "never press anything in a game" in watch.said[0]
+
+
+def test_stop_watching_the_queue(tmp_path):
+    watch = queueing(tmp_path)
+    watch.queued("tell me when my match is found")
+    assert "stopped" in watch.handle("stop watching the queue") and not watch.going()
+
+
+def test_a_queue_is_given_up_after_two_hours(tmp_path):
+    watch = queueing(tmp_path)
+    watch.queued("tell me when my match is found")
+    watch.t += 2 * 3600 + 1
+    watch.go(1)
+    assert not watch.going() and "It's time" in watch.buzzed[0][0]

@@ -27,11 +27,13 @@ import numpy as np
 
 from . import corrections, known_as
 from .mac import IS_MAC
+from .recorded_voice import NAME as RECORDED, Arriving
 
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
 BRITISH_VOICES = ["bm_george", "bm_fable", "bm_lewis", "bm_daniel",
                   "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 BLOCK_SECONDS = 0.04
+USUAL_SPEED = 1.15  # of Kokoro's voices. One the user recorded goes at the pace they read at when this is chosen
 ARABIC = re.compile("[\u0621-\u064a]")  # his own voice can't say these
 # Held while anything is played. Restarting the sound system (voice_in.py, to find a new microphone) under a
 # stream that is playing takes the whole program down, so that has to hold it too.
@@ -144,6 +146,8 @@ class StreamingSpeaker:
         self.arabic = None  # the voice for sentences in Arabic (arabic_voice.py)
         self.manner = None  # gives (pace, loudness) for his next sentence, 1 being as usual: how the user sounds, and how late it is (mood.py)
         self.guise = None  # someone else's voice in place of his own (friday.Voice, ultron.Voice)
+        self.recorded = None  # a RecordedVoice (recorded_voice.py): a voice the user made for him
+        self.in_recorded = False  # it is his own now. While it isn't ready he speaks in self.voice
         self._making = threading.Lock()  # one sentence at a time, though the phone (phone.py) may want one too
         self.now_saying = ""  # the sentence being played, so an interrupted answer can be picked up again
 
@@ -165,8 +169,14 @@ class StreamingSpeaker:
             return False
         if speed and not hasattr(self, "speed"):
             return False
-        if voice:
+        if voice == RECORDED:
+            self.in_recorded = True
+            self.recorded.start()
+        elif voice:
             self.voice, self.lang = voice, language(voice)
+            if self.in_recorded:
+                self.in_recorded = False
+                self.recorded.rest()
         if speed:
             self.speed = max(0.5, min(2.0, speed))
         return True
@@ -175,6 +185,9 @@ class StreamingSpeaker:
         """A line in another voice of his, without taking it."""
         if self.has(voice):
             self.say([Sample(text, voice, speed)])
+
+    not_recorded = staticmethod(lambda: False)  # whether he keeps to a voice of his own for now. Set by main
+    can_be_recorded = False  # whether he can speak in a voice the user reads to him
 
     def has(self, voice: str) -> bool:
         """Whether there is a voice by that name to speak with."""
@@ -187,7 +200,30 @@ class StreamingSpeaker:
         pace, loudness = self.manner()
         return (own if hasattr(sentence, "pause") else pace), loudness  # what he reads aloud goes at the pace they chose
 
-    def _made(self, sentence: str, pace: float) -> np.ndarray:
+    def use_recorded(self, recorded, now: bool):
+        """recorded: a RecordedVoice. now: he speaks in it, if there is one."""
+        self.recorded = recorded
+        if now and not self.take_voice(RECORDED):
+            print("[voice] the recorded voice isn't on this computer any more. Say \"use my recorded voice\" to have it back.")
+
+    def _in_recorded(self, sentence: str, pace: float) -> Arriving | None:
+        """In the voice the user recorded, or None when one of the others has to do."""
+        if getattr(sentence, "to_others", False):  # nobody else is spoken to in a voice that could be taken for the user's own
+            return None
+        if self.not_recorded():
+            return None
+        wanted = sentence.voice == RECORDED if isinstance(sentence, Sample) else self.in_recorded
+        if not wanted or not self.recorded or not self.recorded.ready:
+            return None
+        speed = sentence.speed if isinstance(sentence, Sample) else getattr(self, "speed", USUAL_SPEED)
+        try:
+            return self.recorded.say(str(sentence), speed / USUAL_SPEED * pace, self.sample_rate)
+        except Exception as e:
+            print(f"[voice] not in the recorded voice this time ({e.__class__.__name__}: {e}).")
+            return None
+
+    def _made(self, sentence: str, pace: float, arriving: bool = False) -> np.ndarray | Arriving:
+        """arriving: what is still being made is given as it is, an Arriving."""
         if hasattr(sentence, "sound"):  # something to play rather than say (missed.Heard)
             return sentence.sound(self.sample_rate)
         if type(sentence) is str:  # his own words. What he reads out, or passes on, is left as it was written
@@ -216,6 +252,8 @@ class StreamingSpeaker:
                 audio = voice.make(sentence, self.sample_rate, pace * (guise.speed if guise else 1.0))
                 return guise.shape(audio, self.sample_rate) if guise else audio
             if guise is None or isinstance(sentence, Sample):
+                if mine := self._in_recorded(sentence, pace):
+                    return mine if arriving else mine.whole()
                 return self.synth(sentence) if pace == 1.0 else self.synth(sentence, pace)
             return guise.shape(self.synth(sentence, pace * guise.speed), self.sample_rate)
 
@@ -284,7 +322,13 @@ class StreamingSpeaker:
                     continue  # still read to the end, as the HUD shows a streamed answer from here
                 try:
                     faster, louder = self._manner(s)
-                    audio = self._made(s, pace * faster)
+                    audio = self._made(s, pace * faster, True) if self.in_recorded or isinstance(s, Sample) else self._made(s, pace * faster)
+                    if isinstance(audio, Arriving):
+                        try:
+                            put((s, audio.shaped(louder, *(int(self.sample_rate * (getattr(s, k, 0) or 0)) for k in ("before", "pause")))))
+                        finally:  # the next one can only be made once this one is
+                            audio.fill(lambda: not (self._stop.is_set() or over.is_set() or silent.is_set()))
+                        continue
                     if louder != 1.0:
                         audio = np.asarray(audio, dtype=np.float32) * louder
                     if getattr(s, "before", 0):
@@ -298,7 +342,7 @@ class StreamingSpeaker:
 
         threading.Thread(target=produce, daemon=True).start()
         self.speaking.set()
-        left: list[np.ndarray] = []  # what is still to play of the sentence being played
+        left: list = []  # what is still to play of the sentence being played
         try:
             for tried in range(3):
                 try:
@@ -351,7 +395,7 @@ class StreamingSpeaker:
             return False
 
     def _play(self, q: queue.Queue, left: list, began=None):
-        """Play what comes out of q until None. left: the unplayed rest of a sentence, kept there if this fails."""
+        """Play what comes out of q until None. left: the unplayed rest of a sentence, kept there if this fails: a piece, and where more of them come from."""
         import sounddevice as sd
 
         block = int(self.sample_rate * BLOCK_SECONDS)
@@ -373,8 +417,15 @@ class StreamingSpeaker:
                         self.on_sentence(self.now_saying)
                     if began:
                         began(self.now_saying)
-                    left.append(np.ascontiguousarray(chunk, dtype=np.float32).reshape(-1, 1))
-                while len(left[0]):
+                    more = chunk.pieces(self._stop) if isinstance(chunk, Arriving) else iter((chunk,))
+                    left[:] = [np.zeros((0, 1), np.float32), more]
+                while left:
+                    if not len(left[0]):
+                        piece = None if self.muted() else next(left[1], None)
+                        if piece is None:
+                            break
+                        left[0] = np.ascontiguousarray(piece, dtype=np.float32).reshape(-1, 1)
+                        continue
                     if self._stop.is_set():
                         out.abort()
                         return
@@ -443,6 +494,8 @@ class _GivesBack:
 
 
 class KokoroSpeaker(StreamingSpeaker):
+    can_be_recorded = True
+
     sample_rate = 24000
 
     def __init__(self, voice: str = "bm_george", speed: float = 1.15, lang: str = "en-gb",
@@ -493,7 +546,7 @@ class KokoroSpeaker(StreamingSpeaker):
         return audio
 
     def has(self, voice: str) -> bool:
-        return voice in self.tts.get_voices()
+        return bool(self.recorded and self.recorded.here and self.recorded.added) if voice == RECORDED else voice in self.tts.get_voices()
 
 
 class PiperSpeaker(StreamingSpeaker):
@@ -579,6 +632,7 @@ def make_speaker(voice_cfg: dict, resolve_path) -> object:
                     on_gpu = onnx_providers(device)[0] != "CPUExecutionProvider"
                     model = "kokoro-v1.0.onnx" if on_gpu else "kokoro-v1.0.int8.onnx"
                 own = str(voice_cfg.get("kokoro_voice", "bm_george"))
+                own = "bm_george" if own == RECORDED else own  # until that one is ready (use_recorded)
                 how = (own, speed, voice_cfg.get("kokoro_lang") or language(own))
                 try:
                     s = KokoroSpeaker(*how, model, voices_dir, device)

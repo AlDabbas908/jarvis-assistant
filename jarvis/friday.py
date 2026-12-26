@@ -199,6 +199,8 @@ def _asks(rest: str, comma: bool) -> bool:
         return True
     if not comma or not rest:
         return False
+    if _sharing(rest):
+        return True
     if re.match(_TO_HER, rest, re.I) or re.match(r"(?:is|was|has) ", rest, re.I) and rest.rstrip().endswith("?"):
         return True
     from .repairs import area_of
@@ -255,6 +257,13 @@ def clean(text: str, lately) -> str:
     if _WITHOUT_COMMA.fullmatch(rest) or m["comma"] and (re.fullmatch(r"\W*(?:yes|yeah|yep|sure|please|ok|okay)\b[\w\s,]*", rest, re.I) or _hers(rest) and not awaited):
         return rest + re.sub(r"[^.!?]", "", m["stop"])
     return text
+
+
+def _sharing(rest: str) -> bool:
+    """Whether it is "I'm sharing my screen" or "I'm done sharing" (screen_share.py): dropped as talk of the day, they'd think they were covered."""
+    from .screen_share import understand
+
+    return bool(understand(rest))
 
 
 def _once(rest: str) -> bool:

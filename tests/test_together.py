@@ -70,9 +70,14 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("make the text bigger", "-> "), ("turn on subtitles", "subtitles"), ("turn on game captions", "gaming"), ("message Abbas on WhatsApp move less", "-> pc (a message"), ("remind me to turn on captions at 8 tonight", "reminder"), ("note this down: bigger text", "my_note"), ("make the text bigger in my essay", "-> "),
     ("party mode", "display"), ("party mode on", "display"), ("party mode off", "display"), ("stop the party", "display"),
     ("guard my PC", "guard"), ("Jarvis, guard my computer while I'm at lunch", "guard"), ("stop guarding my PC", "guard"), ("who touched my PC?", "guard"), ("set a guard PIN", "guard"),
+    ("who's on my Wi-Fi?", "wifi_devices"), ("is anyone stealing my wifi?", "wifi_devices"), ("tell me when something new joins my Wi-Fi", "wifi_devices"), ("is my wifi down?", "quick_command pc_health"), ("remind me to check who's on my Wi-Fi at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp who's on my Wi-Fi", "-> pc (a message"), ("tell me if the doorbell rings", "room_ears"), ("listen out for my name", "room_ears"), ("stop listening to the room", "room_ears"), ("did the doorbell ring?", "room_ears"), ("learn my doorbell", "room_ears"), ("call my mum", "-> "),
+    ("remind me to fix the doorbell at 8 tonight", "reminder"), ("message Abbas on WhatsApp to ring the doorbell", "-> pc (a message"), ("tell me if Omar replies", "your WhatsApp heads-ups"),
     ("do a privacy sweep", "privacy_sweep"), ("which apps can use my camera?", "privacy_sweep"), ("is anything listening to me?", "privacy_sweep"), ("stop Zoom using my microphone", "privacy_sweep"), ("mute my mic", "own_sound"), ("open your privacy settings", "settings"),
     ("remind me to do a privacy sweep at 8 tonight", "reminder"), ("message Abbas on WhatsApp to stop Zoom using my camera", "-> pc (a message"), ("show me what you know about me", "known"),
     ("remind me to guard my PC at 8 tonight", "reminder"), ("message Abbas on WhatsApp guard my PC", "-> pc (a message"),
+    ("Clean slate protocol", "clean_slate"), ("give me a fresh desktop", "clean_slate"), ("show me the fireworks", "clean_slate"), ("remind me to run the clean slate protocol at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp clean slate protocol", "-> pc (a message"),
     ("House party protocol", "house_party"), ("activate the house party protocol", "house_party"), ("end the house party", "house_party"),
     ("message Abbas on WhatsApp house party protocol", "-> pc (a message"), ("remind me to start the house party protocol at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp stop the party", "-> pc (a message"), ("remind me to turn on party mode at 8 tonight", "reminder"),
@@ -102,7 +107,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("stop welcoming me back", "welcome_back"), ("welcome me back", "welcome_back"), ("welcome me back again", "welcome_back"),
     ("what did Ms Dina say?", "-> chat"),
     ("find a time for padel with Omar and Sara this week", "a time for everyone"), ("when can Omar and I play padel?", "a time for everyone"), ("message Abbas on WhatsApp to find a time for padel with Omar", "-> pc (a message"),
-    ("ask Omar if he has the notes, and chase him tomorrow", "an answer from someone"), ("find out from Abbas if practice is on", "an answer from someone"), ("remind me to ask Omar if he has the notes at 8 tonight", "reminder"),
+    ("ask Omar if he has the notes, and chase him tomorrow", "an answer from someone"), ("find out from Abbas if practice is on", "an answer from someone"), ("answer Omar for me when I'm gaming", "answering for you"), ("when I'm gaming, answer Omar", "answering for you"), ("remind me to ask Omar if he has the notes at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp to ask Omar if he has the notes", "-> pc (a message"),
     ("remind me to find a time for padel with Omar at 8 tonight", "reminder"), ("any news on padel?", "->"), ("when am I free this evening?", "quick_command calendar_free"),
     ("who needs a reply?", "who needs a reply"), ("which emails do I need to reply to?", "who needs a reply"), ("what should I say back to Abbas?", "what to say back"),
@@ -144,6 +149,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("how's the deal hunt going?", "deals"), ("remind me to find this cheaper at 8 tonight", "reminder"), ("message Abbas on WhatsApp to find me this cheaper", "-> pc (a message"),
     ("what are you watching?", "page_watch"), ("stop watching me", "gestures"), ("wake up Friday", "cast"), ("show my week on Fridays", "week"), ("remind me on Friday to call Omar", "reminder"), ("what do I have on Friday?", "quick_command calendar"),
     ("take notes on this lesson", "lesson"), ("note this down, zoos are cruel", "my_note"), ("only listen to me", "my_voice"), ("what habits have you noticed?", "habits"), ("draw supply and demand", "-> board"), ("explain osmosis", "-> chat"),
+    ("I'm sharing my screen", "screen_share: "), ("screen share mode", "screen_share: "), ("share my clip with Omar", "clip: "), ("record my screen while I'm sharing it", "->"), ("share your memory with my other computer", "sharing"),
     ("clip that", "clip"), ("send that clip to Omar on Discord", "clip"), ("break down my last clip", "replay"), ("what did I do wrong in that clip", "replay"), ("make my highlight reel", "reel"), ("turn this week's clips into a montage", "reel"), ("send my highlight reel to Omar", "reel"), ("cancel my Netflix subscription", "orders"), ("I live near Rainbow Street", "leave"),
     ("record my screen for a minute", "recording"), ("record this window", "recording"), ("record Chrome", "recording"),
     ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
@@ -353,6 +359,7 @@ def test_how_a_subject_is_going_once_there_are_results(tmp_path, monkeypatch):
 ])
 def test_mix_ups_of_the_third_batch(tmp_path, monkeypatch, talk):
     brain, _ = everything(tmp_path, monkeypatch)
+    brain.trips.now = datetime.now  # the calendar's clock: with another, "Thursday" is a different one to each of them
     days = [f"{datetime.now() + timedelta(days=n):%A}" for n in range(6)]  # further off than what is on the calendar here
     for said, whose in talk:
         got = owner(brain, said.format(*days))
@@ -500,7 +507,10 @@ def test_what_is_new_in_1_2_0_side_by_side(tmp_path, monkeypatch):
                         ("walk me through my palace", "memory_palace"), ("next", "memory_palace"), ("show me around", "memory_palace"), ("close it", "memory_palace: Gone"), ("next", "quick_command media"),
                         ("hold my place", "held_place: I'm holding"), ("undo that", "deeds: Your windows are back"), ("finish this", "-> finish_this"), ("scan this", "scan"), ("sort my screenshots", "screenshots"),
                         ("hold my place", "held_place"), ("clean up my tabs", "tab_cleaner"), ("bring those tabs back", "tab_cleaner"), ("bring it all back", "held_place: Your windows"), ("clean up my windows", "windows"),
-                        ("make this game run smoother", "game_tuner"), ("why is my game so slow", "quick_command pc_health"), ("make it faster", "->"), ("what's my frame rate", "game_tuner"), ("game mode on", "gaming")]:
+                        ("make this game run smoother", "game_tuner"), ("why is my game so slow", "quick_command pc_health"), ("make it faster", "->"), ("what's my frame rate", "game_tuner"),
+                        ("add this mod to my game", "mods"), ("add Sodium to Minecraft", "mods"), ("install the shaders mod for Minecraft", "mods"), ("what mods do I have", "mods"), ("add milk to my shopping list", "->"), ("install OBS", "apps"), ("game mode on", "gaming"),
+                        ("use my phone as a remote", "phone_remote"), ("stop the remote", "phone_remote"), ("remove the remote", "phone_remote"),
+                        ("host a Minecraft server for us", "game_server"), ("no", "confirmation : Very well"), ("who's on the Minecraft server", "game_server"), ("back up the Minecraft world", "game_server")]:
         got = owner(brain, said)
         assert got.startswith(whose), (said, got)
 
@@ -537,6 +547,17 @@ def test_the_sky_among_everything_else(tmp_path, monkeypatch):
                         ("where is Mars?", "heavens"), ("where is London?", "globe"), ("zoom in", "globe"), ("what's the weather tonight?", ""), ("play some Queen", "quick_command")]:
         got = owner(brain, said)
         assert got.startswith(whose) and (got.startswith("heavens") == whose.startswith("heavens")), (said, got)
+
+
+def test_the_planes_among_everything_else(tmp_path, monkeypatch):
+    """What flies over is his only when it is asked about, and what is up decides what "zoom in" is for."""
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.planes.stage.window = lambda what: True
+    for said, whose in [("what plane is that?", "planes: That's probably"), ("where is it going?", "planes"), ("zoom in", "planes"), ("tell me about the Emirates one", "planes: Emirates 903"), ("the next one", "planes"), ("turn it up", "quick_command volume"),
+                        ("play some Queen", "quick_command"), ("show me tonight's sky", "heavens: Here's the sky"), ("zoom in", "heavens"), ("what planets are up tonight?", "heavens"), ("show me the planes above me", "planes: There are 4"), ("what time is it?", ""), ("how far is London?", "globe"),
+                        ("zoom in", "globe"), ("show me the air traffic", "planes"), ("close the planes", "planes: Gone"), ("zoom in", "")]:
+        got = owner(brain, said)
+        assert got.startswith(whose) and (got.startswith("planes") == whose.startswith("planes")), (said, got)
 
 
 def test_pictures_among_everything_else(tmp_path, monkeypatch):

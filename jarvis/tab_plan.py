@@ -71,6 +71,12 @@ class Tab:
                 and not _BUSY.search(unquote(self.url) + " " + self.title) and not sensitive_title(self.title))
 
 
+def settled(tab):
+    """Whether nothing is lost if this tab goes with its window and is opened again by its address. A site for writing or calls never is."""
+    return (bool(address(tab.url)) and tab.pinned is not True and tab.audible is not True and not _BUSY_HOST.search(tab.site)
+            and not _BUSY.search(unquote(tab.url) + " " + tab.title) and not sensitive_title(tab.title))
+
+
 def plan(tabs, rest=False, leave=()):
     """Return (tab to close, copy that must still exist, or None for a single). Keep a protected copy when possible."""
     copies = defaultdict(list)

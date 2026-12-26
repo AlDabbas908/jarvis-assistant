@@ -432,9 +432,9 @@ class FriendTalk:
             raise ActionError(f"I'm not connected with {name}'s Jarvis, {self.user}. Say, connect me with {name}'s Jarvis, and I'll make an invitation.")
         return f
 
-    def _question(self, question: str, run, about: str, answer=None, refused=None, to: str = "", words: str = "", needs: bool = False) -> str:
-        """Ask it. to: whose Jarvis a yes sends something to. Never with `allow`: only the user's own yes will do."""
-        question = self.runner._ask(question, run, about=about, sending=bool(to), going=Going("Jarvis", (to,), words) if to and run else None, **({"leaving": lambda: Leaving(to, words, "Jarvis")} if to and run else {}))
+    def _question(self, question: str, run, about: str, answer=None, refused=None, to: str = "", words: str = "", needs: bool = False, files: tuple = (), asked: str = "") -> str:
+        """Ask it. to: whose Jarvis a yes sends something to. files: the paths of what goes there. Never with `allow`: only the user's own yes will do."""
+        question = self.runner._ask(question, run, about=about, sending=bool(to), going=Going("Jarvis", (to,), words, files=files, asked=asked) if to and run else None, **({"leaving": lambda: Leaving(to, words, "Jarvis")} if to and run else {}))
         p = self.runner.pending
         p.answer, p.refused, p.needs = answer, refused, needs
         self._asked_here = p

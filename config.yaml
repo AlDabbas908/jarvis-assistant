@@ -306,6 +306,17 @@ photos:
   effort: medium
   prefer: claude
 
+# "Type up my notes": photograph pages you wrote by hand on his page on your phone or iPad. He types them up, with equations and your
+# drawings (cut from the photo), marks what he couldn't read, shows you all of it, and saves it only when you say yes: into that
+# subject's vault (which classmates may share, and he says so), or else under Documents. The photos go to Claude (ChatGPT if Claude can't answer).
+handwriting:
+  enabled: true
+  folder: ""              # for notes that go in no vault. Empty = "Jarvis notes/Handwritten" in your Documents
+  claude: {model: opus, effort: medium}
+  model: gpt-6.3-astra
+  effort: medium
+  prefer: claude
+
 # Jarvis vision: tap the eye on his page on your phone or iPad and hold the camera still on something, and he puts names on what he
 # sees. Ask "which cable goes where?" and he shows you. While the camera is open he sends one picture each time something new is held
 # in view, to Claude (ChatGPT if Claude can't answer). He stops after 8 of those, or 90 seconds, until you touch the page or ask something.
@@ -338,10 +349,22 @@ new_pc:
 tab_cleaner:
   enabled: true
 
+# "Clean slate protocol": closes your windows, puts old copies, broken-off downloads and old installers in the bin, and sorts the loose files on
+# your desktop into folders, with fireworks at the end. He shows all of it and asks first. What isn't saved stays open. "Undo that" brings it back.
+clean_slate:
+  enabled: true
+
 # "Do a privacy sweep", "which apps can use my camera?", "stop Zoom using my microphone". These are Windows' own switches (or macOS'). What only
 # affects the app you named is done at once. He never turns off the microphone he hears you by on a yes alone.
 privacy_sweep:
   enabled: true
+
+# "Who's on my Wi-Fi?", "number 3 is Omar's phone". He asks once whether a network is your home, and never looks round any other. He only looks:
+# nothing on it is opened, blocked or changed. With `tell` he looks by himself every few minutes, and says when something new has joined.
+wifi_devices:
+  enabled: true
+  tell: true
+  every_minutes: 5
 
 # "Install OBS", "update all my apps", "which apps need updating?". winget does it on Windows and Homebrew on a Mac, so everything comes from the
 # official lists and is checked before it runs. He asks first, and leaves an app that is open alone.
@@ -408,6 +431,7 @@ files:
   folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
 
 # "Sort my screenshots" asks before turning this on. The spoken switch is remembered on this computer.
+# "Find the screenshot with..." needs no sorting: it asks once before reading them where they are.
 screenshot_brain:
   enabled: false
 
@@ -526,13 +550,25 @@ find_time:
 get_answers:
   enabled: true
 
+# "Answer Omar for me when I'm gaming". While you're in a game or a study session, or have said "I'm busy until 8", people you picked who write on
+# WhatsApp get one short answer: that it's him and automatic, that you're busy, and when you'll be back if you said. Nobody is picked until you
+# name them and say yes to the words. No model reads or writes any of it. WhatsApp stays open out of sight during a game only while somebody would be answered.
+busy_replies:
+  enabled: true
+
 # Friends' Jarvises: "ask Omar's Jarvis when he's free this weekend", "suggest padel to Omar's Jarvis on Saturday at 5". Connect once: "connect me
-# with Omar's Jarvis" copies an invitation for them. "Help Omar fix his printer" goes the same way: each step waits for Omar's own yes at his computer. Nothing about you is told without your yes to it, each time, and nor is anything about them.
+# with Omar's Jarvis" copies an invitation for them. "Help Omar fix his printer" goes the same way: each step waits for Omar's own yes at his computer. "Beam this clip to
+# Omar" sends a file of any size straight there, once Omar says yes, and "watch this with Omar" keeps a video in step on both computers.
+# "Talk to Omar" is a walkie-talkie: once Omar has allowed it, he hears you from his speakers. Nothing about you is told without your yes to it, each time, and nor is anything about them.
 # The two reach each other through ntfy.sh, a free relay with no account. Everything is locked first, so it can't read any of it. It sees your
 # internet address, and when something goes. It is contacted only once you have invited someone or are connected. server: one of your own.
 friends:
   enabled: true
   # server: https://ntfy.sh
+  # A big file goes straight from one computer to the other, and never through that relay. Another kind of relay helps the two find each other, and passes
+  # it on when their routers let nothing through: iroh's own free ones, or one you run yourself, which your friend's Jarvis then has to be set to as well.
+  # relay: https://relay.example.com
+  pace_in_games: 0.5  # megabytes a second at which a file to or from a friend goes while you play
 
 # Email heads-ups: "watch for an email from Mr Tamer", and he says so when one comes. Nobody is watched until you pick them.
 # Meanwhile he looks at your inbox every minute, with Outlook running out of sight.
@@ -605,6 +641,7 @@ models_3d:
 # Little tools he builds for you on his own screen: "make me a grade calculator", "build me a tool that splits a bill". A model writes
 # one in a minute or two, and he tries it out of sight before you see it. It is kept with what you type into it, and "open my grade
 # calculator" brings it back. A tool runs in a sealed frame: it can't reach the internet, your files or anything else of his.
+# "Make it an app" gives it an icon and a window of its own, in the same sealed frame, and "send it to Omar" gives it to a friend.
 little_tools:
   enabled: true
   claude: {model: opus, effort: medium}
@@ -677,6 +714,11 @@ globe:
 heavens:
   enabled: true
 
+# The planes above, live: "what plane is that?", "show me the planes above me", then "where is it going?" or "the one in the west".
+# From adsb.lol, or adsb.fi when that doesn't answer. Neither needs a key, and they are only told a point within some 40 km of you.
+planes:
+  enabled: true
+
 # New playlists: "make me an hour of calm study music", then "less piano". Spotify picks the songs from what you like, through the
 # Spotify connector on your Claude account (in Claude: Settings, Connectors, Spotify). It takes Spotify Premium. He can only make
 # playlists and change the ones he made: your own playlists and Liked Songs can't be touched this way.
@@ -693,9 +735,12 @@ playlists:
 # "Set up my iPhone button" lets you call him with one press, and "set yourself up in my car" lets you ask Siri for him in CarPlay.
 # "Set yourself up on my Apple Watch" does it for the watch, through the iPhone near it.
 # "Connect my iPad" does the same for an iPad, beside the phone, with your day and his jobs on it too.
+# "Use my phone as a remote" makes it a trackpad and keyboard for this computer. You turn that on here, with a code, and the phone asks for
+# your face, finger or passcode each time. Esc here ends it, and so do five minutes without a touch.
 phone:
   enabled: true
   alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
+  remote: true            # false = no phone may ever work the mouse and keyboard
   car_voice: true         # false = in the car, Siri reads his answers. For a car in which you don't hear him
 
 # Pipelines: tasks Jarvis has learned from you. Once the same kind of PC or Outlook task has worked
@@ -726,6 +771,17 @@ game_mode:
 # "Make this game run smoother": he measures the frame rate, says what he would change in the game and in Windows, and asks. "Measure it
 # again" shows before and after, "put my game settings back" undoes it. Windows only. A game with an anti-cheat keeps its files as they are.
 game_tuner:
+  enabled: true
+
+# "Host a Minecraft server for us": he runs one on this computer, for the Java Edition, and lets in only the friends you invite by name,
+# through their own Jarvis. The server itself is never opened to the internet. He copies the world and shuts the server once nobody has been on for a while.
+game_server:
+  enabled: true
+  empty_minutes: 30       # with nobody on it. 0 = never by itself
+
+# "Add Sodium to Minecraft", "add this mod to my game", "take that mod out": from Modrinth or Thunderstore, or a file you downloaded from
+# there, Nexus or CurseForge. He looks it over, asks you, and copies your saves first. Never into a game with an anti-cheat.
+mods:
   enabled: true
 
 # Game clips: "clip that" saves the last 30 seconds of your game, "clip the last two minutes", "send that clip to Omar on
@@ -774,6 +830,21 @@ missed_lines:
 rewind:
   enabled: true           # false = no such thing. true only means you can turn it on
   leave_out: []           # more to leave out, by a word in a window's title, a program or an address: [diary, telegram]
+
+# "I'm sharing my screen": notifications go off, chats, mail, calendars, password managers and private windows are minimised, his own screen shows
+# nothing of yours, and he says nothing aloud that may be private, until you say "I'm done sharing". He tells you what he can't hide, such as the names
+# on your browser's tabs. "Tell me anyway" has him say an answer he kept back. On a Mac you turn notifications off yourself.
+screen_share:
+  enabled: true           # false = no such thing. true only means you can ask for it
+  hide: []                # more to put away, by a word in a window's title, a program or an address: [diary, notion]
+  leave: []               # never put away, though he would: [discord]
+
+# Room ears: with your headphones on, he tells you when the doorbell rings or someone calls your name. "Tell me if the doorbell rings", "listen out
+# for my name", "stop listening to the room". Off until you say so, then on until you say stop. "Learn my doorbell" makes him sure of yours, and
+# "that wasn't the doorbell" has him leave a sound alone. Heard on this computer through your microphone, and no sound is kept.
+room_ears:
+  enabled: true           # false = no such thing. true only means you can turn it on
+  names: []               # what people call you, besides the first word of user_real_name, e.g. [Moe]. Or say "listen for the name Moe"
 
 # Live subtitles: "put subtitles on this", and whatever this PC plays is in English at the bottom of the screen while it is being said. "It's in
 # Korean", "make the subtitles bigger", "move the subtitles to the other screen", "subtitle the English too", "subtitles off". Off each time Jarvis
@@ -1133,6 +1204,12 @@ school_bag:
 trackers:
   enabled: true
 
+# A group project: "start a geography group project with Omar and Sara, due 15 January", "the jobs are the research, the slides and the script",
+# "split the work", "Omar sent me the slides", "who owes what?", "draft the reminders". Each reminder is read out first and only goes after your
+# yes, also while "always allow" is on. A model is only asked when you want him to suggest the jobs, and it isn't told anyone's name.
+group_projects:
+  enabled: true
+
 # References: "cite this page", "now in APA", "use Harvard for my citations". Loads the page in your browser once more for its author and
 # date, and puts the reference on your clipboard. No ChatGPT or Claude call. What a page doesn't say is left out, never made up.
 citations:
@@ -1370,6 +1447,7 @@ voice:
   tts_engine: kokoro
   kokoro_voice: bm_george # British: bm_george, bm_fable, bm_lewis, bm_daniel (male), bf_emma, bf_isabella (female)
                           # American: am_michael, am_fenrir (male), af_bella, af_nicole (female). "Use Emma's voice" changes it by voice
+                          # recorded = the one you read to him: say "record a voice for you"
                           # Hear them all: .venv\Scripts\python -m jarvis.voice_out --compare
   kokoro_model: auto      # auto = full model on a GPU, the smaller int8 one on a CPU
   tts_device: auto        # auto, cuda, directml or cpu

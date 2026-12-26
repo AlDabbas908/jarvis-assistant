@@ -539,6 +539,11 @@ class Answers:
         with self._lock:
             return any((q.new and not q.tries or q.said or q.tell and q.state == "voice") and q.fits(row) for q in self.items)
 
+    def expects(self, row: dict) -> bool:
+        """Whether he waits for an answer in this chat, so that nothing else answers there (busy_replies.py)."""
+        with self._lock:
+            return any(q.fits(row) for q in self.items)
+
     def _judge(self, q: Question) -> bool:
         """Have a model say whether that was the answer. False if it couldn't."""
         with self._lock:

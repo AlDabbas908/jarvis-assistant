@@ -50,11 +50,12 @@ const Gadget = (() => {
       title: c.title, tool: turn,
       html: `<div class="gadget" data-at="${esc(c.page)}-${Number(c.v)}"><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="${esc(c.title)}"></iframe><p class="tag" role="status"></p></div>`,
       after(body) {
-        const now = body.querySelector("iframe"), tag = body.querySelector(".tag"), state = c.busy ? "busy" : c.broke ? "broke" : "";
+        const now = body.querySelector("iframe"), tag = body.querySelector(".tag"), state = c.busy ? "busy" : c.broke ? "broke" : c.app === false ? "tool" : "";
         if (tag.dataset.state !== state) {
           tag.dataset.state = state;
           tag.innerHTML = state === "busy" ? "I'm changing it. Go on using it meanwhile." :
-            state === "broke" ? `Something in it went wrong. <button class="btn yes" data-say="fix my ${esc(name)}">Mend it</button>` : "It keeps what you type, on this computer. It can't open your files or anything on the internet.";
+            state === "broke" ? `Something in it went wrong. <button class="btn yes" data-say="fix my ${esc(name)}">Mend it</button>` : "It keeps what you type, on this computer. It can't open your files or anything on the internet." +
+              (c.app === false ? ` <button class="btn" data-say="make my ${esc(name)} an app">Make it an app</button>` : "");
         }
         if (now === frame) return;
         frame = now; shown = { page: c.page, v: c.v, told: false };

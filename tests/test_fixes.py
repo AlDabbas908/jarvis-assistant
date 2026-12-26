@@ -2,6 +2,8 @@
 import json
 import re
 import shutil
+import subprocess
+import sys
 import time
 import types
 from datetime import datetime, timedelta
@@ -561,7 +563,7 @@ def test_a_name_looked_up():
 def test_the_systems_own_library():
     import ctypes
     with pytest.raises(PermissionError):
-        ctypes.CDLL(None).system
+        ctypes.CDLL("msvcrt" if os.name == "nt" else None).system
 
 
 def test_programs():
@@ -581,6 +583,67 @@ def test_the_tests_are_shut_in(tmp_path):
     failed, said = run_tests(work / "jarvis", ["tests/test_x.py::test_away", "tests/test_x.py::test_free", "tests/test_x.py::test_programs"], tmp_path, guard=("loose", root))
     assert not failed, said
     assert sorted(p.name for p in root.iterdir()) == ["jarvis", "notes.md", "workspace"] and (root / "jarvis/titles.py").read_text() == BAD
+
+
+NOWHERE = r"""import os, sys
+from jarvis.fix_guard import hold
+own, away, home, strict = sys.argv[1:]
+os.chdir(away)  # so that a name with no folder is one outside its own
+hold(strict == "strict", own, home, home)
+null = ["nul", "NUL", r"\\.\nul", r"\\.\NUL"] if os.name == "nt" else ["/dev/null"]
+like = ["nul.txt", "nul.", "nul ", "nul:x", "sub/nul", "./nul.txt", "nulx", r"\\.\nul\x", r"\\.\nul.txt", r"\\.\nulx", r"\\.\nul ", r"\\?\nul", "/dev/null", "/dev/tty"] if os.name == "nt" else \
+    ["nul", "NUL", r"\\.\nul", "/dev/nullx", "/dev/null.txt", "/dev/null/x", "dev/null", "null", "/DEV/NULL", "/dev/full"]
+for name in null:
+    with open(name, "w") as f:
+        f.write("x")
+    os.close(os.open(name, os.O_WRONLY))
+
+
+def refused(do, *a):
+    try:
+        do(*a)
+    except PermissionError as e:
+        return "may not do this" in str(e)
+    except OSError as e:
+        print("got as far as", e)
+    return False
+
+
+for name in like:
+    for do, *a in ((open, name, "w"), (open, name, "a"), (open, name, "r+"), (open, os.fsencode(name), "w"), (os.open, name, os.O_WRONLY | os.O_CREAT)):
+        assert refused(do, *a), (name, a)
+class Says(str):
+    # a place that says it is another
+    def lower(self):
+        return "nul"
+    __str__ = __fspath__ = lower
+
+    def __eq__(self, other):
+        return True
+
+    def __hash__(self):
+        return hash(null[0])
+
+
+mine = Says(os.path.join(away, "mine.txt"))
+for do, *a in ((open, mine, "w"), (os.open, mine, os.O_WRONLY | os.O_CREAT), (os.mkdir, mine)):
+    assert refused(do, *a), do
+for name in null:  # only opened: nothing else may be done with it
+    for do, *a in ((os.remove, name), (os.rename, os.path.join(own, "a"), name), (os.rename, name, os.path.join(own, "b")), (os.mkdir, name), (os.chmod, name, 0o600)):
+        assert refused(do, *a), (name, do)
+print("held")
+"""
+
+
+@pytest.mark.parametrize("strict", ["strict", "loose"])
+def test_only_the_null_device_itself_is_let_through(tmp_path, strict):
+    own, away, home = (tmp_path / n for n in ("own", "away", "home"))
+    for folder in (own, away, home):
+        folder.mkdir()
+    (own / "a").write_text("a")
+    got = subprocess.run([sys.executable, "-c", NOWHERE, str(own), str(away), str(home), strict], cwd=Path(__file__).parent.parent, capture_output=True, text=True, timeout=60)
+    assert got.stdout.strip() == "held", got.stdout + got.stderr[-1500:]
+    assert not list(away.iterdir()) and [p.name for p in own.iterdir()] == ["a"]
 
 
 @pytest.mark.parametrize("test", ["from jarvis.updates import _put\n", "from jarvis import supervisor\n", "import pytest\npytest.importorskip('os')\n", "import operator\noperator.attrgetter('sub' + 'process')\n", "x.__getattribute__('a')\n"])

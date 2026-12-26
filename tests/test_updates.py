@@ -69,7 +69,7 @@ class World:
         git(tmp, "init", "-q", "-b", "main", str(self.hub))
         for who in (("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
             git(self.hub, "config", *who)
-        for name in ("supervisor", "off", "release", "__main__"):
+        for name in ("supervisor", "off", "own_port", "release", "__main__"):
             shutil.copy(HERE / f"jarvis/{name}.py", self.hub / "jarvis")
         (self.hub / "jarvis/__init__.py").write_text("")
         (self.hub / ".gitignore").write_text("workspace/\n__pycache__/\nnotes.md\n")

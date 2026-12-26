@@ -3,22 +3,34 @@ does it.
 
 ## New in this version
 
-- **Fix my PC:** "My printer won't work", "nobody can hear me" or "Spotify is frozen": he finds the likeliest cause, asks, and fixes it.
-- **Install and update apps:** say "install OBS" or "update all my apps", and he does it from the official sources, with no installers to click through.
-- **Is this legit?** Ask it about any link, email, shop or download, and he checks who is really behind it and tells you why to trust it or not.
-- **Backups:** he keeps a second copy of your coursework on OneDrive, iCloud or a USB stick, and warns you when one is missing. "Back up my essay", or "I lost my essay".
-- **What changed on my PC?** Say "my PC was fine yesterday", and he tells you what changed since then and puts back what is safe to put back.
-- **Privacy sweep:** see which apps can use your camera, microphone and location, and say "stop Zoom using my camera" to turn one off.
-- **Smoother games:** "Make this game run smoother". He measures it, changes what holds it back once you say yes, and shows the frame rate before and after (Windows).
-- **A new PC or Mac:** say "remember this computer" on the old one and "set this computer up like my old PC" on the new one. He asks once, then installs your apps.
-- **Help a friend:** "Help Omar fix his printer" has your Jarvis work out what's wrong through Omar's, and Omar says yes to each step.
-- **His voice:** ask "is there a way to change your voice?" and he tells you which he has and how to try them.
-- **Reports you can read:** "report a problem" no longer blanks out nearly everything. What is private still comes out, and it says what kind of thing was there.
+- **Watch together:** "Watch this with Omar" plays a video in step on both your computers. One of you pauses, and it pauses for the other too.
+- **A Minecraft server:** say "host a Minecraft server for us", and your friends come in through their own Jarvis, with nothing to set up on the router.
+- **Clean slate protocol:** he shows you what he would close, asks once, then clears your windows and the junk in your Downloads. "Undo that" brings it all back.
+- **Mods:** "Add Sodium to Minecraft". He finds it on Modrinth or Thunderstore, copies your saves first, and takes it out again when you ask.
+- **Beam it over:** "Beam this clip to Omar" sends a file of any size straight to a friend's computer.
+- **Sharing your screen:** say "I'm sharing my screen", and he covers his own and keeps private things to himself until you're done.
+- **Who's on my Wi-Fi?** He lists the devices on it by name, and can tell you when a new one joins.
+- **Tell me if the doorbell rings:** he listens for it, or for your name, while you have headphones on.
+- **Handwriting to notes:** photograph your pages on his phone page and say "type up my notes". He types them up, equations and drawings included, and files them once you say yes.
+- **What plane is that?** Ask, and he shows you the real planes above you as a hologram, with where each one came from and where it's going.
+- **Queue watcher:** say "tell me when my match is found", or a download or an export, and he tells you and buzzes your iPhone when it is.
+- **Any screenshot, old ones too:** "find the screenshot with the bus times" now searches all of them by what is written in them, without moving any. Passwords in them are never kept.
+- **Your phone as a remote:** say "use my phone as a remote", and it becomes a trackpad and keyboard for the computer, with volume and play buttons, for when you're in bed or on the couch.
+- **Walkie-talkie:** Say "talk to Omar" and he hears you from his speakers straight away, once he has allowed it. Your microphone only opens when you ask, and your screen shows it.
+- **WhatsApp by voice:** two messages to one person need one yes, "send it to Omar" counts as a yes, and "they're the same person" is remembered.
+- **Busy replies:** "Answer Omar for me when I'm gaming" sends the people you pick one WhatsApp message to say you're busy.
+- **Group projects:** "Split the work" shares out the jobs, "who owes what?" tells you where it stands, and he can remind the others.
+- **Make it an app:** a little tool he built for you gets its own icon, and you can send it to a friend.
+- **A voice you record:** read him five lines, and he speaks in your voice. It's an extra of 2 GB that stays on your computer.
+- **Take yourself apart:** he shows you what is inside him, lit up as he works.
+- **On your phone:** his page no longer gets stuck on "One moment", and two copies of him no longer get in each other's way.
+- **Fixing himself on Windows:** a fix he makes for one of his own errors can now be tested there, which always failed before.
+- **Reports:** "report a problem" now says whether it's a problem or an idea, and leaves out more of what is private.
 
-These are new. Most were tried with stand-ins, not yet with real broken printers, a real move to a new computer or two friends' computers, and less on a Mac.
-He asks before he installs or repairs anything. Save your work before you say yes to updating apps.
-No check can prove that a page is honest, so be careful with money and passwords even if he finds nothing wrong.
-Tell him "report a problem" if one goes wrong.
+These are new, and most were tried with stand-ins: not yet between two friends' real computers, with a real doorbell or in a real game, and less on a Mac.
+Anything that connects two computers directly lets each see the other's internet address, so use it with friends. They need this version too.
+He may only speak in the voice of someone who reads the lines to him themselves.
+Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

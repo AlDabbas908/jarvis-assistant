@@ -313,7 +313,7 @@ class Guard:
             return f"I'm guarding it already, {self.user}."
         stage = self.brain.stage
         if stage and stage.presenting:
-            return f"Not in the middle of the show, {self.user}."
+            return f"You're sharing your screen, {self.user}. Tell me when you're done, and ask me again." if stage.shared else f"Not in the middle of the show, {self.user}."
         if self.brain.gaming and self.brain.gaming.playing and not far:
             return f"Ask me again once you're out of {self.brain.gaming.playing}, {self.user}."
         no_camera = self.photos and not self.camera.there()

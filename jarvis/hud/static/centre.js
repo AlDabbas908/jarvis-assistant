@@ -6,7 +6,7 @@ const Centre = (() => {
   const COLUMNS = ["left", "middle", "right"], self = document.querySelector(".self");
   const walls = Object.fromEntries(COLUMNS.map((c) => [c, $(`wall-${c}`)]));
   const ALSO = { weather: "weather", system: "system", needs: "needs", talk: "log", plans: "models", reminders: "timers", jobs: "task" };  // the panel of his that shows the same
-  const WHOLE = ["globe", "heavens", "model", "chess", "pictures", "video", "replay", "project", "preview", "board", "mission", "briefing", "walk", "lab", "place"];
+  const WHOLE = ["globe", "heavens", "planes", "model", "chess", "pictures", "video", "replay", "project", "preview", "board", "mission", "briefing", "walk", "lab", "place"];
   const NAMES = { day: "Today", needs: "Needs you", messages: "Messages", music: "Music", jobs: "Jobs", weather: "Weather", system: "System", plans: "Plan usage", talk: "Conversation", reminders: "Reminders" };
   const APP = { WhatsApp: '<path d="M4.5 19.5l1.2-4A8 8 0 1 1 8.7 18.4z"/>', Email: '<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7l8 6.5L20 7"/>' };
   let parts = [], drawn = [];
@@ -167,7 +167,7 @@ const Centre = (() => {
   }
 
   /* ---------------- laying it out ---------------- */
-  const shows = (s) => !!(s.centre && !WALL && !s.show && !s.party && !s.sky && !s.paper && !(s.card && s.panels.includes("card") && (WHOLE.includes(s.card.kind) || ["gadget", "design"].includes(s.card.kind) && s.card.page)) &&
+  const shows = (s) => !!(s.centre && !WALL && !s.show && !s.party && !s.sky && !s.opened && !s.paper && !(s.card && s.panels.includes("card") && (WHOLE.includes(s.card.kind) || ["gadget", "design"].includes(s.card.kind) && s.card.page)) &&
     !["settings", "guide", "view"].some((p) => s.panels.includes(p)) && !(lyr.on && lyr.lines.length && hud.song && !s.panels.length));
   /* What of his panels still comes up in the middle: not one that is on the wall already. */
   function only(s) {

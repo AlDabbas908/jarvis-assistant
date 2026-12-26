@@ -172,11 +172,11 @@ def digest(path, mark, until):
     return result.hexdigest()
 
 
-def _compare(root, moves, left):
+def _compare(root, moves, left, seconds):
     sizes, matches, unchecked = defaultdict(list), defaultdict(list), set()
     for m in moves.values():
         sizes[m.mark.size].append(m)
-    until, budget, files = time.monotonic() + HASH_SECONDS, HASH_BYTES, HASH_FILES
+    until, budget, files = time.monotonic() + seconds, HASH_BYTES, HASH_FILES
     for size in sorted(sizes):
         group = sizes[size]
         if len(group) < 2:
@@ -209,8 +209,8 @@ def within(called: str) -> str:
     return f"{'on' if called.endswith('desktop') else 'in'} {called}"
 
 
-def plan(where: str = "", called: str = "Downloads") -> Plan:
-    """where: another folder to tidy. There a file made today is as much in the way as the others, and nothing is still coming down."""
+def plan(where: str = "", called: str = "Downloads", seconds: float | None = None) -> Plan:
+    """seconds: how long it may spend looking for doubles. where: another folder to tidy. There a file made today is as much in the way as the others, and nothing is still coming down."""
     root, now, settled = Path(where) if where else fs.downloads(), time.time(), JUST_NOW if where else DAY
     key = fs.directory(root)
     entries, candidates, left = {}, [], []
@@ -247,7 +247,7 @@ def plan(where: str = "", called: str = "Downloads") -> Plan:
                 continue
             folders[folder] = identity
             moves[name] = Move(name, mark, kind, folder, target)
-        groups, unchecked = _compare(root, moves, left)
+        groups, unchecked = _compare(root, moves, left, HASH_SECONDS if seconds is None else seconds)
     protected = {n for g in groups for n in g} | unchecked
     large = [n for n, m in moves.items() if m.mark.size >= BIG_FILE and now - m.mark.modified / 1e9 >= OLD * DAY]
     large.sort(key=lambda n: -moves[n].mark.size)

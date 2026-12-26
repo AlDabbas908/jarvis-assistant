@@ -41,18 +41,20 @@ function clearForShow() {
 function showFrame(s) {
   if (!s.show) {  // a fresh request in the room, never the end of the show itself
     delete document.body.dataset.show;
-    $("mission").hidden = $("end-show").hidden = true;
+    $("mission").hidden = $("end-show").hidden = $("sharing").hidden = true;
     if (!DEMO) queueMicrotask(() => { catchUp(true).catch(() => {}); loadWeather(); });
     return s;
   }
-  const { cue, line, who } = s.show, end = cue === "end";
+  const { cue, line, who } = s.show, sharing = cue === "sharing", end = cue === "end" || sharing;  // both leave the screen to him, with nothing else on it
   document.body.dataset.show = cue;
-  if (!hud.stage.show || cue === "ready" || end) clearForShow();
+  if (!hud.stage.show || cue === "ready" || cue === "end") clearForShow();
   $("mission").hidden = $("end-show").hidden = end;
   $("mission-leg").textContent = LEGS[cue] || "";
   $("answer").textContent = line; $("answer").scrollTop = 0;
   character(cue === "friday" ? "friday" : who || "jarvis", false);
-  if (end) { hud.voice = false; setState("idle"); }
+  $("sharing").hidden = !sharing;
+  if (sharing) $("sharing").querySelector("ul").replaceChildren(...(s.show.still || []).map((what) => Object.assign(document.createElement("li"), { textContent: what })));
+  if (cue === "end") { hud.voice = false; setState("idle"); }
   renderMic();
   const frame = { ...s };
   if (cue === "board" || cue === "orbit") frame.card = biscuitBoard(cue === "orbit" ? 2 : 1);
@@ -74,6 +76,7 @@ function showFrame(s) {
   return frame;
 }
 $("end-show").addEventListener("click", () => say("stop"));
+$("sharing").querySelector("button").addEventListener("click", () => say("I've stopped sharing my screen"));
 
 /* Two strokes of the whiteboard. The rocket stays where it is when he plots the approach over it. */
 function biscuitBoard(at) {

@@ -31,6 +31,8 @@ def guest(text: str) -> str | None:
 def refusal(brain, bus=None, speaker=None) -> str:
     if brain.gaming and brain.gaming.playing:
         return "I'm in game mode. Ask me again when the game's over."
+    if getattr(brain.stage, "shared", False):
+        return "You're sharing your screen. Ask me again when you're done."
     bus = getattr(brain.stage, "bus", None) or bus or getattr(getattr(brain, "own_sound", None), "bus", None)
     if getattr(bus, "muted", {}).get("voice") or isinstance(getattr(speaker, "inner", speaker), SilentSpeaker):
         return "My voice is off. Turn it back on for the show."

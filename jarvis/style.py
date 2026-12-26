@@ -1,5 +1,5 @@
 """What the user makes of him: his name, voice, pace and colour. "Call yourself Nova", "use Emma's voice", "talk a bit slower",
-"keep this colour".
+"keep this colour". A voice they record for him is voice_recording.py's.
 
 Each choice goes into settings.yaml through settings.py, whose screen shows the same choices. Voice, pace and colour count at
 once. A new name counts from the next start, as what listens for it is loaded with him: until then he answers to the old one, and
@@ -13,6 +13,7 @@ import threading
 
 from . import known_as
 from .personality import normalize
+from .recorded_voice import NAME as RECORDED
 
 VOICES = {  # Kokoro's: (what he calls it, how it sounds, who it is asked for as)
     "bm_george": ("George", "British, calm and deep", "male british"), "bm_fable": ("Fable", "British, lighter", "male british"),
@@ -48,7 +49,7 @@ _ASKS_VOICE = re.compile(r"(?:(?:is there|do you have|is there any|have you got)
                          r"(?:can|could|may) (?:i|we) (?:change|switch|pick|choose|set) your voice|(?:is it possible|am i able) to change your voice|(?:can|could) your voice be changed|"
                          r"i(?:'d like to| would like to| want to|'d love to| wanna) (?:change|switch|pick|choose) your voice|"
                          r"do you have (?:any )?(?:other|more|different) voices|(?:can|could) (?:you|i) (?:have|get|give you) (?:a different|another|a new) voice)(?: to (?:something|someone) else)?")
-# Someone's own voice for his. "Do you know my voice?" and "learn my voice" are my_voice.py's.
+# Someone's voice for his, other than by reading to him ("record a voice for you" is voice_recording.py's). "Do you know my voice?" and "learn my voice" are my_voice.py's.
 _OWNER = r"(?:my(?: own)?|(?:a|some)(?: real)? (?:person|friend|celebrity|actor)'s|someone(?: else)?'s|somebody(?: else)?'s)"
 _TAPE = r"(?:recordings?|samples?|audio|clips?|voice (?:notes?|recordings?|samples?|clips?))"
 _AS_HIS = r"(?:(?:to use |and use it |and have it |to be used |for you to use )?(?:as|for|instead of|to replace) (?:yours|your (?:own )?voice|you)|(?:for you )?to (?:speak|talk|sound) (?:with|in|like)|(?:and|so you can|for you to|to) (?:sound|speak|talk) like (?:me|it|that|them))"
@@ -156,9 +157,19 @@ class Style:
         return True, f"{new} it is, {self.user}, from the next time I start.{'' if note[0] == 'good' else f' {note[1]}'} Say “restart yourself” whenever it suits. Until then I'm still {known_as.name()}."
 
     def set_voice(self, voice: str) -> tuple[bool, str]:
+        """"": away from the recorded one, if that is what he has."""
+        if not voice:
+            return self.set_voice("bm_george") if self.voice == RECORDED else (True, "")
         if self.settings.find("voice.kokoro_voice") is None or not self.settings.change("voice.kokoro_voice", voice)["ok"]:
             return False, f"I can't change my voice here, {self.user}: the engine with a choice isn't running."
+        if voice == RECORDED:
+            it = self._recorded()
+            it.wait()
+            return True, (f"This is the voice you recorded, {self.user}." if it.ready else f"I'll speak in the voice you recorded as soon as it's ready, {self.user}.") + " Say “use your usual voice” if you'd rather have my own voice back."
         return True, f"This is {VOICES[voice][0]}, {self.user}. Say “use your usual voice” if you'd rather have the first one back."
+
+    def _recorded(self):
+        return getattr(self.settings.brain, "recorded_voice", None)
 
     def set_pace(self, pace: float) -> tuple[bool, str]:
         done = self.settings.change("voice.speech_speed", max(SLOWEST, min(FASTEST, pace)))
@@ -171,7 +182,9 @@ class Style:
     def hear(self, voice: str) -> dict:
         """Play a line in one of his voices, without taking it."""
         speaker = self._speaker()
-        if voice not in (*VOICES, "af_heart") or not hasattr(speaker, "sample") or not speaker.has(voice):
+        if voice == RECORDED and speaker is not None and self.voice != RECORDED:  # it takes a moment, and two gigabytes of memory
+            return {"ok": False, "why": "Choose it to hear it. It takes a moment to start."}
+        if voice not in (*VOICES, "af_heart", RECORDED) or not hasattr(speaker, "sample") or not speaker.has(voice):
             return {"ok": False, "why": "That voice can't be played here."}
         if speaker.muted():
             return {"ok": False, "why": "His voice is muted. Unmute it to hear this one."}
@@ -185,7 +198,8 @@ class Style:
         """What he says if `text` changes or asks about one of these, else None."""
         t = re.sub(r"^(?:(?:so|and|ok|okay|hey|please|jarvis|can you|could you|now|from now on) )+|(?: (?:please|now|from now on|instead|then))+$", "", normalize(text))
         if t and len(t.split()) <= 24 and _SOMEONES.fullmatch(t):
-            return f"I can't speak in a recorded or copied voice, {self.user}, yours or anyone else's. {self._choice()}"
+            return (f"Only in a voice that is read to me here, live, {self.user}, so that nobody's is taken without them. I don't take recordings. "
+                    "If it's yours, say “record a voice for you”, and read me a few lines.")
         if not t or len(t.split()) > 12:
             return None
         m = _CALLED.fullmatch(t)
@@ -214,7 +228,7 @@ class Style:
             return self.set_voice(all_of_them[(at + 1) % len(all_of_them)])[1]
         if _VOICES.fullmatch(t):
             return ("I have " + ", ".join(f"{n}" for n, *_ in list(VOICES.values())[:-1]) + f" and {list(VOICES.values())[-1][0]}, {self.user}. "
-                    f"I'm {VOICES[self.voice][0] if self.voice in VOICES else 'someone else'} now. Say “use Emma's voice” to try one.")
+                    f"I'm {VOICES[self.voice][0] if self.voice in VOICES else 'the voice you recorded' if self.voice == RECORDED else 'someone else'} now. Say “use Emma's voice” to try one.")
         if _ASKS_VOICE.fullmatch(t):
             return self._choice()
         m = _PACE.fullmatch(t)
@@ -235,7 +249,7 @@ class Style:
         if self.settings.find("voice.kokoro_voice") is None:
             return f"The voice engine running here has only the one, {self.user}."
         return (f"I have {len(VOICES)} voices to choose from, British and American, men and women, {self.user}. Say “use Emma's voice” or “use an American voice”, "
-                "or “try another voice” to go through them. “Show me your settings” lets you hear each one first.")
+                "or “try another voice” to go through them. “Show me your settings” lets you hear each one first. “Record a voice for you” gives me one of your own.")
 
     def _sort(self, sort: str) -> str:
         words = set(sort.replace("'s", "").split())

@@ -449,7 +449,7 @@ def test_the_next_call_waits_for_the_end_of_the_last(calls_):
 def test_a_friend_sends_him_off(calls_):
     c, line = calls_()
     line.put(FRIEND, "Hey Jarvis, leave the call")
-    assert until(lambda: line.closed) and "Goodbye, everyone." in line.said and "asked me to leave" in c.told[0] and not c.on and not c._turns
+    assert until(lambda: line.closed and c.told) and "Goodbye, everyone." in line.said and "asked me to leave" in c.told[0] and not c.on and not c._turns
 
 
 def test_he_goes_with_the_user(calls_, monkeypatch):

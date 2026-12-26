@@ -32,6 +32,7 @@ His voice, how he knows it's you, the names he should know and what he remembers
 - [The council](talking.md#the-council)
 - [His name, voice and colours](talking.md#his-name-voice-and-colours)
 - [Speed and personality](talking.md#speed-and-personality)
+- [The doorbell, with headphones on](talking.md#the-doorbell-with-headphones-on)
 
 ## [Your day](day.md)
 
@@ -94,6 +95,7 @@ What he can do on your computer, and how to teach him more.
 - [Hum a track](computer.md#hum-a-track)
 - [A line you missed](computer.md#a-line-you-missed)
 - [Your screen, a while ago](computer.md#your-screen-a-while-ago)
+- [While you share your screen](computer.md#while-you-share-your-screen)
 - [Holding your place](computer.md#holding-your-place)
 - [Cleaning up browser tabs](computer.md#cleaning-up-browser-tabs)
 - [Guarding your PC](computer.md#guarding-your-pc)

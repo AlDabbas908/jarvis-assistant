@@ -663,6 +663,7 @@ body[data-game] *, body[data-game] *::before, body[data-game] *::after { animati
 .film { position: relative; width: min(100%, 60vh * 16 / 9); margin: 0 auto; aspect-ratio: 16 / 9; background: #000; outline: 1px solid var(--rule); outline-offset: 4px; }
 .film .screen, .film iframe, .film img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
 .film .bar { position: absolute; left: 0; bottom: 0; height: 4px; width: 38%; background: var(--theme); }
+.with { margin: 8px 0 0; text-align: center; color: var(--soft); } .with:empty { display: none; }
 .film.over::after { content: "That was it"; position: absolute; inset: 0; display: grid; place-items: center; background: #0a0806; color: var(--soft); }
 .stage[data-count] .panel[data-panel="card"].main .body:has(.film) { max-height: none; padding: 5px; }
 .ghost .pic *, .ghost .pic *::before { animation: none; }

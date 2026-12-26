@@ -60,6 +60,15 @@ def nothing_corrected():
 
 
 @pytest.fixture(autouse=True)
+def himself_again():
+    """Friday's or Ultron's lines, where a test ends while one of them is there, aren't Jarvis's in the next."""
+    from jarvis import personality
+
+    yield
+    personality._instead.clear()
+
+
+@pytest.fixture(autouse=True)
 def the_internet_is_there(monkeypatch):
     """Whether there is internet mustn't depend on where the tests run, nor cost them a second to find out."""
     monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: True)
@@ -180,11 +189,25 @@ def no_real_versions(monkeypatch, tmp_path, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_real_screenshots(monkeypatch):
+    """The owner's own screenshot folder is never listed. Tests give a made-up one."""
+    from jarvis.screenshot_brain import Screenshots
+
+    monkeypatch.setitem(Screenshots.__init__.__kwdefaults__, "folders", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def no_real_backups(monkeypatch):
     """No real disk or cloud drive is looked at, let alone written to."""
     monkeypatch.setattr("jarvis.backup_places.all_places", lambda: [])
     monkeypatch.setattr("jarvis.backup_places.uploaded", lambda path: None)
     monkeypatch.setattr("jarvis.backups.Backups._go", lambda self: None)  # tests call run() by hand
+
+
+@pytest.fixture(autouse=True)
+def no_real_apps(monkeypatch):
+    """No icon is put on the desktop of whoever runs this, nor one of theirs looked at (gadget_apps.py)."""
+    monkeypatch.setattr("jarvis.gadgets.make_apps", lambda: None)
 
 
 @pytest.fixture(autouse=True)

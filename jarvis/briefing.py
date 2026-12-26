@@ -189,6 +189,7 @@ class Briefing:
         self.trips = None     # a Trips (trips.py), set by Brain
         self.orders = None    # an Orders (orders.py), likewise
         self.trackers = None  # a Trackers (trackers.py), likewise
+        self.group_projects = None  # a GroupProjects (group_projects.py), likewise
         self.ias = None       # an IAs (ia.py), set by Brain
         self.whatsapp = None  # returns the chats with new messages (WhatsApp.unread), set by Brain
         self.say = None       # say(text): speak part of it early; False if the user cut in. Set in main.py
@@ -692,6 +693,8 @@ class Briefing:
         trip = self.trips.brief(focus) if self.trips and not corrections.quiet("briefing trips") and "reminders" in self.include else ""
         orders = self.orders.brief(focus) if self.orders and not corrections.quiet("briefing orders") and "reminders" in self.include else ""
         tracked = self.trackers.brief() if self.trackers and not corrections.quiet("briefing trackers") and "reminders" in self.include else ""
+        if self.group_projects and not corrections.quiet("briefing group projects") and "reminders" in self.include:
+            tracked = f"{tracked} {self.group_projects.brief()}".strip()
         if tracked:
             orders = f"{orders} {tracked}".strip()
         if not found:

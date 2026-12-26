@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from .. import release
 from ..config import read_settings, save_settings
 from ..interpreter import asked_for
+from ..own_port import OwnPort
 from . import choices, finish, folder, keep, kept, lines, places
 from .accounts import ChatGPT, Claude
 from .sound import Sound, open_settings
@@ -34,6 +35,10 @@ STEPS = ("you", "minds", "github", "uses", "places", "sound", "permissions", "re
 BREATH = 1.0       # seconds of quiet before he opens the next thing
 TALKED_LONG = 9.0  # he isn't waited for longer than this
 TRIES = 2          # how often he listens by himself, before they have to press for it
+
+
+class _Server(OwnPort, ThreadingHTTPServer):
+    """His setup's page, on the port his own page has afterwards."""
 
 
 class Setup:
@@ -357,7 +362,7 @@ class Setup:
                 sent = sent if isinstance(sent, dict) else {}
                 self._send(200, json.dumps(setup.do(str(sent.get("do") or ""), sent)).encode())
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
+        self.server = _Server(("127.0.0.1", self.port), Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True, name="setup page").start()
 
