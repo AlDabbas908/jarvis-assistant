@@ -3,7 +3,7 @@ does it.
 
 ## New in this version
 
-- **Live subtitles for anything:** say "put subtitles on this", and and a film, stream or game in another language gets English subtitles, made on your own PC (Windows).
+- **Live subtitles for anything:** say "put subtitles on this", and a film, stream or game in another language gets English subtitles, made on your own PC (Windows).
 - **In your Discord call:** "join my Discord call", and your friends can ask him things too. They can't reach anything of yours. "Set up Discord calls" shows the two-minute set-up.
 - **The Iron Legion:** "Send the legion to find me a gaming PC under 700 dollars", and small Jarvises fly out, share the job and come back with one answer.
 - **Find me this cheaper:** he looks for shops that deliver to your country, adds up price, delivery and import tax, and tells you when a discount looks fake. He never buys.
