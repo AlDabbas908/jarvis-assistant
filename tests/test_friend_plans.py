@@ -1,6 +1,7 @@
 """Plans made together by friends' Jarvises (friend_plans.py): everyone gives and approves their own part, nothing goes without a yes, and what a
 stranger's program sends can only have the user asked something."""
 import json
+import re
 from datetime import date, timedelta
 from types import SimpleNamespace
 
@@ -163,7 +164,7 @@ def test_from_the_idea_to_all_calendars(three):
     b.omar.says("yes"), b.carry()
     assert not b.lina.told() and not b.omar.cal.added  # Sara hasn't said so
     said = b.sara.told()
-    assert "Your part" not in said and "80" not in json.dumps(b.sara.plans.plans)  # what Omar can spend is nobody else's business
+    assert "Your part" not in said and not re.search(r"\b80\b", json.dumps(b.sara.plans.plans))  # what Omar can spend is nobody else's business (an id can have an 80 in it)
     b.sara.says("yes"), b.carry()
     assert b.lina.told() == "About Aqaba, sir. Omar and Sara have said yes. Shall I tell them all that it's settled, and put it on your calendar?"
     said = b.lina.says("yes")
