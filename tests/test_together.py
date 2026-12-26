@@ -10,6 +10,8 @@ from together import everything, owner
 
 from jarvis import main as jmain
 
+SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast reaches, whichever day this is run on
+
 
 @pytest.mark.parametrize("said, whose", [
     ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
@@ -38,7 +40,7 @@ from jarvis import main as jmain
     ("unmute yourself", "own_sound: I'm not muted"), ("message Abbas on WhatsApp to mute yourself", "-> pc (a message"), ("remind me to mute your mic at 8 tonight", "reminder"),
     ("add a mute button to your screen", "->"), ("Spotify to full volume", "quick_command volume"),
     ("switch to my headset", "quick_command sound_output"), ("switch to Discord", "quick_command switch_to"), ("put this on my other screen", "windows"),
-    ("I'm going to Aqaba with Omar this weekend", "trip"), ("remind me to pack my bag tonight at 9", "reminder"), ("what's the weather on Friday?", "instant_answer"),
+    ("I'm going to Aqaba with Omar this weekend", "trip"), ("remind me to pack my bag tonight at 9", "reminder"), (f"what's the weather on {SOON}?", "instant_answer"),
     ("open Elden Ring", "quick_command game"), ("let's play Stardew Valley", "quick_command game"), ("brief me", "briefing"), ("wrap up my day", "wrap_up: Wrapping up"), ("anything I should know before bed?", "wrap_up"),
     ("good night", "command: quit"), ("remind me to wrap up my physics IA at 8 tonight", "reminder"), ("message Abbas on WhatsApp that I'm going to bed", "a message"), ("forget that I play padel", "memory"), ("clean up my windows", "windows"),
     ("remember that Abbas's number is 079 555 0100", "note_added"), ("which note covers the binomial theorem?", "vault"),
@@ -228,7 +230,7 @@ def test_in_the_middle_of_a_debate(tmp_path, monkeypatch, said, whose):
     ("where were we?", "reading"), ("pause the music", "quick_command media"), ("skip this song", "quick_command media"), ("turn it up", "quick_command volume"),
     ("how much memory do I have left?", "quick_command pc_health"), ("how much time do I have left for my physics IA?", "ia"), ("open my physics IA", "ia"),
     ("quiz me on my physics IA", "-> quiz"), ("what do my notes say about gas exchange?", "-> vault"), ("which note covers the binomial theorem?", "vault"),
-    ("remind me to pack my bag tonight at 9", "reminder"), ("I'm going to Aqaba with Omar this weekend", "trip"), ("what's the weather on Friday?", "instant_answer"),
+    ("remind me to pack my bag tonight at 9", "reminder"), ("I'm going to Aqaba with Omar this weekend", "trip"), (f"what's the weather on {SOON}?", "instant_answer"),
     ("message Abbas on WhatsApp that my PC is slow", "a message"), ("play some Drake", "quick_command play_music"), ("game mode", "gaming"),
     ("help me get ready for my physics test", "-> quiz"), ("what am I weak at in chemistry?", "quiz"), ("how's my revision going?", "quiz"),
 ])
@@ -263,7 +265,7 @@ def test_who_takes_it_while_he_reads_aloud(tmp_path, monkeypatch, said, whose):
     [("what can you do?", "guide"), ("read this page to me", "reading"), ("go back", "reading")],
     [("what can you do?", "guide"), ("message Abbas on WhatsApp that padel is at six", "a message"), ("yes", "confirmation : Sent to Abbas")],
     [("message Abbas on WhatsApp that padel is at six", "a message"), ("what can you do?", "guide"), ("yes", "->")],
-    [("read this page to me", "reading"), ("pause", "reading: Paused"), ("what's the weather on Friday?", "instant_answer"), ("carry on", "reading")],
+    [("read this page to me", "reading"), ("pause", "reading: Paused"), (f"what's the weather on {SOON}?", "instant_answer"), ("carry on", "reading")],
 ])
 def test_one_after_another(tmp_path, monkeypatch, talk):
     brain, did = everything(tmp_path, monkeypatch)
