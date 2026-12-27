@@ -37,6 +37,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("what's the score?", "match"), ("who scored?", "match"), ("hide the score", "match"), ("stop following the game", "match"),
     ("don't call out the goals", "match"), ("don't tell me the score of the Madrid game", "match"), ("how's my revision going?", "quiz"),
     ("mute", "quick_command volume"), ("unmute", "quick_command volume"), ("mute the sound", "quick_command volume"), ("stop talking", "command: stop"), ("turn yourself off", "command: quit"),
+    ("which microphone are you using?", "sound_devices"), ("go back to the usual microphone", "sound_devices"), ("show me your microphone settings", "settings"),
     ("mute yourself", "own_sound: My voice is off"), ("mute Jarvis", "own_sound: My voice is off"), ("mute your microphone", "own_sound: My microphone is off"), ("mute your mic for ten minutes", "own_sound: My microphone is off for 10 minutes"),
     ("unmute yourself", "own_sound: I'm not muted"), ("message Abbas on WhatsApp to mute yourself", "-> pc (a message"), ("remind me to mute your mic at 8 tonight", "reminder"),
     ("add a mute button to your screen", "->"), ("Spotify to full volume", "quick_command volume"),

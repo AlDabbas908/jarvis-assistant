@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from ..sound_devices import HIS
 from .accounts import bytes_in
 
 SMALLER = "base.en"         # speech recognition for a slow computer
@@ -25,6 +26,7 @@ SIZES = {"kokoro-v1.0.onnx": 311, "kokoro-v1.0.int8.onnx": 88, "voices": 27, "ti
 
 class Sound:
     def __init__(self, cfg, make_speaker=None, make_ears=None, make_mic=None, clock=time.perf_counter):
+        HIS.follow(cfg)  # the microphone and the speaker they chose, if this isn't the first time
         self.cfg, self.voices, self.clock = cfg, cfg.path(cfg.voice.get("voices_dir", "./voices")), clock
         self.voice, self.ears = "loading", "loading"     # loading, ready or failed
         self.mic, self.heard, self.level = "", "", 0.0   # mic: "", listening, thinking, heard, nothing, silent, none

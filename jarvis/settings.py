@@ -24,6 +24,7 @@ import yaml
 from . import own_character, style, with_computer
 from .config import ROOT, drop_settings, on_top, save_settings  # noqa: F401  (ROOT: tests/conftest.py)
 from .personality import normalize
+from .sound_devices import HIS
 from .welcome.choices import CALLED
 
 AT_ONCE = lambda s, v: None  # noqa: E731  he looks it up each time
@@ -38,7 +39,7 @@ class Refused(ValueError):
 class Setting:
     key: str                      # its place in config.yaml: "voice.speech_speed"
     title: str
-    help: str = ""                # one line under it
+    help: object = ""             # one line under it, or a function of the settings that gives it
     kind: str = "switch"          # switch, choice, slider, text or time; "colour" is a choice, or one of the user's own; "action" is a button that says `say` to him, "open" one that opens window[`say`]
     options: tuple = ()           # choice: ((value, label), ...), or a function of the settings that gives them
     low: float = 0                # slider
@@ -326,8 +327,14 @@ PAGES = (
         S("room_ears.bell", "Tells you when the doorbell rings", "For when you have headphones on. Heard on this computer, and no sound is kept.", default=False, **_room("bell"), names=r"(?:listening for )?(?:the |my )?door ?bell"),
         S("room_ears.name", "Tells you when someone calls you", "The same, for your name.", default=False, **_room("name"), names=r"listening for my name"),
         S("subtitles.model", "Live subtitles", "Large translates best and takes 1.5 GB of an NVIDIA card while subtitles are on. Small is for a PC without one.", "choice", (("auto", "By your PC"), ("large", "Large"), ("medium", "Medium"), ("small", "Small"))),
+    ), r"listening|hearing|voice"),
+    Page("sound", "Sound", "The microphone and the speakers he uses. Your computer's own settings stay as they are.", (
+        S("voice.microphone", "Microphone", lambda s: HIS.about("mic"), "choice", lambda s: HIS.options("mic"), apply=lambda s, v: HIS.chosen()),
+        S("voice.speaker", "His voice comes out of", lambda s: HIS.about("voice"), "choice", lambda s: HIS.options("voice"), apply=lambda s, v: HIS.chosen()),
         S("hud.sounds", "Tones when the microphone opens", "", apply=AT_ONCE, names=r"(?:the |your )?(?:microphone |mic |listening )?(?:tones|beeps|chimes)"),
-    ), r"listening|microphone|mic|hearing|voice"),
+        S("sound.music_to_speaker", "Music goes to the speaker", "Even when your headset is on.", apply=lambda s, v: setattr(s.brain.actions.sound, "music_to_speaker", v),
+          there=lambda s: hasattr(getattr(s.brain.actions, "sound", None), "music_to_speaker")),
+    ), r"sound|audio|microphone|mic|speakers?|headset|headphones?|(?:input|output)(?: device)?"),
     Page("screen", "Screen", "What is on it, and what comes up by itself.", (
         S("hud.fullscreen", "Opens filling the screen", "", apply=WHEN_HE_OPENS, names=r"opening (?:in )?full ?screen"),
         S("hud.entrance", "Makes an entrance", "When he starts.", apply=WHEN_HE_OPENS, names=r"(?:your |the )?entrance"),
@@ -357,8 +364,6 @@ PAGES = (
           apply=lambda s, v: setattr(s.brain.actions.second_look, "on", v), there=_has("actions.second_look"), names=r"(?:(?:the|my|that) )?second (?:look|pair of eyes)(?: thing)?"),
         S("toddle.enabled", "Toddle", "Your school site. He reads it, and hands in a file when you say yes."),
         S("toddle.hand_in", "Handing in on Toddle", "He always asks first.", there=lambda s: s.value_of("toddle.enabled")),
-        S("sound.music_to_speaker", "Music goes to the speaker", "Even when your headset is on.", apply=lambda s, v: setattr(s.brain.actions.sound, "music_to_speaker", v),
-          there=lambda s: hasattr(getattr(s.brain.actions, "sound", None), "music_to_speaker")),
         S("game_mode.enabled", "Game mode", "Short answers and less work for your computer while you play."),
     ), r"apps?(?: and models)?|models?|messages|chat ?gpt|claude"),
     Page("alerts", "Speaking up", "What he brings up by himself.", (
@@ -497,7 +502,7 @@ class Settings:
         return {"pages": pages, "waiting": len(waiting), "can_restart": bool(self.can_restart())}
 
     def _row(self, s: Setting, waiting) -> dict:
-        row = {"key": s.key, "title": s.title, "help": s.help, "kind": s.kind}
+        row = {"key": s.key, "title": s.title, "help": s.help(self) if callable(s.help) else s.help, "kind": s.kind}
         if s.kind in _BUTTONS:
             return {**row, "say": s.say, "button": s.button}
         value = self.value(s)

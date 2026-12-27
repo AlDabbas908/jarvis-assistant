@@ -71,6 +71,10 @@ or kind of answer is listed there, and checks that every example in the guide is
   `voice.barge_in_mode: wakeword` so only "Hey Jarvis" cuts in. A headset works best.
   On a Mac, where the speaker sits right beside the microphone, he also takes his own voice out of
   what the microphone hears (`voice.echo_cancel`), so you can talk over him without a headset.
+- **His own microphone and speakers.** He uses whatever your computer does. To give him others, open Sound in his settings, or say "use the
+  webcam microphone" or "talk through my headset". "Which microphone are you using?" lists them, and "go back to the usual microphone" undoes it.
+  - Only he moves. Your computer's own choice, music, games and Discord stay where they are, and so do the small sounds of his screen.
+  - While the one you chose is unplugged he uses your computer's own, and goes back to it a few seconds after it returns, once he isn't busy.
 
 ### Other languages
 

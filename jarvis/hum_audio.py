@@ -130,10 +130,12 @@ def play_file(path, stopped):
     """Use our own output stream so stopping the track leaves the assistant's voice alone."""
     import sounddevice as sd
 
+    from .sound_devices import HIS
+
     if stopped.is_set():
         return
     # Let the file go before playback so an edit or deletion works on Windows too.
-    with wave.open(io.BytesIO(path.read_bytes()), "rb") as wav, sd.RawOutputStream(samplerate=wav.getframerate(), channels=2, dtype="int16") as out:
+    with HIS.playing(), wave.open(io.BytesIO(path.read_bytes()), "rb") as wav, sd.RawOutputStream(samplerate=wav.getframerate(), channels=2, dtype="int16") as out:
         while not stopped.is_set():
             block = wav.readframes(2048)
             if not block:

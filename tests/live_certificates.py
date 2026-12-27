@@ -6,16 +6,17 @@
 one over it, as somebody whose Jarvis can't update himself has to. It changes which certificates Windows has, so like live_install.py it is
 only for a computer without a Jarvis that is thrown away afterwards.
 """
+import json
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from live_install import HOME, KEPT, PYTHON, WINDOWS, install, right, say
 from live_update import fetched
 
-PAGE = "AlDabbas908/jarvis-assistant"
 # What was on that PC: ISRG Root X2 as signed by X1, which ran out in September 2025, and not the one that is good until 2040.
 # It is fetched first, as fetching it can bring in the good one.
 LIKE_HIS = r"""
@@ -60,25 +61,27 @@ for bad in ("expired", "wrong.host", "self-signed", "untrusted-root"):
         print("refused", bad, "|", e)
     else:
         sys.exit(f"{bad} was let through!")
-""".replace("PAGE", PAGE)
+"""
 
 
-def asked() -> bool:
-    return subprocess.run([str(PYTHON), "-c", ASK], cwd=HOME, timeout=180).returncode == 0
+def asked(page: str) -> bool:
+    return subprocess.run([str(PYTHON), "-c", ASK.replace("PAGE", page)], cwd=HOME, timeout=180).returncode == 0
 
 
 def main():
     if not WINDOWS or HOME.exists() or KEPT.exists():
         sys.exit("This is only for a Windows computer without a Jarvis.")
-    old = Path(tempfile.mkdtemp())
-    right(fetched(PAGE, old), "the version people have was fetched")
+    dist, old = Path(sys.argv[1]).resolve(), Path(tempfile.mkdtemp())
+    with zipfile.ZipFile(dist / "jarvis-app.zip") as z:
+        page = json.loads(z.read("release.json"))["repository"]  # the public one, as another shows nothing without a sign-in
+    right(fetched(page, old), "the version people have was fetched")
     right(install(old) == 0, "it was installed")
     right(subprocess.run(["powershell", "-NoProfile", "-Command", LIKE_HIS], timeout=120).returncode == 0, "Windows has only the expired copy")
     say("the version people have")
-    print("reaches GitHub:", asked())
+    print("reaches GitHub:", asked(page))
     say("the new one, put over it")
-    right(install(Path(sys.argv[1]).resolve()) == 0, "it was installed over it")
-    right(asked(), "he reaches GitHub and refuses false certificates")
+    right(install(dist) == 0, "it was installed over it")
+    right(asked(page), "he reaches GitHub and refuses false certificates")
 
 
 if __name__ == "__main__":

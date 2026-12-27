@@ -27,6 +27,7 @@ import numpy as np
 
 from . import corrections, known_as
 from .mac import IS_MAC
+from .sound_devices import HIS
 from .recorded_voice import NAME as RECORDED, Arriving
 
 KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
@@ -78,6 +79,12 @@ def split_sentences(text: str) -> list[str]:
 
 
 def output_device(sd) -> int | None:
+    """The one the user chose for his voice (sound_devices.py), or else the one the computer uses."""
+    chosen = HIS.number(sd, "voice")
+    return chosen if chosen is not None else _computers_own(sd)
+
+
+def _computers_own(sd) -> int | None:
     if IS_MAC:
         from .mac.sound import output_named
 
@@ -350,6 +357,7 @@ class StreamingSpeaker:
                     self._found(True)
                     return
                 except Exception as e:  # the headset was unplugged, say: on with whatever Windows uses now
+                    HIS.failed("voice", e)
                     again = tried == 0 or tried == 1 and self._new_devices()
                     print(f"[voice] the sound device failed ({e.__class__.__name__}: {e})." + (" Trying again." if again else " This one is text only."))
                     if not again:
@@ -382,13 +390,14 @@ class StreamingSpeaker:
         if time.monotonic() - self._looked < self.LOOK_AGAIN:
             return False
         self._looked = time.monotonic()
+        if not HIS.may_read:
+            return False
         try:
             with PLAYING:
                 if self.look_again:
                     self.look_again()
                 else:
-                    sd._terminate()
-                    sd._initialize()
+                    HIS.read_again(sd)
             return True
         except Exception as e:
             print(f"[voice] couldn't look for another sound device ({e.__class__.__name__}: {e}).")

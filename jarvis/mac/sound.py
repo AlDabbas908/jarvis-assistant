@@ -106,6 +106,9 @@ class MacSound:
     def outputs(self) -> list[Output]:
         return [Output(_text(d, "uid "), _text(d, "lnam")) for d in _devices() if _size(d, "stm#", "outp")]
 
+    def inputs(self) -> list[Output]:
+        return [Output(_text(d, "uid "), _text(d, "lnam")) for d in _devices() if _size(d, "stm#", "inpt")]
+
     def current(self) -> str:
         return _text(_default(), "uid ")
 

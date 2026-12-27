@@ -1427,6 +1427,10 @@ speed:
 
 voice:
   input_mode: wakeword    # wakeword (say "Hey Jarvis"), push_to_talk (press Enter) or text (type)
+  # The microphone he hears you with, and what his voice comes out of. Choose them under Sound in his settings, or say "use the
+  # webcam microphone" or "talk through my headset". "" = whatever the computer uses, also while the one you chose isn't connected.
+  microphone: ""
+  speaker: ""
   wakeword_threshold: 0.5
   wake_on_name: true      # "Jarvis", "yo Jarvis" and "Jarvis, what's the time?" wake him too. For that, the first second and a half of
                           # what anyone says is turned into text on this computer and forgotten. false = only "Hey Jarvis"

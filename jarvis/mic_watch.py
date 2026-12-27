@@ -21,7 +21,11 @@ BACK = 3.0          # sound this recent means that it works again
 ON_AND_OFF = 3      # this many silences that ended by themselves, and it does that all the time
 
 
-def trouble(user: str) -> str:
+def trouble(user: str, chosen: bool = False) -> str:
+    """chosen: he hears by one the user chose for him alone."""
+    if chosen:
+        return (f"I can't hear you, {user}. Nothing at all comes through the microphone you chose for me. "
+                "It may be switched off, or you can choose another under Sound in my settings.")
     where = "System Settings, under Sound" if IS_MAC else "Windows' sound settings"
     return (f"I can't hear you, {user}. The microphone is connected, but nothing at all comes through it. "
             f"It may be switched off on the headset itself, or another one may be chosen in {where}.")
@@ -32,6 +36,7 @@ class MicWatch:
         """say: says something by himself. may: whether this is a moment for it. muted: whether the user has switched him deaf themselves."""
         self.mic, self.say, self.may, self.muted, self.log, self.user, self.file = mic, say, may, muted, log, user, file
         self.silent = self.told = self.spoken = False
+        self.on = getattr(mic, "on", "")  # the one the user chose for him, if any
         self.on_and_off = self._known()
 
     def _known(self) -> bool:
@@ -42,7 +47,9 @@ class MicWatch:
 
     def look(self):
         """Call it every few seconds."""
-        nothing = self.mic.silent_for()
+        nothing, on = self.mic.silent_for(), getattr(self.mic, "on", "")
+        if on != self.on:  # another one, which may be the wrong one
+            self.on, self.silent, self.told, self.spoken = on, False, False, False
         if not self.on_and_off and self.mic.silences >= ON_AND_OFF:
             self.on_and_off = True
             if self.file:
@@ -64,7 +71,7 @@ class MicWatch:
             self._note(True)
         if not (self.spoken or self.on_and_off or self.muted()) and self.may():
             self.spoken = self.told = True
-            self.say(trouble(self.user))
+            self.say(trouble(self.user, bool(self.on)))
 
     def _note(self, silent: bool):
         self.silent = silent

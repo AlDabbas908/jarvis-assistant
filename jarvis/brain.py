@@ -1244,6 +1244,8 @@ class Brain:
         self._checked = None, []  # the last wording of a model's that was checked, and what may be done of it (asked_for)
         from .settings import Settings
 
+        from .sound_choice import ByVoice
+        from .sound_devices import HIS
         from .style import Style
 
         self.doing = self.morning = None  # what a crash would cut off (cut_off.py), and "check my sign-ins" (morning_check.py): both need the real workspace
@@ -1279,6 +1281,9 @@ class Brain:
             self.game_server.needs = lambda mb: self.recorded_voice.aside(mb) if mb else self.recorded_voice.back()
         self.settings = Settings(cfg, self)  # "show me your settings", and the page of them on his screen
         self.style = Style(self.settings)
+        self.sound_devices = ByVoice(self.settings.change, user=cfg.raw.get("user_name", "sir"), far=self._from_elsewhere)  # "use the webcam microphone"
+        if self.actions and self.actions.sound:
+            self.actions.sound.own_voice = lambda: HIS.target("voice")
         self.voice_recording.choose = self.style.set_voice
         self.voice_recording.able = lambda: self.settings.speaker is None or bool(getattr(self.settings.speaker, "can_be_recorded", False))
         self.voice_recording.show = self._show_line
@@ -1445,6 +1450,18 @@ class Brain:
             own_sound_noted(self.actions, before)
         self.history.append((text, said))
         return Reply(text=said, spoken=said, decision=Decision("instant", "my own voice and microphone"), model="instant", details={"local": "own_sound"})
+
+    def _about_sound_devices(self, text: str) -> Reply | None:
+        """ "Use the webcam microphone", "talk through my headset", "which microphone are you using?" (sound_devices.py)."""
+        if self.noting() or self.dictation and self.dictation.on or self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text)):
+            return None
+        said = self.sound_devices.handle(text)
+        if not said:
+            return None
+        if self.actions:
+            self.actions.moved_on()
+            self.actions.trace = []
+        return self._did(text, said, "my microphone and speaker", "sound_devices")
 
     def _ticked(self, card: dict):
         """A line was ticked by hand on the display: for whichever keeps that list."""
@@ -3907,7 +3924,7 @@ class Brain:
             return reply
         if self._photo_decision(text, surely=True):
             return self._to_photo(text)
-        reply = self._about_own_sound(text)
+        reply = self._about_own_sound(text) or self._about_sound_devices(text)
         if reply:  # before a quiz or a debate, which would take it for an answer
             return reply
         reply = self._about_table(text)

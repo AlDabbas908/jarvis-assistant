@@ -16,6 +16,7 @@ import numpy as np
 from .echo import captured_at
 from .own_name import calls, calls_last
 from .shush import Shush
+from .sound_devices import HIS
 
 SAMPLE_RATE = 16000
 FRAME = 1280  # 80 ms, the chunk size openWakeWord expects
@@ -67,6 +68,7 @@ class Microphone:
         self.room = None   # hears the room itself, whoever is not to be heard by him (room_ears.py). It looks at the user's own mute
         self.name_only = None  # hears all there is while his ears are shut because a friend talks, for "Hey Jarvis" and nothing else (walkie.py)
         self.aside = None  # while set, what is said goes to this function and nowhere else (hold_key.py, walkie.py)
+        self.on = ""  # the one the user chose for him, while it is open. "": the computer's own (sound_devices.py)
         self._opening = threading.RLock()
         self._stream = None
         try:
@@ -84,15 +86,32 @@ class Microphone:
     def _open(self):
         import sounddevice as sd
 
-        stream = sd.InputStream(
-            samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME,
-            callback=self._callback,
-        )
-        stream.start()
+        def begin(**which):
+            stream = sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=FRAME, callback=self._callback, **which)
+            try:
+                stream.start()
+            except Exception:
+                stream.close()
+                raise
+            return stream
+
+        was, self.on = self.on, ""
+        number = HIS.number(sd, "mic")
+        stream = None
+        if number is not None:
+            try:
+                stream, self.on = begin(device=number), HIS.using["mic"]
+            except Exception as e:
+                HIS.failed("mic", e)
+        stream = stream or begin()
+        if self.on != was:  # what is known of the one before says nothing about this one
+            self.heard_anything, self._sound_at = False, time.monotonic()
+            self._levels.clear()
         return stream
 
-    def look_again(self):
-        """Read the list of sound devices again, for the speaker's sake (voice_out.py): that ends the microphone's stream as well."""
+    def look_again(self, read: bool = True):
+        """Open it anew, on the one that is chosen by now (sound_devices.py). read: read the list of sound devices again first, also
+        for the speaker's sake (voice_out.py). That ends every stream there is, so hold voice_out.PLAYING."""
         import sounddevice as sd
 
         with self._opening:
@@ -100,8 +119,8 @@ class Microphone:
                 self.close()
             except Exception:
                 pass
-            sd._terminate()
-            sd._initialize()
+            if read:
+                HIS.read_again(sd)
             try:
                 self._stream = self._open()
             except Exception as e:
@@ -128,10 +147,9 @@ class Microphone:
             if self._there:  # said once, not at every try
                 print(f"(no microphone: {e})")
         # The list of devices is only read at the start. Reading it again ends all sound, so never while he talks.
-        if PLAYING.acquire(blocking=False):
+        if HIS.may_read and PLAYING.acquire(blocking=False):
             try:
-                sd._terminate()
-                sd._initialize()
+                HIS.read_again(sd)
                 self._stream = self._open()
                 return True
             except Exception:

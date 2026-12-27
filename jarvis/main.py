@@ -27,6 +27,7 @@ from .mac import heard as in_known_words
 from .mac import said as in_mac_words
 from .personality import BACK_TO_IT, ENDINGS, FILLERS, GOING_AHEAD, CALLED_OFF, NOT_CAUGHT, STILL_WORKING, WAITS_FOR_YOU, WOKEN, acks, goodbye, in_character, normalize, pick
 from .own_sound import OwnSound
+from .sound_devices import HIS as sound_devices
 from .chess import WORDS as CHESS_WORDS
 from .going_on import GoingOn, WentOn, adds_nothing, called_off, joined
 from .for_whom import LEFT_FOR, ON_SCREEN, STRAYS, meant_you, to_someone_else
@@ -1868,6 +1869,10 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
     call, walkie = getattr(brain, "discord_call", None), getattr(brain, "walkie", None)
     mic = Microphone(on_level=_level_reporter(bus), muted=lambda: bus.muted["mic"] or bool(call and call.holds() and not mic.aside) or bool(walkie and walkie.holds()), on_change=mic_changed,  # what is said in a Discord call isn't said to him here
                      clean=canceller.clean if canceller else None, wait=True)
+    # Nobody is cut off for his going over to another microphone by himself.
+    sound_devices.busy = lambda: bool(_busy.locked() or getattr(bus, "state", "") in ("listening", "transcribing", "routing", "thinking", "speaking") or getattr(mic, "aside", None)
+                                      or lessons and lessons.on or walkie and walkie.on or brain.dictation and brain.dictation.on)
+    sound_devices.mic = mic
     if walkie:
         walkie.mic = mic
     if tracks := getattr(brain, "hum_tracks", None):
@@ -1898,13 +1903,17 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
         _watch_mic(mic, brain, bus, announce)
     sound = getattr(brain.actions, "sound", None)  # the speaker or the headset (actions/sound.py)
     barge = None
+
+    def around():  # how much of him comes back is learnt for each microphone and each speaker
+        output, noisy = sound.around()
+        return (sound_devices.using["voice"] or output, getattr(mic, "on", "")), noisy
     if v.get("barge_in", True) and getattr(speaker, "interruptible", False):
         bmode = str(v.get("barge_in_mode", "voice"))
         barge = BargeIn(mic, speaker, bmode, float(v.get("barge_in_sensitivity", 3.0)),
                         wake=wakes.pop(),  # its own, as the voice loop may be using the other
                         on_interrupt=lambda: (bus.publish("state", state="listening"),
                                               bus.publish("mic", mode="open", why="interrupted")),
-                        loud=sound.around if sound else None, cancelled=bool(canceller))
+                        loud=around if sound else None, cancelled=bool(canceller))
         print(f"Barge-in on ({bmode}): talk over Jarvis to cut in.")
         speaker.barge_armed = True  # the HUD shows "talk to interrupt" while Jarvis speaks
     if wake and getattr(brain.actions, "screen", None) is not None:
@@ -4403,6 +4412,9 @@ def _run(args, cfg, log, welcomed=False):
         return
 
     mode = args.mode or cfg.voice.get("input_mode", "wakeword")
+    sound_devices.follow(cfg)  # the microphone and the speaker the user chose for him
+    sound_devices.hears = mode != "text"
+    threading.Thread(target=sound_devices.run, args=(_shutdown,), name="sound devices", daemon=True).start()
     voice = _meanwhile(lambda: SilentSpeaker() if args.mute else make_speaker(cfg.voice, cfg.path))
     ears = None if mode == "text" else _load_ears(brain, mode, notes)
     speaker = brain.settings.speaker = voice()

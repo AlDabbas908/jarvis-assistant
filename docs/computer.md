@@ -14,7 +14,7 @@ Jarvis can act, not just answer:
 | "Open Rocket League", "Let's play Stardew Valley", "Open Witcher 3 on Steam" | Opens the game through Steam or Epic Games, if it's installed. The short name will do. Games from Riot, Xbox and others open too when they are in the Start menu |
 | "Open Toldun" (misheard) | Asks "Did you mean Toddle?" Say yes, or the name again, and he remembers it for next time |
 | "Play lofi on YouTube", "google best shawarma in Amman" | Opens the search |
-| "Put it on the speaker", "back to my headset", "play some Drake on the JBL" | Moves all sound there, Jarvis's voice too. Calls stay put. Asking for music moves it to the speaker by itself once your speaker is named under `sound:` in `config.yaml` |
+| "Put it on the speaker", "back to my headset", "play some Drake on the JBL" | Moves all sound there, Jarvis's voice too unless you gave it a speaker of its own. Calls stay put. Asking for music moves it to the speaker by itself once your speaker is named under `sound:` in `config.yaml` |
 | "Volume up", "set the volume to 40", "mute", "pause", "next song" | Volume and music keys |
 | "Why is my PC slow?", "what's using my storage?" | Checks, says what it is, and offers to close a program that's hogging it ([more](#how-your-pc-is-doing)) |
 | "Turn off my lights", "lights back on", "are my lights on?" | The PC's own RGB lights ([more](#the-pcs-lights)) |

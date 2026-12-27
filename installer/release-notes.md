@@ -4,6 +4,7 @@ does it.
 ## New in this version
 
 - **He reaches GitHub again:** on some Windows PCs he said he couldn't, when looking for an update or signing in, though the browser could. An old certificate that had run out was in his way.
+- **Choose his microphone and speakers:** under Sound in his settings, or say "use the webcam microphone". Only he moves, and unplugged he uses your computer's own until it's back.
 - **Sites are checked by Windows and macOS now,** as for their own programs, for his updates, downloads, weather and the rest. False certificates are still refused.
 
 + **If he can't reach GitHub, he can't update himself either:** download the installer below and open it once, over the Jarvis you have. What is yours stays.

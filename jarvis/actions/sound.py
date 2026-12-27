@@ -73,6 +73,7 @@ class Sound:
                  file: Path | None = None, clock=time.time):
         self.windows, self.game, self.file, self.clock = windows, game, file, clock
         self.speakers, self.headphones, self.music_to_speaker = list(speakers), list(headphones), music_to_speaker
+        self.own_voice = lambda: ""  # what Jarvis's voice alone comes out of, by name, when the user chose that (sound_devices.py)
         self._chosen_at: float | None = None  # when the user last said where sound should go
         self._lock = threading.Lock()
         self._turned_down: dict[str, list[float]] = {}  # program -> [its volume, what it was turned down to]
@@ -143,7 +144,9 @@ class Sound:
         output, first = self._find(where)
         self.windows.switch(output.id)
         self._chosen_at = self.clock()
-        return f"{first or SOUNDS} on {self._name(output)}."
+        voice = self.own_voice()
+        stays = f" My own voice stays on the {_spoken(Output('', voice))}." if voice and voice != output.name else ""
+        return f"{first or SOUNDS} on {self._name(output)}.{stays}"
 
     def for_music(self) -> str | None:
         """Music is about to play: move to the speaker, unless the user has just said otherwise or is in a game,
@@ -190,7 +193,8 @@ class Sound:
         parts = [f"Their speakers, best first: {', '.join(self.speakers)}." if self.speakers else "",
                  f"Their headphones: {', '.join(self.headphones)}." if self.headphones else "",
                  f"Connected now: {', '.join(_spoken(o) for o in outputs)}." if outputs else "",
-                 f"Sound is on {on} now." if on else ""]
+                 f"Sound is on {on} now." if on else "",
+                 f"Your own voice alone is set to the {_spoken(Output('', voice))}." if (voice := self.own_voice()) else ""]
         return " ".join(p for p in parts if p)
 
     # ---------- hearing the user over the music ----------
@@ -312,6 +316,9 @@ class WindowsSound:
 
     def outputs(self) -> list[Output]:
         return self._do(lambda com: com.outputs())
+
+    def inputs(self) -> list[Output]:
+        return self._do(lambda com: com.outputs(1))
 
     def current(self) -> str:
         return self._do(lambda com: com.current())
@@ -457,8 +464,8 @@ def _core_audio():
     devices = comtypes.CoCreateInstance(GUID("{BCDE0395-E52F-467C-8E3D-C4579291692E}"), IMMDeviceEnumerator, comtypes.CLSCTX_ALL)
 
     class CoreAudio:
-        def outputs(self):
-            active, out = devices.EnumAudioEndpoints(0, 1), []  # 0: outputs, 1: connected
+        def outputs(self, way=0):
+            active, out = devices.EnumAudioEndpoints(way, 1), []  # 0: outputs (1: microphones), 1: connected
             for i in range(active.GetCount()):
                 device, value = active.Item(i), Variant()
                 device.OpenPropertyStore(0).GetValue(byref(name_key), byref(value))
