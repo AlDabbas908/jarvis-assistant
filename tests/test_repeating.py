@@ -36,12 +36,13 @@ class Model:
     each gets the first reply that is for it."""
 
     def __init__(self, *replies):
-        self.replies, self.prompts = list(replies), []
+        self.replies, self.prompts, self._one = list(replies), [], threading.Lock()
 
     def __call__(self, prompt, **kw):
-        self.prompts.append(prompt)
-        mine = (i for i, r in enumerate(self.replies) if r.startswith("{") == bool(kw.get("output_schema")))
-        return self.replies.pop(next(mine, 0))
+        with self._one:  # or the other takes a reply between finding one and taking it, and there is none left at that place
+            self.prompts.append(prompt)
+            mine = (i for i, r in enumerate(self.replies) if r.startswith("{") == bool(kw.get("output_schema")))
+            return self.replies.pop(next(mine, 0))
 
 
 def jarvis(tmp_path, *replies, real="Mohammed"):

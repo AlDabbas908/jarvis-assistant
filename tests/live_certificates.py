@@ -17,14 +17,16 @@ from live_update import fetched
 
 PAGE = "AlDabbas908/jarvis-assistant"
 # What was on that PC: ISRG Root X2 as signed by X1, which ran out in September 2025, and not the one that is good until 2040.
+# It is fetched first, as fetching it can bring in the good one.
 LIKE_HIS = r"""
+Invoke-WebRequest -UseBasicParsing https://letsencrypt.org/certs/isrg-root-x2-cross-signed.pem -OutFile "$env:TEMP\old.pem"
 $good, $old = 'BDB1B93CD5978D45C6261455F8DB95C75AD153AF', '151682F5218C0A511C28F4060A73B9CA78CE9A53'
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' DisableRootAutoUpdate -ErrorAction SilentlyContinue
 foreach ($k in 'HKLM:\SOFTWARE\Microsoft', 'HKLM:\SOFTWARE\Policies\Microsoft', 'HKCU:\SOFTWARE\Microsoft') {
   foreach ($s in 'ROOT', 'AuthRoot', 'CA') { Remove-Item "$k\SystemCertificates\$s\Certificates\$good" -Force -ErrorAction SilentlyContinue } }
-Invoke-WebRequest -UseBasicParsing https://letsencrypt.org/certs/isrg-root-x2-cross-signed.pem -OutFile "$env:TEMP\old.pem"
 Import-Certificate -FilePath "$env:TEMP\old.pem" -CertStoreLocation Cert:\LocalMachine\CA | Out-Null
 $has = (Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\CA).Thumbprint
+"the good one: $($has -contains $good), the expired one: $($has -contains $old)"
 if ($has -contains $good -or $has -notcontains $old) { exit 1 }
 """
 # Run by his own Python, in his folder. The old version has no certificates.py.
