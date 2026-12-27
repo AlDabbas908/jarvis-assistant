@@ -24,10 +24,11 @@ $good, $old = 'BDB1B93CD5978D45C6261455F8DB95C75AD153AF', '151682F5218C0A511C28F
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' DisableRootAutoUpdate -ErrorAction SilentlyContinue
 foreach ($k in 'HKLM:\SOFTWARE\Microsoft', 'HKLM:\SOFTWARE\Policies\Microsoft', 'HKCU:\SOFTWARE\Microsoft') {
   foreach ($s in 'ROOT', 'AuthRoot', 'CA') { Remove-Item "$k\SystemCertificates\$s\Certificates\$good" -Force -ErrorAction SilentlyContinue } }
-Import-Certificate -FilePath "$env:TEMP\old.pem" -CertStoreLocation Cert:\LocalMachine\CA | Out-Null
-$has = (Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\CA).Thumbprint
-"the good one: $($has -contains $good), the expired one: $($has -contains $old)"
-if ($has -contains $good -or $has -notcontains $old) { exit 1 }
+certutil -addstore CA "$env:TEMP\old.pem" | Out-Null
+certutil -store CA $old | Out-Null; $expired = $LASTEXITCODE -eq 0
+certutil -store Root $good | Out-Null; $current = $LASTEXITCODE -eq 0
+"the good one: $current, the expired one: $expired"
+if ($current -or -not $expired) { exit 1 }
 """
 # Run by his own Python, in his folder. The old version has no certificates.py.
 ASK = r"""
