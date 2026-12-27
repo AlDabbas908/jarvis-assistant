@@ -62,7 +62,8 @@ class ReleaseUpdates(Updates):
             if e.code == 404:
                 raise Trouble(f"I can't find any releases of me, {self.user}, so there's nothing to update to.") from None
             raise Trouble(f"GitHub won't tell me just now, {self.user}. Try me again in an hour.") from None
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            print(f"[updates] GitHub couldn't be reached: {e}")
             raise Trouble(f"I can't reach GitHub just now, {self.user}, so I can't tell.") from None
         if not isinstance(got, dict) or got.get("draft") or got.get("prerelease") or not release.number(got.get("tag_name")):
             raise Trouble(f"The newest release isn't one I can use, {self.user}, so I've left things as they are.")

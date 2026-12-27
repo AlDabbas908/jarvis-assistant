@@ -3,13 +3,12 @@ does it.
 
 ## New in this version
 
-- **Edith:** say "Hey Edith" for a fourth assistant beside Jarvis, Friday and Ultron. She is calm and exact, with a voice of her own, and looks like a pair of glasses.
-- **Her glasses:** say "put the glasses on" on his phone page, and she labels what you point the camera at. Things only, never people, and no picture is kept.
-- **Your own Edith stays:** if you already called Jarvis or your own character Edith, that one keeps the name. "Tell Edith" is still somebody you know.
+- **He reaches GitHub again:** on some Windows PCs he said he couldn't, when looking for an update or signing in, though the browser could. An old certificate that had run out was in his way.
+- **Sites are checked by Windows and macOS now,** as for their own programs, for his updates, downloads, weather and the rest. False certificates are still refused.
 
-+ **From 1.2.2, if you missed it:** watching together, a Minecraft server for friends, handwriting to notes, planes above you, your phone as a remote, and more.
++ **If he can't reach GitHub, he can't update himself either:** download the installer below and open it once, over the Jarvis you have. What is yours stays.
++ **From 1.2.3, if you missed it:** say "Hey Edith" for a fourth assistant, and "put the glasses on" on his phone page.
 
-She was tried with stand-ins, and not yet with a real phone's camera or microphone.
 Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.

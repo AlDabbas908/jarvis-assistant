@@ -128,8 +128,10 @@ def take_icon_away():
 def sign_out():
     """The user's sign-in to GitHub, if they gave him one: out of the keychain, and cancelled. And the token of his Discord bot."""
     try:
+        from . import certificates
         from .github import removed
 
+        certificates.use_this_computers()
         removed()
     except Exception as e:  # he has to be removable whatever happens
         print(f"The GitHub sign-in couldn't be deleted: {e.__class__.__name__}")

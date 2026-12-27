@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import certificates
 from .moves import Moves, is_open
 from .reader import Follower, Reader, fetch, there
 
@@ -193,4 +194,5 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    certificates.use_this_computers()  # it fetches its models itself
     os._exit(main() or 0)  # without waiting for the thread that is reading

@@ -36,7 +36,7 @@ class GitHubAccount(Account):
                 print(f"[setup] GitHub's page couldn't be opened: {e.__class__.__name__}")
             self.github.wait(code, lambda: turn != self._turn)
         except GitHubError as e:
-            print(f"[setup] GitHub: {e.kind}")
+            print(f"[setup] GitHub: {e.kind}: {e}")
             self._now(turn, *_TROUBLE.get(e.kind, _TROUBLE["other"]))
             return
         self._now(turn, "ready")

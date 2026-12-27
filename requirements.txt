@@ -16,6 +16,8 @@ discord-py[voice]>=2.7.1,<2.8   # comes into your Discord calls
 davey>=0.1.7,<0.2       # their end-to-end encryption. From 0.2 on it needs more from discord.py than 2.7 does
 cryptography>=42        # seals what goes to your phone, so that only the phone can read it
 iroh>=2.0,<3; sys_platform != "darwin" or platform_machine == "arm64"   # a direct line between two friends' Jarvises (friend_line.py). There is none for a Mac with an Intel processor
+truststore>=0.10         # lets Windows and macOS say which sites are real, as they do for a browser (certificates.py)
+certifi                  # and Mozilla's list, for where they can't
 websocket-client>=1.8   # talks to the Chrome that reads Toddle
 pypdfium2>=4.30         # reads the PDFs among your notes
 python-docx>=1.2         # writes Word documents

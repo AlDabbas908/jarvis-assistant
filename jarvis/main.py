@@ -14,7 +14,7 @@ from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import replace
 from datetime import datetime
 
-from . import app_icon, corrections, own_chrome, own_hand, show, supervisor
+from . import app_icon, certificates, corrections, own_chrome, own_hand, show, supervisor
 from .conversation import hidden, shown, unkept
 from .aloud import Narrator
 from .brain import Brain, Reply, clean_for_speech
@@ -4291,6 +4291,7 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true", help="load everything to see that this version works, then exit")
     parser.add_argument("--setup", action="store_true", help="go through the first-run setup (again)")
     args = parser.parse_args(argv)
+    certificates.use_this_computers()  # before anything asks the internet something: urllib keeps the first way it is given
 
     cfg = load_config(args.config)
     if args.check:

@@ -15,7 +15,6 @@ import ipaddress
 import json
 import re
 import socket
-import ssl
 import unicodedata
 import urllib.error
 import urllib.request
@@ -390,7 +389,7 @@ class Registers:
 
 def leads_to(link: Link, opener=None) -> str:
     """Where a short link goes, from the service that made it. That service is asked and nobody else. "" if it doesn't say."""
-    opener = opener or urllib.request.build_opener(_NoFollowing(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    opener = opener or urllib.request.build_opener(_NoFollowing())
     u = urlsplit(link.url)
     try:
         opener.open(urllib.request.Request(f"https://{link.ascii}{u.path}{'?' + u.query if u.query else ''}", method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; a personal assistant)"}), timeout=PATIENCE).close()
