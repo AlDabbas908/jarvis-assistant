@@ -468,7 +468,7 @@ class PlaylistMaker:
     def _run(self, prompt: str, gate: Gate) -> str:
         """Have Claude do it. Whatever Spotify did by then counts, also when it broke off: the reason is given back, not raised."""
         if self.ask is None:
-            raise ActionError("Making playlists takes Claude, and it isn't set up here.")
+            raise ActionError("Making playlists takes Claude, and it isn't set up here. Name a song, an artist or a playlist and I'll play that.")
         why = ""
         try:
             self.ask(prompt, ANSWER, gate.may, gate.see)

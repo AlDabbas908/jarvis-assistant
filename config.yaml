@@ -207,7 +207,7 @@ actions:
   show_drafts: false      # false = he writes emails out of sight and reads them back; they wait in Drafts for your yes, and "show me
                           # the email" opens one. true = each one opens in a window
   confirm_seconds: 120    # how long a "Shall I send it?" waits for your yes
-  # Using the screen: Jarvis looks at your main monitor and clicks, types and scrolls in any app.
+  # Using the screen: Jarvis looks at the monitor with the window in front and clicks, types and scrolls in any app.
   # Claude Opus does this, however much of the plan is used; ChatGPT (`model`) steps in only if Claude can't answer.
   # Each look sends it a screenshot of the whole screen and uses some of your allowance.
   # Press Esc or say "Hey Jarvis" to stop him. Move the mouse and he pauses until you are done with it. He asks before sending, buying or deleting.
@@ -408,7 +408,7 @@ show_how:
   effort: low
   prefer: claude
 
-# "Walk me through making pancakes". Claude reads the open recipe or looks it up. The microphone listens for step words
+# "Walk me through making pancakes". Claude or ChatGPT reads the open recipe or looks it up. The microphone listens for step words
 # until ten quiet minutes have passed. Pictures and timers use their own settings.
 walk:
   enabled: true
@@ -582,7 +582,7 @@ page_watch:
   enabled: true
 
 # Finding something for less: "find me this cheaper" with a shop's page open, "where can I buy a Kindle the cheapest?", "is this discount
-# real?". Claude looks through shops that deliver to your country for a few minutes, he adds up price, delivery and import tax, checks
+# real?". Claude or ChatGPT looks through shops that deliver to your country for a few minutes, he adds up price, delivery and import tax, checks
 # the best few himself and says what isn't certain. He only looks: he never buys. It uses some of your Claude plan.
 deals:
   enabled: true
@@ -618,7 +618,7 @@ ask_page:
 
 # "Is this legit?" about a link, a page or shop, an email, a message or something you downloaded, with the reasons why. He never opens a link:
 # he looks up whose address it is, how new it is and whether it is on Cloudflare's list of dangerous sites. A model with no tools reads the
-# words for the usual tricks, and Claude looks up what others say of a shop he doesn't know, which takes a few minutes.
+# words for the usual tricks, and Claude or ChatGPT looks up what others say of a shop he doesn't know, which takes a few minutes.
 scam_check:
   enabled: true
   prefer: claude
@@ -1265,9 +1265,9 @@ shown:
   claude: {model: sonnet, effort: low}
   prefer: claude
 
-# Research: "look into the best padel rackets under 100 dinars and have it ready". Claude searches and reads the web for some
+# Research: "look into the best padel rackets under 100 dinars and have it ready". Claude, or ChatGPT, searches the web for some
 # minutes while you carry on; he tells you when it's done (not during a game or the quiet hours above) and "open the report" shows
-# all of it with its sources. It can only read web pages. Your question and your town are all it is given. Needs Claude.
+# all of it with its sources. It can only read web pages. Your question and your town are all it is given.
 research:
   enabled: true
   model: opus             # opus digs deeper, sonnet uses less of your plan
@@ -1277,8 +1277,8 @@ research:
 
 # The Iron Legion: "send the legion to compare five days in Rome, Athens and Istanbul". He splits a big job between a few small ones of
 # himself, who fly out on his display and each look into a piece on the web at the same time, and he comes back with one answer. "Call off
-# the legion" stops them all, "recall Mark 2" one. They only read web pages: nothing is sent, bought or opened. Each is a Claude of its
-# own, so a big job uses more of your plan than research does. Needs Claude.
+# the legion" stops them all, "recall Mark 2" one. They only read web pages: nothing is sent, bought or opened. Each is a Claude or a
+# ChatGPT of its own, so a big job uses more of your plan than research does.
 legion:
   enabled: true
   pieces: 4               # the most he sends out for one job, 1 to 6. A small job gets fewer
@@ -1300,7 +1300,7 @@ making:
   effort: medium
   claude: {model: opus, effort: medium}
   prefer: claude
-  minutes: 12             # the longest one may look things up (that part needs Claude)
+  minutes: 12             # the longest one may look things up
 # Longer jobs, done while you are away: "while I eat, find the three best rackets under 100 dinars, put them in a table and email it to my
 # dad". He says back what he will do and asks what he needs to know, then works through it by himself, checks it, and tells you how it went
 # when you are back. A question that comes up goes to your phone. He sends only what you asked for, to whom you named, and only if you say he

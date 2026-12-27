@@ -38,7 +38,7 @@ from .actions.runner import _LEAD, quick_actions
 from .conversation import unkept
 from .github import DEVICE, JOIN, GitHub, GitHubError, make_github
 from .in_public import GONE
-from .suggestions import _AND_SAY, _CANT, _COMPLAINT, _CORRECTION, _FED_UP, _HUFF, _PREVIEW, FED_UP, LOOPING, OFFER_SECONDS, Suggestions, _words, alike
+from .suggestions import _AND_SAY, _CANT, _COMPLAINT, _CORRECTION, _FED_UP, _HUFF, _PREVIEW, _THEIR_REQUEST, FED_UP, LOOPING, OFFER_SECONDS, Suggestions, _words, alike
 
 MOST_A_DAY = 3
 OFFER_GAP = 60               # minutes at least between two offers
@@ -573,6 +573,8 @@ class Reports(Suggestions):
         sort = _sort(text)
         if sort:
             return self._sorted(sort)
+        if _THEIR_REQUEST.fullmatch(said):  # what they had asked for, and nothing to put on a public page
+            return None
         kind = self._yes_or_no(said)
         if d.asking:
             if d.kind == "problem" and _DUNNO.fullmatch(said):

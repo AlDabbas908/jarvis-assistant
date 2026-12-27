@@ -373,7 +373,7 @@ class Briefing:
             groups["weather"] = [("weather", self.weather.latest)]
         outlook = []
         if self.outlook:
-            if "calendar" in self.include:
+            if "calendar" in self.include and getattr(self.outlook, "has_calendar", True):
                 outlook.append(("calendar", lambda: self.outlook.events(now, today + timedelta(days=2), launch=launch)))
             if "email" in self.include:
                 outlook.append(("email", lambda: self.outlook.unread_since(today - timedelta(days=1), launch=launch)))

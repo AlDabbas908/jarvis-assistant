@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..mac import IS_MAC
-from .pc import ActionError, WindowsPC
+from .pc import IS_WINDOWS, ActionError, WindowsPC
 from .profiles import Profiles
 from .runner import PLAN_SCHEMA, Action, ActionRunner, Plan, parse_plan, planner_prompt, quick_actions, sign
 
@@ -34,9 +34,13 @@ def make_runner(cfg, codex=None, services=None) -> ActionRunner | None:
 
             outlook = MacCalendar(show=show, mail=WebMail(own_chrome(cfg)) if a.get("email", True) else None)
         else:
+            from ..own_chrome import own_chrome
+            from ..web_mail import WebMail, WebOutlook, needed
             from .outlook import Outlook
 
-            outlook = Outlook(show=show)
+            chrome = own_chrome(cfg)
+            on_the_web = a.get("email", True) and IS_WINDOWS and needed(chrome)
+            outlook = WebOutlook(show=show, mail=WebMail(chrome)) if on_the_web else Outlook(show=show)
     screen = _make_screen(cfg, a, pc, codex, services)
     return ActionRunner(pc, outlook, user=cfg.raw.get("user_name", "sir"),
                         confirm_seconds=float(a.get("confirm_seconds", 120)),
@@ -52,7 +56,6 @@ def _make_screen(cfg, a, pc, codex=None, services=None):
     import functools
 
     from ..codex_backend import run_codex
-    from .pc import IS_WINDOWS
     from .screen import ScreenUser
 
     route = cfg.routes.get(str(a.get("route", "pc")))

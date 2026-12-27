@@ -271,3 +271,11 @@ def test_a_question_is_not_kept_until_a_game_ends(tmp_path):
     b.gaming.playing = None
     b.plugins.tell()
     assert "Shall I let it?" in said[0]
+
+
+def test_with_only_claude_he_says_what_gmail_needs():
+    cfg = load_config()
+    cfg.codex["enabled"] = False
+    b = Brain(cfg, ask=lambda *a, **k: pytest.fail("no model is needed for that"), claude=None, actions=None)
+    assert "through ChatGPT" in b._about_skills("Check my Gmail").text and "Google Drive" in b._about_skills("find my essay in my Google Drive").text
+    assert b._about_skills("open Gmail") is None and b._about_skills("check my email") is None

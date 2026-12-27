@@ -75,6 +75,8 @@ _YES_TOO = {"please", "please do", "yes please do", "by all means", "you may", "
             "go on then", "suggest it", "suggest that", "if you like", "if you want", "why not"}
 _NO_TOO = {"not now", "don't bother", "later", "maybe later", "not this time"}
 _SUGGEST = re.compile(r"\b(?:suggest|report|pass|share)(?: (?:it|this|that))?(?: on)?\b")  # all of them mean "send it"
+# Said when he goes on talking instead of doing. A report can't be taken back, so this is about what they asked for, not a yes to one.
+_THEIR_REQUEST = re.compile(r"(?:(?:please|just|now|then|jarvis|can you|could you|will you|would you|you|go and) )*(?:do|fix) (?:it|that|this)(?: (?:for me|please|now|then|already|jarvis|sir))*")
 _TO_THEM = re.compile(r" (?:to|with) (?:them|claude|(?:the |that |this |my )?(?:jarvis |claude )?(?:project|chat))\b")
 _AND_SAY = re.compile(r"^(?:yes|yeah|yep|sure|ok|okay|go ahead|please)\b[, ]*(?:(?:please|and|but|also|do)[, ]+)*"
                       r"(?:say|mention|add|include|tell them|ask them|let them know)(?: that| to)? (?P<more>.+)$", re.IGNORECASE)
@@ -347,7 +349,7 @@ class Suggestions:
             return self._send(more["more"])
         if _PASS_IT_ON.fullmatch(_TO_THEM.sub("", said)):
             return self._send()
-        kind = self._yes_or_no(said)
+        kind = None if _THEIR_REQUEST.fullmatch(said) else self._yes_or_no(said)
         if kind == "yes":
             return self._send()
         return self.decline() if kind == "no" else None

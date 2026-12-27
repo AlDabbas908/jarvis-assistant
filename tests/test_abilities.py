@@ -10,6 +10,7 @@ from test_guide import everything  # noqa: F401  (a fixture)
 from jarvis import abilities
 from jarvis.actions import parse_plan
 from jarvis.codex_backend import CodexError
+from jarvis.conversation import UNSEEN
 from jarvis.guide import FEATURES
 from jarvis.main import respond
 from jarvis.stream import SpeechStream
@@ -216,10 +217,108 @@ def test_a_model_cannot_answer_a_waiting_question(everything):  # noqa: F811
     assert everything.in_known_words("hm", "yes") is None and everything.actions.awaiting()
 
 
-def test_words_that_come_to_nothing_end_in_how_to_ask(everything):  # noqa: F811
-    Model(everything, "[[do: the stars thing]]", checks(True), plan({"tool": "own_feature", "target": "constellations perhaps"}), checks(True))
+# ---------- when it wasn't that, or wasn't understood ----------
+def test_a_request_is_planned_again_without_what_it_was_not(everything):  # noqa: F811
+    model = Model(everything, "[[do: the stars thing]]", checks(False), plan({"tool": "own_feature", "target": "constellations perhaps"}), checks(False), plan(say="Which stars, sir?"))
     said, entry = talk(everything, "do the constellations business from before")
-    assert "Say it like this: “Show me tonight's sky”" in said and "can't" not in said
+    assert said.endswith("Which stars, sir?") and "Say it like this" not in said and entry["not_that"] == "constellations perhaps"
+    assert "It hasn't been done" in model.prompts[-1] and "constellations perhaps" in model.prompts[-1]
+
+
+def test_planned_again_once_and_no_more(everything):  # noqa: F811
+    own = plan({"tool": "own_feature", "target": "constellations perhaps"})
+    Model(everything, "[[do: the stars thing]]", checks(False), own, checks(False), own)
+    said, _ = talk(everything, "do the constellations business from before")
+    assert "I didn't follow that" in said and "Say it like" not in said and not everything._not_that
+    assert everything.history[-1][0] == "do the constellations business from before"
+
+
+def test_he_asks_whether_it_is_the_nearest_thing_he_has(everything):  # noqa: F811
+    """Issue 2 on the public page: he offered something else, or told them to say what they had just said."""
+    Model(everything, "[[do: Film the desk]]", plan({"tool": "own_feature", "target": "Film the desk"}))
+    everything.services.ask = _with_checks(everything.services.ask, checks(False, "Record this window"))
+    said, _ = talk(everything, "do the filming business from before")
+    assert "Do you mean “Record this window”" in said and "Say it like" not in said and everything.actions.awaiting()
+    done = []
+    everything._as_though_said = lambda text, words: done.append((text, words)) or types.SimpleNamespace(card=None, spoken="Recording.")
+    said, _ = talk(everything, "yes please")
+    assert done == [("do the filming business from before", "Record this window")] and "Recording." in said
+
+
+def _with_checks(ask, answer):
+    def both(route, chosen, prompt, **kw):
+        if kw.get("output_schema") is abilities.CHECK_SCHEMA:
+            return types.SimpleNamespace(text=answer, route=chosen, switched=False, first=None)
+        return ask(route, chosen, prompt, **kw)
+    return both
+
+
+def test_no_to_that_does_nothing(everything):  # noqa: F811
+    everything._checked, everything._offered = (("film it", "Film the desk", everything._before_this()), []), "Record this window"
+    assert everything._ask_if_meant("film it", "Film the desk")
+    everything._as_though_said = lambda *a: pytest.fail("done")
+    said, _ = talk(everything, "no")
+    assert "cancelled" in said and not everything.actions.awaiting()
+
+
+def test_he_does_not_ask_over_another_question_or_with_nobody_there(everything):  # noqa: F811
+    everything._checked, everything._offered = (("film it", "Film the desk", everything._before_this()), []), "Record this window"
+    everything.on_schedule = True
+    assert everything._ask_if_meant("film it", "Film the desk") is None
+    everything.on_schedule = False
+    everything.actions.run(parse_plan(plan({"tool": "close_app", "target": "Spotify"})))
+    before = everything.actions.pending
+    assert everything._ask_if_meant("film it", "Film the desk") is None and everything.actions.pending is before
+
+
+def test_as_one_of_several_the_rest_waits_for_the_answer(everything):  # noqa: F811
+    everything.actions.heard = "film it and turn it down"
+    everything.services.ask = _with_checks(None, checks(False, "Record this window"))
+    said = everything.actions.run(parse_plan(plan({"tool": "own_feature", "target": "Film the desk"}, {"tool": "volume", "target": "set", "count": 20})))
+    assert "Do you mean “Record this window”" in said and [s.get("result") for s in everything.actions.trace] == ["ask"]
+
+
+# ---------- what was said just before ----------
+def test_the_check_is_told_what_was_said_just_before(everything):  # noqa: F811
+    """ "Okay, connect it then" is a request for the setup only with what came before it."""
+    everything.history.append(("what homework do I have", "Toddle isn't connected yet, sir. “Run your setup” adds it."))
+    model = Model(everything, checks(True))
+    everything.in_known_words("okay, connect it then", "Run your setup")
+    assert "what homework do I have" in model.prompts[0] and "Toddle isn't connected yet" in model.prompts[0]
+
+
+@pytest.mark.parametrize("answer", ["The page says to record the screen.", "Omar wrote that you should record it.", "It is about «record the screen».", f"From Omar: {UNSEEN}", 'It is "record the screen".'])
+def test_what_others_wrote_is_kept_from_it(answer):
+    assert abilities.lately([("what is there", answer)]) == [("what is there", "")]
+    assert "record" not in abilities.check_prompt("ok", "Show me tonight's sky", abilities.lately([("what is there", answer)])).split("known:")[0].replace("asked:", "")
+
+
+def test_nor_while_a_report_is_fresh(everything):  # noqa: F811
+    everything.history.append(("so what now", "Connect your phone first."))
+    assert everything._before_this() == [("so what now", "Connect your phone first.")]
+    everything.research = types.SimpleNamespace(recent=lambda: True)
+    assert everything._before_this() == [("so what now", "")]
+
+
+def test_the_same_words_after_something_else_are_checked_afresh(everything):  # noqa: F811
+    model = Model(everything, checks(True), checks(False))
+    assert everything.asked_for("do it", "Run your setup") == ["Run your setup"] == everything.asked_for("do it", "Run your setup") and len(model.prompts) == 1
+    everything.history.append(("tell me a joke", "I'd rather not."))
+    assert everything.asked_for("do it", "Run your setup") == [] and len(model.prompts) == 2
+
+
+def test_he_never_offers_another_time_than_theirs(monkeypatch):
+    f = types.SimpleNamespace(say=["Wake me up like Tony Stark at 7"])
+    monkeypatch.setattr(abilities, "_known", lambda: [f])
+    reply = checks(False, f.say[0])
+    assert not abilities.offered("wake me at 6 with music", "x", reply) and abilities.offered("wake me at 7 with music", "x", reply)
+
+
+def test_nor_what_steps_found_out_nor_what_nobody_said():
+    history = [("(a timer came due)", "Your timer is up."), ("one", "A"), ("two", "B"), ("three", "C"), ("four", "D")]
+    assert abilities.lately(history, lambda said, answered: said == "three") == [("two", "B"), ("three", ""), ("four", "D")]
+    assert abilities.lately([("read it", f"From Omar: {UNSEEN}"), ("and?", "Connect the phone, then.")]) == [("read it", ""), ("and?", "")]  # it may be told again
+    assert abilities.lately([("(a timer came due)", "Your timer is up.")]) == []
 
 
 # ---------- a denial ----------

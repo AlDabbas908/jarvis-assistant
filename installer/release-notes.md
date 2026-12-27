@@ -3,12 +3,18 @@ does it.
 
 ## New in this version
 
-- **He reaches GitHub again:** on some Windows PCs he said he couldn't, when looking for an update or signing in, though the browser could. An old certificate that had run out was in his way.
-- **Choose his microphone and speakers:** under Sound in his settings, or say "use the webcam microphone". Only he moves, and unplugged he uses your computer's own until it's back.
-- **Sites are checked by Windows and macOS now,** as for their own programs, for his updates, downloads, weather and the rest. False certificates are still refused.
+- **One account is enough:** with only ChatGPT or only Claude he now does research, prices, scam checks and walkthroughs.
+- **He finishes far more jobs with the mouse and keyboard.** He looks again before each press, and still asks before he sends, buys or deletes.
+- **Email without the old Outlook:** on Windows he uses Outlook on the web when the classic program isn't there, personal accounts too.
+- **"I don't know, can you just do it?" works** where that is safe, and he no longer asks you the same thing twice.
+- **Long answers can be stopped:** he says what he is doing and for how long. Press Stop, tap him on your phone, or say "never mind".
+- **Your phone connects more easily:** he offers to install Tailscale, says what is wrong when it doesn't work, and a question about a new photo no longer waits for the last answer.
+- **Toddle for other programmes than the IB Diploma,** and he says so when an account is a parent's or a teacher's.
+- **Calmer to look at while he thinks,** and he says so when his window has lost touch with him. When something fails there is a button to try again.
 
++ **The calendar still needs classic Outlook** on Windows.
++ **From 1.2.4, if you missed it:** choose his microphone and speakers under Sound in his settings.
 + **If he can't reach GitHub, he can't update himself either:** download the installer below and open it once, over the Jarvis you have. What is yours stays.
-+ **From 1.2.3, if you missed it:** say "Hey Edith" for a fourth assistant, and "put the glasses on" on his phone page.
 
 Tell him "report a problem" if something goes wrong.
 

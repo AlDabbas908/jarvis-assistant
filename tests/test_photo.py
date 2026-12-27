@@ -2,6 +2,8 @@
 import base64
 import io
 import json
+import threading
+import time
 import types
 from datetime import datetime, timedelta
 
@@ -14,7 +16,7 @@ from test_phone import ask, connected, jarvis, line, lines, phone, words  # noqa
 from jarvis import photo as ph
 from jarvis.codex_backend import CodexError
 from jarvis.mac.calendar import MacCalendar
-from jarvis.photo import PhotoError, about_events, card, question, read_events, smaller, split_marks
+from jarvis.photo import PhotoError, about_events, card, question, quick, read_events, smaller, split_marks
 
 NOW = datetime(2026, 12, 24, 10, 0)  # a Thursday
 
@@ -325,3 +327,38 @@ def test_all_day_and_weekly_on_a_mac(monkeypatch):
     trip, maths = store.events
     assert trip.AllDayEvent and trip.End.date() == day.date() and maths.until == day + timedelta(days=70)
     assert c.has_event("trip", day) and not c.has_event("Trip", day + timedelta(days=1))
+
+
+# ---------- no longer than it has to take ----------
+def test_a_newer_photo_does_not_wait_for_the_one_before(him):
+    go, asked = threading.Event(), []
+
+    def slow(route, chosen, prompt, *, images=None, on_text=None, **kw):
+        asked.append(prompt)
+        if len(asked) == 1:
+            go.wait(20)
+        return types.SimpleNamespace(text="It says exit.", route=chosen, switched="")
+    him.brain.services.ask = slow
+    first = []
+    one = threading.Thread(target=lambda: first.append(him.send("is this right?", photo=picture())))
+    one.start()
+    until = time.time() + 10
+    while not asked and time.time() < until:
+        time.sleep(0.01)
+    got = him.send("what does this say?", photo=picture())
+    one.join(10)
+    assert not go.is_set() and words(got) == ["It says exit."] and "the photo you sent after it" in words(first[0])[0]
+    go.set()
+    doing = [e["doing"] for e in got if "doing" in e]
+    assert doing[0] == "Finishing what you asked before" and doing[-1].startswith("Looking at your photo with ")
+
+
+@pytest.mark.parametrize("asked, fast", [("What is this?", True), ("what does this say in English", True), ("Translate this to Arabic", True), ("What kind of plant is this?", True),
+                                         ("did I get this right", False), ("what is the answer to question 3", False), ("what's wrong with it", False), ("solve this", False)])
+def test_only_what_needs_no_working_out_is_thought_about_less(asked, fast):
+    assert quick(asked) is fast
+
+
+def test_a_photo_that_has_been_made_smaller_on_the_phone_does_not_grow_again():
+    sent = picture((1500, 2000), quality=86)
+    assert len(smaller(sent)) <= len(sent)

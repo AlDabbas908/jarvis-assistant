@@ -286,7 +286,7 @@ class Deals(Research):
 
     def _begin(self, asked: dict, anyway: bool = False) -> str:
         if self.ask is None:
-            return f"I use Claude to look through the shops, {self.user}, and it isn't set up on this computer."
+            return f"I use ChatGPT or Claude to look through the shops, {self.user}, and neither can do that on this computer just now."
         with self._lock:
             waiting = [j for j in self.jobs if j["state"] in ("waiting", "running")]
             if any((j.get("url"), j["topic"].lower()) == (asked.get("url"), asked["topic"].lower()) for j in waiting):
@@ -297,7 +297,7 @@ class Deals(Research):
             used = 0 if anyway else self.used()
             if not anyway and (used >= self.plan_limit or today >= self.per_day):
                 self._offered, self._later = (asked["topic"], time.monotonic()), asked
-                why = f"{used:.0f} percent of your Claude allowance is used already" if used >= self.plan_limit else f"I've looked for {_count(today, 'better price')} today already, and each uses some of your Claude allowance"
+                why = f"{used:.0f} percent of your {self.plan()} allowance is used already" if used >= self.plan_limit else f"I've looked for {_count(today, 'better price')} today already, and each uses some of your {self.plan()} allowance"
                 return f"{why[:1].upper()}{why[1:]}, {self.user}. Shall I do it anyway?"
             self.jobs.append({**asked, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0})
             self._save()
@@ -322,7 +322,7 @@ class Deals(Research):
             if untold:
                 return self._tell(untold)
             if job and job.get("put_off"):
-                return f"Your Claude plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
+                return f"Your {self._whose(job)} plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
             if job:
                 so_far = f"{_count(job['searches'], 'search')} and {_count(job['pages'], 'page')} so far" if job["searches"] or job["pages"] else "only just started"
                 return f"Still {self._subject(job)}, {self.user}: {so_far}."
@@ -586,8 +586,8 @@ Today is {self.now().strftime('%d %B %Y').lstrip('0')}.
         if job["state"] == "failed":
             if job.get("why") == "said":
                 return f"About {thing}, {self.user}: {job['said']}"
-            why = {"limit": "your Claude plan's limit was reached", "login": "I've been signed out of Claude", "timeout": f"it took longer than {self.minutes} minutes",
-                   "too_much": "it was turning into far too much looking", "closed": "I was closed before it was done", "missing": "I can't find Claude on this computer"}.get(job.get("why"), "something went wrong on the way")
+            why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
+                   "too_much": "it was turning into far too much looking", "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
             return f"I couldn't finish looking for a better price on {thing}, {self.user}: {why}. Say try the deal hunt again if you'd like another go."
         self.card, self._told = self._as_card(job), (job, time.monotonic())
         return f"About {thing}, {self.user}. {job['answer']}" + (" Say open the deal to see its page." if job.get("best") else "")
@@ -608,10 +608,10 @@ def make_deals(cfg, services, weather=None, opener=None, browse=None, front=None
     model = str(c.get("model") or "sonnet").lower()
     model = "claude-sonnet" if "haiku" in model else model if model.startswith("claude-") else f"claude-{model}"  # Sonnet and up only
     effort, minutes = str(c.get("effort", "medium")), int(c.get("minutes", MINUTES))
-    workspace, claude, quiet = cfg.path(cfg.codex.get("workspace", "./workspace")), services.claude, cfg.raw.get("headsup") or {}
+    workspace, web, quiet = cfg.path(cfg.codex.get("workspace", "./workspace")), services.web, cfg.raw.get("headsup") or {}
 
     def ask(prompt, on_message, on_start):
-        return claude.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
+        return web.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
 
     def where() -> str:  # asked for on the job's own thread, as it may have to be looked up
         try:
@@ -620,6 +620,8 @@ def make_deals(cfg, services, weather=None, opener=None, browse=None, front=None
         except Exception as e:
             print(f"[deals] where the user is isn't known: {e.__class__.__name__}")
             return ""
-    return Deals(ask if hasattr(claude, "research") else None, front=front, looker=looker or (lambda: Looker()), browse=browse, path=workspace / ".jarvis_deals.json", folder=workspace / "deals",
-                 user=cfg.raw.get("user_name", "sir"), minutes=minutes, lookups=LOOKUPS, per_day=int(c.get("per_day", PER_DAY)), used=lambda: services.used("Claude", model), where=where, opener=opener,
+    made = Deals(ask if web else None, front=front, looker=looker or (lambda: Looker()), browse=browse, path=workspace / ".jarvis_deals.json", folder=workspace / "deals",
+                 user=cfg.raw.get("user_name", "sir"), minutes=minutes, lookups=LOOKUPS, per_day=int(c.get("per_day", PER_DAY)), used=(lambda: web.used(model)) if web else (lambda: 0.0), where=where, opener=opener,
                  quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), model=model, effort=effort)
+    made.plan = web.plan if web else made.plan
+    return made

@@ -178,7 +178,7 @@ He says whether to trust it and the two or three reasons that decide it. The res
   calling it safe.
 - **"I found nothing wrong" isn't proof**, and he says so. New scams are on no list yet. "Really is PayPal's own" is said only of an address known to be
   theirs, or an email that your mail server found to be from them.
-- For a site he doesn't know, Claude looks up what others say for a few minutes, on your Claude plan. Until he's back, don't pay.
+- For a site he doesn't know, Claude or ChatGPT looks up what others say for a few minutes, on your plan. Until he's back, don't pay.
 - **Limits:** in Gmail and Outlook on the web he can't see where links go. Many countries' registers, Jordan's too, don't tell how old a site is. On a Mac there is no virus
   scan, only the signature. He doesn't look people up.
 - **Privacy:** the words of the email, message or page go to Claude or ChatGPT. Files stay on your computer. Change it under `scam_check:` in `config.yaml`.
@@ -606,7 +606,7 @@ which flight each one is, what kind of plane, how high, and where it comes from 
 
 ### Using the screen
 
-For anything the ready-made actions can't do, Jarvis takes a screenshot of your main monitor,
+For anything the ready-made actions can't do, Jarvis takes a screenshot of the monitor with the window in front,
 sends it to Claude Opus (or ChatGPT, without Claude), carries out the few clicks and keystrokes it asks for, and looks again
 until the job is done. It's slower than the other actions, as each look is a request to the model.
 
@@ -620,9 +620,9 @@ until the job is done. It's slower than the other actions, as each look is a req
   eye on him in accounts that matter.
 - **He won't** type or click in terminals, the registry editor or password managers, and he's told
   never to type passwords or card numbers. Windows' own admin prompts are out of his reach.
-- **Privacy:** everything visible on the main monitor goes to Claude (or ChatGPT) with each look. The
+- **Privacy:** everything visible on that monitor goes to Claude (or ChatGPT) with each look. The
   picture is deleted from your PC straight after. Switch it off with `actions: screen: enabled: false`.
-- The HUD minimises itself so he can see what's behind it. Only the main monitor is used, unless he has [one of his own](#a-monitor-of-his-own).
+- The HUD minimises itself so he can see what's behind it. He looks at one monitor at a time, the one with the window in front, or only [his own](#a-monitor-of-his-own) if you gave him one.
 
 **"Sent" means it was seen in Sent Items.** After sending, Jarvis watches for a few seconds. If the
 email is still in the Outbox, or can't be seen at all, he says that instead.
@@ -642,14 +642,16 @@ whether he has the right price, then looks once an hour, or every 15 minutes for
 says that something has happened, and tells you once: on your phone if you've left and it takes alerts, otherwise when you're back. He never
 buys, books or signs in. He keeps to what each site's robots.txt allows and doesn't try to get round a site that turns him away,
 as some big shops do. He says so then, and also if a page he was watching stops being readable. What isn't in the page's own data he
-reads in a hidden Chrome that is signed in to nothing (`workspace/pages-chrome`). If you name something with no page open, Claude looks
+reads in a hidden Chrome that is signed in to nothing (`workspace/pages-chrome`). If you name something with no page open, Claude or ChatGPT looks
 for its page once, and he tells you which one he picked. What a page says is never shown to a model. `page_watch: enabled: false` switches it off.
 
 **Outlook needs the classic Outlook desktop app**, signed in to your account. The "new
 Outlook" has no way for other programs to read mail; if Outlook shows a *New Outlook*
-switch at the top right, turn it off. Without classic Outlook Jarvis still writes the email
-and opens it in your default mail app, but you press Send yourself, and it can't read
-your inbox. Typing goes into whichever window is in front, so click where you want the
+switch at the top right, turn it off. He notices which one you have, in the setup and when you
+ask, and says what to change. On a PC with no classic Outlook, or with that switch on, email goes
+through **Outlook on the web** instead, as on a Mac: say "check my email" and sign in once in the
+window he opens, with a school, work or personal account. That needs Chrome or Edge, and Outlook on
+the web in English. Your calendar still needs classic Outlook. Typing goes into whichever window is in front, so click where you want the
 text first (or say "open Notepad and type...").
 
 ### A monitor of his own
@@ -786,7 +788,7 @@ Chrome" or "sign in to Classroom", and sign in there once: it stays signed in, o
 never sees your password. Whatever you ask him to open for you still opens in your own Chrome. Close his
 window when you're done, because he can't read with it while it's open.
 
-He reads Toddle through it, so say "sign in to Toddle" once. The one thing he changes there is to hand in your work, after a yes each time (below); he never posts or takes anything back. The first look takes some seconds; answers are
+He reads Toddle through it, so say "sign in to Toddle" once. It has to be a student's account: in the Diploma, the Middle Years or another programme your school uses there. With a parent's or teacher's account he says that he can't read it. The one thing he changes there is to hand in your work, after a yes each time (below); he never posts or takes anything back. The first look takes some seconds; answers are
 then kept for 15 minutes. Switch it off with `toddle: enabled: false` in config.yaml.
 
 **Handing in** always waits for your own yes, whatever else he may do without asking, because a teacher sees it. He names the file, when you last

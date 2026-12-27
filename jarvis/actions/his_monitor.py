@@ -41,7 +41,7 @@ HOW = ("You are on a monitor of your own. The user is using the mouse and keyboa
        "them directly, and typing goes into the box you clicked last.\n"
        "- Always click a box before typing in it. Typing adds to the end of what is there; keys ctrl+a first replaces all of it.\n"
        "- The only keys there are: enter, escape, tab, arrows, home, end, pageup, pagedown, backspace, delete, f5, and ctrl+a. Use buttons and menus\n"
-       "  for anything else. drag and right_click don't work.\n"
+       "  for anything else. drag, hover, right_click and holding a key don't work.\n"
        "- To get to an app, folder or website, use open, with its name or its full address. Never use the taskbar, Start or an address bar.\n"
        "- If something can't be done like this, after one other try, use status stuck and say what it was.")
 
@@ -469,9 +469,14 @@ class HisMonitor(WindowsScreen):
             raise ActionError(f"That window is what {self.user} is using, so I leave it alone.")
         return part, whole
 
-    def click(self, x: int, y: int, button: str = "left", times: int = 1):
+    def hover(self, x: int, y: int):
+        raise self._cannot("point at things")
+
+    def click(self, x: int, y: int, button: str = "left", times: int = 1, held: tuple = ()):
         if button != "left":
             raise self._cannot("right-click")
+        if held:
+            raise self._cannot("hold a key and click")
         part, whole = self._window_at(x, y)
         with self._step():
             self._box, self._all, self._last, self._last_part = None, False, whole, part
@@ -841,9 +846,13 @@ class Borrowed(HisMonitor):
     def escape_pressed(self) -> bool:
         return WindowsScreen.escape_pressed(self)
 
-    def click(self, x, y, button="left", times=1):
+    def hover(self, x, y):
         self._window_at(x, y)
-        WindowsScreen.click(self, x, y, button, times)
+        WindowsScreen.hover(self, x, y)
+
+    def click(self, x, y, button="left", times=1, held=()):
+        self._window_at(x, y)
+        WindowsScreen.click(self, x, y, button, times, held)
 
     def drag(self, x, y, x2, y2):
         self._window_at(x, y), self._window_at(x2, y2)

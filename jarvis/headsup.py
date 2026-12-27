@@ -114,7 +114,7 @@ class HeadsUp:
     # ---------- events ----------
     def _read_calendar(self):
         now = self.now()
-        if not self.outlook or now < self._next_read:
+        if not self.outlook or not getattr(self.outlook, "has_calendar", True) or now < self._next_read:
             return
         self._next_read = now + READ_EVENTS_EVERY
         try:

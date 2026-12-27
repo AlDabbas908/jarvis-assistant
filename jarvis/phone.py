@@ -19,6 +19,8 @@ voice in pieces. What to do with a request is main.py's (_phone_answers); this f
 from __future__ import annotations
 
 import base64
+import functools
+import gzip
 import hashlib
 import hmac
 import json
@@ -59,6 +61,7 @@ SAMPLE_RATE = 16000              # of the recordings the phone sends: 16 bit, on
 MOST_SOUND = SAMPLE_RATE * 2 * 60
 MOST_TEXT = 4000
 MOST_PHOTO = 40_000_000          # characters of a request with photos in it, up to a dozen. Only a phone that is let in may send that much
+LOOK_AGAIN = 300                 # seconds between looks at whether Tailscale still passes the page on
 NEAR = 20.0                      # seconds an open page waits for news before it asks again
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
 PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/mic.js": "phone/mic.js",
@@ -74,7 +77,10 @@ PADS = ("iPad", "tablet")  # as device() names them
 _MY = r"(?:my |this |another |a |the |a new |my new |a second |the other )"
 _CONNECT = re.compile(rf"(?:please )?(?:connect|pair|link|add|set up|hook up)(?: up)? {_MY}?{_PHONE}(?: (?:to|with) (?:you|yourself|jarvis))?(?: please)?|"
                       rf"(?:(?:let me|i want to|i'd like to|can i|could i|how do i|how can i) )(?:talk to|speak to|use|reach) you (?:from|on|through|with|using|by) {_MY}?{_PHONE}|"
-                      rf"(?:put|get) (?:yourself|jarvis) on {_MY}?{_PHONE}|(?:show(?: me)?|give me) (?:the |my |a )?(?:new )?{_PHONE} code")
+                      rf"(?:put|get) (?:yourself|jarvis) on {_MY}?{_PHONE}|(?:show(?: me)?|give me) (?:the |my |a )?(?:new )?{_PHONE} code|"
+                      rf"(?:(?:please|can you|could you|will you|help me(?: to)?|i want to|i need to|i'd like to|let's|how do i|how can i) )*(?:(?:do|start|begin)(?: with)? )?(?:the first step (?:of|in|to|for) )?"
+                      rf"(?:(?:connect|pair|link|set up|hook up)|(?:connecting|pairing|linking|setting up)) {_MY}?{_PHONE}(?: (?:to|with) (?:you|yourself|jarvis))?(?: for me)?(?: please)?|"
+                      rf"(?:(?:please|can you|could you|help me(?: to)?|how do i) )*(?:set up|connect|link) (?:my )?tailscale(?: (?:on|with|to|for) {_MY}?{_PHONE})?(?: for me)?(?: please)?")
 _DISCONNECT = re.compile(rf"(?:please )?(?:disconnect|unpair|unlink|forget|remove|block|lock out|kick (?:off|out)) (?:my |the |all |every |all my |my old |my lost )*{_PHONE}s?(?: please)?|"
                          rf"(?:please )?(?:disconnect|unpair|unlink|lock out) (?:my )?{_PHONE} and (?:my )?{_PHONE}(?: please)?|"
                          rf"(?:i(?:'ve| have)? lost|someone (?:stole|has|took)) my {_PHONE}|my {_PHONE} (?:was|got|is|has been|'s been) (?:stolen|lost)")
@@ -108,9 +114,9 @@ def _listed(phones: list[dict]) -> str:
 class PhoneError(Exception):
     """Something is missing. The message is what he says, `steps` what goes on the display."""
 
-    def __init__(self, said: str, steps: str = ""):
+    def __init__(self, said: str, steps: str = "", app: str = ""):
         super().__init__(said)
-        self.steps = steps
+        self.steps, self.app = steps, app  # app: the program that isn't here, which he can offer to install
 
 
 class Tailscale:
@@ -130,7 +136,7 @@ class Tailscale:
         if not exe:
             raise PhoneError("I need Tailscale on this computer for that. It's free, and keeps me private to you. The steps are on my display.",
                              "1. Get Tailscale from tailscale.com/download, on this computer and on your phone\n"
-                             "2. Sign in to it with the same account on both\n3. Say “connect my phone” again")
+                             "2. Sign in to it with the same account on both\n3. Say “connect my phone” again", app="Tailscale")
         try:
             done = subprocess.run([exe, *args], capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -156,6 +162,10 @@ class Tailscale:
         mine = s.get("Self") or {}
         name = str(mine.get("DNSName") or "").rstrip(".").lower()
         login = str(((s.get("User") or {}).get(str(mine.get("UserID"))) or {}).get("LoginName") or "").lower()
+        if s.get("BackendState") == "NeedsLogin":
+            raise PhoneError("Tailscale is signed out on this computer. Open it and sign in with the account that's on your phone, then ask me again.")
+        if s.get("BackendState") == "NeedsMachineAuth":
+            raise PhoneError("Tailscale is waiting for this computer to be approved. Whoever looks after your Tailscale account can do that at login.tailscale.com/admin/machines.")
         if s.get("BackendState") != "Running" or not name or "@" not in login:
             raise PhoneError("Tailscale is switched off or signed out on this computer. Turn it on, then ask me again.")
         return name, login
@@ -167,6 +177,10 @@ class Tailscale:
         if not isinstance(peers, dict):
             return None
         return any(p.get("Online") for p in peers.values() if isinstance(p, dict) and p.get("UserID") == mine and p.get("OS") in _OWN_PHONES)
+
+    def names_on(self) -> bool:
+        """Whether computers in the private network can be opened by name, as the phone does. True when Tailscale doesn't say."""
+        return (self._json("status", "--json").get("CurrentTailnet") or {}).get("MagicDNSEnabled") is not False
 
     def serve(self, name: str, local: int) -> int:
         """Pass the phone's page on, to the private network only. Returns the port it is on there."""
@@ -264,6 +278,14 @@ class PhoneSpeaker(StreamingSpeaker):
         self.resume()
 
 
+@functools.lru_cache(maxsize=64)
+def _file(name: str, _changed: float) -> tuple[bytes, bytes, str]:
+    """One of the page's files: as it is, packed ("" when that saves nothing), and its mark, by which a phone knows whether it has it already."""
+    body = (STATIC / name).read_bytes()
+    packed = gzip.compress(body, mtime=0) if not name.endswith((".png", ".woff2")) else b""
+    return body, packed, f'"{hashlib.sha256(body).hexdigest()[:20]}"'
+
+
 def _print_of(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
@@ -271,6 +293,8 @@ def _print_of(key: str) -> str:
 class Line(ThreadingHTTPServer):
     """Nothing else may share the port. Windows would let it, unless told not to."""
     allow_reuse_address, allow_reuse_port = os.name != "nt", False
+    # The page asks for all its files at once, and Windows refuses whoever doesn't fit in the queue, which is 5 unless told otherwise (see hud.Server).
+    request_queue_size = 64
 
     def server_bind(self):
         if os.name == "nt":
@@ -297,6 +321,7 @@ class Phone:
         self.needs = None                     # a Needs (needs.py): their day, for the cards on the page. Set by main
         self.remote = None                    # a Remote (phone_remote.py): this computer's mouse and keyboard, from the page. Set by Brain
         self.table = None                     # a HoloTable (holo_table.py): an iPad as a table with things of light on it. Set by the Brain
+        self.install = None                   # install(name, why, after): asks whether to put a program on that is missing here (app_manager.py). Set by Brain
         self.announce = lambda text: None
         self.did = lambda what, **how: None   # for the list of what he has done (deeds.py)
         self.log = None
@@ -311,6 +336,8 @@ class Phone:
         self._tries = 0
         self._lock = threading.RLock()
         self._turn = threading.Lock()
+        self.pause = time.sleep
+        self._kept_up = False                # whether a thread sees to it that Tailscale passes the page on
         self._setting = threading.Lock()     # held while Tailscale is being told something
         self._now: queue.Queue | None = None  # where this moment's events go
         self._board: tuple = (None, None)     # the drawing the phone has, and how far (whiteboard)
@@ -416,6 +443,10 @@ class Phone:
             with self._setting:
                 self._set_up()
         except PhoneError as e:
+            offer = self.install and e.app and self.install(e.app, f"For that I need {e.app} on this computer. It's free, and keeps me private to you.",
+                                                            f"Sign in to it there, and get it on your {what} too, with the same account. Then say “connect my {what}” again.")
+            if offer:
+                return offer
             if e.steps and self.stage:
                 self.stage.put_up(f"Your {what}", e.steps.replace("your phone", f"your {what}").replace("my phone", f"my {what}"))
             return f"{e}"
@@ -423,6 +454,7 @@ class Phone:
         link = f"https://{self.host}:{self.port}"
         if self.stage:
             self.stage.put_up(f"Your {what}", f"1. {unseen or f'Turn on Tailscale on your {what}, signed in as {self.login}'}\n2. Point its camera at this and open the link\n\n"
+                              f"I can be reached there while this computer is on and awake. If it goes to sleep, so do I.\n\n"
                               f"Or go to {link} and type **{code[:5]} {code[5:]}**. It works once, for ten minutes.",
                               kind="phone", qr=qr(f"{link}/?pair={code}"), key="phone", private=True)
             if unseen:
@@ -437,9 +469,14 @@ class Phone:
             if self.phones and (host, login) != (self.host, self.login):
                 self.phones = []  # another account, or another name: what was let in before is not known here
             self.host, self.login = host, login
+        if not self.net.names_on():
+            raise PhoneError("Your phone couldn't find this computer by name, because MagicDNS is off in your Tailscale. Turn it on, then ask me again. "
+                             "The steps are on my display.",
+                             "1. Open login.tailscale.com/admin/dns\n2. Under MagicDNS, press Enable\n3. Say: connect my phone")
         self.listen()
         self.port = self.net.serve(host, self.local)
         self._save()
+        self._keep_it_up()
 
     def disconnect(self, what: str = "") -> str:
         """what: only the phones ("phone") or only the iPads ("iPad", "tablet"). Every one of them without it."""
@@ -618,7 +655,7 @@ class Phone:
         if kind:
             with self._lock:
                 self._n += 1
-                line = {"n": self._n, "who": kind, "text": str(data.get("text") or data.get("message") or ""), "at": self.clock()}
+                line = {"n": self._n, "who": kind, "text": str(data.get("text") or data.get("said") or data.get("message") or ""), "at": self.clock()}
                 self.said = [*self.said, line][-40:]
             self.stir()
             if now is not None:
@@ -640,23 +677,30 @@ class Phone:
             elif stands != self._solid[1]:
                 now.put({"solid": {"key": card["key"], **stands}})
             self._solid = card["key"], stands
+        elif now is not None and event == "doing":
+            now.put({"doing": str(data.get("text", ""))})
         elif now is not None and event == "state":
-            now.put({"state": data.get("state", "")})
+            now.put({"state": data.get("state", ""), **({"stop": True} if data.get("stop") else {})})  # stop: a tap would end it
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, two: bool = False, wrist: bool = False):
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False):
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
         page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
         table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
         plays: it can play an episode by itself. playing: the one that was on when they spoke, and how far it was.
+        sent_s: how long it took to get here.
         two: it was recorded while he interpreted between two people (between.py). wrist: it comes from their watch (phone_watch.py)."""
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
         if self.remote:
             self.remote.no_code()  # "what's on my screen?" mustn't give it away
         out: queue.Queue = queue.Queue()
-        hung_up = threading.Event()
+        hung_up, came = threading.Event(), time.monotonic()
+        number = self.photos.coming() if photos and self.photos and not sketch else 0
+        if page and self._turn.locked():
+            out.put({"doing": "Finishing what you asked before"})
 
         def work():
             with self._turn:
+                waited = time.monotonic() - came
                 if self.remote:
                     self.remote.no_code()
                 before = self.stage.card if self.stage else None
@@ -674,7 +718,17 @@ class Phone:
                         return
                     if playing and self.episodes:
                         self.episodes.heard(*playing, on=True)
+                    if sound is not None and page:
+                        out.put({"doing": "Making out what you said"})
+                    if self.photos:
+                        self.photos.tell = out.put if page else (lambda line: None)
+                        if number:
+                            self.photos.begin(number)
+                            if self.log:  # with the times of the answer, this tells where a long wait went
+                                self.log.write("phone_photo", photos=len(photos), kb=sum(map(len, photos)) // 1000, sent_s=round(sent_s, 2), waited_s=round(waited, 2))
                     if photos:
+                        if sound is None and page and not live:
+                            out.put({"doing": "Opening your sketch" if sketch else f"Looking at your photo{'s' * (len(photos) > 1)}"})
                         try:
                             self.sketches.take(photos[0]) if sketch else self.photos.take(*photos, live=live)
                         except PhotoError:
@@ -698,6 +752,8 @@ class Phone:
                     for sent in (self.photos, self.sketches):
                         if sent:
                             sent.settle()
+                    if self.photos:
+                        self.photos.tell = lambda line: None
                     if self.vision:
                         self.vision.tell = None
                     if self.scan:
@@ -737,27 +793,46 @@ class Phone:
             except PhoneError as e:
                 print(f"Phone: {e}")
                 return
-            threading.Thread(target=self._see_to_it, daemon=True).start()
+            self._keep_it_up((0, 20, 60))
 
-    def _see_to_it(self):
-        """Tailscale may not be up yet when the computer has just started."""
-        for wait in (0, 20, 60, 300, 900):
-            time.sleep(wait)
-            if self.server is None:
+    def _keep_it_up(self, waits=()):
+        with self._lock:
+            if self._kept_up:
                 return
+            self._kept_up = True
+        threading.Thread(target=self._see_to_it, args=(waits,), name="phone line kept up", daemon=True).start()
+
+    def _see_to_it(self, waits):
+        """Tailscale may not be up yet when the computer has just started, or be signed in to only hours later. And what it was told can
+        be lost while it runs, when it is updated or set up afresh. So this goes on for as long as he does."""
+        waits, said = iter(waits), ""
+        while True:
+            self.pause(next(waits, LOOK_AGAIN))
+            with self._lock:
+                if self.server is None:
+                    self._kept_up = False
+                    return
             try:
-                host, login = self.net.me()
-                if (host, login) != (self.host, self.login):
-                    print("Phone: Tailscale has another account or name on this computer now. Say \"connect my phone\" again.")
-                    return self.close()
-                port = self.net.serve(host, self.local)
-                if port != self.port:
-                    self.port = port
-                    self._save()
-                print(f"Your phone can reach me at https://{self.host}:{self.port}")
-                return
+                with self._setting:
+                    if self.server is None:
+                        continue  # disconnected meanwhile
+                    host, login = self.net.me()
+                    if (host, login) == (self.host, self.login):
+                        port = self.net.serve(host, self.local)
+                        if port != self.port:
+                            self.port = port
+                            self._save()
+                        now = f"Your phone can reach me at https://{self.host}:{self.port}"
+                        waits = iter(())
+                    else:  # nobody gets in by it (from_user), and it may be switched back
+                        now = "Phone: Tailscale has another account or name on this computer now. Switch back, or say \"connect my phone\" again."
             except PhoneError as e:
-                print(f"(phone: {e})")
+                now = f"(phone: {e})"
+            except Exception as e:  # it has to go on looking
+                now = f"[error] phone line: {e.__class__.__name__}: {e}"
+            if now != said:
+                print(now)
+            said = now
 
     def listen(self):
         if self.server is not None:
@@ -770,12 +845,13 @@ class Phone:
             def log_message(self, *a):
                 pass
 
-            def _head(self, code: int, ctype: str, length: int | None):
+            def _head(self, code: int, ctype: str, length: int | None, more: dict | None = None):
                 self.send_response(code)
-                self.send_header("Content-Type", ctype)
+                if ctype:
+                    self.send_header("Content-Type", ctype)
                 if length is not None:
                     self.send_header("Content-Length", str(length))
-                for k, v in GUARD.items():
+                for k, v in {**GUARD, **(more or {})}.items():
                     self.send_header(k, v)
                 self.end_headers()
 
@@ -867,8 +943,13 @@ class Phone:
                 file = PAGES.get(at.path)
                 if file is None:
                     return self._json({"error": "not found"}, 404)
-                body = (STATIC / file).read_bytes()
-                self._head(200, TYPES.get(Path(file).suffix, "image/png"), len(body))
+                body, packed, mark = _file(file, (STATIC / file).stat().st_mtime)
+                kept = {"Cache-Control": "no-cache", "ETag": mark, "Vary": "Accept-Encoding"}  # it asks each time, and only what is new travels: the way there can be slow
+                if mark in re.findall(r'"[^"]*"', self.headers.get("If-None-Match", "")):
+                    return self._head(304, "", None, kept)
+                if packed and re.search(r"\bgzip\b", ", ".join(self.headers.get_all("Accept-Encoding") or [])):
+                    body, kept = packed, {**kept, "Content-Encoding": "gzip"}
+                self._head(200, TYPES.get(Path(file).suffix, "image/png"), len(body), kept)
                 self.wfile.write(body)
 
             def do_POST(self):
@@ -880,7 +961,9 @@ class Phone:
                 if not 0 <= length <= most:
                     self.close_connection = True
                     return self._json({"error": "too long"}, 413)
+                began = time.monotonic()
                 body = self.rfile.read(length)  # before any answer: Windows drops the connection otherwise
+                sent_s = time.monotonic() - began
                 if not phone.from_user(self.headers) or self.headers.get("Origin") is None:
                     return self._json({"error": "not for you"}, 403)
                 path, sound = urlsplit(self.path).path, self.headers.get("Content-Type", "").startswith("application/octet-stream")
@@ -975,7 +1058,7 @@ class Phone:
                 self._head(200, "application/x-ndjson; charset=utf-8", None)
                 on = re.fullmatch(r"([0-9a-f]{12})@(\d{1,5}(?:\.\d{1,3})?)", self.headers.get("X-Episode", ""))
                 lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photos=photos, page=True, live=len(photos) == 1 and sent.get("live") is True and phone.vision is not None,
-                                   table=self.headers.get("X-Table"), sketch=sketch,
+                                   table=self.headers.get("X-Table"), sketch=sketch, sent_s=sent_s,
                                    plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on")
                 self._pass_on(lines)  # if it hangs up, what was asked is still done, and the answer kept for when it is back
 

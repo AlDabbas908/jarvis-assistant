@@ -433,7 +433,7 @@ def test_without_claude_and_with_the_plan_used_up(tmp_path):
     assert it.answer(Ask("page")).endswith("Shall I do it anyway?") and not it.jobs
     assert "looking up" in it.handle("yes") and len(it.jobs) == 1
     it.ask, it.jobs = None, []
-    assert "looking up" not in it.answer(Ask("page")) and "isn't set up" in it.answer(Ask("name", who="Shoeworld"))
+    assert "looking up" not in it.answer(Ask("page")) and "neither can do that" in it.answer(Ask("name", who="Shoeworld"))
 
 
 # ---------- small things ----------
@@ -451,7 +451,7 @@ def test_the_model_has_no_tools():
     from jarvis.config import load_config
 
     seen = {}
-    services = SimpleNamespace(ask_fn=lambda section, name: lambda p, **kw: seen.update(kw) or "{}", claude=None, used=lambda *a: 0)
+    services = SimpleNamespace(ask_fn=lambda section, name: lambda p, **kw: seen.update(kw) or "{}", web=None, used=lambda *a: 0)
     it = make_scam_check(load_config(), services)
     it.judge("x", JUDGE)
     assert seen["no_tools"] and seen["sandbox"] == "read-only" and seen["output_schema"] is JUDGE and it.route.ack == ACK and it.ask is None

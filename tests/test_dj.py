@@ -142,6 +142,28 @@ def test_says_so_when_it_did_not_work(answers, what, says):
         spotify_app.do(App(*answers), *what)
 
 
+@pytest.mark.parametrize("prefs, says", [('autologin.username="sam"\nlanguage="ar"\n', "isn't in English"), ('language="en"\n', "looks signed out"),
+                                         ('autologin.username="sam"\nlanguage="en"\n', "isn't showing me its controls")])
+def test_what_is_behind_it_is_said_where_spotify_shows_it(tmp_path, monkeypatch, prefs, says):
+    from jarvis.welcome import places
+
+    (tmp_path / "prefs").write_text(prefs)
+    monkeypatch.setattr(places, "MAC", False)
+    monkeypatch.setattr(places.Spotify, "prefs", (str(tmp_path / "prefs"),))
+    with pytest.raises(ActionError, match=says):
+        spotify_app.do(App(), "next")
+
+
+def test_a_question_of_his_stays_a_question(monkeypatch):
+    from jarvis.actions import music
+
+    monkeypatch.setattr(music, "trouble", lambda: music.NOT_ENGLISH)
+    for said, stays in (("Which playlist: A or B?", True), ("I can't find Fred on Spotify.", True), ("Spotify isn't showing me its controls just now. Try again in a minute.", False)):
+        with pytest.raises(ActionError) as e, music.explained():
+            raise ActionError(said)
+        assert (str(e.value) == said) is stays
+
+
 def test_picks_the_song_that_was_named():
     assert "Kendrick" in spotify_app.pick("Not Like Us", ROWS["rows"])
     assert "Someone" in spotify_app.pick("Not Like Us by Someone Else", ROWS["rows"])

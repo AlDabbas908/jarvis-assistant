@@ -5,6 +5,8 @@
    A lock screen (jarvis/hud/lock.py) can draw the same figure from the same numbers. */
 
 const Holo = (() => {
+  /* How hard he goes at it after so many seconds of work: all out at first, then he settles down to it. A minute of spinning is hard to look at. */
+  const effort = (s) => { const x = Math.min(1, Math.max(0, (s - 3) / 6)); return 1 - x * x * (3 - 2 * x); };
   // How each disc lies (tilt round x and y, in radians), how far forward it is, and its turning speed.
   const LAYERS = [
     { name: "core", x: 0.3, y: -0.35, z: 0.1, spin: 0.5 },
@@ -289,6 +291,6 @@ const Holo = (() => {
       if (s.foe && (foe ??= Ultron.mount(gl, compile))) foe(s.foe, reach, px, turnOf(0.3 * Math.sin(s.foe.clock * 0.6), s.foe.clock * 0.35, s.foe.clock * 0.12), s.solid);
     };
   }
-  return { LAYERS, REACH, turnOf, build, mount };
+  return { LAYERS, REACH, effort, turnOf, build, mount };
 })();
 if (typeof module !== "undefined") module.exports = Holo;

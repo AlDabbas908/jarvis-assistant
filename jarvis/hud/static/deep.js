@@ -1,7 +1,7 @@
 "use strict";
 /* What is behind him: deep space, as if the whole room were part of the hologram. Stars at many depths turn slowly round him, wherever he
    stands, and thin clouds of dust catch his light. It is his too: his voice and the beat of a song run out through the stars as rings, what
-   he hears draws in, and while he thinks the sky turns faster and the stars draw out into arcs.
+   he hears draws in, and when he sets to work the sky turns faster for a few seconds and the stars draw out into arcs.
    One canvas under everything (jarvis/hud/static/core.js draws it with him), a few times a second while nothing happens. It keeps clear of
    the words, and is out, costing nothing, in games and wherever something else has the whole window. */
 
@@ -163,7 +163,7 @@ const Deep = (() => {
   const hex = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16) || 0);
   const COLD = [[32, 74, 210], [96, 146, 255], [226, 236, 255]];  // Ultron's
 
-  /* s: how loud he is or what he hears, whether that comes in, whether he is at work, the beat, and whether nothing at all is going on */
+  /* s: how loud he is or what he hears, whether that comes in, how hard he works (0 to 1), the beat, and whether nothing at all is going on */
   function step(now, dt, s) {
     const fixed = still.matches || (!DEMO && Wall.plain), to = wanted();
     level = fixed || hud.game ? to : level + (to - level) * (1 - Math.exp(-dt * (to < level ? 3 : 1.3)));
@@ -175,7 +175,7 @@ const Deep = (() => {
     const own = core.host === "ultron" ? COLD : core.host === "friday" ? TONES.friday : core.host === "own" ? core.its : core.host === "edith" ? TONES.edith : TONES[hud.stage.colour] || TONES.gold;
     tones ??= own.map((t) => [...t]);
     tones.forEach((t, i) => t.forEach((v, k) => { t[k] = fixed ? own[i][k] : v + (own[i][k] - v) * (1 - Math.exp(-dt * 2)); }));
-    warp += ((s.busy ? 1 : 0) - warp) * (1 - Math.exp(-dt * (s.busy ? 1.4 : 0.9)));
+    warp += (s.effort - warp) * (1 - Math.exp(-dt * (s.effort > warp ? 1.4 : 0.9)));
     if (!fixed) { turned += dt * (0.0042 + 0.075 * warp + 0.012 * s.kick); spin += dt * (0.0016 + 0.012 * warp); time += dt; }
     const loud = fixed ? 0 : Math.min(1.2, Math.max(s.loud, 0.8 * s.kick));
     heard.push([now, loud]); while (heard.length > 220 || (heard.length && now - heard[0][0] > 2600)) heard.shift();

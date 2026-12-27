@@ -26,6 +26,7 @@ from urllib.parse import quote_plus
 
 from .. import keep_awake, media_edits, my_games
 from .. import later as times  # read when it is used: that module needs this package too
+from ..abilities import INSTEAD
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
 from ..conversation import about_others, earlier_lines, from_email
@@ -59,7 +60,7 @@ TOOLS = {
     "file_move": "Move, copy, delete, zip or unzip the user's files and folders, make folders, rename a folder, or sort what is in one, out of sight. Always this for anything done in File Explorer or the Finder, never use_screen, and open no folder first. target: which files or folder: these, for the ones selected in their folder or just found; or in their words, with the folder they are in, e.g. all the screenshots on my desktop, everything in this folder, the physics PDFs in my Downloads, the Petra folder on my desktop, installers in my Downloads older than a month. For new folder, where to make it (my desktop; empty for the folder that is open). text: one of these only: move; copy; new folder; delete (to the Recycle Bin; it asks first); zip; unzip; tidy (sort one folder's loose files into Documents, Pictures and so on; it shows a plan first; for organising a desktop); by month, by day, by year or by kind (into a folder for each); name (rename a folder; for files use file_job); look (say what is in a folder); size. to: for move, copy and unzip, the folder: my Documents, the Petra folder on my desktop, a new folder called Petra on my desktop (which also makes it, so no new folder step), my USB stick, the D drive, there for the one just made. For new folder, zip and name, the name, with several folders joined by +. To group files by subject, use one move for each group. It answers by itself, so leave say empty.",
     "desktop_look": "Switch the computer between dark mode and light mode, or put a picture of the user's own on their desktop as its background (wallpaper), at once and with no settings window. Not for your own display. target: dark, light, status (which it is) or background. text: for background, which picture, in their words, or this for the one selected or just found. It answers by itself, so leave say empty.",
     "saved_check": "Look on the disk and in Word, Excel and PowerPoint for whether a document is saved, where, and whether it has unsaved changes. For 'did you save it?' or 'is my essay saved?', and when the user says it was or wasn't. target: the document in their words, e.g. my TOK essay, or empty for the one just worked on. It only looks; it never saves.",
-    "open_url": "Open a web address. target: the URL.",
+    "open_url": "Open a web address. target: the URL. Never a guessed one, and never to download or install a program: own_feature with e.g. Install Chrome does that.",
     "search_web": "Search Google. target: the search words.",
     "search_youtube": "Search YouTube (for videos or songs to play). target: the search words.",
     "switch_to": "Bring an open window to the front. target: the app or window title.",
@@ -395,7 +396,13 @@ class Pending:
     detail: str = ""        # for that: what would happen, whole, where the question and `about` don't say it all
     concerns: list = field(default_factory=list)  # what seemed wrong with it and was said with the question (second_look.py)
     swap: object = None     # takes `run`, puts the newer file on in place of the one they heard about ("use the newer one"), and asks again
+    lightly: str = ""       # whether leaving it to him ("can you just do it?") is a yes too: "any", or "yes" with a yes in front. Only for what they asked for and can easily undo
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
+
+
+def _what(p: Pending) -> tuple:
+    """The whole of what is asked, to tell whether it is the very same question again."""
+    return tuple(" ".join(re.findall(r"\w+", x.lower())) for x in (p.question, p.about, p.detail))
 
 
 @cleaned
@@ -975,6 +982,7 @@ class ActionRunner:
         self.updates = None  # an Updates (updates.py), set by Brain
         self._alone = True  # the plan being run is a single step
         self._screen_left = ""  # how the last job on the screen ended, if not well: stuck, or stopped by the user
+        self.unanswered = ()  # the question that got an answer he couldn't make out, in this turn (once_more)
         self._just_missed = None  # the step that has only now failed, after a yes
         self._placed = False  # the plan being run says where sound should go
         self.workspaces = None  # a Workspaces (workspaces.py), set by Brain
@@ -1054,6 +1062,7 @@ class ActionRunner:
 
     def answer_pending(self, text: str) -> str | None:
         """Handle "yes"/"no" to the last question. None: it wasn't an answer (question dropped)."""
+        self.unanswered = ()
         if not self.awaiting():
             return self._said_twice(text)
         text = self.as_answer(text)
@@ -1078,7 +1087,7 @@ class ActionRunner:
                 self.trace.append({"tool": "email_show", "result": "ask"})
                 p.question, p.expires = "It's open on your screen. Shall I send it?", time.time() + self.confirm_seconds
                 return p.question
-        kind = "yes" if p.names and self._names_it(text, p.names) else confirm_reply(text, p.sending, p.question)
+        kind = "yes" if p.names and self._names_it(text, p.names) else confirm_reply(text, p.sending, p.question, p.lightly)
         if kind == "yes" and p.themselves and p.sending and says_send(text) and (getattr(self.outlook, "has_draft", False) or re.search(r"\b(?:e ?mail|message|text|whats ?app)\b", normalize(text))):
             p.parked = True  # "send the email" to "Shall I hand it in?": that is about the email, and the work just waits
             return None
@@ -1146,8 +1155,19 @@ class ActionRunner:
             self.changing = (p.about or (self.last_draft if p.sending else p.question)) + self._pointed_out(p)
             if p.later:
                 self.later.rewording(p.later)
+        self.unanswered = () if kind == "no" else _what(p)
         self._drop_pending()
         return None
+
+    def once_more(self, text: str) -> str | None:
+        """When the answer to a question wasn't understood, and planning it afresh only led to the very same one: he doesn't say it over and over,
+        but tells them which word will do. It is never taken for a yes: what they said may have been about something else."""
+        was, self.unanswered = self.unanswered, ()
+        p = self.pending
+        if not (was and p and self.awaiting() and _what(p) == was) or p.parked or p.needs or p.run is None:
+            return None
+        yes = "hand it in" if p.themselves and p.sending else "send it" if p.sending else "yes"
+        return f"I'm waiting for a plain word from you on this one, {self.user}: say “{yes}” and it's done, or “no” and I'll leave it."
 
     def as_answer(self, text: str) -> str:
         """ "Send it to Omar", to a message that is for Omar, as "send it". With any other name, or anything else in it, it stays as it was said."""
@@ -1428,10 +1448,11 @@ class ActionRunner:
             else:
                 self._drop_pending()
 
-    def _ask(self, question: str, run, about: str = "", sending: bool = False, leaving=None, themselves: bool = False, allow: str = "", detail: str = "", going=None) -> str:
+    def _ask(self, question: str, run, about: str = "", sending: bool = False, leaving=None, themselves: bool = False, allow: str = "", detail: str = "", going=None, lightly: str = "") -> str:
         """themselves: see Pending. leaving: for a yes that sends something to someone, a function giving whom and what (a last_moment.Leaving).
         allow: what a yes does (always_allow.KINDS), if it may be said for the user when they've asked not to be asked. Leave it out
         for a question only they can answer, and for what they didn't ask for. detail: what would happen, whole, if the rest doesn't say it.
+        lightly: see Pending. Leave it out unless they asked for this themselves, and it closes, loses, sends and buys nothing.
         going: what would be sent (a second_look.Going, or several), to be looked over first. What he says of it goes into the question, so say what this returns."""
         concerns = self.look_over(going)
         question = say_first(question, concerns)
@@ -1440,7 +1461,7 @@ class ActionRunner:
             self._lapse()
         self._leave_rest(self.pending)  # a new question takes the old one's place
         self.pending = Pending(question, run, time.time() + self.confirm_seconds, about, sending, group=self.deeds.group, leaving=leaving, themselves=themselves,
-                               allow=allow, detail=detail, plain=self._plain, concerns=concerns)
+                               allow=allow, detail=detail, plain=self._plain, concerns=concerns, lightly=lightly)
         if leaving:
             self.last_moment.get_ready()
         return question
@@ -1747,7 +1768,7 @@ class ActionRunner:
         # An email waiting for its yes isn't pushed aside for this, nor are other steps held up.
         if hog is None or self.awaiting() or not self._alone:
             return "data", said
-        return "ask", self._ask(f"{said} Shall I close {hog.label}? Anything unsaved there may be lost.", self._noting(a, lambda: self.health.close(hog)))
+        return "ask", self._ask(f"{said} Shall I close {hog.label}? Anything unsaved there may be lost.", self._noting(a, lambda: self.health.close(hog)), lightly="yes")
 
     def version_question(self, text: str) -> Action | None:
         """The action for "update yourself" and the like, with no model call."""
@@ -1776,7 +1797,7 @@ class ActionRunner:
             how = {"update": "update yourself", "setup": "run your setup"}.get(offer, "go back to your last version")
             return "data", said.replace(" Shall I update?", "").replace(" Shall I?", "").replace(" I'd be gone for a minute or so.", "") + \
                 f" Say \"{how}\" when you want it."
-        return "ask", self._ask(said, lambda: self.updates.answer(offer)[0])
+        return "ask", self._ask(said, lambda: self.updates.answer(offer)[0], lightly="any" if offer == "setup" else "")
 
     def _about_lights(self, text: str) -> list[Action] | None:
         """ "Turn off my lights", "lights back on", "make my lights blue"."""
@@ -2507,7 +2528,7 @@ class ActionRunner:
             return "data", said
         if t == "errand":
             if self.errands is None:
-                raise ActionError("Longer jobs need Claude, and it isn't set up on this PC.")
+                raise ActionError("Longer jobs need Claude, and it isn't set up on this PC. " + INSTEAD["errands"])
             try:
                 kind, said = self.errands.act(a.target, a.text, list(self.brain.history) if self.brain else ())
             except ValueError as e:
@@ -2517,7 +2538,7 @@ class ActionRunner:
             return kind, said
         if t == "mission":
             if self.missions is None:
-                raise ActionError("Mission mode needs Claude, and it isn't set up on this PC.")
+                raise ActionError("Mission mode needs Claude, and it isn't set up on this PC. " + INSTEAD["missions"])
             try:
                 return self.missions.act(a.target, a.text, list(self.brain.history) if self.brain else ())
             except ValueError as e:
@@ -2525,7 +2546,7 @@ class ActionRunner:
         if t in ("use_skill", "use_plugin"):
             theirs, one = (self.skills, "skill") if t == "use_skill" else (self.plugins, "plugin")
             if theirs is None:
-                raise ActionError("Your skills need Claude, and it isn't set up on this PC." if one == "skill" else "Your plugins are switched off in my settings.")
+                raise ActionError("Your skills need Claude, and it isn't set up on this PC. " + INSTEAD["skills"] if one == "skill" else "Your plugins are switched off in my settings.")
             try:
                 said = theirs.act(a.target, a.text)
             except ValueError as e:

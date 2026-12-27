@@ -193,6 +193,7 @@ const modelNamed = (m) => {  // "claude-opus-5-6": Claude Opus
   return maker ? `${maker === "gpt" ? "ChatGPT" : "Claude"}${kind ? ` ${kind[0].toUpperCase()}${kind.slice(1)}` : ""}` : by(m);
 };
 Object.defineProperties(Insides, Object.getOwnPropertyDescriptors({
+  named: modelNamed,
   canvas: $("insides"), box: $("insides-names"), paint: undefined, open: 0, became: 0, time: 0, view: null,
   energy: {}, held: {}, flash: {}, ring: {}, angles: Insides.WORKS.map((w, i) => i * 0.7), said: {}, queue: [], sparks: [], last: "ears", quietSince: 0, routed: false, notes: null, looked: 0, step: "",
   get up() { return this.open > 0; },

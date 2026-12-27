@@ -13,6 +13,8 @@ import time
 from .pc import ActionError
 
 EDIT, COMBO, ITEM = 50004, 50003, 50007  # UI Automation control types
+NO_SEARCH = ("Discord's search didn't open. If your Discord isn't in English, change that in its settings under Language, as I go by the English names. "
+             "Then ask me again.")
 START_SECONDS = 25  # for Discord to open from cold
 
 
@@ -63,7 +65,7 @@ class Discord:
         self._bring_up()
         self.view.wait_ready()
         self.pc.press("ctrl+k")
-        self._until(self.view.switcher_open, 3, "Discord's search didn't open.")
+        self._until(self.view.switcher_open, 3, NO_SEARCH)
         self.sleep(0.2)
         if not self.view.in_front():
             raise ActionError("Another window came to the front, so I've stopped.")

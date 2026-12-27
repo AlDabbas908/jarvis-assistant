@@ -8,7 +8,18 @@
   const nativeFetch = window.fetch.bind(window);
   const LS = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 
-  T.signedIn = () => !!(LS('userInfo') || {}).token && !!(LS('currentCurriculumProgram') || {}).id;
+  // The programme they are in (IB Diploma, MYP, American...). The site forgets which one is open on its home page, and then takes their first too.
+  const program = () => {
+    const all = (LS('userInfo') || {}).userCurriculumPrograms || [], open = LS('currentCurriculumProgram') || {};
+    const own = open.id ? { ...all.find(p => p.id === open.id), ...open } : all.find(p => p.type === 'IB_DP') || all[0] || {};  // the Diploma is the last one, for whoever has been through several
+    return { id: own.id, type: own.type || 'IB_DP' };
+  };
+  // out, parent or staff (whose questions these aren't), none (signed in, with no programme) or in.
+  T.state = () => {
+    const ui = LS('userInfo') || {};
+    return !ui.token ? 'out' : ['parent', 'staff'].includes(ui.user_type) ? ui.user_type : program().id ? 'in' : 'none';
+  };
+  T.signedIn = () => T.state() === 'in';
   T.auth = () => {
     const ui = LS('userInfo');
     let region = ui.orgRegion;
@@ -18,9 +29,9 @@
       headers: { 'content-type': 'application/json', accept: '*/*', authorization: 'Bearer ' + ui.token, 'x-tod-source': 'WEB' } };
   };
   T.me = () => {
-    const ui = LS('userInfo') || {}, cp = LS('currentCurriculumProgram') || {};
+    const ui = LS('userInfo') || {}, own = program();
     return { userId: ui.id, orgId: ui.org_id, name: [ui.first_name, ui.middle_name, ui.last_name].filter(Boolean).join(' '),
-      program: cp.id, groups: (ui.projectGroups || []).map(g => g.id) };
+      program: own.id, type: own.type, groups: own.type === 'IB_DP' ? (ui.projectGroups || []).map(g => g.id) : [] };
   };
 
   // ---- printer for the query ASTs the bundle ships (it has no query text) ----
@@ -155,7 +166,9 @@
       filters: { curriculumProgramIds: [me.program], archivalState: 'ACTIVE' },
       enabledModulesFilters: { moduleNames: ['CLASS_STREAM', 'CLASS_FLOW'], userType: 'student' } })).courses;
     const courses = all.filter(c => !c.isArchived && !c.isRemovedCourseForLoggedInUser);
-    const year = courses.flatMap(c => c.academicYears || []).find(a => a.isCurrentAcademicYear).id;
+    const years = courses.flatMap(c => c.academicYears || []), now = years.find(a => a.isCurrentAcademicYear) || years[years.length - 1];  // none is current in the summer
+    if (!now) throw new Error('NO_CLASSES');
+    const year = now.id;
     const base = { academicYearId: year, courseIds: courses.map(c => c.id), entityTypes: ['PROJECT_DEADLINE', 'STUDENT_ASSIGNMENT'],
       searchText: '', excludedAssessmentTypes: ['dp_pa', 'dp_ep'], curriculumProgramIds: [me.program], projectGroupIds: me.groups };
     return { courses, year, base };
@@ -178,7 +191,7 @@
       return (await T.ask('getCalendarEventsDataQuery', { id: me.userId, type: 'STUDENT', filters: {
         type: ['COURSE', 'PRIMARY'], academicYearId: year, calendarIds: courses.map(c => 'COURSE_CALENDAR=>' + c.id),
         contentTypes: ['ASSESSMENT', 'PROJECT_DEADLINE', 'RECURRING_MEETING', 'SCHOOL_CALENDAR'], curriculumProgramId: me.program,
-        curriculumType: 'IB_DP', startDate: want.lessonsFrom, endDate: want.eventsTo, excludedAssessmentTypes: ['dp_ep', 'dp_pa'],
+        curriculumType: me.type, startDate: want.lessonsFrom, endDate: want.eventsTo, excludedAssessmentTypes: ['dp_ep', 'dp_pa'],
         folderIds: [], projectGroupIds: me.groups, schoolCalendarTagIds: tags.map(t => t.id),
         assessmentTypes: ['fmt', 'le', 'qt', 'smt', 'worksheet'] } })).calendarEvents.map(e => {
         const i = e.item || {}, own = e.itemType === 'ASSIGNMENT';

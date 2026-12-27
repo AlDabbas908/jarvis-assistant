@@ -11,7 +11,7 @@ import time
 from difflib import SequenceMatcher
 from urllib.parse import quote
 
-from .music import _bring_forward, _in_front, _minimised, _own_playlist, _press_play, _quoted, _window, _windows, out_of_the_way
+from .music import _bring_forward, _in_front, _minimised, _own_playlist, _press_play, _quoted, _window, _windows, explained, out_of_the_way
 from .pc import ActionError
 
 # Shared by every script: finding things in the window by what they are and are called.
@@ -204,7 +204,7 @@ def _run(pc, script: str, **fill) -> dict:
 
 def do(pc, what: str, text: str = "", to: str = "") -> str:
     """One of dj.WHAT. A press brings Spotify forward by itself, so what was in front is put back there."""
-    with out_of_the_way():
+    with explained(), out_of_the_way():
         return {"shuffle": lambda: _shuffle(pc, text), "next": lambda: _next(pc), "like": lambda: _like(pc), "unlike": lambda: _unlike(pc, text), "queue": lambda: _queue(pc, text),
                 "add": lambda: _add(pc, text, to), "similar": lambda: _similar(pc)}[what]()
 

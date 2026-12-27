@@ -229,6 +229,33 @@ class AppManager:
         return said
 
     # ---------- installing ----------
+    def offer(self, name: str, why: str, after: str) -> str | None:
+        """Ask whether to install a program that something else of his needs. A yes installs the one that is certainly called that, and `after`
+        says what comes next. None when he can't install anything from where they are."""
+        if self.brain.away_speaker or self.brain.on_schedule or self.busy or not self._can():
+            return None
+        note = "Homebrew" if self.installer.mac else "winget"
+        self.card = {"title": f"To install: {name}", "text": f"{note} fetches it from its maker and checks it before it runs. A yes also accepts its licence.\n\nAfter that: {after}"}
+        if self.brain.stage:
+            self.brain.stage.put_up(**self.card)
+
+        def go():
+            return self._work(lambda: self._look_up([name]), found, f"I'm getting {name}. I'll tell you when it's there.")
+
+        def found(got: list, still: bool) -> str:
+            _, apps, exact = got[0]
+            if exact and len(apps) == 1:
+                return self._install(apps, True, after)
+            return self._offer([name], got, True) if still else self._only_found(got)
+        return self._yes_to(f"{why} Shall I install it?", go, f"Install {name}, and accept its licence", sure=False, one=True)  # not sure: they asked for something else, so "always allow" doesn't answer this one
+
+    def _can(self) -> bool:
+        try:
+            self.installer.tool()
+        except ActionError:
+            return False
+        return True
+
     def _look_up(self, names: list[str]) -> list[tuple[str, list[App], bool]]:
         """For each name: what it could be, and whether one of those is certainly called that."""
         self.installer.tool()  # without winget or Homebrew there is no point
@@ -290,31 +317,33 @@ class AppManager:
 
     def _ask(self, apps: list[App], question: str, then_open: bool, sure: bool = True) -> str:
         self._list(apps, "To install")
-        return self._yes_to(question, lambda: self._install(apps, then_open), "Install, and accept the licence of: " + "; ".join(f"{called(a)} ({a.id}, {a.where})" for a in apps), sure)
+        return self._yes_to(question, lambda: self._install(apps, then_open), "Install, and accept the licence of: " + "; ".join(f"{called(a)} ({a.id}, {a.where})" for a in apps), sure, one=len(apps) == 1)
 
-    def _yes_to(self, question: str, run, detail: str, sure: bool = True, adjust=None) -> str:
+    def _yes_to(self, question: str, run, detail: str, sure: bool = True, adjust=None, one: bool = False) -> str:
+        """one: there is only one program in it, so a yes in any words is to that."""
+        lightly = "any" if one else ""
         if sure:
-            self.hands._ask(question, run, about=ABOUT, detail=detail, allow="install")
+            self.hands._ask(question, run, about=ABOUT, detail=detail, allow="install", lightly=lightly)
         else:
-            self.hands._ask(question, run, about=ABOUT, detail=detail)
+            self.hands._ask(question, run, about=ABOUT, detail=detail, lightly=lightly)
         self.hands.pending.answer = lambda said: run if _GO.fullmatch(_flat(said)) and not self.brain.away_speaker else None
 
         def change(said: str):
-            if self.brain.away_speaker and confirm_reply(said, False, question) == "yes":
+            if self.brain.away_speaker and confirm_reply(said, False, question, lightly) == "yes":
                 return AT_IT
             if _DONT.fullmatch(_flat(said)):
                 self.hands._drop_pending()
                 return "Very well, I've left it."
             changed = adjust(said) if adjust else None
-            if changed is None and confirm_reply(said, False, question) == "yes" and not set(_bare(said).split()) <= _YES_WORDS:
+            if changed is None and not one and confirm_reply(said, False, question, lightly) == "yes" and not set(_bare(said).split()) <= _YES_WORDS:
                 return f"I'm not sure that was a yes to all of it. {question}"
             return changed
 
         self.hands.pending.adjust = change
         return question
 
-    def _install(self, apps: list[App], then_open: bool) -> str:
-        return self._run("installing", apps, self.installer.install, lambda done, still: self._installed(done, then_open and still),
+    def _install(self, apps: list[App], then_open: bool, after: str = "") -> str:
+        return self._run("installing", apps, self.installer.install, lambda done, still: self._installed(done, then_open and (still or bool(after)), after),
                          f"I'm installing {_names([called(a) for a in apps], 3)}. I'll tell you when {'it' if len(apps) == 1 else 'they'}{chr(39)}{'s' if len(apps) == 1 else 're'} there."
                          + ("" if self.installer.mac else " If Windows asks for permission, that's me."))
 
@@ -345,7 +374,7 @@ class AppManager:
             return done
         return self._work(job, finish, meanwhile)
 
-    def _installed(self, done: list[Result], then_open: bool) -> str:
+    def _installed(self, done: list[Result], then_open: bool, after: str = "") -> str:
         new = [r for r in done if r.status in (DONE, RESTART)]
         self._note("installed", new)
         said = [f"{_names([called(r.app) for r in new])} {'is' if len(new) == 1 else 'are'} installed."] if new else []
@@ -360,6 +389,8 @@ class AppManager:
                     except (ActionError, OSError) as e:
                         said.append(f"But I couldn't open {called(r.app)}: {str(e)[:120]}")
         self._outcome(done, "Installed")
+        if after and any(r.status in (DONE, THERE) for r in done):
+            said.append(after)
         return " ".join(said)
 
     def _trouble(self, done: list[Result], verb: str) -> list[str]:

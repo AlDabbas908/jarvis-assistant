@@ -645,3 +645,22 @@ def test_one_that_has_closed_is_no_other(two, open_already, monkeypatch):
     open_already()
     two.start()
     assert two.did == ["started"]
+
+
+@pytest.mark.parametrize("said", ["Okay, connect it then.", "yes please", "Sure, set it up", "connect my WhatsApp then", "go ahead"])
+def test_what_he_said_would_connect_it_is_what_it_then_means(said):
+    from jarvis.brain import Brain
+    from jarvis.config import load_config
+
+    r = runner()
+    brain = Brain(load_config(), ask=lambda *a, **k: pytest.fail("no model needed"), actions=r, claude=None)
+    assert brain._own_version(said) is None  # nothing was said about it
+    brain.history.append(("check my WhatsApp", "Your WhatsApp isn't connected, sir. Say \"run your setup\" if you'd like to add it."))
+    decision = brain.local_route(said)
+    assert brain._own_version(said).target == "setup" and decision.route == "pc" and brain._own_version("play some jazz") is None
+    brain.instant(said)
+    brain.answer(said, decision)
+    assert r.updates.calls[-1][0] == "setup"
+    brain.history.append(("check my WhatsApp", "Your WhatsApp isn't connected, sir. Say \"run your setup\" if you'd like to add it."))
+    brain.history.at -= 600
+    assert brain._own_version(said) is None  # said long after, it is about something else

@@ -89,7 +89,7 @@ times until you say something.
 ### Walk me through it
 
 “Walk me through making pancakes”, “walk me through changing a bike tyre” or, with a recipe open in a browser,
-“help me cook this step by step”. Claude reads the page or looks up sources. Say “ready” after the list, then “next”,
+“help me cook this step by step”. Claude or ChatGPT reads the page or looks up sources. Say “ready” after the list, then “next”,
 “back”, “repeat”, “how much butter?”, “how long?”, “start the timer”, “stop the timer”, “pause” or “carry on”.
 For other questions say his name first, as in “Jarvis, for six people” or “Jarvis, what can I use instead of eggs?”
 He uses US cups and keeps weights and volumes separate. After ten quiet minutes, a mute, a call, a game, a lesson or a

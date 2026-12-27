@@ -19,7 +19,8 @@ import time
 from contextlib import contextmanager
 from urllib.parse import quote
 
-from .own_chrome import ChromeError, PageError
+from . import online
+from .own_chrome import ChromeError, PageError, or_offline
 from .whatsapp_audio import VOICE, sound
 
 SITE = "https://web.whatsapp.com"
@@ -549,7 +550,9 @@ class WhatsApp:
         return ChromeError(said)
 
     def _chats(self, page):
-        """Wait for the list of chats."""
+        """Wait for the list of chats. Without internet WhatsApp shows those it had, and nothing that is new."""
+        if page.eval("navigator.onLine === false") and not online.reachable():
+            raise ChromeError(or_offline("", "I can't look at WhatsApp"))
         until, unlinked = time.time() + self.load_seconds, 0
         while time.time() < until:
             if not page.kept:
@@ -566,7 +569,7 @@ class WhatsApp:
                 if now["dialog"]:  # "What's new"
                     self._key(page, "Escape", 27)
                 return
-        raise self._odd(page, "WhatsApp didn't show your chats, so nothing was sent.")
+        raise self._odd(page, or_offline("WhatsApp didn't show your chats, so nothing was sent.", "nothing was sent"))
 
     def _search(self, page, query: str) -> list[str]:
         """What WhatsApp lists for `query`, once the list has stopped changing."""
@@ -654,7 +657,7 @@ class WhatsApp:
             wrong = wrong + 1 if now["flat"] else 0
             if wrong > 12:
                 raise ChromeError("There was something else in that WhatsApp chat's box, so I've sent nothing.")
-        raise ChromeError("WhatsApp didn't open the chat, so nothing was sent.")
+        raise ChromeError(or_offline("WhatsApp didn't open the chat, so nothing was sent.", "nothing was sent"))
 
     def _gone(self, page, text: str, before: dict, seconds: float = 0) -> str:
         """Find the message in the chat and watch how far it gets. Closing sooner could lose it."""

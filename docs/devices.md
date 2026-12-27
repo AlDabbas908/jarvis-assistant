@@ -125,6 +125,7 @@ back on the phone, out loud and in writing.
 | "Forget that photo" | Drops it at once |
 
 - A weekly timetable goes in as events that repeat. If nothing says until when, that is 12 weeks. "Undo that" takes everything off again.
+- While you wait, the page says what he is doing and for how long. Send another photo and he drops the one before for it.
 - The phone makes the photo smaller first, which leaves out where it was taken. It goes to your computer and from there to Claude, or
   ChatGPT if Claude can't answer. It is never saved: he drops it ten minutes after you last asked about it. His answer is kept
   like any other.

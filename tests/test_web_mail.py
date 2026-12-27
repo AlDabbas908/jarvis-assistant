@@ -206,6 +206,55 @@ def test_signed_out(mail, monkeypatch):
     assert opened == [(mail.site + "/mail/", True)]
 
 
+@pytest.mark.parametrize("host, out", [("login.microsoftonline.com", True), ("login.live.com", True), ("account.live.com", True), ("www.microsoft.com", True),
+                                       ("outlook.live.com", False), ("outlook.office.com", False), ("outlook.cloud.microsoft", False)])
+def test_where_he_is_signed_out(tmp_path, host, out):
+    """A personal account's email is at outlook.live.com, which is no sign-in page however slow it is."""
+    w = WebMail(OwnChrome(tmp_path, chrome="x"))
+    assert w._signed_out({"host": host, "password": False, "ready": False}) is out
+
+
+class Pages:
+    """His Chrome, for a mailbox that is only at `home`."""
+    chrome = "x"
+
+    def __init__(self, folder, home, **state):
+        self.folder, self.home, self.at, self.went, self.opened = folder, home, "", [], []
+        self.state = {"rows": [], "list": True, "ready": True, "empty": True, "password": False, "unread": 0, "lang": "en-us", **state}
+
+    def page(self, **kw):
+        import contextlib
+
+        return contextlib.nullcontext(self)
+
+    def call(self, *a, **kw): pass
+    def open(self, url, sign_in=False): self.opened.append(url)
+
+    def go(self, url):
+        self.went.append(url)
+        self.at = url.split("/")[2]
+
+    def eval(self, code):
+        here = self.at == self.home
+        return {**self.state, "host": self.at if here else "login.microsoftonline.com", "ready": here, "empty": here}
+
+
+def test_a_personal_mailbox_is_found_and_remembered(tmp_path):
+    c = Pages(tmp_path, "outlook.live.com")
+    WebMail(c, sleep=lambda s: None)._page().__enter__()
+    assert c.went == ["https://outlook.office.com/mail/", "https://outlook.live.com/mail/"] and not c.opened
+    c.went.clear()
+    WebMail(c, sleep=lambda s: None)._page("sent").__enter__()
+    assert c.went == ["https://outlook.live.com/mail/sentitems"]
+
+
+def test_a_mailbox_in_another_language_is_named(tmp_path):
+    c = Pages(tmp_path, "outlook.office.com", lang="ar", list=False)
+    with pytest.raises(ActionError, match="isn't in English"):
+        with WebMail(c, sleep=lambda s: None)._page():
+            pass
+
+
 def test_which_emails_fit():
     row = {"who": "Haddad, Sara", "address": "sara.h@school.edu", "subject": "Lab report"}
     assert fits(row, "Ms Sara") and fits(row, "sara haddad") and fits(row, "lab") and fits(row, "") and not fits(row, "sara physics")
@@ -226,3 +275,40 @@ def test_on_a_mac_email_goes_this_way(tmp_path):
         c.find_email("Sara")
     with pytest.raises(ActionError, match="need Google Chrome"):
         MacCalendar(store=object()).unread()
+
+
+def test_no_internet_is_said_as_that(monkeypatch):
+    from jarvis.own_chrome import or_offline
+
+    assert or_offline("It didn't open.", "nothing was sent") == "It didn't open."
+    monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: False)
+    assert "no internet just now, so nothing was sent" in or_offline("It didn't open.", "nothing was sent")
+
+
+def test_an_office_mailbox_that_is_signed_out_does_not_turn_into_the_personal_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(WebMail, "_until", lambda self, look, seconds: look())
+    c = Pages(tmp_path, "outlook.office.com")
+    m = WebMail(c, sleep=lambda s: None)
+    m._page().__enter__()
+    c.home = "outlook.live.com"  # the office's sign-in has run out, and there is a personal account in that browser too
+    with pytest.raises(ActionError):
+        m._page(patient=True).__enter__()
+    assert m.site.endswith("office.com") and not any("live.com" in url for url in c.went)
+    with pytest.raises(ActionError):
+        m._page().__enter__()  # now a window to sign in in is opened
+    assert c.opened == ["https://outlook.office.com/mail/"]
+    m._page().__enter__()  # and that is the account they chose there
+    assert m.site == "https://outlook.live.com"
+
+
+def test_after_a_personal_account_one_of_a_school_can_be_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(WebMail, "_until", lambda self, look, seconds: look())
+    c = Pages(tmp_path, "outlook.live.com")
+    m = WebMail(c, sleep=lambda s: None)
+    m._page().__enter__()
+    c.home = "nowhere"
+    with pytest.raises(ActionError):
+        m._page().__enter__()
+    c.home = "outlook.office.com"
+    m._page().__enter__()
+    assert m.site == "https://outlook.office.com"

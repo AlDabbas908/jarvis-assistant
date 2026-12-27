@@ -13,7 +13,7 @@ from jarvis.actions.runner import Plan
 from jarvis.brain import Brain
 from jarvis.chats import asked
 from jarvis.codex_backend import CodexError
-from jarvis.codex_server import AppServer, CodexServer
+from jarvis.codex_server import AppServer, CodexServer, ServerDown
 from jarvis.config import load_config
 from jarvis.conversation import hidden, shown
 from jarvis.convlog import ConversationLog
@@ -292,6 +292,26 @@ def test_private_requests_only_reach_the_tool_free_entry_point():
     services = Services(cfg, Model)
     assert services._send(route, WORDS, sandbox="read-only", output_schema=voice_messages.ANSWER, no_tools=True) == "ok"
     assert calls[0][0] == WORDS and calls[0][1]["output_schema"] is voice_messages.ANSWER
+
+
+def test_a_program_that_has_gone_is_started_again_for_a_private_question(tmp_path, monkeypatch):
+    class Program:
+        def __init__(self, gone):
+            self.gone, self.alive, self.closed = gone, True, False
+
+        def ask(self, prompt, **kw):
+            assert kw["no_tools"]
+            if self.gone:
+                raise ServerDown("gone")
+            return "answer"
+
+        def close(self):
+            self.alive, self.closed = False, True
+    made = [Program(True), Program(False)]
+    left = list(made)
+    monkeypatch.setattr("jarvis.codex_server.AppServer", lambda command: left.pop(0))
+    server = CodexServer(workdir=tmp_path, fallback=lambda *a, **kw: pytest.fail("exec fallback"))
+    assert server.without_tools(WORDS) == "answer" and made[0].closed and not left
 
 
 def test_no_fallback_to_tool_enabled_session(tmp_path, monkeypatch):

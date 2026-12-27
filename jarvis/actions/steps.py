@@ -135,6 +135,8 @@ def label(a) -> str:
     """ "open Word", to go inside a sentence."""
     from ..hud.stage import describe
 
+    if a.tool == "own_feature":  # the target is how it is asked for
+        return f"do “{a.target}”"
     said = _DOING.get((a.tool, a.target.strip().lower())) or describe(a)
     return said[:1].lower() + said[1:]
 

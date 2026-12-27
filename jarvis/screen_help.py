@@ -75,28 +75,11 @@ def about_screen(text: str) -> bool:
 
 
 class Eyes(WindowsScreen):
-    """Sees the monitor the user is working on. (WindowsScreen's own picture is always the main one.)"""
+    """Sees the monitor the user is working on."""
 
     def front(self) -> tuple[str, str]:
         """Title and program of the window in front."""
         return self.front_window(), self.front_program()
-
-    @staticmethod
-    def _monitor(u, window) -> tuple[int, int, int, int]:
-        import ctypes
-        from ctypes import wintypes
-
-        class Info(ctypes.Structure):
-            _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT),
-                        ("flags", wintypes.DWORD)]
-
-        u.MonitorFromWindow.restype = ctypes.c_void_p
-        info = Info(size=ctypes.sizeof(Info))
-        found = u.MonitorFromWindow(ctypes.c_void_p(window), 1)  # 1: the main one if there's no window
-        if not u.GetMonitorInfoW(ctypes.c_void_p(found), ctypes.byref(info)):
-            raise ActionError("I can't see the screen just now.")
-        r = info.monitor
-        return r.left, r.top, r.right, r.bottom
 
     @contextmanager
     def uncovered(self):

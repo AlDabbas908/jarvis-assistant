@@ -924,7 +924,7 @@ LEAVES = (
          "When a request needs a model, and a sum once a night in my self-test. It goes through your own ChatGPT account.", ("chatgpt.com",), lambda b: (b.cfg.raw.get("codex") or {}).get("enabled", True)),
     Goes("Claude (Anthropic)", "The same, when Claude is the one answering. Photos and sketches from your phone or iPad usually go here, with a past paper its mark scheme from your files, and what its camera sees while you have it open for me. For a job in the cloud: what you asked for, and the text of files you said yes to, which stay in that conversation until you delete it.", "When a request needs a model, or you want a job done in the cloud. It goes through your own Claude account.",
          ("claude.ai", "code.claude.com"), _has("services.claude")),
-    Goes("WhatsApp, Discord and Outlook", "Messages and emails you send, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "discord.com"),
+    Goes("WhatsApp, Discord and Outlook", "Messages and emails you send, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "outlook.live.com", "discord.com"),
          lambda b: bool(_at(b, "actions.messages") or _at(b, "actions.outlook"))),
     Goes("Discord", "My voice in your call, from a bot of your own, and which voice channel you are in comes back. What is said to me there goes to ChatGPT or Claude for the answer, with nothing of yours beside it. I keep none of it.",
          "From when you have me join a call until I leave it.", ("discord.com", "gateway.discord.gg"), lambda b: bool(_at(b, "discord_call") and b.discord_call.key())),

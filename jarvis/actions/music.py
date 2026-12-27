@@ -207,11 +207,51 @@ def _minimise(window: int):
     win32gui.ShowWindow(window, win32con.SW_SHOWMINNOACTIVE)
 
 
+_UNSEEN = re.compile(r"nothing started|couldn't (?:read your Spotify|find its Play|open the song's menu)|isn't showing me its controls|didn't (?:show|say)|no radio|no song on|can't change shuffle|won't turn")
+SIGNED_OUT = "Spotify looks signed out. Open it and sign in, then ask me again."
+NOT_ENGLISH = "Spotify isn't in English, and I find its buttons by their English names. In its Settings, set Language to English, start it again, then ask me once more."
+
+
+def trouble() -> str:
+    """Why nothing works in Spotify, as far as its own settings tell, in words for the user. "" if they show nothing wrong."""
+    from ..welcome.places import Spotify
+
+    app = Spotify()
+    if app.kept() and not app.signed():
+        return SIGNED_OUT
+    language = app.language() or _windows_language()
+    return NOT_ENGLISH if language and not language.lower().startswith("en") else ""
+
+
+def _windows_language() -> str:
+    """What Windows is shown in, such as "en" or "ar", which Spotify goes by unless it was told otherwise. "" if that can't be told."""
+    import ctypes
+    import locale
+
+    try:
+        return locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), "")
+    except (AttributeError, OSError):
+        return ""
+
+
+@contextmanager
+def explained():
+    """What went wrong in Spotify, said as what is behind it where that can be seen. A question of his, or a song that isn't there, stays as it is."""
+    try:
+        yield
+    except ActionError as e:
+        why = trouble() if _UNSEEN.search(str(e)) else ""
+        if why:
+            print(f"[spotify] {e}")
+            raise ActionError(why) from e
+        raise
+
+
 def play(pc, what: str, hint: bool = False) -> str:
     """Play what was asked for, leaving the user in the window they were in."""
     if not IS_WINDOWS:
         raise ActionError("I can only do that on Windows.")
-    with out_of_the_way():
+    with explained(), out_of_the_way():
         return _play(pc, what, hint)
 
 

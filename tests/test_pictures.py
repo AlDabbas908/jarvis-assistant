@@ -316,7 +316,7 @@ def test_without_claude_and_when_it_fails(shown):
 
     def broken(*a):
         raise RuntimeError("limit")
-    for find, words in ((None, "takes Claude"), (broken, "didn't get through")):
+    for find, words in ((None, "takes ChatGPT or Claude"), (broken, "couldn't look for a video")):
         p.find = find
         with pytest.raises(ActionError, match=words):
             p.act("volcanoes", "video")
@@ -371,5 +371,5 @@ def test_switched_off_and_never_haiku():
     assert pictures.make_pictures(cfg, types.SimpleNamespace()) is None
     asked = []
     claude = types.SimpleNamespace(research=lambda prompt, **k: asked.append(k["model"]) or {"videos": []})
-    pictures.make_pictures(types.SimpleNamespace(raw={"pictures": {"model": "haiku"}}), types.SimpleNamespace(claude=claude)).find("x", {})
+    pictures.make_pictures(types.SimpleNamespace(raw={"pictures": {"model": "haiku"}}), types.SimpleNamespace(web=claude)).find("x", {})
     assert asked == ["claude-sonnet"]

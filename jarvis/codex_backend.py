@@ -16,13 +16,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import online
+from . import online, working_on
 
 
 class CodexError(RuntimeError):
     """kind says what went wrong, so Jarvis can say it plainly: "timeout", "login" (signed out),
     "limit" (ChatGPT usage limit), "model" (not on this plan), "missing" (no Codex CLI), "offline" (no internet),
-    "down" (there is internet, but the service doesn't answer) or "other"."""
+    "down" (there is internet, but the service doesn't answer), "left" (the user wants no answer any more) or "other"."""
 
     service = "ChatGPT"
     begun = True      # False when the model never got as far as starting, so nothing can be half done
@@ -34,10 +34,13 @@ class CodexError(RuntimeError):
         self.kind = kind
 
 
-NO_USE = ("timeout", "login", "limit", "missing", "offline", "down")  # asking the same service once more wouldn't help
+NO_USE = ("left", "timeout", "login", "limit", "missing", "offline", "down")  # asking the same service once more wouldn't help
 # How Codex words a connection that failed. Looked for before "auth", as the address it couldn't reach may have that in it.
 _NO_CONNECTION = re.compile(r"error sending request|waiting for network|connection (?:failed|refused|reset|closed|timed out)|dns error|failed to lookup|network (?:error|is unreachable)|"
                             r"stream disconnected|os error 1(?:00\d\d|1\d)|timed out", re.I)
+
+
+NOT_WANTED = "The answer isn't wanted any more."
 
 
 def couldnt_connect(why: str) -> str:
@@ -81,6 +84,7 @@ class Patience:
             self._give_up("offline", why)
         if given_long_enough:
             self._give_up(kind, why)
+        working_on.trouble(self.service)
 
     def look(self):
         """Call it whenever nothing came for LOOK seconds. Raises once there is no use in waiting."""
@@ -166,7 +170,8 @@ def kill_tree(p: subprocess.Popen):
 def _run(args: list[str], prompt: str, *, timeout: float, env: dict) -> subprocess.CompletedProcess:
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
     try:
-        out, err = p.communicate(prompt, timeout=timeout)
+        with working_on.until_left(lambda: p.poll() is None and kill_tree(p)):
+            out, err = p.communicate(prompt, timeout=timeout)
     except BaseException:
         kill_tree(p)
         p.wait(5)
@@ -210,6 +215,8 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             proc = _run(args, prompt, timeout=timeout, env=env)
         except subprocess.TimeoutExpired as e:
             raise CodexError(f"{model} took longer than {timeout} seconds.", "timeout") from e
+        if working_on.left():
+            raise CodexError(NOT_WANTED, "left")
 
         answer = out_file.read_text(encoding="utf-8").strip() if out_file.exists() else ""
         if proc.returncode != 0 or not answer:

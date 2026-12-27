@@ -293,6 +293,17 @@ class MyVoice:
         except Exception:
             return False
 
+    def may_be_theirs(self, audio: np.ndarray) -> bool:
+        """Whether a word or two, too short to go by otherwise, can be the user's: it isn't, if it is as unlike them as another person is.
+        For "stop" in the middle of long work, which the television may say too."""
+        if not self.checking:
+            return True
+        heard = self.listening(audio, step=True)()
+        if heard.mine is not None:
+            return heard.mine
+        with self._lock:
+            return heard.short is not None and self._like(heard.short) >= LOWEST
+
     def surely(self, heard: Heard) -> bool | None:
         """For guarding the computer (guard.py), where a stranger mustn't pass: True only for what is really like the user's own requests,
         False for what is clearly someone else, None in between, for what is too short, and while he doesn't know the user's voice.

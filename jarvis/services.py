@@ -15,8 +15,8 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from . import online
-from .codex_backend import CodexError
+from . import online, working_on
+from .codex_backend import NOT_WANTED, CodexError
 from .config import Config, Route
 from .usage import Meter
 
@@ -67,10 +67,12 @@ class Answer:
 
 
 FABLE = "claude-fable"
+SOL = "gpt-6.2-sol"  # the ChatGPT model for looking things up
+LEAST = 20  # seconds: with less left than this, a look-up isn't begun again with the other one
 LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
 
 # These sort, translate or read, and do nothing for the user in a way of their own, so what the user has corrected isn't put before them.
-_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates", "discord_call"}  # the last is asked by others, who mustn't learn them
+_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates", "looked_up", "discord_call"}  # the last is asked by others, who mustn't learn them
 
 SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
 
@@ -96,6 +98,72 @@ def asked_for(text: str) -> tuple[str, str]:
     return _named(m), rest
 
 
+class Web:
+    """Looking things up in the background for some minutes (research.py and others), by whichever of the two is there: with one plan alone it is that one."""
+
+    def __init__(self, services: "Services"):
+        self.services = services
+        self.on = ""  # the one that did the last
+
+    def _there(self) -> dict:
+        """What can do it, by service, Claude first as it reads more of each page."""
+        s = self.services
+        found = {CLAUDE: s.claude, CHATGPT: s._codex() if s.chatgpt else None}
+        return {name: it for name, it in found.items() if hasattr(it, "research")}
+
+    def plan(self) -> str:
+        """The one the next look-up would use, by name."""
+        return next(iter(self._order(self._there())), CLAUDE)
+
+    def _order(self, there: dict) -> list[str]:
+        s, now = self.services, time.time()
+        rested = [n for n in there if s._resting.get((n, ""), 0) <= now] or list(there)
+        if s.only in rested:
+            return [s.only, *(n for n in rested if n != s.only)]
+        return sorted(rested, key=lambda n: s.used(n) >= s.switch_at)
+
+    def resets_at(self) -> float | None:
+        """When one of those that can do it has some of its plan again. None if that isn't known."""
+        return min((at for n in self._there() if (at := self.services.resets_at(n))), default=None)
+
+    def used(self, model: str = "") -> float:
+        name = self.plan()
+        return self.services.used(name, model if name == CLAUDE else SOL)
+
+    def research(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, on_message=None, on_start=None) -> dict:
+        """model: Claude's. For the other it is SOL, or LUNA while the plan won't have that."""
+        s, there = self.services, self._there()
+        left, ends = self._order(there), time.time() + timeout
+        light, tries = s._resting.get((CHATGPT, SOL), 0) > time.time(), 0
+        while left:
+            name = left.pop(0)
+            named = model if name == CLAUDE else LUNA if light else SOL
+            if tries and (fresh := getattr(on_message, "fresh", None)):
+                fresh()  # what the first one looked up doesn't count for the next
+            tries += 1
+            try:
+                got = there[name].research(prompt, model=named, effort=effort, schema=schema, timeout=max(1.0, ends - time.time()), on_message=on_message, on_start=on_start)
+            except CodexError as e:
+                e.service = name  # whose plan or sign-in it was, for what he says of it
+                s._failed(Route("research", "", named, effort, service=name), e)
+                if name == CHATGPT and e.kind == "model" and not light:
+                    left.append(CHATGPT)  # the free plan has a lighter one only
+                    light = True
+                if not left or e.kind not in _REST or ends - time.time() < LEAST:
+                    raise
+                print(f"  -> {name} couldn't look it up ({e.kind}), asking {left[0]}")
+            else:
+                self.on = name
+                s._worked(name)
+                return got
+        raise CodexError("Neither ChatGPT nor Claude is here to look it up.", "missing")
+
+    def __call__(self, prompt: str, *, model: str, effort: str, output_schema: dict) -> str:
+        """The same two, without the web or any other tool: an answer in JSON to what came of it."""
+        ask = self.services.ask_fn({"claude": {"model": model, "effort": effort}, "prefer": "claude"}, "looked_up")
+        return ask(prompt, model=SOL, effort=effort, sandbox="read-only", no_tools=True, output_schema=output_schema)
+
+
 class Services:
     def __init__(self, cfg: Config, codex, claude=None):
         """codex: a function returning the ChatGPT ask function; claude: a ClaudeCode, or None if off."""
@@ -117,6 +185,12 @@ class Services:
         self.taste = lambda: ""  # how the user likes things written (taste.py), for the prompts of the routes in `writes`. Set by Brain
         self.writes: set[str] = set()
         self.on_usage = lambda: None  # called once the usage has been read, as that can change which one is picked
+
+    @property
+    def web(self) -> Web | None:
+        """What looks things up in the background, or None when neither of the two can."""
+        web = Web(self)
+        return web if web._there() else None
 
     # --- choosing ------------------------------------------------------------
     def options(self, route: Route) -> dict[str, Route]:
@@ -272,6 +346,8 @@ class Services:
 
     def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, **kw) -> Answer:
         """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
+        if working_on.left():
+            raise CodexError(NOT_WANTED, "left")
         if self.still_offline():
             raise CodexError("There is no internet connection.", "offline")
         if route.name not in _NO_RULES:
@@ -288,6 +364,8 @@ class Services:
             self._refresh_if_old()
             return Answer(text, chosen)
         except CodexError as e:
+            if working_on.left():  # nothing is wrong with the service, and the other one isn't wanted either
+                raise
             self._failed(chosen, e)
             options = self.options(route)
             other = next((r for s, r in options.items() if s != chosen.service), None)
@@ -301,6 +379,7 @@ class Services:
             on_plan = other.service == chosen.service
             why = f"{chosen.model if on_plan else chosen.service} failed ({e.kind})"
             print(f"  -> {why}, asking {other.model if on_plan else other.service} instead")
+            working_on.say(f"{chosen.service} isn't answering. Asking {'a lighter model' if on_plan else other.service} instead")
             # They asked for one by name, so say that the other is answering. (Not inside a JSON reply.)
             note = f"{asked} isn't available, so I asked {other.service}. " if asked and not on_plan and "output_schema" not in kw else ""
             stream = on_text if on_text and self.can_stream(other) else None

@@ -307,7 +307,7 @@ Their request: <<<{self.request}>>>
 
     def _look_up(self, brief: str) -> tuple[str, list[dict]]:
         if self.m.look_up_ is None:
-            self.missing.append("I couldn't look anything up, as I need Claude for that, so it rests on what I know. Check anything that may have changed.")
+            self.missing.append("I couldn't look anything up, as neither ChatGPT nor Claude can do that for me just now, so it rests on what I know. Check anything that may have changed.")
             return "", []
         self.progress("looking things up")
         where = self.m.where()

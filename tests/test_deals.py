@@ -262,10 +262,10 @@ def test_the_planner_has_it_only_when_it_is_on():
 
 def test_from_the_settings(tmp_path):
     asked = []
-    claude = SimpleNamespace(research=lambda prompt, **kw: asked.append(kw) or found())
+    claude = SimpleNamespace(research=lambda prompt, **kw: asked.append(kw) or found(), plan=lambda: "Claude")
     cfg = SimpleNamespace(raw={"deals": {"model": "haiku"}}, codex={}, path=lambda p: tmp_path)
     weather = SimpleNamespace(home=lambda: {"country": "JO"})
-    d = make_deals(cfg, SimpleNamespace(claude=claude, used=lambda *a: 0), weather)
+    d = make_deals(cfg, SimpleNamespace(web=claude, used=lambda *a: 0), weather)
     d.ask("x", None, None)
     assert asked[0]["model"] == "claude-sonnet" and d.where() == "Jordan"  # never Haiku
     cfg.raw["deals"] = {"enabled": False}

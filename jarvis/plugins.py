@@ -37,6 +37,9 @@ _NO_START = re.compile(r"(?:no|nope|nah|don't|do not|stop|cancel (?:it|that)|lea
 _PLAIN_NO = re.compile(r"(?:no|nope|nah|don't|do not|stop|cancel (?:it|that)|leave it)(?:[, ]+(?:thanks|thank you|sir|please|don't|do not|do it|it|that|jarvis))*", re.I)
 
 
+_ONLY_THERE = re.compile(r"(?:check|look (?:in|at|through)|search|read|find\b.{1,80}? (?:in|on|from)|what(?:'s| is) (?:new )?(?:in|on)|anything (?:new )?(?:in|on)) my (gmail|google (drive|calendar))\b", re.I)
+
+
 class Plugins(Skills):
     NAME, NOUN = "plugins", "the plugins' jobs"
     ONE, SERVICE, SAYS = "plugin", CHATGPT, SAYS
@@ -222,6 +225,13 @@ class Plugins(Skills):
             return "The user has ChatGPT plugins, for apps connected to their ChatGPT and more."
         own = [spoken(n) for n in self.own() if n not in self.apps()]
         return f"The user's ChatGPT plugins, for apps connected to it: {', '.join(spoken(n) for n in self.apps())}." + (f" Their own ones: {', '.join(own)}." if own else "")
+
+
+def needs_chatgpt(text: str) -> str:
+    """The app that only ChatGPT's plugins reach which a request is about, "Gmail" of "check my Gmail", for whoever has only Claude. Else ""."""
+    said = sk._tidy(text)
+    found = _ONLY_THERE.search(said)
+    return "" if not found or Plugins.SAYS.NOT_A_JOB.match(said) else "Gmail" if found[1].lower() == "gmail" else "Google " + found[2].title()
 
 
 def make_plugins(cfg, services, opener=None, highlighted=lambda: "") -> Plugins | None:

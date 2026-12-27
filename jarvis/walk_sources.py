@@ -7,6 +7,7 @@ import re
 
 from . import pictures, research
 from .conversation import unkept
+from .page_look import Trouble
 from .walk_plan import CALL, SCHEMA, Invalid, Problem, address, checked, plain, refusal, warnings
 
 
@@ -86,8 +87,9 @@ def _read(front):
 
 
 class Sources:
-    def __init__(self, claude, front, model="sonnet"):
-        self.claude, self.front = claude, front
+    def __init__(self, claude, front, model="sonnet", pages=None):
+        """claude: services.Web, or a ClaudeCode. pages: a Looker (page_look.py), for the pages whose words it doesn't pass on, as ChatGPT doesn't."""
+        self.claude, self.front, self.pages = claude, front, pages
         self.model = "claude-opus" if model in ("opus", "claude-opus") else "claude-sonnet"
 
     def _ask(self, prompt, schema):
@@ -205,9 +207,17 @@ class Sources:
                     if url and (body := _page_text(part.get("content")).strip()):
                         read[url] = body[:60000]
 
-        prompt = RULES + "\nSearch the web, then read the actual pages using WebFetch. Prefer authoritative sources. Use a coherent set " \
+        seen.fresh = follow.fresh
+        prompt = RULES + "\nSearch the web, then open and read the actual pages (with WebFetch if you have it). Prefer authoritative sources. Use a coherent set " \
                  "of quantities from one recipe. Cite only pages you read, using their exact fetched addresses. Task: " + json.dumps(topic)
         plan = self.claude.research(prompt, model=self.model, effort="medium", schema=SCHEMA, timeout=150, on_message=seen, on_start=on_start)
+        for s in research.confirmed(plan.get("sources"), links)[:5] if self.pages and isinstance(plan, dict) else ():
+            if s["url"] and address(s["url"]) and s["url"] not in read:
+                try:
+                    if body := "\n".join(self.pages.look(s["url"]).lines).strip():
+                        read[s["url"]] = body[:60000]
+                except Trouble:
+                    pass  # it won't be read by a program, so it can't be checked against either, and isn't cited
         return self._finish(plan, topic, links=links, read=read)
 
     def advise(self, question, context):

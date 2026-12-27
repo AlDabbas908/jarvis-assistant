@@ -209,7 +209,7 @@ class ScamCheck(Research):
     NAME, NOUN, START = "scams", "the scam check", {"searches": 0, "pages": 0}
 
     def __init__(self, ask, *, judge=None, registers=None, site=of_site, today=lambda: datetime.now(timezone.utc), **kw):
-        """ask: Claude searching the web, or None. judge(prompt, schema): a model's answer as JSON, with no tools."""
+        """ask: Claude or ChatGPT searching the web, or None. judge(prompt, schema): a model's answer as JSON, with no tools."""
         super().__init__(ask, **kw)
         self.judge, self.registers, self._of_site, self.today = judge, registers or Registers(), site, today
         # what is in front of the user, set by Brain. Each gives "" or None when there is none
@@ -451,7 +451,7 @@ class ScamCheck(Research):
         known = _known(name)
         said = f"{title(known)} is a real company, {self.user}, and its own site is {HOMES[known][0]}. Anything else that uses the name may not be theirs." if known else ""
         more = self._begin({"topic": name, "kind": "name", "site": HOMES[known][0] if known else "", "level": "real" if known else "unknown", "new": False})
-        return " ".join(x for x in (said, more) if x) or f"I use Claude to look companies up, {self.user}, and it isn't set up on this computer. Open its page and ask me there, and I'll check the address."
+        return " ".join(x for x in (said, more) if x) or f"I use ChatGPT or Claude to look companies up, {self.user}, and neither can do that on this computer just now. Open its page and ask me there, and I'll check the address."
 
     # ---------- what is said ----------
     def _say(self, kind: str, level: str, signs: list[Sign], name: str, note: str = "", real: str = "") -> str:
@@ -496,7 +496,7 @@ class ScamCheck(Research):
             today, used = sum(j["asked"][:10] == self.now().date().isoformat() for j in self.jobs), 0 if anyway else self.used()
             if not anyway and (used >= self.plan_limit or today >= self.per_day):
                 self._offered, self._later = (asked["topic"], time.monotonic()), asked
-                why = f"{used:.0f} percent of your Claude allowance is used already" if used >= self.plan_limit else f"I've looked up {_count(today, 'site')} today already"
+                why = f"{used:.0f} percent of your {self.plan()} allowance is used already" if used >= self.plan_limit else f"I've looked up {_count(today, 'site')} today already"
                 return f"I could look up what others say about it, but {why}. Shall I do it anyway?"
             self.jobs.append({**asked, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0})
             self._save()
@@ -513,7 +513,7 @@ class ScamCheck(Research):
             if untold:
                 return self._tell(untold)
             if job and job.get("put_off"):
-                return f"Your Claude plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
+                return f"Your {self._whose(job)} plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
             if job:
                 return f"I'm still {self._subject(job)}, {self.user}."
             last = next((j for j in reversed(self.jobs) if j["state"] == "done" and self._age(j) < RECENT), None)
@@ -579,8 +579,8 @@ Today is {self.now().strftime('%d %B %Y').lstrip('0')}.{f' They are in {where}.'
         job["told"] = True
         self._save()
         if job["state"] == "failed":
-            why = {"limit": "your Claude plan's limit was reached", "login": "I've been signed out of Claude", "timeout": f"it took longer than {self.minutes} minutes", "too_much": "it was turning into far too much reading",
-                   "closed": "I was closed before it was done", "missing": "I can't find Claude on this computer"}.get(job.get("why"), "something went wrong on the way")
+            why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes", "too_much": "it was turning into far too much reading",
+                   "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
             return f"I couldn't find out what others say about {job['topic']}, {self.user}: {why}. So I still can't vouch for it. Say try the scam check again for another go."
         self.card = self._as_card(job)
         return f"About {job['topic']}, {self.user}. {job['answer']}"
@@ -655,7 +655,7 @@ def make_scam_check(cfg, services, weather=None, opener=None) -> ScamCheck | Non
     from .config import Route
 
     section = {"model": "gpt-6.2-sol", "effort": "low", "claude": {"model": "sonnet", "effort": "low"}, "prefer": "claude", **c}
-    claude, own = section.get("claude") or {}, services.claude
+    claude, web = section.get("claude") or {}, services.web
     model = str(claude.get("model") or "sonnet").lower()
     model = "claude-sonnet" if "haiku" in model else model if model.startswith("claude-") else f"claude-{model}"  # Sonnet and up only
     fn, minutes = services.ask_fn(section, "scam_check"), int(c.get("minutes", MINUTES))
@@ -665,11 +665,12 @@ def make_scam_check(cfg, services, weather=None, opener=None) -> ScamCheck | Non
         return fn(prompt_, model=str(section["model"]), effort=str(section["effort"]), sandbox="read-only", output_schema=schema, no_tools=True)
 
     def ask(prompt_, on_message, on_start):
-        return own.research(prompt_, model=model, effort="medium", schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
+        return web.research(prompt_, model=model, effort="medium", schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
 
     def where() -> str:
         return str((getattr(weather, "_place", None) or {}).get("country") or "")  # only what is known already
-    it = ScamCheck(ask if hasattr(own, "research") else None, judge=judge, path=workspace / ".jarvis_scam_checks.json", folder=workspace / "scam checks", user=cfg.raw.get("user_name", "sir"), minutes=minutes, lookups=LOOKUPS,
-                   per_day=int(c.get("per_day", PER_DAY)), used=lambda: services.used("Claude", model), where=where, opener=opener, quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), model=model, effort="medium")
+    it = ScamCheck(ask if web else None, judge=judge, path=workspace / ".jarvis_scam_checks.json", folder=workspace / "scam checks", user=cfg.raw.get("user_name", "sir"), minutes=minutes, lookups=LOOKUPS,
+                   per_day=int(c.get("per_day", PER_DAY)), used=(lambda: web.used(model)) if web else (lambda: 0.0), where=where, opener=opener, quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), model=model, effort="medium")
+    it.plan = web.plan if web else it.plan
     it.route = Route("scam_check", "", str(section["model"]), str(section["effort"]), ack=ACK, claude_model=str(claude.get("model", "")), claude_effort=str(claude.get("effort", "low")), prefer=str(section["prefer"]))
     return it

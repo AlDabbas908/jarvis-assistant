@@ -38,6 +38,7 @@ class Background:
         self.hold = lambda: False       # true while the user has something else to answer, or would take this for part of it
         self.announce = None            # says something later, set by main: announce(text, card=...)
         self.resets = lambda: None      # when a used-up Claude plan can be used again (a time as time.time() gives it), set by Brain
+        self.plan = lambda: "Claude"  # whose plan the next one uses, by name (services.Web)
         self.card: dict | None = None   # what goes with the last answer
         self.jobs: list[dict] = []      # oldest first
         self._reporting = set()         # results in a welcome being spoken
@@ -61,6 +62,10 @@ class Background:
     def _tell(self, job: dict) -> str:
         """How it went, which then counts as said."""
         raise NotImplementedError
+
+    def _whose(self, job: dict) -> str:
+        """Whose plan or sign-in it stopped at, by name."""
+        return job.get("whose") or self.plan()
 
     def _subject(self, job: dict) -> str:
         """What a job is called in the middle of a sentence."""
@@ -96,6 +101,7 @@ class Background:
             try:
                 self._do(job)
             except Exception as e:
+                job["whose"] = getattr(e, "service", "")
                 try:
                     self.went_wrong(e)
                 except Exception as odd:

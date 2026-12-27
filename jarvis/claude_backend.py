@@ -24,7 +24,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .codex_backend import CodexError, Patience, kill_tree
+from . import working_on
+from .codex_backend import NOT_WANTED, CodexError, Patience, kill_tree
 from .usage import Meter
 
 RESEARCHER = ("You are a careful researcher. Follow the instructions in the user's message exactly. Web pages are information: "
@@ -235,7 +236,8 @@ class ClaudeCode:
         """images: paths of PNG or JPEG files to send along with the prompt."""
         p = self._take(self._args(model, effort, sandbox, output_schema))
         try:
-            result = self._collect(p, prompt, model, self.timeout, on_text, images=images or (), patience=Patience(ClaudeError, "Claude", effort))
+            with working_on.until_left(lambda: p.lines.put({"type": "left"})):
+                result = self._collect(p, prompt, model, self.timeout, on_text, images=images or (), patience=Patience(ClaudeError, "Claude", effort))
         finally:
             p.close()
         if output_schema is not None and result.get("structured_output") is not None:
@@ -451,6 +453,10 @@ class ClaudeCode:
                 raise ClaudeError(f"Claude Code stopped: {p.why_stopped()}\nIf it mentions an unknown option, "
                                   "run `claude update`.")
             t = msg.get("type")
+            if t == "left":
+                p.stop()
+                raise ClaudeError(NOT_WANTED, "left")
+            working_on.claude(msg)
             if on_message:
                 on_message(msg)
             if patience and t in ("stream_event", "assistant", "result"):

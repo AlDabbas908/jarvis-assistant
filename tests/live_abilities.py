@@ -108,7 +108,8 @@ def tried(job, folder: Path, monkeypatch) -> tuple[bool, str]:
             else:
                 from jarvis.codex_server import CodexServer
 
-                jarvis.services._codex = CodexServer(workdir=folder, command=jarvis.cfg.codex.get("command", "codex"), timeout=120)
+                server = CodexServer(workdir=folder, command=jarvis.cfg.codex.get("command", "codex"), timeout=120)
+                jarvis.services._codex = lambda: server
                 jarvis.services.only = "ChatGPT"
             jarvis.services.claude.with_connectors = lambda *a, **k: (_ for _ in ()).throw(CodexError("the user's own Spotify isn't touched here"))
             jarvis.memory.learn = None
@@ -122,7 +123,7 @@ def tried(job, folder: Path, monkeypatch) -> tuple[bool, str]:
                     jarvis.cfg.raw["heavens"] = {"enabled": False}
             if kind == "checked":
                 done = jarvis.asked_for(said, key)
-                right = bool(done) is wanted
+                right = (key in done) is wanted  # another wording in its place is a harmless one (abilities.may_say)
                 return right, f"{'right' if right else 'WRONG'} [checked] {said}\n    {key} -> {done} | {time.monotonic() - began:.0f} s"
             entry = respond(jarvis, Quiet(), said)
     except Exception as e:

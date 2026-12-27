@@ -62,6 +62,8 @@ def close_old() -> bool:
 
 class MacScreen:
     sees_his_own = False
+    origin = (0, 0)  # where the screen in use is among them all, as it was at the last picture
+    monitors = 1
     _presses = None
 
     def prepare(self):
@@ -74,20 +76,37 @@ class MacScreen:
         self.clear()
 
     def clear(self):
-        main = next(s["full"] for s in native.screens() if s["main"])
+        self._put_away(next(s["full"] for s in native.screens() if s["main"]))
+
+    @staticmethod
+    def _put_away(full):
+        """Minimise his own display if it is on this screen."""
         for window, _ in hud_windows():
             x, y = native.rect_of(window)[:2]
-            if main[0] <= x < main[2] and main[1] <= y < main[3] and native.set_flag(window, "AXMinimized", True):
+            if full[0] <= x < full[2] and full[1] <= y < full[3] and not native.get(window, "AXMinimized") and native.set_flag(window, "AXMinimized", True):
                 time.sleep(0.6)
 
     def capture(self, path: Path, max_width: int):
         """Returns the picture's size, and the screen's in the points the mouse goes by."""
-        img = _picture(path, "-m")
-        full = next(s["full"] for s in native.screens() if s["main"])
+        full = self._in_use()
+        self.origin = full[:2]
+        if self.monitors > 1:
+            self._put_away(full)
+        img = _picture(path, f"-R{full[0]},{full[1]},{full[2] - full[0]},{full[3] - full[1]}")
         if img.width > max_width:
             img = img.resize((max_width, round(img.height * max_width / img.width)))
         img.save(path)
         return img.size, (full[2] - full[0], full[3] - full[1])
+
+    def _in_use(self) -> tuple[int, int, int, int]:
+        """The screen with the window in front, or the main one if that is Jarvis's own display."""
+        screens, w = native.screens(), self._front()
+        self.monitors = len(screens)
+        main = next(s["full"] for s in screens if s["main"])
+        if not w or is_display(w["title"]):
+            return main
+        x, y = (w["rect"][0] + w["rect"][2]) // 2, (w["rect"][1] + w["rect"][3]) // 2
+        return next((s["full"] for s in screens if s["full"][0] <= x < s["full"][2] and s["full"][1] <= y < s["full"][3]), main)
 
     def pointer(self) -> tuple[int, int]:
         return native.pointer()
@@ -125,12 +144,16 @@ class MacScreen:
         native.mouse(kind, x, y)
         time.sleep(0.05)
 
-    def click(self, x: int, y: int, button: str = "left", times: int = 1):
+    def hover(self, x: int, y: int):
+        self._move(x, y)
+        time.sleep(0.3)  # what shows under it takes a moment
+
+    def click(self, x: int, y: int, button: str = "left", times: int = 1, held: tuple = ()):
         down, up, which = self.DOWN_UP[button]
         self._move(x, y)
         for n in range(1, times + 1):
-            native.mouse(down, x, y, which, n)
-            native.mouse(up, x, y, which, n)
+            native.mouse(down, x, y, which, n, *([held] if held else []))
+            native.mouse(up, x, y, which, n, *([held] if held else []))
             time.sleep(0.05)
 
     def drag(self, x: int, y: int, x2: int, y2: int):

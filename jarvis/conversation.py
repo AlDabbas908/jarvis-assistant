@@ -69,12 +69,14 @@ class Conversation(deque):
     """A deque of (what the user said, what Jarvis answered)."""
 
     def __init__(self, maxlen: int):
+        self.at = float("-inf")
         super().__init__(maxlen=max(1, maxlen))
         self.clock = time.time
         self._whole = ("", "")
         self._earlier: deque[tuple[float, str]] = deque(maxlen=KEEP_WORDS)
 
     def append(self, exchange: tuple[str, str]):
+        self.at = time.monotonic()  # when the last was said
         if len(self) == self.maxlen:
             said = self[0][0]
             if said and not said.startswith("("):  # "(a timer came due)" wasn't said by anyone

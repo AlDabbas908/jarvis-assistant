@@ -30,19 +30,21 @@ function patience(ms) {
   return it;
 }
 const LOOKING = 10e3, SILENT = 20e3, SENDING = 120e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
-const LOST = "I can't be reached. Check that Tailscale is on here, and that your computer is on.";
+const LOST = "I can't be reached. Check that Tailscale is on here, and that your computer is on and awake.";
 
 async function ask(body, by, two = false) {  // two: recorded while he interpreted, so it is never a request
   day.show(false);
   if (document.body.dataset.follow === "left") delete document.body.dataset.follow;  // wanted here after all
   const turn = ++now.asked;
   now.by = by; following = true; player.stop(); show("thinking");
+  now.since = Date.now(); now.doing = ""; now.photo = now.stops = false;  // a new one may be asked while he is still at the last
   let done = false, spoken = "", got = null, goes = null;  // goes: the episode that he is to play now, or go on with
   const on = episode.ask();
   const sees = seeing() && !two ? vision.asked(body) : null, drawn = !sees && !two && shot.drawn, photos = sees || two ? [] : shot.take(), figures = addPhotos(photos), bare = photos.map((p) => p.slice(p.indexOf(",") + 1));
   sketch.asks(sees || photos.length, drawn);
   if (sees) body = { photo: sees.photo, live: true, ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
   const wait = patience(sees || bare.length ? SENDING : body instanceof ArrayBuffer ? 2 * SILENT : SILENT);  // photos take a while to get there
+  if (bare.length) { now.photo = true; now.doing = `Sending your ${drawn ? "sketch" : bare.length > 1 ? "photos" : "photo"}`; thinking(); }
   if (bare.length) body = { photo: bare.length > 1 ? bare : bare[0], ...(drawn ? { sketch: true } : {}), ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
   try {
     got = await call("/api/say", body, { signal: wait.signal, headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } });
@@ -74,6 +76,8 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
         if (e.episode) goes = e.episode;
         if (e.between) setTwo(e.between);
         if (turn !== now.asked) continue;  // something else was asked meanwhile: his words still count, his voice doesn't
+        if (e.state) now.stops = !!e.stop;
+        if (e.doing) { now.doing = e.doing; if (now.state === "thinking") thinking(); }
         if (e.partial !== undefined) growing(e.partial);
         if (e.sound) player.add(e.sound, e.rate);
       }
@@ -234,13 +238,23 @@ function setTwo(codes) {
 
 /* ---------- what is on the page ---------- */
 const FOLLOW = { here: ["I'm here. Tap me and carry on", "I'm here. Carry on below"], left: ["I'm back on your computer. Tap to talk here", "I'm back on your computer. You can still type here"] };
+/* What he is doing while they wait (with a photo from the start, as sending it can take a while) and, after a few seconds, for how long and, where it does, that a tap stops him. */
+function thinking() {
+  const s = now.since ? Math.floor((Date.now() - now.since) / 1000) : 0, at = $("state"), what = s < 4 && !now.photo ? "One moment" : now.doing || "Still thinking";
+  if (at.firstChild?.data !== what || !at.lastElementChild) at.innerHTML = "", at.append(what, Object.assign(document.createElement("small"), { ariaHidden: "true" }));  // a screen reader hears what he does, not every second of it
+  at.lastElementChild.textContent = s < 4 ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${s < 8 || !now.stops ? "" : `. Tap ${HER() ? "her" : "him"} to stop`}`;
+}
+const HER = () => ["friday", "edith"].includes(document.body.dataset.character);
+setInterval(() => { if (now.state === "thinking" && !document.hidden) thinking(); }, 1000);
 function show(state) {
+  if (state !== "thinking") { now.since = 0; now.doing = ""; } else if (now.state !== "thinking") now.since = Date.now();
   now.state = document.body.dataset.state = state;
-  $("state").textContent = { ready: now.note || (now.two.length ? "Tap him when one of you talks" : seeing() ? vision.hint : !shot.pics.length && FOLLOW[document.body.dataset.follow]?.[now.hears ? 0 : 1] || (shot.pics.length ? now.hears ? `Tap him and ask about ${shot.pics.length > 1 ? "them" : "it"}` : `Ask about ${shot.pics.length > 1 ? "them" : "it"} below` : now.hears ? "Tap him and talk" : "Type to him below")), listening: now.two.length ? "Listening to you both" : "I'm listening. Tap when you're done", thinking: "One moment", speaking: "Tap to interrupt", lost: LOST, waking: "" }[state];
+  $("state").textContent = { ready: now.note || (now.two.length ? "Tap him when one of you talks" : seeing() ? vision.hint : !shot.pics.length && FOLLOW[document.body.dataset.follow]?.[now.hears ? 0 : 1] || (shot.pics.length ? now.hears ? `Tap him and ask about ${shot.pics.length > 1 ? "them" : "it"}` : `Ask about ${shot.pics.length > 1 ? "them" : "it"} below` : now.hears ? "Tap him and talk" : "Type to him below")), listening: now.two.length ? "Listening to you both" : "I'm listening. Tap when you're done", thinking: "", speaking: "Tap to interrupt", lost: LOST, waking: "" }[state];
   if (state === "ready" && document.body.classList.contains("house") && !now.note && !now.two.length && !seeing() && !shot.pics.length) $("state").textContent = now.hears ? "House party. Tap him and talk" : "House party. Type to him below";
-  const her = ["friday", "edith"].includes(document.body.dataset.character);
+  if (state === "thinking") thinking();
+  const her = HER();
   if (her) $("state").textContent = $("state").textContent.replace(/\bTap him\b/, "Tap her");
-  $("core-does").textContent = { listening: "Done talking", speaking: `Stop ${her ? "her" : "him"} and talk` }[state] || `Talk to ${document.body.dataset.character === "friday" ? "Friday" : document.body.dataset.character === "edith" ? "Edith" : document.body.dataset.character === "own" && him.own ? him.own.name : "Jarvis"}`;
+  $("core-does").textContent = { listening: "Done talking", speaking: `Stop ${her ? "her" : "him"} and talk`, thinking: `Stop ${her ? "her" : "him"}` }[state] || `Talk to ${document.body.dataset.character === "friday" ? "Friday" : document.body.dataset.character === "edith" ? "Edith" : document.body.dataset.character === "own" && him.own ? him.own.name : "Jarvis"}`;
   now.note = "";
 }
 const said = $("said");
@@ -855,7 +869,8 @@ function draw(ms) {
   Object.assign(canvas.style, { width: `${him.r * 2 * reach}px`, height: `${him.r * 2 * reach}px`, left: `${him.at[0] - him.r * reach}px`, top: `${him.at[1] - him.r * reach}px` });
   const voice = Math.min(1, player.loud() * 5.5), hear = st === "listening", busy = st === "thinking", breath = still.matches ? 0 : Math.sin(t * Math.PI * 2 / 5), bump = (t * 7.2) % 40;
   him.heard.unshift(Math.max(voice, hear ? Math.min(1, now.level * 9) : 0)); him.heard.length = 32;
-  him.pace = ease(him.pace, busy ? 5 : voice ? 1.7 : st === "lost" ? 0.3 : 1, 2); him.chill = ease(him.chill, hear ? 1 : 0, 6); him.restless = ease(him.restless, busy ? 1 : 0, 4);
+  const effort = busy && now.since ? Holo.effort((Date.now() - now.since) / 1000) : 1;  // the longer it takes, the calmer he is
+  him.pace = ease(him.pace, busy ? 1.4 + 3.6 * effort : voice ? 1.7 : st === "lost" ? 0.3 : 1, 2); him.chill = ease(him.chill, hear ? 1 : 0, 6); him.restless = ease(him.restless, busy ? 0.35 + 0.65 * effort : 0, 4);
   const edith = document.body.dataset.character === "edith", own = document.body.dataset.character === "own" && him.own && him.its;
   const want = st === "lost" ? FAIL : document.body.dataset.character === "ultron" ? ICE : document.body.dataset.character === "friday" ? ORCHID : edith ? GREEN : own ? him.its : busy ? WORK : GOLD, dim = st === "lost" ? 0.45 : st === "ready" && document.body.dataset.follow === "left" ? 0.3 : 1;
   him.tones.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, want[i][k] * dim, 4); }));

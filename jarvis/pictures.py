@@ -6,7 +6,7 @@ They are a card like any other (hud/stage.py), so he stands beside it and nothin
 Where they come from, and what keeps them decent:
 - Pictures: the subject's own Wikipedia article, the photographs Wikimedia Commons has marked as showing it, and when those are few
   Openverse, the search of freely licensed pictures. All have an official way in for programs (Openverse's is ten searches a day), unlike Google's and Bing's picture searches, which ask programs to stay out. Openverse leaves out what is marked as mature.
-- Videos: YouTube's search asks programs to stay out too, so Claude searches the web for one. Only an address that search really
+- Videos: YouTube's search asks programs to stay out too, so Claude or ChatGPT searches the web for one. Only an address that search really
   gave is used. It plays in YouTube's own player, which refuses anything age-restricted outside YouTube.
 - On top of that, neither is asked for, or shown from, anything that is unfit().
 
@@ -40,7 +40,7 @@ OEMBED = "https://www.youtube.com/oembed"
 AGENT = "Jarvis-voice/1.0 (personal assistant)"
 PATIENCE = 8              # seconds for a site to answer
 HURRY = 7                 # seconds all the pictures get to arrive, once there is something to show
-FIND_VIDEO = 60           # seconds Claude gets to find a video
+FIND_VIDEO = 60           # seconds they get to find a video
 MANY = 6                  # pictures on a card
 SMALLEST = 240            # pixels: less is an icon
 WIDEST = 1280
@@ -372,7 +372,7 @@ def _video_prompt(what: str, maker: str = "") -> str:
 
 class Pictures:
     def __init__(self, *, user: str = "sir", find=None, get=fetch):
-        """find(prompt, schema): Claude's answer from the web and all the text it came across there (None without Claude). get(url, most): bytes."""
+        """find(prompt, schema): a model's answer from the web and all the text it came across there (None with neither here). get(url, most): bytes."""
         self.user, self.find, self.get = user, find, get
         self.stage = None                  # the display (hud/stage.py), without which there is nothing to show them on
         self.far = lambda: False           # asked for from the phone: nobody is in front of the display
@@ -451,12 +451,12 @@ class Pictures:
 
     def _videos(self, prompt: str) -> tuple[list[dict], str]:
         if self.find is None:
-            raise ActionError("Finding videos takes Claude, and it isn't set up here.")
+            raise ActionError("Finding videos takes ChatGPT or Claude, and neither can look things up here just now.")
         try:
             got, seen = self.find(prompt, VIDEO)
         except Exception as e:
             print(f"[pictures] {e.__class__.__name__}: {e}")
-            raise ActionError(f"I couldn't look for a video just now, {self.user}: I didn't get through to Claude.") from e
+            raise ActionError(f"I couldn't look for a video just now, {self.user}.") from e
         real, out = set(_WATCH.findall(seen)), []
         for v in got.get("videos") or []:
             m = _WATCH.search(str(v.get("url", "")))
@@ -774,7 +774,7 @@ def make_pictures(cfg, services) -> Pictures | None:
     c = cfg.raw.get("pictures") or {}
     if not c.get("enabled", True):
         return None
-    claude = getattr(services, "claude", None)
+    web = getattr(services, "web", None)
     model = str(c.get("model") or "sonnet").lower()
     model = "claude-sonnet" if "haiku" in model else model if model.startswith("claude-") else f"claude-{model}"
 
@@ -786,5 +786,5 @@ def make_pictures(cfg, services) -> Pictures | None:
             for part in content if isinstance(content, list) else ():
                 if msg.get("type") == "user" and part.get("type") == "tool_result":
                     seen.append(json.dumps(part.get("content"), ensure_ascii=False))
-        return claude.research(prompt, model=model, effort="low", schema=schema, timeout=FIND_VIDEO, on_message=on_message), "\n".join(seen)
-    return Pictures(user=cfg.raw.get("user_name", "sir"), find=find if hasattr(claude, "research") else None)
+        return web.research(prompt, model=model, effort="low", schema=schema, timeout=FIND_VIDEO, on_message=on_message), "\n".join(seen)
+    return Pictures(user=cfg.raw.get("user_name", "sir"), find=find if web else None)

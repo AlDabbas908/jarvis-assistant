@@ -35,8 +35,13 @@ NO_REPLY = re.compile(r"(?:no|do.?not).?reply|newsletter|notifications?@|mailer-
 LIST_UNSUBSCRIBE = "http://schemas.microsoft.com/mapi/proptag/0x1045001F"
 NO_ACCOUNT = ("Classic Outlook isn't set up with an email account on this PC, so I can't read or send "
               "mail through it yet. Open Outlook classic once and sign in, then ask me again.")
-NO_CLASSIC = ("I can only read your email through the classic Outlook app. If Outlook shows a "
-              "New Outlook switch at the top right, turn it off, then ask me again.")
+NO_CLASSIC = ("I read email and your calendar through the classic Outlook app, and it isn't on this PC. If you have Microsoft 365 or Office, "
+              "install classic Outlook, add your account to it, then ask me again. Say run your setup and I'll open its page.")
+NEW_OUTLOOK = ("Outlook is switched to New Outlook, which I can't read. Open Outlook, turn off the New Outlook switch at the "
+               "top right, then ask me again.")
+WONT_START = ("Classic Outlook is on this PC, but it wouldn't start for me. Open it yourself and see whether it asks for something, "
+              "then ask me again.")
+WITHOUT = (NO_CLASSIC, NEW_OUTLOOK, NO_ACCOUNT)  # there is no Outlook to write an email in
 LOST = ("I can't get through to Outlook. It may be closing or starting. Open classic Outlook, "
         "with the New Outlook switch off, then ask me again.")
 LATE = ("Outlook isn't answering. If it's showing a window or a question, deal with that first, "
@@ -300,7 +305,7 @@ class Outlook:
                 self._app = app
                 return app
             lost = True
-        raise ActionError(LOST if lost else NO_CLASSIC) from error
+        raise ActionError(LOST if lost else WONT_START) from error
 
     def _running(self):
         """The Outlook that is already open, or None. Never starts it."""
@@ -358,6 +363,11 @@ class Outlook:
             waited = True
         if waited:
             time.sleep(settle)
+
+    @property
+    def has_calendar(self) -> bool:
+        """Whether there is a calendar to look at. Without one the briefing leaves it out."""
+        return True
 
     def get_ready(self):
         """Connect to Outlook in the background, starting it if it's closed, while an email is still being written."""
@@ -822,7 +832,7 @@ class Outlook:
         try:
             return self._call(self._draft_mail, to, subject, body, again, show)
         except ActionError as e:
-            if str(e) not in (NO_CLASSIC, NO_ACCOUNT):
+            if str(e) not in WITHOUT:
                 raise
         # No classic Outlook: hand a filled-in draft to the default mail app instead.
         webbrowser.open(f"mailto:{quote(to)}?subject={quote(subject)}&body={quote(body)}")
@@ -1803,7 +1813,11 @@ def _setup_problem() -> str | None:
                             r"Software\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE"):
             pass
     except OSError:
-        return NO_CLASSIC  # classic Outlook isn't installed
+        return NO_CLASSIC
+    from ..headsup import _new_outlook
+
+    if _new_outlook() and not _has_window():  # starting it would open the new one, and never answer
+        return NEW_OUTLOOK
     for version in ("16.0", "15.0"):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,

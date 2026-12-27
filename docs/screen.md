@@ -298,7 +298,7 @@ They go up on Jarvis's own screen beside him, not in your browser, and nothing e
 - Pictures come from the subject's Wikipedia article, from Wikimedia Commons and from Openverse, the search of freely licensed pictures, with mature results left
   out. Openverse allows ten searches a day, so he asks it only when the other two have too few. That is best for places, animals, people and
   things with an article of their own, and weaker for clothes, products or anything very new.
-- Claude searches the web for the video, which takes several seconds and a little of your plan. It plays in YouTube's own player, which won't
+- Claude or ChatGPT searches the web for the video, which takes several seconds and a little of your plan. It plays in YouTube's own player, which won't
   play anything age-restricted there. There is no strict "safe search" switch for this one, so he also refuses unfit subjects and titles himself.
 - He knows the captions, not what is in a photograph.
 - He won't start a video while you're in a game. Asked from your phone, the pictures come to the phone, and a video comes as a link.

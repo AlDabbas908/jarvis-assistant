@@ -1,6 +1,6 @@
 """Watching web pages: "tell me when this drops below 50", "tell me when tickets go on sale", and Jarvis says so when it does.
 
-- "This" is the page open in the browser in front. Something named instead ("the PS5") is looked for on the web by Claude,
+- "This" is the page open in the browser in front. Something named instead ("the PS5") is looked for on the web by Claude or ChatGPT,
   once, and he says which page he settled on. Nothing is watched until the user asks.
 - He looks at a page once an hour (every quarter of an hour for something about to go on sale), a little unevenly, and
   less often while a site is having trouble. What he may look at, and how, is in page_look.py.
@@ -221,8 +221,8 @@ _ENDS = {"not_allowed", "sign_in", "gone", "private", "not_a_page"}  # no use tr
 class PageWatch:
     def __init__(self, looker, path: Path | None = None, *, user: str = "sir", front=None, find=None, where=lambda: "", opener=None, clock=time.time, chance=random.random,
                  quiet_from="23:00", quiet_until="07:00"):
-        """looker: a Looker (page_look.py). front(): (address, title) of the page in front, or None. find(prompt, schema): Claude's answer from
-        the web and the addresses it really came across, or None without Claude. opener(url) shows a page."""
+        """looker: a Looker (page_look.py). front(): (address, title) of the page in front, or None. find(prompt, schema): a model's answer from
+        the web and the addresses it really came across, or None with neither here. opener(url) shows a page."""
         from .headsup import _clock
 
         self.looker, self.path, self.user, self.front, self.find, self.where, self.opener = looker, path, user, front, find, where, opener
@@ -589,9 +589,9 @@ class PageWatch:
             said, watch = self._first(w)
         except ActionError as e:
             said, watch = f"About {name}: {str(e)[:1].lower() if not str(e).startswith('I') else str(e)[:1]}{str(e)[1:]}", False
-        except Exception as e:  # Claude couldn't be reached
+        except Exception as e:  # neither could be reached
             print(f"[watching pages] {e.__class__.__name__}: {e}")
-            said, watch = f"I couldn't look for a page to watch for {name}, {self.user}: I didn't get through to Claude. {front}", False
+            said, watch = f"I couldn't look for a page to watch for {name}, {self.user}. {front}", False
         else:
             failed = False
             site = re.sub(r"^www\.", "", re.sub(r"^https?://|[/?#:].*$", "", w["url"]))
@@ -715,7 +715,7 @@ def make_page_watch(cfg, services=None, weather=None, in_front=None, opener=None
         return None
     from .own_chrome import _chrome, _made, OwnChrome
 
-    workspace, claude = cfg.path(cfg.codex.get("workspace", "./workspace")), getattr(services, "claude", None)
+    workspace, web = cfg.path(cfg.codex.get("workspace", "./workspace")), getattr(services, "web", None)
     folder = workspace / "pages-chrome"  # not inside or named like workspace/chrome, whose processes are told by their folder
     chrome = _made.setdefault(str(folder), OwnChrome(folder)) if _chrome() else None
     model = str((cfg.raw.get("research") or {}).get("model") or "opus").lower()
@@ -729,11 +729,11 @@ def make_page_watch(cfg, services=None, weather=None, in_front=None, opener=None
             for part in content if isinstance(content, list) else ():
                 if msg.get("type") == "user" and part.get("type") == "tool_result":
                     links.update(re.findall(r"https?://[^\s\"'<>\\)\]]+", json.dumps(part.get("content"), ensure_ascii=False)))
-        return claude.research(prompt, model=model, effort="low", schema=schema, timeout=240, on_message=on_message), links
+        return web.research(prompt, model=model, effort="low", schema=schema, timeout=240, on_message=on_message), links
 
     def where() -> str:
         home = getattr(weather, "_place", None) or {}
         return ", ".join(str(home[k]) for k in ("name", "country") if home.get(k))
     quiet = cfg.raw.get("headsup") or {}
-    return PageWatch(Looker(chrome), workspace / ".jarvis_page_watch.json", user=cfg.raw.get("user_name", "sir"), front=in_front, find=find if hasattr(claude, "research") else None,
+    return PageWatch(Looker(chrome), workspace / ".jarvis_page_watch.json", user=cfg.raw.get("user_name", "sir"), front=in_front, find=find if web else None,
                      where=where, opener=opener, quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))

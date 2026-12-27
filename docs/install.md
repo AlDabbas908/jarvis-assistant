@@ -177,7 +177,7 @@ What is different there:
 - **Shortcuts** you name are taken as the Mac's: "press Ctrl C" presses Command C.
 - **The calendar** is the one in the Calendar app, with whatever accounts it has.
 - **Spotify** plays, pauses, skips, shuffles and changes its own volume. A song asked for by name goes through Spotify's search box.
-- **Email** is Outlook on the web, for a school or work account, read in Jarvis's own Chrome with no window showing. Say
+- **Email** is Outlook on the web, read in Jarvis's own Chrome with no window showing. Say
   "sign in to Outlook" once and type your password in the window that opens. He can check, search, read, write and reply, save
   what's attached, and speak up about an email. He can't delete one, because Outlook on the web would delete the whole conversation.
 - **Discord** has to be open and signed in. **Liking songs, playlists and the queue** work through Spotify's own window.

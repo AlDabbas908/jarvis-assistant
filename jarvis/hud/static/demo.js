@@ -1,6 +1,6 @@
 "use strict";
 /* ?demo=1 plays a session without Python. ?demo=<scene> freezes one: idle, listening, thinking,
-   thinking-listening, reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), dream, dream-building (a world he built, place.js), palace, palace-test (a memory palace, palace.js), globe, globe-news, heavens, heavens-find, heavens-station, planes, planes-none, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
+   thinking-long, thinking-listening, fault, cut (the line to him), reading, screen, confirm, table, chart, line, my-day, my-week, ticks, board, board-done, weather, music, song, song-paused, song-table, song-plain, lyrics, lyrics-arabic, lyrics-long, lyrics-none (the words of the song, lyrics.js), between, between-arabic (two people talking through him, between.js), pictures, pictures-one, video, model, model-apart, model-part, lab, lab-double (the physics lab, lab.js), dream, dream-building (a world he built, place.js), palace, palace-test (a memory palace, palace.js), globe, globe-news, heavens, heavens-find, heavens-station, planes, planes-none, chess, chess-hint, chess-mate (you lost), game, leaving, hand, palm, full, needs, calm (nothing needs you), shutdown,
    power, power-on, power-friday, power-on-friday (shut down, and started again with the button, power.js),
    week, week-quiet (the week in 30 seconds), entrance, mend (his entrance, from nothing and from his wreck), ultron (awake), ultron-talking, takeover, comeback, ultron-shutdown,
    sunrise, sunrise-snooze, sunrise-up (woken like in the films), sunrise-late (as it is a while in),
@@ -220,7 +220,7 @@ function demoSet({ key, value, reset }) {
   drawPanel("settings");
 }
 const heard = (text) => handle({ event: "heard", text, source: "voice" });
-const thinking = (model, route) => { handle({ event: "route", route, model }); handle({ event: "state", state: "thinking", model }); };
+const thinking = (model, route) => { handle({ event: "route", route, model }); handle({ event: "state", state: "thinking", model, stop: true }); };
 const TABLE = "| Way | Price | Leaves | Time |\n|---|---|---|---|\n| JETT bus | 10 JD | 07:00 | 4 h |\n| Shared taxi | 15 JD | When full | 3 h 30 |\n| Hire car | 38 JD | Any time | 3 h 30 |\n| Flight | 52 JD | 18:40 | 55 min |\n\n**Cheapest:** the 07:00 bus, booked a day ahead.";
 
 const DEMO_CARDS = [
@@ -463,6 +463,16 @@ const SCENES = {
   "lyrics-none"() { SCENES.lyrics([], { state: "none" }); },
   listening() { handle({ event: "state", state: "listening", follow_up: true }); setMic({ mode: "open", why: "follow-up", until: Date.now() / 1000 + 14 }); },
   thinking() { heard("Think hard about the cheapest way to get to Aqaba this week"); setMic({ mode: "off", why: "heard you" }); thinking("gpt-6.3-astra", "reasoning"); },
+  async "thinking-long"() {  // a minute of it, step by step; &in=40 begins 40 seconds in
+    const at = +(new URLSearchParams(location.search).get("in") || 0), steps = [[4, "Working it out"], [9, "Looking up “JETT bus Amman to Aqaba price”"], [20, "Reading jett.example"], [31, "Looking up “hire car Amman one way Aqaba”"], [44, "Working it out"], [55, "Writing the answer"]];
+    SCENES.thinking(); hud.thinkingSince -= at * 1000; core.worked = at; core.workedAt = performance.now();
+    const past = steps.filter(([s]) => s <= at).pop();
+    if (past) handle({ event: "doing", text: past[1] });
+    for (const [s, text] of steps) if (s > at) setTimeout(() => handle({ event: "doing", text }), (s - at) * 1000);
+    setTimeout(() => { handle({ event: "reply", text: "The seven o'clock bus, sir, at ten dinars.", model: "gpt-6.3-astra", seconds: 60 }); SCENES.idle(); }, (60 - at) * 1000);
+  },
+  fault() { heard("What's the cheapest way to get to Aqaba this week?"); SCENES.idle(); addLog({ event: "error", message: "ChatGPT isn't answering." }); handle({ event: "error", message: "gpt-6.3-astra took longer than 180 seconds.", said: "That took too long, sir, so I've stopped waiting. Shall I try again?", next: "try again" }); handle({ event: "state", state: "standby" }); },
+  cut() { SCENES.thinking(); cut(true); },
   "thinking-listening"() { SCENES.thinking(); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" }); },
   screen() {
     heard("Play Evening Piano in my music app"); setMic({ mode: "off" }); thinking("gpt-6.2-sol", "pc");

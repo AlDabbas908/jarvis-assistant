@@ -298,7 +298,7 @@ def _outlook(t: Bench, look):
     from .headsup import _new_outlook
 
     outlook = _has(getattr(t.brain.actions, "outlook", None), "there is no Outlook")
-    if IS_MAC or not hasattr(outlook, "connection"):
+    if getattr(outlook, "mail", None) or IS_MAC or not hasattr(outlook, "connection"):
         raise NotHere("email isn't read through Outlook here")
     _signed_in(t, "outlook", "Outlook")
     if _new_outlook():

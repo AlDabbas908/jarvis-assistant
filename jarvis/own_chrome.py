@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import online
+
 IS_WINDOWS = sys.platform == "win32"
 KEEP_SECONDS = 180  # how long a page asked to be kept stays open for the next request, which then needn't load it again
 OPEN_ALREADY = "My own Chrome window is open, and I can't look while it is. Close it, then ask me again."
@@ -153,7 +155,8 @@ class OwnChrome:
             raise ChromeError("I need Google Chrome on this PC for that.")
         self.folder.mkdir(parents=True, exist_ok=True)
         return subprocess.Popen([self.chrome, f"--user-data-dir={self.folder}", "--no-first-run", "--no-default-browser-check",
-                                 *self.flags, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                 # Sites follow the computer's language, and what he looks for on them is in English.
+                                 "--lang=en-US", "--accept-lang=en-US", *self.flags, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def open(self, url: str = "", *, sign_in: bool = False):
         """Show a window at `url`. sign_in: it's only for signing in, so it may be closed once that's needed."""
@@ -346,6 +349,12 @@ class PageError(Exception):
     pass
 
 
+def or_offline(said: str, undone: str = "") -> str:
+    """What to say when a site didn't do as it should: `said`, unless there is no internet. A site that keeps itself in the browser
+    opens without any, so opening it doesn't tell. undone: what hasn't happened, such as "nothing was sent"."""
+    return said if online.reachable() else f"There's no internet just now{f', so {undone}' if undone else ''}. Ask me again once it's back."
+
+
 @dataclass(eq=False)
 class _Kept:
     name: str
@@ -386,7 +395,7 @@ class Page:
     def go(self, url: str):
         got = self.call("Page.navigate", url=url)
         if got.get("errorText"):
-            raise ChromeError("I can't reach that site. Is the internet on?")
+            raise ChromeError(or_offline("I can't reach that site just now, though the internet is on. Try again in a few minutes."))
         for _ in range(100):
             try:
                 if self.eval("location.href !== 'about:blank' && document.readyState !== 'loading'"):

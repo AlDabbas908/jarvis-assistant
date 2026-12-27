@@ -22,7 +22,7 @@ const canvas = $("holo");
 const MAC = navigator.platform.startsWith("Mac");  // macOS shows nothing of a canvas whose light has no alpha
 const core = {
   x: 0, y: 0, r: 0, turns: Holo.LAYERS.map((l, i) => i * 1.3), pace: 1, chill: 0, rim: 0, focus: 0, focused: 0, reach: 0, restless: 0, dim: 1, near: 1,
-  tones: TONES.gold.map((t) => [...t]), hers: TONES.friday.map((t) => [...t]), its: TONES.ice.map((t) => [...t]), ediths: TONES.edith.map((t) => [...t]), heard: [], born: 0, fell: 0, time: 0, last: 0, box: 0,
+  tones: TONES.gold.map((t) => [...t]), hers: TONES.friday.map((t) => [...t]), its: TONES.ice.map((t) => [...t]), ediths: TONES.edith.map((t) => [...t]), heard: [], worked: 0, workedAt: -99999, born: 0, fell: 0, time: 0, last: 0, box: 0,
   host: "jarvis", change: null, exit: 0, settled: 0, anger: 0, stir: 0, flow: 0, alarm: -9999,  // who has the window; the fight for it; when Ultron was shut down with him
   gone: 0,  // 1 when he is on another screen (setAway)
   own: null, ownAt: -9999,  // the character the user made up: { name, look, colour } (own.js), and when it last took this shape
@@ -60,7 +60,7 @@ function frameGap(quiet) {  // milliseconds between frames: he is never still, b
 let shown = 0;
 function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
-  const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && (st === "thinking" || st === "routing" || st === "transcribing");
+  const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && !hud.cut && (st === "thinking" || st === "routing" || st === "transcribing");
   const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !Insides.up && !Insides.on && !solid.up() && !Place.up() && !changing() && !filming() && !waking() && !Helpers.flying && core.song < 0.01 && now - core.born > 4000;
   const gap = frameGap(quiet), due = now - shown >= gap;
   /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
@@ -71,6 +71,8 @@ function draw(now) {
   core.gone = still.matches ? leaves : leaves > core.gone ? Math.min(1, core.gone + dt / 1.3) : Math.max(leaves, core.gone - dt / 1.8);
   const room = party.on && party.frame(now, elapsed, aloud ? 0.2 : mic === "open" || busy ? 0.35 : 1);
   const t = room ? room.time : now / 1000; core.last = shown = now;
+  if (busy) { if (now - core.workedAt > 20000) core.worked = 0; core.worked += elapsed; core.workedAt = now; }  // a new request starts from nought too (hud.js)
+  const effort = busy ? Holo.effort(core.worked) : 0;
   const ease = (from, to, speed) => still.matches ? to : from + (to - from) * (1 - Math.exp(-dt * speed));
   if (!core.born || core.held) core.born = now;
 
@@ -111,11 +113,11 @@ function draw(now) {
   tame(mic === "open" || hud.muted.voice ? 0 : aloud ? 0.35 : 1);
 
   /* mood */
-  const failing = st === "error", off = st === "offline" && !core.fell;
-  core.pace = ease(core.pace, room ? 0.38 + 0.62 * room.level : busy ? 5 : aloud ? 1.7 : off ? 0.3 : 1, 2);
+  const failing = st === "error", off = (st === "offline" || hud.cut) && !core.fell;
+  core.pace = ease(core.pace, room ? 0.38 + 0.62 * room.level : busy ? 1.4 + 3.6 * effort : aloud ? 1.7 : off ? 0.3 : 1, 2);
   core.chill = ease(core.chill, mic === "open" ? 1 : 0, 6);
   core.rim = ease(core.rim, mic === "open" ? 1 : mic === "interrupt" && aloud ? 0.28 : 0, 6);
-  core.restless = ease(core.restless, busy ? 1 : 0, 4);
+  core.restless = ease(core.restless, busy ? 0.35 + 0.65 * effort : 0, busy ? 2 : 4);
   core.dim = ease(core.dim, off ? 0.3 : 1, 2);
   const want = room ? room.tones : TONES[failing ? "fail" : busy && hud.stage.colour === "gold" ? "work" : hud.stage.colour] || TONES.gold;
   core.tones.forEach((tone, i) => tone.forEach((v, k) => { tone[k] = ease(v, want[i][k] * core.dim, 4); }));
@@ -134,7 +136,7 @@ function draw(now) {
     wave.forEach((v, i) => { wave[i] = v * end.pain; });
     core.focus = -0.1; core.focused = end.fight;  // he throws all he has at it
   }
-  core.anger = ease(core.anger, busy ? 1 : mic === "open" ? 0.45 : 0, 3); core.stir += still.matches ? 0 : dt * (1 + 1.6 * core.anger);  // Ultron's own time: it runs on when he works
+  core.anger = ease(core.anger, busy ? 0.35 + 0.65 * effort : mic === "open" ? 0.45 : 0, 3); core.stir += still.matches ? 0 : dt * (1 + 1.6 * core.anger);  // Ultron's own time: it runs on when he works
   const foe = end && end.foe && { voice: 0, ...end.foe, time: (core.stir + 40) % 1000 };
   const floor = end && end.floor, says = (who) => !floor || floor === who ? voice : 0;  // in the council only one of them talks at a time
   if (foe && (core.host === "ultron" || floor) && !end.fight) {
@@ -165,7 +167,7 @@ function draw(now) {
     grown: (room || still.matches || end ? 1 : Math.min(1, (now - core.born) / 2400)) * (1 - core.gone * 0.85), rim: core.rim, chill: end && end.only === 0 ? 0 : core.chill, restless: core.restless, focus: core.focus, focused: core.focused,
     tones: { low: lit(core.tones[0]), mid: lit(core.tones[1]), high: lit(core.tones[ember !== 1 && end && end.only === 0 ? 1 : 2]), cool: COOL },
   });
-  Deep.step(now, dt, { loud: Math.max(voice, ear), inward, busy, kick, moving: core.moving });
+  Deep.step(now, dt, { loud: Math.max(voice, ear), inward, effort, kick, moving: core.moving });
   if (Helpers.active) Helpers.frame(now, dt, held);
   if (room) return party.draw(room);
   Place.frame(now, dt); solid.frame(now, dt, { voice: Math.max(voice, 0.5 * ear), hears: core.chill, breath, kick });

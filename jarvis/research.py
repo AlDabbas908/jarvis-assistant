@@ -5,12 +5,12 @@ answer in two sentences, at a good moment, and "open the report" brings up the w
 "How's the research going?", "cancel the research" and "try the research again" work too.
 
 Claude is given two tools for this, searching and reading web pages. It can't open, send, save or change anything, and
-it isn't told anything about the user but the question and the town they are in. It is always Claude, never ChatGPT:
-Codex can read this PC's files, which something that reads strangers' web pages must not. What comes back is only
+it isn't told anything about the user but the question and the town they are in. With no Claude it is ChatGPT, in a thread with
+the web search and nothing else: Codex can read this PC's files, which something that reads strangers' web pages must not. What comes back is only
 ever text: links are kept only if they turned up in the search, and the report is a page with nothing live in it.
 
 One job at a time, with limits on how long it takes, how much it looks up and how many a day, as each uses a fair bit
-of the Claude plan.
+of the plan.
 """
 from __future__ import annotations
 
@@ -164,6 +164,7 @@ def follow(most: int, looked=lambda what: None):
                 links.update(_same_page(u) for u in re.findall(r"https?://[^\s\"'<>\\)\]]+", json.dumps(part.get("content"), ensure_ascii=False)))
         if len(counted) > most:
             raise CodexError("It looked up more than it is allowed to.", "too_much")
+    on_message.fresh = counted.clear  # for when the other one begins it anew (services.Web)
     return on_message, links
 
 
@@ -254,8 +255,8 @@ class Research(Background):
     def __init__(self, ask, *, path: Path | None = None, folder: Path, user: str = "sir", minutes: int = MINUTES, lookups: int = LOOKUPS, per_day: int = PER_DAY,
                  plan_limit: float = PLAN_LIMIT, used=lambda: 0.0, where=lambda: "", opener=None, quiet_from="23:00", quiet_until="07:00", now=datetime.now,
                  away=lambda: False, muted=lambda: False, model: str = "", effort: str = ""):
-        """ask(prompt, on_message, on_start) does the research and returns SCHEMA's dict, or is None without Claude; on_start is given
-        a function that stops it. used: percent of the Claude plan used. where: the user's town. opener opens a file."""
+        """ask(prompt, on_message, on_start) does the research and returns SCHEMA's dict, or is None with neither of them; on_start is given
+        a function that stops it. used: percent of the plan used. where: the user's town. opener opens a file."""
         super().__init__(path=path, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now, away=away, muted=muted)
         self.jobs = [j for j in self.jobs if "topic" in j]
         self.ask, self.folder = ask, Path(folder)
@@ -328,7 +329,7 @@ class Research(Background):
 
     def start(self, topic: str, anyway: bool = False) -> str:
         if self.ask is None:
-            return f"I use Claude for research, {self.user}, and it isn't set up on this PC."
+            return f"I use ChatGPT or Claude for research, {self.user}, and neither can look things up on this PC just now."
         with self._lock:
             open_jobs = [j for j in self.jobs if j["state"] in ("waiting", "running")]
             if any(_words(j["topic"]) == _words(topic) and (_words(topic) or j["topic"].lower() == topic.lower()) for j in open_jobs):
@@ -338,8 +339,8 @@ class Research(Background):
             if not anyway:
                 today = sum(j["asked"][:10] == self.now().date().isoformat() for j in self.jobs)
                 used = self.used()
-                why = f"{used:.0f} percent of your Claude allowance is used already" if used >= self.plan_limit else \
-                    f"I've already looked into {_count(today, 'thing')} today, and each uses a fair bit of your Claude allowance" if today >= self.per_day else ""
+                why = f"{used:.0f} percent of your {self.plan()} allowance is used already" if used >= self.plan_limit else \
+                    f"I've already looked into {_count(today, 'thing')} today, and each uses a fair bit of your {self.plan()} allowance" if today >= self.per_day else ""
                 if why:
                     self._offered = (topic, time.monotonic())
                     return f"{why}, {self.user}. Shall I look into it anyway?"
@@ -360,7 +361,7 @@ class Research(Background):
             if untold:
                 return self._tell(untold)
             if job and job.get("put_off"):
-                return f"Your Claude plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
+                return f"Your {self._whose(job)} plan is used up for now, {self.user}. I'll carry on {self._subject(job)} {self._until(job)}."
             if job:
                 since = round((self.now() - datetime.fromisoformat(job.get("began") or job["asked"])).total_seconds() / 60)
                 so_far = f"{_count(job['searches'], 'search')} and {_count(job['pages'], 'page')} so far" if job["searches"] or job["pages"] else "only just started"
@@ -510,9 +511,9 @@ Then write it up:
         self._save()
         topic = _named(job["topic"])
         if job["state"] == "failed":
-            why = {"limit": "your Claude plan's limit was reached", "login": "I've been signed out of Claude", "timeout": f"it took longer than {self.minutes} minutes",
+            why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
                    "too_much": "it was turning into far too much reading", "closed": "I was closed before it was done",
-                   "missing": "I can't find Claude on this PC"}.get(job.get("why"), "something went wrong on the way")
+                   "missing": f"I can't find {self._whose(job)} on this PC"}.get(job.get("why"), "something went wrong on the way")
             return f"I couldn't finish looking into {topic}, {self.user}: {why}. Say try the research again if you'd like another go."
         self.card = self._as_card(job)
         doubt = "" if any(s["url"] for s in job["sources"]) else " I couldn't confirm any of its sources, though, so take it with care."
@@ -540,15 +541,17 @@ def make_research(cfg, services, weather=None, opener=None) -> Research | None:
     model = str(c.get("model") or "opus").lower()
     model = "claude-sonnet" if "haiku" in model else model if model.startswith("claude-") else f"claude-{model}"  # Sonnet and up only
     effort, minutes = str(c.get("effort", "medium")), int(c.get("minutes", MINUTES))
-    workspace, claude = cfg.path(cfg.codex.get("workspace", "./workspace")), services.claude
+    workspace, web = cfg.path(cfg.codex.get("workspace", "./workspace")), services.web
     quiet = cfg.raw.get("headsup") or {}  # the same hours as the other things he says unasked
 
     def ask(prompt, on_message, on_start):
-        return claude.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
+        return web.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
 
     def where() -> str:
         home = getattr(weather, "_place", None) or {}  # only what is known already
         return ", ".join(str(home[k]) for k in ("name", "country") if home.get(k))
-    return Research(ask if hasattr(claude, "research") else None, path=workspace / ".jarvis_research.json", folder=workspace / "research", user=cfg.raw.get("user_name", "sir"),
-                    minutes=minutes, per_day=int(c.get("per_day", PER_DAY)), used=lambda: services.used("Claude", model), where=where, opener=opener,
+    made = Research(ask if web else None, path=workspace / ".jarvis_research.json", folder=workspace / "research", user=cfg.raw.get("user_name", "sir"),
+                    minutes=minutes, per_day=int(c.get("per_day", PER_DAY)), used=(lambda: web.used(model)) if web else (lambda: 0.0), where=where, opener=opener,
                     quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), model=model, effort=effort)
+    made.plan = web.plan if web else made.plan
+    return made

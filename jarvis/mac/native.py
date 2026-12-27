@@ -386,10 +386,15 @@ def pointer() -> tuple[int, int]:
     return int(p.x), int(p.y)
 
 
-def mouse(kind: int, x: float, y: float, button: int = 0, clicks: int = 0):
+HELD_NAMES = {"control": "ctrl", "command": "cmd", "option": "alt"}
+
+
+def mouse(kind: int, x: float, y: float, button: int = 0, clicks: int = 0, held: tuple = ()):
     ax()
     Q = quartz()
     e = Q.CGEventCreateMouseEvent(None, kind, (x, y), button)
+    if held:  # the click itself says which keys are down, so none is really pressed
+        Q.CGEventSetFlags(e, sum(MODIFIERS[k][1] for k in {HELD_NAMES.get(k, k) for k in held}))
     if clicks:
         Q.CGEventSetIntegerValueField(e, 1, clicks)  # which click of a double click this is
     own_hand.moved()

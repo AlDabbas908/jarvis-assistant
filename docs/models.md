@@ -56,7 +56,7 @@ Routes map a kind of request to a model. Change a model by editing one line, no 
 
 | Say | What happens |
 |---|---|
-| "Look into the best padel rackets under 100 dinars and have it ready", "Research how sugar taxes work", "Look into that" | Claude searches and reads the web for a few minutes while you carry on |
+| "Look into the best padel rackets under 100 dinars and have it ready", "Research how sugar taxes work", "Look into that" | Claude, or ChatGPT if that is the one you have, searches and reads the web for a few minutes while you carry on |
 | "How's the research going?" | How far he has got, or the answer if it's done |
 | "Open the report", "Open the report on padel" | The whole report in your browser, with links to its sources |
 | "Cancel the research", "Try the research again" | Stops it, or has another go at one that failed |
@@ -65,7 +65,7 @@ When it's done he gives the answer in two sentences. He waits with that while yo
 (`quiet_from` and `quiet_until` under `headsup:`). One runs at a time, and up to three more wait their turn. If you close Jarvis in the middle, he
 starts it again next time.
 
-It uses your Claude plan, never ChatGPT, and stops itself after 20 minutes or 40 look-ups. After eight in a day, or once 90% of the plan is used,
+It uses your Claude plan, or your ChatGPT plan if that is the one you have or Claude's is used up, and stops itself after 20 minutes or 40 look-ups. After eight in a day, or once 90% of the plan is used,
 he asks first. The research can only search and read web pages: it can't open, send or change anything, whatever a page says. It is given your
 question and your town, not your notes or what he knows about you. A link is kept only if it really came up in the search. Reports are
 kept in `workspace/research`. Settings are under `research:` in `config.yaml`.

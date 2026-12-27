@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 
+from .. import online
 from ..codex_backend import CodexError, find_codex
 
 WINDOWS = sys.platform == "win32"
@@ -43,6 +44,7 @@ class Account:
         self.state, self.note, self.link, self.wants_code = "checking", "", "", False
         self.show_code = ""  # one they have to type on the page that is open
         self.installed_here = False  # whether the setup put its tool here, for the uninstaller
+        self.has_sign_in = False  # whether its tool has said that they are signed in, though it may not have answered yet
         self._run, self._start, self._ask = run, start, ask
         self._lock, self._login, self._turn = threading.RLock(), None, 0
 
@@ -115,6 +117,7 @@ class Account:
         with self._lock:
             self._turn += 1
             self._stop_login()
+            self.has_sign_in = False
             self.state, self.note, self.link, self.wants_code, self.show_code = state, "", "", False, ""
             threading.Thread(target=self._guarded, args=(what, self._turn), daemon=True, name=self.key).start()
 
@@ -159,7 +162,7 @@ class Account:
             exe = self._here()
             if not exe:
                 print(f"[setup] {self.name} wasn't installed: {trouble}")
-                self._now(turn, "failed", f"{self.made_by}'s installer didn't finish. Check your internet, then try again.")
+                self._now(turn, "failed", f"{self.made_by}'s installer didn't finish. {self._why(trouble)}")
                 return
             self.installed_here = True
         if not self.signed_in(exe):
@@ -169,6 +172,17 @@ class Account:
                 self._now(turn, "out", "The sign-in wasn't finished. You can start it again.")
                 return
         self._try(turn)
+
+    @staticmethod
+    def _why(trouble: str) -> str:
+        """What to do about an installer that failed, from what it said."""
+        if re.search(r"no space|not enough (?:disk )?space|disk (?:is )?full", trouble, re.I):
+            return "This computer's disk is full. Make some room, then try again."
+        if not online.reachable():
+            return "There's no internet just now. Check your connection, then try again."
+        if re.search(r"virus|unwanted software|access (?:is |to the path .{0,200} is )?denied|blocked|execution of scripts is disabled|group policy", trouble, re.I):
+            return "Something on this computer stopped it, such as its antivirus or a school's or company's rules. Allow it there, then try again."
+        return "Try again in a minute."
 
     def _install(self) -> str:
         if WINDOWS:
@@ -230,10 +244,13 @@ class Account:
     def _try(self, turn: int):
         if not self._now(turn, "trying"):
             return
+        self.has_sign_in = True
         try:
             (self._ask or self.ask)()
         except CodexError as e:
             print(f"[setup] {self.name}: {e}")
+            if turn == self._turn and e.kind in ("login", "model", "other"):
+                self.has_sign_in = False
             self._now(turn, *self.trouble(e.kind))
             return
         self._now(turn, "ready")
@@ -243,6 +260,10 @@ class Account:
             return "ready", f"You're signed in, but this plan's limit is used up for now. {self.name} answers again once it resets."
         if kind == "login":
             return "out", "The sign-in has run out. Sign in once more."
+        if kind == "offline":
+            return "failed", "You're signed in, but there's no internet just now. Check your connection, then try again."
+        if kind in ("down", "timeout"):
+            return "ready", f"You're signed in, but {self.name} was slow to answer just now. I'll ask it again when I need it."
         return "failed", f"You're signed in, but {self.name} didn't answer. {self.needs}"
 
 

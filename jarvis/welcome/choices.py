@@ -26,12 +26,15 @@ EXTRAS = (
 LANGUAGES = ("arabic", "spanish", "french", "german", "italian", "portuguese")
 ON_A_MAC = {"email": ("Email", "Your calendar works without this. For email I use Outlook on the web.", "Open my email")}
 
+ON_THE_WEB = {"email": ("Email", "With Outlook on the web. Your calendar needs the classic Outlook app, which isn't on this PC.", "Check my email")}  # Windows without it
 
-def extras(mac: bool) -> list[dict]:
-    out = []
+
+def extras(mac: bool, web_mail: bool = False) -> list[dict]:
+    """web_mail: whether this Windows PC has no classic Outlook."""
+    out, other = [], ON_A_MAC if mac else ON_THE_WEB if web_mail else {}
     for key, title, needs, say in EXTRAS:
-        if mac and key in ON_A_MAC:
-            title, needs, say = ON_A_MAC[key]
+        if key in other:
+            title, needs, say = other[key]
         out.append({"key": key, "title": title, "needs": needs, "say": say, "language": key in LANGUAGES})
     return out
 
@@ -97,10 +100,10 @@ def on_a_mac(chosen: dict) -> dict:
     return {**chosen, "actions": {**chosen["actions"], "outlook": True}, "headsup": {**chosen["headsup"], "events": True}}
 
 
-def left_to_do(answers: dict, mac: bool, vaults: bool, connected=(), github: bool = False) -> dict:
+def left_to_do(answers: dict, mac: bool, vaults: bool, connected=(), github: bool = False, web_mail: bool = False) -> dict:
     """What is left for once he is running: sign-ins they put off, as things to say on a card, and vaults to ask him for."""
     a = clean(answers)
-    say = [f"- **{e['title']}**: say \"{e['say']}\"" for e in extras(mac) if a["extras"][e["key"]] and e["say"] and e["key"] not in connected]
+    say = [f"- **{e['title']}**: say \"{e['say']}\"" for e in extras(mac, web_mail) if a["extras"][e["key"]] and e["say"] and e["key"] not in connected]
     if github:
         say.append("- **GitHub**, so that you can report a problem: say \"sign in to GitHub\"")
     text = "Say \"Hey Jarvis\", then ask for anything. \"What can you do?\" shows you around."

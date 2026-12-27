@@ -65,6 +65,10 @@ _FINE = (r"(?:(?:it|that|this|all|everything)(?:'s| is| looks| sounds| seems)?(?
 _AS_ASKED = r"(?:close it|shut (?:it )?down|shut it|send it|send)"  # to "Close Word?", "Shut down the PC?" and other questions
 _YES_SEND = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_THEN_SEND}|{_SEND}|{_FINE}|{_FILL}|{_THAT_ONE}) )+")
 _A_YES = re.compile(rf"(?:(?:{_SURE}|{_GO}|{_AS_ASKED}|{_FILL}) )+")
+# They leave it to him: "I don't know, can you just do it?". It only counts for a question that says so (Pending.lightly), as it may well be about something else.
+_YOU_DO_IT = re.compile(r"(?:(?:i (?:don't|do not) know(?: (?:what (?:that|it|this)(?: is| means)?|how(?: to do (?:that|it|this))?))?|(?:i have )?no idea|i'm not sure|whatever(?: you think)?|yes|yeah|ok|okay|sure|well|so|just|then|please|jarvis) )*"
+                        r"(?:(?:can|could|will|would) you |you |(?:i want|i need) you to )?(?:(?:just|please|go and|go ahead and) )*(?:do|fix|sort|handle|try|install|get|set up|connect|move|change|switch) (?:it|that|this)(?: (?:up|out|on))?(?: yourself)?(?: (?:for me|please|then|now|sir|jarvis))* ")
+_VERBS = {"install", "connect", "move", "change", "switch"}
 _SAYS_YES = re.compile(rf"\b(?:{_SURE}|{_GO}|{_AS_ASKED})\b")
 _SAYS_SEND = re.compile(rf"\b(?:{_SURE}|{_GO}|{_SEND}|{_FINE})\b")
 _A_NO = re.compile(
@@ -120,10 +124,11 @@ def _means_it(said: str, asked: str) -> bool:
                 and all(w in _ANSWER_WORDS or w in named or w in undoes for w in t))
 
 
-def confirm_reply(text: str, sending: bool = False, asked: str = "") -> str | None:
+def confirm_reply(text: str, sending: bool = False, asked: str = "", lightly: str = "") -> str | None:
     """How a reply answers "Shall I ...?": "yes", "no", "change" (yes/no plus a change), or None.
     sending: the question was about sending an email, where "close it" is not a yes.
-    asked: the question, as "yes, cancel it" is a yes to "Cancel padel?" and a no to most others."""
+    asked: the question, as "yes, cancel it" is a yes to "Cancel padel?" and a no to most others.
+    lightly: whether "you do it" is a yes as well: "any", "yes" with a yes in front ("okay, fix it"), or "" for never (see Pending.lightly)."""
     said = _words(text)
     if HANDING_IN in asked:
         said = _as_send(said)
@@ -134,6 +139,8 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "") -> str | No
     plainly = _plainly(said, sending, text)
     if plainly:
         return plainly if plainly == "yes" or sending or not _means_it(said, asked) else "yes"
+    if lightly and not sending and (lightly != "yes" or YES.match(said)) and _YOU_DO_IT.fullmatch(said + " ") and set(said.split()) & _VERBS <= set(_words(asked).split()):
+        return "yes"
     said = _YES_INDEED.sub(r"\1", _WARM_UP.sub("", _BEFORE_IT.sub("", said)))
     if sending:
         said = _SEND_IT_MISHEARD.sub(r"\1 send it\2", said)

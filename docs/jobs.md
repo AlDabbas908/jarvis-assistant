@@ -23,7 +23,7 @@ Ask for a finished file and go and do something else. He says when it's ready an
 - **They go in** `Made for you` in your Documents. He never changes or replaces a file of yours, and sends nothing to anyone.
 - **Read it before you use it.** He reads everything over once and checks each formula, but he can still be wrong. What he guessed or left open he says.
 - **Your files are read by** the model that writes, Claude or ChatGPT, which can't open, send or change anything. What he looks up on the web is found by a
-  separate step that sees your request and not your files. That step needs Claude.
+  separate step that sees your request and not your files.
 
 Most take under a minute, and three to six with a look at the web. Settings are under `making:` in `config.yaml`.
 

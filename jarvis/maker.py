@@ -598,7 +598,7 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
         return None
     model, effort = str(c.get("model", "gpt-6.3-astra")), str(c.get("effort", "medium"))
     ask_ = services.ask_fn({"claude": {"model": "opus", "effort": "medium"}, "prefer": "claude", **c}, "making")
-    claude, theirs = services.claude, (c.get("claude") or {})
+    claude, web, theirs = services.claude, services.web, (c.get("claude") or {})
     searcher = str(theirs.get("model") or "opus").lower()
     searcher = "claude-sonnet" if "haiku" in searcher else searcher if searcher.startswith("claude-") else f"claude-{searcher}"  # Sonnet and up only
 
@@ -607,7 +607,7 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
 
     def look_up(prompt, schema, on_start):
         on_message, links = follow(2 * LOOKUPS)
-        got = claude.research(prompt, model=searcher, effort="medium", schema=schema, timeout=60 * int(c.get("minutes", MINUTES)), on_message=on_message, on_start=on_start)
+        got = web.research(prompt, model=searcher, effort="medium", schema=schema, timeout=60 * int(c.get("minutes", MINUTES)), on_message=on_message, on_start=on_start)
         return got, confirmed(got.get("sources"), links)
 
     def where() -> str:
@@ -622,7 +622,7 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
     from .making.pictures import make_finder
 
     folder = cfg.path(str(c["folder"])) if c.get("folder") else documents() / "Made for you"
-    writer = Writer(ask, folder, look_up=look_up if hasattr(claude, "research") else None, picture=make_finder(pictures, ask) if pictures and c.get("pictures", True) else None,
+    writer = Writer(ask, folder, look_up=look_up if web else None, picture=make_finder(pictures, ask) if pictures and c.get("pictures", True) else None,
                     user=str(cfg.raw.get("user_real_name") or ""), where=where, facts=facts)
     quiet, there = cfg.raw.get("headsup") or {}, [CHATGPT, CLAUDE] if claude else [CHATGPT]
     return Maker(writer, path=cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_making.json", user=str(cfg.raw.get("user_name", "sir")), files=files, opener=opener, selected=selected,

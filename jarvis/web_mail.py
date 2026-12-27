@@ -1,4 +1,5 @@
-"""Email through Outlook on the web, in Jarvis's own Chrome: for a computer without classic Outlook, such as a Mac.
+"""Email through Outlook on the web, in Jarvis's own Chrome: for a computer without classic Outlook: a Mac, or a
+Windows PC that came with only the new one.
 
 The user signs in there once, by hand, so Jarvis never sees a password. Everything happens with no window. The
 methods are the ones of actions/outlook.py that have to do with email, and what he says is the same.
@@ -16,20 +17,23 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from .actions.outlook import _TITLE, NO_REPLY, PLACES, Sending, _clean_body, _downloads, _file_name, _free, _gist, _plural, _when
+from .actions.outlook import NEW_OUTLOOK, NO_CLASSIC, _TITLE, NO_REPLY, PLACES, Outlook, Sending, _setup_problem, _clean_body, _downloads, _file_name, _free, _gist, _plural, _when
 from .actions.pc import ActionError, NotSent, WhichOne
-from .own_chrome import ChromeError, PageError
+from .own_chrome import ChromeError, PageError, or_offline
 
 SITE = "https://outlook.office.com"
+PERSONAL = "https://outlook.live.com"  # where a personal account's email is: Outlook.com, Hotmail and Live
 FOLDERS = {"inbox": "/mail/", "sent": "/mail/sentitems", "drafts": "/mail/drafts", "archive": "/mail/archive"}
 LOAD_SECONDS = 40
 SEND_SECONDS = 20
 KEPT = 150       # seconds that a look at what is unread stays good: the heads-ups ask every minute
 FAR = 60         # rows looked through by scrolling
 SIGN_IN = ("I'm not signed in to your email in my own Chrome. I've opened it for you: sign in there once, say yes to staying signed in, "
-           "then close that window and ask me again.")
+           "then close that window and ask me again. If it won't take a personal account there, go to outlook.com in that window instead.")
+NOT_ENGLISH = ("Your Outlook on the web isn't in English, and I can only find my way around it in English. Open it in your browser, then Settings, General, "
+               "Language and time, choose English, and ask me again.")
 LOST = "Your email's page didn't open properly just now. Try again in a minute."
 CHANGED = "Outlook's page isn't built the way I know it, so I've stopped."
 
@@ -64,7 +68,7 @@ STATE = "(() => {" + _JS + r"""
   const list = document.querySelector('[role=listbox][aria-label*="message list" i]');
   const box = [...document.querySelectorAll('[role=treeitem][data-folder-name="inbox"]')].pop();
   const count = box && (box.title || '').match(/\(([\d,.\s]+) unread\)/i);
-  return {host: location.host, rows: mails().map(about), list: !!list, ready: !!list || !!box, unread: count ? +count[1].replace(/\D/g, '') : 0, known: !!box,
+  return {host: location.host, lang: document.documentElement.lang || '', rows: mails().map(about), list: !!list, ready: !!list || !!box, unread: count ? +count[1].replace(/\D/g, '') : 0, known: !!box,
     empty: /nothing (?:in|to)|all done|we didn.t find anything|no results|folder is empty|inbox is empty|on top of everything/i.test((document.querySelector('[role=main], #MainModule') || document.body).innerText.slice(0, 4000)),
     password: !!document.querySelector('input[type=password], input[name=loginfmt], input[type=email]')};
 })()"""
@@ -191,29 +195,63 @@ class WebMail:
         self.read_at = 0.0  # when that was read out
         self._rows: dict[str, dict] = {}  # emails given to others by an id, to reply to
         self._mine = False  # see _write
+        self._asked_to_sign_in = False  # a window to sign in in was opened, and they may have used another account there
 
     # ---------- the page ----------
     @contextmanager
     def _page(self, folder: str = "inbox", patient: bool = False, path: str = "", ask: bool = True):
         """The page, with the list of emails there. ask: open a window to sign in in, if that is needed."""
+        if self.site == SITE and self._kind() == PERSONAL:
+            self.site = PERSONAL
         try:
             with self.chrome.page(patient=patient, **({} if ask else {"spare": True})) as page:
                 page.call("Emulation.setDeviceMetricsOverride", width=1400, height=1600, deviceScaleFactor=1, mobile=False)
                 page.go(self.site + (path or FOLDERS[folder]))
                 if not path:
-                    self._ready(page)
+                    try:
+                        self._ready(page)
+                    except _SignedOut:  # of the site for schools and companies. A personal account's email is at another
+                        # Someone whose email was at the first is only signed out: the personal account in that browser isn't what they ask about.
+                        if self.site != SITE or self._kind() == SITE and not self._asked_to_sign_in:
+                            raise
+                        page.go(PERSONAL + FOLDERS[folder])
+                        self._ready(page)
                 yield page
         except _SignedOut:
             if not ask:
                 raise
+            opened, self._asked_to_sign_in = self.site, not patient
+            if self.site == PERSONAL:  # they may sign in with a school's this time, so the next look begins at the first again
+                self.site = SITE
+                self._kind_file.unlink(missing_ok=True)
             if not patient:
-                self.chrome.open(self.site + "/mail/", sign_in=True)
+                self.chrome.open(opened + "/mail/", sign_in=True)
             raise ActionError(SIGN_IN) from None
         except ChromeError as e:
             raise ActionError(str(e)) from e
         except PageError as e:
             print(f"[mail] {e}")
-            raise ActionError(LOST) from e
+            raise ActionError(or_offline(LOST)) from e
+
+    @property
+    def _kind_file(self) -> Path:
+        """Says which of the two sites their email is at, once that has been seen."""
+        return Path(self.chrome.folder) / "jarvis-personal-mail.txt"
+
+    def _kind(self) -> str:
+        try:
+            return self._kind_file.read_text(encoding="utf-8").strip()
+        except (OSError, ValueError):
+            return ""
+
+    def _found_at(self, site: str):
+        self.site, self._asked_to_sign_in = site, False
+        if self._kind() != site:
+            try:
+                self._kind_file.parent.mkdir(parents=True, exist_ok=True)
+                self._kind_file.write_text(site, encoding="utf-8")
+            except OSError as e:
+                print(f"[mail] couldn't note where their email is: {e.__class__.__name__}")
 
     def _until(self, look, seconds: float):
         """look() until it gives something. The page can be between two addresses, which is an error of its own."""
@@ -228,7 +266,7 @@ class WebMail:
             self.sleep(0.2)
 
     def _signed_out(self, state: dict) -> bool:
-        return bool(re.search(r"(?:^|\.)(?:login|account)\.|microsoftonline|(?:^|\.)live\.com$", state["host"])) or (state["password"] and not state["ready"])
+        return bool(re.search(r"(?:^|\.)(?:login|account)\.|microsoftonline|^(?!outlook\.)(?:.+\.)?live\.com$|^(?:www\.)?microsoft\.com$", state["host"])) or (state["password"] and not state["ready"])
 
     def _ready(self, page):
         def look():
@@ -237,7 +275,12 @@ class WebMail:
         signed_out = 0
         stop = time.monotonic() + self.load_seconds
         while time.monotonic() < stop:
-            if self._until(look, 1):
+            here = self._until(look, 1)
+            if here:
+                if not here["list"] and here["lang"] and not here["lang"].lower().startswith("en"):
+                    raise ActionError(NOT_ENGLISH)
+                if self.site in (SITE, PERSONAL):
+                    self._found_at(PERSONAL if here["host"] == urlsplit(PERSONAL).netloc else SITE)
                 return
             try:
                 signed_out = signed_out + 1 if self._signed_out(page.eval(STATE)) else 0
@@ -245,7 +288,7 @@ class WebMail:
                 continue
             if signed_out >= 4:  # it passes through there on its way in, too
                 raise _SignedOut
-        raise ActionError(LOST)
+        raise ActionError(or_offline(LOST))
 
     def _settled(self, page, changed=lambda rows: True, seconds: float = 10) -> dict:
         """The list, once it has stopped changing."""
@@ -842,7 +885,7 @@ class WebMail:
             if state is None:
                 if self._signed_out(page.eval(STATE)):
                     raise _SignedOut
-                raise ActionError(LOST)
+                raise ActionError(or_offline(LOST))
 
         def right():
             w = page.eval(WRITING)
@@ -905,3 +948,169 @@ class WebMail:
 
 class _SignedOut(Exception):
     """Outlook is asking for a sign-in."""
+
+
+class OnTheWeb:
+    """For an Outlook (actions/outlook.py) whose email is a WebMail, in `mail`: put before it, so that these take the place of its own."""
+
+    mail: WebMail | None = None
+    no_mail = no_delete = ""  # what he says with no Chrome to read it in, and when asked to delete one
+
+    def _mail(self):
+        if self.mail is None or not self.mail.chrome.chrome:
+            raise ActionError(self.no_mail)
+        return self.mail
+
+    def unread(self, count: int = 5) -> str:
+        return self._mail().unread(count)
+
+    def unread_since(self, since: datetime, most: int = 40, launch: bool = True):
+        return self.mail.unread_since(since, most, launch) if self.mail and self.mail.chrome.chrome else None
+
+    def search(self, query: str, count: int = 5, where: str = "") -> str:
+        return self._mail().search(query, count, where)
+
+    def read(self, query: str = "") -> str:
+        return self._mail().read(query)
+
+    def find_email(self, query: str = "") -> str:
+        raise ActionError(self.no_delete)
+
+    def delete_email(self) -> str:
+        raise ActionError(self.no_delete)
+
+    attach = detach = files_on = look_into = property()  # not there, which is how he knows to say so before he writes the email
+
+    def save_attachments(self, query: str, where: str = "", only: str = "", folder=None):
+        return self._mail().save_attachments(query, where, only, folder)
+
+    def draft(self, to: str, subject: str, body: str, again: bool = False, show: bool = False) -> str:
+        return self._mail().draft(to, subject, body, again, show or self.show)
+
+    def reply(self, query: str, body: str, everyone: bool = False, again: bool = False, show: bool = False, id: str = "") -> str:
+        return self._mail().reply(query, body, everyone, again, show, id)
+
+    def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
+        return self._mail().unanswered(since, most)
+
+    def between(self, name: str, most: int = 4) -> list[dict]:
+        return self._mail().between(name, most)
+
+    def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
+        return self._mail().whole_inbox(since, most)
+
+    def answer(self, mail: dict, body: str) -> str:
+        return self._mail().answer(mail, body)
+
+    def put_away(self, mails: list[dict], folder: str, go_on=lambda: True):
+        return self._mail().put_away(mails, folder, go_on)
+
+    def put_back(self, moved: list[dict], folder: str) -> list[dict]:
+        return self._mail().put_back(moved, folder)
+
+    def newest_email(self, query: str = "") -> dict | None:
+        return self._mail().newest_email(query)
+
+    @property
+    def read_at(self) -> float:
+        return self.mail.read_at if self.mail else 0.0
+
+    @read_at.setter
+    def read_at(self, _):
+        pass  # the web mail keeps that itself
+
+    @property
+    def has_draft(self) -> bool:
+        return bool(self.mail and self.mail.has_draft)
+
+    @has_draft.setter
+    def has_draft(self, _):
+        pass  # the email itself says
+
+    @property
+    def out_of_sight(self) -> bool:
+        return bool(self.mail and self.mail.out_of_sight)
+
+    def show_draft(self) -> bool:
+        return bool(self.mail and self.mail.show_draft())
+
+    def bin_draft(self) -> bool:
+        return bool(self.mail and self.mail.bin_draft())
+
+    def shown_draft(self) -> dict | None:
+        return self.mail.shown_draft() if self.mail else None
+
+    def addressed(self) -> dict | None:
+        return self.mail.addressed() if self.mail else None
+
+    def open_draft(self) -> dict | None:
+        return self.mail.open_draft() if self.mail else None
+
+    def send_draft(self) -> str:
+        return self._mail().send_draft()
+
+    def keep_for_later(self) -> dict:
+        return self._mail().keep_for_later()
+
+    def send_kept(self, kept: dict) -> str:
+        if self.mail is None:
+            raise NotSent(self.no_mail, again=False)
+        return self.mail.send_kept(kept)
+
+    def whose(self, name: str) -> tuple[str, str]:
+        return self._mail().whose(name)
+
+    def compose(self, to, subject: str, body: str, files=(), reply_to: str = "") -> dict:
+        return self._mail().compose(to, subject, body, files, reply_to)
+
+    def take_back(self, kept: dict):
+        self._mail().take_back(kept)
+
+    def discard_draft(self):
+        if self.mail:
+            self.mail.discard_draft()
+
+    def last_sent(self):
+        return self.mail.last_sent() if self.mail else None
+
+    def sent_since(self, seconds: float) -> bool:
+        return bool(self.mail and self.mail.sent_since(seconds))
+
+    def email_status(self) -> str:
+        return self._mail().email_status()
+
+    def about_last(self) -> str:
+        return self.mail.about_last() if self.mail else ""
+
+
+CALENDAR = {NO_CLASSIC: "Your email works here, but your calendar needs the classic Outlook app, and it isn't on this PC. If you have Microsoft 365 or Office, install it and add your account.",
+            NEW_OUTLOOK: "I can't read your calendar while Outlook is switched to New Outlook. Open Outlook, turn off the New Outlook switch at the top right, then ask me again."}
+
+
+class WebOutlook(OnTheWeb, Outlook):
+    """Windows without a classic Outlook that he can use: email on the web, and the calendar as soon as there is one."""
+
+    no_mail = "I need Google Chrome on this PC to read or send your email."
+    no_delete = "I can't delete that one: Outlook on the web would delete the whole conversation. You can delete it there."
+
+    def __init__(self, timeout: float = 25, show: bool = False, mail: WebMail | None = None):
+        self.mail = mail
+        super().__init__(timeout, show)
+
+    def _outlook(self):
+        try:
+            return super()._outlook()
+        except ActionError as e:
+            raise ActionError(CALENDAR.get(str(e), str(e))) from e
+
+    @property
+    def has_calendar(self) -> bool:
+        return _setup_problem() is None
+
+    def get_ready(self):
+        pass  # nothing to start for an email
+
+
+def needed(chrome) -> bool:
+    """Whether email has to go through the web on this PC, and can."""
+    return bool(chrome.chrome) and _setup_problem() in CALENDAR

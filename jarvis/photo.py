@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import working_on
 from .actions import ActionError
 from .actions.diary import clock, day_said
 from .actions.runner import plain
@@ -71,6 +72,19 @@ class PhotoError(ValueError):
     """It isn't a photo he can use."""
 
 
+class Newer(Exception):
+    """They have sent another photo, and wait for that one now."""
+
+
+# What can be read off a photo, with nothing to work out: a model needn't think about it for long. Anything else gets the time it takes.
+_QUICK = re.compile(r"(?:(?:hey |ok |okay |so |and |jarvis |please |can you |could you )*)(?:what(?:'s| is| are|s)? (?:this|that|these|those|it)(?: (?:called|thing|here))?|what (?:does|do) (?:this|that|it|these|they) (?:say|mean)(?: in english)?|"
+                    r"(?:read|translate)(?: me)? (?:this|that|it|these)(?: (?:to me|out|out loud|for me|(?:in|to|into) \w+))*|who (?:made|makes|wrote) (?:this|that|it)|what (?:kind|sort|type|brand|make|model|colour|color|language|breed) .{1,40})(?: please)?")
+
+
+def quick(asked: str) -> bool:
+    return bool(_QUICK.fullmatch(re.sub(r"[^\w' ]+", " ", asked.lower().replace("’", "'")).strip()))
+
+
 def smaller(data: bytes) -> bytes:
     """The photo as a JPEG of a sensible size, upright, and with nothing in it but the picture."""
     from PIL import Image, ImageOps
@@ -88,7 +102,7 @@ def smaller(data: bytes) -> bytes:
     except Exception as e:  # whatever Pillow makes of a damaged file
         raise PhotoError("not a photo") from e
     out = io.BytesIO()
-    clean.save(out, "JPEG", quality=88, subsampling=0)
+    clean.save(out, "JPEG", quality=82)  # small print stays as readable, and it takes a third less time to go up from a slow line at home
     return out.getvalue()
 
 
@@ -257,6 +271,10 @@ class Photos:
         self.marks: list[list[float]] = []  # where to put a ring on the photo, for the phone's page (phone.py)
         self.events: list[Event] = []     # what he has offered to put in the calendar
         self.live = False                 # it is what their camera sees right now (vision.py), and not a photo they took
+        self.tell = lambda line: None     # shows a line of what he is doing on the page that asked. Set by phone.py
+        self._came = 0                    # how many requests with a photo have come, and which of them is dealt with now
+        self._now = 0
+        self._newer = threading.Condition()
         self.gone = lambda: None          # told when they are dropped. Set by Brain
         self._pages: list[bytes] = []     # one photo, or several, in the order they were sent
         self._before: list[bytes] = []    # those from before a new one, until it is known whether they belong together
@@ -265,6 +283,46 @@ class Photos:
         self._said = ""
         self._lock = threading.RLock()
         self._timer: threading.Timer | None = None
+
+    # ---------- one after another ----------
+    def coming(self) -> int:
+        """A request with a photo is here, and waits for its turn. Whatever is still being found out about the photo before is let go."""
+        with self._newer:
+            self._came += 1
+            self._newer.notify_all()
+            return self._came
+
+    def begin(self, number: int):
+        self._now = number
+
+    def unless_newer(self, look, on_text=None):
+        """look(on_text), unless they send another photo meanwhile: then Newer is raised at once, and the model is stopped, as it is when they want no answer any more."""
+        mine, over, waiting = self._now, [], working_on.Waiting(working_on.teller())
+
+        def relay(piece: str):
+            if not waiting.gone:
+                on_text(piece)
+
+        def run():
+            try:
+                with working_on.heard_by(waiting):
+                    got = look(relay if on_text else None), None
+            except BaseException as e:
+                got = None, e
+            with self._newer:
+                over.append(got)
+                self._newer.notify_all()
+        threading.Thread(target=run, name="photo", daemon=True).start()
+        with working_on.until_left(waiting.leave), self._newer:
+            self._newer.wait_for(lambda: over or mine and self._came > mine)
+            newer = not over
+        if newer:
+            waiting.leave()
+            raise Newer
+        got, error = over[0]
+        if error:
+            raise error
+        return got
 
     # ---------- the photo ----------
     def take(self, *data: bytes, live: bool = False):

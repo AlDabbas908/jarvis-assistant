@@ -102,6 +102,14 @@ def test_what_is_too_short_to_tell_is_let_through():
     assert v.someone_else(by(v, FRIEND, 0.8), doubted=True)
 
 
+def test_a_short_stop_in_someone_elses_voice_does_not_count():
+    v = voice()
+    assert v.may_be_theirs(said(0.5))
+    v.who = FRIEND
+    assert not v.may_be_theirs(said(0.5)) and not v.may_be_theirs(said(2.5))
+    assert voice(known=False).may_be_theirs(said(0.5))  # while he doesn't know the voice, anyone's
+
+
 def test_someone_else_talking_after_him_does_not_hide_him():
     v = voice()
     pieces = iter([FRIEND, FRIEND, ME, FRIEND, FRIEND])

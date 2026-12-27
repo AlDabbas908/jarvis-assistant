@@ -32,6 +32,7 @@ LEFT_SECONDS = 240  # without a word from the page for this long, its window was
 BACK_SECONDS = 8    # how long a page left open takes to find him again
 MAC = sys.platform == "darwin"
 STEPS = ("you", "minds", "github", "uses", "places", "sound", "permissions", "ready")
+LOOKING_SECONDS = 15  # how long pressing Start waits to hear whether ChatGPT and Claude are signed in
 BREATH = 1.0       # seconds of quiet before he opens the next thing
 TALKED_LONG = 9.0  # he isn't waited for longer than this
 TRIES = 2          # how often he listens by himself, before they have to press for it
@@ -50,6 +51,7 @@ class Setup:
         self.accounts = [ChatGPT(), Claude()] if accounts is None else accounts
         self.others = _others(cfg, mac) if others is None else others
         self.every = [*self.accounts, *self.others]
+        self.web_mail = any(isinstance(a, places.WebMail) for a in self.others)
         self.sound = sound or Sound(cfg)
         self._open_window = open_window or self._in_his_own
         self.window = None              # his own window, on Windows
@@ -84,7 +86,7 @@ class Setup:
 
     def first(self) -> dict:
         """What doesn't change while it is open."""
-        return {**self.shown(), "answers": self.answers, "at": self.at, "passed": self.passed, "extras": choices.extras(self.mac), "levels": list(choices.LEVELS),
+        return {**self.shown(), "answers": self.answers, "at": self.at, "passed": self.passed, "extras": choices.extras(self.mac, self.web_mail), "levels": list(choices.LEVELS),
                 "vaults": self.vaults, "reports": importlib.util.find_spec("jarvis.reports") is not None, "version": (release.installed() or {}).get("version", "")}
 
     def do(self, what: str, sent: dict) -> dict:
@@ -140,7 +142,10 @@ class Setup:
         return [a.key for a in self.others if a.ready]
 
     def finish(self) -> dict:
-        ready = {a.key: a.ready for a in self.accounts}
+        until = time.monotonic() + LOOKING_SECONDS  # one that isn't looked at yet would be switched off
+        while any(a.state == "checking" for a in self.accounts) and time.monotonic() < until:
+            time.sleep(0.05)
+        ready = {a.key: a.ready or a.has_sign_in for a in self.accounts}
         if not any(ready.values()):
             return {**self.shown(), "error": "I need ChatGPT or Claude to think with. Sign in to one of them first."}
         answers = dict(self.answers)
@@ -150,7 +155,7 @@ class Setup:
         save_settings(choices.on_a_mac(chosen) if self.mac else chosen)
         self.at, self.passed, self.skipped = "", [], set()
         self._keep()
-        finish(self.cfg, answers, choices.left_to_do({**answers, "typed": answers["typed"] or self.sound.mic == "none"}, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others)))
+        finish(self.cfg, answers, choices.left_to_do({**answers, "typed": answers["typed"] or self.sound.mic == "none"}, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others), self.web_mail))
         self.finished = True
         threading.Timer(0.8, self.over.set).start()  # once the page has been told
         if self.window and (self.cfg.raw.get("hud") or {}).get("fullscreen", True):  # his display opens in it

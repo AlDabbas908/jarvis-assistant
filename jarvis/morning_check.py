@@ -313,7 +313,6 @@ def _tool(account, sleep=time.sleep):
 
 
 def make_checks(cfg, brain) -> list[Check]:
-    from .mac import IS_MAC
     from .recovery import Recovery
     from .services import CHATGPT, CLAUDE
     from .welcome.accounts import ChatGPT, Claude
@@ -327,7 +326,7 @@ def make_checks(cfg, brain) -> list[Check]:
     if getattr(a, "toddle", None):
         found.append(Check("toddle", "Toddle", _toddle(a.toddle), 'Say "sign in to Toddle" and I\'ll open it.', lambda: a.toddle.connected))
     outlook = getattr(a, "outlook", None)
-    if IS_MAC and getattr(outlook, "mail", None):
+    if getattr(outlook, "mail", None):
         found.append(Check("email", "Your email", _web_mail(outlook.mail), 'Say "check my email" and I\'ll open it for you to sign in.'))
     elif hasattr(outlook, "connection"):
         found.append(Check("outlook", "Outlook", _outlook(outlook), "Open Outlook to put that right."))

@@ -33,6 +33,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 #core { width: var(--him); height: var(--him); border-radius: 50%; touch-action: manipulation; }
 #state { min-height: 28px; margin: 14px 0 6px; color: var(--accent); font-weight: 500; text-align: center; }
+#state small { display: block; font: inherit; font-variant-numeric: tabular-nums; color: var(--soft); }
+#state small:empty { display: none; }
 #said {
   position: relative; width: 100%; max-width: 640px; overflow-y: auto; overscroll-behavior: contain; padding: 14px 0 18px; user-select: text; -webkit-user-select: text;
   mask-image: linear-gradient(transparent, #000 22px, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(transparent, #000 22px, #000 calc(100% - 22px), transparent);

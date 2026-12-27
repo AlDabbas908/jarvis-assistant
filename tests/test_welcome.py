@@ -146,7 +146,8 @@ def test_a_sign_in_that_is_not_finished_or_called_off(tool):
     assert login.wait(5) is not None
 
 
-@pytest.mark.parametrize("kind, state, says", [("limit", "ready", "limit is used up"), ("login", "out", "Sign in once more"), ("model", "failed", "paid Claude plan"), ("other", "failed", "didn't answer")])
+@pytest.mark.parametrize("kind, state, says", [("limit", "ready", "limit is used up"), ("login", "out", "Sign in once more"), ("model", "failed", "paid Claude plan"), ("other", "failed", "didn't answer"),
+                                               ("offline", "failed", "no internet"), ("down", "ready", "slow to answer"), ("timeout", "ready", "slow to answer")])
 def test_a_plan_that_will_not_answer(kind, state, says):
     def no():
         raise CodexError("no", kind)
@@ -178,15 +179,18 @@ def test_installing_its_tool():
     assert a.installed_here and "https://chatgpt.com/codex/install" in done[0][0][-1] and done[0][1] == "1"
 
 
-def test_an_installer_that_fails_says_so():
-    a = ChatGPT(run=lambda *a, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="no network"))
+@pytest.mark.parametrize("said, there, says", [("no network", False, "Check your connection"), ("There is not enough space on the disk.", True, "disk is full"),
+                                               ("Operation did not complete because the file contains a virus or potentially unwanted software", True, "antivirus"), ("exit 1", True, "Try again in a minute")])
+def test_an_installer_that_fails_says_so(monkeypatch, said, there, says):
+    monkeypatch.setattr("jarvis.online.reachable", lambda *a: there)
+    a = ChatGPT(run=lambda *a, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr=said))
 
     def find():
         raise CodexError("none", "missing")
     a.find = find
     a.connect()
     until(lambda: a.state == "failed")
-    assert "Check your internet" in a.note and not a.installed_here
+    assert says in a.note and not a.installed_here
 
 
 def test_the_makers_own_folder_is_looked_in(tmp_path, monkeypatch):
@@ -316,7 +320,7 @@ def test_no_microphone_and_no_download(tmp_path):
 
 # ---------- the setup and its page ----------
 class Account:
-    installed_here = True
+    installed_here, has_sign_in = True, False
     note = asks = thanks = ""
 
     def __init__(self, key, at_once=True):
@@ -380,6 +384,18 @@ def test_all_the_way_through(world):
     assert kept["done"] and kept["installed"] == ["chatgpt", "claude"]
     left = welcome.afterwards(world.cfg)
     assert left["card"]["title"] == "Welcome, Sam" and welcome.afterwards(world.cfg) is None  # told once
+
+
+@pytest.mark.parametrize("state, signed", [("checking", False), ("trying", True), ("failed", True)])
+def test_one_that_is_still_being_looked_at_is_not_switched_off(world, state, signed):
+    """Gone through again, with both signed in: whoever presses Start before the second has answered keeps it."""
+    chatgpt, claude = world.setup.accounts
+    chatgpt.state, claude.state, claude.has_sign_in = "ready", state, signed
+    if state == "checking":
+        threading.Timer(0.3, lambda: setattr(claude, "state", "ready")).start()
+    assert world.do("finish", answers={"name": "Sam"})["finished"]
+    saved = config.read_settings(world.tmp)
+    assert saved["codex"]["enabled"] is True and saved["claude"]["enabled"] is True
 
 
 @pytest.mark.parametrize("headers", [{"Origin": "https://example.com"}, {"Origin": ""}, {"Host": "example.com"}, {"Origin": "http://127.0.0.1:1"}])
@@ -622,6 +638,7 @@ def test_on_windows_it_opens_in_the_window_he_will_have(world, monkeypatch):
         def fill(self, on):
             did.append(on)
     monkeypatch.setattr(window, "AppWindow", Window)
+    world.ask("/")  # Python sets itself up for the web on the first request, for the real system
     monkeypatch.setattr(flow.sys, "platform", "win32")
     world.setup._in_his_own("http://x/")
     assert did == [("window", False), "http://x/"]

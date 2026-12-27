@@ -1,5 +1,6 @@
 """The user's own phone: who gets in (nobody else, whatever they try) and what it can do. Nothing here touches the real Tailscale."""
 import base64
+import gzip
 import http.client
 import json
 import socket
@@ -27,14 +28,15 @@ NAME, ME = "tower.tail1234.ts.net", "me@example.com"
 class FakeTailscale(Tailscale):
     """Tailscale's program, as far as it is used."""
 
-    def __init__(self, login=ME, state="Running"):
+    def __init__(self, login=ME, state="Running", names=True):
         super().__init__(self.run)
+        self.names = names
         self.login, self.state, self.web, self.public, self.calls, self.refuse = login, state, {}, {}, [], None
 
     def run(self, *args, timeout=15):
         self.calls.append(args)
         if args == ("status", "--json"):
-            return 0, json.dumps({"BackendState": self.state, "Self": {"DNSName": NAME + ".", "UserID": 7},
+            return 0, json.dumps({"BackendState": self.state, "CurrentTailnet": {"MagicDNSEnabled": self.names}, "Self": {"DNSName": NAME + ".", "UserID": 7},
                                   "User": {"7": {"LoginName": self.login}, "8": {"LoginName": "friend@example.com"}}})
         if args == ("serve", "status", "--json"):
             return 0, json.dumps({"TCP": {a.rpartition(":")[2]: {"HTTPS": True} for a in self.web},
@@ -150,7 +152,9 @@ def test_a_public_port_is_never_used(phone):
 
 
 @pytest.mark.parametrize("net,said", [
-    (FakeTailscale(state="Stopped"), "switched off or signed out"), (FakeTailscale(login=""), "switched off or signed out")])
+    (FakeTailscale(state="Stopped"), "switched off or signed out"), (FakeTailscale(login=""), "switched off or signed out"),
+    (FakeTailscale(state="NeedsLogin"), "sign in with the account"), (FakeTailscale(state="NeedsMachineAuth"), "waiting for this computer to be approved"),
+    (FakeTailscale(names=False), "MagicDNS is off")])
 def test_when_tailscale_is_not_ready_he_says_so(tmp_path, net, said):
     p = line(tmp_path, net)
     assert said in p.connect() and p.server is None and not p.file.exists()
@@ -168,7 +172,8 @@ def test_without_tailscale_he_says_how_to_get_it(tmp_path, monkeypatch):
     assert "I need Tailscale" in p.connect() and "tailscale.com/download" in p.stage.card["text"]
 
 
-@pytest.mark.parametrize("said", ["Connect my phone", "pair my iPhone please", "let me talk to you from my phone", "how do I talk to you on my phone", "Link a new phone to you", "show me the phone code"])
+@pytest.mark.parametrize("said", ["Connect my phone", "pair my iPhone please", "let me talk to you from my phone", "how do I talk to you on my phone", "Link a new phone to you", "show me the phone code",
+                                  "Do the first step of connecting my phone for me", "help me connect my phone", "can you set up my phone", "How do I connect my phone?", "set up Tailscale", "help me set up Tailscale on my phone"])
 def test_ways_of_asking(phone, said):
     assert "Tailscale on your phone" in phone.handle(said)
 
@@ -296,6 +301,51 @@ def test_too_much_is_refused(phone):
     for bad in (b"[1]", b"{", b"\xff"):
         assert ask(phone, "POST", "/api/say", bad, **key)[0] == 400
     assert ask(phone, "POST", "/api/say", b"\0" * 100, **{**key, "Content_Type": "application/octet-stream"})[0] == 400
+
+
+def test_the_page_comes_packed_and_only_when_it_is_new(phone):
+    connected(phone)
+    status, whole, _ = ask(phone, "GET", "/phone.js")
+    status, packed, headers = ask(phone, "GET", "/phone.js", Accept_Encoding="gzip, br")
+    assert status == 200 and gzip.decompress(packed) == whole and len(packed) < len(whole) / 2 and headers["Cache-Control"] == "no-cache"
+    status, nothing, _ = ask(phone, "GET", "/phone.js", If_None_Match=f'W/{headers["ETag"]}')
+    assert status == 304 and not nothing
+    assert ask(phone, "GET", "/api/state", **{"If_None_Match": headers["ETag"]})[0] == 401
+    assert phone.server.request_queue_size > len(ph.PAGES)  # Windows refuses what doesn't fit
+
+
+def test_it_is_put_right_whenever_tailscale_comes_back(phone):
+    connected(phone)
+    waits = []
+
+    def pause(seconds):
+        waits.append(seconds)
+        if len(waits) == 1:
+            phone.net.state = "Stopped"
+        elif len(waits) == 8:  # signed in again hours later, and what it was told is gone
+            phone.net.state, phone.net.web = "Running", {}
+        elif len(waits) == 10:
+            phone.close()
+    phone.pause, there = pause, dict(phone.net.web)
+    phone._see_to_it((0, 20))
+    assert phone.net.web == there and waits == [0, 20] + [ph.LOOK_AGAIN] * 8
+
+
+def test_another_tailscale_account_for_a_while_only_waits(phone):
+    connected(phone)
+    waits = []
+
+    def pause(seconds):
+        waits.append(seconds)
+        phone.net.login = "work@example.com" if len(waits) < 3 else ME
+        if len(waits) == 3:
+            phone.net.web = {}
+        elif len(waits) == 4:
+            assert phone.server is not None and phone.net.web
+            phone.close()
+    phone.pause = pause
+    phone._see_to_it(())
+    assert len(waits) == 4
 
 
 # ---------- talking ----------
@@ -604,3 +654,15 @@ def test_the_wide_page_gets_his_jobs_too(phone):
     got = json.loads(ask(phone, "GET", "/api/day?wall=1", **key)[1])
     assert got == {"today": None, "done": [{"at": "12:41", "what": "Wrote an email"}], "jobs": [
         {"title": "Booking a court", "detail": "Pick the time", "state": "running", "progress": 0.7}, {"title": "Heat pumps", "detail": "3 pages read", "state": "running", "progress": None}]}
+
+
+def test_without_tailscale_he_offers_to_install_it(tmp_path, monkeypatch):
+    """Issue 2 on the public page: asked to do that first step himself, he had nothing to say but an advert."""
+    monkeypatch.setattr(Tailscale, "program", staticmethod(lambda: None))
+    p = line(tmp_path, Tailscale())
+    asked = []
+    p.install = lambda *a: asked.append(a) or f"{a[1]} Shall I install it?"
+    assert p.connect("iPad").endswith("Shall I install it?")
+    assert asked[0][0] == "Tailscale" and "keeps me private" in asked[0][1] and "on your iPad too" in asked[0][2] and "“connect my iPad”" in asked[0][2]
+    p.stage, p.install = Card(), lambda *a: None  # it can't be, from here
+    assert "I need Tailscale" in p.connect() and "tailscale.com/download" in p.stage.card["text"]

@@ -241,7 +241,7 @@ class Legion(Research):
     def start(self, topic: str, anyway: bool = False, talk: bool = False) -> str:
         """talk: it can't be understood without what was said just before."""
         if self.ask is None:
-            return f"The legion flies on Claude, {self.user}, and it isn't set up on this computer."
+            return f"The legion flies on ChatGPT or Claude, {self.user}, and neither can look things up on this computer just now."
         with self._lock:
             going = [j for j in self.jobs if j["state"] in ("waiting", "running")]
             if any(_words(j["topic"]) == _words(topic) and (_words(topic) or j["topic"].lower() == topic.lower()) for j in going):
@@ -251,8 +251,8 @@ class Legion(Research):
             if not anyway:
                 day = self.now().date().isoformat()
                 today, used = max(sum(j["asked"][:10] == day for j in self.jobs), self._trips.count(day)), self.used()  # one that was called off cost something too
-                why = f"{used:.0f} percent of your Claude allowance is used already, and the legion takes a good bite of it" if used >= self.plan_limit else \
-                    f"The legion has been out {'once' if today == 1 else _count(today, 'time')} today, and each trip uses a good bite of your Claude allowance" if today >= self.per_day else ""
+                why = f"{used:.0f} percent of your {self.plan()} allowance is used already, and the legion takes a good bite of it" if used >= self.plan_limit else \
+                    f"The legion has been out {'once' if today == 1 else _count(today, 'time')} today, and each trip uses a good bite of your {self.plan()} allowance" if today >= self.per_day else ""
                 if why:
                     self._offered = (topic, time.monotonic())
                     return f"{why}, {self.user}. Shall I send them anyway?"
@@ -286,7 +286,7 @@ class Legion(Research):
             if untold:
                 return self._tell(untold)
             if job and job.get("put_off"):
-                return f"Your Claude plan is used up for now, {self.user}. The legion goes back out {self._until(job)}."
+                return f"Your {self._whose(job)} plan is used up for now, {self.user}. The legion goes back out {self._until(job)}."
             if job and job["stage"] == "joining":
                 return f"They're back, {self.user}, and I'm putting what they found together."
             if job and job["stage"] == "out":
@@ -545,8 +545,8 @@ It was split between {len(back)} helpers, who worked on it at the same time. Her
         job["told"] = True
         self._save()
         if job["state"] == "failed":
-            why = {"limit": "your Claude plan's limit was reached", "login": "I've been signed out of Claude", "timeout": f"it took longer than {self.minutes} minutes",
-                   "too_much": "it was turning into far too much reading", "closed": "I was closed before they were done", "missing": "I can't find Claude on this computer"}.get(job.get("why"), "something went wrong on the way")
+            why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
+                   "too_much": "it was turning into far too much reading", "closed": "I was closed before they were done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
             if job.get("why") == "nothing":
                 return f"That's nothing for the legion, {self.user}. " + (job.get("left") or "They look things up, compare and work things out.")
             return f"The legion came back empty-handed on {_named(job['topic'])}, {self.user}: {why}. Say send the legion again if you'd like another go."
@@ -574,20 +574,18 @@ def _attr(text: str) -> str:
 
 def make_legion(cfg, services, weather=None, opener=None, recent=lambda: [], spoke_at=lambda: 0.0) -> Legion | None:
     """From config.yaml's `legion:` section; on when it's missing, None when switched off."""
-    from .services import CLAUDE
-
     c = cfg.raw.get("legion") or {}
     if not c.get("enabled", True):
         return None
     named = str(c.get("model") or "sonnet").lower()
     model = "claude-sonnet" if "haiku" in named else named if named.startswith("claude-") else f"claude-{named}"  # Sonnet and up only
     effort, minutes = str(c.get("effort", "medium")), int(c.get("minutes", MINUTES))
-    workspace, claude, quiet = cfg.path(cfg.codex.get("workspace", "./workspace")), services.claude, cfg.raw.get("headsup") or {}
+    workspace, web, quiet = cfg.path(cfg.codex.get("workspace", "./workspace")), services.web, cfg.raw.get("headsup") or {}
     head = {"model": "gpt-6.2-sol", "effort": "low", "claude": {"model": "opus", "effort": "low"}, "prefer": "claude", **(c.get("head") or {})}
     call = services.ask_fn(head, "legion")
 
     def ask(prompt, on_message, on_start):
-        return claude.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
+        return web.research(prompt, model=model, effort=effort, schema=SCHEMA, timeout=60 * minutes, on_message=on_message, on_start=on_start)
 
     def think(prompt: str, schema: dict) -> dict:
         got = json.loads(call(prompt, model=head["model"], effort=head["effort"], sandbox="read-only", no_tools=True, output_schema=schema))
@@ -598,6 +596,8 @@ def make_legion(cfg, services, weather=None, opener=None, recent=lambda: [], spo
     def where() -> str:
         home = getattr(weather, "_place", None) or {}  # only what is known already
         return ", ".join(str(home[k]) for k in ("name", "country") if home.get(k))
-    return Legion(ask if hasattr(claude, "research") else None, think, pieces=int(c.get("pieces", PIECES)), path=workspace / ".jarvis_legion.json", folder=Path(workspace) / "legion",
-                  user=str(cfg.raw.get("user_name", "sir")), minutes=minutes, per_day=int(c.get("per_day", PER_DAY)), used=lambda: services.used(CLAUDE, model), where=where, opener=opener,
+    made = Legion(ask if web else None, think, pieces=int(c.get("pieces", PIECES)), path=workspace / ".jarvis_legion.json", folder=Path(workspace) / "legion",
+                  user=str(cfg.raw.get("user_name", "sir")), minutes=minutes, per_day=int(c.get("per_day", PER_DAY)), used=(lambda: web.used(model)) if web else (lambda: 0.0), where=where, opener=opener,
                   recent=recent, spoke_at=spoke_at, quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), model=model, effort=effort)
+    made.plan = web.plan if web else made.plan
+    return made

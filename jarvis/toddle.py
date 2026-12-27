@@ -18,11 +18,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import corrections
-from .own_chrome import ChromeError, OwnChrome, Page, PageError, own_chrome
+from .own_chrome import ChromeError, OwnChrome, Page, PageError, or_offline, own_chrome
 
 SITE = "https://web.toddleapp.com"
 KEEP_SECONDS = 15 * 60      # answers younger than this are used again without asking Toddle
 LOAD_SECONDS = 45           # for the whole site to load, the slow way
+SIGN_IN_SECONDS = 12        # what a site that is only just loading gets before it counts as signed out
 AHEAD_DAYS = 14             # how far ahead is fetched
 _DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -33,6 +34,25 @@ class ToddleError(ChromeError):
 
 class NotSignedIn(ToddleError):
     pass
+
+
+# Signed in, and still nothing he can read: what T.state in toddle.js says, and what to do about it.
+NOT_THEIRS = {"parent": "That's a parent's Toddle account, and I can only read a student's. Say sign in to Toddle, sign out there, then sign in with the student's account.",
+              "staff": "That's a teacher's Toddle account, and I can only read a student's. Say sign in to Toddle, sign out there, then sign in with a student's account."}
+NO_PROGRAMME = "You're signed in to Toddle, but it doesn't show me which classes are yours. Say sign in to Toddle, open your classes there once, then ask me again."
+NO_CLASSES = "Toddle shows no classes of yours just now. That can happen between two school years."
+
+
+def _is_in(page, began: float) -> bool:
+    """Whether they are signed in to an account he can read. False while the site may still be loading; what is wrong is raised."""
+    state = page.eval("window.__jarvis.state()")
+    if state == "in":
+        return True
+    if state in NOT_THEIRS:
+        raise ToddleError(NOT_THEIRS[state])
+    if time.time() - began > SIGN_IN_SECONDS:
+        raise ToddleError(NO_PROGRAMME) if state == "none" else NotSignedIn("I'm not signed in to Toddle yet.")
+    return False
 
 
 # ---------- reading what Toddle says ----------
@@ -89,7 +109,7 @@ def is_mine(label: str, courses: list[str]) -> bool | None:
         if m[1]:
             ok = m[1].upper() + m[2] in years if m[2] else any(y.startswith(m[1].upper()) for y in years)
         else:
-            ok = {"11": "DP1", "12": "DP2"}.get(m[3]) in years
+            ok = {"6": "MYP1", "7": "MYP2", "8": "MYP3", "9": "MYP4", "10": "MYP5", "11": "DP1", "12": "DP2"}.get(m[3]) in years
         if not ok:
             return False
     named = [(n, w) for n, w in _NAMES if re.search(w, label, re.I)]
@@ -310,9 +330,7 @@ class Toddle:
             time.sleep(0.7)
             try:
                 page.eval(code)
-                if not page.eval("window.__jarvis.signedIn()"):
-                    if time.time() - waited > 12:
-                        raise NotSignedIn("I'm not signed in to Toddle yet.")
+                if not _is_in(page, waited):
                     continue
                 got = page.eval("(window.__jarvis.mods = null, window.__jarvis.cache = {}, window.__jarvis.queries = {}, " + run + ")")
                 if not got["failed"] or time.time() > until - LOAD_SECONDS / 2:
@@ -320,10 +338,12 @@ class Toddle:
                 why = str(got["failed"])
             except PageError as e:  # the site is still loading its code
                 why = str(e)
+                if "NO_CLASSES" in why:
+                    raise ToddleError(NO_CLASSES) from e
         print(f"[toddle] {why}")
         if "SIGNED_OUT" in why:
             raise NotSignedIn("Toddle has signed me out.")
-        raise ToddleError("Toddle didn't answer properly just now.")
+        raise ToddleError(or_offline("Toddle didn't answer properly just now. Try again in a few minutes."))
 
     def on_page(self, do, need: tuple[str, ...], *, patient: bool = False, whole: bool = False, keep: str = ""):
         """What do(page) gives, on a page of Toddle that is signed in and has toddle.js. need: the questions it will ask there.
@@ -353,7 +373,7 @@ class Toddle:
             if "SIGNED_OUT" in str(e):
                 raise NotSignedIn("Toddle has signed me out.") from e
             print(f"[toddle] {e}")
-            raise ToddleError("Toddle didn't answer properly just now.") from e
+            raise ToddleError(NO_CLASSES if "NO_CLASSES" in str(e) else "Toddle didn't answer properly just now.") from e
         except ChromeError as e:
             raise ToddleError(str(e)) from e
 
@@ -380,15 +400,12 @@ class Toddle:
             time.sleep(0.7)
             try:
                 self._prepare(page, {})
-                if not page.eval("window.__jarvis.signedIn()"):
-                    if time.time() - began > 12:
-                        raise NotSignedIn("I'm not signed in to Toddle.")
-                elif self._ready(page, need):
+                if _is_in(page, began) and self._ready(page, need):
                     return
             except PageError as e:  # the site is still loading its code
                 why = str(e)
         print(f"[toddle] {why}")
-        raise ToddleError("Toddle didn't load properly just now.")
+        raise ToddleError(or_offline("Toddle didn't load properly just now. Try again in a few minutes."))
 
     def handed_in(self, id: str):
         """This piece of work went in a moment ago, so what was read before it is put right."""
@@ -459,7 +476,7 @@ class Toddle:
             mine = bool(_TEST.search(e["label"])) if e["own"] else is_mine(e["label"], courses) \
                 if re.search(r"assessment|exam|test", e["tag"], re.I) or _TEST.search(e["label"]) or _TO_HAND_IN.search(e["label"]) else False
             if mine or (mine is None and re.search(r"exam|test|mock|assessment|quiz", e["label"], re.I)):
-                title = re.sub(r"^\s*(?:DP|CP|Gr|G)\s?\d*\s*-?\s*(?:B\d(?:\s*[+&,]\s*B\d)*)?[\s:-]*", "", e["label"]).strip() or e["label"]
+                title = re.sub(r"^\s*(?:DP|CP|MYP|Gr|G)\s?\d*\s*-?\s*(?:B\d(?:\s*[+&,]\s*B\d)*)?[\s:-]*", "", e["label"]).strip() or e["label"]
                 title = re.sub(r"\s*\(all [^)]*\)", "", title, flags=re.I)  # "Math (All courses and levels) Paper 1"
                 known = [t["course"] for k in ("upcoming", "overdue") for t in self._data.get(k) or [] if t["title"] == e["label"] and t["course"]]
                 course = e["course"] or (known[0] if e["own"] and known else "")
@@ -539,7 +556,7 @@ class Toddle:
                             "state": "in" if str(t.get("state")).startswith("TURNED_IN") else "late" if kind == "overdue" else "not in"})
         for e in data.get("events") or []:
             if e["own"] or is_mine(e["label"], data["courses"]) is not False:
-                title = re.sub(r"^\s*(?:DP|CP|Gr|G)\s?\d*\s*[-:]*\s*", "", e["label"]).strip() or e["label"]
+                title = re.sub(r"^\s*(?:DP|CP|MYP|Gr|G)\s?\d*\s*[-:]*\s*", "", e["label"]).strip() or e["label"]
                 out.append({"title": _clean(re.sub(r"\s*\(all [^)]*\)", "", title, flags=re.I)), "course": e.get("course") or "", "when": _when(e["start"]), "state": ""})
         found = []
         for x in out:

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from . import walk_words as words
 from .actions import ActionError
 from .conversation import unkept
+from .page_look import Looker
 from .personality import normalize
 from .reminders import Reminder, say_length
 from .walk_plan import HOB, TO, Problem, allergies, checked, kind, quantities, refusal, rendered, spoken, timer_name
@@ -16,7 +17,7 @@ from .walk_numbers import has_temperature
 from .walk_sources import Sources, picture
 
 QUIET = 600
-MISSING = "I need Claude set up and signed in for a walkthrough."
+MISSING = "I need ChatGPT or Claude signed in for a walkthrough, and I can't reach either just now."
 
 
 def _length(minutes):
@@ -506,7 +507,7 @@ class Walk:
 
 
 def _equipment(brain):
-    return brain.services.claude, lambda: getattr(brain.aloud, "front", None), brain.pictures
+    return brain.services.web, lambda: getattr(brain.aloud, "front", None), brain.pictures
 
 
 def make_walk(cfg, brain, keep=True):
@@ -514,8 +515,8 @@ def make_walk(cfg, brain, keep=True):
     if not section.get("enabled", True):
         return None
     path = cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_walk.json" if keep else None
-    claude, front, pictures = _equipment(brain)
-    sources = Sources(claude, front, section.get("model")) if hasattr(claude, "research") else None
+    web, front, pictures = _equipment(brain)
+    sources = Sources(web, front, section.get("model"), pages=Looker()) if web else None
     walk = Walk(sources, brain.reminders, path)
 
     def remembered():

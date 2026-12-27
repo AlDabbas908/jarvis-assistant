@@ -26,6 +26,7 @@ LASTS = 1800          # seconds that saying the same thing again goes on from wh
 MOST_STEPS = 4
 WORKS, DONE, WHICH = "Does it work now?", "Tell me when you've done that.", "What isn't working?"
 _HAND = {"open_settings", "restart_desktop"}  # besides the ones Windows asks about: these are for someone who is at the computer
+_LIGHT = {"unmute", "turn_up", "move_sound", "unmute_mic", "bluetooth_on", "wifi_on", "extend_screens", "open_app", "open_settings"}  # undone in a moment, so "you do it" will do for a yes
 
 _FIXED = re.compile(r"(?:(?:yes|yeah|yep|ok|okay|great|nice|perfect|oh) )*(?:(?:it|that|this|everything)(?:'s| is| has)? )?(?:all )?(?:works?|working|worked|fixed(?: it)?|did it|did the trick|sorted(?: it)?|solved(?: it)?|(?<=s )(?:back|good|fine)|(?<=\bit )(?:prints|printed)|(?<=s )printing)(?: (?:now|again|fine|perfectly|great|good))*(?: (?:thanks|thank you|jarvis|sir))*")
 _STILL = re.compile(r"(?:(?:no|nope|nah|sorry|and|but|well) )*(?:(?:it|that|this|they|i|nobody|he|she|we)(?:'s| is| has| are|'m)? )?(?:(?:still|just) )*(?:not(?: (?:working|fixed|really|yet|any better))?|(?<=still )(?:frozen|stuck|offline|crackling|cutting out|nothing|no)(?: [\w']+){0,3}|(?:not|can't|cannot) (?:[\w']+ ){0,2}[\w']+|nothing(?: (?:happened|changed))?|no(?: (?:good|luck|change|difference))?|broken|the same|(?:isn't|doesn't|won't|didn't|don't|does not|did not|hasn't)(?: \w+){0,3})(?: (?:still|either|again|sorry|sir|jarvis))*")
@@ -203,7 +204,7 @@ class PcFixer:
             self.case = case
             case.tried.add(key)
             return self._say("All right, I've left it. Ask me what else we can try, if you like.", "", "Ask me what else we can try, if you like.")
-        hands._ask(words, run, about=KEY, themselves=True)
+        hands._ask(words, run, about=KEY, themselves=True, lightly="any" if fix in _LIGHT else "")
         hands.pending.refused = refused
         return self._say(words, "", question)
 

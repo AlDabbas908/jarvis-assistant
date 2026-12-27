@@ -30,6 +30,8 @@ def account(a, was: str) -> str:
     if a.state == "installing":
         return f"I'm fetching what I need for {a.name}. That takes a minute or two."
     if a.state == "waiting" and was != "waiting":
+        if "New Outlook" in a.note:
+            return a.note
         if "isn't on this computer" in a.note:
             return f"{a.name} isn't on this computer yet. I've opened its page, so you can download it."
         return a.asks or f"I've opened the page for {a.name}. Sign in there. I'll notice when you're done."

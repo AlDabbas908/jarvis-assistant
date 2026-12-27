@@ -6,6 +6,7 @@ plain sign of it on this computer, sees it there. Where it doesn't, they say so 
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -27,6 +28,7 @@ class Site(Account):
 
     url = ""
     shows = ""  # JavaScript: whether they are signed in, on the page as it is now
+    wrong = ""      # JavaScript: what is wrong with the account they signed in to, in words for them, or ""
 
     def __init__(self, chrome: OwnChrome, sleep=time.sleep):
         super().__init__()
@@ -49,6 +51,9 @@ class Site(Account):
                     self.sleep(0.7)
                     try:
                         seen = seen + 1 if page.eval(self.shows) else 0
+                        note = page.eval(self.wrong) or "" if self.wrong and not seen else ""
+                        if note != self.note and not seen:
+                            self._now(turn, "waiting", note)
                     except PageError:  # between two pages
                         seen = 0
                 if seen >= SETTLE:
@@ -81,6 +86,9 @@ class Toddle(Site):
     needs = "Sign in as you do for school, in the window I opened. I can only read it."
     asks = "I've opened Toddle. Sign in as you do for school. I can only read what's there."
     thanks = "Toddle knows you now."
+    others = {"parent": "That's a parent's account, and I can only read a student's. Sign out in that window, then sign in as the student.",
+              "staff": "That's a teacher's account, and I can only read a student's. Sign out in that window, then sign in as a student.",
+              "none": "You're signed in. Now open your classes in that window, so that I can see which are yours."}
 
     def __init__(self, chrome, **kw):
         from ..toddle import SITE
@@ -88,7 +96,9 @@ class Toddle(Site):
         super().__init__(chrome, **kw)
         self.url = SITE
         read = (Path(__file__).resolve().parent.parent / "toddle.js").read_text(encoding="utf-8")
-        self.shows = f"location.origin === '{SITE}' && (() => {{ {read}\n; return window.__jarvis.signedIn(); }})()"
+        state = f"location.origin === '{SITE}' && (() => {{ {read}\n; return window.__jarvis.state(); }})()"
+        self.shows = f"({state}) === 'in'"
+        self.wrong = f"({json.dumps(self.others)})[{state}]"
 
 
 class WebMail(Site):
@@ -102,6 +112,8 @@ class WebMail(Site):
 
         super().__init__(chrome, **kw)
         self.url, self.shows = SITE + "/mail/", f"({STATE}).ready"
+        note = "This page is for a school's or company's email. For a personal one, such as Outlook.com or Hotmail, go to outlook.com in that window and sign in there."
+        self.wrong = f"/use your work or school account instead|can.t sign in (?:here )?with a personal account/i.test(document.body ? document.body.innerText : '') ? {json.dumps(note)} : ''"
 
 
 class App(Account):
@@ -123,9 +135,13 @@ class App(Account):
         """Whether they are signed in, or None if there is no telling."""
         return None
 
+    def in_the_way(self) -> str:
+        """What they have to change in it first, in words for them. Until then their word that they're signed in isn't enough."""
+        return ""
+
     def _look(self, turn: int):
         here = self.installed()
-        self._now(turn, "ready" if here and self.signed() else "out" if here else "missing")
+        self._now(turn, "ready" if here and self.signed() and not self.in_the_way() else "out" if here else "missing")
 
     def confirm(self):
         self._said_so = True
@@ -144,11 +160,15 @@ class App(Account):
                     self._now(turn, "missing", f"{self.name} hasn't been installed. I can open its page again.")
                     return
                 self.sleep(0.5)
-        if not self.signed():
-            if not self._now(turn, "waiting"):
+        if self.in_the_way() or not self.signed():
+            if not self._now(turn, "waiting", self.in_the_way()):
                 return
             self._open_url(self.opens)
-        while not (self._said_so or self.signed()):
+        while (wrong := self.in_the_way()) or not (self._said_so or self.signed()):
+            if wrong:
+                self._said_so = False
+            if wrong != self.note and not self._now(turn, "waiting", wrong):
+                return
             if turn != self._turn:
                 return
             if time.monotonic() > until:
@@ -177,6 +197,17 @@ class Spotify(App):
             except OSError:
                 pass
         return None
+
+    def language(self) -> str:
+        """The language they chose in it, such as "en" or "ar". "" if it goes by the computer's."""
+        for p in filter(None, map(_at, self.mac_prefs if MAC else self.prefs)):
+            try:
+                found = re.search(r'^language="([\w-]+)"', p.read_text(encoding="utf-8", errors="replace"), re.M)
+            except OSError:
+                continue
+            if found:
+                return found[1]
+        return ""
 
     def kept(self) -> bool:
         """Whether its settings can be read, so that no sign-in in them means that there is none."""
@@ -215,6 +246,11 @@ class Outlook(App):
     def signed(self) -> bool | None:
         return bool(_registered(r"Software\Microsoft\Office\16.0\Outlook\Profiles")) or None  # one for each mailbox set up
 
+    def in_the_way(self) -> str:
+        from ..headsup import _new_outlook
+
+        return "Outlook is switched to New Outlook, which I can't read. Turn off the New Outlook switch at its top right, and I'll carry on." if _new_outlook() else ""
+
 
 def _registered(key: str) -> int | None:
     """How many keys are under this one in Windows' registry, or None without it."""
@@ -246,8 +282,9 @@ def _open(what: str):
 
 
 def make(chrome: OwnChrome, mac: bool = MAC) -> list[Account]:
-    """In the order they are gone through."""
-    return [WebMail(chrome) if mac else Outlook(), WhatsApp(chrome), Spotify(), Discord(), Toddle(chrome)]
+    """In the order they are gone through. A Windows PC that came with only the new Outlook has its email on the web, as a Mac does."""
+    on_the_web = mac or (WINDOWS and bool(chrome.chrome) and not Outlook().installed())
+    return [WebMail(chrome) if on_the_web else Outlook(), WhatsApp(chrome), Spotify(), Discord(), Toddle(chrome)]
 
 
 def bring_back(title: str):

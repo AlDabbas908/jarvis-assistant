@@ -304,7 +304,7 @@ def test_what_none_of_them_can_do(make):
 def test_without_claude(make):
     it = make()
     it.ask = None
-    assert "isn't set up" in it.start("anything")
+    assert "neither can look things up" in it.start("anything")
 
 
 def test_sources_are_joined_and_only_real_ones_kept():

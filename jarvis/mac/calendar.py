@@ -10,7 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 from ..actions.outlook import NOT_DONE, Outlook, _when
-from ..actions.pc import ActionError, NotSent
+from ..actions.pc import ActionError
+from ..web_mail import OnTheWeb
 from . import ask_to_allow
 
 NO_MAIL = "I need Google Chrome on this Mac to read or send your email."
@@ -153,7 +154,9 @@ class _Store:
             raise ActionError("Your calendar wouldn't let me cancel that. It may be one you can only read.")
 
 
-class MacCalendar(Outlook):
+class MacCalendar(OnTheWeb, Outlook):
+    no_mail, no_delete = NO_MAIL, NO_DELETE
+
     def __init__(self, timeout: float = 25, show: bool = False, store=None, mail=None):
         """mail: a WebMail, for everything to do with email."""
         self.mail = mail
@@ -215,130 +218,3 @@ class MacCalendar(Outlook):
             self._made(e["subject"], datetime.fromisoformat(e["start"]), e["minutes"], e["location"], e["all_day"], until)
             return f"{e['subject']} is back on your calendar. I had to add it afresh" + (", so the notes that were in it are lost." if e["notes"] else ".")
         return self._call(back, undone=NOT_DONE)
-
-    # ---------- email ----------
-    def _mail(self):
-        if self.mail is None or not self.mail.chrome.chrome:
-            raise ActionError(NO_MAIL)
-        return self.mail
-
-    def unread(self, count: int = 5) -> str:
-        return self._mail().unread(count)
-
-    def unread_since(self, since: datetime, most: int = 40, launch: bool = True):
-        return self.mail.unread_since(since, most, launch) if self.mail and self.mail.chrome.chrome else None
-
-    def search(self, query: str, count: int = 5, where: str = "") -> str:
-        return self._mail().search(query, count, where)
-
-    def read(self, query: str = "") -> str:
-        return self._mail().read(query)
-
-    def find_email(self, query: str = "") -> str:
-        raise ActionError(NO_DELETE)
-
-    def delete_email(self) -> str:
-        raise ActionError(NO_DELETE)
-
-    attach = detach = property()  # not there, which is how he knows to say so before he writes the email
-
-    def save_attachments(self, query: str, where: str = "", only: str = "", folder=None):
-        return self._mail().save_attachments(query, where, only, folder)
-
-    def draft(self, to: str, subject: str, body: str, again: bool = False, show: bool = False) -> str:
-        return self._mail().draft(to, subject, body, again, show or self.show)
-
-    def reply(self, query: str, body: str, everyone: bool = False, again: bool = False, show: bool = False, id: str = "") -> str:
-        return self._mail().reply(query, body, everyone, again, show, id)
-
-    def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
-        return self._mail().unanswered(since, most)
-
-    def between(self, name: str, most: int = 4) -> list[dict]:
-        return self._mail().between(name, most)
-
-    def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
-        return self._mail().whole_inbox(since, most)
-
-    def answer(self, mail: dict, body: str) -> str:
-        return self._mail().answer(mail, body)
-
-    def put_away(self, mails: list[dict], folder: str, go_on=lambda: True):
-        return self._mail().put_away(mails, folder, go_on)
-
-    def put_back(self, moved: list[dict], folder: str) -> list[dict]:
-        return self._mail().put_back(moved, folder)
-
-    def newest_email(self, query: str = "") -> dict | None:
-        return self._mail().newest_email(query)
-
-    @property
-    def read_at(self) -> float:
-        return self.mail.read_at if self.mail else 0.0
-
-    @read_at.setter
-    def read_at(self, _):
-        pass  # the web mail keeps that itself
-
-    @property
-    def has_draft(self) -> bool:
-        return bool(self.mail and self.mail.has_draft)
-
-    @has_draft.setter
-    def has_draft(self, _):
-        pass  # the email itself says
-
-    @property
-    def out_of_sight(self) -> bool:
-        return bool(self.mail and self.mail.out_of_sight)
-
-    def show_draft(self) -> bool:
-        return bool(self.mail and self.mail.show_draft())
-
-    def bin_draft(self) -> bool:
-        return bool(self.mail and self.mail.bin_draft())
-
-    def shown_draft(self) -> dict | None:
-        return self.mail.shown_draft() if self.mail else None
-
-    def addressed(self) -> dict | None:
-        return self.mail.addressed() if self.mail else None
-
-    def open_draft(self) -> dict | None:
-        return self.mail.open_draft() if self.mail else None
-
-    def send_draft(self) -> str:
-        return self._mail().send_draft()
-
-    def keep_for_later(self) -> dict:
-        return self._mail().keep_for_later()
-
-    def send_kept(self, kept: dict) -> str:
-        if self.mail is None:
-            raise NotSent(NO_MAIL, again=False)
-        return self.mail.send_kept(kept)
-
-    def whose(self, name: str) -> tuple[str, str]:
-        return self._mail().whose(name)
-
-    def compose(self, to, subject: str, body: str, files=(), reply_to: str = "") -> dict:
-        return self._mail().compose(to, subject, body, files, reply_to)
-
-    def take_back(self, kept: dict):
-        self._mail().take_back(kept)
-
-    def discard_draft(self):
-        if self.mail:
-            self.mail.discard_draft()
-
-    def last_sent(self):
-        return self.mail.last_sent() if self.mail else None
-
-    def sent_since(self, seconds: float) -> bool:
-        return bool(self.mail and self.mail.sent_since(seconds))
-
-    def email_status(self) -> str:
-        return self._mail().email_status()
-
-    def about_last(self) -> str:
-        return self.mail.about_last() if self.mail else ""

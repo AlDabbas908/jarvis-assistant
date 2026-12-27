@@ -405,7 +405,7 @@ def test_never_haiku(tmp_path):
     cfg.raw["research"] = {"model": "haiku"}
 
     class Services:
-        claude = None
+        web = None
     assert make_research(cfg, Services()).model == "claude-sonnet"
 
 

@@ -10,7 +10,7 @@ from jarvis import main as jmain
 from jarvis import voice_in
 from jarvis.brain import Brain
 from jarvis.config import load_config
-from jarvis.going_on import OVER, GoingOn, WentOn, adds_nothing, called_off, joined
+from jarvis.going_on import BRIEF, OVER, GoingOn, WentOn, adds_nothing, called_off, joined, leaves
 from jarvis.notes import Notes
 from jarvis.personality import CALLED_OFF
 from jarvis.voice_in import BargeIn
@@ -132,6 +132,79 @@ def test_so_is_what_comes_long_after():
     r = own.begin()
     play(*[0.0005] * 60, *TALK, *QUIET)
     assert settled(r) is None and not asked and r.end() is not None
+
+
+@pytest.mark.parametrize("text,yes", [
+    ("Stop.", True), ("Jarvis, stop.", True), ("Hey Jarvis, never mind.", True), ("okay stop please", True), ("stop thinking about it", True), ("Cancel that, Jarvis", True), ("forget it", True),
+    ("stop the music", False), ("wait", False), ("that's enough", False), ("cancel my alarm", False), ("and then stop at the shop", False), ("we never stop", False), ("", False), ("Jarvis", False)])
+def test_what_leaves_a_long_think(text, yes):
+    assert leaves(text) is yes
+
+
+def late(own, play, thinks=True):
+    r = own.begin()
+    r.thinks = thinks
+    play(*[0.0005] * 400)  # half a minute into it
+    return r
+
+
+def test_stop_is_heard_however_long_he_has_been_thinking():
+    own, play, asked = listening(says="Jarvis, stop.")
+    r = late(own, play)
+    play(*TALK, *QUIET)
+    assert called_off(settled(r)) and r.dropped and len(asked) == 1 and r.end() is None  # not "Rome. Jarvis, stop", asked again
+
+
+def test_he_doesnt_wait_long_to_find_out_whether_it_was_stop():
+    own, play, _ = listening(says=lambda audio: time.sleep(4) or "stop")
+    r = late(own, play)
+    play(*TALK, *QUIET)
+    start = time.monotonic()
+    assert settled(r) is None and 1 < time.monotonic() - start < 3
+    assert r.end() is not None  # and it isn't lost
+
+
+def test_what_is_said_late_keeps_its_order():
+    own, play, _ = listening(says=lambda audio: time.sleep(0.3) or "")
+    r = late(own, play)
+    play(*[0.1] * 10, *QUIET)
+    play(*[0.2] * (BRIEF + 5), *QUIET)
+    left = r.end()
+    assert len(left) > (BRIEF + 20) * 1280
+    loud = [float(np.sqrt(np.mean(x ** 2))) for x in (left[2 * 1280:8 * 1280], left[-30 * 1280:-12 * 1280])]
+    assert loud[0] < 0.75 * loud[1]  # the quieter one was first
+
+
+def test_anything_else_said_that_late_is_still_the_next_request():
+    for says in ("what's the time", "stop the music", ""):  # "" is a noise, or someone else
+        own, play, asked = listening(says=says)
+        r = late(own, play)
+        play(*TALK, *QUIET)
+        assert settled(r) is None and not r.dropped and r.end() is not None and len(asked) == 1
+
+
+def test_stop_in_someone_elses_voice_doesnt_lose_a_minutes_work():
+    own, play, _ = listening(says="stop")
+    own.theirs = lambda audio: False
+    r = late(own, play)
+    play(*TALK, *QUIET)
+    assert settled(r) is None and not r.dropped
+
+
+def test_late_talk_that_is_too_long_for_stop_or_with_nothing_to_stop_is_not_listened_to():
+    for thinks, levels in ((True, [0.1] * (BRIEF + 5)), (False, TALK)):
+        own, play, asked = listening(says="stop")
+        r = late(own, play, thinks)
+        play(*levels, *QUIET)
+        assert settled(r) is None and not asked and r.end() is not None
+
+
+def test_stop_said_once_he_has_begun_to_do_it_comes_too_late():
+    own, play, _ = listening(says="stop")
+    r = late(own, play)
+    r.doing()
+    play(*TALK, *QUIET)
+    assert not r.dropped and r.end() is not None
 
 
 def test_what_was_cut_off_by_his_answer_is_not_lost():
@@ -423,6 +496,19 @@ def test_never_mind_ends_it_without_an_answer(monkeypatch):
     said, brain, _, _ = conversation(monkeypatch, ["tell me about rome"], "Actually, never mind.")
     assert not any("village" in s for s in said) and not any("rome" in t for t, _ in brain.history)
     assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF)
+
+
+def test_so_does_stop_long_after_he_began_to_think(monkeypatch):
+    monkeypatch.setattr("jarvis.going_on.BELONGS", -1.0)  # all of it is late
+    said, brain, _, _ = conversation(monkeypatch, ["tell me about rome"], "Jarvis, stop.")
+    assert not any("village" in s for s in said) and not any("rome" in t for t, _ in brain.history)
+    assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF)
+
+
+def test_and_nothing_else_does(monkeypatch):
+    monkeypatch.setattr("jarvis.going_on.BELONGS", -1.0)
+    said, brain, _, _ = conversation(monkeypatch, ["tell me about rome"], "wait")
+    assert any("rome" in t for t, _ in brain.history) and any("village" in s for s in said)
 
 
 def test_a_remark_to_someone_else_leaves_the_answer_as_it_is(monkeypatch):

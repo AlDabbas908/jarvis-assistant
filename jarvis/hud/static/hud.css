@@ -35,7 +35,7 @@ body[data-character="edith"] { --theme: #7ce8a8; --accent: var(--theme); --ink: 
 body[data-character="own"] { --theme: var(--made); --accent: var(--theme); --rule: color-mix(in srgb, var(--made) 20%, transparent); --wash: color-mix(in srgb, var(--made) 12%, transparent); }
 body[data-state="listening"] { --accent: var(--hear); }
 body[data-state="routing"], body[data-state="thinking"] { --accent: var(--work); }
-body[data-state="error"], body[data-state="offline"] { --accent: var(--fail); }
+body[data-state="error"], body[data-state="offline"], body.cut { --accent: var(--fail); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -154,18 +154,28 @@ body:has(.showing) .song :is(.song-on, .song-album, .song-time) { display: none;
 .self { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-width: 0; min-height: 0; }
 .core-spot { flex: 0 1 auto; display: block; border-radius: 50%; position: relative; width: min(76%, 46vh); aspect-ratio: 1; min-height: 0; }
 .showing .core-spot { width: min(76%, 38vh); }
-.scene:not(.showing) .self { padding-top: 4vh; } /* room for his light above him */
+.self { padding-top: 4vh; }  /* room for his light above him */
 .timer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: rotate(-90deg); }
 .timer circle { stroke: var(--theme); stroke-width: 1.6; }
 .standing .timer { transform: translateY(60.5%) scale(.5, .27) rotate(-90deg); }  /* on the floor he stands on */
 .standing .timer circle { stroke-width: 4; }
 .using { position: absolute; transform: translate(-50%, -50%); color: var(--accent); font-size: 15px; font-weight: 600; white-space: nowrap; }
 .core-spot:disabled { cursor: default; }
-.state { margin-top: clamp(44px, 9vh, 92px); }
+.state { margin-top: clamp(44px, 10.5vh, 96px); }  /* clear of the longest of his spokes */
 .self .caption { transition: opacity .6s; } .away:not(.by-himself) .self .caption { opacity: 0; visibility: hidden; }  /* he is on another screen, and what is said there isn't repeated here, only what he says by himself */
-.showing .state { margin-top: clamp(34px, 18vh - 92px, 104px); }  /* clear of the light under him */
+.showing .state { margin-top: clamp(34px, 20vh - 92px, 104px); }  /* clear of the light under him */
 .state h1 { font-size: 22px; line-height: 1.2; font-weight: 500; font-stretch: 105%; color: var(--accent); }
+.state h1 span { display: inline-block; }
+#core-time { margin-inline-start: .5em; color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
 .state p { color: var(--soft); min-height: 1.45em; }
+/* while he thinks, a way to stop him stands where the microphone has nothing to say */
+#stop-it { margin-top: 10px; min-height: 38px; border-radius: 19px; background: rgba(4, 6, 11, .6); }
+#stop-it kbd { font: inherit; font-size: 14px; margin-inline-start: 6px; color: var(--soft); }
+:is(.stoppable, [data-state="thinking"], [data-state="routing"]) .mic[data-mode="off"] { display: none; }
+.cut .mic, .cut .caption { visibility: hidden; }
+.fault .answer { color: var(--fail); }
+@media (max-height: 860px) { .fault .mic, .fault .state p { display: none; } }  /* room for the button under it */
+#again { margin-top: 12px; }
 
 .mic {
   display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 5px 16px 5px 11px; min-height: 38px;
