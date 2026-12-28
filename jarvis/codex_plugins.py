@@ -100,9 +100,10 @@ class CodexPlugins:
             setup = {"model": model, "cwd": str(folder), "sandbox": "read-only" if only else "workspace-write", "approvalPolicy": "on-request", "approvalsReviewer": "user" if only else "auto_review", "config": WITH_APPS}
             if reading:
                 server.reading, server.on_tool = reading, reading.saw
-                lean = server._just_the_job()
-                if not server._checked_servers:
-                    raise CodexError("I couldn't turn off the other tools for this mailbox check.")
+                try:
+                    lean = server._servers_off()
+                except CodexError as e:
+                    raise CodexError("I couldn't turn off the other tools for this mailbox check.") from e
                 setup["config"] = {**WITH_APPS, **{k: v for k, v in lean.items() if k not in ("features.apps", "features.plugins")}}
             got = server.call("thread/resume", {"threadId": thread, "excludeTurns": True, **setup}, timeout=60) if thread else server.call("thread/start", {"ephemeral": bool(only), **setup}, timeout=60)
             tid = (got.get("thread") or {}).get("id")
