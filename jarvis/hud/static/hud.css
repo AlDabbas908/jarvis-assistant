@@ -279,6 +279,9 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .moves li:last-child { color: var(--ink); }
 .confirm { margin-top: 14px; padding: 14px 16px; border-radius: 3px; background: rgba(124, 200, 255, .08); }
 .confirm p { font-size: 19px; }
+.confirm.flashcard { padding: 20px; margin: 0; overflow-wrap: anywhere; border-left: 3px solid var(--hear); }
+.confirm.flashcard p { margin: 12px 0 18px; font-size: 1.3em; line-height: 1.45; }
+.confirm.flashcard div { margin-top: 18px; }
 .confirm div { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .confirm span { color: var(--soft); font-size: 15px; }
 .btn { padding: 6px 18px; border-radius: 3px; border: 1px solid var(--rule); font-weight: 500; }
@@ -302,6 +305,13 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .scan > svg { width: min(270px, 100%); background: #fff; border-radius: 6px; flex: none; }  /* cameras want it dark on white */
 .scan path { fill: #000; stroke: none; }
 .scan .md { flex: 1 1 260px; overflow-wrap: anywhere; }
+.job-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.job-step b { font-weight: 500; }
+.job-step small { grid-column: 1; color: var(--soft); }
+.job-step span, .job-step a { grid-column: 2; text-align: right; font-size: 15px; }
+.job-step a, .job-step .verified { color: var(--theme); }
+.job-proof { overflow-wrap: anywhere; }
+.job-proof p:target { outline: 1px solid var(--theme); outline-offset: 3px; }
 .md { user-select: text; font-size: 18px; }
 .md > :first-child { margin-top: 0; }
 .md h3 { font-size: 18px; font-weight: 600; margin: 16px 0 4px; }

@@ -237,13 +237,16 @@ class Tastes:
             self.waiting = [{"id": str(w["id"]), "at": float(w["at"]), **{k: str(w[k]) for k in ("kind", "who", "before", "after", "said")}} for w in d.get("waiting", [])]
             self.files = [{"path": str(f["path"]), "text": str(f["text"]), "stamp": list(f["stamp"]), "at": float(f["at"])} for f in d.get("files", [])]
             self.paused, self._calls = bool(d.get("paused")), [str(d["calls"][0]), int(d["calls"][1])]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, OverflowError) as e:
             print(f"Couldn't read {self.path.name} ({e.__class__.__name__}); starting afresh.")
             self.items, self.waiting, self.files = [], [], []
             try:
-                os.replace(self.path, self.path.with_name(self.path.name + ".bad"))
+                aside = self.path.with_name(self.path.name + ".bad")
+                if aside.exists():
+                    aside = self.path.with_name(self.path.name + f".{uuid.uuid4().hex[:8]}.bad")
+                os.replace(self.path, aside)
             except OSError:
-                pass
+                self.path = None  # don't overwrite the only copy on the next save
 
     def _save(self):
         if not self.path:

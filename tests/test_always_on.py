@@ -173,7 +173,7 @@ def test_no_conversation_gets_into_the_file_about_the_error():
     lines = ["Traceback (most recent call last)", "ValueError: old", f"{supervisor.CAME_BACK} (code 1). Starting him again...", "You: my secret", "Jarvis: noted"]
     assert "secret" not in start.why(lines, 5, True) and "old" not in start.why(lines, 5, True)
     stays = f"{supervisor.STAYS_CLOSED} 4 times in 30 minutes, so he stays closed now."
-    reason = start.why([*lines, "Traceback (most recent call last)", "KeyError: 'x'", stays], 1, True)
+    reason = start.why([*lines, "Traceback (most recent call last)", "KeyError: 'x'", stays], 1, True, crashed=True)
     assert start.short(reason) == f"KeyError: 'x'\n{stays}"
 
 

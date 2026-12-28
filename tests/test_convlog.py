@@ -169,3 +169,35 @@ def test_no_audio_or_bytes_fields_are_written_by_main():
     src = open(jmain.__file__, encoding="utf-8").read()
     for call in [l for l in src.splitlines() if "log.write(" in l or "log.error(" in l]:
         assert "audio" not in call
+
+
+@pytest.mark.parametrize("ended, code", [(False, 5), (False, None), (True, 5)])
+def test_next_start_notes_an_unfinished_session_across_parts(tmp_path, ended, code):
+    from jarvis.convlog import previous_session
+
+    old = ConversationLog(tmp_path, max_file_mb=0)
+    old.write("session_start")
+    old.write("exchange", text="private")
+    if ended:
+        old.write("session_end", forced=True)
+    new = ConversationLog(tmp_path)
+    new.write("loading")
+    previous_session(new, {"at": 2000000000, "code": code})
+    notices = [r for r in lines(tmp_path) if r["event"] == "missing_session_end"]
+    if ended:
+        assert notices == []
+    else:
+        [notice] = notices
+        assert notice["previous_session"] == old.session and notice["session"] == new.session
+        assert notice.get("code") == code and "private" not in str(notice)
+
+
+def test_an_old_exit_code_is_not_blame_for_a_later_power_cut(tmp_path):
+    from jarvis.convlog import previous_session
+
+    old = ConversationLog(tmp_path)
+    old.write("session_start")
+    (tmp_path / "last-exit.json").write_text('{"at": 1, "code": 5}')
+    previous_session(ConversationLog(tmp_path), {})
+    notice = lines(tmp_path)[-1]
+    assert notice["event"] == "missing_session_end" and "code" not in notice

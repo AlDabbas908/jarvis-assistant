@@ -78,6 +78,7 @@ class Ask:
     said: str
     named: bool          # they spoke of the page itself. Otherwise a browser has to be the window in front
     follow: bool = False
+    terms: bool = False
 
 
 def understand(said: str) -> Ask | None:
@@ -91,6 +92,9 @@ def understand(said: str) -> Ask | None:
         return None
     if _NAMED.fullmatch(t):
         return Ask(said, True)
+    # When the speaker supplied the list, “these” points to those items, even with a browser in front.
+    if re.match(r"(?:sort|rank|compare|filter|order) (?:all )?these\b", t) and re.search(r"[:,]\s*[^,:]+,\s*\S", said):
+        return None
     return Ask(said, False) if any(p.fullmatch(t) for p in _LOOSE) else None
 
 
@@ -193,6 +197,10 @@ class AskPage:
         there: the user is at this computer. From anywhere else "this page" is another one."""
         if not there:
             return None
+        from .small_print import vague, wanted
+
+        if wanted(text) and (not vague(text) or bare(self._look()[0])):
+            return Ask(text, False, terms=True)  # a file or the screen can supply the words too
         ask = understand(text)
         if ask is None:
             t = _TAIL.sub("", _LEAD.sub("", normalize(text)))
@@ -385,10 +393,12 @@ def make_ask_page(cfg, services=None) -> AskPage | None:
 
     section = {"model": "gpt-6.2-sol", "effort": "low", "claude": {"model": "sonnet", "effort": "medium"}, "prefer": "claude", **c}
     claude = section.get("claude") or {}
+    if "haiku" in str(claude.get("model")).lower():
+        section["claude"] = claude = {**claude, "model": "sonnet"}
     fn = services.ask_fn(section, "ask_page")
 
-    def ask(prompt_: str, schema: dict) -> str:
-        return fn(prompt_, model=str(section["model"]), effort=str(section["effort"]), sandbox="read-only", output_schema=schema, no_tools=True)
+    def ask(prompt_: str, schema: dict, *, images=()) -> str:
+        return fn(prompt_, model=str(section["model"]), effort=str(section["effort"]), sandbox="read-only", output_schema=schema, no_tools=True, personalize=False, **({"images": list(images)} if images else {}))
     it = AskPage(ask, user=cfg.raw.get("user_name", "sir"))
     it.route = Route("ask_page", "", str(section["model"]), str(section["effort"]), ack=ACK, claude_model=str(claude.get("model", "")), claude_effort=str(claude.get("effort", "medium")), prefer=str(section["prefer"]))
     return it

@@ -454,10 +454,11 @@ def site():
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_reads_through_a_real_browser(tmp_path, site):
+def test_reads_through_a_real_browser(tmp_path, site, request):
     pytest.importorskip("websocket")
     url, got = site
     t = Toddle(tmp_path, OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]), site=url)
+    request.addfinalizer(t.chrome.let_go)
     assert [x["title"] for x in t.data()["upcoming"]] == ["Lab report"]
     asked = [g for g in got if isinstance(g, tuple)]
     assert {a[0] for a in asked} >= {"getUserCourses", "getStudentTasks", "getTeacherTimetablePeriods"}
@@ -485,3 +486,64 @@ def test_overdue_work_is_not_brought_up_beside_what_is_to_come(tmp_path):
     data = {"courses": ["DP2-TOK 1"], "overdue": [task], "upcoming": [], "events": [{"start": at(15), "own": False, "tag": "DP Assessment", "course": "", "label": "DP2-TOK Essay Draft"}]}
     said = with_site(Toddle(tmp_path, None), FakeBrowser(data)).answer("find", "TOK essay")
     assert "TOK Essay Draft is due" in said and "Outline" not in said
+
+
+class _SeenChrome:
+    """His own Chrome, noting what it is opened at and whether only to sign in."""
+    chrome = "chrome"
+
+    def __init__(self, folder):
+        self.folder, self.seen = folder, []
+
+    def open(self, url="", *, sign_in=False):
+        self.seen.append((url, sign_in))
+
+
+def _with_web_mail(folder):
+    from jarvis.web_mail import WebMail, WebOutlook
+
+    hands = runner()
+    hands.chrome = _SeenChrome(folder)
+    hands.outlook = WebOutlook(mail=WebMail(hands.chrome))
+    return hands
+
+
+@pytest.mark.parametrize("said", ["sign in to my email", "open Outlook in your Chrome", "log in to my Outlook email", "open my inbox in your browser"])
+def test_their_email_opens_in_his_own_chrome_without_asking_for_its_address(tmp_path, said):
+    hands = _with_web_mail(tmp_path)
+    assert "stays signed in" in hands.quick(said)
+    assert hands.chrome.seen == [("https://outlook.office.com/mail/", True)]
+
+
+def test_a_personal_accounts_email_opens_where_it_is(tmp_path):
+    hands = _with_web_mail(tmp_path)
+    hands.outlook.mail._found_at("https://outlook.live.com")
+    hands.quick("sign in to my email")
+    assert hands.chrome.seen == [("https://outlook.live.com/mail/", True)]
+
+
+def test_with_the_classic_outlook_only_outlook_by_name_is_a_site(tmp_path):
+    hands = runner()
+    hands.chrome = _SeenChrome(tmp_path)
+    assert hands._site("Outlook") == "https://outlook.office.com/mail/" and hands._site("my email") is None  # it may be Gmail
+
+
+@pytest.mark.parametrize("site,only_to_sign_in", [
+    ("https://outlook.com", True), ("https://www.outlook.com/mail", True), ("https://outlook.live.com/mail/", True), ("outlook web", True), ("Toddle", True),
+    ("WhatsApp web", True), ("Gmail", False), ("https://notoutlook.com", False), ("https://outlook.com.example.org", False), ("", False)])
+def test_a_window_at_a_site_he_reads_may_be_closed_to_read_it(tmp_path, site, only_to_sign_in):
+    from jarvis.actions.runner import Action, Plan
+
+    hands = _with_web_mail(tmp_path)
+    hands.run(Plan("", [Action("own_chrome", site)]))
+    assert [s for _, s in hands.chrome.seen] == [only_to_sign_in]
+
+
+def test_only_a_window_that_was_opened_counts_as_signing_in_again(tmp_path):
+    hands = _with_web_mail(tmp_path)
+    mail = hands.outlook.mail
+    assert hands.would("sign in to my email") and not mail._asked_to_sign_in
+    hands.quick("open Toddle in your Chrome")
+    assert not mail._asked_to_sign_in
+    hands.quick("sign in to my email")
+    assert mail._asked_to_sign_in

@@ -46,6 +46,22 @@ LOCKED = {"server-ip": "127.0.0.1", "online-mode": "true", "white-list": "true",
 FIRST = {"motd": "A server by Jarvis", "max-players": "10", "difficulty": "normal"}
 
 
+def _publish(new: Path, to: Path):
+    """Give a finished copy its name, without ever replacing another one: FileExistsError if there is one."""
+    try:
+        os.link(new, to)
+    except FileExistsError:
+        raise
+    except OSError:  # an exFAT disk and some network drives know no links
+        with open(new, "rb") as got, open(to, "xb") as out:
+            try:
+                shutil.copyfileobj(got, out, 1 << 20)
+            except BaseException:
+                out.close()
+                to.unlink(missing_ok=True)  # half a copy mustn't look like one
+                raise
+
+
 class Trouble(Exception):
     """Speakable: why it can't be done."""
 
@@ -271,13 +287,15 @@ class Files:
         """Newest first."""
         found = []
         for p in self.backups.glob("*.zip"):
+            if p.is_symlink() or not re.fullmatch(rf"(?:\.\d{{6}})?(?: Minecraft {VERSION.pattern})?", p.stem[19:]):
+                continue
             try:
                 found.append((datetime.strptime(p.stem[:19], MARK), p))
             except ValueError:
                 continue
         return sorted(found, reverse=True)
 
-    def back_up(self, version: str = "") -> Path:
+    def back_up(self, version: str = "", *, restoring: Path | None = None) -> Path:
         """A copy of the world. A server that is running must have saved it and be holding still."""
         world = self.server / WORLD
         files = [p for p in world.rglob("*") if p.is_file() and not p.is_symlink() and p.name != "session.lock"]
@@ -285,17 +303,27 @@ class Files:
             raise Trouble("There's no world to copy yet")
         self._room(sum(p.stat().st_size for p in files))
         self.backups.mkdir(parents=True, exist_ok=True)
-        to = self.backups / f"{self.now().strftime(MARK)}{f' Minecraft {version}' if version else ''}.zip"
-        new = to.with_suffix(".new")
-        try:
+        stamp = self.now().strftime(MARK)
+        if version and not VERSION.fullmatch(version):
+            raise Trouble("Unknown world version")
+        suffix = f" Minecraft {version}.zip" if version else ".zip"
+        with tempfile.TemporaryDirectory(dir=self.backups) as scratch:
+            new = Path(scratch) / "world.zip"
             with zipfile.ZipFile(new, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
                 for p in files:
                     z.write(p, p.relative_to(self.server).as_posix())
-            new.replace(to)
-        finally:
-            new.unlink(missing_ok=True)
+            for n in range(1_000_000):
+                to = self.backups / (stamp + (f".{n:06d}" if n else "") + suffix)
+                try:
+                    _publish(new, to)
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                raise Trouble("Too many copies at that time")
         for _, old in self.copies()[KEEP:]:
-            old.unlink(missing_ok=True)
+            if old != restoring:  # the safety copy mustn't evict the one about to be restored
+                old.unlink(missing_ok=True)
         return to
 
     def restore(self, copy: Path) -> str:

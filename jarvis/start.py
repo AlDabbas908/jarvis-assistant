@@ -58,12 +58,12 @@ class Tail:
         return next(iter(self.text()[-1:]), "")
 
 
-def why(lines: list[str], code: int, was_up: bool) -> str:
-    """What to keep of an error. Once he has been up, his last lines are a conversation, so of those only an error of Python's is."""
+def why(lines: list[str], code: int, was_up: bool, crashed: bool = False) -> str:
+    """Once he is up, only main can say he crashed. A traceback from a background thread may be followed by a conversation."""
     before = max((n for n, x in enumerate(lines) if x.startswith(supervisor.CAME_BACK)), default=-1)
     lines = lines[before + 1:]  # an earlier error would bring along all that was said since
     at = max((n for n, x in enumerate(lines) if x.startswith("Traceback (most recent call last)")), default=None)
-    if at is not None:
+    if at is not None and (crashed or not was_up):  # before he was up nothing was said to him, and it is why he can't start
         return "\n".join(lines[at:])
     if lines and not was_up:
         return "\n".join(lines[-15:])
@@ -188,12 +188,12 @@ class Watch:
             time.sleep(1)
 
 
-def _was_up(root: Path | None = None) -> bool:
+def _mark(root: Path | None = None) -> str:
     """He says so himself too: his page may not have come, and he goes on by voice then."""
     try:
-        return bool((supervisor.folder(root or ROOT) / "started").read_text(encoding="utf-8").strip())
+        return (supervisor.folder(root or ROOT) / "started").read_text(encoding="utf-8").strip()
     except OSError:
-        return False
+        return ""
 
 
 def _shutting_down() -> bool:
@@ -255,7 +255,14 @@ def main() -> int:
     ended = closed_file().exists()
     closed_file().unlink(missing_ok=True)
     if code and code not in CUT_OFF and not (asked.is_set() or ended or _shutting_down()):
-        tell(name, why(tail.text(), code, watch.up.is_set() or _was_up()), logs)
+        mark = _mark()
+        up = watch.up.is_set() or bool(mark)
+        if up and logs.is_dir():  # there may be no automatic restart, so no fell.json
+            try:
+                supervisor.write(logs / "last-exit.json", {"at": time.time(), "code": code})
+            except OSError:
+                pass
+        tell(name, why(tail.text(), code, up, crashed=mark == "crashed"), logs)
     return 0
 
 

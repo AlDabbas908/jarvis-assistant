@@ -201,7 +201,7 @@ _SHORT_FORM = re.compile(r"(?:^|[\s(\"“])(?:(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|vs|v
                          r"Jan|Feb|Mar|Apr|Aug|Sept?|Oct|Nov|Dec)|[A-Z](?:\.[A-Z])*)\.$")
 
 
-def sentences(text: str) -> list[str]:
+def sentences(text: str, *, whole=False) -> list[str]:
     pieces = re.split(r"(?<=[.!?…])\s+(?=[\"'“‘(\[]*[^\W_a-z])|(?<=[.!?…][\"'”’)\]])\s+(?=[\"'“‘(\[]*[^\W_a-z])", text.strip())
     joined: list[str] = []
     for p in pieces:
@@ -211,6 +211,8 @@ def sentences(text: str) -> list[str]:
             joined[-1] += f" {p}"
         else:
             joined.append(p)
+    if whole:  # a quotation for the display mustn't be shortened to fit a breath
+        return [s for s in joined if s]
     out = []
     for s in joined:
         while len(s) > LONGEST:

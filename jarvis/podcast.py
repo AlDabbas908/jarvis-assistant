@@ -257,6 +257,10 @@ class Recording:
             self.part.unlink(missing_ok=True)
 
 
+def _recording_name(title):
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ,'-]", " ", title)).strip(" .")[:60].strip() or "Episode"
+
+
 class Podcasts(Background):
     NAME, NOUN = "podcast", "the podcast"
 
@@ -264,14 +268,19 @@ class Podcasts(Background):
                  record: bool = True, used=lambda: 0.0, quiet_from="23:00", quiet_until="07:00", now=datetime.now, clock=time.monotonic):
         """ask(prompt) gives a model's answer, or is None without one. vault: a VaultAnswers. folder: where the words are kept. sounds: where the recordings go."""
         super().__init__(path=path, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now)
-        self.jobs = [j for j in self.jobs if {"id", "topic", "minutes"} <= set(j)]
+        self._keep_jobs([j for j in self.jobs if self._saved_job(j, "topic", "id") and re.fullmatch(r"[0-9a-f]{12}", j["id"])
+                     and type(j.get("minutes")) is int and (j["state"] != "done" or isinstance(j.get("title"), str) and type(j.get("seconds")) is int)])
         self.ask, self.folder, self.sounds, self.vault, self.aloud, self.name = ask, Path(folder), Path(sounds), vault, aloud, name
+        for job in self.jobs:
+            if "file" in job and not self._recording(job):
+                job.pop("file")
         self.minutes, self.record, self.used, self.clock = minutes, record, used, clock
         self.voice = None                 # the speaker of this computer, which makes the sound (a StreamingSpeaker). Set by main
         self.wait = lambda: False         # not now: a game is on. Set by main
         self._question: tuple[str, dict, float] | None = None  # what he has asked: "topic", "general" or "anyway", about which request, and when
         self._ready_at = float("-inf")    # when he said that one is ready
         self._read: dict[str, dict] = {}
+        self._expired: set[str] = set()
         if aloud:
             aloud.called = lambda who: self.name if who == "jarvis" else who.capitalize()
 
@@ -563,11 +572,25 @@ class Podcasts(Background):
             return f"{job['title']} is gone from my list, {self.user}, but its recording is in use just now. The file is still in {self.sounds.name}, in your documents."
         return f"{job['title']} is gone, {self.user}{', and its recording with it' if job.get('file') else ''}."
 
+    def _recording(self, job):
+        if not isinstance(job.get("file"), str) or not isinstance(job.get("title"), str):
+            return None
+        path = Path(job["file"])
+        base = re.escape(_recording_name(job["title"]))
+        if path.parent != self.sounds or not re.fullmatch(rf"{base}(?: (?:[2-9]|[1-9]\d+))?\.m4a", path.name):
+            return None
+        try:
+            if not self.sounds.is_symlink() and not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1:
+                return path
+        except (OSError, ValueError):
+            pass
+        return None
+
     def forgot(self, job: dict) -> bool:
         """Its words and its recording go too. False if one of them couldn't, as Windows keeps a file that is being played."""
         all_gone = True
         self._read.pop(job["id"], None)
-        for f in (self.folder / f"{job['id']}.json", self.folder / f"{job['id']}.given.json", *([Path(job["file"])] if job.get("file") else [])):
+        for f in (self.folder / f"{job['id']}.json", self.folder / f"{job['id']}.given.json", *([recording] if (recording := self._recording(job)) else [])):
             try:
                 f.unlink(missing_ok=True)
             except OSError as e:
@@ -796,7 +819,7 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
     def _record(self, job: dict) -> bool | None:
         """Every line said once, into a file. Whatever he has to say aloud meanwhile goes in between. False if it was called off."""
         lines, _ = self.script(job)
-        name = re.sub(r"\s+", " ", re.sub(r"[^\w ,'-]", " ", job["title"])).strip(" .")[:60].strip() or "Episode"
+        name = _recording_name(job["title"])
         path, n = self.sounds / f"{name}.m4a", 2
         while path.exists():
             path, n = self.sounds / f"{name} {n}.m4a", n + 1
@@ -825,13 +848,19 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
             job.update(file=str(path), seconds=round(rec.at))
             self._save()
 
-    def _tidy(self):
-        """What belongs to no episode any more, as only so many are remembered."""
+    def _save(self):
         with self._lock:
-            ids = {j["id"] for j in self.jobs}
-            for f in self.folder.glob("*.json") if self.folder.is_dir() else ():
-                if f.name.split(".")[0] not in ids:
-                    f.unlink(missing_ok=True)
+            before = {j["id"] for j in self.jobs}
+            super()._save()
+            self._expired.update(before.difference(j["id"] for j in self.jobs))
+
+    def _tidy(self):
+        """Only discard scripts that aged out. A damaged queue can leave good ones unlisted."""
+        with self._lock:
+            for key in self._expired:
+                (self.folder / f"{key}.json").unlink(missing_ok=True)
+                (self.folder / f"{key}.given.json").unlink(missing_ok=True)
+            self._expired.clear()
 
     # ---------- speaking up ----------
     def _subject(self, job: dict) -> str:
@@ -879,7 +908,7 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
         """The recorded ones, newest first, with how far they have got."""
         out = []
         for j in reversed(self.jobs):
-            if j["state"] == "done" and j.get("file") and Path(j["file"]).is_file():
+            if j["state"] == "done" and self._recording(j):
                 out.append(self._row(j))
         return out[:12]
 
@@ -897,7 +926,7 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
     def sound(self, id: str) -> Path | None:
         """The recording with that number. The phone only ever gets one of these, never a path of its own."""
         job = self._by_id(id)
-        return Path(job["file"]) if job and Path(job["file"]).is_file() else None
+        return self._recording(job) if job else None
 
     def heard(self, id: str, secs: float, on: bool = False) -> bool:
         """The page tells how far they have got in one. on: it was playing until they said something just now, and goes on after the answer."""

@@ -38,6 +38,23 @@ def car(p, key):
     return {"Authorization": "Bearer " + json.loads(paste(p, key))["key"]}
 
 
+@pytest.mark.parametrize("shortcut", [button, car])
+def test_stop_on_the_phone_also_drops_its_waiting_shortcut(phone, shortcut, monkeypatch):
+    page = connected(phone)
+    key = shortcut(phone, page)
+    waiting, asked, replies = threading.Event(), [], []
+    monkeypatch.setattr(phone.speaker, "interrupt", waiting.set)
+    phone.answer = lambda text, sound: asked.append(text)
+    with phone._turn:
+        request = threading.Thread(target=lambda: replies.append(press(phone, key, "hello")))
+        request.start()
+        assert waiting.wait(5)
+        assert ask(phone, "POST", "/api/stop", {}, **page)[0] == 200
+        request.join(5)
+        assert replies and replies[0][1]["say"] == "Stopped."
+    assert not asked
+
+
 def more(p, key):
     status, body, _ = ask(p, "POST", "/api/press", {"text": "what was said before", "next": "wait"}, **key)
     return json.loads(body)

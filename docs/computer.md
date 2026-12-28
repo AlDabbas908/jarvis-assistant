@@ -10,9 +10,11 @@ Jarvis can act, not just answer:
 
 | Say | What happens |
 | --- | --- |
-| "Open Spotify", "open my downloads", "open wifi settings", "go to YouTube" | Opens any app in your Start menu, a folder, a Settings page or a site |
+| "Open Spotify", "open my downloads", "open wifi settings", "go to YouTube" | Opens any app on this computer, a folder, a Settings page or a site |
 | "Open Rocket League", "Let's play Stardew Valley", "Open Witcher 3 on Steam" | Opens the game through Steam or Epic Games, if it's installed. The short name will do. Games from Riot, Xbox and others open too when they are in the Start menu |
 | "Open Toldun" (misheard) | Asks "Did you mean Toddle?" Say yes, or the name again, and he remembers it for next time |
+| "Open Moon Diggers" (not in the Start menu) | On Windows he also knows programs by their desktop icon, by Windows' list of installed programs, and by the programs you have started before, such as one you only unzipped. One you have never opened he looks for in your folders, and asks before he starts it |
+| "It's an app" | Straight after he couldn't find something: he looks again, everywhere, and offers the app with the closest name. "It's an app called Moon Diggers" works too |
 | "Play lofi on YouTube", "google best shawarma in Amman" | Opens the search |
 | "Put it on the speaker", "back to my headset", "play some Drake on the JBL" | Moves all sound there, Jarvis's voice too unless you gave it a speaker of its own. Calls stay put. Asking for music moves it to the speaker by itself once your speaker is named under `sound:` in `config.yaml` |
 | "Volume up", "set the volume to 40", "mute", "pause", "next song" | Volume and music keys |
@@ -65,8 +67,8 @@ something else first, a waiting email only goes when you say "send it". Say it h
 that's fine, send it", "آه ابعثها"). If he can't make out the answer, he asks "Yes or no, sir?" and sends nothing.
 
 **Several things in one request** ("email Sara the notes, then open Spotify and mute the sound") are done in order.
-If one needs your yes, the ones after it follow by themselves once you answer. "No" skips just that step, and
-"cancel" drops the rest as well.
+If one needs your yes, the ones after it follow by themselves once you answer. "No" skips that step and anything
+that depends on it. He remembers your answer when he plans the rest of the request. "Cancel" drops the rest as well.
 - **If a step fails,** he does the others and tells you which one didn't work and why. Only steps that rest on it are held:
   he won't type into the wrong window, or shut the PC down when the job before it went wrong. "Carry on" or "try again"
   goes back to what is left.
@@ -113,6 +115,21 @@ an emptied recycle bin, and then he says so. "Undo" by itself is still Ctrl+Z, u
 
 "What did you do today?" (or yesterday, last night, this week) reads out what he really did, from a list written as each
 thing worked. It stays on this PC for two weeks, in `workspace/.jarvis_deeds.json`: who a message went to, never what it said.
+
+### Editing in Word by voice
+
+With a document open in front in Word for Windows, say **"move the second paragraph to the end"**, **"cut the last sentence"**
+or **"join paragraphs one and two"**. Word numbers the paragraphs and sentences from the start of the document.
+Moves, cuts and joins stay on the PC. He selects a cut and asks first. If more than one passage fits, he selects one
+and asks about it. Say no and give its number to pick another.
+
+**"Make the introduction shorter"** rewrites the first paragraph under Introduction, or the first non-empty paragraph
+without that heading. You can also say **"reword the paragraph about friction"**. Only that passage goes to the writing
+model, with your usual writing preferences. **"Make this shorter"** still works on your own highlight.
+
+He selects the result, or the spot a cut left. **"Put it back"** uses one Word undo step. If the document has changed
+since, use Word's Undo list yourself. He never saves. He leaves protected documents, tracked changes and documents
+with fields, pictures, equations, notes, tables or other embedded material alone.
 
 ### Text you've highlighted
 
@@ -185,6 +202,29 @@ He says whether to trust it and the two or three reasons that decide it. The res
 
 As of version 1.2.1 this has been tried with made-up emails and files, not yet with real Outlook or Windows Defender.
 
+### What am I agreeing to?
+
+Say **"What am I agreeing to?"**, **"Read the small print"** or **"Explain this contract"** with a sign-up page or agreement
+in front of you. You can also open or select one saved PDF, Word file, text file or photo, or ask with a photo from the phone.
+
+The private card covers cost, how to cancel, automatic renewal, data collection and unusual terms. Each finding comes with
+the source sentence. He marks the words in the browser where he can. Say "the next one" to step through them.
+He can point to sentences on a phone photo too. He never accepts, signs, submits, cancels or follows links for you.
+
+He uses the same read-only ChatGPT or Claude reader as page questions. He checks the loaded page or the saved file.
+He checks up to about 60,000 characters and can read up to 20 scanned pages in a PDF. He flags a partial reading
+on the card and aloud, including when he can only see the screen. Check quotations from scans and photos against
+the original. "Not found" means he didn't find it in the part he could read. He's not a lawyer, and other pages,
+linked policies and unreadable text can change the answer. Switch this off with the page reader in `ask_page`.
+
+### Collecting quotes for an essay
+
+Highlight words on a web page and say **“Save this quote for my TOK essay”**. Jarvis keeps the selection as it is, the page title and link, and a reference in your usual citation style. He uses the same public page lookup as “cite this page”. Only a page number shown in a PDF link is kept. He tells you when an author, date or title is missing.
+
+**“Show my sources for TOK”** puts them on a private card. Say **“drop the last one”** to remove the newest quote in that collection, or click where you want the text in Word, Google Docs or a text editor and say **“put them in my essay”**. He asks before removing anything or pasting. Each quotation gets its citation where available and repeated references are listed once at the end. He leaves highlighted text in the essay alone.
+
+Use a regular browser window whose page and privacy status Jarvis can check. Mail, chats and private windows stay out. The collection stays in the local workspace and is listed under **Essay sources** in “What do you know about me?”. No model writes the reference or sees the quote.
+
 ### Reading things aloud
 
 Listen instead of reading. Jarvis reads in his own voice, on your PC, with no model involved:
@@ -231,6 +271,16 @@ While he reads, talk over him:
 - "Who do you answer for me?", "who did you answer?" and "stop answering Omar for me" work at any time.
 - **Privacy:** the words are fixed. No model reads what they wrote to answer it, and nothing they write changes the answer. Their messages aren't kept.
 - During a game this keeps WhatsApp open out of sight, about 650 MB of memory. `busy_replies: enabled: false` switches it off.
+
+### Inviting a friend to Jarvis
+
+Say **“Invite Omar to Jarvis”** to copy one message with the download link and a private invitation. Send it only to Omar.
+Or say **“Invite Omar to Jarvis on WhatsApp”** and check the name before you say yes. The first person to use it gets the
+connection. It works once and expires after three days.
+
+On the last setup screen, Omar can paste the whole message under **“Did a friend invite you? Paste it here”**, tick yes and
+start Jarvis. The two copies connect when they can reach each other. Connecting shares no files, messages or calendar entries.
+If the invitation is old or damaged, he can finish setup and use a fresh one as described below.
 
 ### Helping with a friend's computer
 
@@ -314,6 +364,20 @@ While he reads, talk over him:
   reply from that one email alone.
 - `inbox:` in `config.yaml` sets how far back, the folder, or switches it off.
 
+### Unsubscribe from newsletters you never read
+
+Say “unsubscribe me from newsletters I never read”. Jarvis checks the newest 150 inbox messages of the last 90 days.
+The card counts messages and how many are marked read. He looks for at least two from the same list with none marked
+read. Read flags are all he can see. He leaves out personal conversations, school, banks, orders, important messages
+and anything that raises a warning in his local scam checks. Say “not the book shop” to remove one sender, then **yes**
+to the remaining actions. **Unsubscribing can't be undone.**
+
+Classic Outlook supplies the original headers. One-click needs a trusted receiver's DKIM pass for the signature covering
+both list headers. Jarvis sends a single HTTPS request without cookies or redirects, after checking the destination is public.
+Both methods require a verified sender and a destination on the exact sender domain. With only a suitable unsubscribe mailbox, he names the exact address first and sends “unsubscribe” as the subject and body.
+Everything else on the card is yours to do, including lists in the web inbox where he can't check the headers. He never uses
+a link in the message body to unsubscribe. No model needs to read the mail for this.
+
 ### Voice typing
 
 Click where you want the text, in any app, and say **"start typing"** (or "open Notepad and start typing").
@@ -369,6 +433,16 @@ Ask what he's keeping, tell him to stop, or say **“Delete the old versions of 
 In `workspace/versions` he keeps every save he catches for two days, then one a day for two months and one a week after that.
 He thins the oldest first at the space limit, initially 2 GB. You can change it in Privacy settings.
 
+### Answers from your documents
+
+Ask **“What does the rental contract say about pets?”** or **“Which file mentions the dryer's warranty?”** Say **“open it”** straight afterwards to see the source.
+The first time, Jarvis asks before reading documents. After a yes he builds a local search index in the background. Give him a few minutes on the first pass, then ask again.
+Finding a file by its contents is local. For an answer he sends only the question and matching excerpts, with recognised secrets removed, to ChatGPT or Claude.
+
+He looks in the same folders as file search, skipping code projects, vaults, online-only files, scans without text and files over 120 MB.
+He reads DOCX, PDF, PPTX, XLSX, XLSM, CSV, TSV, TXT and Markdown with the same limits as when making a document (up to 600 pages, 20,000 rows and 600,000 characters per file).
+Remove **Your document index** from “What do you know about me?” to stop indexing and clear permission. Ask about **“my notes”** as before for a vault.
+
 ### Second copies of your files
 
 Older versions are on the same disk as the file. For the day that disk fails, say **“Back up my files”**. Jarvis asks before the first
@@ -381,6 +455,32 @@ copies your IA drafts by himself a few minutes after each change, and anything y
 - He warns you when changes have gone a week without a copy, for example because the stick wasn't plugged in. If an IA is only on this computer he offers to back it up, twice at most.
 - The copies are ordinary files in a folder called `Jarvis backup`, so you can get at them on any computer. A new computer's Jarvis finds them there too. What a copy replaces is kept in `Older copies`, thinned out with time. Nothing there is deleted because the original went missing.
 - He uses 10 GB at most. Change that, or the days before a warning, in his settings. He doesn't copy whole computers, programs, or to another computer or a NAS.
+
+### Find a photo on this computer
+
+Say **"Find the photo of the dog on the beach"**, **"Find my photos of sailing boats"** or **"Photos of the sea from last summer"**.
+Jarvis asks once before downloading about **28 MB** from Hugging Face and indexing Pictures. After that, searches work offline with either account.
+He searches using a vocabulary of common objects, places and colours. He leaves unfamiliar words and names out of the search and never matches faces.
+He shows up to nine close matches on this computer and says when none is close. Try "the second one", "next" or "close the pictures". "Show me pictures of the sea" remains a web request.
+
+The first pass can take a while. On each search a low-priority CPU process checks for new, changed and missing photos. It pauses during
+games and whenever the computer is on battery. It skips hidden files, links, cloud-only files and screenshots identified by their folder,
+filename or metadata. An unmarked, renamed screenshot can look like an ordinary image. The supported formats are JPEG, PNG, WebP, BMP
+and TIFF, up to 50 MB and 80 megapixels, with a short side of at least 240 pixels. Dates come from the camera when available, otherwise
+the file's modification time. "Last summer" means the most recent completed June through August. You can also say "this spring",
+"last autumn", "last winter" or "last year". Winter runs from December through February.
+
+The local index contains file fingerprints, dates and numeric image descriptions. No photos or search words go to a model service.
+Use **What you know about me -> Your photo index -> Delete** and confirm to stop a search and remove the index, downloaded model,
+permission and photo cards. The originals stay in Pictures.
+
+| Quantized ONNX export | Model and tokenizer | Licence listed by distributor |
+| --- | ---: | --- |
+| [TinyCLIP 8M/3M](https://huggingface.co/onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX) | 27,923,585 bytes | MIT |
+| [CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) | 155,919,821 bytes | MIT |
+
+Both exports pair text and images in ONNX Runtime. Jarvis uses TinyCLIP for its smaller download. The comparison is by size and
+licence only. No weights are bundled. Jarvis verifies the two downloaded files against fixed sizes and SHA-256 digests.
 
 ### Sorting and finding screenshots
 
@@ -430,10 +530,17 @@ Say **“who's on my Wi-Fi?”**. Jarvis lists the devices on your home network 
 
 Nothing leaves your home. The list is in `workspace/.jarvis_wifi.json`, you can delete it on the page of what he knows, and the switches are under `wifi_devices` in `config.yaml`.
 
+### Everyday questions and follow-ups
+
+**"Quick one, 19 times 6"** gets the answer straight away. For practice, ask for a hint. After a list of instructions,
+**"do step one for me"** means just that step. Jarvis can open a built-in app from simple directions locally. More complicated
+steps go through the usual planner and its confirmation checks.
+
 ### Installing and updating apps
 
 Say **"install OBS"**, or several at once: **"install OBS, Discord and VLC"**. He finds it, says whose it is and where it comes from, and installs
 it once you say yes, with no website to find and no installer to click through. **"Install Discord and open it"** works too.
+**"Download Chrome"** gets the same offer from the official list. Jarvis asks before installing it.
 
 - **"Update all my apps"** or **"which apps need updating?"** shows the whole list first. "Not Obsidian" or "only Zoom" changes it. He leaves alone what is
   open (updating would close it), what updates itself, and what he may be running on, such as Python. **"Update Discord"** does just that one.
@@ -452,6 +559,19 @@ downloads and your folders alone. Try "only the pictures", "leave the zip files"
 the plan. **Yes only moves files.** He asks separately about extra copies he's verified and files at least 1 GB
 and 90 days old. Those go to the Recycle Bin or the Mac's Trash only with your say-so. Say **"undo that"** to put
 unchanged files back, even after a restart, while they're still on disk and the two-week undo record lasts.
+
+### Translate a document
+
+Open or select one saved file and say **"Translate this document into Arabic"**, **"Translate these slides into French"** or
+**"Translate this PDF into English"**. He works in the background from the saved version. He puts a new copy beside the
+original, adding the language and a number if needed. Say "open the translation" when he finishes.
+
+- Word (.docx) and PowerPoint (.pptx) keep their headings, tables, pictures and styles. Arabic runs right to left.
+  Check wrapping and page breaks. Words in pictures and charts, and Word paragraphs with fields or tracked changes, stay as they were.
+- For PDFs of up to 100 pages, including scans, he lays out the translation again and includes a picture of each source page.
+  He names pages he couldn't fully read. If PDF export isn't available, he keeps the translated Word file instead.
+- The words, and page images for a PDF, go to your signed-in ChatGPT or Claude with tools off. He treats them as text to translate.
+  This uses the same settings as making documents.
 
 ### Jobs on your files
 
@@ -558,6 +678,22 @@ note first: equations written properly, your drawings cut out of the photo, and 
 - It never writes over a note that is there already.
 - The photos go to Claude, or ChatGPT if Claude can't answer, and are never saved. Settings are under `handwriting:` in `config.yaml`.
 
+### Timed mock exams
+
+“Give me a mock exam on forces, 45 minutes” starts a paper based on the revision notes used by quizzes.
+Jarvis writes his own questions and tells you they aren't a real past paper. He shows the questions and saves two
+Word documents under `workspace/Mock exams`, one for the paper with marks and one for the mark scheme.
+The study timer starts after both are saved. There are no scheduled breaks. Leave out the time for a 45-minute paper.
+Ask “How long is left in the session?” to check the clock. If you're already studying, finish that session first.
+
+Type “Mock answers: 1) 12 N 2) The forces balance” with your own numbered answers, or attach all the pages
+as photos from your phone and say “Mark my mock exam”. You can finish early or answer after the timer ends.
+He marks against his own scheme, shows the breakdown and says what to revise. Missing or unreadable answers
+stay out of the score. Include all your answers again for a new total. The latest paper and scheme stay in
+`workspace/.jarvis_mock_exam.json` so you can finish after a restart. This file holds no student answers.
+“Show me what you know about me” lets you forget the latest exam while keeping the Word documents.
+The quiz and study session features need to be on. Relevant notes and answers go to the signed-in model, as for quizzes.
+
 ### Running a group project
 
 Say **"start a geography group project with Omar and Sara, due 15 January"**. He keeps who is in it, the jobs, who has which and by when.
@@ -582,6 +718,18 @@ Say **"start a geography group project with Omar and Sara, due 15 January"**. He
 - What is late or due by tomorrow is in the [briefing](day.md#your-daily-briefing) and in "what needs me?". He doesn't speak up about it by himself.
 - A model is only asked when he suggests the jobs. It gets the project's name, how many of you there are and the brief, never a name.
 - "Undo that" takes back any change. It is kept in `workspace/.jarvis_group_projects.json`, and on both computers if they share a memory. Switch it off with `group_projects: enabled: false`.
+
+### Drawing pictures
+
+“Draw me a poster for a padel tournament.” While the picture is up, try “make it blue”, “another one” or “save it”.
+Edits send only the current generated picture and description back to ChatGPT. Another one starts fresh from the description.
+Jarvis accepts the PNG returned by the image tool and ignores file paths and links in the reply.
+After your yes, a full-size PNG goes in **Pictures/Jarvis** under a new name. Codex can also keep its own generated image cache.
+
+This needs the Codex app server signed in with ChatGPT. Claude alone can't generate these pictures.
+Jarvis checks usage first and asks if more than 80% is used or the meter is unavailable. Only the drawing turn gets
+the image tool. ChatGPT checks the request and the resulting picture for real people, sexual content, documents,
+tickets and logos before Jarvis displays it. Keep diagrams and graphs on the whiteboard.
 
 ### The planes above you
 
@@ -667,6 +815,19 @@ there, without your mouse and keyboard, while you type, watch or play on the oth
   anything that takes a right-click, dragging or a keyboard shortcut. Then he asks whether he may borrow your mouse and keyboard to finish.
 - He does one job at a time. While one runs, Windows is told to let no other program jump in front of yours.
 - If his monitor is off or unplugged, he works on your main one as before. A Mac has no way to give him one yet.
+
+## Talk to a spreadsheet
+
+In Windows desktop Excel, put the cursor inside a plain table with one row of unique headings. Try “which month did I spend most?”,
+“add a column with the average”, “make a chart of this” and “undo that”. Keep Excel in front. Either Claude or ChatGPT
+gets the headings, up to four sample rows with free text masked, row count and column totals. Jarvis checks the proposed formula against his own
+list of functions and works it out on all the rows here. No macros or arbitrary commands.
+
+He asks before editing. He can add a formula column, sort, filter, total, format, chart, fix unambiguous dates or remove
+identical rows. Sorting and deduplication move plain values within the table, leaving the layout and neighbouring cells in place.
+For “all sheets” each sheet needs one table with matching headings. Protected sheets stay untouched. Use a writable workbook
+with AutoSave off. He never saves. The undo copy lasts in memory while Jarvis is running. Return to the same workbook and sheet
+to undo. He checks for later edits first.
 
 ## The same thing for less
 

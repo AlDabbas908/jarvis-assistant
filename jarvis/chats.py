@@ -594,8 +594,7 @@ class Chats:
         self._told = before[0]["id"]
         self._show(f"{r['name']}, earlier", [self._written(m) for m in before])
         self._stretch = before
-        day = re.search(r"\d+/\d+/\d{4}", " ".join(m["at"] for m in before))
-        when = _day(day[0]) if day else ""
+        when = next((_day(day[0], m.get("day_first"), messages) for m in before if (day := _date(m))), "")
         return "data", f"Before that{', ' + when if when not in ('', 'today') else ''}: {self._gist(r, before) or _dialogue(before)}"
 
     def _answer(self, r: dict, question: str, messages: list[dict], last: bool = True) -> tuple[str, str] | None:
@@ -628,14 +627,36 @@ def _dialogue(messages: list[dict]) -> str:
     return " ".join(said)
 
 
-def _day(at: str) -> str:
-    """ "yesterday" or "on Sunday", for a date as WhatsApp writes it in English: 12/21/2026. "" if it can't be one."""
+def _date(message):
+    return re.search(r"(?<!\d)\d{1,2}/\d{1,2}/\d{4}\b", re.sub("[\u200e\u200f]", "", message["at"]))
+
+
+def _day(at: str, day_first: bool | None = None, messages=()) -> str:
+    """A clear date in this chat tells more than the browser setting. Leave the day out if neither tells us."""
     from datetime import date
 
-    month, day, year = map(int, at.split("/"))
-    try:
-        then = date(year, month, day)
-    except ValueError:  # the day comes first elsewhere
+    def read(stamp):
+        a, b, year = map(int, stamp.split("/"))
+        dates = {}
+        for first, month, day in ((False, a, b), (True, b, a)):
+            try:
+                dates[first] = date(year, month, day)
+            except ValueError:
+                pass
+        return dates
+
+    dates = read(at)
+    if not dates:
         return ""
+    if len(set(dates.values())) == 1:
+        then = next(iter(dates.values()))
+    else:
+        for message in messages:
+            if (stamp := _date(message)) and len(clear := read(stamp[0])) == 1:
+                day_first = next(iter(clear))
+                break
+        if day_first is None:
+            return ""
+        then = dates[day_first]
     ago = (date.today() - then).days
     return "" if ago < 0 else ("today", "yesterday")[ago] if ago < 2 else f"on {then:%A}" if ago < 7 else f"on {then.day} {then:%B}"

@@ -275,6 +275,7 @@ def real(tmp_path):
         r.hand_in = HandIn(t, None, None, now=lambda: NOW)
         r.hand_in._file = lambda said: str(doc)
         yield r, site, doc
+        t.chrome.let_go()  # release the hidden page before the fixture cancels its expiry timer
         t.chrome.close()
 
 

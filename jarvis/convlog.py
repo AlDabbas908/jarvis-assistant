@@ -177,6 +177,40 @@ class ConversationLog:
             total -= sizes.get(path, 0)
 
 
+def previous_session(log, fell: dict):
+    """Look back to the last start or goodbye. Loading this run may already have written a new part."""
+    if not log.enabled:
+        return
+    from . import supervisor
+
+    try:
+        for _, _, file in reversed(log._files()):
+            for line in reversed(file.read_text(encoding="utf-8", errors="replace").splitlines()):
+                if '"session_start"' not in line and '"session_end"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:  # cut off while writing
+                    continue
+                if not isinstance(entry, dict) or entry.get("session") == log.session:
+                    continue
+                if entry.get("event") == "session_end":
+                    return
+                if entry.get("event") == "session_start":
+                    code = None
+                    for exit_info in (fell, supervisor.read(log.folder / "last-exit.json")):
+                        try:
+                            if float(exit_info.get("at", 0)) >= datetime.fromisoformat(entry["ts"]).timestamp():
+                                code = int(exit_info["code"])
+                                break
+                        except (KeyError, ValueError, TypeError, OverflowError):
+                            pass
+                    log.write("missing_session_end", previous_session=entry.get("session"), code=code)
+                    return
+    except OSError:  # an old log he cannot read must not keep him from starting
+        return
+
+
 def _worded(entry: dict) -> bool:
     return entry.get("text") != FORGOTTEN and any(entry.get(k) for k in ("text", "reply", "misheard", "said"))
 

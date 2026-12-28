@@ -147,12 +147,15 @@ class Deeds:
             return
         try:
             with self._lock:
+                if getattr(self._in, "job", ""):
+                    group, alone = self._in.job, True
                 if tag:
                     self.supersede(tag)
                 group = group or (uuid.uuid4().hex[:8] if alone or not self.group else self.group)
                 self.items.append(Deed(self.now().isoformat(), re.sub(r"\s+", " ", what).strip(), group, how, back, why, small, alone, tag, kept=kept, unasked=unasked or self.unasked == threading.get_ident()))
                 if alone or not getattr(self._in, "it", None):
                     self._save()
+                return group
         except Exception as e:
             print(f"(couldn't write down what I did: {e.__class__.__name__}: {e})")
 
@@ -205,8 +208,40 @@ class Deeds:
 
     def finished(self, what: str, files: list, group: str = ""):
         """A job in the background is done. A direct export can still belong to the request just made."""
-        self.did(what, files_how(self.brain, files) if files else None, back="That file is out of the way.", alone=not group or self.group != group, group=group,
+        return self.did(what, files_how(self.brain, files) if files else None, back="That file is out of the way.", alone=not group or self.group != group, group=group,
                  why="what it made may have been worked on since, so I leave that to you")
+
+    @contextmanager
+    def job(self, group: str, tool: str):
+        """A worker can write its own deed while the user is doing something else."""
+        name = {"reminder": "reminders", "my_note": "my_note"}.get(tool)
+        kind = next((k for k in KEPT if k.name == name), None)
+        self._in.job = group
+        try:
+            try:
+                before = kind.read(self.brain) if kind else None
+            except Exception as e:
+                self._say_once(name, e)
+                before = None
+            yield
+            if before is not None:
+                try:
+                    after = kind.read(self.brain)
+                    if after is not None and len(after) == len(before) + 1 and before.items() <= after.items():
+                        for what, how, back in kind.told(before, after, self.now()):
+                            self.did(what, {"do": name, **how} if how else None, back=back, kept=kind.kept)
+                except Exception as e:
+                    self._say_once(name, e)
+        finally:
+            self._in.job = ""
+
+    def reversible(self, group: str):
+        with self._lock:
+            return [d for d in self.items if group and d.group == group and d.how and not d.undone and not self._over(d)]
+
+    def ask_undo(self, group: str):
+        able = self.reversible(group)
+        return self._ask(able, "I") if able else "There's nothing left I can undo for that job."
 
     def carry_on(self, group: str):
         """The user has said yes to a question asked in an earlier request, so it is all one."""

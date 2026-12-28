@@ -442,3 +442,11 @@ def test_a_mark_shifts_the_revision_plan_and_yes_is_still_for_the_quiz(him):
         {"id": "1", "at": "2026-12-24T10:00:00", "name": "x", "subject": "Physics", "got": 4, "of": 60, "lost": [{"topic": "waves", "marks": 9}]}), f"4 out of 60. {OFFER}")[-1]
     said = him.brain._marked_paper("mark my past paper", Decision("photo", pp.MARK, base=him.papers.route)).text
     assert said == f"4 out of 60. I've moved more time to Physics, after 4 out of 60 in your last past paper. {OFFER}"
+
+
+def test_bad_saved_marks_do_not_hide_the_other_papers(tmp_path):
+    good = {"id": "1", "name": "Physics", "at": "2026-12-21", "subject": "Physics", "got": 4, "of": 5, "lost": []}
+    path = tmp_path / "papers.json"
+    path.write_text(json.dumps([{"id": "2", "lost": []}, good, dict(good, id="3", lost=[None]), dict(good, id="4", at="?")]))
+    papers = pp.PastPapers(None, path)
+    assert "4 out of 5" in papers._how("") and papers.kept == [good]

@@ -43,6 +43,8 @@ MIC_SELDOM = 20.0  # the same once there has been none for a while: many compute
 
 
 class Microphone:
+    live_show = None  # during a PowerPoint show only the local control loop gets sound
+
     def __init__(self, on_level=None, muted=None, on_change=None, clean=None, wait: bool = False):
         """on_level, if given, is called with the loudness (0 to 1) of every 80 ms chunk.
         muted: a function that is True while the user has muted the microphone. Silence is passed
@@ -164,6 +166,12 @@ class Microphone:
             now = time.monotonic()
             self.silences += self.heard_anything and now - self._sound_at > 1
             self.heard_anything, self._sound_at = True, now
+        if self.live_show and self.live_show.is_set():
+            # Don't copy a talk into the lead-in buffer or any other listener, even briefly.
+            if self.muted():
+                frame[:] = 0
+            self._q.put(frame)
+            return
         if self.clean:
             try:
                 frame = self.clean(frame, captured_at(info, len(frame) / SAMPLE_RATE))

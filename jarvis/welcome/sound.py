@@ -90,6 +90,10 @@ class Sound:
     def _load_voice(self):
         try:
             self.speaker = self._make_speaker(dict(self.cfg.voice, speak_replies=True))
+            if self._over:  # setup ended while the voice was loading
+                if hasattr(self.speaker, "close"):
+                    self.speaker.close()
+                return
             synth = getattr(self.speaker, "synth", None)
             if synth and self.speaker.__class__.__name__ == "KokoroSpeaker":
                 began = self.clock()
@@ -98,6 +102,8 @@ class Sound:
                     plainer = self._make_speaker(dict(self.cfg.voice, speak_replies=True, tts_engine="piper"))
                     if plainer.__class__.__name__ == "PiperSpeaker":
                         self.speaker, self.changed["tts_engine"] = plainer, "piper"
+                    elif hasattr(plainer, "close"):
+                        plainer.close()
             silent = self.speaker.__class__.__name__ == "SilentSpeaker"
             self.voice = "failed" if silent else "ready"
             if self.voice == "ready" and self.line:  # he has only been read until now
@@ -222,6 +228,8 @@ class Sound:
         until = time.monotonic() + 5
         while (self._talking.locked() or self._listening.locked()) and time.monotonic() < until:  # he is about to open both again
             time.sleep(0.05)
+        if hasattr(self.speaker, "close"):
+            self.speaker.close()
 
 
 # ---------- the system's own settings ----------

@@ -324,3 +324,11 @@ def test_an_action_runner_by_itself_has_none():
     n.wrote("email", "Omar", "x")
     n.made("x")
     assert n.about() == ""
+
+
+def test_an_earlier_unreadable_copy_is_not_replaced(tmp_path):
+    path = tmp_path / "taste.json"
+    for contents in ("{first", "{second"):
+        path.write_text(contents)
+        Tastes(path)
+    assert {p.read_text() for p in tmp_path.glob("taste.json*.bad")} == {"{first", "{second"}

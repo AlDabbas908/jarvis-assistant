@@ -18,9 +18,9 @@ _PERCENT = re.compile(rf"{_ASK}(?P<a>{_N}) ?(?:%|percent|per cent) (?:of|off) (?
 _ROOT = re.compile(rf"{_ASK}(?:the )?square root of (?P<a>{_N})")
 _SQUARE = re.compile(rf"{_ASK}(?P<a>{_N}) (?P<p>squared|cubed)")
 
-_OF = re.compile(rf"{_ASK}(?P<how>double|twice|triple|(?:half|a (?:quarter|third)) of) (?P<a>{_N})")
+_OF = re.compile(rf"{_ASK}(?P<how>double|twice|triple|(?:half|a (?:quarter|third)|three quarters|two thirds) of) (?P<a>{_N})")
 _ADD = re.compile(rf"add (?P<a>{_N}?) (?:and|to|plus) (?P<b>{_N})")
-_TIMES = {"half": 0.5, "double": 2, "twice": 2, "triple": 3, "a quarter": 0.25, "a third": 1 / 3}
+_TIMES = {"half": 0.5, "double": 2, "twice": 2, "triple": 3, "a quarter": 0.25, "a third": 1 / 3, "three quarters": 0.75, "two thirds": 2 / 3}
 # What each is in the first of its kind.
 _UNITS = {unit: (kind, size) for kind, sizes in {
     "length": {"metre meter m": 1, "kilometre kilometer km kilo": 1000, "centimetre centimeter cm": 0.01, "millimetre millimeter mm": 0.001,
@@ -139,6 +139,10 @@ def _unit(b: str, count: str) -> str:
 
 
 def _sum(t: str) -> str | None:
+    # Strip a conversational lead-in or tail only for a complete calculation. Leave requests
+    # for hints, quizzes, explanations and other tasks to the normal conversation.
+    t = re.sub(r"^(?:(?:quick(?: one| question)?|hang on|wait|sorry|just tell me|what does|what do you get for) )+", "", t)
+    t = re.sub(r" (?:is (?:what|how much)|comes? to what|equal(?:s)?|please|just the answer|give me the answer)$", "", t)
     m = _PERCENT.fullmatch(t)
     if m:
         a, b = number(m["a"]), number(m["b"])

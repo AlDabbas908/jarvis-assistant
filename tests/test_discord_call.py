@@ -363,15 +363,24 @@ def test_chatgpt_gets_the_web_and_nothing_else():
 
     s = AppServer.__new__(AppServer)
     calls = []
-    s.call = lambda method, params: calls.append(params) or {}
-    s._just_the_job = lambda: {"features.shell_tool": False, "features.view_image": False, "web_search": "disabled", "mcp_servers.mail.enabled": False}
-    s._checked_servers = True
+    config = {"mcp_servers": {"mail": {}}}
+
+    def call(method, params, **kwargs):
+        if method == "config/read":
+            assert 0 < kwargs["timeout"] <= 10
+            return {"config": config}
+        assert method == "thread/start"
+        calls.append(params)
+        return {}
+
+    s.call = call
     s._start_thread({"sandbox": "read-only"}, job=False, only_web=True)
     got = calls[0]["config"]
     assert got["web_search"] == "live" and got["features.shell_tool"] is got["features.view_image"] is got["mcp_servers.mail.enabled"] is False and got["apps"]
-    s._checked_servers = False  # what else there is couldn't be found out
+    config = None  # what else there is couldn't be found out
     with pytest.raises(CodexError):
         s._start_thread({"sandbox": "read-only"}, job=False, only_web=True)
+    assert len(calls) == 1  # no second thread using stale settings
 
 
 def test_claude_gets_the_web_and_nothing_else(tmp_path):

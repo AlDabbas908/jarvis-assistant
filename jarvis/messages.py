@@ -110,8 +110,28 @@ _DIGITS = {w: str(i) for i, w in enumerate("zero one two three four five six sev
 _BESIDE = set("it's its is his her their number the a on whatsapp my and sir jarvis yes sure okay ok um uh so mobile phone cell plus try no".split())
 
 
-def phone_said(text: str, country: str = "") -> str | None:
-    """962791234567 for "it's 079 123 4567", "+962 79..." or "oh seven nine, double one...". None if it isn't a number."""
+# National lengths of fixed and mobile numbers (libphonenumber, PhoneNumberMetadata.xml).
+# Only needed for a bare number starting with the user's own calling code.
+_LENGTHS = {code: sizes for sizes, codes in (
+    ((5,), "247 500 682"), ((6,), "298 299 672 681 687"),
+    ((7,), "238 239 246 248 269 291 297 501 592 673 674 679 680 691 692 960"),
+    ((8,), "45 47 65 216 222 223 226 227 228 232 235 236 253 257 266 268 350 356 357 370 371 373 374 382 386 389 502 503 504 505 506 509 591 598 689 852 853 965 968 973 974 993"),
+    ((9,), "33 34 41 56 61 93 94 211 212 218 221 233 237 240 242 244 245 249 251 255 256 260 261 262 263 351 375 380 420 590 594 596 966 992 994 995 996 998"),
+    ((10,), "1 7 30 52 58 90 91 225 229 234"), ((7, 8), "230 241 267 372 507 599 670 675 961 975"),
+    ((8, 9), "32 36 51 66 213 224 250 258 264 355 377 385 387 593 855 886 962 963 970 971"),
+    ((9, 10), "44 81 84 92 881"), ((10, 11), "54 55"), ((7, 9), "48 220 265 354 423"), ((8, 10), "57 378 850 977"),
+    ((7, 8, 9), "46 231 254 595 967"), ((8, 9, 10), "20 60 64 856 964 976"), ((6, 9), "40 376 508"), ((5, 7), "676 677 678"),
+    (range(6, 11), "95 880"), (range(6, 10), "252 359"), (range(7, 11), "243 353"), (range(7, 13), "62 381"),
+    (range(4, 14), "43"), (range(5, 11), "358"), (range(7, 12), "86"), ((6, 7, 8, 10), "53"), (range(5, 16), "49"),
+    ((8, 9, 11, 12), "972"), ((6, 7, 10), "98"), (range(6, 13), "39"), ((5, 8), "686"), ((5, 6, 8, 9, 10), "82"),
+    (range(4, 12), "352"), ((9, 11), "31"), ((4, 7), "683"), ((6, 8, 9, 10), "63"), ((4, 5), "290"), ((6, 7, 9), "421"),
+    ((6, 7), "597"), (range(4, 8), "690"), ((5, 6, 7), "688"), ((5, 6, 7, 10), "685"), (range(8, 13), "383"),
+    (range(5, 10), "27"), ((9, 12), "870"), ((7, 8, 9, 10, 12), "882"),
+) for code in codes.split()}
+
+
+def _numbers(text: str, country: str) -> tuple[str, ...]:
+    """If both readings fit, the local one comes first."""
     out, times, plus = "", 1, bool(re.search(r"\+|\bplus\b", text, re.I))
     for w in re.findall(r"\d+|[a-z']+", re.sub(r"(?<=\d)[ ().-]+(?=\d)", " ", text.lower().replace("’", "'"))):
         if w in ("double", "triple"):
@@ -121,17 +141,30 @@ def phone_said(text: str, country: str = "") -> str | None:
         if d is None:
             if w in _BESIDE:
                 continue
-            return None
+            return ()
         out, times = out + d[0] * (times - 1) + d, 1
     if out.startswith("00"):
         out, plus = out[2:], True
     if not plus and out.startswith("0"):
         if not country:
-            return None
+            return ()
         out = country + out[1:]
-    elif not plus and country and not out.startswith(country):
-        out = country + out  # "79 123 4567", without its zero
-    return out if 9 <= len(out) <= 15 else None
+    elif not plus and country:
+        if out.startswith(country):
+            lengths = _LENGTHS.get(country, range(6, 16))
+            return tuple(n for n in (country + out, out) if len(n) <= 15 and len(n) - len(country) in lengths)
+        out = country + out
+    return (out,) if 9 <= len(out) <= 15 else ()
+
+
+def phone_said(text: str, country: str = "") -> str | None:
+    """Only a number we can read one way."""
+    numbers = _numbers(text, country)
+    return numbers[0] if len(numbers) == 1 else None
+
+
+def _choices(numbers):
+    return [(f"+{numbers[0]}", "local"), (f"+{numbers[1]}", "international")]
 
 
 def spell_phone(phone: str, country: str = "") -> str:
@@ -147,6 +180,7 @@ class Person:
     phone: str = ""
     discord: str = ""
     whatsapp: str = ""  # their name just as WhatsApp shows it
+    unclear: str = ""  # bare digits that could include the country code or not
 
 
 def _words(name: str) -> list[str]:
@@ -198,9 +232,16 @@ class Contacts:
                 rest = _SHOWN.sub("", m[2])
                 user = re.search(r"\bdiscord[ :]+@?([^\s,]+)", rest, re.I)
                 number = re.search(r"\+?\d[\d ().-]{6,}", re.sub(r"\bdiscord[ :]+\S+", "", rest, flags=re.I))
-                out.append(Person(m[1].strip(), (phone_said(number[0], self.country) or "") if number else "", user[1] if user else "",
-                                  re.sub(r"\\(.)", r"\1", shown[1]) if shown else ""))
+                person = Person(m[1].strip(), "", user[1] if user else "",
+                                re.sub(r"\\(.)", r"\1", shown[1]) if shown else "")
+                out.append(self._with_number(person, number[0]) if number else person)
         return out
+
+    def _with_number(self, person: Person, text: str) -> Person:
+        numbers = _numbers(text, self.country)
+        if len(numbers) == 2:
+            return replace(person, unclear=numbers[1])
+        return replace(person, phone=numbers[0]) if numbers else person
 
     def find(self, name: str) -> list[Person]:
         """Everyone the name fits. Someone called exactly that comes before anyone it is only part of."""
@@ -208,7 +249,7 @@ class Contacts:
         if not want:
             return []
         known = self.all()
-        people = known + [Person(n, self._noted(n)) for n in (self.notes.names() if self.notes else []) if not any(_words(n) == _words(p.name) for p in known)]
+        people = known + [self._with_number(Person(n), self._noted(n)) for n in (self.notes.names() if self.notes else []) if not any(_words(n) == _words(p.name) for p in known)]
         exact = [p for p in people if _words(p.name) == want]
         return exact or [p for p in people if all(w in _words(p.name) for w in want)]
 
@@ -220,17 +261,17 @@ class Contacts:
             if whose and whose[1].lower() not in ("it", "that", "here") and not set(_words(whose[1])) & set(_words(name)):
                 continue
             if m and set(_words(name)) <= set(_words(line[:m.start()])):
-                return phone_said(m[1], self.country) or ""
+                return m[1]
         return ""
 
     def save(self, person: Person):
         """Add them, or bring their line up to date."""
         old = next((p for p in self.all() if _words(p.name) == _words(person.name)), None)
         if old:
-            person = Person(old.name, person.phone or old.phone, person.discord or old.discord, person.whatsapp or old.whatsapp)
+            person = Person(old.name, person.phone or old.phone, person.discord or old.discord, person.whatsapp or old.whatsapp, "" if person.phone else old.unclear)
             if person == old:
                 return
-        parts = [f"+{person.phone}" if person.phone else "",
+        parts = [f"+{person.phone}" if person.phone else person.unclear,
                  'whatsapp "' + re.sub(r'(["\\])', r"\\\1", person.whatsapp) + '"' if person.whatsapp else "", f"discord {person.discord}" if person.discord else ""]
         line = f"- {person.name}: {', '.join(p for p in parts if p)}"
         text = self.path.read_text(encoding="utf-8") if self.path.exists() else START
@@ -463,7 +504,7 @@ class Messages:
 
     def _usual(self, found: list[Person]) -> str:
         """The app for someone when none was named."""
-        if self.whatsapp and self.discord and len(found) == 1 and bool(found[0].phone or found[0].whatsapp) != bool(found[0].discord):
+        if self.whatsapp and self.discord and len(found) == 1 and bool(found[0].phone or found[0].unclear or found[0].whatsapp) != bool(found[0].discord):
             return "discord" if found[0].discord else "whatsapp"
         return self.default if getattr(self, self.default) else "discord" if self.discord else "whatsapp"
 
@@ -508,13 +549,17 @@ class Messages:
         """Who on WhatsApp is meant, as send_kept takes them, with nothing asked or sent. Raises WhichOne, or an ActionError when nobody fits."""
         if not self.whatsapp:
             raise ActionError("WhatsApp is switched off in my settings.")
-        phone = phone_said(name, self.contacts.country)
-        if phone:
-            return {"name": name, "phone": phone, "whatsapp": ""}
+        numbers = _numbers(name, self.contacts.country)
+        if len(numbers) == 2:
+            raise WhichOne("number", _choices(numbers))
+        if numbers:
+            return {"name": name, "phone": numbers[0], "whatsapp": ""}
         known = self.contacts.find(name)
         if len(known) > 1:
             raise WhichOne(name, [(p.name, p.name) for p in known])
         person = known[0] if known else Person(name)
+        if person.unclear:
+            raise WhichOne("number", _choices(_numbers(person.unclear, self.contacts.country)))
         if not (person.phone or person.whatsapp):
             said = _spoken(person.name)
             try:
@@ -535,7 +580,7 @@ class Messages:
     def as_person(kept: dict) -> Person:
         return Person(**{k: str(v) for k, v in kept.items() if k in Person.__dataclass_fields__})
 
-    def send_kept(self, kept: dict, text: str) -> str:
+    def send_kept(self, kept: dict, text: str, *, private: bool = False) -> str:
         """Send a WhatsApp that was agreed to earlier, to that very person. How far it got, as WhatsApp.send says. Raises NotSent when nothing has gone."""
         person = self.as_person(kept)
         if not (person.phone or person.whatsapp):
@@ -550,6 +595,8 @@ class Messages:
             raise NotSent(str(e)) from e
         self.sent_to, self.sent_at = person.name, time.time()
         self._keep(person)
+        if private:  # A one-use invitation must not enter follow-ups or repeat-message history.
+            return got
         self._went(person, text, got)
         if got in ("read", "delivered", "sent", "waiting"):
             self.went(person.name, text)
@@ -607,7 +654,20 @@ class Messages:
 
     # ---------- WhatsApp ----------
     def _whatsapp(self, person: Person, text: str) -> tuple[str, str]:
-        return self._check(person, text) if person.phone or person.whatsapp else self._look(person, text, _spoken(person.name))
+        if not (person.phone or person.whatsapp) or person.unclear:
+            numbers = _numbers(person.unclear or person.name, self.contacts.country)
+            if numbers:
+                return self._by_number(person, text, numbers)
+            return self._look(person, text, _spoken(person.name))
+        return self._check(person, text)
+
+    def _by_number(self, person, text, numbers):
+        def chosen(i):
+            return self._check(replace(person, phone=numbers[i], unclear=""), text, new=True)
+        if len(numbers) == 1:
+            return chosen(0)
+        names = [f"{kind} {number}" for number, kind in _choices(numbers)]
+        return self._which("number", names, chosen, "whatsapp", text)
 
     def _look(self, person: Person, text: str, name: list[str]) -> tuple[str, str]:
         """Find them in WhatsApp's own chats and contacts, by `name`, or failing that by their first name."""
@@ -643,9 +703,9 @@ class Messages:
 
     def _number(self, person: Person, text: str, question: str) -> tuple[str, str]:
         def answer(said: str):
-            phone = phone_said(said, self.contacts.country)
-            if phone:
-                return lambda: self._check(replace(person, phone=phone), text, new=True)[1]
+            numbers = _numbers(said, self.contacts.country)
+            if numbers:
+                return lambda: self._by_number(person, text, numbers)[1]
             m = _SAVED.fullmatch(normalize(said))
             return (lambda: self._look(person, text, _spoken(m[1]))[1]) if m and _spoken(m[1]) else None
         return self._ask(question, None, answer=answer, needs=True,

@@ -240,14 +240,34 @@ class FriendBeam:
         talk.forgotten.append(self.forget)
 
     # ---------- what is kept ----------
+    @staticmethod
+    def _saved_beam(b) -> bool:
+        try:
+            # Only an outgoing offer that the user approved can resume as a sender.
+            if type(b["mine"]) is not bool or b["state"] not in (("offered", "going") if b["mine"] else ("came", "taking", "here")):
+                return False
+            if not re.fullmatch(r"[0-9a-f]{16}", b["id"]) or not isinstance(b["who"], str) or not read_offer(b):
+                return False
+            if datetime.fromisoformat(b["at"]).tzinfo or type(b["told"]) is not int:
+                return False
+            if b["mine"]:
+                return isinstance(b.get("called"), str) and all(isinstance(f.get("path"), str) and type(f.get("time")) is int for f in b["files"])
+            if b["state"] == "here":
+                return (isinstance(b["into"], str) and isinstance(b["paths"], list) and len(b["paths"]) == len(b["files"])
+                        and all(isinstance(p, str) and p for p in b["paths"]))
+            if b["state"] == "came" and b["told"]:
+                return datetime.fromisoformat(b["last"]).tzinfo is None
+            return True
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return False
+
     def _load(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else {}
-            for b in d.get("beams", []):
-                datetime.fromisoformat(b["at"]), b["id"], b["mine"], b["who"], b["state"], b["told"], [(f["name"], f["size"], f["path"] if b["mine"] else 0) for f in b["files"]]
-            self.beams, self.known = d.get("beams", []), list(d.get("known", []))
+            self.beams = [b for b in d.get("beams", []) if self._saved_beam(b)]
+            self.known = list(d.get("known", []))
             self._told = {k: [datetime.fromisoformat(t) for t in v] for k, v in d.get("said", {}).items()}
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as e:
             print(f"(friends' files: starting afresh, it couldn't be read: {e.__class__.__name__})")
         for b in self.beams:
             b.update(tried=0, next=0.0)
@@ -850,7 +870,10 @@ class FriendBeam:
         if not f.get("path"):
             with open(part, "r+b" if start else "wb") as out:
                 while (at := out.tell()) < start:
-                    h.update(out.read(min(CHUNK, start - at)))
+                    piece = out.read(min(CHUNK, start - at))
+                    if not piece:
+                        raise LineLost("the partial file got shorter")
+                    h.update(piece)
                 while at < f["size"]:
                     piece = line.hear(120 if self.playing() else 60)
                     if isinstance(piece, dict):

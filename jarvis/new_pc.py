@@ -239,6 +239,7 @@ class NewPC(Background):
                  quiet_from="23:00", quiet_until="07:00", now=datetime.now):
         """file: what is remembered. path: his jobs. folders(), sticks(): where a setup file may be, the first folder being where one is put."""
         super().__init__(path=path, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now)
+        self._keep_jobs([j for j in self.jobs if self._saved_job(j, "title") and self._setup_job(j)])
         self.file, self.apps, self.computer, self.name = file, apps or Apps(), computer, name
         self.system = computer.system if computer else "win"
         self.every, self.folders, self.sticks = timedelta(days=every_days), folders, sticks
@@ -257,14 +258,21 @@ class NewPC(Background):
         self._read()
 
     # ---------- what is kept ----------
+    @staticmethod
+    def _setup_job(job: dict) -> bool:
+        if job.get("do") == "look":
+            return job["state"] != "done" or isinstance(job.get("n"), list) and len(job["n"]) == 3
+        return (job.get("do") == "set_up" and isinstance(job.get("whose"), str) and isinstance(job.get("by_hand"), list)
+                and isinstance(job.get("apps"), list) and all(isinstance(a, dict) and all(isinstance(a.get(k), str) for k in ("name", "source", "id", "state")) for a in job["apps"]))
+
     def _read(self):
         try:
             d = json.loads(self.file.read_text(encoding="utf-8")) if self.file and self.file.exists() else {}
             if re.fullmatch(r"[0-9a-f]{12}", str(d.get("me", ""))):
                 self.me = d["me"]
-            self.on = bool(d.get("on"))
+            self.on = d.get("on") is True
             self.computers = {k: s for k, v in (d.get("computers") or {}).items() if (s := clean(v))}
-        except (OSError, ValueError, TypeError, AttributeError) as e:
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
             print(f"(the computers I remember couldn't be read: {e})")
 
     def _keep(self):
@@ -791,18 +799,18 @@ class NewPC(Background):
     def _write(folder: Path, setup: dict) -> Path:
         called = re.sub(r"[^\w -]+", "", setup["name"]).strip() or "computer"
         path = folder / f"{FILE} - {called}.json"
-        for i in range(2, 100):
-            if not path.exists():
-                break
-            path = folder / f"{FILE} - {called} {i}.json"
-        part = path.with_suffix(".part")
+        data = json.dumps(setup, ensure_ascii=False, indent=1).encode()
         try:
-            part.write_text(json.dumps(setup, ensure_ascii=False, indent=1), encoding="utf-8")
-            part.replace(path)
+            for n in range(1, 10001):
+                try:
+                    with path.open("xb") as out:
+                        out.write(data)
+                    return path
+                except FileExistsError:
+                    path = folder / f"{FILE} - {called} {n + 1}.json"
         except OSError as e:
-            part.unlink(missing_ok=True)
             raise ActionError(f"I couldn't write to {folder}.") from e
-        return path
+        raise ActionError("Choose another folder for the setup export.")
 
     def _failed(self, job: dict, e: Exception):
         print(f"[{self.NAME}] {e.__class__.__name__}: {e}")

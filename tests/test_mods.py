@@ -640,3 +640,34 @@ def test_forgetting(w):
     w.say("add sodium to minecraft"), w.yes()
     w.mods.forget()
     assert not w.mods.rows() and not (w.top / "ws" / "mods" / "saves").exists() and (w.minecraft / "mods").exists()
+
+
+def test_bad_rows_do_not_prevent_mods_starting(w):
+    w.mods.file.parent.mkdir(parents=True, exist_ok=True)
+    w.mods.file.write_text(json.dumps({"mods": [None, {"half": True}], "saves": [False, {}]}))
+    again = w.make()
+    assert not again.rows() and not again.kept["saves"]
+
+
+def test_failed_cleanup_before_an_install_does_not_leave_it_busy(w, monkeypatch):
+    w.say("add more lamps to caves")
+
+    def failed():
+        raise OSError("the previous install is locked")
+
+    monkeypatch.setattr(w.mods, "_tidy", failed)
+    assert "stopped" in w.yes()
+    assert not w.mods.busy
+
+
+def test_readable_mod_history_stays_visible_without_being_used_for_rollback(w):
+    w.mods.file.parent.mkdir(parents=True, exist_ok=True)
+    entry = {"id": "1", "name": "More lamps", "game": "Caves", "at": "2026-12-01", "files": [], "dirs": []}
+    w.mods.file.write_text(json.dumps({"mods": [entry]}))
+    again = w.make()
+    assert again.rows() == [entry] and not again.kept["mods"]
+    again._save()
+    again = w.make()
+    assert again.rows() == [entry]
+    again.forget(["1"])
+    assert not w.make().rows()

@@ -368,6 +368,10 @@ He comes as Jarvis, in gold. Each of these can be yours, in his settings under *
   nothing has changed since, and it isn't started once 60% of the plan's allowance is used. The same setting stops it.
 - **Codex is sent only the job.** For plans and other answers in JSON, your own Codex plugins, skills, tool servers and Codex's
   coding manual are left out. On one PC that took a request from 36,000 tokens to 12,000.
+- **Chat and photos.** Streamed ChatGPT answers also leave out the coding manual, plugins and tool servers.
+  They keep the usual web search setting, model, reasoning effort and photo resolution. “What does this say?” reads the work
+  as written. “Did I get this right?” checks the steps. To time both on a made-up page and compare first words with finished
+  answers, run `python tests/live_chatgpt_times.py`. This uses your ChatGPT plan and leaves out the phone upload and voice.
 - **One warm Codex.** Jarvis keeps `codex app-server` running instead of starting Codex for
   every request, and speaks each sentence as it arrives. If the server fails it falls back to
   `codex exec`. `codex.app_server: false` goes back to `codex exec` for everything.

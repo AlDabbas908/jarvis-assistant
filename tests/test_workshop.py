@@ -643,3 +643,59 @@ def test_the_page_gets_the_drawing(tmp_path):
             urllib.request.urlopen(f"{base}/api/design?n=nothing&v=1")
     finally:
         hud.stop()
+
+
+def test_a_failed_save_does_not_open_a_stale_path(tmp_path):
+    opened = []
+    w = make(tmp_path, opener=opened.append)
+    say(w, "design me a phone stand")
+    key, = w.designs
+    it = w.designs[key]
+    it.update(saved=[str(tmp_path / "other.txt")], saved_rev=w._now(it)["rev"])
+    w.folder.write_text("no room for a folder")
+    answer = w.slice(key)
+    assert not opened and "couldn't write" in answer
+
+
+def test_the_readable_designs_can_be_saved_without_losing_the_unreadable_one(tmp_path):
+    w = make(tmp_path)
+    say(w, "design me a mug")
+    saved = json.loads(w.file.read_text(encoding="utf-8"))
+    saved["designs"]["broken"] = {"versions": [], "name": "Birch"}
+    w.file.write_text(json.dumps(saved), encoding="utf-8")
+    again = make(tmp_path)
+    assert len(again.designs) == 1
+    again._keep()
+    assert any("Birch" in p.read_text(encoding="utf-8") for p in tmp_path.iterdir() if p.is_file())
+
+
+def test_a_bad_version_number_does_not_prevent_startup(tmp_path):
+    w = make(tmp_path)
+    say(w, "design me a mug")
+    saved = json.loads(w.file.read_text(encoding="utf-8"))
+    next(iter(saved["designs"].values()))["at"] = float("inf")
+    w.file.write_text(json.dumps(saved), encoding="utf-8")
+    assert not make(tmp_path).designs
+
+
+def test_both_print_formats_refuse_existing_paths(tmp_path):
+    built = build(ready(READY[0]["design"]["name"]))
+    for ext, write in (("stl", write_stl), ("3mf", write_3mf)):
+        target = tmp_path / f"drawing.{ext}"
+        target.write_bytes(b"mine")
+        with pytest.raises(FileExistsError):
+            write(built, target)
+        assert target.read_bytes() == b"mine"
+
+
+def test_linked_design_cannot_be_opened_as_saved(tmp_path):
+    w = make(tmp_path)
+    say(w, "design me a mug")
+    it = next(iter(w.designs.values()))
+    w.folder.mkdir(exist_ok=True, parents=True)
+    path = w.folder / "link.stl"
+    other = tmp_path / "other.stl"
+    other.write_bytes(b"unrelated")
+    path.symlink_to(other)
+    it.update(saved=[str(path)], saved_rev=w._now(it)["rev"])
+    assert not w._is_saved(it)

@@ -350,7 +350,7 @@ class Services:
             raise CodexError(NOT_WANTED, "left")
         if self.still_offline():
             raise CodexError("There is no internet connection.", "offline")
-        if route.name not in _NO_RULES:
+        if kw.pop("personalize", True) and route.name not in _NO_RULES:
             prompt = f"{self.rules()}{self.taste() if route.name in self.writes else ''}{prompt}"
         sent = []
 

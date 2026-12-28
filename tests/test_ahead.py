@@ -281,7 +281,7 @@ def test_a_job_goes_without_the_users_own_set_up(tmp_path):
     ask(s, tmp_path, output_schema={})
     start = s.starts()[0]
     assert start["baseInstructions"] == JOB_RULES and start["config"]["features.plugins"] is False
-    assert start["config"]["mcp_servers.claude-bridge.enabled"] is False and not any("odd" in k for k in start["config"])
+    assert start["config"]["mcp_servers"] == {"claude-bridge": {"enabled": False}, "odd.name": {"enabled": False}}
     assert start["config"]["apps"]  # and still never their connected apps
     assert [m for m, _ in s.calls].count("config/read") == 1
 

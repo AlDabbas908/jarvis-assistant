@@ -7,8 +7,10 @@ A job is a dict, kept in a file: "state" is waiting, running, done or failed ("a
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import time
+import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,6 +26,7 @@ class Background:
     SLOW_TELL = False                   # telling how it went waits for other programs, so the queue isn't held meanwhile
     PAUSES = ("limit",)                 # what is waited out rather than counted as a failure (see _put_off)
 
+    deeds = None
     did = staticmethod(lambda what, files: None)  # told of a job that is done, and the files it made (deeds.py), set by Brain
     held = staticmethod(lambda job: False)  # whether a job is for later, and not to be begun yet (one_job.py)
     hush = staticmethod(lambda job: False)  # and whether how it went waits for the morning
@@ -48,9 +51,33 @@ class Background:
         self._lock = threading.RLock()
         try:
             saved = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else []
+            self._loaded_count = len(saved) if isinstance(saved, list) else None
             self.jobs = [j for j in saved if isinstance(j, dict) and {"state", "asked"} <= set(j)]
-        except (OSError, ValueError, TypeError):
-            pass
+        except (OSError, ValueError, TypeError, RecursionError):
+            self._loaded_count = None
+
+    def _keep_jobs(self, jobs: list[dict]):
+        """Resume saves the queue straight away. Keep the original if any of it was unreadable."""
+        self.jobs = jobs
+        if self.path and self._loaded_count != len(jobs):
+            try:
+                aside = self.path.with_name(self.path.name + f".{uuid.uuid4().hex[:8]}.bad")
+                with aside.open("xb") as out:
+                    out.write(self.path.read_bytes())
+            except OSError:
+                self.path = None  # don't write over the only copy
+
+    @staticmethod
+    def _saved_job(job: dict, *words: str) -> bool:
+        """Check the fields needed to restart a job before it can hold up the queue."""
+        if job["state"] not in ("waiting", "running", "done", "failed") or type(job.get("tries")) is not int or type(job.get("told")) is not bool:
+            return False
+        if not all(isinstance(job.get(k), str) for k in words):
+            return False
+        try:
+            return all(datetime.fromisoformat(job[k]).tzinfo is None for k in ("asked", "ended", "not_before") if k in job)
+        except (TypeError, ValueError):
+            return False
 
     def _do(self, job: dict):
         """The work itself. It leaves the job in its next state, or raises."""
@@ -186,9 +213,10 @@ class Background:
                 print(f"({self.NOUN} couldn't be saved: {e})")
 
     def _put_down(self, rows: list[dict]):
-        part = self.path.with_suffix(".part")
-        part.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-        part.replace(self.path)
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete_on_close=False) as part:
+            part.write(json.dumps(rows, ensure_ascii=False).encode())
+            part.close()
+            Path(part.name).replace(self.path)
 
     def _late(self) -> bool:
         t, a, b = self.now().time(), self.quiet_from, self.quiet_until
@@ -198,6 +226,19 @@ class Background:
     def _result(job):
         return id(job), job["state"], job.get("ended") or job.get("began") or job.get("asked")
 
+    def _has_report(self, job):
+        return self.NAME in ("errand", "research", "legion", "making") or (job.get("by") and self.NAME in ("skills", "vault"))
+
+    def report(self, job):
+        """Keep the usual answer and its results together with the checks, also on a later request."""
+        from . import proof
+
+        self.card = None
+        said = self._tell(job)
+        if self._has_report(job) and self.NAME != "errand" and job["state"] in ("done", "failed"):
+            self.card = proof.background(self, job, said, self.card)
+        return said
+
     def pending_results(self, since: float):
         """Preview the status alone. Only _tell can open a question for an answer."""
         with self._lock:
@@ -205,6 +246,8 @@ class Background:
             for job in self.jobs:
                 if job["state"] not in self.TO_SAY or job.get("told"):
                     continue
+                if self._has_report(job) and job["state"] in ("done", "failed"):
+                    continue  # the short welcome would mark this heard without ever showing the report
                 key = self._result(job)
                 at = key[2]
                 try:
@@ -242,7 +285,7 @@ class Background:
             if not job or job not in self.jobs:
                 return
             before, self.card = self.card, None
-            text, card = self._tell(job), self.card
+            text, card = self.report(job), self.card
             self.card = before
         self.announce(text, card=card)
 

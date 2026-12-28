@@ -111,9 +111,13 @@ class RevisionNotes:
         """Passages about what was asked for, each with its file's name. "" if there are none."""
         if self.library and self.library.ready:
             return "\n\n".join(self._indexed(request))
+        return "\n\n".join(f"[{name}]\n{passage}" for name, passage in self.from_folders(request))
+
+    def from_folders(self, request: str) -> list[tuple[str, str]]:
+        """Keep file names apart from the text so a heading in a note can't become a source."""
         words = [re.compile(rf"(?<![^\W_]){re.escape(w)}", re.IGNORECASE) for w in _words(request)]
         if not words or not self.folders:
-            return ""
+            return []
         found, stop = [], time.time() + MAX_SECONDS
         for path, name in self._files():
             if time.time() > stop:
@@ -126,7 +130,7 @@ class RevisionNotes:
                 if hits:
                     found.append((hits, sum(inside), name, passage))
         if not found:
-            return ""
+            return []
         # The best matches, but not always the same ones: a different few each time.
         most = max(f[0] for f in found)
         best = [f for f in found if f[0] == most]
@@ -134,4 +138,4 @@ class RevisionNotes:
         best.sort(key=lambda f: -f[1])
         pool = best[:PASSAGES * 3]
         chosen = random.sample(pool, min(PASSAGES, len(pool)))
-        return "\n\n".join(f"[{name}]\n{passage}" for _, _, name, passage in chosen)
+        return [(name, passage) for _, _, name, passage in chosen]

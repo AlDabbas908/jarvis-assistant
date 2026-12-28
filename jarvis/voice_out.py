@@ -4,7 +4,7 @@ Engines, best first:
 - kokoro: Kokoro-82M (Apache 2.0). The most natural open voice, with British male
   voices such as bm_george. Very fast on an NVIDIA GPU, fine on a modern CPU.
 - piper: very fast on any CPU, a little more robotic.
-- system: the Windows built-in voice, as a last resort (cannot be interrupted).
+- system: the Windows built-in voice, as a last resort.
 
 Every speaker streams: it makes the next sentence's audio while the current one
 plays, so Jarvis starts talking after the first sentence instead of the whole reply.
@@ -34,6 +34,7 @@ KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/mode
 BRITISH_VOICES = ["bm_george", "bm_fable", "bm_lewis", "bm_daniel",
                   "bf_emma", "bf_isabella", "bf_alice", "bf_lily"]
 BLOCK_SECONDS = 0.04
+OUTPUT_GRACE = 5.0  # allow this many seconds on top of three times the sound's length
 USUAL_SPEED = 1.15  # of Kokoro's voices. One the user recorded goes at the pace they read at when this is chosen
 ARABIC = re.compile("[\u0621-\u064a]")  # his own voice can't say these
 # Held while anything is played. Restarting the sound system (voice_in.py, to find a new microphone) under a
@@ -119,6 +120,50 @@ class Voiced(str):
         line = Voiced(text, self.who, self.guise, name=self.name, first=self.first, verdict=self.verdict, asking=self.asking, before=self.before, by=by or self.by)
         line.origin = self.origin
         return line
+
+
+class _OutputWatch:
+    """A blocked write can't check its own clock. Only abort here. The writer closes the stream under PLAYING."""
+
+    def __init__(self, out):
+        self.out = out
+        self._lock, self._done = threading.Lock(), threading.Event()
+        self._due, self._aborted = None, False
+        self._thread = threading.Thread(target=self._watch, name="speaker watch", daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self._done.set()
+        self._thread.join()  # abort must be over before close, let alone a restart of PortAudio
+
+    def _watch(self):
+        while not self._done.wait(0.05):
+            with self._lock:
+                if self._due is None or time.monotonic() < self._due:
+                    continue
+                self._aborted = True
+            try:
+                self.out.abort()
+            except Exception as e:
+                print(f"[voice] couldn't stop the sound device: {e}")
+            return
+
+    def write(self, piece, allowed):
+        """Time left for this sentence. Waiting for the next piece of a recording doesn't count."""
+        with self._lock:
+            self._due = time.monotonic() + allowed
+        try:
+            self.out.write(piece)
+        finally:
+            with self._lock:
+                left = self._due - time.monotonic()
+                self._due = None
+        if self._aborted:
+            raise TimeoutError("the speaker stopped taking sound")
+        return left
 
 
 class StreamingSpeaker:
@@ -409,7 +454,7 @@ class StreamingSpeaker:
 
         block = int(self.sample_rate * BLOCK_SECONDS)
         with PLAYING, sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype="float32",
-                             latency="low", device=output_device(sd)) as out:
+                             latency="low", device=output_device(sd)) as out, _OutputWatch(out) as watch:
             while not self._stop.is_set():
                 if not left:
                     try:
@@ -428,6 +473,7 @@ class StreamingSpeaker:
                         began(self.now_saying)
                     more = chunk.pieces(self._stop) if isinstance(chunk, Arriving) else iter((chunk,))
                     left[:] = [np.zeros((0, 1), np.float32), more]
+                allowed = OUTPUT_GRACE
                 while left:
                     if not len(left[0]):
                         piece = None if self.muted() else next(left[1], None)
@@ -448,8 +494,10 @@ class StreamingSpeaker:
                         except Exception as e:  # not worth falling silent for
                             self._hear_too = None
                             print(f"[voice] can't keep track of what is played ({e.__class__.__name__}: {e}).")
-                    out.write(piece)
-                    left[0] = left[0][block:]
+                    allowed = watch.write(piece, allowed + 3 * len(piece) / self.sample_rate)
+                    left[0] = left[0][block:]  # a slow write that finished needn't be played twice
+                    if allowed < 0:
+                        raise TimeoutError("the speaker took too long over a sentence")
                 left.clear()
 
     def _note_level(self, piece: np.ndarray):
@@ -586,33 +634,155 @@ class PiperSpeaker(StreamingSpeaker):
 
 
 class SystemSpeaker:
-    """Windows/macOS/Linux built-in voice through pyttsx3. Not interruptible."""
+    """The built-in voice. Only its own thread may drive the engine, even to stop it."""
 
-    interruptible = False
-    on_sentence = None  # see StreamingSpeaker
+    interruptible = True
+    on_sentence = None
+    forget_private = StreamingSpeaker.forget_private
 
     def __init__(self, speed: float = 1.15):
+        self.speed = speed
+        self.muted = lambda: False
+        self.speaking = threading.Event()
+        self.recent, self.now_saying = deque(maxlen=3), ""
+        self._stop, self.last_interrupted = threading.Event(), False
+        self._queue, self._lock = queue.Queue(), threading.Lock()
+        self._closed = False
+        ready = queue.Queue()
+        self._thread = threading.Thread(target=self._run, args=(ready,), name="system voice", daemon=True)
+        self._thread.start()
+        try:
+            error = ready.get(timeout=2 * OUTPUT_GRACE)
+        except queue.Empty:
+            self._queue.put(None)  # release a late engine on its own thread
+            raise TimeoutError("system voice did not start") from None
+        if error:
+            raise error  # make_speaker can still fall back to text
+
+    def interrupt(self):
+        with self._lock:
+            self.last_interrupted = True
+            self._stop.set()
+
+    stop = interrupt
+
+    def resume(self):
+        with self._lock:
+            if not self._closed and self._stop.is_set():
+                self._stop = threading.Event()  # a queued sentence keeps the old stop even if we resume at once
+                self.last_interrupted = False
+
+    def close(self):
+        with self._lock:
+            if not self._closed:
+                self._closed = True
+                self._stop.set()
+                self._queue.put(None)
+        if threading.current_thread() is not self._thread:
+            self._thread.join(2)
+
+    def out_level(self, window: float = 0.3) -> float:
+        # The system voice gives no samples. Let the barge-in monitor learn its echo against a steady level.
+        return 0.1 if self.speaking.is_set() else 0.0
+
+    def _open(self):
         import pyttsx3
 
-        self.muted = lambda: False
-        self.engine = pyttsx3.init()
-        self.engine.setProperty("rate", int(self.engine.getProperty("rate") * speed))
+        engine = pyttsx3.Engine()  # init() can return an engine cached on another thread
+        engine.setProperty("rate", int(engine.getProperty("rate") * self.speed))
+        return engine
 
-    def say(self, text, began=None, pace: float = 1.0):
-        for piece in ([text] if isinstance(text, str) else text):
-            for sentence in ([piece] if hasattr(piece, "pause") else split_sentences(piece)):  # one at a time, so muting takes effect at the next
-                if not self.muted():
+    def _run(self, ready):
+        com = engine = None
+        try:
+            try:
+                if os.name == "nt":
+                    import pythoncom
+
+                    pythoncom.CoInitialize()
+                    com = pythoncom
+                engine = self._open()
+            except Exception as e:
+                ready.put(e)
+                return
+            ready.put(None)
+            while (job := self._queue.get()) is not None:
+                sentence, began, stop, done = job
+                try:
+                    if stop.is_set() or self.muted():
+                        continue
+                    if engine is None:
+                        engine = self._open()
+                    self.speaking.set()
+                    self.now_saying = sentence
+                    self.recent.append(sentence)
                     if self.on_sentence:
                         self.on_sentence(sentence)
                     if began:
                         began(sentence)
                     if isinstance(sentence, Voiced):  # there is only the one voice, so it says whose words they are
                         sentence = str(f"{'The verdict' if sentence.verdict else sentence.name}: {sentence}" if sentence.first and not sentence.asking else sentence)
-                    try:
-                        self.engine.say(known_as.said(corrections.addressed(sentence)) if type(sentence) is str else sentence)
-                        self.engine.runAndWait()
-                    except Exception as e:  # no sound device: the answer is still shown
-                        print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
+                    if not stop.is_set():
+                        with HIS.playing():
+                            cut = self._speak(engine, known_as.said(corrections.addressed(sentence)) if type(sentence) is str else sentence, stop)
+                        if cut:  # Windows reports the end of what was cut off late, and the next sentence would take it for its own
+                            engine = None
+                except Exception as e:
+                    engine = None  # release it here, then open a fresh one for the next sentence
+                    print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
+                finally:
+                    self.speaking.clear()
+                    job = sentence = began = None  # the next job may be a long time coming
+                    done.set()
+        finally:
+            engine = None
+            if com:
+                com.CoUninitialize()
+
+    def _speak(self, engine, sentence, stop):
+        # The driver pumps its Windows messages in iterate(). runAndWait() would keep us from stopping it.
+        due = time.monotonic() + OUTPUT_GRACE + max(len(sentence) / 4, len(sentence.split())) / max(0.5, self.speed)
+        engine.say(sentence)
+        engine.startLoop(False)
+        try:
+            engine.iterate()
+            while engine.isBusy():
+                if stop.is_set() or self.muted():
+                    engine.stop()
+                    return True
+                if time.monotonic() >= due:
+                    engine.stop()
+                    raise TimeoutError("the system voice took too long")
+                if IS_MAC:  # iterate starts the Mac voice, but its completion arrives on the Cocoa run loop
+                    from Foundation import NSDate, NSRunLoop
+
+                    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
+                elif not stop.wait(0.02):
+                    engine.iterate()
+        finally:
+            engine.endLoop()
+
+    def say(self, text, began=None, pace: float = 1.0):
+        stop = self._stop
+        if stop.is_set():
+            return
+        for piece in ([text] if isinstance(text, str) else text):
+            for sentence in ([piece] if hasattr(piece, "pause") else split_sentences(piece)):
+                if stop.is_set():
+                    return
+                if self.muted():
+                    continue  # keep reading a streamed answer for the display
+                done = threading.Event()
+                with self._lock:
+                    if stop.is_set():
+                        return
+                    self._queue.put((sentence, began, stop, done))
+                # Native driver calls can stall even inside iterate() or stop().
+                if not done.wait(3 * OUTPUT_GRACE + len(sentence) / max(0.5, self.speed)):
+                    self.interrupt()
+                    return
+                if stop.is_set():
+                    return
 
 
 class SilentSpeaker:

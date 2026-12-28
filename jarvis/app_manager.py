@@ -29,7 +29,11 @@ _APPS = r"(?:apps?|applications?|programs?|software|programmes?)"
 _LEAD = r"(?:(?:please|jarvis|can you|could you|will you|would you|go ahead and|go and|i want you to|i need you to|hey|just) )*"
 # On a PC "my Mac" is another computer (other_computer.py), and on a Mac it has become "my computer" by now.
 _TAIL = r"(?: (?:for me|please|now|on (?:my|this|the) (?:pc|computer|laptop|machine)|on here|to the (?:latest|newest) version|if (?:there is|there's) (?:an update|a (?:newer|new) (?:one|version))))*"
-_INSTALL = re.compile(rf"{_LEAD}(?:(?:download|get|fetch) and )?(?:install|set up and install)(?: me)? (?P<what>.+?)(?P<open>,? (?:and|then|and then) (?:open|launch|start|run) (?:it|them))?{_TAIL}")
+_OPEN_AFTER = r"(?P<open>,? (?:and|then|and then) (?:open|launch|start|run) (?:it|them))?"
+_INSTALL = re.compile(rf"{_LEAD}(?:(?:download|get|fetch) and )?(?:install|set up and install)(?: me)? (?P<what>.+?){_OPEN_AFTER}{_TAIL}")
+# "Download" alone may refer to a file, an attachment or a song. Only take familiar app names.
+_DOWNLOAD = re.compile(rf"{_LEAD}download(?: me)? (?P<what>.+?){_OPEN_AFTER}{_TAIL}")
+_PROGRAMS = {*ALIASES, *ALIASES.values(), "spotify", "steam", "discord", "firefox", "tailscale", "7-zip", "obsidian"} - {"code"}
 _ALL = re.compile(rf"{_LEAD}(?:update|upgrade) (?:(?:all(?: of)? )?(?:(?:my|the) )?(?:apps|applications|programs|software|programmes)|every (?:app|program|application)){_TAIL}|{_LEAD}(?:update|upgrade) (?:everything|all) (?:that is |that's )?(?:installed|on (?:my|this) (?:pc|computer|laptop|mac)){_TAIL}|"
                   rf"{_LEAD}(?:bring|get) (?:all )?(?:of )?my {_APPS} up to date{_TAIL}|{_LEAD}(?:install|do|run|get) (?:all )?(?:the |my )?(?:app|program|software) updates{_TAIL}")
 _WHICH = re.compile(rf"{_LEAD}(?:(?:tell me |show me )?(?:which|what)(?: of my)? {_APPS} (?:need|have|need an|have an|can be|want|are)(?: to be)? ?(?:updating|updated?|updates|upgrading|out of date|outdated|a new version)|"
@@ -133,6 +137,10 @@ class AppManager:
             if ANOTHER_STEP.search(m["what"]) or any(_NOT_ONE.search(n) or len(n.split()) > 6 for n in names) or not names:
                 return None
             return "install", names[:MOST], bool(m["open"])
+        if m := _DOWNLOAD.fullmatch(t):
+            names = _split(m["what"])
+            if names and not re.search(r"\bmy\b", m["what"]) and all(n in _PROGRAMS for n in names):
+                return "install", names[:MOST], bool(m["open"])
         if m := _ONE.fullmatch(t):
             what = m["what"].removesuffix(" app")
             if ANOTHER_STEP.search(what) or _NOT_ONE.search(what) or len(what.split()) > 5 or not self._is_app(what):
@@ -179,7 +187,29 @@ class AppManager:
         self.hands.trace, self.hands.heard = [], text
         if asked[0] == "install":
             names = asked[1]
-            return self._work(lambda: self._look_up(names), lambda found, still: self._offer(names, found, asked[2]) if still else self._only_found(found), f"I'm looking for {_names(names)} in the official list.")
+            download = bool(re.search(r"\bdownload\b", text, re.I)) and not re.search(r"\binstall\b", text, re.I)
+
+            def offer(found, still):
+                if not still:
+                    return self._only_found(found)
+                question = self._offer(names, found, asked[2])
+                pending = self.hands.pending
+                if download and pending and pending.about == ABOUT:
+                    # A request for a download is not standing permission to install.
+                    pending.allow, pending.themselves = "", True
+                    change = pending.adjust
+
+                    def confirm(said):
+                        if self.hands._locked() or self.brain._from_elsewhere() or self.brain.perhaps_not_me:
+                            return AT_IT
+                        if confirm_reply(said, False, question, pending.lightly) == "yes" and not set(_bare(said).split()) <= _YES_WORDS:
+                            return question
+                        return change(said) if change else None
+
+                    pending.adjust = confirm
+                return question
+
+            return self._work(lambda: self._look_up(names), offer, f"I'm looking for {_names(names)} in the official list.")
         if asked[0] == "one":
             return self._work(self._updates, lambda ups, still: self._one(asked[1], ups) if still else self._only_one(asked[1], ups), f"I'm checking {asked[1]} for an update.")
         return self._work(self._updates, lambda ups, still: self._everything(ups, asked[0] == "which") if still else self._only_told(ups), "I'm checking your apps for updates.")
@@ -213,13 +243,16 @@ class AppManager:
             except Exception as e:
                 came.append(e)
             complete.set()
-            told.wait()
-            if later:
+            if not told.wait(30):
+                return
+            if later and self.ready:
                 self.ready(lambda: self._shown(said(True)))
 
         threading.Thread(target=work, name="apps", daemon=True).start()
-        later = not complete.wait(QUICK if self.ready else None)
+        later = not complete.wait(QUICK if self.ready else 60)
         told.set()
+        if later and not self.ready:
+            return "The app check took too long. Check the result before trying again."
         return meanwhile if later else said(False)
 
     def _shown(self, said: str) -> str:
@@ -281,7 +314,9 @@ class AppManager:
                 return self._which(names[0], apps, exact, then_open)
             if not exact:
                 return self._ask([apps[0]], f"Nothing there is called {names[0]}. The nearest is {_whose(apps[0])}. Shall I install that?", then_open, sure=False)
-            return self._ask(apps, f"That's {_whose(apps[0])}, from {apps[0].where}. Shall I install it?", then_open, sure=apps[0].source != "msstore")
+            found = f"I found {_whose(apps[0])}, from {apps[0].where}."
+            question = "Shall I install it and open it?" if then_open else "Shall I install it?"
+            return self._ask(apps, f"{found} {question}", then_open, sure=apps[0].source != "msstore")
         sure = list({(apps[0].source, apps[0].id): apps[0] for _, apps, exact in found if exact and len(apps) == 1}.values())
         left = [n for n, apps, exact in found if not (exact and len(apps) == 1)]
         tail = f"I'm not sure what you mean by {_names(left)}, so ask me for {'that' if len(left) == 1 else 'those'} separately. " if left else ""

@@ -601,6 +601,27 @@ class Outlook:
             raise ActionError("it isn't in your inbox any more")
         return m
 
+    def newsletter_label(self, mail: dict) -> dict:
+        """Read transport headers only for a possible newsletter. Never open it or mark it read."""
+        def get():
+            m = self._still_in_inbox(mail)
+            if not m.UnRead or self._prop(m, LAST_VERB) in REPLIED or getattr(m, "FlagStatus", 0) == 2 or getattr(m, "Importance", 1) == 2:
+                raise ActionError("the newsletter has changed")
+            return self._label(m)
+        return self._call(get)
+
+    def unsubscribe_email(self, address: str):
+        """A separate, plain message to the agreed mailbox. Never use or replace the user's draft."""
+        def send():
+            mail = self._outlook().CreateItem(MAIL_ITEM)
+            mail.Recipients.Add(address)
+            mail.Subject = mail.Body = "unsubscribe"
+            if self._resolve(mail) or mail.Recipients.Count != 1 or mail.Recipients.Item(1).Address.lower() != address.lower():
+                raise ActionError("Outlook couldn't verify the unsubscribe address")
+            self._acting()
+            mail.Send()
+        self._call(send)
+
     def answer(self, mail: dict, body: str) -> str:
         """Send this as the reply to that email, and to nobody but its sender: "sent", "waiting" (in the Outbox) or "" (not known).
         Another email being written is left alone. Raises ActionError when nothing has gone."""

@@ -34,6 +34,12 @@ _ELSE = re.compile(r"(?:(?:a|another|the|some|my) )?(?:round of .+|trivia(?: .+)
 
 _ADDRESS = re.compile(r"(?:spotify:|https://open\.spotify\.com/(?:intl-\w+/)?)(?P<kind>playlist|album|artist)[:/](?P<id>[A-Za-z0-9]{22})\b\S*")
 
+# Prefixes are shared with the song menus and queue (spotify_app.py).
+PLAY_BUTTON = r"^(?:Play|Reproducir|Lire|Écouter|Abspielen|Wiedergeben|Riproduci|Tocar|Reproduzir|تشغيل)\s+"
+MORE_BUTTON = (r"^(?:More options for|Más opciones para|Más opciones de|Plus d['’]options pour|Weitere Optionen für|Mehr Optionen für|"
+               r"Altre opzioni per|Mais opções para|Mais opções de|المزيد من الخيارات لـ?)\s*")
+_LIBRARY_NAME = r"^(?:Your Library|Tu biblioteca|Bibliothèque|Votre Bibliothèque|Deine Bibliothek|La tua libreria|Sua Biblioteca|A tua biblioteca|مكتبتك)$"
+
 # Presses the page's Play button through Windows' accessibility tools, so no key or click can land elsewhere.
 # The button is the one named like the page's own "More options for ..." button.
 _PRESS = """
@@ -48,10 +54,10 @@ if ($row) {{
   $still = 0; $last = ''
   foreach ($try in 1..200) {{
     $grid = $window.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [Windows.Automation.ControlType]::DataGrid))) |
-      Where-Object {{ $_.Current.Name -eq 'Your Library' }} | Select-Object -First 1
+      Where-Object {{ $_.Current.AutomationId -eq 'library' -or $_.Current.Name -match '{library}' }} | Select-Object -First 1
     if (-not $grid) {{ if ($try -gt 15) {{ break }}; Start-Sleep -Milliseconds 300; continue }}
     $rows = @($grid.FindAll('Descendants', $buttons))
-    $found = $rows | Where-Object {{ $_.Current.Name -cmatch ('^' + [regex]::Escape($row) + '( Pinned)?( Download(ed|ing))? Playlist \\W ') }} | Select-Object -First 1
+    $found = $rows | Where-Object {{ $_.Current.Name -cmatch ('^' + [regex]::Escape($row) + '{kind}') }} | Select-Object -First 1
     if ($found) {{ break }}
     if ($try -eq 1) {{ foreach ($up in 1..20) {{ $first = $rows[0].Current.Name; {show_first}; Start-Sleep -Milliseconds 100
       $rows = @($grid.FindAll('Descendants', $buttons)); if ($rows[0].Current.Name -eq $first) {{ break }} }} }}
@@ -64,13 +70,14 @@ if ($row) {{
 }}
 foreach ($try in 1..20) {{
   $all = @($window.FindAll('Descendants', $buttons))
-  $names = @($all | ForEach-Object {{ $_.Current.Name }})
+  $names = @($all | Where-Object {{ $_.Current.Name -match '{more}' }} | ForEach-Object {{ $_.Current.Name -replace '{more}', '' }})
   foreach ($b in $all) {{
     $n = $b.Current.Name
-    if ($n -like 'Pause ?*') {{ $n = 'Play ' + $n.Substring(6); $on = $true }} else {{ $on = $false }}
-    if ($n -notlike 'Play ?*') {{ continue }}
-    $page = $n.Substring(5)
-    if ($names -notcontains "More options for $page" -or ($want -and $page -ne $want)) {{ continue }}
+    $pause = '^(?:Pause|Pausar|Mettre en pause|Anhalten|Pausieren|Metti in pausa|إيقاف مؤقت) '
+    $on = $n -match $pause
+    if (-not $on -and $n -notmatch '{play}') {{ continue }}
+    $page = $n -replace $pause, '' -replace '{play}', ''
+    if ($names -notcontains $page -or ($want -and $page -ne $want)) {{ continue }}
     if (-not $on) {{ $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }}
     "pressed"; exit
   }}
@@ -91,7 +98,7 @@ $kind = {{ param($t) New-Object Windows.Automation.PropertyCondition($auto::Cont
 $buttons = & $kind ([Windows.Automation.ControlType]::Button)
 $grids = & $kind ([Windows.Automation.ControlType]::DataGrid)
 foreach ($try in 1..15) {{
-  $grid = $window.FindAll('Descendants', $grids) | Where-Object {{ $_.Current.Name -eq 'Your Library' }} | Select-Object -First 1
+  $grid = $window.FindAll('Descendants', $grids) | Where-Object {{ $_.Current.AutomationId -eq 'library' -or $_.Current.Name -match '{library}' }} | Select-Object -First 1
   if ($grid) {{ break }}
   Start-Sleep -Milliseconds 300
 }}
@@ -209,7 +216,7 @@ def _minimise(window: int):
 
 _UNSEEN = re.compile(r"nothing started|couldn't (?:read your Spotify|find its Play|open the song's menu)|isn't showing me its controls|didn't (?:show|say)|no radio|no song on|can't change shuffle|won't turn")
 SIGNED_OUT = "Spotify looks signed out. Open it and sign in, then ask me again."
-NOT_ENGLISH = "Spotify isn't in English, and I find its buttons by their English names. In its Settings, set Language to English, start it again, then ask me once more."
+NOT_ENGLISH = "Spotify isn't in English. I couldn't recognise its controls. Check that the app is open and try again."
 
 
 def trouble() -> str:
@@ -312,7 +319,7 @@ def _library(pc, forward: bool = False) -> tuple[list[str], bool]:
     """(the user's playlists, whether that is all of them). forward: bring Spotify to the front to see them all."""
     if forward:
         _bring_forward(pc)
-    rows = pc._powershell(_LIBRARY.format(window=int(_window(pc)), show_first=_SHOW_FIRST), 40).splitlines()
+    rows = pc._powershell(_LIBRARY.format(window=int(_window(pc)), show_first=_SHOW_FIRST, library=_LIBRARY_NAME), 40).splitlines()
     names = playlists.names_in(rows)
     if rows and rows[0].strip() == "whole":
         playlists.save(_kept(pc), names)
@@ -394,7 +401,8 @@ def _quoted(s: str) -> str:
 
 
 def _press_play(pc, window: int, name: str, called: str, before: str, row: str = "", wait: int = 35) -> str:
-    script = _PRESS.format(name=_quoted(name), row=_quoted(row), window=int(window), show_first=_SHOW_FIRST)
+    labels = dict(library=_LIBRARY_NAME, kind=playlists.ROW_KIND, more=_quoted(MORE_BUTTON), play=PLAY_BUTTON)
+    script = _PRESS.format(name=_quoted(name), row=_quoted(row), window=int(window), show_first=_SHOW_FIRST, **labels)
     did = pc._powershell(script, 40)
     if "pressed" not in did:  # out of sight, or not drawn, while the app is covered or minimised
         _bring_forward(pc)
@@ -407,7 +415,7 @@ def _press_play(pc, window: int, name: str, called: str, before: str, row: str =
     for i in range(wait):
         time.sleep(0.2)
         if i == 12 and IDLE.fullmatch(next((t for w, t in _windows() if w == window), "")):
-            pc._powershell(_PRESS.format(name=_quoted(name), row="", window=int(window), show_first=_SHOW_FIRST), 25)  # the press didn't take
+            pc._powershell(_PRESS.format(name=_quoted(name), row="", window=int(window), show_first=_SHOW_FIRST, **labels), 25)  # the press didn't take
         now = next((t for w, t in _windows() if w == window), "")
         if now and now != before and not IDLE.fullmatch(now):
             return f"Playing {called}, starting with {_spoken(now)}."

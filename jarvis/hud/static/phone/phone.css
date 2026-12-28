@@ -251,3 +251,12 @@ body:not(.wide) #awake { display: none; }
   .wide .side { overflow: visible; max-height: none; padding: 0; mask-image: none; -webkit-mask-image: none; } .wide #day .side:first-child section:last-child { margin-bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .track.open > i { animation: none; } .track > i { transition: none; } }
+
+/* Above the text field even when the day fills the conversation. */
+#type:has(#outbox:not([hidden])) { flex-wrap: wrap; }
+#outbox { flex: 0 0 100%; min-width: 0; max-height: 26dvh; overflow-y: auto; }
+#outbox article { display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--rule); padding: 6px 0; }
+#outbox div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#outbox strong { display: block; font-size: 14px; color: var(--theme); }
+#type #outbox button { width: auto; padding: 0 10px; color: var(--theme); }
+#type #outbox button:last-child { color: var(--soft); }

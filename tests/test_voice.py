@@ -375,12 +375,14 @@ def test_a_streamed_answer_is_still_written_out_while_muted(monkeypatch):
     assert not made and FakeStream.written == 0
 
 
-def test_the_windows_voice_stops_at_the_next_sentence_when_muted():
-    said = []
-    s = SystemSpeaker.__new__(SystemSpeaker)
-    s.engine = types.SimpleNamespace(say=said.append, runAndWait=lambda: None)
+def test_the_windows_voice_stops_at_the_next_sentence_when_muted(monkeypatch):
+    engine = SystemEngine()
+    s, said = system_voice(monkeypatch, engine), engine.words
     s.muted = lambda: len(said) >= 1
-    s.say("One. Two. Three.")
+    try:
+        s.say("One. Two. Three.")
+    finally:
+        s.close()
     assert said == ["One."]
 
 
@@ -449,3 +451,313 @@ def test_a_graphics_card_that_fails_does_not_make_him_deaf_to_his_name(monkeypat
         return "Jarvis"
     t._hear, t._load = hear, lambda device: "processor"
     assert t.plain(np.zeros(10)) == "Jarvis" and t.device == "cpu"
+
+
+class SystemEngine:
+    """Like the built-in voice, it has to be driven from the thread that opened it."""
+    def __init__(self, hold=False):
+        self.hold, self.busy = hold, False
+        self.started, self.stopped = threading.Event(), threading.Event()
+        self.calls, self.words = [], []
+
+    def record(self):
+        self.calls.append(threading.get_ident())
+
+    def getProperty(self, key):
+        self.record()
+        return 160
+
+    def setProperty(self, key, value):
+        self.record()
+        self.rate = value
+
+    def say(self, words):
+        self.record()
+        self.words.append(words)
+        self.busy = True
+        self.started.set()
+
+    def startLoop(self, driver):
+        self.record()
+        assert driver is False
+
+    def iterate(self):
+        self.record()
+        self.busy = self.hold
+
+    def isBusy(self):
+        self.record()
+        return self.busy
+
+    def stop(self):
+        self.record()
+        self.stopped.set()
+        self.busy = False
+
+    def endLoop(self):
+        self.record()
+
+    def runAndWait(self):
+        self.record()
+        if self.hold:
+            self.stopped.wait(2)
+
+
+def system_voice(monkeypatch, *engines):
+    given = iter(engines)
+
+    def open_one():
+        engine = next(given)
+        engine.record()
+        return engine
+    monkeypatch.setitem(sys.modules, "pyttsx3", types.SimpleNamespace(init=open_one, Engine=open_one))
+    return SystemSpeaker(speed=1.25)
+
+
+def test_system_voice_has_one_owner_for_setup_and_concurrent_callers(monkeypatch):
+    engine = SystemEngine()
+    s = system_voice(monkeypatch, engine)
+    try:
+        jobs = [threading.Thread(target=s.say, args=(word,)) for word in ("First.", "Second.")]
+        for job in jobs:
+            job.start()
+        for job in jobs:
+            job.join(3)
+            assert not job.is_alive()
+        assert sorted(engine.words) == ["First.", "Second."] and engine.rate == 200
+        assert len(set(engine.calls)) == 1 and engine.calls[0] not in [threading.get_ident(), *(t.ident for t in jobs)]
+    finally:
+        s.close()
+
+
+def test_system_voice_stops_on_its_own_thread_even_if_resumed_at_once(monkeypatch):
+    engine, fresh = SystemEngine(hold=True), SystemEngine()
+    s = system_voice(monkeypatch, engine, fresh)
+    captions, began = [], []
+    s.on_sentence = captions.append
+    job = threading.Thread(target=s.say, args=("First. Left over.", began.append))
+    job.start()
+    try:
+        assert engine.started.wait(3) and s.interruptible and s.speaking.is_set()
+        s.interrupt()
+        assert s.last_interrupted
+        s.say("Muted.")
+        s.resume()
+        job.join(1)
+        assert engine.stopped.is_set() and not job.is_alive() and not s.speaking.is_set()
+        s.say("Back.", began.append)
+        # Windows tells late that the cut sentence is over. On the same engine the next one would take that for its own end.
+        assert engine.words == ["First."] and fresh.words == ["Back."] and captions == began == ["First.", "Back."]
+        assert len(set(engine.calls + fresh.calls)) == 1
+    finally:
+        engine.stopped.set()
+        job.join(3)
+        s.close()
+
+
+def test_stopping_one_caller_cancels_other_speech_already_queued(monkeypatch):
+    engine = SystemEngine(hold=True)
+    s = system_voice(monkeypatch, engine)
+    queued = threading.Event()
+    first = threading.Thread(target=s.say, args=("One.",))
+    second = threading.Thread(target=s.say, args=("Two.",))
+    first.start()
+    try:
+        assert engine.started.wait(3)
+        put = s._queue.put
+
+        def enqueue(job):
+            put(job)
+            queued.set()
+
+        monkeypatch.setattr(s._queue, "put", enqueue)
+        second.start()
+        assert queued.wait(3)
+        s.stop()
+        s.resume()
+        first.join(2)
+        second.join(2)
+        assert not first.is_alive() and not second.is_alive()
+        assert engine.words == ["One."] and engine.stopped.is_set()
+    finally:
+        s.close()
+
+
+def test_stuck_system_voice_is_reopened_for_the_next_sentence(monkeypatch):
+    from jarvis import voice_out
+
+    first, second = SystemEngine(hold=True), SystemEngine()
+    clock = [0]
+    monkeypatch.setattr(voice_out, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    first.iterate = lambda: clock.__setitem__(0, clock[0] + 120)
+    s = system_voice(monkeypatch, first, second)
+    try:
+        s.say("First. Next.")
+        assert first.stopped.is_set() and first.words == ["First."] and second.words == ["Next."]
+    finally:
+        s.close()
+
+
+def test_stalled_write_gives_up_the_stream_before_reopening(monkeypatch):
+    from jarvis import voice_out
+
+    events, released = [], threading.Event()
+    monkeypatch.setattr(voice_out, "OUTPUT_GRACE", 0.05, raising=False)
+
+    class Blocked(FakeStream):
+        def __enter__(self):
+            self.bad = not events
+            events.append("open")
+            return self
+
+        def write(self, piece):
+            if self.bad:
+                released.wait(2)
+                self.bad = False
+            else:
+                events.append(len(piece))
+
+        def abort(self):
+            events.append(("abort", voice_out.PLAYING.locked()))
+            released.set()
+
+        def __exit__(self, *args):
+            events.append(("closed", voice_out.PLAYING.locked()))
+
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=Blocked))
+    s = ToneSpeaker()
+    s.use_mic(lambda: events.append("restart"))
+    started = []
+    s.say("One. Two.", started.append)
+    assert events[:4] == ["open", ("abort", True), ("closed", True), "open"]
+    assert "restart" not in events and not voice_out.PLAYING.locked()
+    assert started == ["One.", "Two."] and sum(n for n in events if isinstance(n, int)) == s.sample_rate
+
+
+def test_slow_sentence_reopens_without_replaying_completed_blocks(monkeypatch):
+    from jarvis import voice_out
+
+    clock, opened, written = [0], [], []
+    monkeypatch.setattr(voice_out, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+
+    class Slow(FakeStream):
+        def __enter__(self):
+            opened.append(self)
+            return self
+
+        def write(self, piece):
+            written.append(len(piece))
+            clock[0] += 1 if len(opened) == 1 else len(piece) / self.rate
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=Slow))
+    speaker = ToneSpeaker()
+    speaker.say("One. Two.")
+    assert len(opened) == 2 and sum(written) == speaker.sample_rate
+
+
+def test_main_voice_never_borrows_the_setup_threads_cached_engine(monkeypatch):
+    cached, fresh = SystemEngine(), SystemEngine()
+    monkeypatch.setitem(sys.modules, "pyttsx3", types.SimpleNamespace(init=lambda: cached, Engine=lambda: fresh))
+    s = SystemSpeaker()
+    try:
+        s.say("Ready.")
+        assert not cached.calls and fresh.words == ["Ready."]
+    finally:
+        s.close()
+
+
+def test_a_missing_system_voice_still_falls_back_to_text(monkeypatch):
+    from jarvis.voice_out import SilentSpeaker, make_speaker
+
+    def unavailable():
+        raise OSError("no voice")
+
+    monkeypatch.setitem(sys.modules, "pyttsx3", types.SimpleNamespace(init=unavailable, Engine=unavailable))
+    assert isinstance(make_speaker({"tts_engine": "system"}, str), SilentSpeaker)
+
+
+def test_portaudio_waits_until_a_stalled_output_is_closed_and_other_sounds_are_over(monkeypatch):
+    from jarvis import voice_out
+
+    events = []
+
+    class Device(FakeStream):
+        def __enter__(self):
+            events.append("open")
+            return self
+
+        def write(self, piece):
+            raise TimeoutError("stalled")
+
+        def __exit__(self, *args):
+            events.append("close")
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=Device))
+    s = ToneSpeaker()
+    s.use_mic(lambda: events.append(("restart", voice_out.PLAYING.locked())))
+    with voice_out.HIS.playing():
+        s.say("One.")
+    assert events == ["open", "close"] * 2
+    events.clear()
+    s._looked = -1e9
+    s.say("Two.")
+    assert events == ["open", "close"] * 2 + [("restart", True), "open", "close"]
+
+
+def test_interrupted_system_voice_does_not_wait_for_another_word(monkeypatch):
+    s = system_voice(monkeypatch, SystemEngine())
+    try:
+        words = iter(["Wait."])
+        s.stop()
+        s.say(words)
+        assert list(words) == ["Wait."]
+    finally:
+        s.close()
+
+
+def test_system_voice_pumps_mac_completion_events_on_the_speaking_thread(monkeypatch):
+    from jarvis import voice_out
+
+    engine, pumped = SystemEngine(hold=True), []
+    clock = [0]
+
+    def pump(until):
+        pumped.append(threading.get_ident())
+        engine.busy = False
+
+    loop = types.SimpleNamespace(runUntilDate_=pump)
+    foundation = types.SimpleNamespace(NSRunLoop=types.SimpleNamespace(currentRunLoop=lambda: loop),
+                                       NSDate=types.SimpleNamespace(dateWithTimeIntervalSinceNow_=float))
+    monkeypatch.setitem(sys.modules, "Foundation", foundation)
+    monkeypatch.setattr(voice_out, "IS_MAC", True)
+    monkeypatch.setattr(voice_out, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    engine.iterate = lambda: clock.__setitem__(0, clock[0] + 2)
+    s = system_voice(monkeypatch, engine)
+    try:
+        s.say("Ready.")
+        assert pumped == [engine.calls[0]] and not engine.stopped.is_set()
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("during", ["open", "say"])
+def test_native_voice_call_cannot_hold_the_caller(monkeypatch, during):
+    from jarvis import voice_out
+
+    gate = threading.Event()
+    monkeypatch.setattr(voice_out, "OUTPUT_GRACE", 0.05)
+    engine = SystemEngine()
+    try:
+        if during == "open":
+            monkeypatch.setattr(SystemSpeaker, "_open", lambda self: gate.wait(2) or engine)
+            with pytest.raises(TimeoutError):
+                SystemSpeaker()
+        else:
+            engine.iterate = lambda: gate.wait(2)
+            s = system_voice(monkeypatch, engine)
+            try:
+                s.say("X")
+                assert s.last_interrupted
+            finally:
+                gate.set()
+                s.close()
+    finally:
+        gate.set()

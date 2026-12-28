@@ -370,3 +370,12 @@ def test_what_is_said_to_him_on_the_ipad_is_not_taken_up_here_too(monkeypatch):
         return "what about Greece"
     said, _, brain = talk(monkeypatch, [Q, arrives], one_breath=[True])
     assert said.count(ANSWER) == 1 and brain.follow.away is None  # called again by his name, for the goodbye
+
+
+def test_a_voice_without_samples_can_be_interrupted_without_an_echo_canceller(monkeypatch):
+    from jarvis import echo
+
+    monkeypatch.delattr(Voice, "hear_too")
+    monkeypatch.setattr(echo, "make_canceller", lambda *a: types.SimpleNamespace(played=None, clean=None))
+    said, _, _ = talk(monkeypatch, [Q, ""], one_breath=[True], cut_at="It grew into an empire.")
+    assert said == [ANSWER, "It grew into an empire. Then it fell."]

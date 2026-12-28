@@ -196,6 +196,19 @@ def test_without_leave_it_is_written_and_asked_about_at_the_end(tmp_path):
     assert e.handle("What's waiting for my yes?") == "Nothing is waiting for your yes, sir."
 
 
+def test_a_waiting_message_takes_priority_until_it_expires(tmp_path):
+    e = errands(tmp_path, Claude(table, ok(1, 2, 3)))
+    e.act("start", "rackets")
+    e.runner.answer_pending("no")
+    item = wait(e)["tray"][0]
+    item["offered"] = True
+    e.runner._ask("To Alex on WhatsApp, see you soon. Shall I send it?", lambda: pytest.fail("no approval"), sending=True)
+    assert "Alex" in e.waiting_for_yes() and item["offered"]
+    e.runner.pending.expires = 0
+    assert "The email to Dad" in e.waiting_for_yes()
+    assert not e.runner.outlook.sent
+
+
 def test_what_he_is_not_told_he_decides_and_starts_anyway(tmp_path):
     clock = Clock()
     e = errands(tmp_path, Claude(all_done, ok(1, 2, 3)), {**RACKETS, "questions": ["For a left or right hand?"]}, clock)

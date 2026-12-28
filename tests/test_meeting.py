@@ -73,6 +73,21 @@ def _message(him) -> list:
     return sent
 
 
+@pytest.mark.parametrize("errands", [True, False])
+def test_whats_waiting_reports_the_message_without_authorising_it(him, errands):
+    if not errands:
+        him.errands = None
+    sent = _message(him)
+    waiting = him.actions.pending
+    said = owner(him, "What's waiting for my yes?")
+    assert "Omar" in said and "see you at six" in said and "Nothing is waiting" not in said
+    assert him.actions.pending is waiting and not sent
+    owner(him, "yes")
+    assert not sent
+    owner(him, "send it")
+    assert sent == [1]
+
+
 @pytest.mark.parametrize("meanwhile", ["Show off", "What's waiting to go?", "Cancel the scheduled message to Dad", "What's waiting for my yes?", "Set up the cloud", "Sign in to GitHub",
                                        "Show me your settings", "Set your pace to 1.3", "Cancel the shutdown", "Only ask the council when I ask", "Any news on my bug reports?"])
 def test_a_yes_after_something_else_sends_no_message(him, meanwhile):

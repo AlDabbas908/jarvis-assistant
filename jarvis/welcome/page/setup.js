@@ -251,6 +251,16 @@ function permissions() {
   ];
 }
 
+// Separate from answers, which are saved after every step. Only Start Jarvis can use this.
+const invitation = el("textarea", { rows: 1, placeholder: "Optional", maxLength: 2000, autocomplete: "off", spellcheck: false });
+const consent = el("input", { type: "checkbox" });
+const connectFriend = el("label", { class: "pick", hidden: true }, consent, "Yes, connect us when Jarvis starts.",
+  el("span", {}, "This shares no messages, files or calendar entries."));
+invitation.addEventListener("input", () => {
+  consent.checked = false;
+  connectFriend.hidden = !invitation.value;
+});
+
 function ready() {
   if (now.finished) return [...head("One moment.", "I'm putting everything in place. My display opens here by itself."), el("p", { class: "soft" }, "The first time can take a minute.")];
   const say = answers.typed ? "Type to me at the bottom of my window. " : now.sound.mic === "none" ? "Type to me at the bottom of my window. Once a microphone is plugged in, you can say “Hey Jarvis” too. " : "Say “Hey Jarvis”, then what you want. ";
@@ -264,6 +274,7 @@ function ready() {
       first.reports && el("li", {}, "If something goes wrong, say “Report a problem”. That needs a free GitHub account.")),
     later.length > 0 && el("p", { class: "soft" }, `Still to connect, whenever you like: ${later.join(", ")}.`),
     loading && el("p", { class: "soft" }, "My voice and hearing are still downloading. If you start now, I open once they have finished."),
+    el("div", { class: "field" }, el("label", { class: "field" }, el("span", {}, "Did a friend invite you? Paste it here"), invitation), connectFriend),
     trouble && el("p", { class: "bad", role: "alert" }, trouble),
     next("Start Jarvis", { disabled: !anyReady() }),
   ];
@@ -272,7 +283,7 @@ function ready() {
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   if (form.querySelector("[type=submit]")?.disabled || now.finished) return;
-  if (at === "ready") return call("finish", { answers });
+  if (at === "ready") return call("finish", { answers, ...(consent.checked ? { invitation: invitation.value, connect_friend: true } : {}) });
   if (at === "minds" && !anyReady()) return call("together", { which: answers.minds, answers });
   if (at === "github" && !settled("github")) call("later", { which: "github" });
   if (at === "places") for (const k of ticked().filter((k) => !settled(k))) call("later", { which: k });
@@ -323,12 +334,12 @@ function draw(force = false) {
   const looks = JSON.stringify([at, now.soon, now.accounts, rest, now.finished, now.permissions, now.going, now.queue, now.skipped, at === "sound" && [voice_progress, ears_progress], trouble]);
   if (!force && looks === drawn) return;
   drawn = looks;
-  const was = document.activeElement, i = form.contains(was) ? [...form.querySelectorAll("input,select,button,a,h1")].indexOf(was) : -1, caret = was?.type === "text" && was.selectionStart;
+  const was = document.activeElement, i = form.contains(was) ? [...form.querySelectorAll("input,textarea,select,button,a,h1")].indexOf(was) : -1, caret = was?.type === "text" && was.selectionStart;
   // What is typed in a box that isn't kept anywhere, such as a code, would be lost with the box.
   if (i >= 0 && was.type === "text" && was.closest(".row") && was.value && !force) { drawn = ""; return; }
   form.replaceChildren(...steps()[here()].draw().filter(Boolean));
   if (i >= 0) {
-    const again = form.querySelectorAll("input,select,button,a,h1")[i];
+    const again = form.querySelectorAll("input,textarea,select,button,a,h1")[i];
     again?.focus({ preventScroll: true });
     if (typeof caret === "number" && again?.type === "text") again.setSelectionRange(caret, caret);
   }

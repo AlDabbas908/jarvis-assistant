@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from .. import my_games, own_hand
+from .. import my_games, own_hand, programs
 from . import apps as names
 from .profiles import Profiles, open_in
 
@@ -174,6 +174,7 @@ class WindowsPC:
         self.profiles = profiles or Profiles()  # the user's own browser profiles
         self._sound = None  # Windows' sound settings, once muting needs them
         self._apps: list[dict] | None = None
+        self._programs: list[dict] = []  # those the Start menu doesn't have (programs.py)
         self._apps_lock = threading.Lock()
         self._awake = None    # what keeps the computer awake, once asked for
         self._leaving: threading.Timer | None = None  # a shutdown or the like about to happen
@@ -212,6 +213,10 @@ class WindowsPC:
                     self.cache_file.write_text(json.dumps(self._apps), encoding="utf-8")
             except (OSError, ValueError, ActionError, subprocess.SubprocessError):
                 self._apps = self._apps or []
+            try:
+                self._programs = programs.known()
+            except Exception as e:  # the apps matter more
+                print(f"[programs] couldn't look for programs: {e.__class__.__name__}: {e}")
             return self._apps
 
     def apps(self) -> list[dict]:
@@ -234,18 +239,33 @@ class WindowsPC:
         if not IS_WINDOWS:
             raise ActionError("I can only do that on Windows.")
 
-    def _start(self, target: str):
+    def _start(self, target: str, folder: str = ""):
+        """folder: the one it is to work in, for a program that looks for its own files there."""
         self._need_windows()
         try:
-            os.startfile(target)  # type: ignore[attr-defined]
+            os.startfile(target, **({"cwd": folder} if folder else {}))  # type: ignore[attr-defined]
         except OSError as e:
             raise ActionError(f"Windows wouldn't open that: {e.strerror or e}.") from e
 
     # ---------- opening things ----------
-    def closest(self, what: str) -> str | None:
-        """An app or site that sounds like a name nothing is called, or None."""
+    def closest(self, what: str, an_app: bool = False) -> str | None:
+        """An app or site that sounds like a name nothing is called, or None. an_app: they've said it is an app, so one that is less like it will do."""
         near = names.closest(what, self._listed())
+        if not near and an_app:
+            near = names.closest(what, [*self._listed(), *self._programs], 0.6, sites=False)
         return near if near and self.resolve(near) else None
+
+    def look_for(self, what: str) -> tuple[str, str] | None:
+        """(name, target) of a program by that name that Windows has written down nowhere, from the folders on this computer. It takes a few seconds."""
+        path = programs.search(what)
+        return (programs.called(path), programs.PROGRAM + path) if path else None
+
+    def start_program(self, target: str):
+        """Start one that look_for() found, once the user has said yes to it."""
+        path = programs.at(target)
+        if not path:
+            raise ActionError("It isn't there any more.")
+        self._start(path, os.path.dirname(path))
 
     def learn(self, heard: str, meant: str):
         """The user said `heard` was `meant`: open it straight away next time."""
@@ -260,6 +280,9 @@ class WindowsPC:
     def resolve(self, what: str) -> tuple[str, str, str] | None:
         found = self._resolve(what)
         meant = None if found else self._heard_as.get(names._norm(what))
+        if meant and meant.startswith(programs.PROGRAM):  # one they've said yes to (see look_for). Only from there: never a path that someone asks for
+            path = programs.at(meant)
+            return ("app", programs.called(path) or what, meant) if path else None
         return self._resolve(meant) if meant else found
 
     def _resolve(self, what: str) -> tuple[str, str, str] | None:
@@ -302,7 +325,10 @@ class WindowsPC:
             return a
         if (game := my_games.find(what, apps)):  # "GTA 5" and "Witcher 3" are nearly nobody's full names
             return game
-        return my_games.nearly(what, apps) if a and my_games.is_game(a["AppID"]) else a  # never another part of a series
+        a = my_games.nearly(what, apps) if a and my_games.is_game(a["AppID"]) else a  # never another part of a series
+        if a and names._norm(what) in names._norm(a["Name"]):
+            return a
+        return programs.find(what, self._programs) or a  # one called just that, before one that is only spelt like it
 
     def game(self, what: str) -> dict | None:
         """The installed game that is meant, as {"Name", "AppID"}. Only for when a game is meant for certain."""
@@ -323,6 +349,8 @@ class WindowsPC:
         kind, name, target = found
         if kind == "app" and my_games.is_game(target):
             self._start(target)
+        elif kind == "app" and target.startswith(programs.PROGRAM):
+            self.start_program(target)
         elif kind == "app":
             self._need_windows()
             subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"], creationflags=NO_WINDOW)

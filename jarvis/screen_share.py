@@ -147,6 +147,7 @@ class ScreenShare:
         self.busy = lambda: True       # whether he is answering something just now, set by main
         self.names = lambda: getattr(brain, "people", lambda: ())()
         self.on, self.ears, self.since = False, False, 0.0
+        self.projecting = False  # a live PowerPoint show holds even bells and public announcements
         self.silenced = ""             # "all", "priority", or "" when notifications still come up
         self._was = ""                 # the profile to go back to, "" if nothing of theirs was changed
         self._away: dict[int, tuple] = {}   # windows he minimised: how each was, for put_back
@@ -605,6 +606,8 @@ class ScreenShare:
 
     def aloud(self, text):
         """What of something about to be said in the room may be heard there, or None. Everything he says while this is on comes by here."""
+        if self.projecting:
+            return None
         if self.ears or getattr(self._mine, "open", False):
             return text
         if isinstance(text, (list, tuple)):
@@ -673,6 +676,9 @@ class ScreenShare:
 
     def hold(self, text: str, bell: str) -> str | None:
         """What may be said now of something he says by himself, or None: it is told afterwards. bell: the few words that say only that it is time."""
+        if self.projecting:
+            self._later(text)
+            return None
         if getattr(self._mine, "open", False):
             return text
         if bell != "Time's up.":

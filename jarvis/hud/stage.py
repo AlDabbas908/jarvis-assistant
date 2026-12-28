@@ -412,7 +412,7 @@ class Stage:
             if self.presenting and not self.shared:  # what comes while their screen is shared is there afterwards
                 return
             # Keep complete reviewed tab plans and private records, including their closing privacy marks.
-            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting") else text.strip()[:MAX_CARD]
+            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting", "sources") else text.strip()[:MAX_CARD]
             self.card = {"title": title.strip()[:80] or "For you", "text": shown(text), "kind": kind, **more}
             if hidden(text) != shown(text):  # words of other people's that no model is to be told
                 self.card["about"] = hidden(text)

@@ -254,7 +254,14 @@ def is_local(host: str, port: int) -> bool:
     return host.lower() in (f"127.0.0.1:{port}", f"localhost:{port}")
 
 
-class Server(OwnPort, ThreadingHTTPServer):
+class PageServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # A page can close even while we are still sending its headers. BrokenPipeError is a ConnectionError too.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
+class Server(OwnPort, PageServer):
     # A page asks for all its files at once. Windows refuses whoever doesn't fit in the queue (5 unless told otherwise), and a page
     # that is missing one of its scripts comes up blank.
     request_queue_size = 64
@@ -515,7 +522,7 @@ class Hud:
                             break
                         self.wfile.write(piece)
                         left -= len(piece)
-                except OSError:  # the page has what it wanted, or is gone
+                except ConnectionError:  # the page has what it wanted, or is gone
                     pass
                 self.close_connection = self.close_connection or left > 0
 
@@ -825,8 +832,6 @@ class Hud:
                             self.wfile.write(("\n".join(map(json.dumps, lines)) + "\n").encode("utf-8"))
                             self.wfile.flush()
                             sent = time.time()
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
                 finally:
                     hud.lock.left()
                     hud.bus.unsubscribe(q)
@@ -856,8 +861,6 @@ class Hud:
                         except queue.Empty:
                             self.wfile.write(b": keepalive\n\n")
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
                 finally:
                     hud.bus.unsubscribe(q)
 

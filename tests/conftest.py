@@ -266,7 +266,7 @@ def no_real_party_covers(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_real_outlook(monkeypatch):
-    """Nor may they start his Outlook, or read what is in it."""
+    """Never connect to a real Outlook, Excel, Word or PowerPoint window."""
     try:
         import pywintypes
         try:
@@ -280,7 +280,7 @@ def no_real_outlook(monkeypatch):
         real = getattr(win32com.client, name)
 
         def reach(program, *a, real=real, **k):
-            if str(program).lower().startswith("outlook"):
+            if str(program).lower().startswith(("outlook", "excel", "word.application", "powerpoint.application")):
                 raise pywintypes.com_error(-2147221005, "Invalid class string", None, None)
             return real(program, *a, **k)
         monkeypatch.setattr(win32com.client, name, reach)

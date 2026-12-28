@@ -64,6 +64,28 @@ const PANEL = {
     const turn = n < 2 ? "" : `<button class="turn" type="button" data-turn="-1" aria-label="Previous card"${at > 0 ? "" : " disabled"}>${svg('<path d="M14.5 6l-6 6 6 6"/>')}</button>` +
       `<span class="fig">${at + 1} of ${n}</span><button class="turn" type="button" data-turn="1" aria-label="Next card"${at < n - 1 ? "" : " disabled"}>${svg('<path d="M9.5 6l6 6-6 6"/>')}</button>`;
     const copy = turn + '<button class="btn" data-copy>Copy</button>';
+    if (c.kind === "proof") {
+      const undo = id => id ? `<button class="btn" type="button" data-say="undo job ${esc(id)}">Undo</button>` : "";
+      const proofs = [];
+      const rows = c.rows.map((r, i) => {
+        const number = i + 1, heading = r.job ? `<h3>${esc(r.job)} ${undo(r.undo)}</h3>` : "";
+        if (r.proof) proofs.push(`<p id="proof-${number}" tabindex="-1"><b>${number}.</b> ${esc(r.proof)}</p>`);
+        return heading + `<div class="job-step"><b>${number}. ${esc(r.what)}</b><span class="${r.state === "Checked" ? "verified" : ""}">${esc(r.state)}</span>` +
+          (r.reason ? `<small>${esc(r.reason)}</small>` : "") +
+          (r.proof ? `<a href="#proof-${number}" aria-label="Proof for step ${number}">See proof</a>` : "") + "</div>";
+      }).join("");
+      const evidence = proofs.length ? "<h3>What I checked</h3>" + proofs.join("") : "";
+      return { title: c.title, tool: copy + undo(c.undo), html: `<div class="md job-proof">${rows}${evidence}${md(c.body)}</div>` };
+    }
+    if (c.kind === "flashcard") {
+      const grade = c.back ? '<button class="btn" data-say="mark flashcard wrong">Wrong</button><button class="btn yes" data-say="mark flashcard right">Right</button>' : "";
+      return { title: c.title, side: c.position, tool: turn, html: `<div class="confirm flashcard">
+        <span>${c.back ? "Answer" : "Question"}</span>
+        <p dir="auto" aria-live="polite">${esc(c.face)}</p>
+        <span dir="auto">Source · ${esc(c.source)}</span>
+        <div><button class="btn${c.back ? "" : " yes"}" data-say="flip the flashcard" data-hold="flip">${c.back ? "Flip back" : "Flip"}</button>
+        ${grade}<button class="btn" data-say="skip flashcard">Skip</button></div></div>` };
+    }
     if (c.kind === "voice") {
       const notes = c.text.trim().split("\n\n").map(note => {
         const [who, ...lines] = note.split("\n");
@@ -125,6 +147,10 @@ const PANEL = {
     if (c.kind === "project") return Projects.card(c, turn);
     if (c.kind === "gadget") return Gadget.card(c, turn);
     if (c.kind === "preview") return Projects.preview(c, turn);
+    if (c.kind === "sources") {
+      // Keep the author's spelling and spacing. Even Markdown in a quote is just text.
+      return { title: c.title, tool: copy, html: `<div class="md" dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.text)}</div>` };
+    }
     if (c.kind === "reading") {
       const rows = c.rows.map((r) => `<p${r.head ? ' class="head"' : ""}>${r.who ? `<b class="who">${esc(r.who)}</b>` : ""}${r.lines.map((l) => `<span${l.now ? ' class="here" aria-current="true"' : l.read ? ' class="read"' : ""}>${esc(l.text)}</span>`).join(" ")}</p>`).join("");
       const keys = [["go back a bit", "Back"], c.reading ? ["pause reading", "Pause"] : ["carry on reading", "Carry on"], ["skip ahead", "Skip"]];

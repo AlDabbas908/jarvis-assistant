@@ -542,7 +542,8 @@ def write_stl(built: Built, path: Path):
         row["n"], row["p"] = n, p
         rows.append(row)
     data = np.concatenate(rows)
-    path.write_bytes(b"Made by Jarvis, in millimetres".ljust(80) + struct.pack("<I", len(data)) + data.tobytes())
+    with path.open("xb") as out:
+        out.write(b"Made by Jarvis, in millimetres".ljust(80) + struct.pack("<I", len(data)) + data.tobytes())
 
 
 def write_3mf(built: Built, path: Path):
@@ -556,7 +557,7 @@ def write_3mf(built: Built, path: Path):
         items.append(f'<item objectid="{i}"/>')
     model = ('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
              f'<metadata name="Title">{quoteattr(built.design["name"])[1:-1]}</metadata><resources>{"".join(things)}</resources><build>{"".join(items)}</build></model>')
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                                           '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>')
         z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" '

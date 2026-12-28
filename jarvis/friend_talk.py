@@ -49,7 +49,9 @@ HALF = timedelta(minutes=30)
 
 # ---------- understanding ----------
 _J = r"(?:jarvis(?:es|'s|s)?|assistants?)"
-_WHO = rf"(?P<who>(?!(?:my|your|the|this|that|another|hey|yo|a) )[\w][\w .,'&-]{{0,70}}?)(?:'s|s'|')? {_J}"
+_NAME = r"(?P<who>(?!(?:my|your|the|this|that|another|hey|yo|a) )[\w][\w .,'&-]{0,70}?)"
+_WHO = rf"{_NAME}(?:'s|s'|')? {_J}"
+_INVITE = re.compile(rf"invite {_NAME} to jarvis(?P<app> (?:on|by|via) whats ?app)?", re.I)
 _THEY = r"(?:he|she|they|\w+)"
 _FREE = r"(?:free|available|around|not busy)"
 _ASK = r"(?:ask|check with|find out from|see with|check|have)"
@@ -74,7 +76,7 @@ _LINK = [re.compile(p, re.I) for p in (rf"(?:connect|link|pair|hook up|set up|jo
 _COPIED = re.compile(rf"(?:connect|link|pair)(?: (?:me|us|yourself))?(?: (?:to|with))? (?:my |a )friend'?s?'? {_J}|(?:use|accept|take|open|read) (?:the|this|that|my) (?:(?:jarvis|friend'?s?'?) invit(?:ation|e)|invit(?:ation|e) (?:(?:that )?i(?:'ve| have)?(?: just)? copied|from my friend))|use (?:the|this|that|my) invit(?:ation|e)", re.I)
 _LIST = re.compile(rf"(?:who(?:se)?|which friends|what friends|which)(?:'s| is)?(?: {_J})? (?:are you|am i|are we|is) (?:connected|linked) (?:to|with)|(?:whose|which) {_J} (?:can you|do you) (?:talk to|reach|know|ask)|"
                    rf"(?:list|show me|show) (?:the |my )?(?:connected |friends'? )(?:{_J}|friends)", re.I)
-_LAST = re.compile(rf"(?:s|s'|friend) ({_J})[\s?!.,]*(?:(?:please|now|again)[\s?!.,]*)?$", re.I)
+_LAST = re.compile(rf"(?:s|s'|friend|\bto) ({_J})[\s?!.,]*(?:(?:please|now|again)[\s?!.,]*)?$", re.I)
 _NOT_WHO = re.compile(r"(?:me|us|you|it|he|she|they|my|our|your|him|her|them|his|their|friday|ultron|google|siri|alexa|claude|chat ?gpt|(?:.* )?(?:mac(?: ?book)?|pc|computer|laptop|phone|ipad|friends?|everyone|everybody)|(?:me|us|it|him|her|them) .+|(?:the )?project\b.*)", re.I)  # "project Jarvis" is a Claude project
 _BUSY = re.compile(r"(?:(?:no|yes|just|ok|okay|please|say|tell (?:him|her|them)(?: that)?|that|well),? )*(?:i'?m|i am|i'll be) (?:busy|not free|not available|unavailable|away)(?: (?:then|all (?:week|weekend|day)))?|(?:just )?(?:say|tell (?:him|her|them)) (?:that )?(?:i can'?t|no|i'?m busy)", re.I)
 _CANT = re.compile(r"(?:(?:no|sorry|just|please),? )*(?:(?:say|tell (?:him|her|them)(?: that)?) (?:no\b|i can'?t|i'?m busy).*|i can'?t(?: make (?:it|that))?|i'?m busy(?: then)?|decline(?: it)?)", re.I)
@@ -110,7 +112,7 @@ def _another(heard: str) -> bool:
 
 
 class Want:
-    """kind: free, meet, question, tell, news, stop, cut, link, copied, list."""
+    """kind: free, meet, question, tell, news, stop, cut, link, invite, whatsapp, copied, list."""
 
     def __init__(self, kind: str, who=(), what: str = "", when: str = "", minutes: int = 0, text: str = ""):
         self.kind, self.who, self.what, self.when, self.minutes, self.text = kind, list(who), what, when, minutes, text
@@ -137,6 +139,8 @@ def parse(text: str, now: datetime | None = None) -> Want | None:
     def who(m) -> list[str]:
         them = people(m["who"])
         return [] if not them or not all(them) or any(_NOT_WHO.fullmatch(n) for n in them) else them
+    if m := _INVITE.fullmatch(said):
+        return Want("whatsapp" if m["app"] else "invite", them) if (them := who(m)) else None
     for kind, forms in (("news", _NEWS), ("cut", _CUT), ("stop", [_STOP]), ("link", _LINK)):
         for m in filter(None, (rx.fullmatch(said) for rx in forms)):
             if them := who(m):
@@ -401,8 +405,8 @@ class FriendTalk:
             return self._list()
         if w.kind == "copied":
             return self._take("")
-        if w.kind == "link":
-            return self._link(w.who)
+        if w.kind in ("link", "invite", "whatsapp"):
+            return self._link(w.who, w.kind)
         them = [self._friend(n) for n in w.who]
         if w.kind == "cut":
             f = them[0]
@@ -454,10 +458,14 @@ class FriendTalk:
         return " ".join(said)
 
     # ---------- connecting ----------
-    def _link(self, names: list[str]) -> str:
+    def _link(self, names: list[str], kind: str) -> str:
         if len(names) > 1:
             raise ActionError(f"One at a time, {self.user}: each invitation is for one person. Whose first?")
-        given = self.friends.read(self.copied()) if self.here() else None
+        if kind in ("invite", "whatsapp") and (not self.here() or self.runner._locked()):
+            raise ActionError("Ask me on this computer after unlocking it.")
+        if kind == "whatsapp":
+            return self._invite_on_whatsapp(names[0])
+        given = self.friends.read(self.copied()) if kind == "link" and self.here() else None
         if given and not given["mine"]:  # they have copied what that friend sent them
             return self._take(names[0])
         text = self._invitation(names[0])
@@ -468,8 +476,60 @@ class FriendTalk:
         return f"I've made an invitation for {names[0]} and copied it, {self.user}. Paste it to them on WhatsApp, or wherever you talk. It's for them only, works once, and lasts three days. I'll tell you when they've used it."
 
     def _invitation(self, name: str) -> str:
+        from .updates import REPOSITORY
+
+        # Even a development copy invites people to the public downloads.
+        download = REPOSITORY.rsplit("/", 1)[0] + "/jarvis-assistant/releases/latest"
         code = self.friends.invite(name)
-        return f"Let's have our Jarvises talk to each other. Copy this whole message, then tell yours: \"use the invitation I copied\".\n\n{code}"
+        return ("Jarvis is a voice assistant for Windows and Mac. We can ask our Jarvises to find a time to meet.\n"
+                f"Download Jarvis from {download}\n\n"
+                "Copy this whole message and paste this when he asks during setup. Already set up? Say “Use the invitation I copied.” "
+                "Keep it private. It works once, for three days.\n\n" + code)
+
+    def _invite_on_whatsapp(self, name: str) -> str:
+        from .messages import _GOT
+
+        messages = self.runner.messages
+        if not messages or not messages.whatsapp:
+            raise ActionError("WhatsApp is off. Leave out “on WhatsApp” and I'll copy the invitation for you.")
+        person = messages.whose(name)
+        to = person["whatsapp"] or person["name"]
+        about = f"The Jarvis download link and a one-use invitation for {to}"
+
+        approved = False
+        app = messages.whatsapp
+
+        def send():
+            nonlocal approved
+            if not approved or not self.here() or self.runner._locked() or self.runner.messages is not messages or messages.whatsapp is not app:
+                return "Ask again on this computer. Nothing sent."
+            approved = False
+            if messages.whose(name) != person:
+                return "That contact changed. Nothing sent."
+            # Making a new invitation replaces the previous one. Even that waits for the yes.
+            try:
+                text = self._invitation(name)
+            except NotGone as e:
+                raise ActionError(str(e)) from e
+            got = messages.send_kept(person, text, private=True)
+            if got in ("sent", "read", "delivered", "waiting"):
+                self._did(f"invited {to} to Jarvis on WhatsApp")
+            return _GOT[got].format(to)
+
+        question = self.runner._ask(f"Shall I send {to} the Jarvis download link and a private invitation on WhatsApp? Whoever uses it first connects with you.",
+                                    send, about=about, sending=True, themselves=True, leaving=lambda: Leaving(to, about, "WhatsApp"),
+                                    going=Going("WhatsApp", (to,), about))
+
+        def adjust(reply):
+            nonlocal approved
+            if confirm_reply(reply, True, question) == "yes":
+                if plain(reply).casefold() not in ("yes", "yes please"):
+                    return "Please say yes or no to the invitation."
+                approved = self.runner.pending is pending
+
+        pending = self.runner.pending
+        pending.adjust = adjust
+        return question
 
     def _take(self, name: str) -> str:
         """Use the invitation the user has copied."""

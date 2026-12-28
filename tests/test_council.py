@@ -15,7 +15,7 @@ from jarvis.config import load_config
 from jarvis.council import Council, Stream, make_council, perform
 from jarvis.hud import EventBus
 from jarvis.hud.floating import Floating
-from jarvis.voice_out import SilentSpeaker, StreamingSpeaker, SystemSpeaker, Voiced
+from jarvis.voice_out import SilentSpeaker, StreamingSpeaker, Voiced
 from test_actions import FakeOutlook, FakePC
 
 SAT = """[[jarvis]]
@@ -269,11 +269,15 @@ def test_a_speaker_without_those_voices():
     assert v.made == [("Hello there.", "")]  # its own, made higher
 
 
-def test_one_voice_for_all_says_who_it_is():
-    s = SystemSpeaker.__new__(SystemSpeaker)
-    out = []
-    s.muted, s.engine = (lambda: False), types.SimpleNamespace(say=out.append, runAndWait=lambda: None)
-    s.say(iter(lines("[[friday]]\nHello there. It is late.\n[[verdict]]\nGo home.")))
+def test_one_voice_for_all_says_who_it_is(monkeypatch):
+    from test_voice import SystemEngine, system_voice
+
+    engine = SystemEngine()
+    s, out = system_voice(monkeypatch, engine), engine.words
+    try:
+        s.say(iter(lines("[[friday]]\nHello there. It is late.\n[[verdict]]\nGo home.")))
+    finally:
+        s.close()
     assert out == ["Friday: Hello there.", "It is late.", "The verdict: Go home."]
 
 

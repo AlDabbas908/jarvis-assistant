@@ -129,7 +129,7 @@ class Setup:
         elif what == "keep":
             self._keep()
         elif what == "finish":
-            return self.finish()
+            return self.finish(sent.get("invitation") if sent.get("connect_friend") is True else None)
         else:
             return {"error": "unknown"}
         return self.shown()
@@ -141,7 +141,7 @@ class Setup:
     def _connected(self) -> list[str]:
         return [a.key for a in self.others if a.ready]
 
-    def finish(self) -> dict:
+    def finish(self, invitation=None) -> dict:
         until = time.monotonic() + LOOKING_SECONDS  # one that isn't looked at yet would be switched off
         while any(a.state == "checking" for a in self.accounts) and time.monotonic() < until:
             time.sleep(0.05)
@@ -155,12 +155,31 @@ class Setup:
         save_settings(choices.on_a_mac(chosen) if self.mac else chosen)
         self.at, self.passed, self.skipped = "", [], set()
         self._keep()
-        finish(self.cfg, answers, choices.left_to_do({**answers, "typed": answers["typed"] or self.sound.mic == "none"}, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others), self.web_mail))
+        left = choices.left_to_do({**answers, "typed": answers["typed"] or self.sound.mic == "none"}, self.mac, self.vaults, self._connected(), any(a.key == "github" and not a.ready for a in self.others), self.web_mail)
+        if isinstance(invitation, str) and invitation:
+            left["card"]["text"] += "\n\n" + self._friend(invitation)
+        finish(self.cfg, answers, left)
         self.finished = True
         threading.Timer(0.8, self.over.set).start()  # once the page has been told
         if self.window and (self.cfg.raw.get("hud") or {}).get("fullscreen", True):  # his display opens in it
             threading.Thread(target=self.window.fill, args=(True,), daemon=True).start()
         return self.shown()
+
+    def _friend(self, text: str) -> str:
+        """Leave the handshake for normal startup. The pasted message never goes in setup.json."""
+        from ..friends import make_friends
+
+        try:
+            friends = make_friends(self.cfg)
+            if not friends:
+                return "Connections with friends are switched off."
+            given = friends.read(text)
+            if given and not given["mine"]:
+                friends.accept(given, given["name"] or "Guest")
+                return "I'll let you know when your friend's Jarvis answers."
+        except Exception:  # An unusable invitation or a missing dependency mustn't hold up setup.
+            pass
+        return "I couldn't use that invitation. Ask your friend for a new one, copy it and say “Use the invitation I copied.”"
 
     def _installed(self) -> dict:
         """Which tools the setup itself put on this computer, so that removing Jarvis can offer to take them too."""

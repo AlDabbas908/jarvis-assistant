@@ -19,10 +19,11 @@ import re
 import threading
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import proof
 from .actions.pc import ActionError
 from .later import read_when, say
 from .repeats import KEEP_QUESTION, _and, _cap, _lower, _said_back, _told_something, sends
@@ -119,6 +120,8 @@ class Item:
     offered: int = 0
     offered_at: str = ""
     ended: str = ""
+    rows: list[dict] = field(default_factory=list)
+    group: str = ""
 
     @property
     def at(self) -> datetime:
@@ -126,6 +129,8 @@ class Item:
 
 
 class OneJobs:
+    deeds = None
+
     def __init__(self, path: Path | None = None, user: str = "sir", now=datetime.now, night: str = "01:00", quiet_from="23:00", quiet_until="07:00", waker=None):
         from .headsup import _clock
 
@@ -517,6 +522,8 @@ class OneJobs:
 
     def _manage(self, t: str) -> str | None:
         there = self.coming()
+        if re.fullmatch(r"how did the overnight job go|(?:show )?(?:me )?(?:my |the )?job report", t, re.I):
+            return self._night_report() or f"I have no recent job for later to report, {self.user}."
         if _DID.fullmatch(t):
             return self._night_report()
         m = _LIST.fullmatch(t)
@@ -772,6 +779,12 @@ class OneJobs:
             asked = self.asking() if entry else None
             asked = asked if asked is not before else None  # one from earlier isn't about this
             steps = [s for s in (entry or {}).get("steps") or [] if isinstance(s, dict)]
+            item.rows = proof.actions(steps)
+            if asked and getattr(asked, "rest", None):
+                from .actions.runner import _to_come
+                from .hud.stage import describe
+
+                item.rows.extend(proof.row(describe(a), "Not done", "Waiting for your answer.") for a in _to_come(asked.rest))
             if entry is None or entry.get("error"):
                 self._over(item, "failed", "Something went wrong with it.", told=False)
             elif asked:
@@ -789,7 +802,7 @@ class OneJobs:
                 self._over(item, "failed", str(entry.get("reply") or "It didn't work."), told=not quiet)
             else:
                 said = str(entry.get("reply") or "") if _told_something(entry) else ""
-                self._over(item, "done", said, told=not quiet or soon and not said and not item.because)
+                self._over(item, "done", said, told=not quiet or soon and not said and not item.because and len(item.rows) <= 1)
 
     def _over(self, item: Item, state: str, said: str = "", told: bool = False):
         with self._lock:
@@ -853,9 +866,15 @@ class OneJobs:
             self._save()
         if kept:
             self._parked.pop(kept.id).parked = False
-        self.say(said, {"title": "What I did", "text": "\n".join(f"- **{_cap(_said_back(i.what))}**: {i.said or i.state}" for i in news)} if len(news) > 1 else None)
+        self.say(said, proof.combine([self._card(i) for i in news]))
         if kept:
             self.listen()
+
+    def _card(self, item):
+        title = _cap(_said_back(item.what))
+        rows = item.rows or [proof.row(title, "Not done" if item.state == "failed" else "Needs you" if item.asks else "Unchecked",
+                                       item.said if item.state == "failed" else "No separate check was recorded.")]
+        return proof.card(title, rows, item.said if item.asks or not item.rows else "", key=item.id, deeds=self.deeds, group=item.group)
 
     def _live(self, item: Item) -> bool:
         """Whether a yes would still send what this one got ready."""
@@ -863,6 +882,11 @@ class OneJobs:
 
     def _how_it_went(self, item: Item) -> str:
         what, at = _lower(self._short(item)), say(item.at, item.at)
+        if not item.asks and item.state == "done" and (item.group or len(item.rows) > 1) and (
+                not item.rows or any(r["state"] != "Checked" for r in item.rows)):
+            return f"I couldn't verify every step of your job {at}, {self.user}. The details are on your display."
+        if item.state == "failed" and len(item.rows) > 1:
+            return f"Some of your job {at} didn't work, {self.user}. The details are on your display."
         if item.because:
             if item.asks:
                 return f"{item.because}, {self.user}, and what you wanted then is ready: {what}. " + (item.said if self._live(item) else "The question about it has lapsed, so nothing was sent. Ask me for it again.")
@@ -880,19 +904,23 @@ class OneJobs:
         missed = [i for i in self.items if i.state == "missed"]
         if not (done or going or missed):
             return None
-        said = []
+        said, cards = [], []
         for i in done:
             job = self._job(i)
             if i.how != "plain" and job:
                 worker = self.workers()[i.how]
-                said.append(worker._tell(job))
-                self.card = worker.card or self.card
+                said.append(worker.report(job))
+                if worker.card:
+                    cards.append(worker.card)
             else:
                 said.append(self._how_it_went(i))
+                cards.append(self._card(i))
                 if self._live(i):
                     self._parked.pop(i.id).parked = False
             i.told = True
         self._save()
+        if cards:
+            self.card = proof.combine(cards)
         if going:
             said.append(f"I'm still on this: {_and([_lower(self._short(i)) for i in going])}.")
         if missed:

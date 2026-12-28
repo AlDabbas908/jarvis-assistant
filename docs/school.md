@@ -47,6 +47,33 @@ about covalent?". "Which note covers elasticity?" and "open my notes on ionic bo
   share, classmates' work is left out: files called "Name - ..." in a `Work` folder, unless the name is yours. So are
   past papers and folders starting with `_`.
 
+### Flashcards
+
+“Make flashcards from my biology notes” makes up to ten question and answer cards from the same revision folders
+and vaults as quizzes. Each card names its source. Ask for a number up to twenty, or try these requests.
+
+| Say | What happens |
+| --- | --- |
+| “Make five flashcards from my note on enzymes” | Uses the matching note passages |
+| “Make flashcards from this file” | Reads the document selected in its folder. You can also name a file or give its path |
+| “Make flashcards from the highlighted text” | Uses just the text you highlighted |
+| “Make flashcards from this web page” | Reads the open page. You can also give a public web address |
+| “Flip”, “right”, “wrong”, “skip” | Turns the card over, records how you did or moves on. You can click the same controls |
+| “Review my flashcards”, “Review due flashcards”, “Review flashcards on biology” | Starts with cards due today. With none due, the first and last requests show the most recent matching deck |
+| “Stop flashcards” | Puts them away without losing your decks |
+| “Put them in Anki” | Saves the current deck under `workspace/Flashcards`. The UTF-8 file is ready for the Basic note type in Anki |
+
+For [Anki's text importer](https://docs.ankiweb.net/manual/importing/text-files), choose File → Import and select
+the exported file. The two columns are separated by a tab. Each answer includes its source. Jarvis only saves
+the file locally. Repeating the export creates another copy.
+
+Missed cards come back the next day when you review. Getting them right on later reviews increases the gap to
+3, 7, 16 and 35 days. Getting one wrong brings it back tomorrow. A skip leaves the review date alone.
+
+Relevant text goes to the signed-in model. File and page reading is limited to the first 24,000 characters of accessible text.
+Decks and review dates stay in `workspace/.jarvis_flashcards.json`. “Show me what you know about me” lets you remove
+a deck after confirmation. Exported files stay in place. Flashcards use the quiz settings.
+
 ### A podcast from your notes
 
 "Make me a 10 minute episode on ionic bonding", "turn my notes on enzymes into a podcast", or "make me an episode on this" with
@@ -256,6 +283,23 @@ Say "help me practise my physics presentation, it has to be 5 minutes", and give
 - **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT for the advice and the questions,
   and are gone when you close him. The time, topic, words and umms of each talk stay in `workspace/.jarvis_talks.json`.
 - `presenting:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
+
+## Presenting with PowerPoint
+
+With your deck in front in PowerPoint for Windows, say **"present with me"**. He starts the show with a five-minute
+clock. **"Present with me for ten minutes"** sets your own limit. His display and screen-sharing protection must be
+available. He puts away private windows, stays silent and holds alerts. If you were already sharing, you still are
+after the show. Ask what you missed afterwards.
+
+During the show you can leave his name out. Say **"next slide"**, **"go back"**, **"go to the one about friction"**
+or **"black screen"**. Repeat "black screen" to bring it back. A topic needs a unique title or body match.
+The other monitor shows the time left and next title. With one screen, **"how long have I got?"** briefly shows
+only the clock. Reaching zero never ends your talk.
+
+He waits for you to move the slides unless you say **"move on when I'm ready"**. Say the last written point on the slide
+(at least two words) and pause. Any key or mouse input switches that off, as does "stop moving on".
+**"End the show"** or Esc finishes. He uses local speech recognition, keeps no recording or transcript of the talk,
+and ignores other requests from the room, even ones beginning with his name.
 
 ## Practising a language
 

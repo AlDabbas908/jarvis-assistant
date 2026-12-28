@@ -105,7 +105,7 @@ class PhoneButton:
             if late.is_set():
                 phone.speaker.gone = True
             return allowed()
-        lines = phone.turn(text, None, True, may, ahead=float("inf"))
+        lines = phone.turn(text, None, True, may, ahead=float("inf"), mark=mark)
         said, sound, rate, done = "", [], getattr(phone.speaker.inner, "sample_rate", 24000), False
         for raw in lines:
             e = json.loads(raw) if raw.strip() else {}
@@ -117,6 +117,8 @@ class PhoneButton:
                 rate = e["rate"]
             if done or phone.clock() > until:
                 break
+        if done and not begun.is_set():
+            return {"say": "Stopped."}
         if not done:
             late.set()
             if begun.is_set():

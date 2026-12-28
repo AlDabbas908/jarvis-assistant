@@ -106,14 +106,14 @@ def _as_said(text: str, what: str) -> str:
 
 
 # ---------- once they are up ----------
-_NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, **{str(n): n for n in range(1, 7)}}
+_NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seventh": 7, "eighth": 8, "ninth": 9, "seven": 7, "eight": 8, "nine": 9, **{str(n): n for n in range(1, 10)}}
 _ONE = rf"(?:one|{_PIC}|videos?)"
 _IT = r"(?:it|that|this|them|those|these)"
 _THESE = rf"(?:(?:the|that|this|those|these|your|all the) (?:{_PIC}|videos?)(?: card)?)"
 _SHOW = r"(?:(?:show(?: me)?|open|see|go to|put up|bring up|enlarge|make|zoom in on) )?"
 _COMMANDS = (  # (what to do, how it is said, whether it could be about something else)
-    ("pick", rf"{_SHOW}(?:the )?(?P<n>first|second|third|fourth|fifth|sixth|last)(?: (?P<sure>{_PIC})| one)?(?: (?:bigger|larger|up close))?", True),
-    ("pick", rf"{_SHOW}(?:number|{_PIC}|{_PIC} number) (?P<n>one|two|three|four|five|six|\d)(?: (?:bigger|larger|up close))?", True),
+    ("pick", rf"{_SHOW}(?:the )?(?P<n>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|last)(?: (?P<sure>{_PIC})| one)?(?: (?:bigger|larger|up close))?", True),
+    ("pick", rf"{_SHOW}(?:number|{_PIC}|{_PIC} number) (?P<n>one|two|three|four|five|six|seven|eight|nine|\d)(?: (?:bigger|larger|up close))?", True),
     ("next", rf"(?:(?:show me |go to |play )?(?:the )?next|(?:show me |play )?(?:another|a different)) (?:{_PIC}|video)", False),
     ("next", r"next(?: one)?(?: please)?|(?:show me )?(?:another|a different)(?: one)?|(?:show me )?the next one", True),
     ("back", rf"(?:(?:show me |go (?:back )?to |play )?(?:the )?(?:previous|last)) (?:{_PIC}|video)", False),
@@ -159,6 +159,7 @@ class Up:
     at: int | None = None                       # the one that is up large; None: all of them
     key: str = field(default_factory=lambda: f"pictures-{uuid.uuid4().hex[:8]}")
     order: int = 0                              # counts what the player was told, so the page does each once
+    local: bool = False                         # personal photos stay on this display
 
 
 _SMALL_WORDS = {"a", "an", "the", "of", "in", "on", "at", "and", "for", "to", "with", "some", "new", "old", "its", "from", "by"}
@@ -586,7 +587,8 @@ class Pictures:
                 del self._sets[old]
             self.playing = up.kind == "video" and not still
             up.order += 1
-            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, web=True, **({**self._card(up, "place", round(begin)), "step": True} if still else self._card(up, "seek", round(begin)) if begin else self._card(up, "play")))
+            flags = {"private": True, "local_photos": True} if up.local else {"web": True}
+            self.stage.put_up(_capital(up.what), _listed(up), kind=up.kind, key=up.key, **flags, **({**self._card(up, "place", round(begin)), "step": True} if still else self._card(up, "seek", round(begin)) if begin else self._card(up, "play")))
             self.stage.change_card(up.key, self._stays(up), about=_for_model(up))
         if front and not self.far() and not self.game():
             self.stage.window("front")
@@ -606,6 +608,15 @@ class Pictures:
         up = self._sets.get(key)
         return up.items[n].data if up and up.kind == "pictures" and 0 <= n < len(up.items) else b""
 
+    def forget_local(self):
+        with self._lock:
+            if self.on and self.on.local:
+                self.on = None
+            for key, up in list(self._sets.items()):
+                if up.local:
+                    self.stage.forget_card(key)
+                    del self._sets[key]
+
     def small(self, card: dict, width: int = 640) -> list[str]:
         """The pictures on a card as data: addresses, for the phone, with the one it is about first."""
         import base64
@@ -613,7 +624,7 @@ class Pictures:
         from PIL import Image
 
         up = self._sets.get(card.get("key", ""))
-        if not up or up.kind != "pictures":
+        if not up or up.local or up.kind != "pictures":
             return []
         out = []
         for p in up.items[up.at or 0:][:4 if up.at is None else 1]:
@@ -756,6 +767,8 @@ def _named(video: dict, between: str = ", ") -> str:
 
 def _listed(up: Up) -> str:
     """The card in words: what Copy copies, and what the lock screen and a phone show."""
+    if up.local:
+        return "Your photos"
     if up.kind == "video":
         return "\n".join(f"{i}. {_named(v)}: https://youtu.be/{v['id']}" for i, v in enumerate(up.items, 1))
     return "\n".join(f"{i}. {p.title or _capital(up.what)} ({', '.join(x for x in (p.by, p.site) if x)})" for i, p in enumerate(up.items, 1))
@@ -763,6 +776,8 @@ def _listed(up: Up) -> str:
 
 def _for_model(up: Up) -> str:
     """What a model is told of it, for "who took that?"."""
+    if up.local:
+        return "Local photos are on the screen."
     if up.kind == "video":
         return f"A YouTube video about {up.what}, number {up.at + 1} of these:\n{_listed(up)}"
     large = "None of them is" if up.at is None else f"Number {up.at + 1} is"

@@ -214,6 +214,8 @@ class Replays(Background):
         """ask(prompt, images=, output_schema=) -> the model's answer. folder: his own, for copies his window can play.
         homes(): the folders clips are saved in. own: the one that holds nothing else. work(args) -> dict: the video program, for tests."""
         super().__init__(path=path, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now)
+        self._keep_jobs([j for j in self.jobs if self._saved_job(j, "name", "title")
+                     and (j["state"] != "done" or isinstance(j.get("moments"), list) and isinstance(j.get("headline"), str))])
         self.ask, self.folder, self.homes, self.own = ask, Path(folder), homes, own
         self.work = work or self._program
         self.clips = None                  # a Clips (clips.py), for the one he has just made. Set by Brain, as are the next four

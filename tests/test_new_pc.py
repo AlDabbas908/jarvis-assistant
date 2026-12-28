@@ -489,3 +489,24 @@ def test_his_own_settings_are_all_there():
 
     there = {s.key for p in PAGES for s in p.settings}
     assert set(looks.HIS_OWN) <= there
+
+
+def test_setup_export_keeps_every_previous_copy(tmp_path):
+    name = f"{FILE} - Desk"
+    for n in range(1, 100):
+        (tmp_path / (name + (f" {n}" if n > 1 else "") + ".json")).write_text("previous")
+    part = tmp_path / f"{name} 100.part"
+    part.write_text("unfinished")
+    path = NewPC._write(tmp_path, {"name": "Desk"})
+    assert (tmp_path / f"{name} 99.json").read_text() == "previous"
+    assert part.read_text() == "unfinished"
+    assert json.loads(path.read_text()) == {"name": "Desk"}
+
+
+def test_damaged_opt_in_does_not_start_an_automatic_inventory(tmp_path):
+    path = tmp_path / "setup.json"
+    path.write_text('{"on": "false", "computers": {}}')
+    pc = NewPC(file=path)
+    pc._look = lambda: pytest.fail("looked without being asked")
+    pc._due()
+    assert not pc.on

@@ -17,7 +17,10 @@ CLOSE = 0.75    # at least this alike to be the one that was meant
 APART = 0.07    # and this much closer than the next one, or he asks
 _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten".split())}
 _RHYMES = str.maketrans("bcdegpvjhmfx", "tttttttkknss")  # letters said one by one: "T S D" for "T S T"
-_ROW = re.compile(r"(?P<name>.+?)(?: Pinned)?(?: Download(?:ed|ing))? Playlist • .*", re.S)
+ROW_KIND = (r"(?: (?:Pinned|Fijada|Épinglée|Angepinnt|Fissata|Fixada|مثبتة))?"
+            r"(?: (?:Download(?:ed|ing)|Descargada|Téléchargée|Heruntergeladen|Scaricata|Baixada|تم التنزيل))?"
+            r" (?:Playlist|Lista de reproducción|Lista de reprodução|Wiedergabeliste|قائمة تشغيل) • ")
+_ROW = re.compile(r"(?P<name>.+?)" + ROW_KIND + ".*", re.S)
 _CALLED = re.compile(r"^(?:.*\b)?playlists? (?:called|named) ", re.I)
 
 

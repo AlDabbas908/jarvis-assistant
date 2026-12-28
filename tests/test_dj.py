@@ -185,3 +185,35 @@ def test_what_was_in_front_is_put_back(monkeypatch):
     monkeypatch.setattr(music, "_to_front", seen.append)
     spotify_app.do(App({"was": False, "now": True}), "shuffle", "on")
     assert seen == [99]
+
+
+@pytest.mark.parametrize("prefix,play,by", [
+    ("Más opciones para", "Reproducir", "de"), ("Plus d’options pour", "Lire", "par"),
+    ("Weitere Optionen für", "Abspielen", "von"), ("Altre opzioni per", "Riproduci", "di"),
+    ("Mais opções para", "Tocar", "de"), ("المزيد من الخيارات لـ", "تشغيل", "بواسطة"),
+])
+def test_localised_track_names_keep_the_exact_button(prefix, play, by):
+    row = f"{prefix} Blue Sky {by} Mira"
+    assert spotify_app._find(App({"rows": [row]}), "Blue Sky by Mira", sure=True) == row
+    assert spotify_app._song({"song": "Blue Sky", "play": f"{play} Blue Sky {by} Mira"}) == "Blue Sky by Mira"
+
+
+def test_spotify_uses_control_ids_and_the_tracks_address_before_labels():
+    pc = App({"was": False, "now": True}, {"rows": []}, {"rows": []})
+    spotify_app.do(pc, "shuffle", "on")
+    spotify_app.do(pc, "next")
+    spotify_app._run(pc, spotify_app._RESULTS, query="Blue Sky")
+    shuffle, queue, search = pc.scripts
+    assert "AutomationId" in shuffle and "control-button-shuffle" in shuffle
+    assert "queue-panel" in queue and "Warteschlange" in queue
+    assert "/tracks" in search and ".Name -eq 'Songs'" not in search
+    assert "Substring(13)" not in shuffle
+
+
+def test_the_playlist_picker_and_radio_use_the_same_labels():
+    from jarvis.actions import playlists
+
+    assert playlists.names_in(["Blue Lista de reproducción • Mira", "Sky قائمة تشغيل • Mira", "Green Album • Mira"]) == ["Blue", "Sky"]
+    pc = App("pressed")
+    music._press_play(pc, 7, "", "Sky", "Mira - Blue", wait=0)
+    assert "Reproducir" in pc.scripts[0] and "Más opciones" in pc.scripts[0]

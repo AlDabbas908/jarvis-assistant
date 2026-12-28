@@ -144,10 +144,16 @@ def goes_to(shown: list[list[str]], people: list[tuple[str, str]], more: bool = 
     left = []
     for one in shown:  # the name has a line of its own, between little pictures that are letters of Outlook's own font
         lines = [re.sub(r"[\ue000-\uf8ff]", "", line) for said in one for line in said.splitlines()]
-        left.append((lines, {_flat(x).lower() for line in lines for x in (line, *re.findall(r"[^\s<>;,()\[\]\"']+@[^\s<>;,()\[\]\"']+", line))} - {""}))
+        addresses = {x.lower() for line in lines for x in re.findall(r"[^\s<>;,()\[\]\"']+@[^\s<>;,()\[\]\"']+", line)}
+        left.append((lines, addresses, {_flat(line).lower() for line in lines} - {""}))
     for address, name in people:
-        who = {_flat(address).lower(), _flat(name).lower()} - {""}
-        one = next((x for x in left if x[1] & who), None)
+        # Two people can share a name. Use it only when Outlook hides the address.
+        one = next((x for x in left if x[1] == {_flat(address).lower()}), None)
+        if one is None:
+            matches = [x for x in left if _flat(name).lower() in x[2]]
+            if len(matches) > 1:
+                return False
+            one = next((x for x in matches if not any("@" in line for line in x[0])), None)
         if one is None and "@" in (name or address):  # only an address was given, and Outlook shows the name it knows for it
             one = next((x for x in left if not any("@" in line for line in x[0]) and any(_spelled(address, line) for line in x[0])), None)
         if one is None:
@@ -232,6 +238,15 @@ class WebMail:
         except PageError as e:
             print(f"[mail] {e}")
             raise ActionError(or_offline(LOST)) from e
+
+    def front(self) -> str:
+        """The address of their inbox."""
+        return (PERSONAL if self.site == SITE and self._kind() == PERSONAL else self.site) + FOLDERS["inbox"]
+
+    def window_opened(self, url: str):
+        """They asked for a window at `url`. If that is Outlook's, they may sign in to another account there."""
+        if re.search(r"(?:^|\.)(?:outlook|hotmail)\.", urlsplit(url).hostname or ""):
+            self._asked_to_sign_in = True
 
     @property
     def _kind_file(self) -> Path:
@@ -998,6 +1013,9 @@ class OnTheWeb:
 
     def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
         return self._mail().whole_inbox(since, most)
+
+    def newsletter_label(self, mail: dict) -> dict:
+        return {}  # the list in the browser shows no transport headers. Leave this one to the user.
 
     def answer(self, mail: dict, body: str) -> str:
         return self._mail().answer(mail, body)

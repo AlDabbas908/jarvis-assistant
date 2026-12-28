@@ -312,3 +312,17 @@ def test_after_a_personal_account_one_of_a_school_can_be_used(tmp_path, monkeypa
     c.home = "outlook.office.com"
     m._page().__enter__()
     assert m.site == "https://outlook.office.com"
+
+
+def test_a_matching_name_does_not_override_a_different_address():
+    expected = [("june@example.com", "June Birch")]
+    shown = [["June Birch <other@example.com>", "June Birch"]]
+    assert not goes_to(shown, expected)
+    assert not goes_to(shown, expected, more=True)
+    assert goes_to([["June Birch <JUNE@example.com>", "June Birch"]], expected)
+
+
+def test_ambiguous_or_partially_visible_address_blocks_a_name_match():
+    expected = [("june@example.com", "June Birch")]
+    assert not goes_to([["June Birch", "other@"]], expected)
+    assert not goes_to([["June Birch"], ["June Birch"]], expected, more=True)

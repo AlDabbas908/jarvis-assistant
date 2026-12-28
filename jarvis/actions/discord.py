@@ -13,14 +13,27 @@ import time
 from .pc import ActionError
 
 EDIT, COMBO, ITEM = 50004, 50003, 50007  # UI Automation control types
-NO_SEARCH = ("Discord's search didn't open. If your Discord isn't in English, change that in its settings under Language, as I go by the English names. "
-             "Then ask me again.")
 START_SECONDS = 25  # for Discord to open from cold
+NO_SEARCH = "Discord's search didn't open. Try again once Discord is ready."
+_SWITCHER = re.compile(r"quick switcher|selector rápido|cambiador rápido|commutateur rapide|sélecteur rapide|schnellwechsler|schnellwechsel|"
+                       r"selettore rapido|cambio rapido|alternador rápido|seletor rápido|ال(?:تبديل|مبدل|محوّل) السريع", re.I)
+_USER = r"(?:User|Usuario|Utilisateur|Benutzer|Nutzer|Utente|Usuário|Utilizador|مستخدم|المستخدم)"
+_MESSAGE = re.compile(r"(?:message(?: à)?|envoyer un message à|mensaje (?:a|para)|enviar (?:un )?mensaje a|nachricht an|"
+                      r"(?:invia (?:un )?)?messaggio a|(?:enviar )?mensagem (?:para|a)|conversar em|"
+                      r"(?:إرسال )?رسالة (?:إلى|لـ)|مراسلة)\s*@(.+)", re.I)
+_REMOVE = re.compile(r"remove attachment|eliminar (?:el )?(?:archivo )?adjunto|quitar (?:archivo )?adjunto|supprimer (?:la )?pièce jointe|"
+                     r"anhang entfernen|rimuovi allegato|remover anexo|إزالة المرفق|حذف المرفق", re.I)
+
+
+def _recipient(label: str) -> str:
+    """Only a direct message box names a person with @. Never match part of a name or a #channel."""
+    m = _MESSAGE.fullmatch(label.strip())
+    return m[1].lower() if m else ""
 
 
 def parse_person(label: str) -> tuple[str, str] | None:
     """ "Abbas H, User, abbas_h" -> ("Abbas H", "abbas_h"). None for a server, channel or group."""
-    m = re.match(r"(?P<shown>.+), User, (?P<user>[^\s,]+)", label or "")
+    m = re.fullmatch(rf"(?P<shown>.+)[,،]\s*{_USER}[,،]\s*(?P<user>[^\s,،]+)", label or "", re.I)
     return (m["shown"].strip(), m["user"].strip()) if m else None
 
 
@@ -110,7 +123,7 @@ class Discord:
 
     def _opened(self, shown: str) -> str:
         # "Message @Abbas" is the box of a chat with one person; a channel's is "Message #general".
-        self._until(lambda: not self.view.switcher_open() and self.view.box_name().lower() == f"message @{shown}".lower(), 6,
+        self._until(lambda: not self.view.switcher_open() and _recipient(self.view.box_name()) == shown.lower(), 6,
                     f"I opened Discord but couldn't be sure it was the chat with {shown}, so I've typed nothing.")
         return shown
 
@@ -147,13 +160,13 @@ class Discord:
 
     def attached(self, shown: str, file) -> bool | None:
         """Whether the file is still waiting there. None: another chat or no window, so can't tell."""
-        if not self.view.find() or self.view.box_name().lower() != f"message @{shown}".lower():
+        if not self.view.find() or _recipient(self.view.box_name()) != shown.lower():
             return None
         return self.view.shows(file.stem)
 
     def waiting(self, shown: str, text: str) -> bool | None:
         """Whether the message is still sitting in the box. None: another chat or no window, so can't tell."""
-        if not self.view.find() or self.view.box_name().lower() != f"message @{shown}".lower():
+        if not self.view.find() or _recipient(self.view.box_name()) != shown.lower():
             return None
         return same_text(self.view.box_text(), text.lstrip("/"))
 
@@ -246,7 +259,11 @@ class DiscordWindow:
         raise ActionError("Discord isn't showing me its window. Is it signed in?")
 
     def _switcher(self):
-        return next((e for e in self._all(COMBO, EDIT) if "quick switcher" in self._of(e, "CurrentName").lower()), None)
+        fields = self._all(COMBO, EDIT)
+        for e in fields:
+            if self._of(e, "CurrentAutomationId").startswith("quick-switcher"):
+                return e
+        return next((e for e in fields if _SWITCHER.search(self._of(e, "CurrentName"))), None)
 
     def switcher_open(self) -> bool:
         return self._switcher() is not None
@@ -265,7 +282,11 @@ class DiscordWindow:
         return next((self._of(e, "CurrentName") for e in self._items() if self._of(e, "CurrentHasKeyboardFocus", 0)), "")
 
     def _box(self):
-        return next((e for e in self._all(EDIT, COMBO) if self._of(e, "CurrentName").lower().startswith("message ")), None)
+        fields = self._all(EDIT, COMBO)
+        for e in fields:
+            if self._of(e, "CurrentAutomationId") in ("message-input", "chat-messages-input", "channel-textarea"):
+                return e
+        return next((e for e in fields if _recipient(self._of(e, "CurrentName"))), None)
 
     def box_name(self) -> str:
         e = self._box()
@@ -297,7 +318,7 @@ class DiscordWindow:
     def shows(self, name: str) -> bool:
         """Whether a file by that name is waiting above the message box: there it comes with a button to take it out again."""
         texts = [self._of(e, "CurrentName") for e in self._all(50000, 50020, 50026, 50005, ITEM)]  # button, text, group, link
-        return any(name.lower() in t.lower() for t in texts) and any("remove attachment" in t.lower() for t in texts)
+        return any(name.lower() in t.lower() for t in texts) and any(_REMOVE.search(t) for t in texts)
 
     def _text(self, e) -> str:
         m = self._mod

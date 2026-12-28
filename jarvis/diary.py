@@ -218,11 +218,11 @@ class Diary:
                 self.done, self.me, self.off = {str(k): str(v) for k, v in d["done"].items()}, str(d["me"]), bool(d["off"])
                 self._calls = [str(d["calls"][0]), int(d["calls"][1])]
                 self.fresh = False
-        except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError) as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, RecursionError, OverflowError) as e:
             print(f"(your diary couldn't be read: {e.__class__.__name__}). It is put aside, and I start a new one.")
             self.kept, self.done = {}, {}
             try:
-                file.replace(file.with_name(file.name + f".{now():%Y%m%d%H%M%S}.bad"))  # years of it may be in there
+                file.replace(file.with_name(file.name + f".{now():%Y%m%d%H%M%S}.{uuid.uuid4().hex[:8]}.bad"))  # years of it may be in there
             except OSError:
                 self.file = None  # better to keep nothing than to write over it
 
@@ -484,6 +484,12 @@ class Diary:
         return unkept(said + (f" There {'is one day' if len(hits) == 2 else f'are {len(hits) - 1} days'} before that on your screen." if len(hits) > 1 and not last else ""))
 
     # ---------- by voice ----------
+    def moved_on(self, question):
+        """Another request took the next turn. A later yes can't delete those days."""
+        with self._lock:
+            if self._question is question:
+                self._question = None
+
     def handle(self, text: str) -> str | None:
         """What to say if `text` is about the diary or a day gone by, else None. What goes on the display with it is in `card`."""
         self.card, t = None, tidy(text)
@@ -491,6 +497,8 @@ class Diary:
             asked, self._question = self._question, None
         answer = confirm_reply(text) if asked and self.now() < asked[0] else None
         if answer == "yes":
+            if t not in ("yes", "yes delete it", "yes delete them"):
+                return "I need a clear yes to delete a diary entry. I've deleted nothing."
             self.remove(asked[1], asked[3])
             return f"Done, {self.user}. {asked[2]}: gone."
         if answer == "no":

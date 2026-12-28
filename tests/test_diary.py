@@ -426,3 +426,35 @@ def test_forgetting_one_thing_leaves_the_old_years(tmp_path, monkeypatch):
         brain.diary.put(f"{day.isoformat()}|aa", {"lines": ["You played padel on Sunday."], "at": "x"})
     together.owner(brain, "forget that I play padel on Sundays")
     assert [d for d, _, _ in brain.diary.days()] == [today - timedelta(days=400)] and told == ["diary"]
+
+
+def test_two_damaged_diaries_are_both_put_aside(days):
+    for contents in ("{first", "{second"):
+        days.file.write_text(contents)
+        days.open()
+    assert {p.read_text() for p in days.file.parent.glob("diary.json.*.bad")} == {"{first", "{second"}
+
+
+def test_a_yes_after_another_request_cannot_delete_the_diary(tmp_path, monkeypatch):
+    brain, _ = together.everything(tmp_path, monkeypatch)
+    brain.diary.put(f"{brain.diary.today()}|aa", {"lines": ["You won the match."], "at": "x"})
+    assert "Shall I delete" in together.owner(brain, "delete my diary")
+    assert together.owner(brain, "what have you learned from my changes?").startswith("taste:")
+    brain.instant("yes")
+    assert brain.diary.days()
+
+
+def test_send_it_cannot_delete_entries(days):
+    _old(days)
+    days.tell("delete my diary")
+    days.tell("send it")
+    assert len(days.diary.days()) == 3
+
+
+def test_no_diary_approval_after_lock(tmp_path, monkeypatch):
+    brain, _ = together.everything(tmp_path, monkeypatch)
+    brain.diary.put(f"{brain.diary.today()}|aa", {"lines": ["A walk."], "at": "x"})
+    assert "Shall I delete" in together.owner(brain, "delete my diary")
+    monkeypatch.setattr(brain.actions, "_locked", lambda: True)
+    brain.instant("yes")
+    assert brain.diary.days()

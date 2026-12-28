@@ -37,7 +37,7 @@ class FakePC:
         a = find_app(what, START_APPS)
         return ("app", a["Name"], a["AppID"]) if a else (("folder", what, "x") if find_folder(what) else None)
 
-    def closest(self, what):
+    def closest(self, what, an_app=False):
         return closest(what, START_APPS)
 
     def open(self, what):
@@ -57,6 +57,9 @@ class FakePC:
         return None
 
     def game(self, what):
+        return None
+
+    def look_for(self, what):
         return None
 
     def volume_now(self):

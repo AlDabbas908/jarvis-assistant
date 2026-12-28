@@ -65,6 +65,7 @@ NEEDS = {
     "other": "me running on your other computer too, with the two of us linked. “Share your memory with my other computer” starts that.",
     "shared": "Syncthing on both computers.",
     "vault": "a folder of notes. “Build me a vault” makes one from your files, or name yours in config.yaml (vaults: folders).",
+    "live_show": "PowerPoint for Windows, with screen sharing available.",
     "coach": "my presentation coach, which is off in config.yaml (presenting).",
     "partner": "my speaking practice, which is off in config.yaml (speaking_partner).",
     "lessons": "my listening to lessons, which is off in config.yaml (lessons).",
@@ -94,6 +95,7 @@ NEEDS = {
     "skills": "Claude, signed in, with your skills.",
     "skill_maker": "Claude, signed in.",
     "shown": "my use of the mouse and keyboard, which is off.",
+    "word_edit": "Microsoft Word for Windows, with an editable document in front.",
     "selection": "Windows or a Mac.",
     "finisher": "Windows or a Mac, with my finishing of things switched on (finish_this in config.yaml).",
     "suggestions": "a GitHub page or a Claude project of mine that I can reach.",
@@ -302,6 +304,15 @@ def check_prompt(said: str, words: str, before=()) -> str | None:
         *[f"- {f.can}: {' | '.join(f.say)}" for f in _known()]])
 
 
+def _example_fits(f, said: str, w: str) -> bool:
+    # A model may pick "Install OBS" as the nearest example for a completely different program.
+    if getattr(f, "key", "") == "apps" and (m := re.fullmatch(r"(?:install|download|update) (.+)", normalize(w))):
+        if m[1] == "all my apps":
+            return bool(re.search(r"\b(?:all (?:of )?(?:(?:my|the) )?(?:apps|applications|programs|software)|everything)\b", normalize(said)))
+        return f" {m[1]} " in f" {normalize(said)} "
+    return True
+
+
 def checked(said: str, words: str, reply: str) -> list[str]:
     """The wordings to act on after that check, best first."""
     try:
@@ -310,9 +321,11 @@ def checked(said: str, words: str, reply: str) -> list[str]:
     except (ValueError, TypeError, KeyError):
         return []
     theirs = {normalize(known), normalize(known.rpartition(": ")[2])}  # with what it is for in front, now and then
-    nearest = [w for f in _known() for w in f.say if normalize(w) in theirs and normalize(w) != normalize(words)][:1] or \
-        [w for f in _known() for w in f.say if normalize(words).startswith(normalize(w) + " ")][:1]  # "Welcome me back when I'm at my desk"
+    nearest = [w for f in _known() for w in f.say if normalize(w) in theirs and _example_fits(f, said, w) and normalize(w) != normalize(words)][:1] or \
+        [w for f in _known() for w in f.say if normalize(words).startswith(normalize(w) + " ") and _example_fits(f, said, w)][:1]  # "Welcome me back when I'm at my desk"
     # A known wording that is harmless may be used on a model's word alone (may_say), also when the one it was given was refused.
+    if asked and any(f.key == "apps" and normalize(words) in map(normalize, f.say) and not _example_fits(f, said, words) for f in _known()):
+        asked = False
     return [words] * asked + [w for w in nearest if (asked and _sound(said, w)) or may_say(said, w)]
 
 
@@ -323,7 +336,7 @@ def offered(said: str, words: str, reply: str) -> str:
     except (ValueError, TypeError, KeyError):
         return ""
     theirs = {normalize(known), normalize(known.rpartition(": ")[2])}
-    return next((w for f in _known() for w in f.say if normalize(w) in theirs and _sound(said, w) and set(re.findall(r"\d+", w)) <= set(re.findall(r"\d+", said))), "")  # never another time than theirs
+    return next((w for f in _known() for w in f.say if normalize(w) in theirs and _example_fits(f, said, w) and _sound(said, w) and set(re.findall(r"\d+", w)) <= set(re.findall(r"\d+", said))), "")  # never another time than theirs
 
 
 def whose(words: str):

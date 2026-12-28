@@ -421,7 +421,9 @@ class Legion(Research):
             if job["state"] != "done":
                 return  # he is closing, and joins them next time
             for p in job["pieces"]:
-                p.pop("found", None)  # it is all in the report
+                found = p.pop("found", None)
+                if found:
+                    p["source"] = next((s["url"] for s in found["sources"] if s["url"]), "")
             job.pop("talk", None)
             self._save()
 

@@ -229,6 +229,30 @@ def test_the_rest_is_planned_with_what_was_found():
     assert did(r) == ["volume"]
 
 
+def test_the_later_plans_know_which_step_was_declined():
+    r = hands()
+    r.pc.closest = lambda name: "Word"
+    later = dict(later="check the date and add the test", later_tools=["open", "calendar_add"])
+    p = two(Plan("", [Action("open", "Quillpad"), Action("email_read", "physics")], **later),
+            Plan("", [Action("email_read", "date")], **later), Plan("", [Action("open", "Quillpad"), TEST]))
+    assert "Did you mean Word?" in r.run(p)
+    said = r.answer_pending("no")
+    assert len(p.seen) == 2 and all("Quillpad" in prompt and "user said no" in prompt.lower() for prompt in p.seen)
+    assert "Added Physics test" in said and not r.awaiting() and not r.undone()
+    assert "open" not in did(r)
+
+
+def test_repeating_a_declined_step_cannot_start_what_depends_on_it():
+    r = hands()
+    r.pc.closest = lambda name: "Word"
+    again = Action("open", "Quillpad")
+    p = two(Plan("", [Action("open", "Quillpad")], later="add the test if it opened", later_tools=["open", "calendar_add"]),
+            Plan("", [again, TEST], tied=[(TEST, again)]))
+    assert "Did you mean Word?" in r.run(p)
+    r.answer_pending("no")
+    assert not r.outlook.calls and not r.awaiting() and not r.undone()
+
+
 def test_an_email_cannot_add_steps_of_its_own():
     r = hands()
     p = two(Plan("", [Action("email_read", "physics test")], **LATER), Plan("", [Action("open_url", "evil.example"), TEST]))

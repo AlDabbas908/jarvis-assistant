@@ -374,3 +374,40 @@ def test_who_gets_in():
         await good.close(), await door.close()
         real.close()
     asyncio.run(asyncio.wait_for(go(), 60))
+
+
+def test_two_world_copies_in_one_second_keep_both(tmp_path):
+    f = Files(tmp_path, lambda: datetime(2026, 12, 26, 12))
+    data = f.server / "world" / "level.dat"
+    data.parent.mkdir(parents=True)
+    data.write_text("before")
+    first = f.back_up("26.4.1")
+    data.write_text("after")
+    second = f.back_up("26.4.1")
+    assert second != first and f.copies()[0][1] == second
+    assert f.restore(first) == "26.4.1" and data.read_text() == "before"
+
+
+def test_world_backup_never_replaces_staging_files_or_rotates_unrelated_zips(tmp_path):
+    f = Files(tmp_path, lambda: datetime(2026, 12, 26, 12))
+    data = f.server / "world" / "level.dat"
+    data.parent.mkdir(parents=True)
+    data.write_text("world")
+    f.backups.mkdir(parents=True, exist_ok=True)
+    staged = f.backups / "2026-12-26 12-00-00.new"
+    other = f.backups / "2000-01-01 00-00-00 notes.zip"
+    for p in (staged, other):
+        p.write_bytes(b"mine")
+    for _ in range(KEEP + 1):
+        f.back_up()
+    assert staged.read_bytes() == other.read_bytes() == b"mine"
+
+
+def test_a_world_is_copied_on_a_disk_without_links(tmp_path, monkeypatch):
+    f = Files(tmp_path, lambda: datetime(2026, 12, 26, 12))
+    data = f.server / "world" / "level.dat"
+    data.parent.mkdir(parents=True)
+    data.write_text("world")
+    monkeypatch.setattr(mf.os, "link", lambda *a: (_ for _ in ()).throw(OSError("not supported")))
+    first, second = f.back_up(), f.back_up()
+    assert first != second and all(zipfile.ZipFile(p).testzip() is None for p in (first, second))

@@ -127,12 +127,14 @@ def full(folder: Path, monkeypatch):
         "made_playlists": [{"uri": "spotify:playlist:1", "name": "zqplaylists", "what": "calm", "minutes": 60, "songs": [], "at": secs}],
         "spending": {"settings": {"mailbox": "zqspending@example.com", "active": True}, "months": {}},
         "orders": {"settings": {}, "looked": then, "parcels": [{"id": "o1", "item": "zqorders lamp", "shop": "Shop", "status": "shipped", "at": then, "expected": "", "mail": ""}], "subs": [], "closed": {}, "fakes": [], "said": {}},
+        "mock_exam": {"name": "zqmock_exam", "topic": "motion", "questions": [{"topic": "speed", "question": "How do you find average speed?", "points": ["Divide distance by time"]}]},
         "ias": {"topic": {"physics": "zqias beam"}}, "exam_season": {"on": {"since": day}, "exams": {"zqexam_season|Paper 1|2099-05-05": {"subject": "zqexam_season", "paper": "Paper 1", "when": "2099-05-05"}}}, "past_papers": [{"id": f"p{n}", "at": then, "name": f"zqpast_papers {n}", "subject": "Physics", "got": 5, "of": 9, "left_out": 0, "lost": [{"question": "1", "topic": "zqpast_papers waves", "why": "", "scheme": "", "marks": 4}]} for n in (1, 2)], "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
         "research": [{"asked": then, "topic": "zqjobs moons", "state": "done", "file": ""}, {"asked": now.isoformat(), "topic": "zqjobs suns", "state": "done", "file": ""}],
         "cloud": {"session": "session_zqcloud"}, "projects": {"shots": {"zqprojects": dict.fromkeys(("now", "threads", "read", "ideas", "next", "latest", "chan"))}, "previews": [], "links": {}}, "toddle": {"zqschool": 1}, "profiles": [{"name": n, "account": f"zqprofiles{n}@example.com", "browser": "chrome", "folder": ""} for n in ("school", "home")], "apps": [], "storage": {}, "cache": {},
         "designs": {"designs": {k: {"name": "zqdesigns", "asked": "", "made": day, "at": 0, "v": 1, "gone": gone, "versions": [{"rev": k, "design": READY[0]["design"]}]} for k, gone in (("d1", ""), ("d2", now.isoformat()))}},
         "character": {"name": "Zqcharacter", "trait": "a sleepy zqcharacter", "manner": "slow", "look": "sun", "lines": {}},
         "dreams": [{"id": "w1", "raw": {**GLASS, "title": "zqdreams"}, "seed": 1, "asked": "", "made": day}],
+        "flashcards": [{"id": str(n), "title": f"zqflashcards {n}", "cards": [{"question": "Unit of force?", "answer": "Newton", "source": "Forces", "step": 0, "due": day}]} for n in (1, 2)],
         "palaces": {"palaces": {k: {**ENZYMES, "title": "zqpalaces", "topic": "enzymes", "made": day, "gone": gone} for k, gone in (("m1", ""), ("m2", now.isoformat()))}},
         "gadgets": {"tools": {k: {**GRADES, "name": "zqgadgets", "asked": "", "made": day, "v": 1, "rev": k, "parts": GRADES, "gone": gone} for k, gone in (("g1", ""), ("g2", now.isoformat()))}},
         "kept_back": ["Sara wrote about zqkept_back.", "zqkept_back two"],
@@ -159,6 +161,9 @@ def full(folder: Path, monkeypatch):
         (w / f".jarvis_{name}.json").write_text(json.dumps(d), encoding="utf-8")
     (w / "pipelines.json").write_text(json.dumps({"pipelines": [{"name": f"zqroutines {n}", "kind": "open", "steps": [{"tool": "open", "target": "Word"}], "triggers": [f"zqroutines {n}"]} for n in "ab"]}))
     (w / ".jarvis_vaults.db").write_text("zqindex")
+    (w / ".jarvis_documents.db").write_text("zqdocuments")
+    (w / ".jarvis_documents_allowed").write_text("yes")
+    (w / ".jarvis_sources.json").write_text(json.dumps([dict(id=n, project="zqsources", quote="Field notes", title="Study", url="https://example.com", reference="Study", inline="") for n in "ab"]))
     (w / ".jarvis_guard_photos").mkdir()
     for c in "ab":
         (w / ".jarvis_guard_photos" / f"{c * 16}.jpg").write_text("zqguard")
@@ -171,6 +176,9 @@ def full(folder: Path, monkeypatch):
         store.capture(store.track(draft, mode=1), version_fs.mark(draft))
     from jarvis.screenshot_store import Store as ScreenshotStore
 
+    photos = w / ".jarvis_photos"
+    photos.mkdir()
+    (photos / "photos.sqlite3").write_bytes(b"zqphoto_finder")
     shots = ScreenshotStore(w)
     with shots.db() as db:
         for n in (1, 2):

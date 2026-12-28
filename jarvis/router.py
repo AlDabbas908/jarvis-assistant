@@ -123,6 +123,14 @@ def local_route(text: str, cfg: Config) -> Decision | None:
     if top >= 2 and top - second >= 1:
         return Decision(best, f"sounds like {best}")
     if top == 0:
+        # A short question can take twice as many words to ask politely. Count the question,
+        # but leave the full request (including how short to make the answer) for the model.
+        from .actions.runner import plain
+
+        question = plain(text).lower()
+        if re.match(r"^(?:what|who|when|where|why|how|which|explain|tell me)\b", question) and not re.search(r"\b(in detail|at length|thoroughly|in full)\b", question):
+            brief = re.sub(r" in (?:a|one|two|1|2) (?:short )?sentences?[.!?]*$", "", question)
+            words = (brief.removeprefix("explain ") if brief != question else question).split()
         short = int(cfg.router.get("short_request_words", 8) or 0)
         if short and len(words) <= short and fallback in cfg.routes:
             return Decision(fallback, QUICK)

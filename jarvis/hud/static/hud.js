@@ -569,15 +569,22 @@ $("core-spot").addEventListener("click", () => {
   if (hud.click === "talk") DEMO ? SCENES.listening() : post("/api/talk", {}).catch(() => linked(false));
 });
 /* A message is about to go (jarvis/last_moment.py), and there is no strip over the other windows to say so (ev.page). */
+let leavingTimer;
 function setLeaving(ev) {
+  clearTimeout(leavingTimer);
   const box = $("leaving");
   box.hidden = !(ev.on && ev.page);
-  if (box.hidden) return;
+  if (box.hidden) {
+    $("leaving-who").textContent = $("leaving-words").textContent = "";
+    return;
+  }
   $("leaving-who").textContent = ev.app === "Toddle" ? `Handing in ${ev.who || "your work"}` : ev.who ? `Sending to ${ev.who}` : `Sending your ${ev.app === "email" ? "email" : "message"}`;
   $("leaving-words").textContent = ev.words ? `“${ev.words}”` : ev.app;
   $("leaving-undo").disabled = false;
   $("leaving-left").getAnimations().forEach((a) => a.cancel());
-  $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" }).onfinish = () => setLeaving({ on: false });  // even if he is gone by then
+  // The deadline still passes if the browser suspends the animation or the server disconnects.
+  leavingTimer = setTimeout(() => setLeaving({ on: false }), ev.seconds * 1000);
+  $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" });
 }
 function undoLeaving() {
   $("leaving-undo").disabled = true;

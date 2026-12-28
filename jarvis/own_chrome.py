@@ -16,6 +16,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import online
 
@@ -49,6 +50,14 @@ def asked(text: str) -> str | None:
     """The site for "open Gmail in your Chrome" or "sign in to Classroom"; "" for just "open your Chrome"."""
     m = _ASKED.fullmatch(text.strip())
     return (m["a"] or m["b"] or "").strip() if m else None
+
+
+# The sites he reads by himself. A window there is only for signing in, so he may close it to look: while it is open he can't.
+_READ_BY_HIM = re.compile(r"(?:.+\.)?(?:outlook\.com|hotmail\.com|toddleapp\.com)|outlook\.(?:office|office365|live)\.com|outlook\.cloud\.microsoft|web\.whatsapp\.com", re.I)
+
+
+def only_to_sign_in(url: str) -> bool:
+    return bool(_READ_BY_HIM.fullmatch(urlsplit(url).hostname or ""))
 
 
 def _chrome() -> str | None:

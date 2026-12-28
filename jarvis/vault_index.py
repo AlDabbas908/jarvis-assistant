@@ -231,12 +231,12 @@ def can_read_pdfs() -> bool:
     return find_spec("pypdfium2") is not None
 
 
-def passages(parts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+def passages(parts: list[tuple[str, str]], minimum: int = 41) -> list[tuple[str, str]]:
     """(place, text) pieces of about PASSAGE characters, short sections kept together under the first one's heading."""
     out, at, piece = [], "", ""
 
     def put():
-        if len(re.sub(r"\W+", "", piece)) > 40:
+        if len(re.sub(r"\W+", "", piece)) >= minimum:
             out.append((at, piece.strip()))
     for place, text in parts:
         new = True
@@ -272,12 +272,16 @@ class Library:
         self.path, self.given, self.me, self.own = Path(path), [Path(f) for f in folders], me, Path(own) if own else None
         self._worker: subprocess.Popen | None = None
         self._looked = 0.0
+        self._closed = False
         self._lock = threading.Lock()
 
     @property
     def folders(self) -> list[Path]:
         """Where the notes are. The user's first vault may be made while he runs."""
         return [*self.given, *([self.own] if self.own and self.own not in self.given and vaults_made(self.own) else [])]
+
+    def _identity(self):
+        return repr((VERSION, sorted(map(str, self.given)), self.me))
 
     def _open(self, write: bool = False) -> sqlite3.Connection:
         if write:
@@ -288,7 +292,7 @@ class Library:
         if write:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=NORMAL")
-            stands_for = repr((VERSION, sorted(map(str, self.given)), self.me))  # not his own, or a first vault would have him read all the others again
+            stands_for = self._identity()  # not his own, or a first vault would have him read all the others again
             db.execute("CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value TEXT)")
             was = db.execute("SELECT value FROM about WHERE name='made for'").fetchone()
             if not was or was[0] != stands_for:
@@ -409,16 +413,19 @@ class Library:
             return []
 
     # --- keeping up to date ---
+    def _command(self):
+        return [sys.executable, "-m", "jarvis.vault_index", str(self.path), self.me, *([f"{_OWN}{self.own}"] if self.own else []), *map(str, self.given)]
+
     def refresh(self, every: float = 300.0):
         """Look for new and changed notes in a process of its own, unless that was done `every` seconds ago."""
         with self._lock:
-            if not self.folders or time.time() - self._looked < every or (self._worker and self._worker.poll() is None):
+            if self._closed or not self.folders or time.time() - self._looked < every or (self._worker and self._worker.poll() is None):
                 return
             self._looked = time.time()
             quiet = {"creationflags": 0x08000000 | 0x00000040} if sys.platform == "win32" else {}  # no window, only when the PC is idle
             try:
                 self._worker = subprocess.Popen(
-                    [sys.executable, "-m", "jarvis.vault_index", str(self.path), self.me, *([f"{_OWN}{self.own}"] if self.own else []), *map(str, self.given)],
+                    self._command(),
                     cwd=Path(__file__).resolve().parent.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **quiet)
             except OSError as e:
                 print(f"(your notes couldn't be read: {e})")
@@ -426,7 +433,7 @@ class Library:
     def keep_fresh(self, hold=lambda: False, every: float = 1800.0):
         """Look now and every half an hour, except while hold() (a game)."""
         def run():
-            while True:
+            while not self._closed:
                 try:
                     if hold():
                         time.sleep(60)
@@ -506,7 +513,7 @@ class Library:
             db.execute("DELETE FROM links WHERE file = ?", (i,))
             db.execute("DELETE FROM files WHERE id = ?", (i,))
 
-    def _put(self, db, path: Path, size: int, changed: float, vault: str, kind: str, pieces):
+    def _put(self, db, path: Path, size: int, changed: float, vault: str, kind: str, pieces, *, keep_copies=False):
         title = re.sub(r"[_\s]+", " ", path.stem).strip()
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -515,7 +522,7 @@ class Library:
                            (str(path), size, changed, vault, title, kind)).lastrowid
             for place, text in pieces:
                 mark = hashlib.sha1(re.sub(r"\W+", "", text.lower()).encode()).hexdigest()[:16]
-                if db.execute("SELECT 1 FROM spans WHERE print = ?", (mark,)).fetchone():
+                if not keep_copies and db.execute("SELECT 1 FROM spans WHERE print = ?", (mark,)).fetchone():
                     continue  # the same words in another copy
                 at = db.execute("INSERT INTO spans (file, print) VALUES (?,?)", (i, mark)).lastrowid
                 db.execute("INSERT INTO words (rowid, title, place, body) VALUES (?,?,?,?)", (at, title, place, text))

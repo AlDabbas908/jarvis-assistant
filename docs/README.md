@@ -11,6 +11,7 @@ How to install, update and remove Jarvis, and what to do when something doesn't 
 - [Troubleshooting](install.md#troubleshooting)
 - [When something he needs isn't there](install.md#when-something-he-needs-isnt-there)
 - [Running him from the code](install.md#running-him-from-the-code)
+- [Running him from the code](install.md#running-him-from-the-code)
 - [Setup (about 10 minutes)](install.md#setup-about-10-minutes)
 - [Run it](install.md#run-it)
 - [On a Mac](install.md#on-a-mac)
@@ -47,6 +48,7 @@ Briefings, reminders, deadlines, trips and parcels.
 - [Habits he notices](day.md#habits-he-notices)
 - [One job at a time you name](day.md#one-job-at-a-time-you-name)
 - [When something happens, do something](day.md#when-something-happens-do-something)
+- [Rules for new files](day.md#rules-for-new-files)
 - [Your own notes](day.md#your-own-notes)
 - [Your diary](day.md#your-diary)
 - [Keeping track of anything](day.md#keeping-track-of-anything)
@@ -72,6 +74,7 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 - [Your school bag](school.md#your-school-bag)
 - [Your IAs](school.md#your-ias)
 - [Practising a presentation](school.md#practising-a-presentation)
+- [Presenting with PowerPoint](school.md#presenting-with-powerpoint)
 - [Practising a language](school.md#practising-a-language)
 - [Marking a past paper](school.md#marking-a-past-paper)
 - [Planning your exam season](school.md#planning-your-exam-season)
@@ -81,6 +84,7 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 What he can do on your computer, and how to teach him more.
 
 - [Doing things on your PC and in Outlook](computer.md#doing-things-on-your-pc-and-in-outlook)
+- [Talk to a spreadsheet](computer.md#talk-to-a-spreadsheet)
 - [The same thing for less](computer.md#the-same-thing-for-less)
 - [Setting up your PC](computer.md#setting-up-your-pc)
 - [New playlists](computer.md#new-playlists)

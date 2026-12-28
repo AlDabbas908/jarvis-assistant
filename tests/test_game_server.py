@@ -49,7 +49,7 @@ class Files:
     def copies(self):
         return self.kept
 
-    def back_up(self, version=""):
+    def back_up(self, version="", *, restoring=None):
         self.calls.append("copy")
 
     def restore(self, copy):
@@ -509,3 +509,80 @@ def test_among_everything_else(tmp_path, monkeypatch):
     assert r.details["local"] == "game_server" and "licence" in r.text
     assert brain.actions.pending.themselves
     assert brain.instant("open Minecraft") is None or brain.instant("open Minecraft").details.get("local") != "game_server"
+
+
+def test_restoring_the_oldest_world_does_not_rotate_it_away(both):
+    from jarvis.minecraft_files import Files as WorldFiles, KEEP
+
+    c = both.lina
+    now = c.t.now()
+    f = c.g.files = WorldFiles(c.g.folder, lambda: at)
+    data = f.server / "world" / "level.dat"
+    data.parent.mkdir(parents=True)
+    for i in range(KEEP):
+        at = now - (timedelta(days=1) if i == 0 else timedelta(seconds=KEEP - i))
+        data.write_text(str(i))
+        f.back_up()
+    at = now
+    data.write_text("current")
+    assert "I'll keep a copy" in c.asks("go back to yesterday's Minecraft world")
+    assert data.read_text() == "current"
+    c.asks("yes")
+    assert data.read_text() == "0"
+    f.restore(f.copies()[0][1])
+    assert data.read_text() == "current"
+
+
+def test_request_during_shutdown_cannot_downgrade_the_world(both):
+    c = both.lina
+    up(both)
+    c.keepers[0].heard({"stopping": "asked"})
+    c.asks("host a Minecraft server on version 1.20.1")
+    c.keepers[0].heard({"stopped": "asked", "clean": True})
+    c.keepers[0].heard({"gone": True})
+    assert len(c.keepers) == 1 and c.g.version == "26.4.1"
+
+
+def test_broken_guest_and_host_rows_cannot_block_the_server(tmp_path):
+    path = tmp_path / "server.json"
+    path.write_text(json.dumps({"guests": [None, {}], "hosts": ["wrong", {"state": "in"}]}))
+    server = GameServer(None, tmp_path, path)
+    assert not server.rows() and not server._players()
+
+
+def test_a_damaged_licence_answer_is_not_a_yes(both):
+    c = both.lina
+    c.g.path.parent.mkdir(parents=True, exist_ok=True)
+    c.g.path.write_text(json.dumps({"eula": "no"}))
+    c.g._load()
+    assert "do you accept it?" in c.asks("host a Minecraft server") and c.r.awaiting()
+    assert not c.keepers
+
+
+@pytest.mark.parametrize("stamp", ["tomorrow", "2026-01-01T01:00:00+03:00", "2099-01-01T00:00:00"])
+def test_a_bad_invitation_time_cannot_count_as_a_recent_yes(both, stamp):
+    c = both.omar
+    h = c.g._offered("ben", "ab" * 8, "26.4.1")
+    h.update(state="in", yes=stamp)
+    c.g._save()
+    c.g._load()
+    h = c.g.hosts[0]
+    assert c.g._it_open(h, {**WAY, "v": h["v"], "at": int(c.t.now().timestamp())}) is None
+    assert h["tell"] == "open" and not c.keepers
+
+
+def test_a_bad_server_opening_time_cannot_block_notifications(both):
+    c = both.omar
+    h = c.g._offered("ben", "ab" * 8, "26.4.1")
+    h.update(state="in", tell="open", open={**WAY, "at": "tomorrow"})
+    c.g._save()
+    c.g._load()
+    assert c.g.due() is None
+
+
+def test_future_licence_answer_is_not_consent(both):
+    c = both.lina
+    c.g.path.parent.mkdir(parents=True, exist_ok=True)
+    c.g.path.write_text(json.dumps({"eula": "2099-01-01T00:00:00"}))
+    c.g._load()
+    assert not c.g.eula

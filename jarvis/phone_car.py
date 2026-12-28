@@ -182,6 +182,8 @@ class Car:
             r.over.set()
             if self._on.get(mark) is r:
                 del self._on[mark]
+            if not r.begun.is_set():
+                return self._tell(mark, "Stopped.", "end")
             asks = re.search(r"\?\s*$", r.last) or phone.button.asks()
             return self._tell(mark, said or ("" if r.told or sound else f"Done, {phone.user}."), "ask" if asks else "end", sound, r.rate)
         if not new and self.clock() - r.new_at > GIVE_UP:
@@ -228,7 +230,7 @@ class Car:
         def may() -> bool:  # called as its turn begins
             begun.set()
             return allowed()
-        r = _Request(phone.turn(text, None, self._own(), may, ahead=float("inf"), **self.HOW), begun)
+        r = _Request(phone.turn(text, None, self._own(), may, ahead=float("inf"), mark=mark, **self.HOW), begun)
         r.new_at, r.until = self.clock(), self.clock() + PATIENCE + GONE
         threading.Thread(target=r.follow, args=(phone.bytes_of,), name="car", daemon=True).start()
         threading.Thread(target=self._see_to, args=(r,), name="car, the rest", daemon=True).start()

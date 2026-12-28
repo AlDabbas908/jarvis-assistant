@@ -11,8 +11,30 @@ import time
 from difflib import SequenceMatcher
 from urllib.parse import quote
 
-from .music import _bring_forward, _in_front, _minimised, _own_playlist, _press_play, _quoted, _window, _windows, explained, out_of_the_way
+from .music import MORE_BUTTON, PLAY_BUTTON, _bring_forward, _in_front, _minimised, _own_playlist, _press_play, _quoted, _window, _windows, explained, out_of_the_way
 from .pc import ActionError
+
+# Controls without an id. Keep the actual label (including the song name) for the exact match when the menu opens.
+_LABELS = {
+    "bar": r"^(?:Now playing bar|Barra de reproducción|Barre de lecture|Wiedergabeleiste|Barra di riproduzione|Barra de reprodução|شريط التشغيل الآن|شريط التشغيل)$",
+    "playing": r"(?:Now playing|Sonando|En reproducción|Reproduciendo|Lecture en cours|Aktuelle Wiedergabe|Läuft gerade|In riproduzione|Tocando agora|Em reprodução|قيد التشغيل الآن|يتم التشغيل الآن)",
+    "queue": r"^(?:Queue|Cola(?: de reproducción)?|File d['’]attente|Warteschlange|Coda|Fila(?: de reprodução)?|قائمة الانتظار)$",
+    "shuffle": r"shuffle|aleatori[ao]|riproduzione casuale|aléatoire|zufallswiedergabe|aleatóri[ao]|عشوائي",
+    "enable": r"^(?:Enable Shuffle|Activar (?:la )?(?:reproducción )?aleatori[ao]|Activer (?:la )?lecture aléatoire|Shuffle aktivieren|Zufallswiedergabe aktivieren|Attiva (?:la )?riproduzione casuale|Ativar (?:a )?(?:reprodução )?aleatóri[ao]|تفعيل التشغيل العشوائي|تشغيل عشوائي)",
+    "more": MORE_BUTTON, "play": PLAY_BUTTON,
+    "enqueue": r"^(?:Add to queue|Añadir a la cola|Agregar a la cola|Ajouter à la file d['’]attente|In die Warteschlange|Zur Warteschlange hinzufügen|Aggiungi alla coda|Adicionar à fila|إضافة إلى قائمة الانتظار)$",
+    "queued": r"^(?:Added to queue|Añadid[ao] a la cola|Se agregó a la cola|Ajouté à la file d['’]attente|Zur Warteschlange hinzugefügt|Aggiunt[ao] alla coda|Adicionad[ao] à fila|تمت الإضافة إلى قائمة الانتظار)$",
+    "like": r"(?:Add to Liked Songs|Añadir a Tus me gusta|Guardar en Tus me gusta|Ajouter aux Titres likés|Zu Lieblingssongs hinzufügen|Aggiungi ai brani che ti piacciono|Adicionar às músicas curtidas|إضافة إلى الأغاني التي أعجبتك)$",
+    "unlike": r"(?:Remove from Liked Songs|Quitar de Tus me gusta|Eliminar de Tus me gusta|Retirer des Titres likés|Aus Lieblingssongs entfernen|Rimuovi dai brani che ti piacciono|Remover das músicas curtidas|إزالة من الأغاني التي أعجبتك)$",
+    "to_list": r"^(?:Add to playlist|Añadir a (?:una )?(?:lista|playlist)|Agregar a playlist|Ajouter à (?:une )?(?:la )?playlist|Zu Playlist hinzufügen|Aggiungi alla playlist|Adicionar (?:à|a uma) playlist|إضافة إلى قائمة تشغيل)$",
+    "new_list": r"^(?:New playlist|Nueva (?:lista|playlist)|Nouvelle playlist|Neue Playlist|Nuova playlist|Nova playlist|قائمة تشغيل جديدة)$",
+    "find_list": r"^(?:Find a playlist|Buscar (?:una )?(?:lista|playlist)|Rechercher une playlist|Playlist suchen|Cerca una playlist|Buscar playlist|العثور على قائمة تشغيل)$",
+    "added": r"^(?:Added to|Añadid[ao] a|Se agregó a|Ajouté à|Hinzugefügt zu|Aggiunt[ao] a|Adicionad[ao] (?:a|à)|تمت الإضافة إلى) ",
+    "cancel": r"^(?:Don['’]t add|No añadir|No agregar|Ne pas ajouter|Nicht hinzufügen|Non aggiungere|Não adicionar|عدم الإضافة)$",
+    "radio": r"^(?:Go to song radio|Ir a (?:la )?radio de la canción|Accéder à la radio du titre|Zum Song-Radio|Vai alla radio del brano|Ir para a rádio da música|الانتقال إلى راديو الأغنية)$",
+    "results": r"^(?:All songs for|Todas las canciones (?:para|de)|Tous les titres pour|Alle Songs für|Tutti i brani per|Todas as músicas para|كل الأغاني لـ?)",
+}
+_BY = r"(?:by|de|par|von|di|por|بواسطة|لـ)"
 
 # Shared by every script: finding things in the window by what they are and are called.
 _START = """
@@ -20,106 +42,112 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $auto = [Windows.Automation.AutomationElement]; $types = [Windows.Automation.ControlType]
 $window = $auto::FromHandle([IntPtr]{window})
 function All($in, $type) {{ @($in.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition($auto::ControlTypeProperty, $types::$type)))) }}
-function One($in, $type, $like) {{ All $in $type | Where-Object {{ $_.Current.Name -match $like }} | Select-Object -First 1 }}
+function One($in, $type, $like, $id) {{
+  $all = @(All $in $type)
+  if ($id) {{ $found = $all | Where-Object {{ $_.Current.AutomationId -eq $id }} | Select-Object -First 1; if ($found) {{ return $found }} }}
+  $all | Where-Object {{ $_.Current.Name -match $like }} | Select-Object -First 1
+}}
 function Named($in, $type, $name) {{ All $in $type | Where-Object {{ $_.Current.Name -ceq $name }} | Select-Object -First 1 }}
-function Wait($in, $type, $like, $tries = 15) {{ foreach ($i in 1..$tries) {{ $x = One $in $type $like; if ($x) {{ return $x }}; Start-Sleep -Milliseconds 200 }} }}
+function Wait($in, $type, $like, $tries = 15, $id) {{ foreach ($i in 1..$tries) {{ $x = One $in $type $like $id; if ($x) {{ return $x }}; Start-Sleep -Milliseconds 200 }} }}
 function Press($x) {{ $x.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }}
 function Flip($x) {{ $x.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }}
 function IsOn($x) {{ $x.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }}
 function Out($o) {{ ConvertTo-Json -Compress -Depth 4 -InputObject $o; exit }}
-$bar = Wait $window 'Group' '^Now playing bar$'
+$bar = Wait $window 'Group' '{bar}' 15 'now-playing-bar'
 if (-not $bar) {{ Out @{{ error = 'hidden' }} }}
-$song = One $bar 'Group' '^Now playing: '
-$on = if ($song) {{ $song.Current.Name.Substring(13) }} else {{ '' }}
+$prefix = '^{playing} *: *'
+$song = One $bar 'Group' $prefix
+$on = if ($song) {{ $song.Current.Name -replace $prefix, '' }} else {{ '' }}
 """
 
 _SHUFFLE = """
-$b = One $bar 'Button' 'shuffle'
+$b = One $bar 'Button' '{shuffle}' 'control-button-shuffle'
 if (-not $b -or -not $b.Current.IsEnabled) {{ Out @{{ error = 'no shuffle' }} }}
-$off = {{ $b.Current.Name -match '^Enable Shuffle' }}
+$off = {{ $b.Current.Name -match '{enable}' }}
 $was = & $off
 foreach ($press in 1..2) {{  # turning it off can go by way of smart shuffle
   if ((& $off) -ne ${want}) {{ break }}
   $name = $b.Current.Name; Press $b
-  foreach ($i in 1..15) {{ Start-Sleep -Milliseconds 200; $b = One $bar 'Button' 'shuffle'; if ($b.Current.Name -ne $name) {{ break }} }}
+  foreach ($i in 1..15) {{ Start-Sleep -Milliseconds 200; $b = One $bar 'Button' '{shuffle}' 'control-button-shuffle'; if ($b.Current.Name -ne $name) {{ break }} }}
 }}
 Out @{{ was = -not $was; now = -not (& $off) }}
 """
 
 # The menu of the song that is on is in the queue's panel. It is opened if it isn't, and closed again afterwards.
 _THIS_SONG = """
-$q = One $bar 'CheckBox' '^Queue$'; if (-not $q) {{ $q = One $bar 'Button' '^Queue$' }}
+$q = One $bar 'CheckBox' '{queue}' 'control-button-queue'; if (-not $q) {{ $q = One $bar 'Button' '{queue}' 'control-button-queue' }}
 if (-not $q -or -not $on) {{ Out @{{ error = 'nothing on' }} }}
 $panel = IsOn $q
 if (-not $panel) {{ Flip $q; Start-Sleep -Milliseconds 400 }}
-function Row {{ $g = Wait $window 'DataGrid' '^Now playing$'; if ($g) {{ Wait $g 'Button' '^More options for ' }} }}
-function Tidy {{ if (-not $panel) {{ $q = One $bar 'CheckBox' '^Queue$'; if (-not $q) {{ $q = One $bar 'Button' '^Queue$' }}; if (IsOn $q) {{ Flip $q }} }} }}
+function Row {{ $g = Wait $window 'DataGrid' '^{playing}$'; if ($g) {{ Wait $g 'Button' '{more}' }} }}
+function Tidy {{ if (-not $panel) {{ $q = One $bar 'CheckBox' '{queue}' 'control-button-queue'; if (-not $q) {{ $q = One $bar 'Button' '{queue}' 'control-button-queue' }}; if (IsOn $q) {{ Flip $q }} }} }}
 """
 
 # A song in the results of a search, by the name of its own menu's button.
 _FOUND_SONG = """
 function Row {{ foreach ($i in 1..10) {{ $x = Named $window 'Button' '{row}'; if ($x) {{ return $x }}; Start-Sleep -Milliseconds 200 }} }}
 function Tidy {{ }}
-$on = '{row}'.Substring(17)
+$on = '{row}' -replace '{more}', ''
 """
 
 _MENU = """
 function Menu {{ foreach ($i in 1..3) {{ $r = Row; if ($r) {{ try {{ $r.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }} catch {{}}
-  if (Wait $window 'MenuItem' '^Add to queue$' 8) {{ return $true }} }} }} }}
+  if (Wait $window 'MenuItem' '{enqueue}' 8) {{ return $true }} }} }} }}
 function Shut {{ foreach ($i in 1..4) {{
-  if (-not (One $window 'MenuItem' '^Add to queue$')) {{ return }}
+  if (-not (One $window 'MenuItem' '{enqueue}')) {{ return }}
   # Its button can say it is closed while it is open. Collapse fails then, and Expand is a press that closes it.
   try {{ $x = (Row).GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
     if ($x.Current.ExpandCollapseState -eq 'Collapsed') {{ $x.Expand() }} else {{ $x.Collapse() }} }} catch {{}}
-  foreach ($j in 1..6) {{ Start-Sleep -Milliseconds 100; if (-not (One $window 'MenuItem' '^Add to queue$')) {{ return }} }} }}
+  foreach ($j in 1..6) {{ Start-Sleep -Milliseconds 100; if (-not (One $window 'MenuItem' '{enqueue}')) {{ return }} }} }}
   $script:left = $true }}
 function Done($o) {{ if (-not $left) {{ Tidy }}; $o.on = $on; $o.left = [bool]$left; Out $o }}
 $left = $false
-$song = (Row).Current.Name -replace '^More options for ', ''
+$song = (Row).Current.Name -replace '{more}', ''
 if (-not (Menu)) {{ Done @{{ error = 'no menu' }} }}
 """
 
 _LIKE = """
-$add = One $window 'MenuItem' 'Add to Liked Songs$'
-if (-not $add) {{ $had = [bool](One $window 'MenuItem' 'Remove from Liked Songs$'); Shut; Done @{{ did = $(if ($had) {{ 'already' }} else {{ 'unsure' }}) }} }}
+$add = One $window 'MenuItem' '{like}'
+if (-not $add) {{ $had = [bool](One $window 'MenuItem' '{unlike}'); Shut; Done @{{ did = $(if ($had) {{ 'already' }} else {{ 'unsure' }}) }} }}
 Press $add
 Start-Sleep -Milliseconds 900
-$ok = (Menu) -and (Wait $window 'MenuItem' 'Remove from Liked Songs$' 5); Shut
+$ok = (Menu) -and (Wait $window 'MenuItem' '{unlike}' 5); Shut
 Done @{{ did = $(if ($ok) {{ 'added' }} else {{ 'unsure' }}) }}
 """
 
 _UNLIKE = """
-$less = One $window 'MenuItem' 'Remove from Liked Songs$'
-if (-not $less) {{ $gone = [bool](One $window 'MenuItem' 'Add to Liked Songs$'); Shut; Done @{{ did = $(if ($gone) {{ 'already' }} else {{ 'unsure' }}) }} }}
+$less = One $window 'MenuItem' '{unlike}'
+if (-not $less) {{ $gone = [bool](One $window 'MenuItem' '{like}'); Shut; Done @{{ did = $(if ($gone) {{ 'already' }} else {{ 'unsure' }}) }} }}
 Press $less
 Start-Sleep -Milliseconds 900
-$ok = (Menu) -and (Wait $window 'MenuItem' 'Add to Liked Songs$' 5); Shut
+$ok = (Menu) -and (Wait $window 'MenuItem' '{like}' 5); Shut
 Done @{{ did = $(if ($ok) {{ 'removed' }} else {{ 'unsure' }}) }}
 """
 
 # Spotify's messages stay up a while, so only one that wasn't there before counts.
 _NOTED = """
-function Notes($text) {{ @(All $window 'Text' | Where-Object {{ $_.Current.Name.TrimEnd('.') -ceq $text }} | ForEach-Object {{ $_.GetRuntimeId() -join '.' }}) }}
+function Notes($text) {{ @(All $window 'Text' | Where-Object {{ $_.Current.Name.TrimEnd('.') -match $text }} | ForEach-Object {{ $_.GetRuntimeId() -join '.' }}) }}
 """
 
 _QUEUE = _NOTED + """
-$before = Notes 'Added to queue'
-Press (One $window 'MenuItem' '^Add to queue$')
+$before = Notes '{queued}'
+Press (One $window 'MenuItem' '{enqueue}')
 $did = 'unsure'
-foreach ($i in 1..15) {{ Start-Sleep -Milliseconds 200; if (Notes 'Added to queue' | Where-Object {{ $before -notcontains $_ }}) {{ $did = 'added'; break }} }}
+foreach ($i in 1..15) {{ Start-Sleep -Milliseconds 200; if (Notes '{queued}' | Where-Object {{ $before -notcontains $_ }}) {{ $did = 'added'; break }} }}
 Done @{{ did = $did }}
 """
 
 _ADD = _NOTED + """
 $list = '{playlist}'
-$before = Notes "Added to $list"
-(Named $window 'MenuItem' 'Add to playlist').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-$menu = Wait $window 'MenuItem' '^New playlist$'
-function Mine {{ $all = @(All $window 'Menu' | Where-Object {{ $_.Current.Name -ceq 'Add to playlist' }}); if ($all) {{ Named $all[-1] 'MenuItem' $list }} }}
+$notice = '{added}' + [regex]::Escape($list) + '$'
+$before = Notes $notice
+(One $window 'MenuItem' '{to_list}').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+$menu = Wait $window 'MenuItem' '{new_list}'
+function Mine {{ $all = @(All $window 'Menu' | Where-Object {{ $_.Current.Name -match '{to_list}' }}); if ($all) {{ Named $all[-1] 'MenuItem' $list }} }}
 $item = $null
 foreach ($i in 1..8) {{ $item = Mine; if ($item) {{ break }}; Start-Sleep -Milliseconds 150 }}
 if ($menu -and -not $item) {{  # further down than the menu shows
-  try {{ (One $window 'Edit' '^Find a playlist$').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($list) }} catch {{}}
+  try {{ (One $window 'Edit' '{find_list}').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($list) }} catch {{}}
   foreach ($i in 1..10) {{ Start-Sleep -Milliseconds 200; $item = Mine; if ($item) {{ break }} }}
 }}
 if (-not $item) {{ Shut; Done @{{ error = 'not theirs' }} }}
@@ -127,15 +155,15 @@ Press $item
 $did = 'unsure'
 foreach ($i in 1..15) {{
   Start-Sleep -Milliseconds 200
-  $no = Named $window 'Button' "Don't add"
+  $no = One $window 'Button' '{cancel}'
   if ($no) {{ Press $no; $did = 'already'; break }}
-  if (Notes "Added to $list" | Where-Object {{ $before -notcontains $_ }}) {{ $did = 'added'; break }}
+  if (Notes $notice | Where-Object {{ $before -notcontains $_ }}) {{ $did = 'added'; break }}
 }}
 Done @{{ did = $did }}
 """
 
 _RADIO = """
-$go = One $window 'MenuItem' '^Go to song radio$'
+$go = One $window 'MenuItem' '{radio}'
 if (-not $go) {{ Shut; Done @{{ error = 'no radio' }} }}
 Press $go
 Start-Sleep -Milliseconds 600
@@ -146,17 +174,16 @@ Done @{{ did = 'opened'; song = $song }}
 _RESULTS = """
 $letters = {{ param($s) ($s -replace '[^\\p{{L}}\\p{{N}}]', '').ToLower() }}
 $query = & $letters '{query}'
-$want = 'allsongsfor' + $query
-function Tab {{ foreach ($x in (All $window 'Hyperlink' | Where-Object {{ $_.Current.Name -eq 'Songs' }})) {{
-  $to = $x.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+function Tab {{ foreach ($x in (All $window 'Hyperlink')) {{
+  try {{ $to = $x.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value }} catch {{ continue }}
   if ($to -match '/search/(.+)/tracks' -and (& $letters ([uri]::UnescapeDataString($matches[1]))) -eq $query) {{ return $x }} }} }}
 $tab = $null
 foreach ($i in 1..40) {{ $tab = Tab; if ($tab) {{ break }}; Start-Sleep -Milliseconds 200 }}
 if (-not $tab) {{ Out @{{ rows = @() }} }}
 Press $tab
 foreach ($i in 1..40) {{
-  $grid = All $window 'DataGrid' | Where-Object {{ (& $letters ([uri]::UnescapeDataString($_.Current.Name))) -eq $want }} | Select-Object -First 1
-  $rows = if ($grid) {{ @(All $grid 'Button' | Where-Object {{ $_.Current.Name -match '^More options for ' }} | Select-Object -First 8 | ForEach-Object {{ $_.Current.Name }}) }}
+  $grid = All $window 'DataGrid' | Where-Object {{ $_.Current.Name -match '{results}' -and (& $letters ([uri]::UnescapeDataString($_.Current.Name) -replace '{results}', '')) -eq $query }} | Select-Object -First 1
+  $rows = if ($grid) {{ @(All $grid 'Button' | Where-Object {{ $_.Current.Name -match '{more}' }} | Select-Object -First 8 | ForEach-Object {{ $_.Current.Name }}) }}
   if ($rows) {{ break }}
   if ($i % 8 -eq 0) {{ $tab = Tab; if ($tab) {{ Press $tab }} }}  # the page was still changing
   Start-Sleep -Milliseconds 200
@@ -166,18 +193,18 @@ Out @{{ rows = @($rows) }}
 
 # The queue's panel is opened if it isn't, and closed again afterwards.
 _NEXT = """
-$q = One $bar 'CheckBox' '^Queue$'; if (-not $q) {{ $q = One $bar 'Button' '^Queue$' }}
+$q = One $bar 'CheckBox' '{queue}' 'control-button-queue'; if (-not $q) {{ $q = One $bar 'Button' '{queue}' 'control-button-queue' }}
 if (-not $q) {{ Out @{{ error = 'no queue' }} }}
 $open = IsOn $q
 if (-not $open) {{ Flip $q; Start-Sleep -Milliseconds 400 }}
 $rows = @(); $from = ''
 foreach ($i in 1..15) {{
-  $pane = All $window 'Pane' | Where-Object {{ $_.Current.AutomationId -eq 'queue-panel' -or $_.Current.Name -eq 'Queue' }} | Select-Object -First 1
+  $pane = One $window 'Pane' '{queue}' 'queue-panel'
   if ($pane) {{
     $from = (All $pane 'Text' | Where-Object {{ $_.Current.Name -match '^next from' }} | Select-Object -First 1).Current.Name
-    foreach ($g in (All $pane 'DataGrid' | Where-Object {{ $_.Current.Name -ne 'Now playing' }})) {{
+    foreach ($g in (All $pane 'DataGrid' | Where-Object {{ $_.Current.Name -notmatch '^{playing}$' }})) {{
       foreach ($r in (All $g 'TreeItem' | Select-Object -First 3)) {{
-        $rows += @{{ list = $g.Current.Name; song = $r.Current.Name; play = [string](One $r 'Button' '^Play ').Current.Name }} }} }}
+        $rows += @{{ list = $g.Current.Name; song = $r.Current.Name; play = [string](One $r 'Button' '{play}').Current.Name }} }} }}
     if ($rows) {{ break }} }}
   Start-Sleep -Milliseconds 200
 }}
@@ -188,7 +215,8 @@ Out @{{ on = $on; from = [string]$from; rows = @($rows) }}
 
 def _run(pc, script: str, **fill) -> dict:
     window = _window(pc)
-    full = (_START + script).format(window=int(window), **fill)
+    labels = {key: _quoted(pattern) for key, pattern in _LABELS.items()}
+    full = (_START + script).format(window=int(window), **labels, **fill)
     for again in (False, True):
         out = pc._powershell(full, 40).strip()
         try:
@@ -283,14 +311,18 @@ def _find(pc, asked: str, sure: bool = False) -> str:
     if not best:
         raise ActionError(f"I can't find {asked} on Spotify.")
     if sure and _alike(asked, best) < 0.6:
-        raise ActionError(f"I can't find {asked} on Spotify, so I haven't added anything. The closest is {on_now(best[17:])}.")
+        raise ActionError(f"I can't find {asked} on Spotify, so I haven't added anything. The closest is {on_now(_title(best))}.")
     return best
+
+
+def _title(row: str) -> str:
+    return re.sub(MORE_BUTTON, "", row, flags=re.I)
 
 
 def _alike(asked: str, row: str) -> float:
     clean = lambda s: " ".join(re.findall(r"\w+", re.sub(r"\((?:feat|with|ft)[^)]*\)", "", s.lower())))
-    name = row[17:]  # after "More options for "
-    song, _, by = name.rpartition(" by ")
+    name = _title(row)
+    song, _, by = _split(name)
     said, _, artist = asked.rpartition(" by ")
     ratio = lambda a, b: SequenceMatcher(None, clean(a), clean(b)).ratio()
     whole = ratio(asked, song or name)
@@ -325,7 +357,9 @@ def _next(pc) -> str:
 
 def _song(row: dict) -> str:
     song = str(row.get("song") or "")
-    by = str(row.get("play") or "").removeprefix(f"Play {song}").removeprefix(" by ").strip()
+    play = re.sub(PLAY_BUTTON, "", str(row.get("play") or ""), flags=re.I)
+    match = re.fullmatch(rf"{re.escape(song)} {_BY} (.+)", play, re.I)
+    by = match[1] if match else ""
     return f"{song} by {_artists(by)}" if by else song
 
 
@@ -334,7 +368,14 @@ def _artists(names: str) -> str:
     return f"{first} and {rest[0]}" if len(rest) == 1 else first
 
 
+def _split(said: str):
+    if " by " in said:
+        return said.rpartition(" by ")
+    m = re.fullmatch(rf"(.+) ({_BY}) (.+)", said, re.I)
+    return m.groups() if m else ("", "", said)
+
+
 def on_now(said: str) -> str:
     """ "Nights by Frank Ocean" from the bar's "Now playing: Nights by Frank Ocean"."""
-    song, by, artists = said.rpartition(" by ")
+    song, by, artists = _split(said)
     return f"{song} by {_artists(artists)}" if by else re.sub(r"\s+", " ", said).strip()

@@ -638,5 +638,12 @@ def test_the_strip_about_a_message_goes_with_its_time(tmp_path):
             assert not page.eval("document.getElementById('leaving').hidden")
             time.sleep(3)
             assert page.eval("document.getElementById('leaving').hidden")
+            # A paused animation cannot extend the time to undo, or leave private text behind.
+            page.eval("""setLeaving({on: true, who: 'Sam', words: 'Hello', page: true, seconds: 1});
+                         document.getElementById('leaving-left').getAnimations()[0].pause(); true""")
+            assert not page.eval("document.getElementById('leaving').hidden")
+            time.sleep(2)
+            assert page.eval("document.getElementById('leaving').hidden")
+            assert page.eval("['leaving-who', 'leaving-words'].every(id => !document.getElementById(id).textContent)")
     finally:
         hud.stop()

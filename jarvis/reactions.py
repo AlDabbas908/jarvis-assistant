@@ -40,7 +40,7 @@ LAPSES = timedelta(days=90)    # a "when" that hasn't come by then
 TALKING = timedelta(minutes=3)
 LOOK_EVERY, WINDOWS_EVERY = 2.0, 4.0
 JUDGED = 3                     # tries at asking a model whether a message is the one
-KINDS = ("whatsapp", "email", "page", "mark", "download", "opens", "closes", "back", "job", "screen")
+KINDS = ("whatsapp", "email", "page", "mark", "download", "opens", "closes", "back", "job", "screen", "file")
 EVERY = {"whatsapp", "email", "mark", "download", "opens", "closes", "back"}  # those that can come again
 OWN_WORD = {"whatsapp", "email", "page", "mark", "job", "screen"}  # he can tell them of these without this, so "tell me when" alone is for whoever does that
 GAME = "a game"
@@ -130,6 +130,8 @@ class Rule:
     today: int = 0
     item: str = ""           # the job (one_job.py) of the last time
 
+    folder: dict = field(default_factory=dict)  # approved folders and operation for a file arrival
+
     @property
     def since(self) -> datetime:
         return datetime.fromisoformat(self.made)
@@ -187,6 +189,7 @@ class Reactions:
         self.app = lambda what: None         # the name of a program that is on this computer
         self.windows = None                  # windows(): those open now
         self.game = lambda: None             # the game being played, by name
+        self.folders = None             # file arrivals, separate from the last download finishing
         self.downloads = lambda: None        # the folder
         self.idle = lambda: 0.0
         self.hands = None                    # the ActionRunner, for its questions and the power
@@ -246,7 +249,7 @@ class Reactions:
     def get(self, id: str) -> Rule | None:
         return next((r for r in self.rules if r.id == id), None)
 
-    WHAT = ("id", "kind", "do", "made", "who", "about", "each", "theirs", "chat", "key")
+    WHAT = ("id", "kind", "do", "made", "who", "about", "each", "theirs", "chat", "key", "folder")
 
     def snapshot(self) -> dict[str, dict]:
         """For "undo that" (deeds_kept.py)."""
@@ -255,6 +258,7 @@ class Reactions:
     def put(self, id: str, d: dict | None):
         """Have it as it was, or take it away with None."""
         with self._lock:
+            self._was.pop(id, None)
             self.rules = [r for r in self.rules if r.id != id]
             if d:
                 self.rules.append(Rule(**d))
@@ -477,6 +481,8 @@ class Reactions:
             return self._off(list(self.rules))
         recent = self._recent()
         if recent and _OFF_IT.fullmatch(t):
+            if recent.kind == "file" and t.lower().startswith("undo"):
+                return None  # undo the actual move if it ran, otherwise undo setting the rule
             return self._off([recent])
         m = _WHAT_THEN.fullmatch(t)
         if m and (found := self._for(m["x"])):
@@ -552,6 +558,8 @@ class Reactions:
     @staticmethod
     def _when(r: Rule, past: bool = False) -> str:
         """ "Omar messages you on WhatsApp", or once it has: "Omar messaged you on WhatsApp"."""
+        if r.kind == "file":
+            return f"a new {r.about} arrives in {r.who}"
         who, about = _said_back(r.who), f" {_said_back(r.about)}" if r.about else ""
         s = "ed" if past else "s"
         if r.kind == "whatsapp":
@@ -600,7 +608,7 @@ class Reactions:
             if len(found) > 1 and not re.fullmatch(r"all|everything|all of them", which, re.I):
                 return "data", f"Which one, {self.user}? {self._each(found[:4])}"
             return "data", self._off(found)
-        if kind not in (*KINDS, "message"):
+        if kind == "file" or kind not in (*KINDS, "message"):  # folder rules come only from the user
             raise ActionError("I didn't catch what to wait for.")
         if self.jobs.on is not None:
             raise ActionError("That's one of my own jobs already, so I haven't set another.")
@@ -613,6 +621,8 @@ class Reactions:
     def add(self, e: Event, do: str, each: bool = False) -> tuple[str, str]:
         from .commands import classify
 
+        if e.kind == "file":
+            raise ActionError("Please set a folder rule here on the computer.")
         if len(self.rules) >= MOST:
             raise ActionError(f"I'm waiting for {MOST} things already. Tell me one to forget first.")
         r = Rule(uuid.uuid4().hex[:8], e.kind, do, self.now().isoformat(timespec="seconds"), e.who, e.about, each, theirs=self.own_words())
@@ -878,6 +888,9 @@ class Reactions:
                 self.forget({r.id})
                 self._tell_later(f"I've waited three months for this, {self.user}, and it hasn't come, so I've let it go: when {self._when(r)}, {self._what(r)}.")
         self._settle()
+        if self.folders:
+            for r in self._of("file"):
+                self.folders.poll(r)
         if self._of("download"):
             self._look_at_downloads()
         if self._of("opens", "closes") and self.clock() - self._looked >= WINDOWS_EVERY:
@@ -1068,6 +1081,8 @@ class Reactions:
     # ---------- doing it ----------
     def _fire(self, r: Rule, lead: str = ""):
         """It has happened. lead: what he says of it as he starts, which isn't kept."""
+        if r.kind == "file":  # a filename must never become a request to the planner
+            return
         now, because = self.now(), _cap(self._when(r, past=True))
         lead = lead or f"{because}, {self.user}."
         with self._lock:

@@ -28,6 +28,7 @@ from .halfway import changed_mind
 from .hud.stage import DISPLAY_RULES, party_request, split_card
 from .interpreter import original
 from .last_moment import make_last_moment
+from . import follow_step
 from .personality import ENDINGS, instant_answer, pick, weather_day, weather_place
 from .request_words import sentence
 from .recovery import Recovery
@@ -41,6 +42,7 @@ _MEMORY_MODELS = {"claude": {"model": "sonnet"}, "prefer": "claude"}  # for a co
 PERSONA = """You are {name}, a personal AI assistant speaking to {user}. Your manner is that of a
 composed, highly capable British butler-engineer: calm, precise, quietly confident and loyal.
 - Lead with the answer. Be brief and exact, like a briefing, not a chat.
+- For everyday calculations give the result first. Coach only when asked to practise, and respect a request for a hint alone.
 - Address the user as "{user}" occasionally, not in every sentence.
 - Only where it would change what they do next, add one short suggestion or heads-up (a risk,
   a better option), the way a good assistant anticipates needs. Most answers need none.
@@ -270,6 +272,9 @@ class Brain:
                                   services=self.services if claude else None)
             made_actions = actions
         self.actions = actions
+        from .word_edit import Editor
+
+        self.word_edit = Editor(self) if actions else None
         self.reminders = reminders
         if files is _AUTO:
             from .files import make_files
@@ -448,9 +453,11 @@ class Brain:
             actions.leaving = self.leaving
         from .orders import make_orders
         from .spending import make_spending
+        from .spreadsheet import Spreadsheet
 
         self.orders = make_orders(cfg, self.services)  # parcels on their way and subscriptions, from the user's order emails
         self.spending = make_spending(cfg, self)
+        self.spreadsheet = Spreadsheet(self) if actions else None
         if self.briefing:
             self.briefing.orders = self.orders
         if actions:
@@ -528,9 +535,11 @@ class Brain:
         from .scam_check import make_scam_check
 
         self.use_scam_check(make_scam_check(cfg, self.services, weather, getattr(getattr(actions, "pc", None), "_start", None)) if actions else None)  # "is this legit?"
+        from .draw_pictures import Drawings
         from .pictures import make_pictures
 
         self.pictures = make_pictures(cfg, self.services) if actions else None  # "show me pictures of Petra", on his own display
+        self.drawings = Drawings(self) if self.pictures else None
         if self.pictures:
             actions.pictures = self.pictures
             self.pictures.far = lambda: bool(self.away_speaker) and not getattr(self.away_speaker, "computer", False)
@@ -690,7 +699,7 @@ class Brain:
             self.friend_talk = make_friend_talk(cfg, actions, lambda prompt, schema: self.services.ask(route, self.services.choose(route)[0], prompt,
                                                                                                       sandbox="read-only", output_schema=schema, no_tools=True).text, self._weekend)
             if self.friend_talk:
-                self.friend_talk.here = lambda: not (self.away_speaker or self.on_schedule)
+                self.friend_talk.here = lambda: not (self._from_elsewhere() or self.perhaps_not_me or self.always_allow.standing_in)
                 self._swap_tricks()
                 from .friend_plans import make_friend_plans
 
@@ -933,11 +942,17 @@ class Brain:
 
         self.quiz = make_quiz(cfg, notes, recent=lambda: self.history, library=library, papers=self.past_papers.last if self.past_papers else None,
                               tests=TestDates(getattr(actions, "toddle", None), getattr(getattr(self.ias, "dates", None), "toddle", None)))
+        from .mock_exam import MockExam
+
+        self.mock_exam = MockExam(self.quiz, focus, self.photos, cfg.path(cfg.codex.get("workspace", "./workspace"))) if self.quiz else None
         self.palaces = None  # "make me a memory palace on enzymes", walked through and tested in (palace.py)
         if made_ask:
             from .palace import make_palaces
 
             self.use_palaces(make_palaces(cfg, self.services, self.vault, self.quiz))
+        from .flashcards import Flashcards
+
+        self.flashcards = Flashcards(self, cfg.path(cfg.codex.get("workspace", "./workspace"))) if self.quiz else None
         from .exam_season import make_exam_season
 
         self.exam_season = make_exam_season(cfg, self, keep=made_ask)  # a daily revision plan from the exam dates, shifting with marks
@@ -1115,10 +1130,14 @@ class Brain:
         if self.mods:
             self.mods.page = self._page_for_mods
         self.downloads = Downloads(self)
+        from .ask_my_files import FileAnswers
+        from .photo_finder import PhotoFinder
         from .screenshot_brain import Screenshots
         from .versions import Versions
 
+        self.file_answers = FileAnswers(self) if actions else None
         self.screenshots = Screenshots(self)
+        self.photo_finder = PhotoFinder(self)
         self.versions = Versions(self)
         from .backups import Backups
 
@@ -1161,6 +1180,9 @@ class Brain:
         from .screen_share import make_screen_share
 
         self.screen_share = make_screen_share(cfg, self, getattr(getattr(self.whats_open, "eyes", None), "desktop", None))  # "I'm sharing my screen"
+        from .present_with_me import LiveShow
+
+        self.live_show = LiveShow(self)
         from .subtitles import make_subtitles
 
         self.subtitles = make_subtitles(cfg, self)  # what the PC plays, in English under it
@@ -1169,8 +1191,11 @@ class Brain:
         self.room_ears = make_room_ears(cfg, keep=made_ask)  # the doorbell and the user's name, with headphones on
         for background in (self.research, self.legion, self.skills, self.plugins, self.lessons, self.vault_maker, self.maker, self.workshop, self.gadgets, self.podcasts, self.palaces, self.errands, self.replays, self.reels, self.deals, self.new_pc, self.scam_check):
             if background:
+                background.deeds = self.deeds
                 background.did = self.deeds.finished if background is not self.workshop else self._design_done if background is not self.gadgets else self._tool_done
                 background.resets = lambda: self.services.resets_at(CLAUDE)
+        if self.one_jobs:
+            self.one_jobs.deeds = self.deeds
         for looks in (self.research, self.legion, self.deals, self.scam_check):  # these go to whichever of the two is there
             if looks and self.services.web:
                 looks.resets = self.services.web.resets_at
@@ -1191,10 +1216,12 @@ class Brain:
 
         self.use_diary(make_diary(cfg, self, self.services.ask_fn(cfg.raw.get("diary") or {"claude": {"model": "opus", "effort": "low"}, "prefer": "claude"}, "diary") if made_ask else None, keep=made_ask))
         from .cite import make_citer
+        from .collect_sources import Sources
         from .school_bag import make_school_bag
         from .word_count import make_word_count
 
         self.citer = make_citer(cfg, self, keep=made_ask)  # "cite this page"
+        self.sources = Sources(self, keep=made_ask) if self.citer and actions else None
         self.word_count = make_word_count(cfg, self)  # "how many words is this?"
         self.bag = make_school_bag(cfg, actions.toddle if actions else None, keep=made_ask)  # "what do I need for school tomorrow?"
         if self.bag:
@@ -1749,7 +1776,10 @@ class Brain:
         return it.wanted(text, fresh, there), fresh, there
 
     def _page_decision(self, text: str) -> Decision | None:
-        return Decision("ask_page", "a question about the page in front", base=self.ask_page.route) if self._of_a_page(text)[0] else None
+        ask = self._of_a_page(text)[0]
+        if ask and ask.terms:
+            return Decision("small_print", "what you are agreeing to", base=self.ask_page.route)
+        return Decision("ask_page", "a question about the page in front", base=self.ask_page.route) if ask else None
 
     def _about_a_page(self, text: str) -> Reply | None:
         """ "The next one" and "clear the highlights", once he has marked something on a page."""
@@ -1766,7 +1796,8 @@ class Brain:
         if remember:
             self._remember((text, said))
             self.ask_page.said = self.history.last() if self.history else ""
-        return Reply(text=said, spoken=clean_for_speech(said), decision=decision, model="instant", card=self.ask_page.card, details={"local": "ask_page"})
+        return Reply(text=said, spoken=clean_for_speech(said), decision=decision, model="instant", card=self.ask_page.card,
+                     details={"local": "small_print"} if decision.route == "small_print" else {"local": "ask_page"})
 
     def use_shown(self, shown):
         """What the user teaches him by doing it once (shown.py)."""
@@ -3072,7 +3103,10 @@ class Brain:
         from .headsup import idle_seconds
         from .helpers import QUEUES
 
+        from .folder_rules import FolderRules
+
         r = actions.reactions = self.reactions
+        r.folders = FolderRules(self, r)
         chats = lambda: getattr(getattr(self.actions, "messages", None), "chats", None)
         r.alerts, r.mail = lambda: getattr(chats(), "alerts", None), lambda: getattr(self.actions, "mail_alerts", None)
         r.pages, r.marks, r.watch = lambda: self.pages, lambda: getattr(self.actions, "marks", None), lambda: self.on_watch
@@ -3118,6 +3152,8 @@ class Brain:
             return None
         if self.actions.awaiting() and not self.actions.pending.parked:
             return None
+        if self.reactions.folders and (said := self.reactions.folders.handle(text)):
+            return self._did(text, said, "a rule for new files", "folder_rule")
         said = self.reactions.handle(text)
         if not said:
             return None
@@ -3598,6 +3634,8 @@ class Brain:
         """ "Cite this page" (cite.py), "how many words is this?" (word_count.py), "is everything working?" (recovery.py), "what do I need for school tomorrow?" (school_bag.py) and "how are my uni applications going?" (trackers.py). A pipeline with this phrase comes first."""
         if self.quizzing() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
             return None
+        if self.sources and (said := self.sources.handle(text)):
+            return replace(self._did(text, said, "your saved quotes", "collect_sources"), card=self.sources.card)
         said = self.citer.handle(text) if self.citer else None
         if said:
             return self._saved_time(text, said, Decision("instant", "a reference for a page"), {"local": "cite"}, self.citer.card)
@@ -3692,6 +3730,9 @@ class Brain:
         """ "What was I up to this time last year?", "dear diary, ..." (diary.py). A pipeline with this phrase comes first."""
         if not self.diary or self.quizzing() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
             return None
+        if self.diary._question and (self._from_elsewhere() or self.perhaps_not_me or self.actions and self.actions._locked()):
+            self.diary.moved_on(self.diary._question)
+            return self._did(text, "Ask me again at the unlocked computer. I've deleted nothing.", "diary", "diary")
         said = self.diary.handle(text)
         self._pass_on_diary()
         if not said:
@@ -3836,9 +3877,21 @@ class Brain:
         return Reply(text=said, spoken=said, decision=Decision("instant", "nothing was asked"), model="instant", details={"local": "agreed"})
 
     def instant(self, text: str) -> Reply | None:
+        from .present_with_me import minutes
+
+        if self.live_show.on:
+            if not (self.on_schedule or self.away_speaker):
+                self.live_show.hear(text)
+            return Reply("", "", Decision("instant", "PowerPoint show"), "instant", details={"local": "live_show"})
+        if (length := minutes(text)) and not (self.dictation and self.dictation.on) and not (self.pipelines and self.pipelines.match(text)):
+            said = self.live_show.start(length)
+            return Reply(said, said, Decision("instant", "PowerPoint show"), "instant", details={"local": "live_show"})
         self.voice_recording.begin(text)
         mod = self.mods.agreed if self.mods else None
+        deletion = self.diary and self.diary._question
         if reply := self._about_screen_share(text):  # before all else: a "yes" may be to hearing what he kept back
+            if deletion:
+                self.diary.moved_on(deletion)
             if self.screen_share.on and self.voice_recording.state in ("asked", "reading"):
                 self.voice_recording.stop()  # the lines to read are behind the curtain now
             return reply
@@ -3872,6 +3925,8 @@ class Brain:
                     it._offered = None
             if waiting and reply and reply.details.get("local") not in ("confirmation", "repeat", "follow", "display", "phone_remote", "house_party", "guard") and waiting.question not in reply.text:
                 self._talk_went_on(waiting)
+            if deletion:
+                self.diary.moved_on(deletion)
             if episode and reply:
                 self.podcasts.moved_on(episode)
             if palace and reply:
@@ -3915,8 +3970,11 @@ class Brain:
         """A reply that needs no ChatGPT call: a yes/no to Jarvis's last question, an obvious
         PC command, a new note, a built-in answer or a remembered one."""
         from .personality import normalize
+        from . import proof
 
         if not (self.dictation and self.dictation.on):
+            if said := proof.button(self, text):
+                return self._did(text, said, "the job on your display", "deeds")
             name = show.guest(text)
             if name is not None:
                 said = show.refusal(self) or (f"Hello, {name}." if name else "Hello there.")
@@ -3945,10 +4003,17 @@ class Brain:
             return reply
         if self.friend_talk and not (self.dictation and self.dictation.on) and self.friend_talk.answers(text):  # words for a friend, which could sound like anything
             return self._did(text, self._answer_pending(text), "for a friend's Jarvis", "friends")
+        if self._mock_decision(text):
+            return None
         if reply := self._about_handwriting(text):
             return reply
         if self._photo_decision(text, surely=True):
             return self._to_photo(text)
+        if self._can_review_cards():
+            if self.flashcards.starts(text):
+                return None
+            if said := self.flashcards.handle(text):
+                return self._card_reply(text, said, Decision("instant", "reviewing flashcards"), "instant")
         reply = self._about_own_sound(text) or self._about_sound_devices(text)
         if reply:  # before a quiz or a debate, which would take it for an answer
             return reply
@@ -3993,6 +4058,8 @@ class Brain:
             return reply
         if q := self._for_match(text):
             return None if self.match.lookup(q) else self._match_reply(text, q)  # a lookup goes on the answer thread
+        if not (self.dictation and self.dictation.on) and self._sheet_decision(text):
+            return None  # a question for the open table, before receipts and the whiteboard
         if not (self.dictation and self.dictation.on) and (reply := self._about_spending(text)):
             return reply
         if self._pointing(text):
@@ -4027,14 +4094,27 @@ class Brain:
                 return None  # building a world takes a while too, and what is said of it would fit others below
             if not self.quizzing() and not self.noting() and (said := self.screenshots.handle(text)):
                 return replace(self._did(text, said, "your screenshots", "screenshots"), card=self.screenshots.card)
+            if not self.quizzing() and not self.noting() and (said := self.photo_finder.handle(text)):
+                return self._did("(local photo search)", said, "your photos", "photo_finder")
             if reply := self._about_new_pc(text):
                 return reply
+            if self.word_edit:
+                said = self.word_edit.handle(text)
+                if said or self.word_edit.waiting:
+                    if self.word_edit.waiting:
+                        self.actions.moved_on()  # a later yes cannot send an older draft
+                    self.actions.trace, self.actions.heard = [], text
+                    return self._did(text, said, "editing in Word", "word_edit") if said else None
             if self.tab_cleaner and (said := self.tab_cleaner.handle(text)):
                 return self._did(text, said, "your browser tabs", "tab_cleaner")
             if reply := self._about_game_server(text) or self._about_mods(text) or self._about_game_tuning(text):
                 return reply
             if self.privacy and (said := self.privacy.handle(text)):
                 return self._did(text, said, "who may use your camera and microphone", "privacy_sweep")
+            from . import unsubscribe
+
+            if said := unsubscribe.handle(self, text):
+                return self._did(text, said, "newsletters you never read", "unsubscribe")
             if reply := self._about_busy(text):
                 return reply
             if self.wifi and (said := self.wifi.handle(text)):
@@ -4045,6 +4125,8 @@ class Brain:
                 return self._did(text, said, "what changed on your PC", "what_changed")
             if reply := self._about_apps(text):
                 return reply
+            if self.actions and self.phone and (said := self.phone.files.handle(self, text)):
+                return self._did(text, said, "a file for your phone", "phone_files")
             reply = self._about_group_projects(text)
             if reply:
                 return reply
@@ -4052,6 +4134,8 @@ class Brain:
                 self.actions.moved_on()
                 self.actions.trace, self.actions.heard = [], text
                 return None  # finding someone to write to, or ideas for the jobs, takes a while, so he says something first (see _act)
+            if self.drawings and (said := self.drawings.handle(text)):
+                return self._did(text, said, "a picture of your own", "draw_pictures")
             reply = self._about_corrections(text) or self._about_taste(text) or self._about_what_i_know(text) or self._about_his_style(text) or self._about_mood(text) or self._about_my_voice(text) or self._about_update_reminders(text) or self._about_fixes(text) or self._about_always(text) or self._about_habits(text) or self._about_friends(text) or self._about_the_other_computer(text) or self._about_broken(text) or self._about_subtitles(text) or self._about_missed(text) or self._about_rewind(text) or self._about_reels(text) or self._about_past_papers(text) or self._about_exam_season(text) or self._about_palace(text) or self._about_podcast(text) or self._about_deals(text) or self._about_scam_checks(text) or self._about_vault_maker(text) or self._about_dreams(text) or self._about_lab(text) or self._about_gadgets(text) or self._about_workshop(text) or self._about_making(text) or self._about_discord_call(text) or self._about_between(text) or self._about_lessons(text) or self._about_copied(text) or self._about_my_notes(text) or self._about_diary(text) or self._about_reading(text) or self._about_had_open(text)
             if reply:
                 return reply
@@ -4194,7 +4278,9 @@ class Brain:
         self.guide.moved_on()
         for kind, it in (("photo", self.photos if self.phone else None), ("sketch", self.sketches if self.phone else None), ("vision", self.vision if self.phone else None), ("scan", self.scan if self.phone else None), ("phone", self.phone), ("phone_alerts", self.phone and self.phone.alerts)):
             waiting = self.actions and self.actions.pending
-            said = it.handle(text) if it else None
+            if not it:
+                continue
+            said = it.handle(text, self._phone_fix) if kind == "phone" else it.handle(text)
             if said:
                 if self.actions and self.actions.pending is waiting:  # not a question of its own ("Shall I install it?")
                     self.actions.moved_on()
@@ -4368,6 +4454,9 @@ class Brain:
                 reply = self._pipeline(text)
                 if reply:
                     return reply
+            if self.files and (said := self.file_answers.handle(text)):
+                self.files.moved_on()
+                return self._did(text, said, "inside your files", "ask_my_files")
             said = self.vault.handle(text, self.history) if self.vault else None
             if said:
                 self.actions.moved_on()
@@ -4389,6 +4478,13 @@ class Brain:
                 return brief
             if self._corrected(text) and self.actions.would(text):
                 return None  # the planner knows of the correction (see actions_decision)
+            if (n := follow_step.number(text)) and not self.actions.awaiting() and not self._mid_something() and not self.walk.on:
+                before = self._before_this()
+                if not before or not before[-1][1] or before[-1] != self.history[-1] or follow_step.from_material(before[-1][0]):
+                    return self._did(text, "Which instructions do you mean?", "asked about the step", "confirmation")
+                opening = follow_step.opening(n, before)
+                if opening and (said := self.actions.quick(opening)):
+                    return self._did(text, said, "opened the app for that step", "quick_command")
             said = self.actions.quick(text)
             if said:
                 return self._did(text, said, "done on this PC", "quick_command")
@@ -4514,6 +4610,8 @@ class Brain:
 
     def command(self, text: str, far: bool = False) -> str | None:
         """The control phrase in text (see commands.py): quit, end, stop or None. far: from the other computer."""
+        if self.live_show.on:
+            return None  # only the show can take a command
         if self.clean_slate and not (self.dictation and self.dictation.on):
             self.clean_slate.heard(text)
         if self.walk and self.walk.ends(text) and not (self.away_speaker or far):
@@ -4657,6 +4755,17 @@ class Brain:
             said = f"{said} {self.pipelines.announce()}".strip()
         return self._did(text, said, f"pipeline: {p.name}", "pipeline")
 
+    def _phone_fix(self, question, run):
+        def here():
+            return not self.away_speaker and not self.on_schedule and not (self.actions and self.actions._locked())
+
+        at_pc = "Please ask me at this computer to fix the phone connection."
+        if not here():
+            return at_pc
+        if not self.actions:
+            return "Computer actions are off. Turn them on in my settings to let me fix the connection."
+        return self.actions._ask(question, lambda: run() if here() else at_pc, themselves=True)
+
     def _about_power(self, text: str) -> Reply | None:
         """ "Shut down the PC in half an hour", "cancel the shutdown". A pipeline with this phrase comes first."""
         from .actions import Plan
@@ -4737,8 +4846,13 @@ class Brain:
 
     def _about_errands(self, text: str) -> Reply | None:
         """ "How's the job going?", "how did it go?", "stop the job", with no model (errands.py)."""
-        if not self.errands or self.quizzing() or self.actions.awaiting() and not self.actions.pending.parked and self.confirms(text):
+        if not self.actions or self.quizzing() or self.actions.awaiting() and not self.actions.pending.parked and self.confirms(text):
             return None
+        if not self.errands:  # messages can still wait for a yes without Claude
+            from .errands import pending_question
+
+            said = pending_question(self.actions, text)
+            return self._did(text, said, "a waiting question", "confirmation") if said else None
         said = self.errands.handle(text)
         return self._errand_reply(text, said) if said else None
 
@@ -5049,6 +5163,20 @@ class Brain:
         self.history.append((text, spoken))
         return Reply(text=said, spoken=spoken, decision=decision, model=model, card=self.ias.card, details={"local": "ia"})
 
+    def _sheet_decision(self, text):
+        if self.spreadsheet and self.actions_route in self.cfg.routes and self.spreadsheet.wants(text):
+            return Decision("spreadsheet", "your open Excel table", base=self.cfg.routes[self.actions_route])
+
+    def _sheet_answer(self, text, decision):
+        chosen = self.chosen(decision)
+
+        def ask(prompt, schema):
+            return self.services.ask(decision.base, chosen, prompt, sandbox="read-only", no_tools=True, personalize=False, output_schema=schema).text
+
+        said = self.spreadsheet.handle(text, ask)
+        self.history.append((text, "I checked the Excel request."))  # no cell contents in later prompts
+        return Reply(text=said, spoken=clean_for_speech(said), decision=decision, model=chosen.model, details={"local": "spreadsheet"})
+
     def _ia_decision(self, text: str) -> Decision | None:
         return Decision("ia", "reading your IA", base=self.ias.route) if self.ias and self.ias.wanted(text) else None
 
@@ -5073,11 +5201,55 @@ class Brain:
         """The same, unless what was said is being done in the middle of it, as something else ("subtitles off" while practising Spanish)."""
         return self.quizzing() and not any(it and it.aside for it in (self.quiz, self.debate, self.coach and self.coach.questions, self.partner))
 
+    def _can_review_cards(self):
+        return self.flashcards and self.quiz and not self.noting() and not (self.dictation and self.dictation.on) and not self._mid_answer()
+
+    def _card_decision(self, text):
+        if self._can_review_cards() and self.flashcards.starts(text):
+            return Decision("flashcards", "making flashcards", base=self.quiz.route)
+
+    def _make_cards(self, text, decision):
+        used = self.chosen(decision)
+
+        def ask(prompt, schema):
+            nonlocal used
+            got = self.services.ask(decision.base, used, prompt, asked=decision.service, sandbox="read-only", no_tools=True, personalize=False, output_schema=schema)
+            used = got.route
+            return got.text
+
+        said = self.flashcards.make(text, ask)
+        return self._card_reply(text, said, decision, used.model)
+
+    def _card_reply(self, text, said, decision, model):
+        if self.actions:
+            self.actions.moved_on()
+        self.history.append((text, said))
+        self.flashcards.last = self.history.last() if self.history else ""
+        return Reply(said, clean_for_speech(said), decision, model, card=self.flashcards.card, details={"local": "flashcards"})
+
     def _quiz_turn(self, text: str) -> bool:
         """False while something else Jarvis asked ("Shall I send it?") is what a reply would answer."""
         waiting = (self.actions and self.actions.awaiting() and not self.actions.pending.parked) or \
             (self.files and self.files.waiting())
         return self.quiz.starts(text) or not (waiting or self._still_asking())
+
+    def _mock_decision(self, text):
+        if self.mock_exam and self.quiz and (why := self.mock_exam.wants(text)) and not self.noting() and not (self.dictation and self.dictation.on):
+            return Decision("mock_exam", why, base=self.quiz.route)
+
+    def _mock_reply(self, text, decision):
+        used = self.chosen(decision)
+
+        def ask(prompt, schema, images=()):
+            nonlocal used
+            got = self.services.ask(decision.base, used, prompt, asked=decision.service, sandbox="read-only", no_tools=True, personalize=False,
+                                    images=list(images), output_schema=schema)
+            used = got.route
+            return got.text
+
+        said = self.mock_exam.answer(text, ask)
+        self.history.append((text, said))
+        return Reply(said, clean_for_speech(said), decision, used.model, card=self.mock_exam.card, details={"local": "mock_exam"})
 
     def _quiz_decision(self, text: str) -> Decision | None:
         why = self.quiz.wants(text) if self.quiz and self._quiz_turn(text) else ""
@@ -5687,6 +5859,7 @@ class Brain:
         from .handwriting import CHANGE as REDO, TYPE
         from .photo import ASK, CHANGE, DIARY, EVENTS, PAPER, Newer, about_photo, quick, split_marks
         from .vision import Tags, about_question, without_tags
+        from . import small_print
 
         live = self.photos.live and self.vision
         if live:
@@ -5701,6 +5874,12 @@ class Brain:
                 return self._dates_from_photo(text, decision)
             if not decision.reason.startswith(ASK):
                 return self._marked_paper(text, decision)
+            if self.ask_page and small_print.wanted(text):
+                with self.photos.shots() as shots:
+                    said, card, marks = self.photos.unless_newer(lambda _: small_print.photos(self.ask_page.ask, shots))
+                self.photos.answered(text, marks if len(shots) == 1 else [])
+                self.history.append((text, said))
+                return Reply(text=said, spoken=said, decision=decision, model="instant", card=card, details={"local": "small_print"})
             marked = self.past_papers.about() if self.past_papers else ""
             route, chosen = decision.base, self.chosen(decision)
             if quick(text) and not live:
@@ -6195,6 +6374,8 @@ class Brain:
 
     def _about_selection(self, text: str) -> Decision | None:
         """The route for a request about highlighted text: how hard the job is decides, not what the text says."""
+        if self.word_edit and self.word_edit.wants(text):
+            return Decision("writing" if "writing" in self.cfg.routes else self.fallback_decision().route, "editing in Word")
         job = self.selection.wanted(text) if self.selection else None
         if not job:
             return None
@@ -6204,9 +6385,15 @@ class Brain:
     def route(self, text: str) -> Decision:
         if self._for_match(text):
             return self._match_route()
+        if sheet := self._sheet_decision(text):
+            return sheet
+        if mock := self._mock_decision(text):
+            return mock
         photo = self._sketch_decision(text) or self._photo_decision(text)
         if photo:
             return photo
+        if cards := self._card_decision(text):
+            return cards
         council = self._council_decision(text) or self._character_decision(text)
         if council:
             return council
@@ -6316,6 +6503,8 @@ class Brain:
                          "Never tell the user how to ask for it, and never say you can't. Don't use [[do]] for a question you "
                          "can answer or for small talk.")
             parts.append(abilities.for_answers(self.guide))
+            if follow_step.number(text):
+                parts.append(follow_step.GUIDANCE)
             if self.actions.awaiting():
                 p = self.actions.pending
                 waiting = (f"It has not been sent yet. {p.about}" if p.about else  # a message to a Claude project
@@ -6462,6 +6651,8 @@ class Brain:
         """Whether this route's answer can be spoken while it is still being written.
         Not for PC actions (a JSON plan), routes that may run tools (their text can include
         progress notes), or emails whose sign-off gets corrected after the fact."""
+        if decision.reason.startswith("editing in Word"):
+            return False
         if decision.route == "match" or not self.services.can_stream(self.chosen(decision)):
             return False
         if self.screen_share and self.screen_share.on and not self.screen_share.ears and not self.away_speaker:
@@ -6529,12 +6720,23 @@ class Brain:
 
     def _answer(self, text: str, decision: Decision | None, on_text, remember: bool) -> Reply:
         decision = decision or self.route(text)
-        if remember and self.actions and self.actions.awaiting() and decision.route in ("quiz", "match", "debate", "presenting", "council", "character"):
+        if remember and self.actions and self.actions.awaiting() and decision.route in ("quiz", "mock_exam", "match", "debate", "presenting", "council", "character"):
             self._talk_went_on(self.actions.pending)  # a quiz, say, asks questions of its own
+        if decision.reason.startswith("editing in Word"):
+            said, got = self.word_edit.rewrite(self.word_edit.waiting, decision) if remember and self.word_edit.wants(text) else ("I left Word alone.", None)
+            if remember:
+                self.history.append((text, said))
+            return Reply(said, said, decision, got.route.model if got else "instant", details={**(_who(got) if got else {}), "local": "word_edit"})
         if decision.route == "match":
             return self._match_reply(text, self._for_match(text))
+        if decision.route == "spreadsheet":
+            return self._sheet_answer(text, decision)
+        if decision.route == "mock_exam":
+            return self._mock_reply(text, decision)
         if decision.route == "ia":
             return self._read_ia(text, decision)
+        if decision.route == "flashcards":
+            return self._make_cards(text, decision)
         if self.coach and decision.base is self.coach.route:
             return self._review(text, decision)
         if decision.route == "partner":
@@ -6560,6 +6762,15 @@ class Brain:
         if decision.route == "scam_check":
             ask = self._of_a_scam(text)
             return self._told_of_a_scam(text, self.scam_check.answer(ask) if ask else f"I can't see that any more, {self.cfg.raw.get('user_name', 'sir')}.", decision, remember)
+        if decision.route == "small_print":
+            from .small_print import in_front
+
+            ask, *_ = self._of_a_page(text)
+            if not ask or not ask.terms:
+                said = "I'm not a lawyer. I can't read that agreement here."
+                return Reply(text=said, spoken=said, decision=decision, model="instant", details={"local": "small_print"})
+            said, self.ask_page.card = in_front(self.ask_page, self.file_jobs, self.screen_help, text)
+            return self._told_of_a_page(text, said, decision, remember)
         if decision.route == "ask_page":
             ask, *_ = self._of_a_page(text)
             return self._told_of_a_page(text, self.ask_page.answer(ask) if ask else f"I can't see that page any more, {self.cfg.raw.get('user_name', 'sir')}.", decision, remember)
@@ -6858,9 +7069,15 @@ class Brain:
         """The route when it's clear without asking the router model, else None."""
         if self._for_match(text):
             return self._match_route()
+        if sheet := self._sheet_decision(text):
+            return sheet
+        if mock := self._mock_decision(text):
+            return mock
         photo = self._sketch_decision(text) or self._photo_decision(text)
         if photo:
             return photo
+        if cards := self._card_decision(text):
+            return cards
         council = self._council_decision(text) or self._character_decision(text)
         if council:
             return council
@@ -6972,6 +7189,8 @@ class Brain:
             prompt = f"{prompt}\n\n{ASIDE.format(where=', which goes in say, with no actions,')}"
         if self.added:
             prompt = f"{prompt}\n\n{ADDED.format(more=self.added)}"
+        if not progress and follow_step.number(request):
+            prompt = f"{prompt}\n\n{follow_step.GUIDANCE}"
         if self._not_that:
             prompt = f"{prompt}\n\n{abilities.NOT_THAT.format(own=abilities.OWN, words=self._not_that)}"
         if self.cast.about_plans():
@@ -7016,7 +7235,13 @@ class Brain:
         the user's logs four in ten of these were jobs, and those were the slowest thing he did.)"""
         said = re.sub(r"^(?:(?:hey|ok|okay)\s+)?jarvis[,.!]?\s*", "", text.strip().lower())
         after_a_job = bool(self._job_said and self.history and self._job_said == self.history[-1][0])
-        return (after_a_job or len(said.split()) >= JOB_WORDS) and not QUESTION.match(said) and not _JUST_TALK.fullmatch(said)
+        if (not after_a_job and len(said.split()) < JOB_WORDS) or QUESTION.match(said) or _JUST_TALK.fullmatch(said):
+            return False
+        # "Could you explain ..." is still a question. Don't start a PC plan beside the answer.
+        from .actions.runner import plain
+
+        question = plain(said).lower()
+        return not QUESTION.match(question) and not question.startswith("explain ")
 
     def _ask_for_plan(self, prompt: str, decision: Decision, route: Route, request: str = ""):
         """The model's plan, and whether it was started ahead. That one is used only if it was asked just this."""

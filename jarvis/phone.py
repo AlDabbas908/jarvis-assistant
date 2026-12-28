@@ -43,14 +43,15 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from .holo_table import angle
-from .hud import STATIC, TYPES
+from .hud import STATIC, TYPES, PageServer
 from .personality import normalize
 from .phone_alerts import PhoneAlerts
 from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind
+from .phone_outbox import Outbox
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
+from .phone_files import PhoneFiles
 from .phone_watch import FILE as WATCH_SHORTCUT, NAME as WATCH_NAME, Watch
 from .photo import MOST_PHOTOS, PhotoError
-from .qr import qr
 from .voice_out import StreamingSpeaker
 
 PORT = 7788                      # on this computer only
@@ -63,8 +64,9 @@ MOST_TEXT = 4000
 MOST_PHOTO = 40_000_000          # characters of a request with photos in it, up to a dozen. Only a phone that is let in may send that much
 LOOK_AGAIN = 300                 # seconds between looks at whether Tailscale still passes the page on
 NEAR = 20.0                      # seconds an open page waits for news before it asks again
+TURN_WAIT = 120.0  # maximum age of a request still waiting to start
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
-PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/mic.js": "phone/mic.js",
+PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/outbox.js": "phone/outbox.js", "/mic.js": "phone/mic.js",
          "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/scan.js": "phone/scan.js", "/scan.css": "phone/scan.css", "/remote.js": "phone/remote.js", "/remote.css": "phone/remote.css", "/party.js": "phone/party.js", "/party.css": "phone/party.css", "/solid.js": "solid.js",
          "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/track.js": "phone/track.js", "/vision.js": "phone/vision.js", "/vision.css": "phone/vision.css", "/friday.js": "friday.js", "/own.js": "own.js", "/saira.woff2": "saira.woff2"}
 GUARD = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
@@ -81,6 +83,11 @@ _CONNECT = re.compile(rf"(?:please )?(?:connect|pair|link|add|set up|hook up)(?:
                       rf"(?:(?:please|can you|could you|will you|help me(?: to)?|i want to|i need to|i'd like to|let's|how do i|how can i) )*(?:(?:do|start|begin)(?: with)? )?(?:the first step (?:of|in|to|for) )?"
                       rf"(?:(?:connect|pair|link|set up|hook up)|(?:connecting|pairing|linking|setting up)) {_MY}?{_PHONE}(?: (?:to|with) (?:you|yourself|jarvis))?(?: for me)?(?: please)?|"
                       rf"(?:(?:please|can you|could you|help me(?: to)?|how do i) )*(?:set up|connect|link) (?:my )?tailscale(?: (?:on|with|to|for) {_MY}?{_PHONE})?(?: for me)?(?: please)?")
+_TROUBLE = re.compile(rf"(?:(?:help|please|why|how come|still) )*(?:(?:my |the )?{_PHONE} (?:still )?"
+                      rf"(?:won't|wont|will not|can't|cant|cannot|doesn't|doesnt|does not|fails to|isn't|is not) (?:connect|connecting|pair|pairing|reach you)|"
+                      rf"(?:i (?:can't|cant|cannot)|i'm having trouble) (?:connect|connecting|pair|pairing) (?:my |the )?{_PHONE}|"
+                      rf"(?:won't|doesn't|can't) my {_PHONE} (?:connect|pair)|(?:fix|troubleshoot|check) (?:my |the )?{_PHONE} connection)"
+                      rf"(?: to (?:you|jarvis))?(?: again| please)?")
 _DISCONNECT = re.compile(rf"(?:please )?(?:disconnect|unpair|unlink|forget|remove|block|lock out|kick (?:off|out)) (?:my |the |all |every |all my |my old |my lost )*{_PHONE}s?(?: please)?|"
                          rf"(?:please )?(?:disconnect|unpair|unlink|lock out) (?:my )?{_PHONE} and (?:my )?{_PHONE}(?: please)?|"
                          rf"(?:i(?:'ve| have)? lost|someone (?:stole|has|took)) my {_PHONE}|my {_PHONE} (?:was|got|is|has been|'s been) (?:stolen|lost)")
@@ -156,12 +163,24 @@ class Tailscale:
             raise PhoneError("Tailscale didn't answer on this computer. Open it, then ask me again.")
         return got
 
-    def me(self) -> tuple[str, str]:
-        """(this computer's name in the private network, the account it is signed in with)"""
-        s = self._json("status", "--json")
+    def status(self) -> dict:
+        return self._json("status", "--json")
+
+    def turn_on(self):
+        # Never reset the user's options or follow a sign-in URL on their behalf.
+        self._run("up", timeout=8)
+
+    @staticmethod
+    def identity(s: dict) -> tuple[str, str]:
         mine = s.get("Self") or {}
         name = str(mine.get("DNSName") or "").rstrip(".").lower()
         login = str(((s.get("User") or {}).get(str(mine.get("UserID"))) or {}).get("LoginName") or "").lower()
+        return name, login
+
+    def me(self, status=None) -> tuple[str, str]:
+        """(this computer's name in the private network, the account it is signed in with)"""
+        s = self.status() if status is None else status
+        name, login = self.identity(s)
         if s.get("BackendState") == "NeedsLogin":
             raise PhoneError("Tailscale is signed out on this computer. Open it and sign in with the account that's on your phone, then ask me again.")
         if s.get("BackendState") == "NeedsMachineAuth":
@@ -170,17 +189,23 @@ class Tailscale:
             raise PhoneError("Tailscale is switched off or signed out on this computer. Turn it on, then ask me again.")
         return name, login
 
-    def phones_on(self) -> bool | None:
-        """Whether a phone or iPad of the user's own account is in the private network and switched on. None when Tailscale doesn't say."""
-        s = self._json("status", "--json")
+    @staticmethod
+    def mobiles(s: dict) -> list | None:
+        """Only this user's devices. Tailscale may leave the list out, or report an iPad as iOS too."""
         peers, mine = s.get("Peer"), (s.get("Self") or {}).get("UserID")
-        if not isinstance(peers, dict):
+        if not isinstance(peers, dict) or mine is None:
             return None
-        return any(p.get("Online") for p in peers.values() if isinstance(p, dict) and p.get("UserID") == mine and p.get("OS") in _OWN_PHONES)
+        return [p for p in peers.values() if isinstance(p, dict) and p.get("UserID") == mine and p.get("OS") in _OWN_PHONES]
 
-    def names_on(self) -> bool:
+    def phones_on(self, status=None) -> bool | None:
+        """Whether a phone or iPad of the user's own account is in the private network and switched on. None when Tailscale doesn't say."""
+        devices = self.mobiles(self.status() if status is None else status)
+        return None if devices is None else any(p.get("Online") is True for p in devices)
+
+    def names_on(self, status=None) -> bool:
         """Whether computers in the private network can be opened by name, as the phone does. True when Tailscale doesn't say."""
-        return (self._json("status", "--json").get("CurrentTailnet") or {}).get("MagicDNSEnabled") is not False
+        s = self.status() if status is None else status
+        return (s.get("CurrentTailnet") or {}).get("MagicDNSEnabled") is not False
 
     def serve(self, name: str, local: int) -> int:
         """Pass the phone's page on, to the private network only. Returns the port it is on there."""
@@ -190,26 +215,28 @@ class Tailscale:
             port, there = self._free(name, local)
             if code or not there:
                 link = re.search(r"https://login\.tailscale\.com/\S+", out)
-                raise PhoneError("Tailscale wants you to allow one thing first. It's on my display." if link else "Tailscale wouldn't let me set that up. What it said is on my display.",
-                                 f"1. Open this in your browser and allow it: {link[0]}\n2. Say “connect my phone” again" if link else out.strip()[:600])
+                if link:
+                    raise PhoneError("Allow private access in Tailscale using the link on my display.", f"Allow private access at {link[0]}")
+                raise PhoneError("Tailscale couldn't share my private page. Check Tailscale on this computer.")
         return port
 
     def _free(self, name: str, local: int) -> tuple[int, bool]:
         """The port to use there, and whether it is passed on to us already."""
         s = self._json("serve", "status", "--json")
-        web, public = s.get("Web") or {}, s.get("AllowFunnel") or {}
+        web, public, tcp = s.get("Web") or {}, s.get("AllowFunnel") or {}, s.get("TCP") or {}
         free = None
         for port in OUTSIDE:
             at = f"{name}:{port}"
-            to = [h.get("Proxy") for h in ((web.get(at) or {}).get("Handlers") or {}).values()]
+            handlers = (web.get(at) or {}).get("Handlers") or {}
             if public.get(at):
                 continue
-            if to == [f"http://127.0.0.1:{local}"]:
+            https = (tcp.get(str(port)) or {}).get("HTTPS")
+            if https and list(handlers) == ["/"] and handlers["/"].get("Proxy") == f"http://127.0.0.1:{local}":
                 return port, True
-            if not to and str(port) not in (s.get("TCP") or {}) and free is None:
+            if at not in web and str(port) not in tcp and free is None:
                 free = port
         if free is None:
-            raise PhoneError("Everything I could use in Tailscale is taken by something else on this computer.")
+            raise PhoneError("All my private Tailscale ports are in use. Ask whoever manages this computer to free one of ports 7443 to 7445.")
         return free, False
 
     def stop(self, port: int):
@@ -290,7 +317,7 @@ def _print_of(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-class Line(ThreadingHTTPServer):
+class Line(PageServer):
     """Nothing else may share the port. Windows would let it, unless told not to."""
     allow_reuse_address, allow_reuse_port = os.name != "nt", False
     # The page asks for all its files at once, and Windows refuses whoever doesn't fit in the queue, which is 5 unless told otherwise (see hud.Server).
@@ -331,11 +358,13 @@ class Phone:
         self.phones: list[dict] = []
         self.said: list[dict] = []            # the conversation lately, for a phone that comes back to it
         self._n = int(time.time())            # so a phone that knew the last Jarvis takes this one's lines for new
+        self._checking = None  # the device on the current connection card, for “check again”
         self._list_asked = float("-inf")      # when "what's left to set up on my phone" was asked
         self._codes: dict[str, tuple[float, str]] = {}  # fingerprint of a code: (until when, the fingerprint of the phone it is for again, or "")
         self._tries = 0
         self._lock = threading.RLock()
         self._turn = threading.Lock()
+        self._waiting: dict[queue.Queue, str] = {}  # replies waiting for a turn, by the phone that asked
         self.pause = time.sleep
         self._kept_up = False                # whether a thread sees to it that Tailscale passes the page on
         self._setting = threading.Lock()     # held while Tailscale is being told something
@@ -353,6 +382,8 @@ class Phone:
         self.button = PhoneButton(self)       # one press on the iPhone, through Apple's Shortcuts
         self.car = Car(self)                  # "Hey Siri, talk to Jarvis", in CarPlay
         self.watch = Watch(self)              # "Hey Siri, ask Jarvis", on an Apple Watch
+        self.files = PhoneFiles(self)
+        self.outbox = Outbox(self)
         self._load()
 
     # ---------- what is kept ----------
@@ -375,16 +406,24 @@ class Phone:
         os.replace(new, self.file)
 
     # ---------- asked ----------
-    def handle(self, text: str) -> str | None:
+    def handle(self, text: str, confirm=None) -> str | None:
         """What to say to "connect my phone", "disconnect my phone" or "is my phone connected?". None if it is none of these."""
-        t = normalize(text)
-        if _CONNECT.fullmatch(t):
-            return self.connect(meant(t) or "phone")
+        t = normalize(text.replace("’", "'"))
+        trouble = _TROUBLE.fullmatch(t)
+        if _CONNECT.fullmatch(t) or trouble:
+            return self.connect(meant(t) or "phone", confirm=confirm, trouble=bool(trouble))
+        if t in ("check again", "check it again") and self._checking and self.stage and (self.stage.card or {}).get("key") == "phone":
+            what, until = self._checking
+            if self.clock() < until:
+                return self.connect(what, confirm=confirm, trouble=True)
+        if t == "how does my phone outbox work":
+            return ("Open my paired page once online. When the computer is off, type there. It waits on that phone until I'm back. "
+                    "Tap Delete to drop it. I ask again for actions and after ten minutes.")
         if _DISCONNECT.fullmatch(t):
             return self.disconnect("" if meant(t) == "phone" and re.search(r"\b(?:all|every)\b", t) else meant(t))
         if _STATUS.fullmatch(t):
             return self.status("" if re.match(r"which|what|who|(?:is|are) any", t) else meant(t))
-        if _LEFT.fullmatch(normalize(text.replace("’", "'"))):
+        if _LEFT.fullmatch(t):
             return self.left(meant(t) or "phone")
         return self.button.handle(text) or self.car.handle(text) or self.watch.handle(text)
 
@@ -436,43 +475,16 @@ class Phone:
         listed = " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
         return f"Still to do on your {what}, {self.user}: {listed}. Open me on it, and they're listed there. {unseen}".strip()
 
-    def connect(self, what: str = "phone") -> str:
-        if self.answer is None:
-            return f"I can't take calls from {'an' if what == 'iPad' else 'a'} {what} the way I was started, {self.user}."
-        try:
-            with self._setting:
-                self._set_up()
-        except PhoneError as e:
-            offer = self.install and e.app and self.install(e.app, f"For that I need {e.app} on this computer. It's free, and keeps me private to you.",
-                                                            f"Sign in to it there, and get it on your {what} too, with the same account. Then say “connect my {what}” again.")
-            if offer:
-                return offer
-            if e.steps and self.stage:
-                self.stage.put_up(f"Your {what}", e.steps.replace("your phone", f"your {what}").replace("my phone", f"my {what}"))
-            return f"{e}"
-        code, unseen = self.new_code(), self.unseen(what)
-        link = f"https://{self.host}:{self.port}"
-        if self.stage:
-            self.stage.put_up(f"Your {what}", f"1. {unseen or f'Turn on Tailscale on your {what}, signed in as {self.login}'}\n2. Point its camera at this and open the link\n\n"
-                              f"I can be reached there while this computer is on and awake. If it goes to sleep, so do I.\n\n"
-                              f"Or go to {link} and type **{code[:5]} {code[5:]}**. It works once, for ten minutes.",
-                              kind="phone", qr=qr(f"{link}/?pair={code}"), key="phone", private=True)
-            if unseen:
-                return f"I can't see your {what} in Tailscale yet, {self.user}. Switch Tailscale on there, then point its camera at the code on my display."
-            return f"Turn on Tailscale on your {what}, {self.user}, then point its camera at the code on my display."
-        print(f"Phone: open {link}/?pair={code}")
-        return f"Turn on Tailscale on your {what}, {self.user}, then open the link in my window."
+    def connect(self, what: str = "phone", *, confirm=None, trouble=False) -> str:
+        from .phone_doctor import Check
 
-    def _set_up(self):
-        host, login = self.net.me()
+        return Check(self, what, confirm, trouble).run()
+
+    def _set_up(self, host: str, login: str):
         with self._lock:
             if self.phones and (host, login) != (self.host, self.login):
-                self.phones = []  # another account, or another name: what was let in before is not known here
+                self.phones = []  # a fresh setup on another account can't keep the old permissions
             self.host, self.login = host, login
-        if not self.net.names_on():
-            raise PhoneError("Your phone couldn't find this computer by name, because MagicDNS is off in your Tailscale. Turn it on, then ask me again. "
-                             "The steps are on my display.",
-                             "1. Open login.tailscale.com/admin/dns\n2. Under MagicDNS, press Enable\n3. Say: connect my phone")
         self.listen()
         self.port = self.net.serve(host, self.local)
         self._save()
@@ -481,6 +493,7 @@ class Phone:
     def disconnect(self, what: str = "") -> str:
         """what: only the phones ("phone") or only the iPads ("iPad", "tablet"). Every one of them without it."""
         with self._lock:
+            self._checking = None
             out, port = _of(self.phones, what), self.port
             self.phones, self._codes = [p for p in self.phones if p not in out], {}  # the codes too: one may be for what is locked out
             left = _listed(self.phones)
@@ -558,7 +571,8 @@ class Phone:
             word = device if device in PADS else "phone"
             self.did(f"let your {device} reach me", why=f"say “disconnect my {word}” for that")
             if self.stage and (self.stage.card or {}).get("kind") == "phone":
-                self.stage.put_up(f"Your {word}", f"Your {device} is connected. Say “disconnect my {word}” if you ever lose it.", key="phone")
+                self._checking = (word, self.clock() + CODE_SECONDS)
+                self.stage.put_up(f"Your {word}", f'Your {device} is paired. Say “check again” to check the page.\n\nSay “disconnect my {word}” if you ever lose it.', key="phone", private=True)
             threading.Thread(target=self.announce, args=(f"Your {device} is connected, {self.user}.",), daemon=True).start()
         return key
 
@@ -568,11 +582,15 @@ class Phone:
 
     bytes_of = staticmethod(base64.b64decode)
 
+    def _page(self, mark: str) -> str:
+        """A shortcut belongs to the phone that set it up."""
+        return next((p["button"] for p in self.phones if p["key"] == mark and p.get("button")), mark)
+
     def in_use(self, key: str):
         """This phone is the one in their hand: it goes last, where the alerts look first."""
         mark = _print_of(key)
         with self._lock:
-            mark = next((p["button"] for p in self.phones if p["key"] == mark and p.get("button")), mark)  # its button was pressed
+            mark = self._page(mark)
             mine = next((p for p in self.phones if p["key"] == mark), None)
             if mine and mine is not self.phones[-1]:
                 self.phones = [*(p for p in self.phones if p is not mine), mine]
@@ -581,7 +599,7 @@ class Phone:
     # ---------- pages that are open ----------
     def is_open(self, mark: str) -> bool:
         """Whether the page of the phone with this fingerprint is in sight on it."""
-        return mark not in self._shut and (self._open.get(mark, 0) > 0 or 0 <= self.clock() - self.seen.get(mark, 0.0) < 2)
+        return mark not in self._shut and (self._open.get(mark, 0) > 0 or 0 <= self.clock() - self.seen.get(mark, float("-inf")) < 2)
 
     def shut(self, mark: str):
         self._shut.add(mark)
@@ -622,7 +640,7 @@ class Phone:
 
     def _to_show(self, card: dict | None) -> dict | None:
         """What a phone is given of something on the display."""
-        if not card or card.get("kind") in ("phone", "reading", "spending", "rewind") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
+        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
@@ -682,24 +700,38 @@ class Phone:
         elif now is not None and event == "state":
             now.put({"state": data.get("state", ""), **({"stop": True} if data.get("stop") else {})})  # stop: a tap would end it
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False):
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = ""):
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
         page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
         table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
         plays: it can play an episode by itself. playing: the one that was on when they spoke, and how far it was.
         sent_s: how long it took to get here.
         two: it was recorded while he interpreted between two people (between.py). wrist: it comes from their watch (phone_watch.py)."""
+        out: queue.Queue = queue.Queue()
+        with self._lock:
+            self._waiting[out] = self._page(mark)
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
         if self.remote:
             self.remote.no_code()  # "what's on my screen?" mustn't give it away
-        out: queue.Queue = queue.Queue()
         hung_up, came = threading.Event(), time.monotonic()
         number = self.photos.coming() if photos and self.photos and not sketch else 0
         if page and self._turn.locked():
             out.put({"doing": "Finishing what you asked before"})
 
         def work():
-            with self._turn:
+            while not self._turn.acquire(timeout=0.25):
+                with self._lock:
+                    if out not in self._waiting:
+                        return
+                    if time.monotonic() - came >= TURN_WAIT:
+                        del self._waiting[out]
+                        out.put({"said": {"n": 0, "who": "fault", "text": "Still busy. Please ask again."}})
+                        out.put(None)
+                        return
+            try:
+                with self._lock:
+                    if self._waiting.pop(out, None) is None:  # stop has already ended its reply
+                        return
                 waited = time.monotonic() - came
                 if self.remote:
                     self.remote.no_code()
@@ -710,6 +742,7 @@ class Phone:
                 if self.scan:
                     self.scan.tell = out.put if page else None
                 self._solid = (before or {}).get("key"), {k: (before or {}).get(k) for k in ("apart", "part", "order")}
+                self.speaker.page_mark = mark if page else ""
                 self.speaker.new_turn(wanted, ahead, driving, plays, two, wrist)
                 self.speaker.send, self._now = out.put, out
                 self.speaker.gone = hung_up.is_set()
@@ -766,6 +799,8 @@ class Phone:
                     self.used_at = self.clock()
                     self._now, self.speaker.send = None, lambda line: None
                     out.put(None)
+            finally:
+                self._turn.release()
         threading.Thread(target=work, name="phone", daemon=True).start()
         try:
             while True:
@@ -878,7 +913,9 @@ class Phone:
                         after = int(parse_qs(at.query).get("after", ["0"])[0])
                     except ValueError:
                         after = 0
-                    return self._json({**phone.picture(after, _print_of(self._key())), "button": phone.button.shown(_print_of(self._key())), "car": phone.car.shown(_print_of(self._key())), "watch": phone.watch.shown(_print_of(self._key())), "setup": phone.setup(_print_of(self._key()))})
+                    mark = _print_of(self._key())
+                    phone.seen[mark] = phone.clock()  # the page reached us, even before its first long poll
+                    return self._json({**phone.picture(after, mark), "button": phone.button.shown(mark), "car": phone.car.shown(mark), "watch": phone.watch.shown(mark), "setup": phone.setup(mark)})
                 if at.path == "/api/near":
                     if not self._known():
                         return self._json({"error": "not connected"}, 401)
@@ -890,7 +927,7 @@ class Phone:
                         return self._json({"error": "not understood"}, 400)
                     try:
                         return self._json(phone.near(self._key(), n, after, party))
-                    except OSError:  # it was put away meanwhile
+                    except ConnectionError:  # it was put away meanwhile
                         return
                 if at.path == "/api/day":
                     if not self._known():
@@ -914,6 +951,10 @@ class Phone:
                         return self._json({"error": "not there"}, 404)
                     self._head(200, "application/json; charset=utf-8", len(body))
                     return self.wfile.write(body)
+                if at.path.startswith("/api/file/"):
+                    if not self._known():
+                        return self._json({"error": "not connected"}, 401)
+                    return phone.files.stream(self, _print_of(self._key()), at.path[len("/api/file/"):])
                 if at.path == "/api/episode":
                     if not self._known():
                         return self._json({"error": "not connected"}, 401)
@@ -922,10 +963,7 @@ class Phone:
                         return self._json({"error": "not there"}, 404)
                     with file.open("rb") as f:
                         self._head(200, "audio/mp4", os.fstat(f.fileno()).st_size)
-                        try:
-                            return shutil.copyfileobj(f, self.wfile, 1 << 16)
-                        except OSError:
-                            return None  # it was called off
+                        return shutil.copyfileobj(f, self.wfile, 1 << 16)
                 if at.path == "/api/voice":
                     sound = phone.button.voice(_print_of(self._key())) if phone.knows(self._key(), button=True) else None
                     if sound is None:
@@ -988,7 +1026,7 @@ class Phone:
                         told = it.press(text, mark, allowed, sent.get("next") == "wait")
                         try:
                             return self._json(told)
-                        except OSError:
+                        except ConnectionError:
                             return it.missed(told) if text else None
                     return self._json(phone.button.press(text, mark, allowed))
                 if not self._known():
@@ -1032,14 +1070,22 @@ class Phone:
                     got = phone.remote.ask(_print_of(self._key()), sent)
                     return self._json(got, 400 if got.get("error") else 200)
                 if path == "/api/stop":
-                    phone.hush()
+                    phone.hush(_print_of(self._key()))
                     return self._json({"ok": True})
                 if path == "/api/scan":
                     phone.in_use(self._key())
                     return self._json(phone.scan.begin(sent) if phone.scan else {"error": "not found"}, 200 if phone.scan else 404)
                 if path == "/api/look":
                     return self._look(sent)
-                if path != "/api/say":
+                queued = path == "/api/outbox"
+                if queued:
+                    if sound or any(k in sent for k in ("photo", "sound", "sketch", "live")):
+                        return self._json({"error": "text only"}, 400)
+                    reply = phone.outbox.accept(_print_of(self._key()), sent, MOST_TEXT)
+                    if reply:
+                        status, data = reply
+                        return self._json(data, status)
+                elif path != "/api/say":
                     return self._json({"error": "not found"}, 404)
                 text = None if sound else str(sent.get("text", "")).strip()[:MOST_TEXT]
                 photos, sketch = [], not sound and bool(sent.get("sketch")) and phone.sketches is not None
@@ -1055,11 +1101,19 @@ class Phone:
                 if not text and not (sound and SAMPLE_RATE // 5 < len(body) <= MOST_SOUND and len(body) % 2 == 0):
                     return self._json({"error": "nothing to say"}, 400)
                 phone.in_use(self._key())
-                self._head(200, "application/x-ndjson; charset=utf-8", None)
                 on = re.fullmatch(r"([0-9a-f]{12})@(\d{1,5}(?:\.\d{1,3})?)", self.headers.get("X-Episode", ""))
                 lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photos=photos, page=True, live=len(photos) == 1 and sent.get("live") is True and phone.vision is not None,
                                    table=self.headers.get("X-Table"), sketch=sketch, sent_s=sent_s,
-                                   plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on")
+                                   plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on", mark=_print_of(self._key()))
+                # Start an accepted turn even if writing the very first byte back fails.
+                first = next(lines) if queued else None
+                try:
+                    self._head(200, "application/x-ndjson; charset=utf-8", None)
+                    if first:
+                        self.wfile.write(first)
+                except OSError:
+                    lines.close()
+                    return
                 self._pass_on(lines)  # if it hangs up, what was asked is still done, and the answer kept for when it is back
 
             def _pass_on(self, lines):
@@ -1067,7 +1121,7 @@ class Phone:
                     for line in lines:
                         self.wfile.write(line)
                         self.wfile.flush()
-                except OSError:
+                finally:
                     lines.close()
 
             def _look(self, sent: dict):
@@ -1098,7 +1152,7 @@ class Phone:
         try:
             self.server = Line(("127.0.0.1", self.local), Handler)
         except OSError as e:
-            raise PhoneError("Something else on this computer is using the line my phone connection needs.") from e
+            raise PhoneError("Something else is using my phone connection. Check whether Jarvis is already open on this computer.") from e
         self.server.daemon_threads = True
         self.local = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, args=(0.05,), name="phone line", daemon=True).start()
@@ -1123,14 +1177,19 @@ class Phone:
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
         return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
-                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark)}
+                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark)}
 
     def busy_with_one(self) -> bool:
         """Whether the place in an episode is not the page's to say: it is just being asked about."""
         return self._turn.locked()
 
-    def hush(self):
-        """The phone's stop button: his voice, and the mouse if he is using it."""
+    def hush(self, mark: str = ""):
+        """Stop his voice and hands, and drop this phone's requests that haven't begun."""
+        with self._lock:
+            for out, who in list(self._waiting.items()):
+                if who == mark:
+                    del self._waiting[out]
+                    out.put(None)
         if self.speaker:
             self.speaker.interrupt()
         self.stopped()

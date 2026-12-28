@@ -526,3 +526,60 @@ def test_what_the_car_never_played_is_not_counted_as_heard(tmp_path):
     assert not a.book.done and 0 < a.book.at < len(a.book.lines) - 1 and a.book.at == a.book.start_of(a.book.lines[a.book.at].para)
     a.unheard(1e6)
     assert a.book.at == 0 and p._place(job)["at"] == 0
+
+
+def test_a_bad_recording_path_cannot_take_an_unrelated_file(tmp_path):
+    p = Podcasts(None, path=tmp_path / "jobs.json", folder=tmp_path / "words", sounds=tmp_path / "sounds")
+    job = with_one(p, sound=False)
+    other = tmp_path / "other.m4a"
+    other.write_bytes(b"mine")
+    job["file"] = str(other)
+    p._save()
+    again = Podcasts(None, path=p.path, folder=p.folder, sounds=p.sounds)
+    again.delete("enzymes")
+    assert other.read_bytes() == b"mine"
+
+
+def test_finishing_an_episode_leaves_unrelated_json_alone(tmp_path):
+    p = Podcasts(None, folder=tmp_path, sounds=tmp_path / "sounds")
+    other = tmp_path / "notes.json"
+    other.write_text("{}")
+    p._tidy()
+    assert other.exists()
+
+
+def test_a_damaged_queue_does_not_expire_surviving_scripts(tmp_path):
+    p = make(tmp_path)
+    job = with_one(p, sound=False)
+    script = p.folder / f"{job['id']}.json"
+    words = script.read_bytes()
+    p.path.write_text('[{"id":')
+    again = make(tmp_path)
+    again.resume()
+    with_one(again, sound=False, n=2)
+    again._save()
+    again._tidy()
+    assert script.read_bytes() == words
+
+
+def test_only_scripts_that_age_out_of_the_queue_are_tidied(tmp_path):
+    from jarvis.background import KEEP
+
+    p = make(tmp_path)
+    for n in range(1, KEEP + 2):
+        with_one(p, sound=False, n=n)
+    p._save()
+    p._tidy()
+    assert not (p.folder / "000000000001.json").exists()
+    assert (p.folder / "000000000002.json").exists()
+
+
+def test_episode_cannot_read_or_delete_another_recording_in_the_same_folder(tmp_path):
+    p = make(tmp_path)
+    job = with_one(p)
+    other = p.sounds / "personal.m4a"
+    other.write_bytes(b"private")
+    job["file"] = str(other)
+    assert not p.sound(job["id"]) and not p.rows()
+    p.forgot(job)
+    assert other.read_bytes() == b"private"

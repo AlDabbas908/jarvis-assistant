@@ -315,7 +315,9 @@ def test_something_else_there_ends_it_and_isnt_told(b, monkeypatch):
     was = b.lina.w.room.step.heard
     b.lina.w.room.step.heard = lambda *a: heard.append(a[0]) or was(*a)
     b.omar.media.put(title="Something private", position=777.0)
-    b.until(lambda: b.omar.w.room is None and b.lina.w.room is None)
+    # Rooms are cleared before the line closes and the two notices are queued.
+    b.until(lambda: b.omar.w.room is None and b.lina.w.room is None and
+            len(b.omar.t.news) == 1 and len(b.lina.t.news) == 2)
     assert "something else is on in your player" in b.omar.told() and "is there" in b.lina.told() and "stopped watching with you" in b.lina.told()
     assert "private" not in json.dumps(heard) and "777" not in json.dumps(heard)
     told = len(b.omar.media.told)

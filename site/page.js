@@ -15,7 +15,61 @@
     ["Teaching him", ["When I say study time, open my notes and play some jazz", "Watch me do this"], "computer"],
   ].map(([about, says, page]) => `<div><dt><a href="https://github.com/AlDabbas908/jarvis-assistant/blob/main/docs/${page}.md">${about}</a></dt><dd>${says.map((s) => `<span>“${s}”</span>`).join(" ")}</dd></div>`).join("");
 
-  /* the clips: [file, request, his answer, what is happening] */
+  /* Only a press loads the HUD cards. No microphone, sign-in or connection to the assistant. */
+  const choices = all("[data-scene]"), display = $("#example"), answer = $(".try .answer");
+  const panel = $("#panel").attachShadow({ mode: "open" });
+  async function loadExample(module, seconds = 12) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Example timed out")), seconds * 1000);
+    });
+    try {
+      return await Promise.race([module, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  let selected;
+  for (const button of choices) button.addEventListener("click", async () => {
+    selected = button;
+    choices.forEach(b => b.setAttribute("aria-pressed", b === button));
+    answer.textContent = "Loading the example…";
+    try {
+      const { css, screens } = await loadExample(import("./screens.js"));
+      if (selected !== button) return;
+      const screen = screens[button.dataset.scene];
+      const style = document.createElement("style"), card = document.createElement("article");
+      style.textContent = css;
+      card.className = "panel main";
+      card.innerHTML = '<header><h2></h2></header><div class="body"></div>';
+      card.querySelector("h2").textContent = screen.title;
+      card.querySelector(".body").innerHTML = screen.html; // built locally by the HUD, never user input
+      card.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      if (screen.steps) {
+        const order = screen.steps.flat();
+        for (const mark of card.querySelectorAll(".mark")) {
+          mark.style.setProperty("--wait", Math.max(0, order.indexOf(mark.dataset.part)) * 0.12 + "s");
+          mark.classList.add("up");
+        }
+      }
+      panel.replaceChildren(style, card);
+      display.classList.add("showing");
+      answer.textContent = screen.answer;
+    } catch {
+      if (selected !== button) return;
+      panel.replaceChildren();
+      display.classList.remove("showing");
+      answer.textContent = "The example couldn’t load. Refresh the page to try again.";
+    }
+    // Bring the answer into view without scrolling keyboard focus under the header.
+    const box = display.getBoundingClientRect();
+    if (button.matches(":focus-visible")) {
+      const room = button.getBoundingClientRect().top - 76;
+      if (box.bottom > innerHeight && room > 0) scrollBy(0, Math.min(room, box.bottom - innerHeight + 12));
+    } else if (box.top < 64 || box.bottom > innerHeight) display.scrollIntoView({ block: "nearest" });
+  });
+
+  /* The separate screen recordings only load on request, even when scrolled into view. */
   const CLIPS = [
     ["email", "Email Leo that I’ll be ten minutes late", "It’s written. Shall I send it?", "He writes it and waits for your yes. For five seconds after that, you can still undo it."],
     ["board", "Explain how an indirect tax works", "The tax moves supply up, and buyers and sellers share it.", "He draws while he explains. Ask “what if demand is inelastic?” and the drawing changes."],
@@ -23,13 +77,13 @@
     ["globe", "How far is London?", "London is 1,585 kilometres away, about two and a half hours by plane, sir.", "Measured from where you are. In the clip that is Lisbon."],
     ["party", "Party mode", "", "He fills the window with light in the colours of the album cover, and moves to the music."],
   ];
-  const video = $("video"), told = $("figcaption"), list = $(".requests");
+  const video = $("video"), told = $("figcaption"), list = $(".ask .requests");
   list.innerHTML = CLIPS.map(([, ask]) => `<button type="button" aria-pressed="false">“${ask}”</button>`).join("");
   const show = (n, play) => {
     const [file, ask, says, what] = CLIPS[n];
     [...list.children].forEach((b, i) => b.setAttribute("aria-pressed", i === n));
     video.poster = `clips/${file}.jpg`; video.src = `clips/${file}.mp4`; video.setAttribute("aria-label", `His screen after “${ask}”`);
-    video.controls = still.matches;
+    video.hidden = false;
     told.innerHTML = `${says ? `<b>${says}</b>` : ""}<span>${what}</span>`;
     if (play && !still.matches) video.play().catch(() => { video.controls = true; });
   };
@@ -37,16 +91,15 @@
     show(n, true);
     if (video.getBoundingClientRect().top < 64) video.scrollIntoView({ block: "center" });
   }));
-  show(0);
-  const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.disconnect(); if (!still.matches) video.play().catch(() => { video.controls = true; }); } }, { threshold: 0.6 });
-  seen.observe(video);
+  $(".ask").addEventListener("toggle", e => { if (!e.target.open) video.pause(); });
 
   /* his voice: a line he says when he starts, and how loud it is, twenty times a second */
   const LOUD = "0595546411665555565420000057652156205764575454215331000000", LINE = "Jarvis online. All systems ready, sir.";
-  const voice = new Audio("voice/online.mp3"), says = $(".says"); voice.preload = "none";
+  const voice = new Audio(), says = $(".says"); voice.preload = "none";
   voice.addEventListener("ended", () => setTimeout(() => { if (voice.paused) says.textContent = ""; }, 2500));
   all("[data-speak]").forEach((b) => b.addEventListener("click", () => {
     if (!voice.paused) return;
+    if (!voice.src) voice.src = "voice/online.mp3";
     voice.currentTime = 0; says.textContent = LINE; voice.play().catch(() => {});
   }));
 
@@ -57,8 +110,8 @@
   let draw = window.Holo || typeof Holo !== "undefined" ? Holo.mount(canvas) : null, home = homes[0], near = true, asked = 0;
   if (!draw) canvas.remove();
   else {
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); draw = null; });
-    canvas.addEventListener("webglcontextrestored", () => { draw = Holo.mount(canvas); go(); });
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); draw = null; stand.hidden = false; canvas.hidden = true; });
+    canvas.addEventListener("webglcontextrestored", () => { draw = Holo.mount(canvas); canvas.hidden = false; go(); });
     const turns = Holo.LAYERS.map((l, i) => i * 1.3), heard = [], sway = [0, 0], want = [0, 0], begun = performance.now();
     const TONES = { low: [255, 96, 14], mid: [255, 164, 44], high: [255, 236, 190], cool: [124, 200, 255] };
     let last = begun, pace = 1, chill = 0, over = false, size = 0;
@@ -89,6 +142,7 @@
       go();
     });
     homes.forEach((h) => watch.observe(h));
+    new ResizeObserver(go).observe(canvas);
     addEventListener("resize", () => { fit(); go(); });
     document.addEventListener("visibilitychange", go); still.addEventListener("change", go); voice.addEventListener("play", go);
     addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") { want[0] = (e.clientX / innerWidth - 0.5) * 0.5; want[1] = (e.clientY / innerHeight - 0.5) * 0.35; } }, { passive: true });

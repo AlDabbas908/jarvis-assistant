@@ -100,6 +100,28 @@ def test_a_friend_is_heard_and_hears_him(joined, encrypted):
     assert abs(pitch(sound[4000:14000], 16000) - 600) < 5
 
 
+def test_greeting_waits_for_voice_protection_and_a_gap_stops_speech(server, monkeypatch):
+    from discord.voice_state import VoiceConnectionState
+
+    original = VoiceConnectionState.can_encrypt
+    checks = []
+
+    def ready(state):
+        checks.append(True)
+        return len(checks) > 2 and original.__get__(state)
+
+    monkeypatch.setattr(VoiceConnectionState, "can_encrypt", property(ready))
+    d, line = server(), dv.Line(KEY)
+    try:
+        line.open()
+        assert len(checks) > 2
+        monkeypatch.setattr(VoiceConnectionState, "can_encrypt", property(lambda state: False))
+        assert not line.say([tone(600, 0.1)], 24000)
+        assert not d.heard
+    finally:
+        line.close()
+
+
 def test_the_keys_change_when_someone_comes(joined):
     d, line = joined()
     d.one_more()

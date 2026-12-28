@@ -36,7 +36,7 @@ Most take under a minute, and three to six with a look at the web. Settings are 
 | "How's the job going?", "Add this to the job: ..." | Which parts are done, or one part more |
 | "Pause the job", "Carry on with the job", "Stop the job" | What it says |
 | "How did it go?", "I'm back" | What he did, what he couldn't and why. "Open it" shows what he made |
-| "What's waiting for my yes?" | What he has written but not sent, one at a time |
+| "What's waiting for my yes?" | The question already waiting, then drafts from errands one at a time. For a message he reminds you about, say "send it" to send it. A bare "yes" after this check leaves it unsent. |
 
 He asks everything he can think of before you leave. That includes whether he may send what you asked for without you seeing it first, and he
 reads out the exact address or person. Say no, or nothing, and he writes it and waits for you. What he sends goes to the person you named, once.
@@ -52,6 +52,17 @@ passed on. If you don't answer for a few hours, he finishes the rest and leaves 
 though not with its lid closed, and for up to six hours while it waits for your plan. If Jarvis is closed, the internet goes, or your Claude
 plan is used up, he carries on by himself afterwards. Research, skills and vaults wait for the plan in the same way.
 What he makes is in `workspace/errands`. Settings are under `errands:` in `config.yaml`.
+
+### Checking a job when you get back
+
+The job card lists the steps, which ones Jarvis checked and why anything is still open. **See proof** jumps to the observation
+for that step, such as a window he found, a file and its size, a source from the search or what the second check found.
+A file check only confirms the file is there. A source check only confirms the link appeared in the search.
+If he has no check, the card says **Unchecked**. A draft waiting for your yes stays separate from a sent message.
+
+Ask “How did the overnight job go?” to see the report again. **Undo** appears for changes he can still take back.
+It names the changes and waits for your yes, even if you have given him another job since.
+The card uses the results already on this computer and works with either account. Jobs that need Claude to run still need Claude.
 
 ### With the computer off
 

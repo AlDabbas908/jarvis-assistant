@@ -30,6 +30,8 @@ for line in sys.stdin:
     meth, p = m.get("method"), m.get("params") or {}
     if meth == "initialize":
         send({"id": m["id"], "result": {"userAgent": "fake"}})
+    elif meth == "config/read":
+        send({"id": m["id"], "result": {"config": {"mcp_servers": {"mail": {}}}}})
     elif meth == "thread/start":
         tid = "0190aaaa-0000-7000-8000-%012d" % (len(threads) + 1)
         threads[tid] = p
@@ -85,6 +87,7 @@ def test_app_server_streams_and_returns_the_answer(tmp_path):
     calls = sent(exe)
     assert [c["method"] for c in calls].count("initialize") == 1
     start = next(c["params"] for c in calls if c["method"] == "thread/start")
+    assert all(c["params"]["config"]["mcp_servers.mail.enabled"] is False for c in calls if c["method"] == "thread/start")
     assert start["model"] == "gpt-6.2-sol" and start["sandbox"] == "read-only"
     assert start["serviceTier"] == "fast" and start["ephemeral"] is True and start["approvalPolicy"] == "never"
     turn = next(c["params"] for c in calls if c["method"] == "turn/start")

@@ -1,0 +1,13 @@
+/* The same panel in a small space, with no second scroll bar inside the page. */
+:host { display: block; min-width: 0; color: var(--ink); font-size: 17px; line-height: 1.45; font-stretch: 88%; }
+.panel.main .body { max-height: none; overflow: visible; }
+.panel h2 { white-space: normal; line-height: 1.25; }
+.panel .board { max-height: none; }
+.panel button:disabled { cursor: default; pointer-events: none; opacity: 1; }
+.panel .md td, .panel .md th { padding-right: 7px; }
+@media (max-width: 760px) {
+  .panel { padding: 14px 10px; }
+  :host, .panel .md { font-size: 16px; }
+  .panel .md table { font-size: 15px; }
+  .panel .md td, .panel .md th { padding-right: 4px; overflow-wrap: anywhere; }
+}

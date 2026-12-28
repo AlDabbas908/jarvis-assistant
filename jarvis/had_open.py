@@ -266,7 +266,7 @@ class HadOpen:
                          "seen": [[float(v[0]), float(v[1]), float(v[2]) if len(v) > 2 else 0.0] for v in e["seen"]]}
                     if e["kind"] and e["key"] and e["seen"]:
                         self.things[e["kind"], e["key"]] = e
-        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as e:
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError) as e:
             print(f"(what you had open this month couldn't be read: {e.__class__.__name__})")
 
     @property

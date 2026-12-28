@@ -374,9 +374,11 @@ def test_news_waits_for_the_end_of_a_game(make):
 
     from jarvis import main as jmain
     from jarvis.gaming import GameMode
+    from test_plugins import FakeCodex
 
     r = make()
     b = brain(r)
+    b.plugins.claude = FakeCodex()  # _tell_jobs also starts the plugin catalogue lookup
     b.gaming = GameMode()
     b.gaming.playing = "GTA V"
     said = []

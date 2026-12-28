@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
-from . import scan, u2net
+from . import programs, scan, u2net
 from .personality import normalize
 
 MOST = 400        # rows of one kind sent to the page at a time
@@ -196,7 +196,7 @@ def _drop_heard(b, ids):
 def _heard_rows(b):
     learned = b.heard_names.learned if b.heard_names else {}
     return [_row(_id("name", k), f"“{k}” is {v}") for k, v in learned.items()] + \
-           [_row(_id("app", k), f"“{k}” is {v}") for k, v in (getattr(_at(b, "actions.pc"), "_heard_as", None) or {}).items()]
+           [_row(_id("app", k), f"“{k}” is {programs.called(v) or 'a program of yours' if v.startswith(programs.PROGRAM) else v}") for k, v in (getattr(_at(b, "actions.pc"), "_heard_as", None) or {}).items()]
 
 
 def _wipe_voice(v):
@@ -697,6 +697,8 @@ KINDS = (
       _note_rows, _drop_notes, at=lambda b: [b.notes.path], part="notes", unit="line"),
     K("people", "you", "People you message", "Numbers and usernames I found or you gave me, in contacts.md.", "actions.messages.contacts", (),
       lambda c: [_row(_id(line), line.lstrip("-* ")) for _, line in _people_lines(c)[1]], _drop_people, at=lambda b: [b.actions.messages.contacts.path], unit="person"),
+    K("sources", "you", "Essay sources", "Highlighted words, the pages you read and their references, grouped by project.", "sources", (".jarvis_sources.json",),
+      lambda s: [_row(x["id"], f"{x['project']} — {x['title']}") for x in s.items], lambda s, ids: s.drop(ids), unit="quote"),
     K("my_notes", "you", "Notes you spoke", "“Note this down.” They are in My notes.txt, in your Documents.", "my_notes", (),
       lambda n: [_row(_id(at), text, _time(at)) for at, text in reversed(n.snapshot().items())],
       lambda n, ids: [n.put(at, None) for at in n.snapshot() if _id(at) in ids], at=lambda b: [b.my_notes.path], part="my_notes", unit="note"),
@@ -740,6 +742,8 @@ KINDS = (
     K("deeds", "did", "What I did for you", "For “undo that” and “what did you do today?”, for two weeks.", "deeds", (".jarvis_deeds.json",),
       lambda d: [_row(_id(i.at, i.did), i.did[:1].upper() + i.did[1:], _time(i.at)) for i in reversed(d.items)], _drop_deeds, _wipe_deeds, unit="thing",
       note="Nothing is undone. I only forget that I did it, so I can't take it back any more."),
+    K("photo_finder", "asked", "Your photo index", "Dates, file fingerprints and searchable numbers from your Pictures folder. Only on this computer.", "photo_finder", (".jarvis_photos",),
+      wipe=lambda f: f.forget(), ask="Delete the photo index and its model?", note="Stops the search and forgets your permission. All your original photos stay where they are."),
     K("screenshots", "asked", "Your screenshot index", "Names, dates and searchable text from the screenshots I read on this computer, never a password or code.", "screenshots", (".jarvis_screenshots.sqlite3",),
       lambda s: s.rows(), lambda s, ids: s.forget(ids), lambda s: s.forget(), unit="screenshot", note="Deleting an entry also forgets its old name and undo, and I don't read that picture again. Deleting all of them ends the search. The pictures stay in their folders."),
     K("versions", "asked", "Older file versions", "The files and folders I watch and the size of each history. Identical copies share space on this computer.", "versions", ("versions",),
@@ -843,7 +847,11 @@ KINDS = (
     K("guard", "found", "Who touched your computer", "While I was guarding it: when, and a photo from the webcam. They stay on this computer, and go by themselves after thirty days.", "guard", (".jarvis_guard.json", ".jarvis_guard_photos"),
       lambda g: [{**_row(s["id"], "Someone was here, and I locked it" if s["locked"] else "Someone was here", _time(datetime.fromtimestamp(s["at"]).isoformat())), **({"photo": s["id"]} if s["photo"] else {})} for s in reversed(g.seen)],
       lambda g, ids: g.forget(ids), lambda g: g.forget(), unit="visit", note="Your guard PIN stays. Say “forget my guard PIN” for that."),
+    K("flashcards", "found", "Your flashcards", "Questions, answers, sources and when to review them again.", "flashcards", (".jarvis_flashcards.json",),
+      lambda f: [_row(d["id"], d["title"]) for d in f.decks], lambda f, ids: f.forget(ids), unit="deck", note="Files you exported for Anki stay where they are."),
     K("quiz", "found", "Quiz results", "How you did in each topic.", "quiz", (".jarvis_quiz.json",), wipe=_wipe_quiz, count=lambda q: sum(map(len, q.record.topics.values()))),
+    K("mock_exam", "found", "Your latest mock exam", "The questions and mark scheme I wrote from your revision notes.", "mock_exam", (".jarvis_mock_exam.json",),
+      lambda m: [_row("latest", m.paper["name"])] if m.paper else [], wipe=lambda m: m.forget(), unit="paper", note="The two Word documents stay in your Mock exams folder."),
     K("past_papers", "found", "Past papers I marked", "Your marks, and where you lost them and why. The photos aren't kept.", "past_papers", (".jarvis_past_papers.json",),
       lambda p: [_row(k["id"], f"{k['name']}: {k['got']} of {k['of']}", _day(k["at"])) for k in p.kept], lambda p, ids: p.forget(ids), unit="paper"),
     K("exam_season", "found", "Your revision plan", "Your exam dates, how much you revise a day, and which blocks you have done.", "exam_season", (".jarvis_exam_season.json",), wipe=lambda s: s.forget(),
@@ -865,6 +873,8 @@ KINDS = (
       note="The documents I made stay where they are. An episode goes with its recording."),
     K("projects", "found", "Your Claude projects", "The last I read of each, and the ideas I drew.", "", (".jarvis_projects.json",), wipe=_wipe_projects,
       count=lambda b: len(b.room.shots) + len(b.room.previews) if b.room else 0),
+    K("documents", "asked", "Your document index", "Searchable passages and the names of your files. Only matching passages go with a question to a model.", "file_answers",
+      (".jarvis_documents.db", ".jarvis_documents_allowed"), wipe=lambda a: a.forget(), note="This stops indexing and clears permission. Your documents stay."),
     K("index", "found", "The index of your notes", "The words of your vaults, so that I can find things in them.", "vault", (".jarvis_vaults.db",), wipe=_wipe_index,
       note="Your notes stay. I make the index again unless you switch vaults off."),
     K("cloud", "found", "Your conversation in the cloud", "The link of the Claude conversation where I put jobs that go on with this computer off.", "errands.cloud", (".jarvis_cloud.json",), wipe=lambda c: c.unlink(),
@@ -986,6 +996,7 @@ OTHER_HOSTS = {
 }
 STAYS = ("Sound from the microphone. It becomes words on this computer, and I don't keep or send the sound.",
          "Your voiceprint, your habits, where your time went and what you had open, unless you talk to me about them. When you half remember a site or a file and its name doesn't match, a model sees the names of what you had open, no addresses.",
+         "The photos, searches and index used to find things in Pictures. Only the initial model download needs the internet.",
          "The debug log. A model only sees old conversations if you ask me about them.")
 
 

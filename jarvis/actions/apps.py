@@ -17,7 +17,7 @@ APP_ALIASES = {
     "file explorer": "File Explorer", "explorer": "File Explorer", "files": "File Explorer",
     "my files": "File Explorer", "calculator": "Calculator", "calc": "Calculator",
     "notepad": "Notepad", "paint": "Paint", "camera": "Camera", "photos": "Photos",
-    "settings": "Settings", "task manager": "Task Manager", "terminal": "Terminal",
+    "settings": "Settings", "windows settings": "Settings", "task manager": "Task Manager", "terminal": "Terminal",
     "command prompt": "Command Prompt", "cmd": "Command Prompt", "powershell": "Windows PowerShell",
     "control panel": "Control Panel", "snipping tool": "Snipping Tool", "clock": "Clock",
     "store": "Microsoft Store", "microsoft store": "Microsoft Store", "vs code": "Visual Studio Code",
@@ -122,16 +122,16 @@ def _consonants(word: str) -> Counter:
     return Counter(re.sub(r"[^a-z]|[aeiouyhw]", "", re.sub(r"(.)\1", r"\1", word)))
 
 
-def closest(query: str, apps: list[dict]) -> str | None:
+def closest(query: str, apps: list[dict], least: float = 0.75, sites: bool = True) -> str | None:
     """The app or site that sounds most like a name that wasn't found ("Taldun" -> "Toddle"),
-    for "Did you mean ...?". None when nothing is close."""
+    for "Did you mean ...?". None when nothing is close. least: how alike they must be. sites: whether it may be a site."""
     q = re.sub(r" (web ?site|site|web app|app)$", "", _norm(query))
     if len(q) < 4 or len(q.split()) > 3:
         return None
-    known = {n: _SPELT.get(n, n.title()) for n in WEBSITES if len(n) > 3}
+    known = {n: _SPELT.get(n, n.title()) for n in WEBSITES if len(n) > 3} if sites else {}
     known.update({n: name for n, name in APP_ALIASES.items() if len(n) > 3 and find_app(name, apps)})
     known.update({_norm(a["Name"]): a["Name"] for a in apps if len(_norm(a.get("Name") or "")) > 3})
-    best, score = None, 0.75
+    best, score = None, least
     for n, name in known.items():
         if n[0] != q[0] or (q.startswith(n) and len(q) - len(n) > 2):
             continue  # "Photoshop" is a name of its own, not Photos misheard

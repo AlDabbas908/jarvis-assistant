@@ -194,6 +194,7 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             # reasoning effort per run. A bare value is read as a plain string.
             "-c", f"model_reasoning_effort={effort}",
             *(["-c", f"service_tier={service_tier}"] if service_tier else []),
+            "-c", "features.image_generation=false",
             "-c", "apps._default.default_tools_approval_mode=prompt",  # as in codex_server.NO_APPS
             *(x for f in ("shell_tool", "unified_exec") if sandbox == "read-only" for x in ("-c", f"features.{f}=false")),  # and NO_COMMANDS
             "--sandbox", sandbox,

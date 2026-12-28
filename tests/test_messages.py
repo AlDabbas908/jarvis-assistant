@@ -684,3 +684,74 @@ def test_sends_a_file_to_a_number_in_a_real_browser(tmp_path, site):
     clip.write_bytes(b"x" * 10)
     assert browser(tmp_path, site[0]).send_file("962791234567", clip) == "delivered"
     assert [tuple(g) for g in site[1]] == [("962791234567", "file a.mp4 10")]
+
+
+@pytest.mark.parametrize("country, said, number", [
+    ("962", "962 555 079", "962962555079"), ("962", "962 79 555 1234", "962795551234"),
+    ("44", "44 079 555 12", "444407955512"), ("1", "1 079 555 123", "11079555123"),
+    ("49", "49 079 555 123", None), ("49", "+49 079 555 123", "49079555123"),
+    ("49", "00 49 079 555 123", "49079555123"), ("49", "049 079 555 123", "4949079555123"),
+])
+def test_local_number_can_begin_with_the_country_code(country, said, number):
+    assert phone_said(said, country) == number
+
+
+def test_ambiguous_number_needs_a_choice_and_then_a_yes(tmp_path):
+    r = make(tmp_path)
+    r.messages.contacts.country = "49"
+    say(r, "whatsapp", "Mira")
+    question = r.answer_pending("49 079 555 123")
+    assert "local" in question and "international" in question and "send it" not in question
+    assert "Shall I send it?" in r.answer_pending("local")
+    assert not r.messages.whatsapp.sent and not r.messages.contacts.all()
+
+
+def test_ambiguous_number_in_an_errand_is_a_question(tmp_path):
+    from jarvis.actions.pc import ActionError
+    r = make(tmp_path)
+    r.messages.contacts.country = "49"
+    with pytest.raises(ActionError, match="local.*international"):
+        r.messages.whose("49 079 555 123")
+
+
+@pytest.mark.parametrize("user, box", [
+    ("Usuario", "Enviar mensaje a @Mira"), ("Utilisateur", "Envoyer un message à @Mira"),
+    ("Benutzer", "Nachricht an @Mira"), ("Utente", "Invia un messaggio a @Mira"),
+    ("Usuário", "Conversar em @Mira"), ("مستخدم", "إرسال رسالة إلى @Mira"),
+])
+def test_discord_checks_a_localised_dm_before_typing(tmp_path, user, box):
+    r = make(tmp_path)
+    app, view = r.messages.discord, r.pc.view
+    assert parse_person(f"Mira, {user}, mira_demo") == ("Mira", "mira_demo")
+    view.box_name = lambda: box
+    assert app._opened("Mira") == "Mira" and app.waiting("Mira", "") is True
+    assert app.waiting("Mir", "") is None
+    view.box_name = lambda: box.replace("@", "#")
+    assert app.waiting("Mira", "") is None
+
+
+def test_discord_prefers_the_switcher_id_and_recognises_the_attachment_control(monkeypatch):
+    from types import SimpleNamespace
+    from jarvis.actions.discord import DiscordWindow
+
+    view = DiscordWindow()
+    item = lambda name, key="": SimpleNamespace(CurrentName=name, CurrentAutomationId=key)
+    switcher = item("Wechseln", "quick-switcher-input")
+    box = item("Nachricht an @Mira")
+    monkeypatch.setattr(view, "_of", lambda e, k, default="": getattr(e, k, default))
+    monkeypatch.setattr(view, "_all", lambda *a: [item("Quick Switcher"), switcher, box, item("Notes.txt"), item("Anhang entfernen")])
+    assert view._switcher() is switcher and view._box() is box and view.shows("Notes")
+    monkeypatch.setattr(view, "_all", lambda *a: [item("Selector rápido")])
+    assert view.switcher_open()
+
+
+def test_an_ambiguous_saved_number_is_not_looked_up_as_a_name(tmp_path):
+    r = make(tmp_path, known="- Mira: 49 079 555 123")
+    r.messages.contacts.country = "49"
+    assert "international" in say(r, "whatsapp", "Mira")
+    assert "Shall I send it?" in r.answer_pending("international")
+    assert not r.messages.whatsapp.sent
+
+
+def test_user_label_embedded_in_a_group_name_is_not_a_recipient():
+    assert parse_person("Mira, Usuario, mira_demo, Group DM, 4 members") is None

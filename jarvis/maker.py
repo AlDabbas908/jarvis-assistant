@@ -27,7 +27,7 @@ QUEUE = 5
 SURE_SECONDS, ABOUT_SECONDS = 120, 60
 RECENT = timedelta(minutes=30)     # how long "make it shorter" is about the last one
 KEPT = timedelta(days=7)           # how long "open the slides I had you make" finds it
-CALLED = {"document": "document", "slides": "slides", "sheet": "spreadsheet", "form": "form"}
+CALLED = {"document": "document", "slides": "slides", "sheet": "spreadsheet", "form": "form", "translation": "translation"}
 TRIES = 2
 
 # ---------- what is said ----------
@@ -59,7 +59,7 @@ _FORM = re.compile(r"(?P<do>fill|complete)(?: in| out| up)? (?P<form>(?:this|tha
 _OF_THEM = re.compile(r"(?:my (?:own )?(?:details|info(?:rmation)?|data|particulars)|what you know(?: about me)?|everything you know(?: about me)?)", re.I)
 
 _IT = r"(?:it|that|them|this|those)"
-_THING = rf"(?:(?:the|that|this|my|those|these) (?:new |last )?(?:{_SLIDES}|{_SHEET}|{_WORD}|{_PAPER}|file|form)s?)"
+_THING = rf"(?:(?:the|that|this|my|those|these) (?:new |last )?(?:{_SLIDES}|{_SHEET}|{_WORD}|{_PAPER}|file|form|translation)s?)"
 _OPEN = re.compile(rf"(?:open|show me|show|bring up|pull up|let me see|let's see)(?: up)? (?P<it>{_IT}|{_THING})(?: up)?(?: (?:you|i had you) (?:just )?(?:made|make|wrote|write))?", re.I)
 _WHERE = re.compile(rf"where(?:'s| is| are| did you (?:put|save)) (?P<it>{_IT}|{_THING})(?: (?:saved|kept))?", re.I)
 _STATUS = re.compile(rf"(?:how(?:'s| is| are)|is|are|what about) (?P<it>{_IT}|{_THING})(?: (?:going|coming(?: along| on)?|doing|getting on|done|ready|finished|yet))+", re.I)
@@ -87,6 +87,22 @@ def _plain(text: str) -> str:
     while t != was:
         was, t = t, _LATER.sub("", _POLITE.sub("", t)).strip(" .!?,")
     return t
+
+
+_TRANSLATE = re.compile(r"translate (?:this|that|the|my|these|those) (?:whole |entire |open |selected )?"
+                        r"(?:word(?: doc(?:ument)?| file)?|docx?|document|file|pdf(?: file| document)?|pptx?|power ?point(?: presentation| file| slides)?|presentation|slides|slide deck)"
+                        r" (?:in|to|into) (?P<language>[a-z]+)", re.I)
+
+
+def language(text: str) -> str:
+    """Only a whole request about a file. 'Translate this' is still about the selection."""
+    m = _TRANSLATE.fullmatch(_plain(text))
+    if not m:
+        return ""
+    from .between import CODES, OTHERS
+
+    name = m["language"].lower()
+    return name.title() if name in CODES or name in OTHERS else ""
 
 
 def _which(m) -> str:
@@ -181,6 +197,8 @@ class Maker(Background):
                 return self._add(sure[0])
             if answer == "no":
                 return f"Very good, {self.user}. I've left it."
+        if language(t):
+            return self.start(text, "translation", "", "", here=here)
         last = self._last(mine)
         for asks, do in ((_OPEN, lambda j: self._open(j, here)), (_WHERE, self._whereabouts), (_STATUS, lambda j: self._status(j)), (_CANCEL, lambda j: self.cancel(j)), (_AGAIN, self._try_again)):
             m = asks.fullmatch(t)
@@ -224,6 +242,11 @@ class Maker(Background):
         """Begin on it. request: the user's own words, which is what the work goes by."""
         if self.writer is None:
             return f"I need ChatGPT or Claude for that, {self.user}, and neither is set up."
+        if kind == "translation":
+            paths = [Path(p) for p in self.selected()] if here else []
+            if not language(request) or len(paths) != 1 or not paths[0].is_file() or paths[0].suffix.lower() not in (".docx", ".pptx", ".pdf"):
+                return f"Open or select one saved Word document, PowerPoint presentation or PDF on this computer first, {self.user}."
+            return self._begin(request, kind, paths, request)
         paths, texts = [], []
         if kind == "form":  # the form, then what has the answers
             for one in filter(None, (x.strip() for x in src.split(";"))):
@@ -302,6 +325,11 @@ class Maker(Background):
         if len(names) > MOST_FILES:
             return f"That's over {MOST_FILES} files, {self.user}, more than I can do in one go. Give me some of them at a time."
         job = {"request": request, "heard": heard, "kind": kind, "given": [str(Path(p).absolute()) for p in paths], "texts": [list(t) for t in texts], "count": len(names)}
+        if kind == "translation":
+            from .making.translate import source_stamp
+            job["source_stamp"] = source_stamp(Path(job["given"][0]))
+            if not job["source_stamp"]:
+                return "Please select an ordinary local document without credentials."
         used = self.used()
         if used >= PLAN_LIMIT or len(names) > ASK_FILES:
             self._sure = (job, self.clock() + SURE_SECONDS)
@@ -324,6 +352,8 @@ class Maker(Background):
             return f"Changing {'them' if job['kind'] == 'slides' else 'it'} now, {self.user}. You'll have a new file, and the first one stays."
         if going:
             return f"I'll start on that as soon as the last one is done, {self.user}."
+        if job["kind"] == "translation":
+            return f"I'll translate the saved file into {language(job['request'])}, {self.user}, and put a copy beside the original."
         given = "" if job["kind"] == "form" else f" I'll go through {'all ' if job['count'] > 2 else ''}{_many(job['count'], 'file')} for it." if job["count"] > 1 else ""
         late = " It's late, so I won't speak up when it's done. Just ask me for it." if self._late() else " I'll tell you when it's ready."
         return f"I'm on {what}, {self.user}.{given}{late}"
@@ -353,6 +383,8 @@ class Maker(Background):
             return self._last(mine)
         kind = _which(re.search(rf"(?:{_KIND})", it, re.I) or re.match("", "")) if re.search(rf"(?:{_KIND})", it, re.I) else ""
         kind = kind or ("form" if re.search(r"\bform\b", it, re.I) else "")
+        if re.search(r"\btranslation\b", it, re.I):
+            kind = "translation"
         found = self.research() if re.search(r"\breport\b", it, re.I) else None
         for j in reversed(self.jobs):
             if found and str(found.get("ended")) > str(j.get("ended") or "9"):
@@ -424,6 +456,9 @@ class Maker(Background):
         return f"I'll have another go, {self.user}."
 
     def _to_check(self, job: dict) -> str:
+        if job["kind"] == "translation" and job["state"] == "done":
+            self.card = self._as_card(job)
+            return job["say"]
         missing = job.get("missing") or []
         if not missing:
             return f"Nothing that I know of, {self.user}."
@@ -495,7 +530,11 @@ class Maker(Background):
             job["at"] = what
             self.on_jobs()
         started, changing = self._stopper(job), bool(job.get("before"))
-        if changing:
+        if job["kind"] == "translation":
+            from .making.translate import translate
+
+            got = translate(Path(job["given"][0]), language(job["request"]), self.writer, self.pdf, progress, started, expected=job.get("source_stamp", []))
+        elif changing:
             got = self.writer.change(job["request"], job["before"], on_progress=progress, on_start=started)
             if job.get("mark") and _mark(job.get("of")) not in ("", job["mark"]):
                 got["missing"].insert(0, f"I worked from my own copy, so what you changed in {Path(job['of']).name} since isn't in the new one.")
@@ -511,7 +550,8 @@ class Maker(Background):
                 old.pop("made", None)
             self._save()
         self._written(got, *((job["request"], job.get("of")) if changing else ()))
-        self.did(f"made you {Path(job['files'][0]).name}", job["files"])
+        job["group"] = self.did(f"made you {Path(job['files'][0]).name}", job["files"])
+        self._save()
         self._show(Path(job["files"][0]))
 
     def _failed(self, job: dict, e: Exception):
@@ -597,12 +637,17 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
     if not c.get("enabled", True):
         return None
     model, effort = str(c.get("model", "gpt-6.3-astra")), str(c.get("effort", "medium"))
+    if "haiku" in str((c.get("claude") or {}).get("model")).lower():
+        c = {**c, "claude": {**c["claude"], "model": "sonnet"}}
     ask_ = services.ask_fn({"claude": {"model": "opus", "effort": "medium"}, "prefer": "claude", **c}, "making")
     claude, web, theirs = services.claude, services.web, (c.get("claude") or {})
     searcher = str(theirs.get("model") or "opus").lower()
     searcher = "claude-sonnet" if "haiku" in searcher else searcher if searcher.startswith("claude-") else f"claude-{searcher}"  # Sonnet and up only
 
     def ask(prompt, **kw):
+        from .making.translate import _WORDS, _PAGE
+        if kw.get("output_schema") in (_WORDS, _PAGE):
+            kw["personalize"] = False
         return ask_(prompt, model=model, effort=effort, sandbox="read-only", no_tools=True, **kw)  # what a file says must have nothing to work with
 
     def look_up(prompt, schema, on_start):

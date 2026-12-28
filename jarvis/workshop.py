@@ -272,7 +272,7 @@ class Workshop(Background):
         """ask(prompt, schema) is a model's answer as text (None: there is no model). path: where the designs are kept; the jobs go beside it.
         folder: where files for the printer go. opener(path) opens one. called_: the user's own name, for what is to have it on."""
         super().__init__(path=path.with_name(".jarvis_design_jobs.json") if path else None, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now)
-        self.jobs = [j for j in self.jobs if "request" in j]
+        self._keep_jobs([j for j in self.jobs if self._saved_job(j, "id", "request", "name", "change")])
         self.ask, self.file, self.folder, self.opener, self.called, self.bed, self.plan, self.clock = ask, path, folder, opener, called_, bed, plan, clock
         self.stage = None
         self.scanner = None               # makes a design out of a film (scan.py)
@@ -295,13 +295,21 @@ class Workshop(Background):
                     (self.gone if it["gone"] else self.designs)[key] = it
                 else:
                     self._unread = True
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as e:
             print(f"(your designs couldn't be read: {e})")
             self._unread = True
-            try:  # the user's own, so it is put aside, not written over
-                path.replace(path.with_suffix(".unreadable"))
+        if self._unread:
+            # A partly readable file may still hold the only copy of a design.
+            try:
+                aside = path.with_suffix(".unreadable")
+                if aside.exists():
+                    aside = path.with_suffix(f".{uuid.uuid4().hex[:8]}.unreadable")
+                if self.designs or self.gone:
+                    aside.write_bytes(path.read_bytes())
+                else:
+                    path.replace(aside)
             except OSError:
-                pass
+                self.file = None
 
     def close(self):
         super().close()
@@ -318,7 +326,7 @@ class Workshop(Background):
             versions = [{"rev": str(v["rev"]), "how": str(v.get("how") or "new"), "changed": [str(c) for c in v.get("changed") or []], "design": tidy(v["design"])} for v in x["versions"]]
             return {"name": _name(x["name"]) or "Design", "asked": str(x["asked"])[:2000], "made": str(x["made"]), "at": min(max(0, int(x["at"])), len(versions) - 1), "v": int(x["v"]), "versions": versions, "gone": gone,
                     "saved": [str(s) for s in x.get("saved") or []][:2], "saved_rev": str(x.get("saved_rev") or "")} if versions else None
-        except (KeyError, TypeError, ValueError, AttributeError, CantBuild) as e:
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError, CantBuild) as e:
             print(f"(one of your designs can't be used any more: {e})")
             return None
 
@@ -1013,7 +1021,7 @@ class Workshop(Background):
     def _is_saved(self, it: dict) -> bool:
         """Its files are there, as it is now. Only what he wrote himself counts, as it will be opened: whatever the kept file says."""
         files = [Path(p) for p in it["saved"]]
-        return bool(files) and it["saved_rev"] == self._now(it)["rev"] and all(p.parent == self.folder and p.suffix in (".3mf", ".stl") and p.exists() for p in files)
+        return bool(files) and it["saved_rev"] == self._now(it)["rev"] and all(p.parent == self.folder and p.suffix in (".3mf", ".stl") and not p.is_symlink() and p.is_file() for p in files)
 
     def slice(self, key: str) -> str:
         if self.far():
@@ -1021,7 +1029,7 @@ class Workshop(Background):
         it = self.designs[key]
         if not self._is_saved(it):
             said = self.save(key)
-            if it["saved_rev"] != self._now(it)["rev"]:
+            if not self._is_saved(it):
                 return said
         try:
             if self.opener is None:

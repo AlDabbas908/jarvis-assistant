@@ -309,10 +309,11 @@ def test_not_asked(his, said):
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_in_a_real_browser(tmp_path):
+def test_in_a_real_browser(tmp_path, request):
     pytest.importorskip("websocket")
     with Site() as site:
         t = Toddle(tmp_path / "w", OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]), site=site.url)
+        request.addfinalizer(t.chrome.let_go)
         m = Marks(t, tmp_path / "marks.json", now=lambda: NOW)
         mine = site.work["assignedStudents"][0]
         mine["submission"].update(status="SUBMITTED", statusV2="TURNED_IN_ON_TIME")

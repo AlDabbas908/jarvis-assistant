@@ -170,6 +170,7 @@ class Mods:
         self.agreed: tuple | None = None  # (until when, what) for a yes that waits for the game to be closed
         self._just = False                # nothing else was talked of since he asked for that, so "install it" is about the mod
         self.lock = threading.RLock()
+        self._history = []  # enough to show and forget, never enough to change a game
         self.kept = self._read()
         if any(r.get("half") for r in self.kept["mods"]):
             threading.Thread(target=self._tidy, name="mods tidy", daemon=True).start()
@@ -179,26 +180,56 @@ class Mods:
         try:
             d = json.loads(self.file.read_text(encoding="utf-8"))
             if isinstance(d, dict) and isinstance(d.get("mods"), list):
-                return {"mods": d["mods"], "saves": d.get("saves") or []}
-        except (OSError, ValueError):
+                saves = d.get("saves")
+                installed = []
+                for r in d["mods"]:
+                    if self._record(r):
+                        installed.append(r)
+                    elif isinstance(r, dict) and not r.get("half") and all(isinstance(r.get(k), str) and r[k] for k in ("id", "game", "name", "at")):
+                        self._history.append(r)
+                return {"mods": installed,
+                        "saves": [r for r in saves if self._record(r, save=True)] if isinstance(saves, list) else []}
+        except (OSError, ValueError, RecursionError):
             pass
         return {"mods": [], "saves": []}
+
+    @staticmethod
+    def _record(r, save=False) -> bool:
+        # Half-finished installs are undone at startup. Check the whole record before touching any files.
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ("id", "key", "at", "game")) or not re.fullmatch("[0-9a-f]{12}", r["id"]):
+            return False
+        try:
+            datetime.fromisoformat(r["at"])
+            if save:
+                return (type(r["before"]) is bool and all(mf.safe(r[k]) == r[k] and "/" not in r[k] for k in ("in", "folder"))
+                        and isinstance(r["places"], list) and bool(r["places"])
+                        and all(isinstance(p, str) and Path(p).is_absolute() and n == str(i) for i, (p, n) in enumerate(r["places"])))
+            return (all(isinstance(r[k], str) for k in ("name", "kind", "root", "for", "version", "mod", "profile")) and Path(r["root"]).is_absolute()
+                    and all(type(r[k]) is bool for k in ("fresh", "needed", "loader")) and type(r.get("half", False)) is bool
+                    and all(isinstance(r[k], list) for k in ("files", "dirs", "needs"))
+                    and all(isinstance(n, str) for n in r["needs"]) and all(mf.safe(d) for d in r["dirs"])
+                    and all(mf.safe(f["path"]) and re.fullmatch("[0-9a-f]{64}", f["sha"]) and (f["was"] == "" or re.fullmatch("[0-9a-f]{32}", f["was"])) for f in r["files"]))
+        except (KeyError, ValueError, TypeError, AttributeError, ActionError):
+            return False
 
     def _save(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
         part = self.file.with_suffix(".tmp")
-        part.write_text(json.dumps(self.kept, ensure_ascii=False), encoding="utf-8")
+        kept = {**self.kept, "mods": self._history + self.kept["mods"]}
+        part.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
         part.replace(self.file)
 
-    def rows(self) -> list[dict]:
-        """What is in, the newest first."""
-        return [r for r in reversed(self.kept["mods"]) if not r.get("half")]
+    def rows(self, *, installed=False) -> list[dict]:
+        """What is in, the newest first. Only the privacy page needs incomplete history."""
+        rows = [r for r in reversed(self.kept["mods"]) if not r.get("half")]
+        return rows if installed else rows + self._history[::-1]
 
     def forget(self, ids=None):
         """Forget these, or everything with the copies too, for the page of all he keeps. The mods stay in the games, and he can't take them out any more."""
         if self.busy:
             raise ActionError(f"I'm still adding {self.busy}, {self.user}. Ask me again in a moment.")
         with self.lock:
+            self._history = [r for r in self._history if ids is not None and r["id"] not in ids]
             gone = [r for r in self.kept["mods"] if ids is None or r["id"] in ids]
             self.kept["mods"] = [r for r in self.kept["mods"] if r not in gone]
             for r in gone:
@@ -376,7 +407,7 @@ class Mods:
         return "I don't help with copied games or getting around what's paid for." if _COPIED.search(what) else "I don't put cheats into games."
 
     # ---------- slow things, while he carries on ----------
-    def _work(self, job, meanwhile: str) -> str:
+    def _work(self, job, meanwhile: str, *, adding=False) -> str:
         """job() beside everything else, and then its Answer. A question is only put if nothing else has been asked for since."""
         group, complete, told, came = self.brain.deeds.group, threading.Event(), threading.Event(), []
         later = False
@@ -403,13 +434,17 @@ class Mods:
             except Exception as e:
                 print(f"[mods] {e.__class__.__name__}: {e}")
                 came.append(Answer(f"Something went wrong with that mod, {self.user}, so I've stopped there."))
-            complete.set()
-            told.wait()
-            if later:
+            finally:
+                if adding:  # even if tidying a previous install kept this one from starting
+                    self.busy = ""
+                complete.set()
+            if told.wait(30) and later and self.ready:
                 self.ready(lambda: said(True))
         threading.Thread(target=work, name="mods", daemon=True).start()
-        later = not complete.wait(QUICK if self.ready else None)
+        later = not complete.wait(QUICK if self.ready else 60)
         told.set()
+        if later and not self.ready:
+            return "The mod job is taking too long. Check the result before trying again."
         return meanwhile if later else said(False)
 
     def _ask(self, a: Answer):
@@ -714,9 +749,7 @@ class Mods:
             except NotClosed as e:
                 self.agreed, self._just = (self.now() + AGREED, a), True
                 return Answer(str(e))
-            finally:
-                self.busy = ""
-        return self._work(job, f"I'm adding {a.main.name}. I'll tell you when it's in.")
+        return self._work(job, f"I'm adding {a.main.name}. I'll tell you when it's in.", adding=True)
 
     def _closed(self, game: Game, launcher: bool = False):
         if self.side.running(game):
@@ -886,12 +919,12 @@ class Mods:
         return got
 
     def _out(self, what: str, said_game: str, every: bool) -> Answer:
-        records = [r for r in self.rows() if not r["needed"]]
+        records = [r for r in self.rows(installed=True) if not r["needed"]]
         if said_game and not _ANY.fullmatch(said_game):
             records = [r for r in records if self._minecraft(said_game) and r["game"] == MINECRAFT or self._same(r["game"], said_game)]
         where = f" into {self._called(said_game)}" if said_game and not _ANY.fullmatch(said_game) else ""
         if what:
-            named = [r for r in self.rows() if joined(self._bare(r["name"].casefold())) == joined(what) and (not where or r["key"] in {x["key"] for x in records} or self._same(r["game"], said_game))]
+            named = [r for r in self.rows(installed=True) if joined(self._bare(r["name"].casefold())) == joined(what) and (not where or r["key"] in {x["key"] for x in records} or self._same(r["game"], said_game))]
             if not named:
                 raise ActionError(f"I haven't put a mod called {what}{where or ' into anything'}, {self.user}, and I only take out what I put in.")
             records = named
@@ -1031,7 +1064,7 @@ class Mods:
 
     # ---------- which are there ----------
     def _list(self, said: str) -> str:
-        records = [r for r in self.rows() if not said or _ANY.fullmatch(said) or self._minecraft(said) and r["game"] == MINECRAFT or self._same(r["game"], said)]
+        records = [r for r in self.rows(installed=True) if not said or _ANY.fullmatch(said) or self._minecraft(said) and r["game"] == MINECRAFT or self._same(r["game"], said)]
         if not records:
             return f"I haven't put any mods into {self._called(said) if said and not _ANY.fullmatch(said) else 'your games'}, {self.user}. I don't know about ones you put in yourself."
         games: dict[str, list] = {}

@@ -13,15 +13,21 @@ Talk to Jarvis from anywhere: tap him on your phone and say it, or type. He answ
 ask on your computer. His cards, lists and tables show on the phone too. It opens on your day: what is next, what needs you
 and the weather.
 
-1. Put [Tailscale](https://tailscale.com/download) (free) on the computer and on your phone, signed in to the same
-   account, and turn it on. It is a private network of your own devices.
-2. Say "connect my phone". He shows a code on his display: point your phone's camera at it and open the link.
+Tap **Stop** once to interrupt him and cancel any requests from that phone that haven't started yet.
+Requests waiting from another device and requests you make after tapping Stop keep their turn.
+
+1. Say "connect my phone" or "connect my iPad" at the computer. Jarvis checks [Tailscale](https://tailscale.com/download)
+   and his private page. He asks before installing Tailscale, turning it on or setting up the page.
+2. Follow the step on the display. Use the same Tailscale account on both devices. When the code appears, scan it with
+   the phone's camera and open the link.
 3. On an iPhone, tap Share, then Add to Home Screen, and he opens like an app.
 4. The page shows how many things are left to set up, such as alerts, the button, the car and the watch. Tap that for the list.
 
 | Say | What happens |
 |---|---|
-| "Connect my phone" | Shows the code. It works once, for ten minutes |
+| "Connect my phone" | Checks the connection and shows a code when ready. It works once, for ten minutes |
+| "My phone won't connect", "My iPad won't connect" | Shows where the connection stops and gives you the next step |
+| "Check again" | Repeats the checks for the device on the current setup card |
 | "Set up my iPhone button" | Opens the steps for it on your phone |
 | "Set yourself up in my car" | Opens the steps for CarPlay on your iPhone |
 | "Use Siri's voice in the car", "use your own voice in the car" | Who reads his answers there |
@@ -34,6 +40,16 @@ and the weather.
 | "Connect my iPad", "disconnect my iPad" | The same for an iPad, without touching the phone |
 | "Test my phone alerts" | Sends one now |
 | "Stop sending alerts to my phone", "send my alerts to my phone" | Switches them off and on |
+
+#### If the phone won't connect
+
+Say "my phone won't connect" at the computer. The private checklist shows whether Tailscale is installed, signed in and
+running, whether Jarvis answers on this computer and has a private route, whether Tailscale sees a mobile device on
+your account, and whether the page is open. Say "check again" after each step while the card is up, for up to ten minutes.
+
+Tailscale may report an iPhone and an iPad alike, or leave out the device list. Jarvis checks the page separately.
+A saved pairing alone doesn't tell him the page is open. If you're already paired, open the address he shows in the
+browser you used before. If the browser asks for a code, say "show me the phone code" or "show me the iPad code".
 
 **On an iPad:** say "connect my iPad" and scan the code with it, next to your phone or without one. There is room there, so
 he stands large in the middle, with your day by the hour and the weather on one side, and what needs you, his jobs and what
@@ -109,6 +125,28 @@ web page can't listen in your pocket. What he said while the page was shut is th
 you open it. "Goodbye" from the phone leaves him running, and voice typing only works at the computer. What you say
 goes to your computer to be understood, never to anyone else. Turn all of it off with `phone.enabled: false` in
 `config.yaml`.
+
+### A file for your phone
+
+Say “send my physics IA to my phone” on the computer, or “get me my physics IA” on the paired page. Pick a number if several match.
+Check the name, size and destination before saying yes. From the computer this means the phone page used most recently, so open the
+one you want first. On the phone it always means the page that asked. Tap **Save or share** to download it or use the share sheet.
+
+Only that paired page can fetch it, for 24 hours, while the computer is reachable. The computer keeps the location locally with
+the pairing, and sends the file straight from disk. Changing or removing it invalidates the offer. Sign-in and password files,
+hidden files, links and Jarvis’s workspace are left out of the choices.
+
+### Typing while the computer is off
+
+Open the paired phone page once online so the browser can keep a copy of the empty page. If the computer is asleep or off,
+open the same page and type. **Waiting on this phone** means the request is still on that phone. Tap **Delete** to remove
+it before it leaves. Keep the page open or return to it when the computer is reachable. Jarvis checks for waiting requests
+without needing a push notification. Only typed words are queued. Clearing the browser's site data also clears them.
+
+A fresh time, date or weather question can go through automatically. Other queued requests need a tap. After ten minutes, or for an action such as sending, buying, submitting or deleting,
+Jarvis asks again on that card. Tap **Yes** to hand it over. The usual checks still apply. A saved yes or no can't answer a
+different question later. The computer keeps random receipt IDs with the pairing so a lost reply or a second tab won't run the
+same request twice. If the computer crashes after recording the receipt, check the conversation before asking again.
 
 ## Asking about a photo from your phone
 

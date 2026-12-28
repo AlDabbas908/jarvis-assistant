@@ -133,14 +133,21 @@ class Shelf:
         try:
             d = json.loads(self.index.read_text(encoding="utf-8"))
             files = {}
-            for source, r in d["files"].items():
-                r = {"rel": str(r["rel"]), "size": int(r["size"]), "mtime": int(r["mtime"]), "hash": str(r["hash"]), "at": float(r["at"]), "checked": float(r.get("checked") or 0),
-                     "older": [{"rel": str(o["rel"]), "size": int(o["size"]), "hash": str(o["hash"]), "at": float(o["at"])} for o in r["older"]]}
-                if abs(r["mtime"]) < 2**63 and 0 <= r["checked"] < _END and all(self._inside(c["rel"]) and re.fullmatch("[0-9a-f]{64}", c["hash"]) and 0 <= c["at"] < _END and 0 <= c["size"] < 2**63 for c in (r, *r["older"])):
+            for source, raw in d["files"].items():
+                if r := self.record(raw):
                     files[str(source)] = r
             return {"id": str(d["id"]), "computer": str(d["computer"]), "home": str(d["home"]), "files": files}
         except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
             return None
+
+    @classmethod
+    def record(cls, r: dict) -> dict | None:
+        """The same checks apply to the index here and the one beside the copies."""
+        r = {"rel": str(r["rel"]), "size": int(r["size"]), "mtime": int(r["mtime"]), "hash": str(r["hash"]), "at": float(r["at"]), "checked": float(r.get("checked") or 0),
+             "older": [{"rel": str(o["rel"]), "size": int(o["size"]), "hash": str(o["hash"]), "at": float(o["at"])} for o in r["older"]]}
+        if abs(r["mtime"]) < 2**63 and 0 <= r["checked"] < _END and all(cls._inside(c["rel"]) and re.fullmatch("[0-9a-f]{64}", c["hash"]) and 0 <= c["at"] < _END and 0 <= c["size"] < 2**63 for c in (r, *r["older"])):
+            return r
+        return None
 
     @staticmethod
     def _inside(rel: str) -> bool:

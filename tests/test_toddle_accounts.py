@@ -60,6 +60,7 @@ def school(tmp_path, monkeypatch):
     s.toddle = Toddle(tmp_path, OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]), site=s.url)
     monkeypatch.setattr(td, "SIGN_IN_SECONDS", 2)
     yield s
+    s.toddle.chrome.let_go()
     server.shutdown()
 
 

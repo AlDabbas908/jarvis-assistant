@@ -480,7 +480,8 @@ Then write it up:
             except OSError as e:
                 print(f"[research] the report couldn't be saved: {e}")
             self._save()
-        self.did(f"looked into {job['topic']} and wrote you a report", [job["file"]] if job.get("file") else [])
+        job["group"] = self.did(f"looked into {job['topic']} and wrote you a report", [job["file"]] if job.get("file") else [])
+        self._save()
 
     def _write(self, job: dict) -> Path:
         self.folder.mkdir(parents=True, exist_ok=True)

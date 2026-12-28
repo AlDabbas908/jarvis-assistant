@@ -418,3 +418,22 @@ def test_anybody_since_lunch_is_about_everyone():
     from jarvis.chats import asked
     a = asked("Has anybody written to me on WhatsApp since lunch?", reading="Omar Hijazi")
     assert a.tool == "whatsapp_read" and not a.target
+
+
+@pytest.mark.parametrize("order, neighbour, expected", [
+    (True, "", "on 5 December"), (False, "", "on 12 May"),
+    (False, "13/12/2020", "on 5 December"), (True, "05/13/2020", "on 12 May"),
+    (None, "", "Before that:"), (None, "31/02/2020", "Before that:"),
+])
+def test_earlier_date_uses_the_chat_and_then_browser_order(tmp_path, order, neighbour, expected):
+    messages = [dict(msg("Early", "Mira", at="10:00, 05/12/2020"), day_first=order),
+                msg("Later", "Mira", at=neighbour)]
+    r, _ = reader(tmp_path, chat("Mira", "Later"), messages=messages, known="")
+    assert expected in ask(r, "Mira", "earlier")
+
+
+def test_whatsapp_preserves_the_browsers_date_order():
+    from jarvis.whatsapp import CHAT, WhatsApp
+    seen = {"k": dict(label="Mira", own="", at="05/12/2020", day_first=True, text="Hi")}
+    assert WhatsApp._bubbles(["k"], seen, chat("Mira"))[0]["day_first"] is True
+    assert "formatToParts" in CHAT and "navigator.language" in CHAT

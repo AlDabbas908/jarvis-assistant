@@ -251,6 +251,8 @@ class Friends:
 
     def read(self, text: str) -> dict | None:
         """The invitation in `text`: {"pub", "secret", "name", "mine"}, name as they gave it, mine if it was made here."""
+        if (text or "").count(MARK) != 1:
+            return None
         m = INVITATION.search(text or "")
         try:
             raw = _bytes(m[1]) if m else b""

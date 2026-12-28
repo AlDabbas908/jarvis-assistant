@@ -6,40 +6,13 @@ How to install, update and remove Jarvis, and what to do when something doesn't 
 
 ## With the installer
 
-This needs no Git, no Python and no administrator. You need about 5 GB of space, a microphone and speakers (without them you type, and read his answers), and
-**your own ChatGPT or Claude account**: one is enough. Claude needs a paid plan. With a free ChatGPT account he works, with simpler answers.
 
-**Windows 10 or 11**
 
-1. Download `Jarvis-Setup.exe` from the [releases page](../../../releases/latest) and open it.
-2. Windows doesn't know who made it, so it may say **"Windows protected your PC"**. Press **More info**, then **Run anyway**.
-3. Press Next. It fetches what he is made of, about 250 MB, and his voice and hearing (600 MB) follow while he shows you round. With an NVIDIA graphics card it asks whether to use it (2 GB more).
+### Your first evening
 
-**Mac (macOS 13 or newer)**
-
-1. Open Terminal: press Command Space, type Terminal, press Return.
-2. Paste this line there and press Return:
-
-   ```sh
-   curl -fsSL https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/install-mac.sh | bash
-   ```
-
-Or download `Jarvis-Mac.zip`, open it, and open `Install Jarvis`. macOS blocks that the first time: choose Done, then press
-**Open Anyway** in System Settings, Privacy & Security, and open it again. The line in Terminal avoids this.
-
-**The first time he opens** he leads you through it, by voice and on the screen. He asks your name, opens each sign-in page himself
-(ChatGPT or Claude, then what you tick: email, WhatsApp, Spotify and so on), notices when you are signed in and goes on to the next.
-A bar shows how far you are, and what is still downloading. Close it halfway and it carries on there the next time. You can leave
-out anything but ChatGPT or Claude, and what you leave out he doesn't offer. Say "**run your setup**" to change it later. You sign
-in on each maker's own page, and he never sees a password.
-
-- **Updating:** he tells you when there is a new version, every few days until you take it, and asks. Or say "**update yourself**". He takes finished releases only, and what is yours stays: settings, notes, vaults, routines.
-- **Your own settings** are in `settings.yaml` in his folder (`%LOCALAPPDATA%\Jarvis`, or `Jarvis` in your home folder on a Mac). It
-  is laid out like `config.yaml`, which explains every setting, and wins over it.
-- **Your own routines:** teach him one ("when I say movie night, ..."), then "**share my movie night routine**" puts a file in Downloads for a friend.
-  They say "**add the routine in my Downloads**". He says what it does, step by step, and asks before he adds it.
-- **Removing him:** Windows Settings, Apps, Installed apps, Jarvis, Uninstall. On a Mac, open `Remove Jarvis` in his folder. Your vaults, notes,
-  routines, reminders and lists move to "From Jarvis" in your Documents, unless you say to delete them.
+The website’s **Try him** demonstration shows five examples from Jarvis’s own display, with prewritten answers.
+Choosing one sends nothing to Jarvis. **Your first evening with Jarvis** walks through installation, connecting a phone
+and a few first requests. In the app, ask “What can you do?” for more examples.
 
 ## Updating himself
 
@@ -108,6 +81,43 @@ Ask "is everything working?", "is Claude down?" or "are you online?" and he says
   way, he says he can't tell, and tells you what came of it as soon as Outlook answers.
 - **The microphone or the speaker is unplugged.** He goes on with whatever is there. A speaker you plug in later is found within
   about 20 seconds of him talking, without a restart. Until then his answers are on screen.
+
+## Running him from the code
+
+This needs no Git, no Python and no administrator. You need about 5 GB of space, a microphone and speakers (without them you type, and read his answers), and
+**your own ChatGPT or Claude account**: one is enough. Claude needs a paid plan. With a free ChatGPT account he works, with simpler answers.
+
+**Windows 10 or 11**
+
+1. Download `Jarvis-Setup.exe` from the [releases page](../../../releases/latest) and open it.
+2. Windows doesn't know who made it, so it may say **"Windows protected your PC"**. Press **More info**, then **Run anyway**.
+3. Press Next. It fetches what he is made of, about 250 MB, and his voice and hearing (600 MB) follow while he shows you round. With an NVIDIA graphics card it asks whether to use it (2 GB more).
+
+**Mac (macOS 13 or newer)**
+
+1. Open Terminal: press Command Space, type Terminal, press Return.
+2. Paste this line there and press Return:
+
+   ```sh
+   curl -fsSL https://github.com/AlDabbas908/jarvis-assistant/releases/latest/download/install-mac.sh | bash
+   ```
+
+Or download `Jarvis-Mac.zip`, open it, and open `Install Jarvis`. macOS blocks that the first time: choose Done, then press
+**Open Anyway** in System Settings, Privacy & Security, and open it again. The line in Terminal avoids this.
+
+**The first time he opens** he leads you through it, by voice and on the screen. He asks your name, opens each sign-in page himself
+(ChatGPT or Claude, then what you tick: email, WhatsApp, Spotify and so on), notices when you are signed in and goes on to the next.
+A bar shows how far you are, and what is still downloading. Close it halfway and it carries on there the next time. You can leave
+out anything but ChatGPT or Claude, and what you leave out he doesn't offer. Say "**run your setup**" to change it later. You sign
+in on each maker's own page, and he never sees a password.
+
+- **Updating:** he tells you when there is a new version, every few days until you take it, and asks. Or say "**update yourself**". He takes finished releases only, and what is yours stays: settings, notes, vaults, routines.
+- **Your own settings** are in `settings.yaml` in his folder (`%LOCALAPPDATA%\Jarvis`, or `Jarvis` in your home folder on a Mac). It
+  is laid out like `config.yaml`, which explains every setting, and wins over it.
+- **Your own routines:** teach him one ("when I say movie night, ..."), then "**share my movie night routine**" puts a file in Downloads for a friend.
+  They say "**add the routine in my Downloads**". He says what it does, step by step, and asks before he adds it.
+- **Removing him:** Windows Settings, Apps, Installed apps, Jarvis, Uninstall. On a Mac, open `Remove Jarvis` in his folder. Your vaults, notes,
+  routines, reminders and lists move to "From Jarvis" in your Documents, unless you say to delete them.
 
 ## Running him from the code
 

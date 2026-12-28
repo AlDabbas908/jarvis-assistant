@@ -27,17 +27,19 @@ def test_a_download_is_one_line_and_not_a_hundred():
     assert len(t.text()) == start.LINES
 
 
-@pytest.mark.parametrize("lines, was_up, has, hasnt", [
-    (CRASH, False, "Traceback", "Loading"), (["You said: something private", *CRASH], True, "no such voice", "private"),
-    (["Could not find 'codex'"], False, "codex", "word"), (["You said: something private"], True, "code 5", "private"), ([], False, "code 5", "x")])
-def test_what_is_kept_of_an_error(lines, was_up, has, hasnt):
+@pytest.mark.parametrize("lines, was_up, crashed, has, hasnt", [
+    (CRASH, False, True, "Traceback", "Loading"), (["You said: something private", *CRASH], True, True, "no such voice", "private"),
+    (CRASH, False, False, "no such voice", "Loading"), (CRASH, True, False, "code 5", "no such voice"),
+    (["Could not find 'codex'"], False, False, "codex", "word"), (["You said: something private"], True, False, "code 5", "private"),
+    ([], False, False, "code 5", "x")])
+def test_what_is_kept_of_an_error(lines, was_up, crashed, has, hasnt):
     """Never the conversation: this goes into a file."""
-    kept = start.why(lines, 5, was_up)
+    kept = start.why(lines, 5, was_up, crashed=crashed)
     assert has in kept and hasnt not in kept
 
 
 def test_the_message_is_short():
-    assert start.short(start.why(CRASH, 1, True)) == "ValueError: no such voice"
+    assert start.short(start.why(CRASH, 1, True, crashed=True)) == "ValueError: no such voice"
     assert len(start.short("x" * 5000)) == 400
 
 
@@ -92,6 +94,8 @@ def his(monkeypatch, tmp_path):
 def test_a_goodbye_says_nothing_and_an_error_does(his):
     assert his.run("print('hello')") == 0 and not his.told
     his.run("print('No plan to ask'); import sys; sys.exit(1)")
+    supervisor.folder(his.pc).mkdir(parents=True)
+    (supervisor.folder(his.pc) / "started").write_text("crashed")
     his.run("raise ValueError('no such voice')")
     assert his.told[0] == "No plan to ask" and his.told[1].endswith("ValueError: no such voice") and not his.windows
 
@@ -182,3 +186,51 @@ def test_what_was_said_to_him_is_not_kept_when_only_his_page_was_missing(his):
     (his.pc / "workspace/updates").mkdir(parents=True)
     his.run("from pathlib import Path; Path('workspace/updates/started').write_text('started'); print('You: my secret'); raise SystemExit(1)")
     assert his.told and "secret" not in his.told[0]
+
+
+@pytest.mark.parametrize("mark", ["started", "left", ""])
+def test_a_page_error_is_not_why_he_vanished(his, mark):
+    folder = supervisor.folder(his.pc)
+    folder.mkdir(parents=True)
+    (folder / "started").write_text(mark)
+    his.run("print('Traceback (most recent call last):'); print('ConnectionAbortedError'); print('You: private'); raise SystemExit(5)", up=True)
+    assert his.told == ["He was gone without a word (code 5)."]
+
+
+def test_last_code_is_known_even_without_an_automatic_restart(his):
+    from jarvis.convlog import ConversationLog, previous_session
+    from test_convlog import lines
+
+    logs = his.pc / "logs"
+    ConversationLog(logs).write("session_start")
+    supervisor.folder(his.pc).mkdir(parents=True)
+    (supervisor.folder(his.pc) / "started").write_text("started")
+    his.run("raise SystemExit(5)")
+    previous_session(ConversationLog(logs), {})
+    assert lines(logs)[-1]["code"] == 5
+
+
+def test_a_recorded_crash_still_says_why(his):
+    folder = supervisor.folder(his.pc)
+    folder.mkdir(parents=True)
+    (folder / "started").write_text("crashed")
+    his.run("raise ValueError('no such voice')", up=True)
+    assert his.told[0].endswith("ValueError: no such voice")
+
+
+@pytest.mark.parametrize("server", ["hud", "phone"])
+@pytest.mark.parametrize("error", [ConnectionAbortedError, BrokenPipeError, ConnectionResetError, OSError, ValueError])
+def test_only_a_page_hanging_up_is_quiet(server, error, capsys, caplog):
+    from jarvis.hud import Server
+    from jarvis.phone import Line
+
+    cls = Server if server == "hud" else Line
+    try:
+        raise error("while answering")
+    except Exception:
+        cls.__new__(cls).handle_error(None, ("127.0.0.1", 0))
+    reported = capsys.readouterr().err + caplog.text
+    if issubclass(error, ConnectionError):
+        assert not reported
+    else:
+        assert error.__name__ in reported and "while answering" in reported

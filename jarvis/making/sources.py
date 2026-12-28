@@ -66,14 +66,14 @@ def in_folders(paths, most: int = 400) -> tuple[list[Path], list[str]]:
 
 
 # ---------- by a process of its own ----------
-def read(paths, scratch: Path, run=subprocess.run) -> list[Source]:
+def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False) -> list[Source]:
     """Each file, in this order. scratch: a folder for the pictures of scans and photos."""
     got, left = {}, [str(p) for p in paths]
     scratch.mkdir(parents=True, exist_ok=True)
     quiet = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     while left:
         try:
-            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch)], input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch)] + (["pages"] if all_pages else []), input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                        cwd=Path(__file__).resolve().parent.parent.parent, timeout=min(900, 60 + 20 * len(left)), **quiet).stdout
         except subprocess.TimeoutExpired as e:
             done = e.stdout or b""
@@ -92,22 +92,22 @@ def read(paths, scratch: Path, run=subprocess.run) -> list[Source]:
 def _reader(scratch: Path):
     out = sys.stdout.buffer
     for n, name in enumerate(json.loads(sys.stdin.buffer.read())):
-        s = one(Path(name), scratch, n)
+        s = one(Path(name), scratch, n, all_pages="pages" in sys.argv[2:])
         out.write(json.dumps({"path": name, "parts": s.parts, "pictures": [str(p) for p in s.pictures], "why": s.why, "cut": s.cut}).encode() + b"\n")
         out.flush()
 
 
-def one(path: Path, scratch: Path, n: int = 0) -> Source:
+def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False) -> Source:
     s, ext = Source(path), path.suffix.lower()
     try:
         if not path.is_file():
             s.why = "gone"
         elif path.stat().st_size > MAX_DOCUMENT:
             s.why = "big"
-        elif ext in PHOTOS:
+        elif ext in PHOTOS and scratch is not None:
             s.pictures = [_photo(path, scratch / f"{n} photo.jpg")]
         elif ext == PDF:
-            _pdf(s, scratch, n)
+            _pdf(s, scratch, n, all_pages)
         elif ext == WORD:
             s.parts = _word(path)
         elif ext == SLIDES:
@@ -153,11 +153,15 @@ def _photo(path: Path, to: Path) -> Path:
     return to
 
 
-def _pdf(s: Source, scratch: Path, n: int):
+def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False):
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(s.path)
     try:
+        # For a translated copy we need the original layout of every page, even those with selectable text.
+        if all_pages and len(pdf) > 100:
+            s.why = "big"
+            return
         blank = []
         for i in range(min(len(pdf), 600)):
             page = pdf[i]
@@ -166,18 +170,20 @@ def _pdf(s: Source, scratch: Path, n: int):
             words.close()
             page.close()
             s.parts.append((f"page {i + 1}", text))
-            if len(re.sub(r"\W", "", text)) < FEW_LETTERS:
+            if all_pages or len(re.sub(r"\W", "", text)) < FEW_LETTERS:
                 blank.append(i)
         if len(pdf) > 600:
             s.cut = "only its first 600 pages were read"
-        for i in blank[:SCAN_PAGES]:  # a scan, or a page that is all picture
+        if scratch is None:  # A text index never renders scans.
+            return
+        for i in (blank if all_pages else blank[:SCAN_PAGES]):  # a scan, or a page that is all picture
             page = pdf[i]
             w, h = page.get_size()
             to = scratch / f"{n} page {i + 1}.jpg"
             page.render(scale=min(2.2, 1700 / max(w, h, 1))).to_pil().convert("RGB").save(to, "JPEG", quality=85)
             page.close()
             s.pictures.append(to)
-        if len(blank) > SCAN_PAGES:
+        if not all_pages and len(blank) > SCAN_PAGES:
             s.cut = f"it is a scan, and only {SCAN_PAGES} of its {len(blank)} pages were looked at"
     finally:
         pdf.close()

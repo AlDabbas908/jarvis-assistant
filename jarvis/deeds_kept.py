@@ -1205,8 +1205,22 @@ def _moved(brain, how):
     left = []
     for a, b in there:
         try:
-            b.parent.mkdir(parents=True, exist_ok=True)
-            carry(a, b)
+            if "rule_file" in how:
+                from . import downloads_fs as fs, version_fs
+
+                mark = fs.stamp(a)
+                if list(mark[:-1]) != how["rule_file"]:
+                    raise ActionError("A different file has taken its place. I've left it alone.")
+                try:
+                    keys = [version_fs.folder_key(p.parent) for p in (a, b)]
+                    if list(map(list, keys)) != how["rule_folders"]:
+                        raise ActionError("A folder has changed. I've left the file alone.")
+                    fs.rename(a, b, mark, *keys)
+                except version_fs.Unsafe:
+                    raise ActionError("A folder has changed. I've left the file alone.")
+            else:
+                b.parent.mkdir(parents=True, exist_ok=True)
+                carry(a, b)
         except FileExistsError:
             left.append(f"There's another {b.name} there now")
         except (OSError, Across):
@@ -1259,6 +1273,13 @@ def _made(brain, how):
     for (a, _), left in zip(moves, how["left"]):
         if not a.exists():
             raise ActionError(f"{a.name} isn't there any more.")
+        if "rule_output" in how:
+            from . import downloads_fs as fs
+            try:
+                if list(fs.stamp(a)[:-1]) != how["rule_output"]:
+                    raise ActionError("The output changed. I've left it alone.")
+            except OSError as e:
+                raise ActionError("I couldn't check the file.") from e
         if _left(a) != left:
             raise ActionError(f"{a.name} has been changed since, so I've left it.")
     for a, b in moves:
@@ -1452,6 +1473,7 @@ def _mods(brain):
 
 HOW = {
     **{k.name: k.undo for k in KEPT},
+    "spreadsheet": lambda b, h: b.spreadsheet.undo(h["id"]),
     "held_place": lambda b, h: b.workspaces.held.undo(h["id"]),
     "clean_slate": lambda b, h: _slate(b).undo(h),
     "tabs": lambda b, h: b.tab_cleaner.undo(h["id"]),
@@ -1477,6 +1499,7 @@ HOW = {
     "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
     "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
+    "word_edit": lambda b, h: b.word_edit.undo(h),
     "selection": _selection, "copied": _copied, "finish_form": _finish_form, "memory": _memory, "correction": _correction,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
     "forget_playlist": lambda b, h: _playlists(b).forget(h["uri"], h["name"]),

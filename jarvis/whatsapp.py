@@ -129,6 +129,8 @@ OPEN = "(title => {" + _LEFT + r"""
 # The messages of the open chat. The page keeps only what is near the screen filled in, so the rest come as null
 # (see _messages). label: who wrote it, which only the first of a run says.
 CHAT = "(() => {" + _STATUS + VOICE + r"""
+  const parts = new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2020, 10, 22));
+  const day_first = parts.find(p => p.type === 'day' || p.type === 'month').type === 'day';
   const KINDS = [[/document/, 'a document'], [/video|gif/, 'a video'], [/sticker/, 'a sticker'], [/image|media|album/, 'a photo'],
                  [/location/, 'a location'], [/vcard|contact/, 'a contact'], [/poll/, 'a poll'], [/revoked|recalled/, 'a deleted message']];
   return [...document.querySelectorAll('#main [data-id]')].filter(m => !quoted(m)).map(m => {
@@ -151,7 +153,7 @@ CHAT = "(() => {" + _STATUS + VOICE + r"""
     return [m.dataset.id, {label: label ? label.slice(0, -1).replace(/^~\s?/, '') : sent && !own ? sent[2] : '', own, long: !!more, ...note,
       outgoing: m.dataset.id.startsWith('true_') || !!m.closest('.message-out') || !!m.querySelector('.message-out'),
       incoming: m.dataset.id.startsWith('false_') || !!m.closest('.message-in') || !!m.querySelector('.message-in'),
-      at: sent ? sent[1] : (m.innerText.split('\n').map(s => s.trim()).filter(s => clock.test(s)).pop() || ''),
+      day_first, at: sent ? sent[1] : (m.innerText.split('\n').map(s => s.trim()).filter(s => clock.test(s)).pop() || ''),
       text: said && kind ? `${kind}: ${said}` : said || kind || "a message I can't read here"}];
   });
 })()"""
@@ -393,6 +395,8 @@ class WhatsApp:
             else:
                 who = "You" if m["own"] or m.get("outgoing") else m["label"] or who
             note = {"voice": True, "seconds": m.get("seconds")} if m.get("voice") else {}
+            if "day_first" in m:
+                note["day_first"] = m["day_first"]
             out.append({"id": k, "mine": who == "You", "who": "" if who == "You" else who, "at": m["at"], "text": m["text"], "status": m["own"], **note})
         return [m for m in out if m["mine"] or m["who"]]
 

@@ -293,10 +293,22 @@ class GameServer:
     def _load(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else {}
-            self.eula, self.version = str(d.get("eula") or ""), str(d.get("version") or "")
+            self.version = str(d.get("version") or "")
+            try:
+                accepted = datetime.strptime(d["eula"], "%Y-%m-%dT%H:%M:%S")
+                self.eula = accepted.isoformat() if accepted <= self.now() else ""
+            except (KeyError, ValueError, TypeError):
+                self.eula = ""  # only the time written after a yes counts
             self.me = Player(**d["me"]) if d.get("me") else None
-            self.guests, self.hosts = list(d.get("guests") or []), list(d.get("hosts") or [])
-        except (OSError, ValueError, TypeError, AttributeError) as e:
+            def known(row, *fields):
+                return (isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("who", "id", "name", *fields))
+                        and all(type(row.get(k)) is int for k in ("n", "m")))
+
+            self.guests = [g for g in d.get("guests") or [] if known(g, "uuid", "key")]
+            self.hosts = [h for h in d.get("hosts") or [] if known(h, "v", "state", "secret", "tell", "yes")
+                          and h["state"] in ("offered", "no", "in") and "open" in h
+                          and (h["open"] is None or isinstance(h["open"], dict) and all(isinstance(h["open"].get(k), str) for k in ("host", "relay", "at")))]
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as e:
             print(f"(the game server: starting afresh, it couldn't be read: {e.__class__.__name__})")
 
     def _save(self):
@@ -377,10 +389,17 @@ class GameServer:
             return str(e) if isinstance(e, ActionError) else f"{str(e).rstrip('.')}, {self.user}."
 
     def _host(self, w: Asked) -> str:
+        def restart():
+            # The saved world still needs its version checked after shutdown.
+            try:
+                return self._host(w)
+            except ActionError as e:
+                return str(e)
+
         with self._lock:
             stopping = self.state == "stopping"
             if stopping:
-                self._after = [lambda: self._begin(w)]
+                self._after = [restart]
         if stopping:
             return f"It's still saving the world, {self.user}. I'll start it again straight after."
         if self.state in ("fetching", "starting"):
@@ -723,7 +742,7 @@ class GameServer:
         def put() -> str:
             with self._still():
                 if self.files.has_world():
-                    self.files.back_up(self.version)
+                    self.files.back_up(self.version, restoring=copy)
                 v = self.files.restore(copy)
             with self._lock:
                 self.version = v if VERSION.fullmatch(v) else self.version
@@ -867,6 +886,17 @@ class GameServer:
         self._tell_open(g)
 
     # to the friend
+    def _age(self, stamp: str) -> timedelta:
+        """A missing, damaged or future time can't stand for a recent answer."""
+        if stamp:
+            try:
+                age = self.now() - datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S")
+                if age >= timedelta(0):
+                    return age
+            except ValueError:
+                pass
+        return timedelta.max
+
     def _it_open(self, h: dict, body: dict):
         host, relay, v, at = (body.get(k) for k in ("host", "relay", "v", "at"))
         if h["state"] != "in" or not isinstance(host, str) or not HEX.fullmatch(host) or not isinstance(relay, str) or not RELAYS.fullmatch(relay) or not isinstance(v, str) or not VERSION.fullmatch(v) or key(v) < OLDEST or type(at) is not int:
@@ -879,7 +909,7 @@ class GameServer:
             return False
         again, was = self.lanes.get(h["who"]), h["open"]
         h.update(v=v, open={"host": host, "relay": relay, "at": now.isoformat(timespec="seconds")})
-        straight = h["yes"] and now - datetime.fromisoformat(h["yes"]) < STRAIGHT_IN
+        straight = self._age(h["yes"]) < STRAIGHT_IN
         h["yes"] = ""
         if again and "keeper" in again and was and was["host"] == host:  # the same server by another relay: whoever plays stays on
             h["tell"] = ""
@@ -1034,7 +1064,7 @@ class GameServer:
             if not h["tell"] or not self._may_tell(h["who"]):
                 continue
             name, tell = self._called(h["who"]), h["tell"]
-            if tell == "open" and h["open"] and self.now() - datetime.fromisoformat(h["open"]["at"]) > OPEN_FOR:
+            if tell == "open" and h["open"] and self._age(h["open"]["at"]) > OPEN_FOR:
                 h["tell"], h["open"] = "", None
                 continue
 

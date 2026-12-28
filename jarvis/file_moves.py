@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -954,6 +955,43 @@ class FileMoves:
                 raise ActionError(f"There isn't enough room there for {_big(size)}.")
         made = [str(self._mkdir(to))] if new else []
         return self._soon(size, lambda alone: self._put_now(todo, to, copying, opens, made, alone), "I'm copying it now" if copying else "I'm moving it now")
+
+    def for_rule(self, path, mark, root_key, target, target_key, action, name, made):
+        """Publish one result under a free name. No cross-drive move, viewer or selected files."""
+        from .deeds_kept import made_how
+
+        if action not in ("rename", "move", "month", "copy", "pdf") or not self.deeds:
+            raise ActionError("I can't undo that job here.")
+        may(path)
+        self._may_fill(target)
+        dest = _free(target, name)
+        if action in ("move", "month", "rename"):
+            fs.rename(path, dest, mark, root_key, target_key)
+            how = {"do": "moved", "moves": [[str(dest), str(path)]], "made": made, "rule_file": list(mark[:-1]),
+                   "rule_folders": [list(target_key), list(root_key)]}
+            what = f"moved {path.name} to {target.name}" if action != "rename" else f"renamed {path.name} to {dest.name}"
+            back = "It's back where it was."
+        else:
+            # Keep partial output out of the watched folder. Even a name claimed during conversion wins.
+            with fs.guard(path.parent, root_key), fs.guard(target, target_key), tempfile.TemporaryDirectory(dir=target) as tmp:
+                staged = Path(tmp) / dest.name
+                if action == "pdf":
+                    self.jobs._run("join", [path], staged)
+                else:
+                    copy(path, staged)
+                if fs.stamp(path) != mark:
+                    raise OSError("file changed")
+                output = fs.stamp(staged)
+                fs.rename(staged, dest, output, fs.directory(Path(tmp)), target_key)
+            how = made_how(self.deeds.brain, [dest], made)
+            how["rule_output"] = list(output[:-1])
+            what = f"made {dest.name} in {target.name}"
+            back = "The new file is out of the way. Your original is untouched."
+        # A rule is a separate undo step even when someone is speaking at the same time.
+        self.deeds.did(what, how, back=back, group=uuid.uuid4().hex[:8])
+        if self.files:
+            self.files.index.invalidate()
+        return dest
 
     def _put_now(self, paths, to, copying, opens, made, alone=False) -> str:
         done, left, across = [], [], False

@@ -111,10 +111,27 @@ class Backups:
         try:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             if all(isinstance(d.get(k, v), type(v)) for k, v in empty.items() if v is not None):
-                return {**empty, **{k: d[k] for k in empty if k in d}}
+                kept = {**empty, **{k: d[k] for k in empty if k in d}}
+                place = kept["place"]
+                if place is not None and not (isinstance(place, dict) and place.get("kind") in ("cloud", "drive")
+                        and all(isinstance(place.get(k), str) and place[k] for k in ("root", "folder", "name", "id"))
+                        and Path(place["root"]).is_absolute() and Path(place["folder"]).name == place["folder"] and place["folder"] != ".."):
+                    kept["place"] = None  # ask again before making any copies
+                kept["chosen"] = {p: c for p, c in kept["chosen"].items() if isinstance(c, dict) and type(c.get("folder")) is bool}
+                kept["behind"] = {p: at for p, at in kept["behind"].items() if type(at) in (int, float)}
+                kept["left_out"] = [p for p in kept["left_out"] if isinstance(p, str)]
+                try:
+                    files = {p: Shelf.record(r) for p, r in kept["files"].items()}
+                    if all(files.values()):
+                        kept["files"] = files
+                        return kept
+                except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                    pass
+                # Keep the user's choices. Read the index beside the copies when the disk comes back.
+                return {**kept, "files": {}, "of": ""}
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, AttributeError) as e:
+        except (OSError, ValueError, AttributeError, RecursionError) as e:
             print(f"[backups] what I back up couldn't be read: {e}")
         return empty
 
@@ -704,12 +721,15 @@ class Backups:
                 print(f"[backups] {e.__class__.__name__}: {e}")
             finally:
                 complete.set()
-            released.wait()
-            if later:
+            if not released.wait(30) or later and not self.ready:
+                self.busy = False
+            elif later:
                 self.ready(lambda: finish(True))
         threading.Thread(target=work, daemon=True, name="Backups").start()
-        later = not complete.wait(1.0 if self.ready else None)
+        later = not complete.wait(1.0 if self.ready else 60)
         released.set()
+        if later and not self.ready:
+            return "The backup job is taking too long. Check the result before trying again."
         return "One moment, I'm looking at your backups." if later else finish()
 
     def _ask(self, a: Answer):

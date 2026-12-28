@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -550,6 +551,31 @@ def test_what_waits_when_the_phone_is_disconnected_is_not_done(jarvis):
     assert asked == ["first"]
 
 
+def test_stop_drops_only_requests_already_waiting_from_that_phone(phone, monkeypatch):
+    key, pad = with_ipad(phone)
+    asked, turn = [], phone.turn
+    phone.answer = lambda text, sound: asked.append(text)
+    queued = {text: threading.Event() for text in ("one", "two", "tablet", "after")}
+
+    def observe(text, *args, **kw):
+        for line in turn(text, *args, **kw):
+            if b"Finishing what you asked before" in line:
+                queued[text].set()
+            yield line
+
+    monkeypatch.setattr(phone, "turn", observe)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        replies = []
+        with phone._turn:  # another request is still running
+            for text in queued:
+                if text == "after":
+                    assert ask(phone, "POST", "/api/stop", {}, **key)[0] == 200
+                replies.append(pool.submit(ask, phone, "POST", "/api/say", {"text": text}, **(pad if text == "tablet" else key)))
+                assert queued[text].wait(5)
+        assert all(lines(reply.result()[1])[-1] == {"done": True} for reply in replies)
+    assert sorted(asked) == ["after", "tablet"]
+
+
 # ---------- the code ----------
 def test_the_code_has_what_cameras_look_for():
     rows = qr(f"https://{NAME}:7443/?pair=ABCDEFGHJK")
@@ -666,3 +692,16 @@ def test_without_tailscale_he_offers_to_install_it(tmp_path, monkeypatch):
     assert asked[0][0] == "Tailscale" and "keeps me private" in asked[0][1] and "on your iPad too" in asked[0][2] and "“connect my iPad”" in asked[0][2]
     p.stage, p.install = Card(), lambda *a: None  # it can't be, from here
     assert "I need Tailscale" in p.connect() and "tailscale.com/download" in p.stage.card["text"]
+
+
+def test_queued_request_expires_without_running_later(phone, monkeypatch):
+    monkeypatch.setattr("jarvis.phone.TURN_WAIT", 0.01)
+    asked = []
+    phone.answer = lambda text, sound: asked.append(text)
+    with phone._turn:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reply = pool.submit(list, phone.turn("yes", None, False))
+            result = reply.result(3)
+            assert b"Still busy" in b"".join(result)
+            assert not phone._waiting
+    assert not asked

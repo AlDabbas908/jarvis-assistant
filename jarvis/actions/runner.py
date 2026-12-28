@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from .. import keep_awake, media_edits, my_games
+from .. import keep_awake, media_edits, my_games, programs
 from .. import later as times  # read when it is used: that module needs this package too
 from ..abilities import INSTEAD
 from ..codex_backend import CodexError
@@ -35,7 +35,7 @@ from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here t
 from ..last_moment import LastMoment, Leaving
 from ..mac import IS_MAC
 from ..request_words import cleaned
-from ..own_chrome import ChromeError
+from ..own_chrome import ChromeError, only_to_sign_in
 from ..second_look import EITHER_WAY, NEWER, Going, own_words, say_first
 from ..second_look import MOST as MOST_SAID
 from ..own_chrome import asked as own_chrome_asked
@@ -224,10 +224,12 @@ PLAYS = {"play_music", "media", "search_youtube"}
 _SENDS_OR_DELETES = {"ctrl+enter": "may send it", "ctrl+return": "may send it", "alt+s": "may send it", "shift+delete": "deletes it for good"}
 OPENERS = {"open", "open_url", "search_web", "search_youtube", "switch_to"}
 
+_MAIL_SITE = re.compile(r"(?:my |the |your )?(?:(?P<outlook>(?:microsoft )?outlook(?: (?:e-?mails?|mail|inbox|account|on the web))?|hotmail)|e-?mails?(?: (?:account|inbox))?|mail|inbox)", re.I)
 REDRAFT_SECONDS = 600  # how long after writing an email "change it" still means that email
 LONG_MESSAGE = 25      # words of a message to a project read out before asking; with more, the start will do
 UNDONE_SECONDS = 600   # how long "carry on" still means the steps left over from a request
 SAID_TWICE_SECONDS = 20
+MISSED_SECONDS = 180  # how long "it's an app" is about what he couldn't open
 OPENS_WITHIN = 6       # seconds after which an app asked to open should be there
 MOST_ATTACHED = 20_000_000  # bytes: many mail servers turn away more
 MAX_STEPS = 20         # in one request
@@ -367,8 +369,9 @@ class Plan:
     # How it has gone, also across questions in between:
     missed: list = field(default_factory=list)  # a steps.Missed for each step that wasn't done
     done: list = field(default_factory=list)    # (action, what came of it)
-    opening: list = field(default_factory=list)  # (action, name, when) of apps not seen to be open yet
+    opening: list = field(default_factory=list)  # (action, name, trace entry, when) until the window check
     windows: object = ()  # the windows there were before
+    declined: list[Action] = field(default_factory=list)  # a no isn't a failure to retry on "carry on"
 
 
 @dataclass
@@ -396,6 +399,7 @@ class Pending:
     detail: str = ""        # for that: what would happen, whole, where the question and `about` don't say it all
     concerns: list = field(default_factory=list)  # what seemed wrong with it and was said with the question (second_look.py)
     swap: object = None     # takes `run`, puts the newer file on in place of the one they heard about ("use the newer one"), and asks again
+    phone_file: bool = False  # an explicit yes is needed, but this is not a school submission
     lightly: str = ""       # whether leaving it to him ("can you just do it?") is a yes too: "any", or "yes" with a yes in front. Only for what they asked for and can easily undo
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
 
@@ -836,6 +840,8 @@ def second_plan(plan: Plan) -> str:
              f"Use only these actions: {', '.join(sorted({*plan.later_tools, *steps.FINDS}))}."]
     if plan.round + 1 >= steps.ROUNDS:
         lines.append("There is no looking anything else up after this, so later.what has to be \"\": decide with what you know now, and say in 'say' what you couldn't check.")
+    if plan.declined:
+        lines.append("The user said no. Leave these steps out and don't try them another way: " + steps._listed([steps.label(a) for a in plan.declined]))
     if plan.held:
         lines.append(f"These are done by themselves after yours, so leave them out: {json.dumps([{k: v for k, v in vars(a).items() if v} for a in plan.held], ensure_ascii=False)}")
     return "\n".join([*lines, "'say' comes before anything else now: in one or two short sentences, tell the user what they wanted to know from what was found, and if "
@@ -882,6 +888,15 @@ def _to_come(rest: tuple) -> list[Action]:
     """The steps left of a plan that stopped for a question."""
     plan, start = rest
     return [*plan.actions[start:], *plan.held]
+
+
+def _with_dependents(gone: list[Action], tied: list) -> list[Action]:
+    """Follow every link, even if the planner listed the ties in reverse order."""
+    for step in gone:
+        for action, needs in tied:
+            if needs is step and not any(action is a for a in gone):
+                gone.append(action)
+    return gone
 
 
 class ActionRunner:
@@ -984,6 +999,7 @@ class ActionRunner:
         self._screen_left = ""  # how the last job on the screen ended, if not well: stuck, or stopped by the user
         self.unanswered = ()  # the question that got an answer he couldn't make out, in this turn (once_more)
         self._just_missed = None  # the step that has only now failed, after a yes
+        self._not_found: tuple[str, float] = ("", 0.0)  # what he last couldn't open, as they called it, and when: "it's an app" is about that
         self._placed = False  # the plan being run says where sound should go
         self.workspaces = None  # a Workspaces (workspaces.py), set by Brain
         self.files = None  # finds the user's files (see files.py)
@@ -1069,6 +1085,12 @@ class ActionRunner:
         if self.last_moment.on:  # said yes to already, and about to go: from elsewhere, at the same time
             return "Stopping it." if self.last_moment.heard(text) in ("undo", "change") else None
         p = self.pending
+        if p.names and self._its_an_app(text):  # "Did you mean Toddle?" "No, it's an app."
+            rest = p.rest
+            p.rest = None
+            self._drop_pending()
+            p.rest = rest
+            return self._carry_on(p, self.run(Plan(actions=self._its_an_app(text), plain=True)))
         if p.concerns and EITHER_WAY.fullmatch(self._bare(text)):
             return self.yes_or_no()
         if p.adjust:
@@ -1088,6 +1110,8 @@ class ActionRunner:
                 p.question, p.expires = "It's open on your screen. Shall I send it?", time.time() + self.confirm_seconds
                 return p.question
         kind = "yes" if p.names and self._names_it(text, p.names) else confirm_reply(text, p.sending, p.question, p.lightly)
+        if kind == "yes" and p.phone_file and says_hand_in(text):
+            return None
         if kind == "yes" and p.themselves and p.sending and says_send(text) and (getattr(self.outlook, "has_draft", False) or re.search(r"\b(?:e ?mail|message|text|whats ?app)\b", normalize(text))):
             p.parked = True  # "send the email" to "Shall I hand it in?": that is about the email, and the work just waits
             return None
@@ -1109,7 +1133,7 @@ class ActionRunner:
             pass
         elif p.sending and kind not in ("yes", "no") and (renamed or self._changes_it(text)) and not quick_actions(text) and not self._names_lights(text) and (p.about or self.recent_draft()):
             kind = "change"  # "I meant Chemistry HL", "make it shorter"
-        elif p.parked and not (says_hand_in if p.themselves else says_send)(text):
+        elif p.parked and not (says_hand_in if p.themselves and not p.phone_file else says_send)(text):
             return None  # a "yes" or "no" now answers something else; the draft just waits
         elif p.sending and kind not in ("yes", "no") and half_heard(text):  # ask in a few words, not by writing it all again
             return self.yes_or_no()
@@ -1137,10 +1161,9 @@ class ActionRunner:
                 self._drop_pending()
                 p.rest = rest
                 plan, at = rest
-                gone = plan.actions[at - 1:at]
-                for t, b in plan.tied:  # what makes no sense without the one he declined
-                    if any(b is g for g in gone):
-                        gone.append(t)
+                gone = _with_dependents(plan.actions[at - 1:at], plan.tied)
+                plan.declined.extend(gone)
+                plan.held = [a for a in plan.held if not any(a is g for g in gone)]
                 plan.actions = [*plan.actions[:at], *(a for a in plan.actions[at:] if not any(a is g for g in gone))]
                 if gone[1:]:
                     said += f" So I haven't gone on to {steps._listed([steps.label(a) for a in gone[1:]])} either."
@@ -1166,7 +1189,7 @@ class ActionRunner:
         p = self.pending
         if not (was and p and self.awaiting() and _what(p) == was) or p.parked or p.needs or p.run is None:
             return None
-        yes = "hand it in" if p.themselves and p.sending else "send it" if p.sending else "yes"
+        yes = "hand it in" if p.themselves and p.sending and not p.phone_file else "send it" if p.sending else "yes"
         return f"I'm waiting for a plain word from you on this one, {self.user}: say “{yes}” and it's done, or “no” and I'll leave it."
 
     def as_answer(self, text: str) -> str:
@@ -1337,15 +1360,16 @@ class ActionRunner:
             self.pc.refresh_apps()  # it may have been installed since he started
             found = look(a.target)
         if not found and (self.pc.resolve(a.target) or ("",))[0] != "app":  # Riot's, Xbox's and others are in the Start menu
-            asked = self._did_you_mean(a.target)
+            asked = self._did_you_mean(a.target) or self._never_opened(a.target)
             if asked:
                 return "ask", asked
             raise ActionError(f"I couldn't find a game called {a.target} on this computer.")
         a.target = self.pc.open(found["Name"] if found else a.target)
         return "data", f"Opening {a.target}."
 
-    def _did_you_mean(self, heard: str) -> str | None:
-        near = self.pc.closest(heard)
+    def _did_you_mean(self, heard: str, an_app: bool = False) -> str | None:
+        self._not_found = (heard, time.time())
+        near = self.pc.closest(heard, an_app=True) if an_app else self.pc.closest(heard)
         if not near:
             return None
 
@@ -1356,6 +1380,43 @@ class ActionRunner:
         question = self._ask(f"I can't find {heard}. Did you mean {near}?", go)
         self.pending.names = (heard, near)
         return question
+
+    def _never_opened(self, heard: str) -> str | None:
+        """The question about a program by that name that lies in a folder here and that Windows knows nothing of. It may be something they were sent, so it isn't started unasked."""
+        look = getattr(self.pc, "look_for", None)
+        found = look(heard) if look else None
+        if not found:
+            return None
+        name, target = found
+
+        def go():
+            self.pc.start_program(target)
+            self.pc.learn(heard, target)
+            return f"Opening {name}."
+        return self._ask(f"There's a program called {name} {programs.where(target.removeprefix(programs.PROGRAM))}. I haven't seen you open it before. Shall I open it?", self._noting(Action("open", name), go))
+
+    def _open_the_app(self, a: Action) -> tuple[str, str]:
+        """What they called an app when he couldn't find it: he looks again, everywhere, and takes a name that is less like it."""
+        found = self.pc.resolve(a.target)
+        if not found:
+            self.pc.refresh_apps()  # it may have been installed since he started
+            found = self.pc.resolve(a.target)
+        if not found:
+            asked = self._never_opened(a.target) or self._did_you_mean(a.target, an_app=True)
+            if asked:
+                return "ask", asked
+            raise ActionError(f"I've looked everywhere I know of, {self.user}, and there's no app called {a.target} here. Open it once yourself and I should know it from then on, or tell me what else it's called.")
+        a.target = self.pc.open(a.target)
+        self._not_found = ("", 0.0)
+        return "done", f"Opening {a.target}."
+
+    def _its_an_app(self, text: str) -> list[Action] | None:
+        """ "It's an app", straight after he couldn't find something."""
+        name = programs.said_app(text)
+        missed, at = self._not_found
+        if name is None or not missed or time.time() - at > MISSED_SECONDS:
+            return None
+        return [Action("open", name or missed, subject="app")]
 
     # ---------- the other steps of a request ----------
     def _carry_on(self, p: Pending, said: str) -> str:
@@ -1580,7 +1641,7 @@ class ActionRunner:
         return None
 
     def _obvious(self, text: str) -> list[Action] | None:
-        return self._about_mail(text) or self._dj(text) or self._spotify_volume(text) or self._a_game(text) or self._about_health(text) or self._about_lights(text) or self._where_to(text) or self._in_own_chrome(text) or self._diary(text) or \
+        return self._its_an_app(text) or self._about_mail(text) or self._dj(text) or self._spotify_volume(text) or self._a_game(text) or self._about_health(text) or self._about_lights(text) or self._where_to(text) or self._in_own_chrome(text) or self._diary(text) or \
             everyday.asked(text) or quick_actions(text) or self._ready_made(text)
 
     def would(self, text: str) -> bool:
@@ -1614,7 +1675,7 @@ class ActionRunner:
         if not steps:
             return None
         a = steps[0]
-        if a.tool == "open" and not self.pc.resolve(a.target):
+        if a.tool == "open" and a.subject != "app" and not self.pc.resolve(a.target):
             name = re.search(rf"\b{re.escape(a.target.removesuffix(' website'))}\b", text, re.I)
             if name and name.group()[0].isupper() and self.pc.closest(a.target):
                 return self.run(Plan(actions=[Action("open", name.group())]))  # a name, misheard: ask
@@ -1859,10 +1920,18 @@ class ActionRunner:
         steps = (quick_actions(both[0]) or self._ready_made(both[0]) or []) if both else []
         return [Action("sound_output", both[1]), *steps] if steps and steps[0].tool in PLAYS else None
 
+    def _site(self, name: str) -> str | None:
+        """The address of a site to open in his own Chrome. Their email is one there, though "open Outlook" means the app."""
+        found, mail = find_website(name), getattr(self.outlook, "mail", None)
+        its = None if found else _MAIL_SITE.fullmatch(name.strip().rstrip("."))
+        if not its or not (mail or its["outlook"]):  # with no email on the web here, "my email" may be Gmail
+            return found
+        return mail.front() if mail else find_website("outlook web")
+
     def _in_own_chrome(self, text: str) -> list[Action] | None:
         """ "Open Gmail in your Chrome", "sign in to Classroom": the browser that is Jarvis's own."""
         site = own_chrome_asked(tidy(text)) if self.chrome and not self.school_question(text) else None
-        return [Action("own_chrome", site)] if site == "" or (site and find_website(site)) else None
+        return [Action("own_chrome", site)] if site == "" or (site and self._site(site)) else None
 
     def _ready_made(self, text: str) -> list[Action] | None:
         """Pipelines Jarvis comes with, for what needs more than a key or a click."""
@@ -1955,7 +2024,8 @@ class ActionRunner:
 
     def _run(self, plan: Plan, start: int = 0) -> str:
         came = []  # (step, kind, what to say) of each one done
-        if not start and not self._alone and any(a.tool == "open" for a in plan.actions):
+        report = not self._alone or getattr(self.brain, "on_schedule", False)
+        if not start and report and any(a.tool == "open" for a in plan.actions):
             plan.windows = self._windows_now()
         for at in range(start, len(plan.actions)):
             a, i = plan.actions[at], at - start  # i: its place on the display
@@ -1988,6 +2058,11 @@ class ActionRunner:
             finally:
                 step["s"] = round(time.monotonic() - began, 3)
             step["result"] = kind
+            if report and kind != "ask":
+                from ..proof import observe
+
+                if seen := observe(self, a):
+                    step["checked"] = seen
             self.watch("step", i=i, state="waiting" if kind == "ask" else "done", action=a, kind=kind, message=msg)
             if kind == "ask":  # stop and wait for a yes; the other steps come after it
                 self._then(plan, at + 1)
@@ -2001,8 +2076,8 @@ class ActionRunner:
                 return " ".join(x for x in (lead, _in_words(came), missed, msg) if x)
             came.append((a, kind, msg))
             plan.done.append((a, msg))
-            if a.tool == "open" and not self._alone and msg.startswith("Opening ") and not my_games.is_game((self.pc.resolve(a.target) or ("",) * 3)[2]):  # a launcher takes its time
-                plan.opening.append((a, a.target, time.monotonic()))
+            if a.tool == "open" and report and msg.startswith("Opening ") and not my_games.is_game((self.pc.resolve(a.target) or ("",) * 3)[2]):  # a launcher takes its time
+                plan.opening.append((a, a.target, step, time.monotonic()))
             if a.tool in OPENERS and at + 1 < len(plan.actions) and \
                     plan.actions[at + 1].tool in ("type_text", "press_keys", *ON_SCREEN):
                 time.sleep(self.settle_seconds)
@@ -2046,7 +2121,10 @@ class ActionRunner:
         if rest is None:
             rest = Plan()
             plan.missed.append(steps.Missed(None, f"I couldn't work out the rest from that, {self.user}, so this isn't done: {steps.shortly(plan.later)}"))
-        may, before = {*plan.later_tools, *steps.FINDS}, [*(a for a, _ in plan.done), *plan.held]
+        repeated = [a for a in rest.actions if any(steps.same(a, b) for b in plan.declined)]
+        gone = _with_dependents(repeated.copy(), rest.tied)
+        rest.declined = [*plan.declined, *gone[len(repeated):]]
+        may, before = {*plan.later_tools, *steps.FINDS}, [*(a for a, _ in plan.done), *plan.held, *rest.declined]
         wanted = [a for a in rest.actions if not any(steps.same(a, b) for b in before)]
         for a in wanted:
             if a.tool not in may:  # what he was asked for settles that, never what was read since
@@ -2079,17 +2157,21 @@ class ActionRunner:
             return
         left = max(0.0, wait - (time.monotonic() - max(at for *_, at in plan.opening)))
         try:
-            missing = look([name for _, name, _ in plan.opening], plan.windows, left)
+            missing = look([name for _, name, *_ in plan.opening], plan.windows, left)
         except Exception as e:
             self.trace.append({"note": f"couldn't look for the windows: {e.__class__.__name__}"})
-            missing = []
-        missing = missing if isinstance(missing, list) else []
+            return
+        if not isinstance(missing, list):
+            return
+        for _, name, step, _ in plan.opening:
+            if name not in missing:
+                step["checked"] = f"The window check found a match for {name}."
         plan.opening = [o for o in plan.opening if o[1] in missing]
         if not wait:
             return  # there is still time
-        for a, name, _ in plan.opening:
+        for a, name, step, _ in plan.opening:
             plan.missed.append(steps.Missed(a, f"I asked for {name} to open, but there's no sign of it yet."))
-            self.trace.append({"tool": "open", "target": name, "error": "it didn't open"})
+            step["error"] = "I couldn't find its window."
             came[:] = [c for c in came if c[0] is not a]
             plan.done[:] = [d for d in plan.done if d[0] is not a]
         plan.opening = []
@@ -2174,6 +2256,8 @@ class ActionRunner:
             if self.in_known_words is None:
                 raise ActionError("I can't do that one from here.")
             return self.in_known_words(a.target)
+        if t == "open" and a.subject == "app":
+            return self._open_the_app(a)
         if t == "open":
             found = pc.resolve(a.target)
             if found and found[0] == "which profile":
@@ -2184,7 +2268,13 @@ class ActionRunner:
             asked = None if found else self._did_you_mean(a.target)
             if asked:
                 return "ask", asked
-            name = pc.open(a.target)
+            try:
+                name = pc.open(a.target)
+            except ActionError:
+                asked = None if found or pc.resolve(a.target) else self._never_opened(a.target)
+                if asked:
+                    return "ask", asked
+                raise
             if found and found[0] == "app":
                 a.target = name  # "Microsoft Word" and "Word" are one app, so pipelines learn them as one task
             return "done", f"Opening {name}."
@@ -2585,13 +2675,15 @@ class ActionRunner:
             if self.chrome is None:
                 raise ActionError("I don't have a Chrome of my own here.")
             site = a.target.strip()
-            url = site if re.match(r"https?://", site) else find_website(site) if site else ""
+            url = site if re.match(r"https?://", site) else self._site(site) if site else ""
             if url is None:
                 raise ActionError(f"I don't know the site {site}. What's its address?")
             try:
-                self.chrome.open(url)
+                self.chrome.open(url, sign_in=only_to_sign_in(url))
             except ChromeError as e:
                 raise ActionError(str(e)) from e
+            if getattr(self.outlook, "mail", None):
+                self.outlook.mail.window_opened(url)
             return "done", f"Opening {site or 'it'} in my own Chrome. Anything you sign in to there stays signed in."
         if t == "spotify":
             return "data", self._spotify(a)

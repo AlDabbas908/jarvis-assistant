@@ -99,14 +99,24 @@ def _plain(text: str) -> str:
     return normalize(_CALLED.sub("", text.replace("’", "'")))
 
 
+def _minutes(length):
+    n = length["n"]
+    return (int(n) if n.isdigit() else _NUMBERS[n]) + (0.5 if length["half"] else 0)
+
+
+def minutes(text):
+    """A time limit for a live show, in the same words as a rehearsal."""
+    length = _LENGTH.fullmatch(text)
+    return _minutes(length) if length else None
+
+
 def asked(text: str) -> dict | None:
     """What is to be practised, if this asks for it: {"kind", "topic", "minutes", "questions"}. None if it doesn't."""
     t = _plain(text)
     length = _LENGTH.search(t)
     minutes = None
     if length:
-        n = length["n"]
-        minutes = (int(n) if n.isdigit() else _NUMBERS[n]) + (0.5 if length["half"] else 0)
+        minutes = _minutes(length)
         t = re.sub(r"\s+", " ", f"{t[:length.start()]} {t[length.end():]}").strip()
     t = re.sub(r" (?:and|it|for|in)$", "", t)
     t = _DUE.sub("", t)

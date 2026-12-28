@@ -556,3 +556,21 @@ def test_the_loop_reports_when_it_was_asked(desk):
 
 def test_same_disk_is_the_safe_answer_when_it_cannot_be_told(tmp_path):
     assert where.same_disk(tmp_path, tmp_path) and where.same_disk(tmp_path / "gone", tmp_path)
+
+
+def test_damaged_local_backup_records_do_not_stop_the_next_copy(desk):
+    desk.put("essay.docx", "one")
+    desk.set_up("back up my essay")
+    desk.b.kept["files"]["lost.txt"] = {"older": [None]}
+    desk.b._save()
+    desk.put("essay.docx", "second")
+    again = Backups(desk.brain, now=lambda: desk.at, places=lambda: desk.places)
+    assert again.run().copied == 1
+    assert desk.copy().read_text() == "second"
+
+
+def test_incomplete_backup_destination_needs_a_new_choice(desk):
+    desk.b.kept.update(place={"kind": "cloud"}, chosen={"essay.docx": None})
+    desk.b._save()
+    again = Backups(desk.brain, now=lambda: desk.at, places=lambda: [])
+    assert not again.kept["place"] and not again.wanted()

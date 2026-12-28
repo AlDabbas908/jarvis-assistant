@@ -94,6 +94,9 @@ CHECK_SCHEMA = _schema(sees=_TEXT, right={"type": "string", "enum": ["yes", "no"
 def starts(text: str) -> bool:
     """Whether this asks to be shown where to click on the screen."""
     t = normalize(plain(text))
+    # “What do I press to copy?” asks for a shortcut. “Where do I click?” needs the screen.
+    if re.match(r"what (?:do|should|must) i (?:have to |need to )?press to (?:find|search|copy|paste|cut|undo|redo|save|print|select all|refresh|reopen)\b", t) and not re.search(r"\b(?:here|this|these|that|screen|button)\b", t):
+        return False
     if _NOT_HERE.search(t):
         return False
     if _START.fullmatch(t):

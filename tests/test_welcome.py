@@ -666,3 +666,22 @@ def test_languages_are_kept_and_shown_again():
     again = _as_set(cfg)["extras"]
     assert again["spanish"] and again["german"] and not again["arabic"] and "french" not in again
     assert set_up().raw["languages"]["speak"] == []
+
+
+@pytest.mark.parametrize("when", ["ready", "loading", "unused"])
+def test_setup_releases_the_system_voice_thread(tmp_path, monkeypatch, when):
+    from test_voice import SystemEngine, system_voice
+
+    setup = sound(tmp_path)
+    voice = system_voice(monkeypatch, SystemEngine())
+    choices = iter([KokoroSpeaker(setup.clock, takes=2), voice] if when == "unused" else [voice])
+    setup._make_speaker = lambda v: next(choices)
+    try:
+        if when == "loading":
+            setup.close()
+        setup._load_voice()
+        if when == "ready":
+            setup.close()
+        assert not voice._thread.is_alive()
+    finally:
+        voice.close()

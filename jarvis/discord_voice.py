@@ -350,7 +350,12 @@ class Line:
         if not (may.connect and may.speak):
             raise DiscordError("refused", "no permission")
         self._voice = await channel.connect(cls=self._kind_of_client(discord), timeout=OPENS, self_deaf=False)
-        self._voice._connection.add_socket_listener(self._packet)
+        # Discord may report a connection before the call is ready for protected audio.
+        # open() bounds the wait, including this negotiation, before the greeting.
+        state = self._voice._connection
+        while state.dave_protocol_version and not state.can_encrypt:
+            await asyncio.sleep(0.02)
+        state.add_socket_listener(self._packet)
         self.place = channel.name
 
     def _kind_of_client(self, discord):
@@ -361,6 +366,12 @@ class Line:
         class Hearing(discord.VoiceClient):
             def create_connection_state(self):
                 return VoiceConnectionState(self, hook=ears.told)
+
+            def send_audio_packet(self, data, *, encode=True):
+                # A membership change can also interrupt protection during a sentence.
+                if self._connection.dave_protocol_version and not self._connection.can_encrypt:
+                    raise discord.ClientException("Voice encryption isn't ready")
+                return super().send_audio_packet(data, encode=encode)
         return Hearing
 
     def _packet(self, data: bytes):

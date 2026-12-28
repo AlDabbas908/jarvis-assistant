@@ -30,7 +30,7 @@ function patience(ms) {
   return it;
 }
 const LOOKING = 10e3, SILENT = 20e3, SENDING = 120e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
-const LOST = "I can't be reached. Check that Tailscale is on here, and that your computer is on and awake.";
+const LOST = "I can't be reached. Type below to leave a request on this phone.";
 
 async function ask(body, by, two = false) {  // two: recorded while he interpreted, so it is never a request
   day.show(false);
@@ -47,8 +47,13 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
   if (bare.length) { now.photo = true; now.doing = `Sending your ${drawn ? "sketch" : bare.length > 1 ? "photos" : "photo"}`; thinking(); }
   if (bare.length) body = { photo: bare.length > 1 ? bare : bare[0], ...(drawn ? { sketch: true } : {}), ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
   try {
-    got = await call("/api/say", body, { signal: wait.signal, headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } });
+    const options = { signal: wait.signal, headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } };
+    got = body.id ? await call("/api/outbox", body, options) : await call("/api/say", body, { ...options, signal: wait.signal });
     if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
+    if (body.id && !await outbox.received(body.id, got)) {
+      if (turn === now.asked) { show("ready"); episode.release(); }
+      return;
+    }
     if (!got.ok) throw new Error(got.status);
     const reader = got.body.getReader(), text = new TextDecoder();
     let rest = "";
@@ -110,6 +115,7 @@ async function look() {
     const s = await got.json();
     const fresh = s.said.filter((l) => l.n > now.seen);
     s.said.forEach(add);
+    fileCards(s.files || []);
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
@@ -118,6 +124,7 @@ async function look() {
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
     awake.offer();
+    if (!s.busy) outbox.next();
   } catch { if (now.state === "ready") show("lost"); } finally { wait.over(); }
 }
 setInterval(() => { if (["ready", "lost"].includes(now.state)) look(); }, 8000);
@@ -297,6 +304,49 @@ function onBoard({ key, at, over }, turn) {
   if (board?.c.key !== key) return;
   const b = board, wait = audio.ctx ? Math.max(0, player.until - audio.ctx.currentTime) : 0;
   setTimeout(() => atEnd(() => Board.at(b.box, b.c, turn === now.asked ? at : b.c.steps.length, !over)), wait * 1000);
+}
+/* Each page learns of its own files through state, never through the shared conversation. */
+function fileCards(files) {
+  for (const box of said.querySelectorAll("[data-file]")) {
+    if (!files.some(f => f.id === box.dataset.file)) box.remove();
+  }
+  for (const f of files) {
+    if ($("file-" + f.id)) continue;
+    const box = document.createElement("section");
+    box.id = "file-" + f.id; box.dataset.file = f.id; box.className = "card";
+    box.innerHTML = `<h2>${esc(f.name)}</h2><p>${f.size.toLocaleString()} bytes</p><button type="button" class="watch">Save or share</button><p role="status"></p>`;
+    const button = box.querySelector("button"), status = box.lastElementChild;
+    let file;
+    function save() {
+      const a = document.createElement("a");
+      a.download = f.name; a.href = URL.createObjectURL(file);
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      file = null;
+    }
+    button.onclick = async () => {
+      button.disabled = true; status.textContent = "";
+      try {
+        if (!file) {
+          status.textContent = "Getting the file…";
+          const got = await call("/api/file/" + encodeURIComponent(f.id));
+          if (got.status === 404) { status.textContent = "That file isn't there any more."; return; }
+          if (!got.ok) throw new Error();
+          const blob = await got.blob();
+          if (blob.size !== f.size) throw new Error();
+          file = new File([blob], f.name, { type: blob.type });
+          status.textContent = "";
+        }
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          // A long transfer can outlast permission from the first tap.
+          if (navigator.userActivation && !navigator.userActivation.isActive) { status.textContent = "Ready. Tap again to share."; return; }
+          try { await navigator.share({ files: [file] }); file = null; }
+          catch (e) { if (e.name !== "AbortError") save(); }
+        } else save();
+      } catch { status.textContent = "Couldn't get the file. Tap to try again."; }
+      finally { button.disabled = false; }
+    };
+    day.show(false); atEnd(() => said.append(box));
+  }
 }
 function addCard(c) {
   if (c.sketch && sketch.came(c)) return;  // in 3D, and he puts it on the table himself
@@ -636,9 +686,15 @@ $("type").addEventListener("submit", (e) => {
   e.preventDefault(); wakeAudio();
   const text = $("text").value.trim();
   if (!text) return;
-  $("text").value = ""; $("send").hidden = true;
   if (ears.on) { ears.stop(false); }
-  ask({ text }, "typed");
+  const plain = !seeing() && !shot.pics.length && !now.two.length && !shot.drawn;
+  const saved = plain && outbox.keep(text);
+  if (!saved && (now.state === "lost" || navigator.onLine === false)) {
+    $("state").textContent = "Couldn't save that here. Keep it in the box until I'm back.";
+    return;
+  }
+  $("text").value = ""; $("send").hidden = true;
+  if (!saved) ask({ text }, "typed");
 });
 $("text").addEventListener("input", () => { $("send").hidden = !$("text").value.trim(); });
 /* With a keyboard on an iPad: just start typing, and Esc to stop him. */
@@ -808,6 +864,7 @@ $("setup-done").addEventListener("click", () => { setup.from = false; steps("");
 function pairing(why) {
   if (seeing()) vision.close();
   if (typeof remote !== "undefined") remote.close();  // it comes after this
+  outbox.forget();
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;
   $("talk").hidden = $("setup").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
   $("pair-what").textContent = `Connect this ${IT}`;
@@ -825,6 +882,7 @@ async function pair(code) {
 $("code").addEventListener("submit", async (e) => { e.preventDefault(); if (await pair($("code-text").value)) open(); });
 
 async function open() {
+  await outbox.open(kept.key);
   $("pair").hidden = true; $("talk").hidden = false; show("ready");
   await look(); if (!follow.on) { follow.on = true; follow.wait(); }
   if (HOME || !kept.key) return;
@@ -841,7 +899,9 @@ async function open() {
 (async () => {
   const code = new URLSearchParams(location.search).get("pair");
   if (kept.key && code) {  // the key goes first: the code may be an old one. But if the phone was locked out since, the code is what counts
-    try { if ((await call("/api/state")).status === 401) kept.key = null; } catch { /* can't tell now */ }
+    const wait = patience(LOOKING);
+    try { if ((await call("/api/state", undefined, { signal: wait.signal })).status === 401) kept.key = null; } catch { /* can't tell now */ }
+    finally { wait.over(); }
   }
   if (!kept.key && code && !await pair(code)) return;
   if (location.search && !IOS) history.replaceState(null, "", "/");

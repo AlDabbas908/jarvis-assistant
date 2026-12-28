@@ -411,27 +411,42 @@ class Citer:
             return f"There's no link on your clipboard, {self.user}." if copied else f"I can't see a web page to cite, {self.user}. Bring it to the front, or copy its link and say cite the link I copied."
         return self._give(self.look(*page), style)
 
-    def look(self, url: str, shown: str = "") -> Source:
-        """What can be found out about a page, within a few seconds."""
+    def look(self, url: str, shown: str = "", *, allowed=None) -> Source:
+        """A caller that supplies a privacy check gets no fallback reference for a private page."""
+        blocked = threading.Event()
         url = clean(url)
         bare = Source(url, _title_of(shown, "", url))
         got: list[Source] = []
 
         def work():
             try:
-                self.looker._may(url)
-                at, kind, page = self.looker._get(url, self.looker._may)
+                def check(address):
+                    if allowed and not allowed(address):
+                        raise Trouble("private")
+                    return self.looker._may(address)
+
+                check(url)
+                at, kind, page = self.looker._get(url, check)
+                if allowed and not allowed(at):
+                    raise Trouble("private")
+                if allowed and _SIGN_IN.search(urlsplit(at).path):
+                    raise Trouble("sign_in")
                 moved = _SIGN_IN.search(urlsplit(at).path) or len(urlsplit(url).path) > 1 and urlsplit(at).path in ("", "/")
                 found = described(page, url, shown) if "html" in kind and not moved else None
                 if found:
                     got.append(found)
             except Trouble as e:
+                if allowed and e.why in ("private", "sign_in"):
+                    blocked.set()
+                    return
                 print(f"[citations] {host(url)}: {e.why}")
             except Exception as e:  # a page that breaks the reading of it
                 print(f"[citations] {host(url)}: {e.__class__.__name__}")
         t = threading.Thread(target=work, name="cite", daemon=True)
         t.start()
         t.join(self.wait)
+        if blocked.is_set() or (allowed and t.is_alive()):
+            raise Trouble("private")
         return got[0] if got else bare
 
     def _give(self, s: Source, style: str = "") -> str:

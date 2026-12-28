@@ -188,6 +188,20 @@ turns this off. They are kept in `workspace/.jarvis_one_jobs.json`.
 He has to be running. A "when" that hasn't come after three months is dropped, and he says so. They are kept in `workspace/.jarvis_reactions.json`.
 `reactions: enabled: false` in `config.yaml` turns this off.
 
+## Rules for new files
+
+Say **“Whenever a PDF lands in Downloads, move it to School”** or **“Rename every scan by its date”**. Name an existing folder. Check the folders and action, then say yes.
+“Whenever” runs each time, “when” just once. A scan means a PDF or picture whose name starts with “scan”. The short form watches Downloads.
+A fixed name works too, for example **“Whenever a PDF lands in Downloads, rename it to Invoice”**. Jarvis keeps the extension and adds a number if needed.
+For dates Jarvis uses the photo date when available and the last saved date otherwise.
+
+You can also ask **“Whenever a photo arrives in Downloads, copy it to Pictures”**, **“Sort every new PDF by month”** or **“Whenever a picture lands in Downloads, turn it into a PDF”**.
+Rules watch the top level while Jarvis is running. They leave existing files alone on startup and wait for new ones to stop changing.
+They skip links and cloud placeholders, use free names and never launch a viewer. A move stays on the same drive. A rule's results won't start another job.
+
+Say **“What are you waiting for?”** to list rules and **“cancel that”** to stop the rule just discussed.
+Say **“undo that”** to reverse the last file change. Jarvis may ask which change you mean.
+
 ## Your own notes
 
 Say it and Jarvis writes it down, word for word, with no model call:

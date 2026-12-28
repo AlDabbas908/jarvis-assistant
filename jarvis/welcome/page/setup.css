@@ -13,7 +13,7 @@ body {
   font: 400 18px/1.5 "Saira", "Bahnschrift", "Segoe UI", sans-serif; font-stretch: 90%;
 }
 h1, h2, p, ol, ul { margin: 0; padding: 0; }
-button, input, select { font: inherit; font-stretch: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; font-stretch: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--theme); outline-offset: 3px; }
 
 /* ---------- him, and where you are ---------- */
@@ -63,11 +63,12 @@ h2 { font-size: 20px; font-weight: 600; }
 .small { font-size: 16px; }
 .field { display: grid; gap: 7px; }
 .field > span { font-weight: 600; }
-input[type=text], input[type=tel], select {
+input[type=text], input[type=tel], textarea, select {
   width: 100%; padding: 11px 14px; background: var(--field); border: 1px solid var(--rule); border-radius: 6px;
 }
 select option { background: #15120e; }
-input::placeholder { color: var(--soft); opacity: .75; }
+textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--soft); opacity: .75; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .row input[type=text] { flex: 1; width: auto; min-width: 200px; }
 .pair { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14px; }

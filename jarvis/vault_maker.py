@@ -472,7 +472,9 @@ class VaultMaker(Background):
             self._write(job, vault, vault.about["todo"][0], text)
             if self._gone(job):
                 return
-            vault.about["todo"].pop(0)
+            topic = vault.about["todo"].pop(0)["title"]
+            if job.get("by"):
+                job.setdefault("written", {})[topic] = vault.topics.get(topic, {}).get("path", "")
             vault.save()
             job["done"] += 1
             job["notes"] += 1

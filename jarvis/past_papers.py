@@ -383,8 +383,18 @@ class PastPapers:
         self.kept: list[dict] = []
         try:
             if file and file.exists():
-                self.kept = [k for k in json.loads(file.read_text(encoding="utf-8")) if isinstance(k, dict) and isinstance(k.get("lost"), list) and k.get("id")]
-        except (OSError, ValueError, TypeError) as e:
+                for k in json.loads(file.read_text(encoding="utf-8")):
+                    if not isinstance(k, dict) or not k.get("id") or not isinstance(k.get("lost"), list):
+                        continue
+                    try:
+                        datetime.fromisoformat(k["at"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if (isinstance(k.get("name"), str) and isinstance(k.get("subject", ""), str)
+                            and all(type(k.get(field)) is int for field in ("got", "of"))
+                            and all(isinstance(x, dict) and isinstance(x.get("topic", ""), str) for x in k["lost"])):
+                        self.kept.append(k)
+        except (OSError, ValueError, TypeError, RecursionError) as e:
             print(f"(past papers couldn't be read: {e})")
 
     # ---------- whose turn it is ----------

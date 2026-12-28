@@ -221,6 +221,9 @@ def test_overlay_gets_messages_and_survives_dying(tmp_path):
     for _ in range(3):
         o.say("again")  # it has gone: no error
     assert o.available is False
+    proc = o._proc
+    o.close()
+    assert proc.stdin.closed and o._proc is None
 
 
 def test_typing_that_may_send_waits_on_the_hud_too():

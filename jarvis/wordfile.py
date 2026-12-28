@@ -380,14 +380,19 @@ class WordFile:
                 at = p.node.end
         raw = b"".join([*pieces, self.raw[at:]])
         _tree(raw)  # it must still be sound XML before anything is written
-        to = Path(to)
-        with open(to, "xb") as f:
-            try:
-                with zipfile.ZipFile(self.path) as z, zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as out:
-                    for info in z.infolist():
-                        out.writestr(info, raw if info.filename == self.part else z.read(info), info.compress_type)
-            except BaseException:
-                f.close()
-                to.unlink(missing_ok=True)
-                raise
-        return to
+        with zipfile.ZipFile(self.path) as z:
+            return copy_with(z, Path(to), {self.part: raw})
+
+
+def copy_with(z: zipfile.ZipFile, to: Path, parts: dict[str, bytes]) -> Path:
+    """Replace just these parts of an Office file, leaving pictures, relationships and styles alone."""
+    with open(to, "xb") as f:
+        try:
+            with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as out:
+                for info in z.infolist():
+                    out.writestr(info, parts[info.filename] if info.filename in parts else z.read(info), info.compress_type)
+        except BaseException:
+            f.close()
+            to.unlink(missing_ok=True)
+            raise
+    return to

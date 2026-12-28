@@ -294,10 +294,14 @@ class Walkie:
     def _load(self):
         try:
             d = json.loads(self.file.read_text(encoding="utf-8")) if self.file and self.file.exists() else {}
-            self.kept = {k: {"id": v["id"], "state": v["state"], **({"told": True} if v.get("told") else {})} for k, v in dict(d.get("friends") or {}).items() if _ID.fullmatch(v["id"]) and v["state"] in ("asked", "came", "on", "blocked")}
             off = d.get("off_until", 0.0)
             self.off_until = None if off is None else float(off)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            friends = d.get("friends")
+            if isinstance(friends, dict):
+                for k, v in friends.items():
+                    if isinstance(v, dict) and isinstance(v.get("id"), str) and _ID.fullmatch(v["id"]) and v.get("state") in ("asked", "came", "on", "blocked"):
+                        self.kept[k] = {"id": v["id"], "state": v["state"], **({"told": True} if v.get("told") else {})}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError) as e:
             print(f"(walkie-talkie: starting afresh, who may talk to whom couldn't be read: {e.__class__.__name__})")
             self.kept, self.off_until = {}, 0.0
 
