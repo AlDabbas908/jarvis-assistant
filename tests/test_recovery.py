@@ -113,6 +113,7 @@ def test_claude_out_of_reach_is_given_up_on_soon(claude, net, quick, monkeypatch
 def test_claude_that_is_out_of_usage_says_so_even_while_it_tries_again(claude, net, quick, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE", "retry")
     monkeypatch.setenv("FAKE_ERROR", "rate_limit")
+    monkeypatch.setattr(Patience, "BEGIN", {"low": 1.5})  # it has to start first
     assert kind_of(claude) == "limit"
 
 
