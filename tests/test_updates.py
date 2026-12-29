@@ -241,6 +241,66 @@ def test_one_that_was_never_checked_is_tried_here(world):
     assert u.job["to"] == new and "wasn't checked" in said and "put this one back" in said
 
 
+@pytest.mark.parametrize("title, body", [("Files in WhatsApp (#425) [skip ci]", ""), ("Files in WhatsApp (#425)", "Tried in the cloud. [no ci]")])
+def test_one_github_was_told_not_to_check_is_taken_at_once(world, title, body):
+    world.checked("passed", world.first)
+    new = world.release(title, body=body)
+    u = world.updates()
+    assert u.newer().id == new
+    said, _ = u.answer("update")
+    assert u.job["to"] == new and "wasn't checked" in said and "put this one back" in said
+    assert u.job["says"] == "What's new: files in WhatsApp."  # neither the number nor the mark is read out
+
+
+def test_a_merge_just_now_does_not_hold_back_the_one_before_it(world):
+    world.checked("passed", world.first)
+    ready = world.release("Keep trips [skip ci]")
+    world.release("Just merged")
+    u = world.updates()
+    said, _ = u.answer("update")
+    assert u.job["to"] == ready and "Updating now, sir: 1 change." in said and "even newer one, but it is still being checked" in said
+
+
+def test_nothing_older_than_a_failed_one_is_tried_unchecked(world):
+    world.checked("passed", world.first)
+    world.release("Maybe what broke it [skip ci]")
+    world.checked("failed", world.release("Broken"))
+    world.release("Just merged")
+    u = world.updates()
+    said, offer = u.answer("update")
+    assert "follows one that didn't pass" in said and not offer and u.job is None
+
+
+def test_one_built_on_a_failed_one_is_not_taken_at_once(world):
+    world.checked("passed", world.first)
+    world.checked("failed", world.release("Broken"))
+    new = world.release("Something else [skip ci]")
+    said, offer = world.updates().answer("update")
+    assert "follows one that didn't pass" in said and not offer
+    u = world.updates(now=lambda: datetime.now() + timedelta(hours=2))
+    u.answer("update")
+    assert u.job["to"] == new
+    world.checked("passed", world.release("Put right"))  # and once one after it passed, it no longer matters
+    newer = world.release("One more [skip ci]")
+    u = world.updates()
+    u.answer("update")
+    assert u.job["to"] == newer
+
+
+def test_he_never_leaves_what_he_has_for_a_side_road(world):
+    """This copy is on a branch that was merged a moment ago: the main line before that merge doesn't hold it."""
+    world.checked("passed", world.first)
+    git(world.hub, "checkout", "-q", "-b", "side")
+    world.release("On the side", {"side.txt": "1\n"})
+    git(world.pc, "pull", "-q", "origin", "side")
+    git(world.hub, "checkout", "-q", "main")
+    world.release("On main [skip ci]", {"other.txt": "1\n"})
+    git(world.hub, "merge", "-q", "--no-ff", "-m", "Join the side", "side")
+    u = world.updates()
+    said, _ = u.answer("update")
+    assert "still being checked" in said and u.job is None
+
+
 def test_a_version_ahead_of_the_checked_one_stays(world):
     """Put on the PC by hand before its check was done."""
     world.checked("passed", world.first)

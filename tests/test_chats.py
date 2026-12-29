@@ -1,5 +1,6 @@
 """Reading WhatsApp when asked (chats.py): what is understood, what is read, and that none of it is kept."""
 import json
+import time
 
 import pytest
 from test_convlog import lines
@@ -403,6 +404,15 @@ def test_a_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
     assert [(m["mine"], m["who"], m["text"], m["status"]) for m in w.read(row)] == [
         (False, "Abbas", "Old one", ""), (True, "", "See you at six", "read"), (False, "Abbas", "Great 🎾", ""), (False, "Abbas", "a photo", "")]
     assert w.read(w.look(["Padel"], named)[1][0]) and not site[1]  # a group opens too, and nothing is ever sent
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_chat_is_opened_once_its_row_has_come_to_rest(tmp_path, site):  # noqa: F811
+    """On the real page the rows slide past one another after a search is cleared, so one can be covered, or another be where it was."""
+    w = browser(tmp_path, f"{site[0]}/sliding")
+    row = w.look(["Abbas"], named)[1][0]
+    time.sleep(0.4)  # the stand-in's list needs a moment before it changes
+    assert w.read(row)[0]["text"] == "Old one"
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")

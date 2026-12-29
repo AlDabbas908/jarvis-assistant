@@ -18,11 +18,22 @@ def test_takes_files_out_of_a_chat(tmp_path, site, monkeypatch):  # noqa: F811
     assert w.files(CHAT, "chem", to)[0][1].name == "Chem IA (2).docx"  # never over the first
     assert w.files(CHAT, "physics notes", to)[0][1].read_text() == "inside Physics notes.pdf"
     assert w.files(CHAT, "essay", to)[0][1].name == "My essay.docx"
+    assert w.files(CHAT, "menu notes", to)[0][1].read_text() == "inside Menu notes.docx"
+    assert w.files(CHAT, "locked notes", to)[0][1] is None and w.files(CHAT, "menu notes", to)[0][1].name == "Menu notes (2).docx"  # its menu has no Download, and is closed again
     assert w.files(CHAT, "maths", to) == []
     assert w.files(CHAT, "", to)[0] == (w.files(CHAT, "broken", to)[0][0], None)  # the newest, which never comes
     photos = w.files(CHAT, "photos", to)
     assert [p.name for _, p in photos] == ["Photo from Omar.png", "Photo from Omar (2).png"] and all(p.read_bytes().startswith(b"\x89PNG") for _, p in photos)
     assert not site[1]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_file_goes_in_through_the_paperclip(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, site[0] + "/clip")
+    for name in ("Essay.docx", "Clip.mp4"):
+        (tmp_path / name).write_bytes(b"x" * 50)
+        assert w.send_file_to("Abbas Khalil", tmp_path / name) == "delivered"
+    assert site[1] == [("Abbas Khalil", "file Essay.docx 50 by Document"), ("Abbas Khalil", "file Clip.mp4 50 by Photos & videos")]
 
 
 def m(id, file="", mine=False, photo=False):
@@ -137,6 +148,7 @@ def test_a_file_that_arrives_during_the_download_is_never_replaced(tmp_path, mon
         return got
 
     monkeypatch.setattr(files, "_put", claim)
+    monkeypatch.setattr(files, "_from_menu", lambda *a: False)
     monkeypatch.setattr(files, "_click", lambda *a: True)
     monkeypatch.setattr(files, "_come", download)
     files.fetch(page, dict(id="m", photo=photo, file="Receipt.pdf", mine=True), tmp_path)

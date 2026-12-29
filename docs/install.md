@@ -28,8 +28,9 @@ is back a minute or so later with what's new in plain words. "**Is there an upda
   release instead, and needs no Git.
 - **Only versions that work.** Before a change is merged, and again after, GitHub runs all the tests and really starts Jarvis
   on Windows: he is typed to, hears "Hey Jarvis, what's the time?", answers and closes (`.github/workflows/check.yml`; the same
-  by hand: `python tests/live_start.py`). He takes the newest version that passed and never one that failed. If GitHub hasn't
-  checked it an hour after the merge, because the free minutes are used up, he tries it himself as below.
+  by hand: `python tests/live_start.py`). He takes the newest version that passed and never one that failed. A merge
+  with `[skip ci]` in its message is never checked there, so he doesn't wait for it: he tries it himself, as below, right away.
+  Any other he gives an hour to be checked, and meanwhile takes the newest one before it that is ready.
 - **Your settings stay.** Lines you changed in `config.yaml` are carried over; if an update changes the same line, yours
   wins. `notes.md`, pipelines, voices, logs and everything in `workspace` aren't touched. If you edited another file and
   the update changes the same lines, he leaves everything as it is and says which file.

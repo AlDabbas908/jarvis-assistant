@@ -36,6 +36,8 @@ REPOSITORY = "https://github.com/AlDabbas908/jarvis-assistant"
 MAIN = "refs/jarvis/main"   # where main is kept here, out of the way of the user's own branches
 CHECKS = "refs/jarvis/checks"  # and here what GitHub's check said: the last version that passed, and the last that failed
 CHECK_TAKES = 3600          # seconds; without a word by then, there won't be one (the month's free minutes are used up)
+# In a merge's message these keep GitHub from checking it at all, so there is no word to wait for.
+UNCHECKED = re.compile(r"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]")
 CONFIG = "config.yaml"
 KINDS = ("check", "update", "back", "new", "setup", "remove")
 SUMMARY_SECONDS = 25        # for a model to put it in plain words, before the changes' own titles are used
@@ -173,15 +175,31 @@ class Updates:
         passed, failed = said("passed"), said("failed")
         if newest == passed or not (passed or failed):
             return newest, ""
-        if newest == failed:
-            why = "didn't pass its check on GitHub, so I've left it alone"
-        elif self.now().timestamp() - int(self._text("show", "-s", "--format=%ct", newest)) < CHECK_TAKES:
-            why = "is still being checked on GitHub, so I'm leaving it for now"
-        else:
-            return newest, "It wasn't checked on GitHub, so if it doesn't work I'll put this one back."
+        why = ""
+        # Newest first, so that a merge a minute ago doesn't hold back the one before it.
+        for version in self._text("rev-list", "--first-parent", f"{here}..{newest}").split():
+            if version == passed:
+                break
+            if version == failed:  # and what came before it may be what broke it: only one that passed will do
+                why = why or "didn't pass its check on GitHub, so I've left it alone"
+                break
+            if not self._holds(here, version):  # a side road: going there would lose what this copy already has
+                break
+            broken = bool(failed) and self._holds(failed, version) and not (passed and self._holds(failed, passed))
+            if self._no_word_coming(version, broken):
+                about = "It wasn't checked on GitHub, so if it doesn't work I'll put this one back."
+                return version, f"{about} There's an even newer one, but it {why}." if why else about
+            why = why or ("follows one that didn't pass its check on GitHub, so I'm leaving it for now" if broken else
+                          "is still being checked on GitHub, so I'm leaving it for now")
         if passed and passed != here and self._holds(here, passed):
             return passed, f"There's an even newer one, but it {why}."
         return here, f"There's a newer version, {self.user}, but it {why}."
+
+    def _no_word_coming(self, version: str, broken: bool) -> bool:
+        """Whether GitHub won't say any more about a version it has said nothing of: it was told not to check it, or
+        has had long enough. broken: it is built on one that failed and may not have put that right, so it gets the time."""
+        at, _, message = self._text("show", "-s", "--format=%ct%n%B", version).partition("\n")
+        return bool(UNCHECKED.search(message)) and not broken or self.now().timestamp() - int(at) >= CHECK_TAKES
 
     # ---------- answering ----------
     def answer(self, kind: str, sure: bool = True) -> tuple[str, str]:
@@ -335,7 +353,7 @@ class Updates:
                 title, _, body = body.partition("\n")
             elif title.startswith("Merge "):
                 continue
-            title = re.sub(r"\s*\(#\d+\)$", "", title).strip()
+            title = re.sub(r"\s*\(#\d+\)$", "", UNCHECKED.sub("", title).strip()).strip()
             if title:
                 found.append((title, re.sub(r"\s*\n\s*", " ", body).strip()))
         return found

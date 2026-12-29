@@ -919,6 +919,28 @@ def test_a_job_leaves_new_messages_of_someone_it_does_not_name_unread(tmp_path):
     assert "Check my sources" in e._chat({**job, "theirs": ["what did Omar send?"]}, "Omar")
 
 
+def test_a_job_opens_the_person_and_not_a_group_with_their_name_in_it(tmp_path):
+    from test_messages import FakeWhatsApp, chat
+
+    app = FakeWhatsApp()
+    e = errands(tmp_path, Claude())
+    from jarvis.chats import Chats
+
+    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+    e.runner.messages.chats = Chats(e.runner.messages)
+    job, birthday = {"request": "do what Omar asked for", "parts": []}, chat("Omar birthday", "cake?", 2, group=True)
+    app.chats = [birthday, chat("Omar", "my essay", 3), chat("Abu Omar", "hi")]
+    row = e._which_chat(job, "Omar")
+    assert row["name"] == "Omar" and not row["group"]
+    app.chats = [chat("Omar", "x", group=True), chat("Omar Haddad"), birthday]  # each name it is given has to lead to one chat
+    said = e._which_chat(job, "Omar")
+    names = said.split("in full: ")[1].split("; ")
+    assert names == ["Omar (group)", "Omar Haddad", "Omar birthday (group)"]
+    assert [e._which_chat(job, n)["name"] for n in names] == ["Omar", "Omar Haddad", "Omar birthday"]
+    app.chats = [chat("Omar"), chat("Omar"), birthday]
+    assert "Ask the user" in e._which_chat(job, "Omar")
+
+
 def test_a_job_reads_whatsapp_only_when_that_was_settled_on(tmp_path):
     from test_messages import FakeWhatsApp, chat
 

@@ -3,50 +3,14 @@ does it.
 
 ## New in this version
 
-Everything that was ready, all at once: more than 30 new things to ask him, and about 40 repairs.
+- **WhatsApp opens the right person:** groups with someone's name in them no longer make him ask which chat you mean, or give up.
+- **Files on WhatsApp go through:** "Send this file to Mum on WhatsApp" works on today's WhatsApp page. In 1.5.0 the file never got there.
+- **He can take documents out of a chat again:** "Get the last file Mum sent me on WhatsApp".
 
-- **Gmail:** "Check my Gmail", or search, read and answer it. He reads an email back and sends it only after your yes.
-- **Surer sending:** he can no longer send the same message twice, and a no in Arabic is never taken for a yes. If two people share a name he asks once, then remembers.
-- **"Are you sure?":** he checks his last answer again and says so if he was wrong. "That didn't work, try another way" works too, and so does "what did you hear?".
++ **Not sure yet:** a voice recording sent on WhatsApp may still not go through, and neither may a file to someone who is only a number to you. He tells you if it didn't go.
++ **From 1.5.0, if you missed it:** more than 30 new things, such as "check my Gmail", "are you sure?", "check the references in my essay" and the quick box on Windows with Alt J.
 
-### Messages
-
-- **Your voice on WhatsApp:** "Send Mum a voice message". You hear it before it goes.
-- **Ask several people at once:** "Ask Mum and Dad: pizza or burgers?". He asks each one alone and counts the answers.
-- **Who hasn't replied:** "Tell me if my teacher hasn't replied by Thursday".
-- **Fewer newsletters:** "Unsubscribe me from newsletters I never read". You choose which ones.
-
-### For school
-
-- **Lab results:** "Here are my readings". He works them out, with their uncertainties, and plots them.
-- **Sources and comments:** "Check the references in my essay", or go through your teacher's Word comments one at a time.
-- **Word by voice:** "Move the second paragraph to the end", in long documents too.
-- **PDFs:** "Highlight every mention of inflation in this PDF". He marks a copy.
-
-### On your computer
-
-- **Tables in Excel:** "Which month did I spend most?", "add a column with the average".
-- **Compare two documents:** "What changed between these two?".
-- **Copy from a picture:** "Copy the text in this picture", or from a paused video.
-- **Recordings and videos:** "Write up this recording", and "put captions on this video".
-- **Your photos:** "Find the photo of the dog on the beach", and "find my double and blurry photos". Nothing goes in the bin before your yes.
-- **Texts you use often:** "Save this as my absence email", then "paste my absence email".
-- **The quick box on Windows:** tap Alt J in any app to type to him, or hold it to talk.
-
-### On a Mac
-
-- **His notifications:** reply right there. A yes is never taken from one.
-- **Right-click:** choose text in any app and ask him about it, have it read, or save it for later.
-- **More of the Mac:** the menus of the app in front, your shortcuts, Focus, Apple Notes, AirDrop and your contacts.
-- **What was on your screen:** "Keep my screen", then "show me what was on my screen 10 minutes ago". It is off until you ask, and stays on your Mac.
-
-### On your phone
-
-- **Bad connections:** he keeps trying, does each request once, and picks up the answer where it broke off.
-
-He asks before he sends, signs or changes anything, as before. The new things were tested without a real iPhone, a real WhatsApp or Gmail account, or a
-real Windows desktop for the quick box, so watch him the first time, and tell him "report a problem" if something goes wrong. He now refuses to sign a PDF
-that has scripts in it.
+This was tried on the real WhatsApp page in Chrome on Windows. Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

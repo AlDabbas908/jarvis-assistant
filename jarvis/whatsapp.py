@@ -24,6 +24,7 @@ from urllib.parse import quote
 from . import online
 from .own_chrome import ChromeError, PageError, or_offline
 from .whatsapp_audio import VOICE, outgoing, sound, tick
+from .whatsapp_files import attach
 
 SITE = "https://web.whatsapp.com"
 LOAD_SECONDS = 75   # the first time after linking, it fetches the chats
@@ -605,7 +606,7 @@ class WhatsApp:
                 raise ChromeError("The WhatsApp chat changed, so nothing was sent.")
 
     def _drop_in(self, page, file, before: dict, name: str = "", *, recording=0, phone="") -> str:
-        """Drop the file on the open chat, as from a folder, wait for WhatsApp to show it, and press its send button."""
+        """Choose the file for the open chat, or drop it there where that can't be done, wait for WhatsApp to show it, and press its send button."""
         def audio(button=None):
             return outgoing(page, _STATUS, self.site, phone, name, Path(file).name, recording, button)
 
@@ -613,10 +614,11 @@ class WhatsApp:
             raise ChromeError("I couldn't verify the WhatsApp chat.")
         if page.eval(PREVIEW):
             raise self._odd(page, "WhatsApp already had something waiting to be sent, so I've sent nothing.")
-        at = page.eval(MIDDLE)
-        for kind in ("dragEnter", "dragOver", "drop"):
-            page.call("Input.dispatchDragEvent", type=kind, x=at["x"], y=at["y"], data={"items": [], "files": [os.fspath(file)], "dragOperationsMask": 1})
-            self.sleep(0.2)
+        if recording or not attach(page, file):
+            at = page.eval(MIDDLE)
+            for kind in ("dragEnter", "dragOver", "drop"):
+                page.call("Input.dispatchDragEvent", type=kind, x=at["x"], y=at["y"], data={"items": [], "files": [os.fspath(file)], "dragOperationsMask": 1})
+                self.sleep(0.2)
         until, send, was = time.time() + FILE_SECONDS, None, None
         settled = False
         while time.time() < until:
@@ -658,9 +660,16 @@ class WhatsApp:
         self._click(page, name, chat, reading)
         self._opened(page, name, group)
 
-    @staticmethod
-    def _click(page, name: str, id: str = "", reading: bool = False):
-        at = page.eval(f"{WHERE}({json.dumps(name)}, {json.dumps(id)}, {json.dumps(reading)})")
+    def _click(self, page, name: str, id: str = "", reading: bool = False):
+        was = None
+        for _ in range(12):  # after a search is cleared, the rows slide past each other to their places for a moment
+            at = page.eval(f"{WHERE}({json.dumps(name)}, {json.dumps(id)}, {json.dumps(reading)})")
+            if at == was and (at["count"] != 1 or at["clear"]):
+                break
+            was = at
+            self.sleep(0.15)
+        else:
+            at = {**at, "clear": False}  # it never stood still
         if at["count"] != 1:
             raise NotThere(f"I couldn't find just one {name} on WhatsApp, so nothing was sent.")
         if not at["clear"]:

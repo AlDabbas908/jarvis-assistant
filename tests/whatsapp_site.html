@@ -1,6 +1,6 @@
 <!doctype html><title>WhatsApp</title>
 <!-- A stand-in for WhatsApp Web: enough of its page for whatsapp.py. The number picks what happens,
-     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled).
+     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /clip (a file only goes in through the paperclip), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled), /sliding (as /news, and once a search is cleared the rows slide to their places from under one another, as on the real page on 2026-12-29).
      Its rows, bubbles and ticks are drawn as on the real page on 2026-12-22. -->
 <body><div id="app">Loading</div>
 <script>
@@ -24,7 +24,7 @@ function chat(to, title, draft) {
   app.insertAdjacentHTML("beforeend", `<div id="main"><header><div title="Profile details"></div><span dir="auto"></span><span title="last seen today">last seen today</span></header>
     <div id="chat"><div data-id="3EB0A0"><span aria-label="You:"></span>Which IAs are left?<div role="button">5:44 PM</div>${tick("Delivered", "wds-ic-read")}</div></div>
     <footer><div contenteditable="true" id="box"></div></footer></div>`);
-  if (kind === "news") document.getElementById("chat").innerHTML = NEWS_CHAT;
+  if (kind === "news" || kind === "sliding") document.getElementById("chat").innerHTML = NEWS_CHAT;
   if (kind === "owed") document.getElementById("chat").innerHTML = `<div data-id="X${title}">${text_(title, "For " + title)}</div></div>`;
   if (kind === "long") longChat(document.getElementById("chat"));
   if (kind === "files") filesChat(document.getElementById("chat"));
@@ -36,9 +36,18 @@ function chat(to, title, draft) {
   const main = document.getElementById("main");
   main.style = "width:600px;min-height:400px";
   main.addEventListener("dragover", e => e.preventDefault());
-  main.addEventListener("drop", e => { e.preventDefault();
-    const file = e.dataTransfer.files[0], foot = main.querySelector("footer");
-    if (kind === "nofiles" || !e.isTrusted || !file) return;
+  main.addEventListener("drop", e => { e.preventDefault(); if (kind !== "clip" && e.isTrusted) take(e.dataTransfer.files[0]); });
+  if (kind === "clip") {  // as the real page on 2026-12-29: a drop does nothing, and the paperclip has a menu
+    main.querySelector("footer").insertAdjacentHTML("afterbegin", '<button aria-label="Attach">+</button>');
+    main.querySelector('[aria-label="Attach"]').onclick = () => {
+      main.insertAdjacentHTML("beforeend", '<div role="menu" style="position:absolute;top:0;left:400px">' + ["Document", "Photos & videos", "Poll"].map(i => `<button role="menuitem" aria-label="${i}" style="display:block">${i}</button>`).join("") + "</div>");
+      main.querySelector("[role=menu]").onclick = e => { const i = document.createElement("input"); i.type = "file"; main.lastElementChild.remove();
+        if (e.target.innerText === "Poll") return;
+        i.accept = e.target.innerText === "Document" ? "*" : "image/*,video/mp4"; i.onchange = () => { main.dataset.by = e.target.innerText; take(i.files[0]); }; i.click(); }; };
+  }
+  function take(file) {
+    const foot = main.querySelector("footer");
+    if (kind === "nofiles" || !file) return;
     foot.style.display = "none";
     main.insertAdjacentHTML("beforeend", '<div id="preview"><div contenteditable="true" aria-label="Add a caption"></div><div role="button" aria-label="Send"><span data-icon="wds-ic-send-filled">&gt;</span></div></div>');
     if (file.name.endsWith(".ogg")) {
@@ -47,7 +56,7 @@ function chat(to, title, draft) {
     }
     main.querySelector('[aria-label="Send"]').addEventListener("click", ev => { if (!ev.isTrusted) return;
       document.getElementById("preview").remove(); foot.style.display = "";
-      fetch("/sent", {method: "POST", body: JSON.stringify([to, `file ${file.name} ${file.size}`])});
+      fetch("/sent", {method: "POST", body: JSON.stringify([to, `file ${file.name} ${file.size}${main.dataset.by ? " by " + main.dataset.by : ""}`])});
       const m = document.createElement("div"); m.dataset.id = "3EB0C1"; document.getElementById("chat").append(m);
       const show = (...how) => m.innerHTML = `<span aria-label="You:"></span><span data-icon="media-play"></span>0:30${tick(...how)}`;
       if (file.name.endsWith(".ogg")) {
@@ -59,7 +68,8 @@ function chat(to, title, draft) {
         return;
       }
       show("Pending", "wds-ic-pending");
-      if (kind !== "waiting") setTimeout(() => show("Delivered", "wds-ic-read"), 1500); }); });
+      if (kind !== "waiting") setTimeout(() => show("Delivered", "wds-ic-read"), 1500); });
+  }
   box.addEventListener("keydown", e => {
     if (e.key !== "Enter" || e.shiftKey) return;
     e.preventDefault();
@@ -137,6 +147,20 @@ function filesChat(box) {
       <div data-testid="document-thumb-details">W<br>${name}<br>12 pages</div>${button ? '<button title="Download"><span data-icon="ic-download"></span></button>' : ""}5:41 PM</div></div>`);
     box.lastElementChild.querySelector(button ? "button" : "[role=button]").addEventListener("click", e => comes && e.isTrusted && setTimeout(() => give("from-the-page", "inside " + name), 300));
   };
+  // As the real page on 2026-12-29: no button, a click on the document does nothing, and the menu's arrow is only there with the mouse over the message.
+  const menued = (id, name, items) => {
+    box.insertAdjacentHTML("beforeend", `<div data-id="${id}"><div data-testid="msg-container"><span aria-label="Omar:"></span><div role="button" data-testid="document-thumb">DOCX</div>
+      <div data-testid="document-thumb-details">W<br>${name}<br>12 pages</div>5:42 PM</div></div>`);
+    const m = box.lastElementChild;
+    m.addEventListener("mouseenter", () => { if (m.querySelector("[data-testid=icon-down-context]")) return;
+      m.firstChild.insertAdjacentHTML("beforeend", '<div role="button" data-testid="icon-down-context" aria-label="Context menu for message from Omar">v</div>');
+      m.querySelector("[data-testid=icon-down-context]").addEventListener("click", e => { if (!e.isTrusted) return;
+        document.body.insertAdjacentHTML("beforeend", `<div role="menu" style="position:absolute;left:700px;top:0">${items.map(i => `<button role="menuitem" aria-label="${i}" style="display:block">${i}</button>`).join("")}</div>`);
+        const menu = document.body.lastElementChild;
+        menu.addEventListener("click", e => { menu.remove(); const did = e.target.innerText;
+          if (did === "Download") setTimeout(() => give("from-the-page", "inside " + name), 300); else fetch("/sent", {method: "POST", body: JSON.stringify(["menu", did])}); });
+        document.addEventListener("keydown", e => { if (e.key === "Escape") menu.remove(); }, {once: true}); }); });
+  };
   const c = document.createElement("canvas"); c.width = 300; c.height = 200; c.getContext("2d").fillRect(0, 0, 90, 90);
   const photo = (id, ready) => c.toBlob(b => {
     const m = box.querySelector(`[data-id="${id}"]`), img = () => { const i = new Image(300); i.src = URL.createObjectURL(b); m.firstChild.append(i); };
@@ -146,6 +170,8 @@ function filesChat(box) {
   doc("d1", "Omar", "Chem IA.docx", true);
   doc("d2", "Omar", "Physics notes.pdf", false);
   doc("true_d3", "You", "My essay.docx", true);
+  menued("m1", "Menu notes.docx", ["Reply", "Download", "Forward", "Report", "Delete"]);
+  menued("m2", "Locked notes.docx", ["Reply", "Forward", "Report", "Delete"]);
   box.insertAdjacentHTML("beforeend", `<div data-id="r1">${text_("Omar", "This one")}<div data-testid="quoted-message"><div data-testid="document-thumb"></div><button title="Download"></button></div></div></div>`);
   doc("d4", "Omar", "Broken.zip", true, false);
   for (const id of ["p1", "p2"]) box.insertAdjacentHTML("beforeend", `<div data-id="${id}"><div data-testid="msg-container image-thumb"><span aria-label="Omar:"></span><svg><title>ic-image</title></svg></div></div>`);
@@ -193,7 +219,7 @@ function list() {
     "Groups in common": [["Abbas padel"]], Messages: [["Abbas Hourani 🎾"], ["Omar Daoud"]],
   };
   if (kind === "filed") NEWS.splice(0, NEWS.length, ["Abbas", "5:44 PM", "Lab report 2.docx", 1]);
-  if (["news", "filed", "long", "arriving", "owed"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (["news", "filed", "long", "arriving", "owed", "sliding"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   if (kind === "files") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = [["Omar", "", ["Omar", "5:44 PM", "Photo", 0]]]; }
   if (kind === "voices") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = VOICES.map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   const field = kind !== "old" ? '<input type="text" role="textbox" aria-label="Search or start a new chat">' : '<div contenteditable="true" role="textbox" data-tab="3"></div>';
@@ -217,6 +243,8 @@ function list() {
       }
     }
   };
+  if (kind === "sliding") search.addEventListener("input", () => { if (!search.value) setTimeout(() => [...grid.children].forEach((r, i) =>
+    r.animate([{transform: `translateY(${-40 * i}px)`}, {transform: "none"}], {duration: 1000})), 301); });
   let later; search.addEventListener("input", () => { clearTimeout(later); later = setTimeout(show, kind === "late" ? 1500 : 300); });
   show();
   // Escape closes the open chat, as on the real page. On /stuck it doesn't.

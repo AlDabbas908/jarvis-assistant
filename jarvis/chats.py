@@ -489,8 +489,8 @@ class Chats:
 
         def those(found):
             exact = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or [r for r in found if _words(r["name"]) == _words(queries[0]) and _words(queries[0])]
-            if any(r["group"] for r in found) and not all(r["group"] for r in found):
-                return found
+            if any(r["group"] for r in found) and not all(r["group"] for r in found) and (not exact or any(r["group"] for r in exact)):
+                return found  # a group of that name doesn't hide the people, but someone called just that comes before groups with their name in them
             return exact or [r for r in found if r["at"]] or found  # with something in the chat before those without
 
         def opens(found):

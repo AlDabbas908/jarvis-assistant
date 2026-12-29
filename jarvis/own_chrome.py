@@ -379,6 +379,7 @@ class Page:
         self.ws = websocket.create_connection(url, timeout=30, suppress_origin=True, http_no_proxy=["127.0.0.1"])
         self._n = 0
         self.kept = self.keep = False  # see OwnChrome.page
+        self.chooser = None  # the last box for choosing a file that the page asked for, with Page.setInterceptFileChooserDialog
 
     def works(self) -> bool:
         """Whether a page left open still answers, and is online."""
@@ -396,6 +397,8 @@ class Page:
         self.ws.send(json.dumps({"id": self._n, "method": method, "params": params}))
         while True:
             m = json.loads(self.ws.recv())
+            if m.get("method") == "Page.fileChooserOpened":
+                self.chooser = m["params"]
             if m.get("id") == self._n:
                 if "error" in m:
                     raise PageError(m["error"].get("message"))

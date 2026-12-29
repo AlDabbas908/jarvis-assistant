@@ -360,6 +360,16 @@ def test_an_exact_group_does_not_hide_the_people_or_teach_a_recipient(tmp_path):
     assert not wa.sent
 
 
+def test_someone_called_just_that_comes_before_groups_with_their_name_in_them(tmp_path):
+    from test_chats import ask, reader
+
+    r, wa = reader(tmp_path, chat("Omar birthday", "cake?", 2, group=True), chat("Omar", "say yes", 1), chat("Abu Omar", "hi"), chat("Trip with Omar", "ok", group=True))
+    assert [c["name"] for c in r.messages.chats.find("Omar", "voice")[0]] == ["Omar"]
+    assert "Which" not in ask(r, "Omar")
+    wa.chats.append(chat("Omar", "another one"))
+    assert [c["name"] for c in r.messages.chats.find("Omar", "voice")[0]] == ["Omar", "Omar"]
+
+
 def test_another_unread_chat_matters_even_when_both_are_unread(tmp_path):
     from test_chats import ask, reader
 

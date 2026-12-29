@@ -1274,11 +1274,16 @@ Reply with JSON only."""
         """The one chat meant, which this job may open, or what to say instead."""
         if not who:
             raise ActionError("Say whose chat, in `about`.")
-        found, _ = self._chats().find(who, "voice")  # which looks for it and opens nothing
+        name = who.removesuffix(" (group)")
+        found, _ = self._chats().find(name, "voice")  # which looks for it and opens nothing
+        if name != who:  # one of the groups named below
+            found = [r for r in found if r["group"] and r["name"] == name]
         if not found:
             raise ActionError(f"There is no chat with {who}.")
         if len(found) > 1:
-            return "Several fit. Ask again with one of these names, in full: " + "; ".join(r["name"] for r in found[:8])
+            if len({(r["name"], r["group"]) for r in found}) == 1:
+                return f"{len(found)} chats are called just {found[0]['name']}, and you can't tell them apart or open either. Ask the user."
+            return "Several fit. Ask again with one of these names, in full: " + "; ".join(r["name"] + (" (group)" if r["group"] else "") for r in found[:8])
         row = found[0]
         said = set(re.findall(r"\w+", " ".join([job["request"], *job.get("theirs", []), *(p["what"] for p in job["parts"] if p.get("added"))]).lower()))
         if row["unread"] and not said & {w for w in re.findall(r"\w{2,}", row["name"].lower()) if w not in ("the", "and", "my", "of")}:
