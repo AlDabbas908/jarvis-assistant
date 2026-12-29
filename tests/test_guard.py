@@ -1,4 +1,5 @@
 """Guarding the computer. No real camera, lock or phone is touched, and the clock is a made-up one."""
+import re
 import io
 import json
 import subprocess
@@ -222,7 +223,8 @@ def test_the_pin(world, tmp_path):
     for bad in ("12", "abcd", "123456789", "١٢٣٤"):
         assert not w.guard.from_page({"do": "set", "pin": bad})["ok"]
     assert w.guard.from_page({"do": "set", "pin": "4821"})["ok"]
-    assert "4821" not in (tmp_path / ".jarvis_guard.json").read_text()
+    # on its own: the random salt and the hash may hold those four digits by chance
+    assert not re.search(r"(?<![0-9a-f])4821(?![0-9a-f])", (tmp_path / ".jarvis_guard.json").read_text())
     w.arm()
     assert not w.guard.from_page({"do": "set", "pin": "1111"})["ok"]
     w.touch()
