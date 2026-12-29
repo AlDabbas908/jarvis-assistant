@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .actions.pc import ActionError
 from .conversation import shown
 from .file_work import CantDo, publish
 from .files import TYPES, words_in
@@ -50,7 +49,7 @@ def source(files, target, kinds):
 
 
 @contextmanager
-def output(folder, name):
+def output(folder, name, *, save=None):
     """A complete file or nothing. The caller checks for stop and source changes before leaving the block."""
     folder.mkdir(parents=True, exist_ok=True)
     dst = _free(folder, name)
@@ -58,7 +57,7 @@ def output(folder, name):
         f.close()
         part = Path(f.name)
         yield part, dst
-        publish(part, dst)
+        (save or publish)(part, dst)
 
 
 @contextmanager
@@ -134,7 +133,7 @@ def _pieces(blocks, offset):
 
 
 def clean(text):
-    return " ".join(re.sub(r"[\x00-\x1f\u202a-\u202e\u2066-\u2069]", " ", shown(text)).split())
+    return " ".join(re.sub(r"[\x00-\x1f\ud800-\udfff\u202a-\u202e\u2066-\u2069]", " ", shown(text)).split())
 
 
 def transcribe(path, hear, offset, check):

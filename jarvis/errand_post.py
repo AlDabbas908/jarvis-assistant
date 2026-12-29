@@ -51,8 +51,8 @@ class _Carries:
     def send(self, phone: str, text: str) -> str:
         return send_with(self._whatsapp, phone, "", text, self._files)
 
-    def send_to(self, name: str, text: str) -> str:
-        return send_with(self._whatsapp, "", name, text, self._files)
+    def send_to(self, name: str, text: str, still=None) -> str:
+        return send_with(self._whatsapp, "", name, text, self._files, still)
 
 
 class Post:

@@ -7,6 +7,7 @@ import random
 import re
 from datetime import date, datetime, timedelta
 
+from .request_words import after_preface
 from .reminders import _CLOCK, _ONES, _TENS, _WEEKDAYS, read_clock, say_length
 
 _MONTHS = "january february march april may june july august september october november december".split()
@@ -67,7 +68,7 @@ ZONES = {"london": "Europe/London", "the uk": "Europe/London", "england": "Europ
 def _tidy(text: str) -> str:
     from .actions.runner import plain
 
-    t = plain(text).lower().replace("×", " x ").replace("*", " x ").replace("÷", " divided by ").replace("+", " plus ").replace("/", " over ")
+    t = plain(after_preface(text)).lower().replace("×", " x ").replace("*", " x ").replace("÷", " divided by ").replace("+", " plus ").replace("/", " over ")
     t = re.sub(r"(?<=\d) ?- ?(?=\d)", " minus ", t)
     t = re.sub(r"(?<=\d)x(?=\d)", " x ", t)
     t = re.sub(r"\b([ap])\.m\b\.?", r"\1m", t)
@@ -215,6 +216,12 @@ def _date_in(m: re.Match, today: date, weekend: int = 4) -> date | None:
 def _full(d: date) -> str:
     th = "th" if 11 <= d.day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(d.day % 10, "th")
     return f"{d:%A} the {d.day}{th} of {d:%B}"
+
+
+def by_chance(text: str) -> bool:
+    """Another roll wouldn't tell us anything about the last one."""
+    t = _tidy(text)
+    return any(pattern.fullmatch(t) for pattern in (_COIN, _DICE, _PICK))
 
 
 def answer(text: str, user: str = "sir", now: datetime | None = None, weekend: int = 4) -> str | None:

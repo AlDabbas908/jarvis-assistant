@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .request_words import after_preface
 from . import working_on
 from .actions import ActionError
 from .actions.diary import clock, day_said
@@ -456,7 +457,7 @@ class Photos:
         surely: only if nothing else could be meant. "What does it do?" is left for once nothing else has taken it."""
         if not self._pages or not self.there():
             return ""
-        said = normalize(plain(text))
+        said = normalize(plain(after_preface(text)))
         if self.new:
             return DIARY if _DIARY.search(said) else ASK
         if not history or history[-1][0] != self._said or self.clock() - self._at > FOLLOW_SECONDS:
@@ -473,7 +474,7 @@ class Photos:
             return ""
         if about_screen(text) or _FOLLOW_UP.fullmatch(said) or _MORE.fullmatch(said):
             return ASK
-        return ASK if not surely and _ABOUT.fullmatch(said) else ""
+        return ASK if not surely and (_ABOUT.fullmatch(said) or re.fullmatch(r"(?:check|mark) my work", said)) else ""
 
     def answered(self, text: str, marks: list | None = None, events: list[Event] | None = None):
         with self._lock:

@@ -9,6 +9,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .request_words import after_preface
 from .actions.pc import ActionError
 from .aloud_text import sentences
 from .ask_page import About, Place, _LEAD, _TAIL, _on_card, _said
@@ -63,7 +64,7 @@ def vague(text: str) -> bool:
 
 
 def wanted(text: str) -> bool:
-    return bool(_WANT.fullmatch(_TAIL.sub("", _LEAD.sub("", normalize(text.replace("’", "'"))))))
+    return bool(_WANT.fullmatch(_TAIL.sub("", _LEAD.sub("", normalize(after_preface(text).replace("’", "'"))))))
 
 
 @dataclass

@@ -435,3 +435,27 @@ def test_saved_as_a_picture_and_an_outline(tmp_path):
     folder = tmp_path / "Jarvis notes" / "Mind maps"
     assert sorted(p.name for p in folder.iterdir()) == ["Physics IA 2.md", "Physics IA 2.png", "Physics IA.md", "Physics IA.png"]
     assert "Vary the length" in (folder / "Physics IA.md").read_text(encoding="utf-8")
+
+
+def test_an_export_cannot_overwrite_a_picture_saved_during_drawing(tmp_path, monkeypatch):
+    brain, _, _ = jarvis(tmp_path)
+    with_map(brain)
+    target = brain.mind_maps.folder / "Physics IA.png"
+
+    def draw(m):
+        target.write_bytes(b"another drawing")
+        return picture(m)
+
+    monkeypatch.setattr("jarvis.mind_map.picture", draw)
+    say(brain, "save it")
+    assert target.read_bytes() == b"another drawing"
+    assert not target.with_suffix(".md").exists()
+
+
+def test_editing_a_map_after_another_copy_was_saved_preserves_that_copy(tmp_path):
+    brain, _, _ = jarvis(tmp_path)
+    with_map(brain)
+    path = tmp_path / "maps.json"
+    path.write_text('{"maps": [], "other": true}')
+    brain.mind_maps._save()
+    assert json.loads(path.read_text())["other"]

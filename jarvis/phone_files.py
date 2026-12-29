@@ -9,6 +9,9 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
+from .conversation import unkept
+from .halfway import changed_mind
+from .request_words import after_preface
 from .files import ANSWER_SECONDS, OPENABLE, SHOWN, _NO, _NTH, _PICK, parse, words_in
 from .other_computer import safe_name
 from .secrets_out import without_secrets
@@ -16,7 +19,7 @@ from .secrets_out import without_secrets
 DAY = 86400
 MAX_TEXT = 32 * 1024 * 1024
 GONE = "That file isn't there any more."
-_SEND = re.compile(r"(?:please )?(?:send|put|copy) (.+?) (?:to|on) my (?:i ?phone|phone|mobile)(?: please)?")
+_SEND = re.compile(r"(?:(?:please|can you|could you|would you) )*(?:send|put|copy) (.+?) (?:to|on|onto) my (?:i ?phone|phone|mobile)(?: please)?")
 _GET = re.compile(r"(?:please )?(?:get|fetch|bring) me ((?:my|the) .+?)(?: please)?")
 _OTHER = re.compile(r"\b(?:alerts?|reminders?|notifications?|messages?|emails?|calls?|whatsapp|calendar|schedule|weather|news|timers?|alarms?)\b")
 _PRIVATE = re.compile(r"password|passwd|passcode|passphrase|signin|login|credential|secret|cookie|keychain|privatekey|apikey|token|recoverycode|backupcode|vaultkey|workspace|bitwarden|lastpass|keepass|browserdata|userdata|appdata|oauth|session|2fa|totp|authenticator|keyring|idrsa")
@@ -119,9 +122,14 @@ class PhoneFiles:
             matches = [item for item in found if words and words <= set(words_in(item["name"]))]
             if len(matches) == 1:
                 return self._ask(brain, source, mark, matches[0])
+        t = after_preface(t)
         sent = _SEND.fullmatch(t)
         match = sent or (source and _GET.fullmatch(t))
         if not match or _OTHER.search(match[1]):
+            return None
+        # One unambiguous file per offer. Don't let a fuzzy match choose
+        # between alternatives or salvage the first half of a correction.
+        if changed_mind(t) or re.search(r"\b(?:and|or|instead|except|not)\b", match[1]):
             return None
         files = brain.files
         if not files:
@@ -146,7 +154,7 @@ class PhoneFiles:
             return "I couldn't find a file I can offer."
         if len(found) > 1:
             self.choices = source, self.phone.clock() + ANSWER_SECONDS, device["key"], found
-            return "Which one? " + ". ".join(f"{i}. {f['name']} ({f['stamp'][2]:,} bytes)" for i, f in enumerate(found, 1))
+            return "Which one? " + ". ".join(f"{i}. {unkept(f['name'])} ({f['stamp'][2]:,} bytes)" for i, f in enumerate(found, 1))
         return self._ask(brain, source, device["key"], found[0])
 
     def _ask(self, brain, source, mark, item):
@@ -174,9 +182,10 @@ class PhoneFiles:
             phone.stir()
             return "It's on your phone page for 24 hours. Tap Save or share."
 
-        question = brain.actions._ask(f"Send {item['name']} ({item['stamp'][2]:,} bytes) to {where} for 24 hours?",
+        question = brain.actions._ask(f"Send {unkept(item['name'])} ({item['stamp'][2]:,} bytes) to {where} for 24 hours?",
                                   send, about="a file for your phone", sending=True, themselves=True)
         brain.actions.pending.phone_file = True
+        brain.actions.bind_message()
         return question
 
     def stream(self, handler, mark, token):

@@ -366,3 +366,24 @@ def test_switched_off(tmp_path, monkeypatch):
     assert make_bills(brain.cfg, brain) is None
     brain.bills = None
     assert (reply := brain.instant(DINNER)) is None or reply.details.get("local") != "bills"
+
+
+@pytest.mark.parametrize("kind", ["bills", "dates"])
+def test_a_second_bad_file_does_not_overwrite_the_first_one(tmp_path, kind):
+    from jarvis.run_out import RunOut
+
+    store = Bills if kind == "bills" else RunOut
+    file = tmp_path / "record.json"
+    for partial in ("{first", "{second"):
+        file.write_text(partial)
+        store(file)
+    assert {p.read_text() for p in tmp_path.iterdir()} == {"{first", "{second"}
+
+
+def test_a_bill_with_a_damaged_id_does_not_stop_new_entries(tmp_path):
+    b = made(DINNER)
+    path = tmp_path / "bills.json"
+    path.write_text(json.dumps({"kept": {"bad": last(b)}}))
+    restored = made(file=path)
+    assert restored.handle("I paid 30 for lunch with Neri")
+    assert owes(restored)["Neri"] == 15

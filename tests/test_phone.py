@@ -747,3 +747,51 @@ def test_another_pairing_cannot_confirm_an_edited_whatsapp(jarvis):
     assert status == 200 and b"Nothing sent" in body
     assert not jarvis.brain.actions.awaiting()
     assert not [c for c in jarvis.done.calls if c[0] == "whatsapp"]
+
+
+def test_only_the_paired_owner_can_confirm_a_group_question(jarvis):
+    from test_messages import chat
+
+    app = jarvis.brain.actions.messages.whatsapp
+    app.chats = [chat(n, "Old", at="10:00") for n in ("Mum", "Dad")]
+    app.send = lambda n, t: app.sent.append((n, t)) or "sent"
+    heard = words(jarvis.say("Ask Mum and Dad: pizza or burgers?", X_Voice="off"))
+    assert any("Mum and Dad" in t and "pizza or burgers?" in t for t in heard)
+    phone = jarvis.brain.phone
+    assert ask(phone, "POST", "/api/say", {"text": "yes"})[0] == 401
+    assert ask(phone, "POST", "/api/say", {"text": "yes"}, **jarvis.key, Tailscale_User_Login="stranger@example.com")[0] == 403
+    assert not app.sent
+    jarvis.say("yes", X_Voice="off")
+    assert app.sent == [("Mum", "pizza or burgers?"), ("Dad", "pizza or burgers?")]
+
+
+def test_group_send_cannot_be_approved_by_another_paired_phone(jarvis):
+    from test_messages import chat
+
+    phone = jarvis.brain.phone
+    app = jarvis.brain.actions.messages.whatsapp
+    app.chats = [chat(n, "Old", at="10:00") for n in ("Mum", "Dad")]
+    app.send = lambda n, t: app.sent.append((n, t)) or "sent"
+    assert "Shall I send" in " ".join(words(jarvis.say("Ask Mum and Dad: tea or juice?", X_Voice="off")))
+    other = "Bearer " + phone.let_in(phone.new_code(), "iPhone")
+    status, body, _ = ask(phone, "POST", "/api/say", {"text": "yes"}, Authorization=other, X_Voice="off")
+    assert status == 200 and b"Nothing sent" in body
+    assert not app.sent and not jarvis.brain.actions.awaiting()
+
+
+def test_question_readback_stays_with_the_pairing_that_asked(jarvis):
+    from test_messages import chat
+
+    brain = jarvis.brain
+    app = brain.actions.messages.whatsapp
+    app.chats = [chat(n, "Old", at="10:00") for n in ("Mum", "Dad")]
+    assert "lemonade" in " ".join(words(jarvis.say("Ask Mum and Dad: tea or lemonade?", X_Voice="off")))
+    wait = brain.actions.pending
+    other = "Bearer " + brain.phone.let_in(brain.phone.new_code(), "iPhone")
+    status, body, _ = ask(brain.phone, "POST", "/api/say", {"text": "Are you sure?"}, Authorization=other, X_Voice="off")
+    assert status == 200 and b"lemonade" not in body
+    before = brain.phone.picture()["n"]
+    assert "lemonade" in " ".join(words(jarvis.say("Are you sure?", X_Voice="off")))
+    status, replay, _ = ask(brain.phone, "GET", f"/api/state?after={before}", Authorization=other)
+    assert status == 200 and b"Are you sure?" in replay and b"lemonade" not in replay
+    assert brain.actions.pending is wait and not wait.parked and not app.sent

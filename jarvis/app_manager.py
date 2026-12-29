@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+from .request_words import after_preface
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .actions.yes_no import confirm_reply
@@ -118,6 +119,7 @@ class AppManager:
 
     # ---------- what is asked ----------
     def understand(self, text: str) -> tuple | None:
+        text = after_preface(text)
         t = plain(text).casefold().replace("’", "'").strip(" .!?")
         t = re.sub(r"[!?]", "", " ".join(t.split()))
         if self.busy and _STOP.fullmatch(t):

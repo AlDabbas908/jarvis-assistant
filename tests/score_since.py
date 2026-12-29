@@ -1,0 +1,190 @@
+"""Measure routing with everything switched on, with and without a scripted PC planner.
+
+MESSY_OUT=first python -m pytest -q -n4 tests/score_since.py
+python tests/score_since.py first
+
+No requests go to a service. Let Jarvis choose whether to plan, and actually run
+the resulting plan on the fakes. A PC route alone scores nothing. Dedicated model
+routes (e.g. mock_exam) count as understanding, not completion of the exam.
+"""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from messy_since import cases
+
+
+def scores(name):
+    for key, wanted, i, said in cases():
+        rows = [json.loads(path(name, key, wanted, i, mode).read_text(encoding="utf8")) for mode in MODES]
+        assert all(row["said"] == said for row in rows)
+        yield key, wanted, i, said, rows
+
+
+MODES = ("local", "planner")
+
+
+def path(name, key, wanted, i, mode):
+    return Path(".pytest_cache") / name / f"{key}-{int(wanted)}-{i}-{mode}.json"
+
+
+def report(name):
+    from itertools import groupby
+    for key, group in groupby(scores(name), lambda row: row[0]):
+        rows = list(group)
+        print(key, *[sum(r[-1][j]["ok"] for r in rows if r[1] == want) for want in (True, False) for j in range(2)])
+        for _, wanted, i, said, pair in rows:
+            if not all(row["ok"] for row in pair):
+                print(" " if wanted else "!", i, said, "=>", *[r["found"] if not r["ok"] else "ok" for r in pair])
+
+
+if __name__ == "__main__":
+    report(sys.argv[1])
+    sys.exit()
+
+
+from test_guide import everything, understood  # noqa: F401
+import together
+from live_tasks import Turn
+from messy_talks import do
+from test_abilities import Model, plan
+from test_file_moves import home  # noqa: F401
+from test_mac_hearing import tap  # noqa: F401
+
+from jarvis.guide import shown_by
+
+
+def stand_in(words):
+    """Small fixed repertoire, no access to the expected result or feature key."""
+    t = words.lower()
+    if not re.search(r"\b(?:don't|never|did|not|if|but)\b", t):
+        if "mum" in t and "whatsapp" in t:
+            if "physics ia" in t and re.search(r"\bsend\b|^whatsapp ", t):
+                return plan(dict(tool="whatsapp_file", text="send", target="my physics IA", to="Mum"))
+            if re.search(r"\b(?:save|get|download)\b", t) and re.search(r"\b(?:file|essay)\b", t):
+                return plan(dict(tool="whatsapp_file", text="save", target="essay" if "essay" in t else "", to="Mum"))
+        if re.search(r"\bwho (?:do i owe|owes me)\b|^how much do i owe", t):
+            return plan(dict(tool="split_bill", target="show"))
+        if "job report" in t or "overnight job" in t and t.startswith("how"):
+            if re.search(r"^(?:uhm |please |could you )?(?:how|show|overnight|job)\b", t):
+                return plan(dict(tool="own_feature", target="Show my job report"))
+    return plan(say="Which one do you mean?")
+
+
+def heard(b, said, mode, monkeypatch):
+    hands, replies, steps = b.actions, [], []
+    calls = [hands.pc.calls, getattr(hands.outlook, "calls", [])]
+    starts = [len(c) for c in calls]
+    run = hands._do
+
+    def record(action):
+        steps.append(action)
+        return run(action)
+
+    monkeypatch.setattr(hands, "_do", record)
+
+    def observe(fn):
+        def get(*a, **kw):
+            reply = fn(*a, **kw)
+            if reply:
+                replies.append(reply)
+            return reply
+        return get
+
+    for method in ("instant", "answer"):
+        monkeypatch.setattr(b, method, observe(getattr(b, method)))
+    model = None
+    if mode == "planner":
+        router = b.cfg.router.copy()
+        model = Model(b, stand_in(said), plan(say="Which one?"))
+        b.cfg.router.clear()
+        b.cfg.router.update(router)  # the same routing policy for both measurements
+    before = hands.pending.question if hands.awaiting() else None
+    command = b.command(said)
+    entry = {"route": "command", "local": command} if command else understood(b, said)
+    if before:
+        entry["replaced_offer"] = hands.awaiting() and hands.pending.question != before
+    if b.word_edit and b.word_edit.wants(said):
+        entry["editing_word"] = True
+    done = [call for group, start in zip(calls, starts) for call in group[start:]]
+    turn = Turn(replies[-1].text if replies else "", done, entry, hands.awaiting())
+    return turn, steps, bool(model and model.prompts)
+
+
+SUMS = [126, 52, 56, 7, 36, 76, 43, 80, 126, 56]
+
+
+def matched(key, wanted, i, turn, steps):
+    entry, text = turn.entry, turn.said.lower()
+    local = entry.get("local")
+    found = key in shown_by(entry)
+    if key == "sums":
+        return local == "instant_answer" and (not wanted or text.rstrip(".") == str(SUMS[i]))
+    if key == "step":
+        return bool(turn.calls) if not wanted else turn.calls == [("open", "Calculator" if i in (1, 5, 6) else "Settings")]
+    if key == "open":
+        return "moon diggers" in text and local == "quick_command"
+    if key == "word_edit":
+        if wanted and i in (0, 3, 8, 9):
+            return found and turn.waiting
+        return found or entry["route"] == "writing" and entry.get("editing_word")
+    if key == "message":
+        if not wanted:
+            return entry["replaced_offer"] or "bring tea" in text and "shall i send" in text
+        return "bring tea" in text and "mum" in text and turn.waiting and ("i am here" in text) == (i in (0, 2, 5, 7))
+    if key == "mac_texts" and wanted:
+        return found and turn.waiting
+    if key == "friends" and wanted and i == 3:
+        return found and turn.waiting
+    if key == "whatsapp":
+        return found and (not wanted or any(a.tool == "whatsapp_read" and (a.target.lower(), a.text) ==
+                             (("mum", "mine") if i in (0, 2, 3, 6, 8) else ("dad", "last")) for a in steps))
+    if key == "whatsapp_file" and wanted:
+        send = i in (0, 2, 4, 6, 8)
+        return found and not do(says="mum", waits=True)(turn) and ("physics" in text if send else "read" in text)
+    if key in ("phone_files", "unsubscribe", "folder_rules") and wanted:
+        return found and turn.waiting
+    if key == "phone_outbox":
+        return local == "phone" and "tap delete" in text
+    if key == "phone_share":
+        return local == "phone" and "send to jarvis" in text
+    if key == "phone_places":
+        return found or local in ("reminder", "reaction") and "places" in text
+    if key in ("quick_ask", "top_bar"):
+        return local == "settings"
+    return found
+
+
+def measure(brain, key, wanted, i, said, mode, tmp_path, monkeypatch, request):
+    together.spoken_context(brain, key, tmp_path, monkeypatch, request)
+    turn, steps, planned = heard(brain, said, mode, monkeypatch)
+    assert not any(c[0] in ("whatsapp", "send", "delete_event", "delete_email", "forward") for c in turn.calls)
+    assert not brain.actions.messages.whatsapp.sent
+    if key == "phone_files":
+        assert not any(phone.get("files") for phone in brain.phone.phones)
+    if key == "apps":
+        assert not brain.apps.installer.did
+    if key == "unsubscribe":
+        assert not brain.actions.outlook.did
+    if key == "folder_rules":
+        assert not brain.reactions.rules
+    entry = turn.entry
+    took = matched(key, wanted, i, turn, steps)
+    result = dict(said=said, ok=bool(took) == wanted, planned=planned,
+                  found=entry.get("local") or entry["route"] or "router",
+                  tools=[a.tool for a in steps], waiting=turn.waiting)
+    if name := os.environ.get("MESSY_OUT"):
+        dest = path(name, key, wanted, i, mode)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(result), encoding="utf8")
+    return result
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("key,wanted,i,said", tuple(cases()))
+def test_measure(everything, key, wanted, i, said, mode, tmp_path, monkeypatch, request):
+    measure(everything, key, wanted, i, said, mode, tmp_path, monkeypatch, request)

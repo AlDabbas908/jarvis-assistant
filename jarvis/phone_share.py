@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
 
+from .request_words import after_preface
 from .downloads_fs import directory, downloads, stamp
 from .hud import STATIC
 from .personality import normalize
@@ -25,7 +26,7 @@ FOLDER = "From my phone"
 CHUNK = 64 * 1024
 DEFAULT_MB = 100
 as_link = ContextVar("as_link", default=False)  # only a URL shared as such, never an address inside a file
-_SETUP = re.compile(r"(?:please )?(?:set up|install|add) (?:the )?send to jarvis(?: shortcut)?(?: on my (?:i ?phone|i ?pad|phone))?(?: please)?")
+_SETUP = re.compile(r"(?:(?:please|can you|could you|would you) )*(?:set up|install|add) (?:the )?send to jarvis(?: shortcut)?(?: on my (?:i ?phone|i ?pad|phone))?(?: for me)?(?: please)?")
 UPLOAD_SECONDS = 300
 # Only ordinary documents and media. A newly invented program or shortcut
 # extension shouldn't become acceptable just because it isn't on a deny list.
@@ -141,7 +142,7 @@ class PhoneShare:
 
     @staticmethod
     def setup_request(text):
-        return bool(_SETUP.fullmatch(normalize(text)))
+        return bool(_SETUP.fullmatch(normalize(after_preface(text))))
 
     def handle(self, text):
         if not self.setup_request(text):

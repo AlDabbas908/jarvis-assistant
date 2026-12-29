@@ -7,6 +7,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+from .request_words import after_preface
 from . import past_papers as pp
 from . import study_store
 from .secrets_out import without_secrets
@@ -31,7 +32,7 @@ GRADE = pp._object(questions=pp._list(question=pp._TEXT, unsure=pp._TEXT,
 def request(text):
     if "mock" not in text.lower():
         return None
-    t = normalize(plain(text))
+    t = normalize(plain(after_preface(text)))
     duration = _TIME.search(t)
     if duration:
         t = " ".join(_TIME.sub("", t, count=1).split())
@@ -126,8 +127,12 @@ class MockExam:
     def wants(self, text):
         if request(text):
             return "setting a mock exam"
-        if "mock" in text.lower() and _MARK.match(plain(text)):
-            return "marking a mock exam"
+        if "mock" in text.lower():
+            # "Mark my mock exam date" isn't grading. Only numbered answers
+            # can follow the label, as in answer() below.
+            said = plain(after_preface(text))
+            if (m := _MARK.match(said)) and (m.end() == len(said) or _NUMBER.match(said, m.end())):
+                return "marking a mock exam"
         if self._running() and re.match(r"^(?:my )?answers\s*[:\-]", text.strip(), re.I):
             return "marking a mock exam"
         return ""

@@ -324,6 +324,8 @@ class VaultMaker(Background):
             return f"That's about {words // 300} pages, {self.user}, more than I can do in one go. Give me one unit of it at a time."
         if not words:
             return f"I can't find any words in {'that file' if len(found) == 1 else 'those files'}, {self.user}. If they're scans, they're only pictures to me."
+        if self.budget and (question := self.budget.ask(self, lambda: self._start(subject, paths))):
+            return question
         used = self.used()
         if words > self.big or used >= PLAN_LIMIT:
             self._sure = (subject, paths, self.clock() + SURE_SECONDS)

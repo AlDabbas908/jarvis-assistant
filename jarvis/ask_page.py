@@ -167,6 +167,7 @@ class AskPage:
         self.read = lambda: None                # (its title, its lines, whether there was more) from that window. ActionError says why not
         self.go_in_tab = lambda was, to: False  # moves the tab at `was` to `to`. False: it isn't there any more
         self.route = None                       # which model, for Brain
+        self.answered = None                    # the route that actually answered, for "are you sure?"
         self.card: dict | None = None
         self.said = ""                          # his last answer, by which Brain knows that nothing came in between
         self.last: About | None = None
@@ -213,6 +214,7 @@ class AskPage:
     # ---------- answering ----------
     def answer(self, ask: Ask) -> str:
         """What to say, with the answer marked on the page."""
+        self.answered = None
         self.card, self._looked = None, (-99.0, "", False)
         url = bare(self._look()[0])
         if not url:
@@ -406,7 +408,8 @@ def make_ask_page(cfg, services=None) -> AskPage | None:
     fn = services.ask_fn(section, "ask_page")
 
     def ask(prompt_: str, schema: dict, *, images=()) -> str:
-        return fn(prompt_, model=str(section["model"]), effort=str(section["effort"]), sandbox="read-only", output_schema=schema, no_tools=True, personalize=False, **({"images": list(images)} if images else {}))
+        return fn(prompt_, model=str(section["model"]), effort=str(section["effort"]), sandbox="read-only", output_schema=schema, no_tools=True, personalize=False,
+                  answered=lambda route: setattr(it, "answered", route), **({"images": list(images)} if images else {}))
     it = AskPage(ask, user=cfg.raw.get("user_name", "sir"))
     it.route = Route("ask_page", "", str(section["model"]), str(section["effort"]), ack=ACK, claude_model=str(claude.get("model", "")), claude_effort=str(claude.get("effort", "medium")), prefer=str(section["prefer"]))
     return it

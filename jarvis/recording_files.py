@@ -125,6 +125,7 @@ class Recording(clips.Clip):
         """Do not allow a standing approval or a parked question to release a movie."""
         from .personality import normalize
 
+        runner.bind_message()
         p = runner.pending
         original, until, approved = p.run, p.expires, False
 

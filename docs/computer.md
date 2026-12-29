@@ -29,7 +29,7 @@ Jarvis can act, not just answer:
 | "Close yourself", "go to sleep", "shut down" | Closes only Jarvis |
 | "Close this window", "close the tab" | Closes what's in front, as its X would |
 | "Open Notepad and write a shopping list for pasta" | Opens it, then types for you |
-| "Check my email", "read the latest email from Sara" | Reads your Outlook inbox aloud |
+| "Check my email", "read the latest email from Sara" | Reads your configured inbox aloud |
 | "Email Omar and tell him I'll be ten minutes late" | Writes the email out of sight, reads it back, asks "Shall I send it?" |
 | "Show me the email", "delete it" | Opens the email just written in a window, or throws the draft away |
 | "Reply to the email from Sara saying Thursday works" | Same, as a reply |
@@ -124,8 +124,14 @@ Moves, cuts and joins stay on the PC. He selects a cut and asks first. If more t
 and asks about it. Say no and give its number to pick another.
 
 **"Make the introduction shorter"** rewrites the first paragraph under Introduction, or the first non-empty paragraph
-without that heading. You can also say **"reword the paragraph about friction"**. Only that passage goes to the writing
-model, with your usual writing preferences. **"Make this shorter"** still works on your own highlight.
+without that heading. Try **"reword the paragraph about demand"**, **"shorten the second last sentence"** or
+**"rewrite the paragraph under the third heading"**. Headings are Word heading styles or outline levels. The writing
+model gets the passage, your usual writing preferences and at most a short heading for context. Turn off
+`word_edit.heading_context` to leave the heading out. **"Make this shorter"** still works on your own highlight.
+
+For a long document he keeps the headings, paragraph openings and lengths in memory while it stays the same.
+For a saved local .docx he builds that outline directly from the file. For unsaved changes he uses Word's live XML
+to check for typing and changes of formatting, including before undo. He asks Word for the exact range to edit.
 
 He selects the result, or the spot a cut left. **"Put it back"** uses one Word undo step. If the document has changed
 since, use Word's Undo list yourself. He never saves. He leaves protected documents, tracked changes and documents
@@ -176,6 +182,25 @@ Highlight something in any app and say what you want done with "this":
 - **Privacy:** the highlighted text goes to ChatGPT or Claude with your request (not for reading aloud). Your clipboard
   is put back as it was, and what is on it goes to them only when you say "copied" or "clipboard". Terminals and password
   managers are left alone. Switch it all off with `selection: enabled: false`.
+
+### Reusable texts
+
+Highlight words in an app and say **“Save this as my absence email.”** To use the clipboard, say “Save what I copied as my absence email.”
+With nothing selected, he asks you to dictate the words. You can also say “Save what I dictate as my absence email” and speak the text in one reply.
+Say “new line” or “new paragraph” while dictating.
+
+- For “Dear [name], I will be away on [date]”, he offers to leave the name and date open. He also spots greetings such as “Dear Ms Dina” and dates such as “14 January”.
+  Say yes or no to each. A no keeps those words as written. Use brackets for other gaps such as [class].
+- Click in the box and say **“Paste my absence email for Tuesday, to Ms Dina.”** He asks for missing answers. Say “cancel” to leave the box alone.
+  For another gap, try “with class Biology”. If two names sound alike, he asks which one.
+- He uses Paste on Windows or Mac and puts the clipboard back. He never presses Enter or sends the text. Bold and web links carry over when the app provides and accepts HTML.
+  If the window changes or a terminal or password manager is in front, he stops. Some apps silently ignore Paste, so check the box.
+- **“Write Sara my absence email”** uses your usual mail draft and signature. He asks before sending.
+- “What texts have I saved?” shows the names and gaps on his display. “Change my absence email” uses a new selection or asks for the replacement.
+  He asks before replacing or deleting. “Undo that” straight after replacing brings the old version back. Say “delete it” after using one, or “delete my absence email”.
+- Texts stay on this computer and follow spoken notes to your other computer if you linked them. You can also delete them in **What I know about you**.
+  He refuses likely passwords, card numbers, keys and sign-in codes. The words are data and stay out of the planner. No model sign-in is needed.
+  Under `reusable_texts` in `config.yaml`, `enabled` switches this feature on or off and `date_format` defaults to the computer's date style.
 
 ### What you copied earlier
 
@@ -341,6 +366,38 @@ On the PC, link the computers and say “let my computers work together” on bo
 go to the Mac, with the questions and undo window on the PC. Without a Mac you can ask for WhatsApp.
 Name WhatsApp or Discord explicitly to choose that app. Set `imessage: false` under `messages:` on the Mac to turn this integration off.
 
+### Sending the file in front of you on WhatsApp
+
+Select a file in File Explorer or Finder, or bring a saved document to the front. Say **“Send this photo to Dad”**
+or **“Send Omar this file”**. You can add “on WhatsApp” to make the app explicit. A local picture open in a browser
+works when the browser gives Jarvis its file path. A web picture, a window title or a name in a message can't choose a file.
+
+If several files or people fit, he asks which one. If he can't tell what's open, he asks you to select one file and
+repeat the request. He reads back the person's name, the filename and the kind of file. **He waits for your yes**
+even with “always allow” on. You still have the usual time to say “undo”.
+
+Changing your selection leaves the original choice in place. If the file changes or disappears, he stops and tells
+you. He leaves out folders, shortcuts, sign-ins, password files and his own workspace. The WhatsApp limit here is 100 MB.
+
+### Sending your own voice on WhatsApp
+
+Say **“Send Omar a voice message”** at the computer, or **“Send a voice message”** and give the name when asked.
+Jarvis uses your microphone and the linked WhatsApp Web account. He asks which person you mean if the name is unclear.
+Groups are excluded. The microphone and Jarvis's voice must be on, with his display available.
+
+- Wait for **“Go”** and the recording strip. Say **“that's it”**, press **Esc**, click **Stop** or pause for four seconds.
+  The limit is two minutes. Set `messages.voice_silence_seconds` to change the pause to anything from 2 to 10 seconds.
+  He pauses recognised music and waits to speak or announce reminders. A detected call interrupts the recording.
+- He uses local speech recognition on the end of a phrase to trim the stop words. He ignores his name and commands
+  throughout recording and playback. No transcript goes to ChatGPT or Claude. Listen to the playback to check the cut.
+- He names the recipient and asks before sending an **Opus sound file in Ogg**. The web attachment can look different
+  from a voice note recorded inside WhatsApp. He never simulates a microphone in the browser.
+- **“Again”** records a new take. **“Play it again”** repeats the playback. **“Send it to Sara instead”** plays the same
+  recording back for a fresh confirmation. **“No”** discards it. **“Yes”** starts the usual undo window.
+- Until then the recording stays in memory. Only an empty folder marks it for a restart notice. For the approved upload
+  Chrome needs a temporary file, which Jarvis removes afterward or on the next startup after a crash. He reports success
+  only on a new matching outgoing attachment with a sent tick. If he's unsure, check the chat. He never retries on his own.
+
 ### Changing a WhatsApp before your yes
 
 While he waits, say "add a second message saying sorry for the wait" or "change the second message to thanks for waiting".
@@ -348,6 +405,23 @@ For just one, try "change the text to see you at six". He reads back the revised
 you picked unless you change the name. He still checks the open chat before sending. Saying "they're the same person"
 settles the name alone. For a scheduled message, he keeps the time when you correct the words. Check it in the
 new question. Answer on the same device, with the computer unlocked.
+
+### Asking several people the same question
+
+- “Ask Omar, Sara and Dad: pizza or burgers?” Jarvis reads every contact name and exactly what he'll send. One yes sends
+  one private WhatsApp to each of two to ten people. He needs a verifiable existing private chat with each person and asks about
+  ambiguous names first. “Change burgers to pasta” or “Ask Mum instead of Dad” gets a fresh readback and needs a new yes.
+- For a named list, say “Remember that the boys are Omar and Dad”, then “Ask the boys who can come on Friday”.
+  Jarvis uses only a list you gave him in your notes. He never writes to a group chat.
+- “What did they say?” gives you the count, each latest reply and who's missing, with a small private card on the display.
+  Clear choices are counted literally. You see unclear replies and emoji as written. A voice message is labelled and stays unplayed.
+  He watches the chat previews for a day or until everyone answers, tells you when they're all in and takes one question at a time.
+  “Stop asking” ends it. “Remind them” reads a new message for the people still silent and asks for its own yes.
+- If a send is interrupted or there's no tick, check WhatsApp. Jarvis reports uncertain names and never retries automatically.
+  Only the last preview is visible without marking a chat read. After a restart, if that preview has changed, a previous answer's
+  words may be available only in WhatsApp. No model handles the replies. Only the question, people, times, delivery status and
+  fingerprints for recognising previews are saved locally. Delete a question under “What do you know about me?”.
+  Switch it off with `ask_group: enabled: false`.
 
 ### Answering friends while you're busy
 
@@ -480,17 +554,34 @@ If the invitation is old or damaged, he can finish setup and use a fresh one as 
 
 ### Unsubscribe from newsletters you never read
 
-Say “unsubscribe me from newsletters I never read”. Jarvis checks the newest 150 inbox messages of the last 90 days.
-The card counts messages and how many are marked read. He looks for at least two from the same list with none marked
-read. Read flags are all he can see. He leaves out personal conversations, school, banks, orders, important messages
-and anything that raises a warning in his local scam checks. Say “not the book shop” to remove one sender, then **yes**
-to the remaining actions. **Unsubscribing can't be undone.**
+Say **“unsubscribe me from newsletters I never read”**. Jarvis checks up to 5,000 inbox messages and 5,000 sent
+messages per account over 180 days. Change `inbox.newsletter_days` and `inbox.newsletter_limit` in `config.yaml`.
+He works in small batches in the background. Say **“stop the newsletter scan”** at any time. If another question
+is waiting when he finishes, say **“review my newsletters”** afterwards.
 
-Classic Outlook supplies the original headers. One-click needs a trusted receiver's DKIM pass for the signature covering
-both list headers. Jarvis sends a single HTTPS request without cookies or redirects, after checking the destination is public.
-Both methods require a verified sender and a destination on the exact sender domain. With only a suitable unsubscribe mailbox, he names the exact address first and sends “unsubscribe” as the subject and body.
-Everything else on the card is yours to do, including lists in the web inbox where he can't check the headers. He never uses
-a link in the message body to unsubscribe. No model needs to read the mail for this.
+- One private card shows each list, its receiving account where known, how many messages came and how many Outlook
+  marks as read. Those flags are estimates. He checks list headers, bulk indicators and repeated automated senders.
+  Personal mail, school, banks, orders, bills, sign-in codes, important mail and conversations you answered stay out.
+- Check the ticks. Say **“not the book shop”**, **“untick newsletter 1”** or **“tick newsletter 2”**.
+  Uncertain matches appear under **Not sure** with no tick. Partly read lists and mail without a verified exit
+  can't be ticked for an unsubscribe. **One yes** approves just the ticked actions after a fresh check.
+  You can't recall a request. **“Stop unsubscribing”** stops further requests.
+- Classic Outlook checks the delivered address against the account in that store. If the address is an alias, the
+  store is shared or the evidence conflicts, Jarvis won't guess. A signed one-click header takes priority. It gets
+  one HTTPS POST with no cookies or redirects. The other option is a verified header mailbox on the sender's domain.
+  He names the destination and sends “unsubscribe” as the subject and message from the receiving account.
+  He never follows a body link, fills out a form or signs in. Neither chat service sees the mail.
+- Outlook on the web, including on Mac, supplies conversation previews and read flags. Its list view doesn't prove
+  the original headers or delivery address. Jarvis shows possible lists for manual review and leaves them untouched.
+- With classic Outlook and email alerts enabled, **“move newsletter 3”** adds a local rule to the review for a
+  list with no verified exit. Suspicious mail and failed signatures are never answered. **“Block newsletter 4”**
+  selects a local Junk rule instead. After your yes, Jarvis checks recent unread mail while running and moves
+  matching new messages within that account to Newsletters or Junk. He never deletes them.
+- The result distinguishes requests accepted for delivery, refusals and uncertain outcomes. Acceptance doesn't
+  prove the list stopped. Ask **“Which newsletters still write to me?”** a week later to check for newer mail.
+  Local records contain list and account fingerprints, times and outcomes. Jarvis records each attempt before
+  contacting the list and won't repeat it after a restart, even if the answer was lost. Deleting **Newsletter
+  requests and rules** under **What I know about you** stops the rules and clears that protection.
 
 ### Voice typing
 
@@ -590,6 +681,27 @@ copies your IA drafts by himself a few minutes after each change, and anything y
 - He warns you when changes have gone a week without a copy, for example because the stick wasn't plugged in. If an IA is only on this computer he offers to back it up, twice at most.
 - The copies are ordinary files in a folder called `Jarvis backup`, so you can get at them on any computer. A new computer's Jarvis finds them there too. What a copy replaces is kept in `Older copies`, thinned out with time. Nothing there is deleted because the original went missing.
 - He uses 10 GB at most. Change that, or the days before a warning, in his settings. He doesn't copy whole computers, programs, or to another computer or a NAS.
+
+### Find double and blurry photos
+
+Say **“Find my double and blurry photos”** for Pictures, or **“Find duplicate photos in the Holiday folder”**.
+You can also give a full local folder path. Jarvis checks subfolders in the background on this computer.
+Say **“stop the photo scan”** and **“resume the photo scan”**. After restarting Jarvis, name the folder again.
+He walks it afresh and reuses measurements of unchanged files. **“Show the photo review”** brings back a finished review.
+
+- Compare the pictures side by side. The card shows the date taken (or file date), file size, dimensions, folder and GPS coordinates when available.
+  The best in each set stays protected. Jarvis favours sharp, large originals with camera details, stars or favourite markings.
+- Tick the photos to move, then choose **Review selected**. **“Keep the second”** keeps that picture in addition to the best and selects
+  the remaining copies in the set. **“Leave these”** protects the set. **“All of the doubles but not the blurry ones”** selects extra
+  copies across the review and leaves out possible blur and black frames. Each selection is counted only once.
+- Jarvis gives the count and potential space saving and warns about synced folders before asking for **one yes**. Deleting a synced file can
+  remove it from every device. He checks the files and keepers again and uses only the Windows Recycle Bin or Mac Trash. Space may stay in
+  use until the bin is emptied. Say **“Undo that”** while the files are still there and their old names are free.
+
+Jarvis compares file hashes, local picture hashes, colour and focus. Similarity and blur are estimates, so inspect the sets before agreeing.
+He skips links, online-only files, the Mac Photos library and recognised RAW, Live Photo and edit pairs. He checks still JPEG, PNG, BMP,
+TIFF and WebP files up to 50 MB and 80 megapixels. No model, web lookup or sign-in is needed for this feature.
+Use **What you know about me → Photo review** to forget the comparisons and their undo records. Switch it off under `double_photos` in `config.yaml`.
 
 ### Find a photo on this computer
 
@@ -763,17 +875,38 @@ Say **"set up my signature"** on [your phone's or iPad's page](devices.md#on-you
 open or select a PDF on the computer and say **"sign this PDF"**, or say "sign the consent form" on the phone.
 
 - **You see the page first.** He puts your signature on a copy, shows you the page and asks. Only your "yes" saves it, as "... signed.pdf" beside
-  the original, which stays as it was. "Undo that" takes the copy away.
+  the original, which stays as it was. In the same session, "undo that" asks before moving the unchanged copy to the bin.
+  If the connection drops during saving, check beside the original before trying again.
 - **To move it,** say "a bit higher", "bigger", "bottom right", "on page 2" or "the other line" before you say yes.
 - **Several places to sign?** He asks which one, and signs one at a time. "Sign this where it says parent" picks it straight away.
 - **Whose yes?** Press **Save a signed copy**, or say yes. A spoken yes counts only once he knows your voice and was sure that it was you who asked.
-  He turns away a voice that isn't yours.
+  He turns away a voice that isn't yours. If he can't match a short answer, press the button. On your phone keep the same page open.
 - **He never signs by himself:** not from a schedule, a message, a document or anyone else's words, whatever else you let him do without asking.
-- **The signature stays on this computer.** No model sees it, and it isn't shared with your other computer. "Delete my signature" removes it.
-- He leaves dates and ticks to you. PDFs with a password, with protection against changes or with a digital signature on them already he leaves alone.
+- **The drawing stays on this computer.** Jarvis keeps it outside the model workspace and doesn't share it with your other computer.
+  "Delete my signature" removes the drawing after you confirm. Signed PDFs still contain the picture, including copies in backups or the bin.
+- He leaves dates and ticks to you. He leaves protected and digitally signed PDFs alone. He also stops if he finds scripts or active forms,
+  can't verify the file, or can't find enough clear space. Check the placement in the preview before agreeing.
 - This is a picture of your signature, like one from a scanner, not a digital signature with a certificate. Some places want the other kind.
 
 Switch it off with `sign_it: enabled: false`.
+
+### Marking up a PDF
+
+Open a local PDF, select it in its folder or say its name. “Highlight every mention of inflation in this PDF” finds whole words
+regardless of case. Say “highlight inflation and its forms in green” to include *inflationary*. Yellow, green, pink, red, orange,
+blue, purple and cyan work. “Underline inflation in Costs.pdf only on page 3” counts from the first page.
+“Add a note here saying check the figures” puts a sticky note near the top of the page. If the page is unclear he asks which one.
+
+He reports the number and pages and saves a **marked** copy beside the original. “Open it” shows the copy. He continues in the
+same copy while he can verify it from his recent history. If it has been edited elsewhere, he leaves it alone and starts a fresh
+copy. The marks are ordinary PDF annotations. “Only on page 3” after highlighting or underlining narrows the last batch.
+“Take the highlights off” clears his highlights. He asks before removing marks or restoring the previous copy with “undo that”.
+He keeps one version in memory for undo until he closes or marks another PDF.
+
+Exact searches stay local. For “highlight the paragraph about elasticity” or “underline the definitions”, he gives the page text
+to your signed-in ChatGPT or Claude with tools off. He checks each quote on the given page and tells you about any misses.
+For scans he tries Windows OCR, macOS Vision or an installed Tesseract reader. It can miss words or mark a whole line.
+He leaves locked PDFs alone. A copy with marks loses a digital signature. Switch this off with `pdf_marks.enabled`.
 
 ### Moving, copying and sorting files
 
@@ -926,13 +1059,15 @@ Say **"I paid 40 for dinner with Omar and Sara"**. He works out the shares, says
 | "I paid 40 for Omar and Sara" | It was for the two of them, so they owe you 20 each |
 | "Omar paid 12 for the taxi with me", "I owe Sara 15", "Omar owes me 20 for the ticket", "I lent Omar 10" | Noted, whichever way round it is |
 | "..., Omar had 15", "... plus a 10% tip" | That share is Omar's, and the rest is split. The tip goes on top |
-| "It was 45", "Layla was there too", "Omar wasn't there", "delete that bill" | Puts the last bill right |
+| "It was 45", "Layla was there too", "Omar wasn't there", "delete that bill" | Puts the last bill right. He reads the entry back and asks before deleting it |
 | "Who owes me?", "who do I owe?", "how much does Omar owe me?" | Out loud, with every open bill on the screen |
 | "Omar paid me back", "Omar paid me 10", "I paid Sara back", "Omar and I are even" | Taken off the count |
 | "Remind Omar to pay me back", "remind everyone who owes me" | He writes to them, see below |
 
 - **Nothing goes to anyone before you say yes.** He reads you each reminder word for word, one person at a time, and sends it the way he sends any
   [message](messages.md#messaging-people-on-whatsapp-and-discord). That is so while "always allow" is on too. He never brings a debt up by himself.
+  If the balance or contact changes, ask for a fresh reminder. Approve a WhatsApp or Apple Messages reminder when he reads it back. He won't queue that draft for later. If he can't tell whether it went, check the chat before trying again.
+- Ask in private, with the computer unlocked. He keeps bills back during screen sharing and guest mode. Answer on the same device that heard the question.
 - He only keeps count of what you tell him. He pays nothing, and sees no bank or payment app.
 - "With" counts you in, "for" doesn't. He says the shares each time, so you hear at once if he took it wrong. "Undo that" takes back any change.
 - Currencies are kept apart, never converted. "40" alone is in your own country's money, or in `currency` under `bills:` in `config.yaml`.
@@ -973,6 +1108,42 @@ This needs the Codex app server signed in with ChatGPT. Claude alone can't gener
 Jarvis checks usage first and asks if more than 80% is used or the meter is unavailable. Only the drawing turn gets
 the image tool. ChatGPT checks the request and the resulting picture for real people, sexual content, documents,
 tickets and logos before Jarvis displays it. Keep diagrams and graphs on the whiteboard.
+
+### Your lab readings
+
+Say **“Here are my readings”** for measurements you took yourself. Give the headings, then the rows, one number or one row at a time.
+Repeat the heading for repeats. For instance, say “L in metres, T in seconds, T in seconds”. He reads each group back before using it.
+“No, 1.47” corrects the last figure. Say “yes” for a correct row and “finished” at the end.
+For a whole table, type or paste something like this and check the preview before saying yes.
+
+```text
+Here are my readings for my physics IA:
+L (m) ± 0.001, T1 (s) ± 0.01, T2 (s)
+0.25, 0.95, 1.05
+1.00, 1.95, 2.05
+2.25, 2.95, 3.05
+```
+
+- You can also say “Here are my readings from pendulum.xlsx” on the computer. Give one visible sheet of raw numbers, a CSV or a TSV.
+  Formula cells are refused. Use up to 120 rows and 16 input columns. Use tabs or semicolons between columns for decimal commas.
+  A blank, a dash or “missing” leaves the cell empty. Use the same unit down a column.
+- On the paired phone, send a photo with “Here are my readings”. The handwriting service uses Claude or ChatGPT for transcription only.
+  Check the figures and units. Something uncertain like `==1.52?==` stays out of the calculations. Say “row 2 column 3 is 1.47” to correct it before accepting.
+- “Plot T squared against L”, “swap the axes” and “make the axes start at zero” change the graph. Negative data stays visible.
+  Try “add 1/L”, “add log T”, “add ln T”, “add Final minus Initial” or “add A times B”. Log means base ten. Give a unit for each measured quantity.
+- Jarvis takes the mean of the available repeats. He uses the larger of half their range and the instrument uncertainty when both are given.
+  You can also give a column headed ΔT (s) for a different instrument uncertainty in each row.
+  Say “use 0.02 s for T”, “use the instrument for T” or “use half the spread for T”. Sums and differences add absolute uncertainties.
+  Products and quotients add percentage uncertainties. Powers multiply the percentage by the absolute exponent. At zero he uses the absolute form where defined.
+- The first two distinct quantities are x and y until you change them. He uses least squares for the gradient, intercept and R².
+  The two extreme gradients must each cross every included error rectangle. Half their difference gives the gradient uncertainty.
+  An unspecified uncertainty leaves that coordinate fixed. If the limits are unavailable, he explains why.
+  When he flags an unusual point, “leave it out” excludes it from the fit and marks the row. The original readings stay in the workbook.
+
+The private card and Excel workbook show the working and a graph. Blue cells feed live formulas. The graph picture and worked examples record the figures at export.
+Each change makes a new file under **Documents → Lab results**, or beside the named IA draft if he can identify it with certainty.
+“Save it in my physics IA folder” also works after the calculation. He leaves the writing of the IA to you.
+The current table is available for follow-ups for half an hour. Change the default folder or switch the feature off under `lab_results` in `config.yaml`.
 
 ### The planes above you
 
@@ -1071,6 +1242,20 @@ identical rows. Sorting and deduplication move plain values within the table, le
 For “all sheets” each sheet needs one table with matching headings. Protected sheets stay untouched. Use a writable workbook
 with AutoSave off. He never saves. The undo copy lasts in memory while Jarvis is running. Return to the same workbook and sheet
 to undo. He checks for later edits first.
+
+### Sorting without moving totals
+
+Try “sort this by price in Excel”, “what’s the highest price?” or “how many rows are there in Excel?”.
+Jarvis leaves summary rows in place and counts, calculates and charts just the data. He recognises Excel table totals,
+SUM, SUBTOTAL, AVERAGE and COUNT over other rows, and total labels in English, Arabic, French, Spanish, German, Italian
+and Portuguese. A total can be above the data or across a blank line. If a customer might be called Total, or the last
+number just happens to add up, he asks about that row first. Answering that question never approves an edit.
+
+He can answer across subtotals. Choose a single group to make changes when there are gaps or subtotals in the middle.
+Show hidden rows and clear filters before moving rows. He leaves comments and hand colours alone. Use a plain range to
+add a column, total or filter to a structured Excel table. He checks totals after recalculation and rolls back an
+unexpected change. Removing duplicates can change a formula total, and filtering can change a SUBTOTAL. A typed total
+stays as written. Turn off `actions.spreadsheet` in config.yaml to disable these requests.
 
 ## The same thing for less
 
@@ -1516,28 +1701,62 @@ says that he heard nothing. It needs Windows 10 version 2004 or later or [macOS 
 
 ## Your screen, a while ago
 
-Something was on your screen and now it isn't: a page you closed, a message that went by, text you deleted. Say "keep my screen" once, and from then on
-you can go back up to an hour.
+Say **“keep my screen”** or switch it on under Settings → Privacy. It starts off. Jarvis explains what he will keep, and **Keeping your screen**
+appears at the top of his display. Click that sign to stop and clear the pictures. On a Mac the switch starts off every time Jarvis opens.
+Windows remembers how you left it.
 
 | Say | What happens |
 | --- | --- |
-| "Show me what was on my screen 10 minutes ago", "what was on my screen at 3:15?", "rewind my screen" | The screen as it was, with a slider under it for the rest of the hour |
-| "Earlier", "a minute later", "at 3:10" | Another time, while the picture is up |
-| "Save that picture" | It goes into your Pictures, in Screen rewind, and stays there |
-| "Forget the last 10 minutes of my screen", "forget my screen pictures" | Those are gone |
-| "Stop keeping my screen" | He stops, and all he had is gone |
+| “Show me my screen 10 minutes ago”, “what was on my screen at 3:15?”, “rewind my screen” | A picture with a slider for the rest of the hour |
+| “Earlier”, “a minute later”, “at 3:10” | Another time, while the picture is up |
+| “What was that number I saw earlier?” | Reads a possible number aloud and shows the picture so you can check it |
+| “Search my screen rewind for meadow”, “find meadow on my screen earlier” | Shows the most recent picture where he can read those words |
+| “Forget the last ten minutes”, “forget my screen pictures” | Asks before clearing those pictures. Rewind continues |
+| “Stop keeping my screen” | Stops immediately and clears everything |
+| “Save that picture” on Windows | Saves that one copy in Pictures under Screen rewind. Mac rewind cannot save a copy |
 
-**It is off** until you turn it on, by voice or in Settings, Privacy, and then stays on until you turn it off. **Keeping your screen** shows at the top of the HUD for as
-long as it is; click it to turn it off.
+**On a Mac**, allow Screen Recording for Terminal when macOS asks. If you said no, go to System Settings → Privacy & Security →
+Screen & System Audio Recording (called Screen Recording on some versions), enable Terminal, quit Terminal and reopen Jarvis.
+macOS may ask again every month. Jarvis needs Accessibility for Terminal to check password fields. Browser checks may also need
+Automation access to that browser. If he can't check, he skips the picture.
 
-**Where the pictures are**: in the PC's memory, for an hour. They aren't written to a file, no model is sent them, and they can't be asked for from your phone or your
-other computer. They are gone when he is closed, and they are on the page of what he knows about you, with a delete button.
+**What stays here.** Up to one hour of pictures stays in memory. Closing Jarvis or switching rewind off clears them. A Mac lock,
+switching away from the local session or a minute asleep clears them too. Ask about a time during sleep and he explains the gap.
+You can also clear pictures from the page of what he knows about you. Neither your phone nor your other computer can ask to see them.
+Only a search starts the computer's own text reader (Apple Vision on Mac). It reads newest first, keeps no transcript or index and
+sends no picture to ChatGPT or Claude. A reader can mistake digits or find a different number, so check the picture.
 
-**What is left out**: no picture is taken while a private window, a sign-in or payment page, a password manager, a terminal or a box for a password can be seen on that
-monitor, nor when he can't tell which page a browser shows. That goes for all of Firefox. His own window, games and an empty chair are left out too. Add
-more words to `rewind: leave_out` in `config.yaml`. He can't read the pictures, so a password written out in an ordinary document does get into one.
+**What he leaves out.** Say “I'm sharing my screen” before starting a call or stream and “I'm done sharing” afterwards. Jarvis uses
+his sharing mode because he can't detect every app that broadcasts a screen. On Mac, “off the record” pauses screen rewind alone
+until “back on the record”. Pausing learning or tracking of open windows also pauses rewind. He skips games, idle time, his own
+window, terminals, password managers, Keychain, secure input, password fields, private windows and sign-in or payment pages.
+Add names, titles or parts of addresses to `rewind.leave_out` in `config.yaml`. One match on that monitor cancels the whole sample.
+A password typed in plain text in an ordinary document can still be pictured.
 
-A picture is taken every ten seconds, of the monitor you are using, and only if something on it has changed. What was up for a few seconds can be missed. Windows only.
+The Mac looks about every six seconds, Windows every ten. Brief changes can be missed. The Mac uses the current Space on the
+monitor containing most of the front window, including full-screen apps. It checks before and after capture and includes only
+recognised windows, without the desktop or menu bar. Examples include TextEdit, Preview, Notes and Word. Chrome, Edge, Brave
+and Vivaldi need a uniquely identifiable normal window and a readable page address. Safari, Firefox, unknown apps and ambiguous
+windows cause a gap. A window behind another can count too. On battery at 20% or below the Mac pauses capture.
+
+### Measuring screen rewind
+
+Mac samples fit in 1440 × 1000 pixels, including on Retina displays. Only changed pictures are kept as JPEGs. At 40 MiB of JPEGs
+he thins out older pictures first. Run `python tests/measure_rewind.py` to repeat the in-memory test with two generated 1440 × 900
+screens. On Linux with Python 3.13, 600 samples represented one hour. CPU is process CPU time divided by 3,600 seconds, as a
+percentage of one core. Memory is peak resident memory of the whole test process, including Python and the generated inputs.
+
+| Simulated hour | Pictures left | CPU seconds | One core | Peak memory |
+| --- | ---: | ---: | ---: | ---: |
+| Same picture every time | 1 | 3.24 | 0.090% | 66.1 MB |
+| Alternating noisy pictures | 48 | 8.51 | 0.236% | 126.0 MB |
+
+This covers pixel conversion, change detection, compression and expiry. It excludes macOS window checks, capture, the HUD and
+on-demand searches. To measure on a Mac, open Activity Monitor and find the Python process running Jarvis. Record Memory and
+CPU Time for ten minutes with rewind off, then repeat with it on, doing the same scrolling and window changes. Keep other jobs
+idle. Divide the extra CPU seconds by 600 and multiply by 100. The target is below 1% (under six extra seconds) and under 150 MB
+of extra memory. Check memory again after an hour, then lock and unlock, try a minute asleep and confirm old pictures are gone.
+Repeat with an external monitor and a full-screen app. Measure a text search separately.
 
 ## While you share your screen
 

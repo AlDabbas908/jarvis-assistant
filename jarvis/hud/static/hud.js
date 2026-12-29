@@ -449,7 +449,10 @@ function handle(ev) {
       if (row && ev.by) Object.assign(row, { by: ev.by, how: ev.how });
       drawPanel("models"); break;
     }
-    case "partial": fault(null); clearInterval(typer); $("answer").textContent = ev.text; $("answer").scrollTop = $("answer").scrollHeight; break;
+    case "partial":
+      fault(null); clearInterval(typer); $("answer").textContent = ev.text; $("answer").scrollTop = $("answer").scrollHeight;
+      if (ev.private) setTimeout(() => { if ($("answer").textContent === ev.text) $("answer").textContent = ""; }, 20000);
+      break;
     case "reply":
       if (WALL && ev.route === "match") break;
       if (hud.away && ev.route === "reminders") { $("heard").textContent = ""; document.body.classList.add("by-himself"); }  // for whoever is at this screen all the same
@@ -526,10 +529,10 @@ async function connect() {
 
 /* ---------------- what the user does here ---------------- */
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-async function say(text) {
+async function say(text, preview) {
   if (DEMO && hud.stage.show) return finishDemoShow();
   if (DEMO) return demoSay(text);
-  try { await post("/api/ask", { text }); } catch { linked(false); }
+  try { await post("/api/ask", { text, preview }); } catch { linked(false); }
 }
 function panel(name, what) {
   if (DEMO) return demoPanel(name, what);
@@ -624,6 +627,12 @@ $("stage").addEventListener("click", async (e) => {
   if (!b) return;
   if (needsPressed(b)) return;
   if (b.classList.contains("x")) panel(b.closest(".panel").dataset.panel, "hide");
+  const signing = b.closest(".signing");
+  if (signing && b.dataset.say) {
+    const page = signing.querySelector("img");
+    if (page.complete && page.naturalWidth && !document.hidden) say(b.dataset.say, signing.dataset.preview);
+    return;
+  }
   if (b.dataset.say) { b.closest(".confirm")?.querySelectorAll("button").forEach((x) => { x.disabled = true; }); say(b.dataset.say); }
   if ("topic" in b.dataset) post("/api/stage", { panel: "guide", do: "show", topic: b.dataset.topic }).catch(() => linked(false));
   if (b.dataset.try) { $("ask-input").value = b.dataset.try; $("ask-input").focus(); }  // to change first, or just send

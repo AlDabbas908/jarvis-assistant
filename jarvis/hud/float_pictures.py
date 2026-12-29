@@ -153,14 +153,17 @@ def _strip(who: str, words: str, app: str, scale: float, key: str) -> np.ndarray
     who, words, big, small = drawable(who), drawable(words), font(px(20), 450), font(px(17))
     room = px(UNDO[0] - 108 - 16)
     top = (f"Handing in {who}" if who else "Handing in your work") if app == "Toddle" else f"Sending to {who}" if who else f"Sending your {'email' if app == 'email' else 'message'}"
+    line, action = f"“{words}”" if words else app, "Undo"
+    if app == "recording":
+        top, line, action = "Recording your voice message", "Say “that's it” or press Esc to finish", "Stop"
     d.text((px(108), px(31)), fit(top, big, room), font=big, fill=WHITE, anchor="lm")
-    d.text((px(108), px(57)), fit(f"“{words}”" if words else app, small, room), font=small, fill=SOFT, anchor="lm")
+    d.text((px(108), px(57)), fit(line, small, room), font=small, fill=SOFT, anchor="lm")
     x, y, w, h = (px(v) for v in UNDO)
     d.rectangle((x, y, x + w, y + h), outline=(150, 112, 60), width=max(1, px(1)))
     button = font(px(18), 450)
-    whole = button.getlength("Undo ") + button.getlength(key)
-    d.text((x + (w - whole) / 2, y + h / 2), "Undo", font=button, fill=WHITE, anchor="lm")
-    d.text((x + (w - whole) / 2 + button.getlength("Undo "), y + h / 2), key, font=button, fill=SOFT, anchor="lm")
+    whole = button.getlength(action + " ") + button.getlength(key)
+    d.text((x + (w - whole) / 2, y + h / 2), action, font=button, fill=WHITE, anchor="lm")
+    d.text((x + (w - whole) / 2 + button.getlength(action + " "), y + h / 2), key, font=button, fill=SOFT, anchor="lm")
     return _finished(img)
 
 

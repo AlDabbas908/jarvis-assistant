@@ -1,4 +1,5 @@
 """Reuse the cleaned forms of one spoken sentence while its local handlers run. Nothing survives the request."""
+import re
 from contextlib import contextmanager
 from functools import wraps
 from threading import local
@@ -28,3 +29,31 @@ def cleaned(clean):
             forms[clean] = clean(text)
         return forms[clean]
     return apply
+
+
+# A dictation can spell the extension out. Use only where a file type is expected.
+PDF = r"(?:pdf|p(?:ee)?[ -]d(?:ee)?[ -](?:eff|f))"
+
+
+# Opt in at the start of a request. Never apply this to a confirmation, the
+# contents of a message, or the name of a person or file inside the request.
+_PREFACE = re.compile(r"^(?:(?:uh+m*|um+|erm+|لو سمحت|من فضلك|بليز|ممكن|طيب|يلا|yalla)[ ,،.]+)+(?=[a-z0-9])", re.I)
+
+_RESTART = re.compile(r"^((?:can|could|will|would) you|please)(?:[,،.]+ +\1)+\b", re.I)
+
+
+@cleaned
+def after_preface(text: str) -> str:
+    """A hesitation or Arabic courtesy before English. Keep the rest verbatim."""
+    return _RESTART.sub(r"\1", _PREFACE.sub("", text, count=1), count=1)
+
+
+# An explanation of why they need to sign in is not a request by itself.
+_SIGN_IN = re.compile(
+    r"(?:(?:i (?:got|was)|i(?:'ve| have) been) (?:logged|signed) out[, .]+)?"
+    r"(?:(?:please|can you|could you|would you) )*(?:sign|log) in ?to (?:claude|chat ?gpt)"
+    r"(?: again)?(?: please)?[.?!]*", re.I)
+
+
+def sign_in_request(text: str) -> bool:
+    return bool(_SIGN_IN.fullmatch(after_preface(text).replace("’", "'").strip()))

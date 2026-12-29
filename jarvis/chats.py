@@ -16,6 +16,7 @@ import re
 import threading
 import time
 
+from .request_words import after_preface
 from .actions.pc import ActionError
 from .actions.runner import Action, normalize, plain
 from .aloud_text import no_emoji
@@ -100,6 +101,7 @@ _MINE = [re.compile(p, re.I) for p in (
     rf"what (?:did i (?:last |just )?(?:send|write|text)|was the last thing i sent) (?:to )?{_WHO}{_ON}",
 )]
 _LAST = [re.compile(p, re.I) for p in (
+    rf"{_READ_ONE} the (?:last|latest) (?:thing|message|text) {_WHO} (?:sent|wrote)(?: me)? on {_WA}",
     rf"{_READ_ONE} (?:the )?(?:last|latest) {_LAST_ONE} from {_WHO}{_ON}",
     rf"{_READ_ONE} {_WHO}'s (?:last|latest) {_LAST_ONE}{_ON}",
 )]
@@ -135,7 +137,7 @@ def asked(text: str, known=lambda name: False, lately: str = "", reading: str = 
     """What `text` wants read, as an Action, or None. known(name): whether that's someone the user messages, which it
     has to be when WhatsApp isn't named. lately: who the talk is about, for "what did he say?". reading: whose chat was
     just read, for "any earlier messages?" and questions about it. listed: several chats were just gone through."""
-    said = re.sub(r"^(?:(?:so|and|hey|okay|ok|well|right|alright|yeah|no|wait|what(?=[?!,.]))[?!,. ]+)+", "", plain(text.replace("’", "'")), flags=re.I)
+    said = re.sub(r"^(?:(?:so|and|hey|okay|ok|well|right|alright|yeah|no|wait|what(?=[?!,.]))[?!,. ]+)+", "", plain(after_preface(text).replace("’", "'")), flags=re.I)
     note = voice_request(text, lately, voice) if not any(rx.fullmatch(said) for rx in _NEW) else None
     if note:
         return note

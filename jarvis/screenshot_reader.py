@@ -6,6 +6,7 @@ import os
 import plistlib
 import re
 import subprocess
+from dataclasses import dataclass
 from functools import lru_cache
 import sys
 from pathlib import Path
@@ -121,27 +122,45 @@ def _vision_classes():
     # Without the optional Vision wrapper PyObjC needs the NSError out parameter's direction.
     objc.registerMetaDataForSelector(b"VNImageRequestHandler", b"performRequests:error:", {
         "retval": {"type": b"Z"}, "arguments": {3: {"type_modifier": b"o"}}})
+    objc.registerMetaDataForSelector(b"VNRecognizedText", b"boundingBoxForRange:error:", {
+        "arguments": {3: {"type_modifier": b"o"}}})
     return objc.lookUpClass("VNRecognizeTextRequest"), objc.lookUpClass("VNImageRequestHandler")
 
 
-def _vision(data, seen=None):
+def _vision(data, size=None, language="", *, seen=None, boxes=False):
     import objc
     from Foundation import NSData, NSDictionary
     with objc.autorelease_pool():
         recognize, handle = _vision_classes()
         request = recognize.alloc().init()
         request.setPreferBackgroundProcessing_(True)
+        if size:
+            if language:
+                request.setRecognitionLanguages_([language])
+            elif hasattr(request, "setAutomaticallyDetectsLanguage_"):
+                request.setAutomaticallyDetectsLanguage_(True)
+            request.setUsesLanguageCorrection_(False)  # serial numbers and unfamiliar names
         handler = handle.alloc().initWithData_options_(NSData.dataWithBytes_length_(data, len(data)), NSDictionary.dictionary())
         ok, error = handler.performRequests_error_([request], None)
         if not ok:
             raise ValueError("Vision unavailable")
         if seen:
             return seen([(item.boundingBox(), str(best[0].string())) for item in request.results() if (best := item.topCandidates_(1))])
+        if size:
+            return list(_vision_words(request.results(), *size))
+        if boxes:
+            out = []
+            for item in request.results():
+                if best := item.topCandidates_(1):
+                    rect = item.boundingBox()
+                    x, y = rect.origin.x, rect.origin.y
+                    out.append((str(best[0].string()), (x, y, x + rect.size.width, y + rect.size.height)))
+            return out
         return title_first([(float(item.boundingBox().size.height), str(best[0].string())) for item in request.results() if (best := item.topCandidates_(1))])
 
 
 # As in nowplaying.py, wait for WinRT's async operations in Windows PowerShell.
-_OCR = r"""
+_START = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -150,7 +169,8 @@ $as = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.N
 function Await($op, $type) { $t = $as.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(); $t.Result }
 $decoder = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
 $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
-$engine = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]::TryCreateFromUserProfileLanguages()
+$ocr = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$engine = $ocr::TryCreateFromUserProfileLanguages()
 $result = [Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]
 $bytes = New-Object IO.MemoryStream
 [Console]::OpenStandardInput().CopyTo($bytes)
@@ -158,7 +178,10 @@ $bytes.Position = 0
 $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($bytes)
 $image = Await ($decoder::CreateAsync($stream)) $decoder
 $pic = Await ($image.GetSoftwareBitmapAsync()) $bitmap
-$r = Await ($engine.RecognizeAsync($pic)) $result
+"""
+_RECOGNIZE = "$r = Await ($engine.RecognizeAsync($pic)) $result\n"
+_ENGINE = _START + _RECOGNIZE
+_OCR = _ENGINE + r"""
 if ($env:JARVIS_WHERE) {
   $r.Lines | ForEach-Object { $_.Words | ForEach-Object { $b = $_.BoundingRect; "$([int]$b.X)`t$([int]$b.Y)`t$([int]$b.Width)`t$([int]$b.Height)`t$($_.Text)" } }
   exit
@@ -177,7 +200,7 @@ def where(data, width, height):
     """The text in a picture of that many pixels and where it stands: (text, left, top, width, height), each a part of the picture from its top left
     corner. Word by word on Windows, line by line on a Mac."""
     if sys.platform == "darwin":
-        return _vision(data, lambda found: [(text, float(b.origin.x), 1 - float(b.origin.y) - float(b.size.height), float(b.size.width), float(b.size.height)) for b, text in found])
+        return _vision(data, seen=lambda found: [(text, float(b.origin.x), 1 - float(b.origin.y) - float(b.size.height), float(b.size.width), float(b.size.height)) for b, text in found])
     if sys.platform == "win32":
         rows = (line.split("\t", 4) for line in _windows(data, JARVIS_WHERE="1").splitlines())
         return [(r[4], int(r[0]) / width, int(r[1]) / height, int(r[2]) / width, int(r[3]) / height) for r in rows if len(r) == 5 and all(n.lstrip("-").isdigit() for n in r[:4])]
@@ -191,3 +214,116 @@ def read(data):
         lines = (line.partition("\t") for line in _windows(data).splitlines())
         return title_first([(int(tall), text) for tall, tab, text in lines if tab and tall.isdigit()])
     raise ValueError("No local text reader")
+
+
+@dataclass(frozen=True)
+class Word:
+    """In pixels from the top left, on either system. WinRT doesn't report confidence."""
+    text: str
+    x: float
+    y: float
+    w: float
+    h: float
+    confidence: float | None = None
+
+    @property
+    def right(self):
+        return self.x + self.w
+
+    @property
+    def middle(self):
+        return self.y + self.h / 2
+
+
+class MissingLanguage(ValueError):
+    pass
+
+
+def _vision_words(observations, width, height):
+    for item in observations:
+        best = item.topCandidates_(1)
+        if not best:
+            continue
+        line = best[0]
+        text = str(line.string())
+        for match in re.finditer(r"\S+", text):
+            # NSString uses UTF-16 offsets, including both halves of a supplementary character.
+            start = len(text[:match.start()].encode("utf-16-le")) // 2
+            length = len(match[0].encode("utf-16-le")) // 2
+            result = line.boundingBoxForRange_error_((start, length), None)
+            box = result[0] if isinstance(result, tuple) else result
+            if box:
+                r = box.boundingBox()
+                yield Word(match[0], r.origin.x * width, (1 - r.origin.y - r.size.height) * height,
+                           r.size.width * width, r.size.height * height, float(line.confidence()))
+
+
+_PLACES = r"""
+if ($lang) {
+  $installed = $ocr::AvailableRecognizerLanguages | Where-Object {
+    $_.LanguageTag -eq $lang -or $_.LanguageTag -like "$lang-*"
+  } | Select-Object -First 1
+  if (!$installed) { 'missing'; exit }
+  $engine = $ocr::TryCreateFromLanguage($installed)
+}
+if (!$engine) { 'missing'; exit }
+""" + _RECOGNIZE + r"""
+foreach ($line in $r.Lines) {
+  foreach ($word in $line.Words) {
+    $b = $word.BoundingRect
+    "$([int]$b.X)`t$([int]$b.Y)`t$([int]$b.Width)`t$([int]$b.Height)`t$($word.Text)"
+  }
+}
+"""
+
+
+def words(data: bytes, size, language="") -> list[Word]:
+    """Read in place. The screenshot index's title-first order would lose paragraphs."""
+    if not re.fullmatch(r"(?:[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)?", language):
+        raise ValueError("Invalid OCR language")
+    if sys.platform == "darwin":
+        return _vision(data, size, language)
+    if sys.platform != "win32":
+        raise ValueError("No local text reader")
+    script = _START + f"$lang = '{language}'\n" + _PLACES
+    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], input=data,
+                            capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    output = result.stdout.decode("utf-8-sig", "replace")
+    if output.strip() == "missing":
+        raise MissingLanguage
+    found = []
+    for row in output.splitlines():
+        x, y, w, h, text = row.split("\t", 4)
+        if text.strip() and int(w) > 0 and int(h) > 0:
+            found.append(Word(text.strip(), int(x), int(y), int(w), int(h)))
+    return found
+
+_BOXES = _ENGINE + r"""
+$r.Lines | ForEach-Object { $_.Words | ForEach-Object {
+  $b = $_.BoundingRect
+  ConvertTo-Json -Compress -InputObject @($_.Text, ($b.X/$pic.PixelWidth), (1-($b.Y+$b.Height)/$pic.PixelHeight), (($b.X+$b.Width)/$pic.PixelWidth), (1-$b.Y/$pic.PixelHeight))
+} }
+"""
+
+
+def positions(data):
+    """Words or Vision lines and their boxes as fractions of the image, measured from bottom left."""
+    import json
+
+    if sys.platform == "darwin":
+        return _vision(data, boxes=True)
+    if sys.platform == "win32":
+        result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _BOXES], input=data,
+                                capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return [(word, box) for word, *box in map(json.loads, result.stdout.decode("utf-8-sig").splitlines())]
+    # On Linux, use Tesseract only if it is already installed.
+    result = subprocess.run(["tesseract", "stdin", "stdout", "tsv"], input=data, capture_output=True, timeout=35, check=True)
+    out = []
+    for line in result.stdout.decode().splitlines()[1:]:
+        cells = line.split("\t", 11)
+        x, y, w, h = map(int, cells[6:10])
+        if cells[0] == "1":
+            width, height = w, h
+        elif cells[0] == "5" and cells[-1]:
+            out.append((cells[-1], (x / width, 1 - (y + h) / height, (x + w) / width, 1 - y / height)))
+    return out

@@ -350,3 +350,17 @@ def test_a_file_named_in_jarvis(tmp_path, monkeypatch):
     monkeypatch.setattr("jarvis.given_files.find", lambda said, *a, **k: ([paper], "") if said == "permit scan.txt" else ([], ""))
     assert owner(brain, "find when my residence permit runs out in permit scan.txt").startswith("run_out: Found it. Your residence permit runs out on 30 April")
     assert "99812345" not in str(brain.run_out.kept) + str(list(brain.history))
+
+
+def test_in_the_next_week_does_not_include_expiries_months_away():
+    it = make()
+    it.handle("My passport runs out on 14 March 2027")
+    it.handle("the trip form is due back on Thursday")
+    answer = it.handle("what runs out in the next week?")
+    assert "trip form" in answer and "passport" not in answer
+
+
+def test_a_warranty_counted_from_a_month_ends_at_month_end():
+    it = make()
+    assert it.handle("the dryer has a two year warranty from June 2026")
+    assert on(it, "dryer warranty") == "2028-06-30"

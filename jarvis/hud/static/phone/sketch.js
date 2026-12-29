@@ -31,19 +31,21 @@ const pad = {
   },
   sign() { if (!this.up()) this.open(); this.signing(true); },
   async keep() {
-    if (!this.strokes.length || !this.aside) return;
+    if (this.keeping || !this.strokes.length || !this.aside) return;
     const b = this.bounds(), room = 4, k = Math.min(4, 1200 / (Math.max(b.w, b.h) + 2 * room)), c = document.createElement("canvas"), on = c.getContext("2d"), note = $("sign-note");
     c.width = Math.ceil((b.w + 2 * room) * k); c.height = Math.ceil((b.h + 2 * room) * k);
     on.setTransform(k, 0, 0, k, (room - b.x) * k, (room - b.y) * k);
     for (const s of this.strokes) this.stroke(on, s, "#141a30");
-    $("sign-keep").disabled = true; note.textContent = "Keeping it";
+    const wait = patience(SENDING);
+    this.keeping = true; $("sign-keep").disabled = true; note.textContent = "Keeping it";
     try {
-      const r = await call("/api/signature", { picture: c.toDataURL("image/png").split(",")[1], replace: this.has === "kept" });
+      const r = await call("/api/signature", { picture: c.toDataURL("image/png").split(",")[1], replace: this.has === "kept" }, { signal: wait.signal });
       if (r.ok) { this.offer("kept"); this.close(); add({ who: "him", text: "Your signature is kept on your computer, and nowhere else. Say “sign” and the name of a PDF." }); day.show(false); return; }
       if (r.status === 409) { this.has = "kept"; $("sign-keep").textContent = "Replace my signature"; note.textContent = "There is one already. Tap again to replace it."; }
-      else note.textContent = r.status === 400 ? "That's too small to use. Clear it and sign larger." : "Your computer couldn't keep it. Try again.";
-    } catch { note.textContent = "I can't reach your computer. Try again."; }
-    $("sign-keep").disabled = false;
+      else if (r.status === 400) note.textContent = "That's too small to use. Clear it and sign larger.";
+      else throw new Error("no receipt");
+    } catch { note.textContent = "I'm not sure whether your drawing was kept. Check on your computer before trying again."; }
+    finally { wait.over(); this.keeping = false; $("sign-keep").disabled = !this.strokes.length; }
   },
 
   /* The page was turned, or the pad opened: what was drawn stays in sight. */
@@ -84,7 +86,7 @@ const pad = {
     const none = !this.strokes.length;
     $("pad-hint").hidden = !none; $("pad-undo").disabled = !this.before.length; $("pad-clear").disabled = none;
     for (const b of $("pad-go").children) b.disabled = none && b.id !== "pad-mine";
-    $("sign-keep").disabled = none;
+    $("sign-keep").disabled = none || !!this.keeping;
     for (const b of $("pad-pens").children) b.setAttribute("aria-pressed", b.dataset.ink ? !this.rubbing && b.dataset.ink === this.ink : this.rubbing);
   },
 
@@ -138,7 +140,7 @@ const pad = {
     return c.toDataURL("image/jpeg", 0.9);
   },
   send(text) {
-    if (!this.strokes.length) return;
+    if (this.aside || !this.strokes.length) return;
     wakeAudio(); const pic = this.picture();
     this.sent = this.strokes; this.close(); shot.put([pic], true);
     if (text) return ask({ text }, "typed");

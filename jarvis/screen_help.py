@@ -115,6 +115,10 @@ class Eyes(WindowsScreen):
         img.convert("RGB").save(path, quality=92, subsampling=0)  # sharp text, a tenth the size of a PNG
 
     # ---------- for show_how.py and circling.py ----------
+    def pointed(self, rect):
+        """Only the element under the pointer, even on a second monitor."""
+        return self._grab(rect).convert("RGB")
+
     def photo(self):
         """The monitor in use, every pixel of it, and where it is (a show_how.Look)."""
         from .show_how import Look

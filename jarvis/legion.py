@@ -253,6 +253,8 @@ class Legion(Research):
                 today, used = max(sum(j["asked"][:10] == day for j in self.jobs), self._trips.count(day)), self.used()  # one that was called off cost something too
                 why = f"{used:.0f} percent of your {self.plan()} allowance is used already, and the legion takes a good bite of it" if used >= self.plan_limit else \
                     f"The legion has been out {'once' if today == 1 else _count(today, 'time')} today, and each trip uses a good bite of your {self.plan()} allowance" if today >= self.per_day else ""
+                if self.budget and (question := self.budget.ask(self, lambda: self.start(topic, anyway=True, talk=talk), why)):
+                    return question
                 if why:
                     self._offered = (topic, time.monotonic())
                     return f"{why}, {self.user}. Shall I send them anyway?"

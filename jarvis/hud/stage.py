@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from ..request_words import after_preface
 from .. import corrections
 from ..actions.power import DOES
 from ..conversation import hidden, shown
@@ -199,11 +200,16 @@ def _listed(text: str) -> str:
     return (head + ".\n\n" if colon else "") + "\n".join(f"- {i[:1].upper()}{i[1:]}" for i in items)
 
 
+def _music_words(text):
+    t = normalize(after_preface(text))
+    return re.sub(r"^(?:(?:hey|please|can you|could you|would you) )+|(?: (?:please|now|jarvis|for me|would you|could you))+$", "", t)
+
+
 def party_request(text: str) -> bool | None:
     """A change of display only. Leave 'stop the music' and requests about a party to their owners."""
     if "party" not in text.lower():
         return None
-    t = re.sub(r" (?:please|now|jarvis)$", "", normalize(text))
+    t = _music_words(text)
     if re.fullmatch(r"party mode(?: on)?|(?:turn|switch) on party mode|(?:start|turn|switch) party mode(?: on)?", t):
         return True
     if re.fullmatch(r"party mode off|(?:turn|switch) (?:off party mode|party mode off)|(?:stop|end) (?:the party|party mode)", t):
@@ -417,7 +423,7 @@ class Stage:
             if kind == "the_rest" and (remaining := more.pop("remaining", "")):
                 text += "\n\n" + remaining
             # Keep complete reviewed tab plans and private records, including their closing privacy marks.
-            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting", "sources", "the_rest", "call_notes", "compare_documents") else text.strip()[:MAX_CARD]
+            text = text.strip() if more.get("key") == "bills" or kind in ("voice", "spending", "tabs", "handwriting", "sources", "the_rest", "call_notes", "compare_documents", "lab_results", "newsletters", "went_wrong", "reusable_texts") else text.strip()[:MAX_CARD]
             self.card = {"title": title.strip()[:80] or "For you", "text": shown(text), "kind": kind, **more}
             if hidden(text) != shown(text):  # words of other people's that no model is to be told
                 self.card["about"] = hidden(text)
@@ -737,7 +743,7 @@ class Stage:
             if not self.turn_card(1 if on else -1):
                 return "That's the newest one." if on else "That's as far back as they go."
             return "Here it is."
-        m = re.fullmatch(rf"(don't |do not |stop |start )?{_MOVE} (?:with|to|along (?:with|to)) (?:the |my )?(?:music|beat|songs?|spotify)", t)
+        m = re.fullmatch(rf"(don't |do not |stop |start )?{_MOVE} (?:with|to|along (?:with|to)) (?:the |my )?(?:music|beat|songs?|spotify)", _music_words(t))
         if m:
             on = (m[1] or "start ") == "start "
             if self.mac_music:
@@ -1059,7 +1065,8 @@ class Stage:
                 a = d.get("action")
                 if a is not None:
                     self.faculty = FACULTY.get(a.tool, "mail" if a.tool.startswith("email") else None)
-                note = shown(d.get("message") or "").strip()
+                message = d.get("message") or ""
+                note = shown(message).strip()
                 if a is not None and d["state"] == "done" and a.tool.startswith("calendar_"):
                     self.calendar_changed.set()
                 if d["state"] == "waiting":
@@ -1071,7 +1078,7 @@ class Stage:
                     step["note"] = note
                     self.task["state"] = "failed"
                 if a is not None and self.show_work and d["state"] in ("done", "waiting"):
-                    self._show_result(a, d.get("kind"), note)
+                    self._show_result(a, d.get("kind"), message)
             elif what == "answer":
                 if self.task["state"] != "waiting":
                     return  # the question belonged to an earlier job
@@ -1102,15 +1109,19 @@ class Stage:
             self._changed()
 
     def _show_result(self, a, kind, message: str):
+        # Redact before formatting or clipping the card can separate the privacy marks.
+        safe, message = hidden(message), shown(message)
+        private = {"about": safe} if safe != message else {}
+        message = message.strip()
         if a.tool in ("email_draft", "email_reply") and a.text:
             body = self.signer.sign(a.text, a.to) if self.signer else a.text
-            self.put_up(a.subject or "Your reply", body, kind="email", to=a.to or a.target)
+            self.put_up(a.subject or "Your reply", body, kind="email", to=a.to or a.target, **private)
         elif a.tool == "message" and a.text:
             self.put_up(f"To {a.to}" + {"whatsapp": " on WhatsApp", "discord": " on Discord"}.get(a.target, ""), a.text)
         elif kind == "data" and a.tool in ("email_unread", "email_search", "email_read", "calendar"):
             title = {"email_unread": "Inbox", "email_search": f"Emails: {a.target}", "email_read": "Email",
                      "calendar": f"Calendar, {a.target or 'today'}"}[a.tool]
-            self.put_up(title, message if a.tool == "email_read" else _listed(message))
+            self.put_up(title, message if a.tool == "email_read" else _listed(message), **private)
 
     def watch_screen(self, what: str, **d):
         """Progress from ScreenUser: look (path, size, window), think (say), move (step, size). wait: the user has the mouse. back: he is about to carry on."""

@@ -27,6 +27,7 @@ class Background:
     SLOW_TELL = False                   # telling how it went waits for other programs, so the queue isn't held meanwhile
     PAUSES = ("limit",)                 # what is waited out rather than counted as a failure (see _put_off)
 
+    budget = None  # optional plan pacing (usage.py)
     deeds = None
     did = staticmethod(lambda what, files: None)  # told of a job that is done, and the files it made (deeds.py), set by Brain
     held = staticmethod(lambda job: False)  # whether a job is for later, and not to be begun yet (one_job.py)
@@ -142,7 +143,7 @@ class Background:
                 with self._lock:
                     if self._pick():
                         self._go()
-                self._do(job)
+                self.budget.run(self, job) if self.budget else self._do(job)
             except Exception as e:
                 job["whose"] = getattr(e, "service", "")
                 try:

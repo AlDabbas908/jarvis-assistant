@@ -324,6 +324,17 @@ class RunOutDates(Part):
         self.it.take_in(changes)
 
 
+class StoredTexts(Part):
+    """One record per named text, including its open gaps and formatting."""
+    name = "reusable_texts"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
 class TeamWork(Part):
     """Who does what in the user's group projects (group_projects.py)."""
     name = "group_projects"

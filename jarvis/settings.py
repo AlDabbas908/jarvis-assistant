@@ -21,6 +21,7 @@ from datetime import datetime
 
 import yaml
 
+from .request_words import after_preface
 from . import own_character, style, with_computer
 from .config import ROOT, drop_settings, on_top, save_settings  # noqa: F401  (ROOT: tests/conftest.py)
 from .personality import normalize
@@ -180,7 +181,14 @@ def _whats_open(s, v):
 
 
 def _rewind(s, v):
-    s.brain.rewind.turn(v)
+    b, rewind = s.brain, s.brain.rewind
+    if v and (b._from_elsewhere() or b.perhaps_not_me or b.always_allow.standing_in):
+        raise Refused("Only you can turn this on, at this computer.")
+    was = rewind.on
+    if why := rewind.turn(v):
+        raise Refused(why)
+    if v and not was and rewind.mac:
+        rewind.tell(rewind.explanation())
 
 
 def _my_voice(s, v):
@@ -242,6 +250,27 @@ def _shortcut(s, value):
     if not key:
         raise Refused("Use Option, Command or Control with a letter, number, Space or F key.")
     return key["key"]
+
+
+def _mac_notes(s):
+    notes = s.hud and s.hud.banners
+    if notes and notes.may == "no":
+        return "macOS keeps them back. Turn Jarvis on in System Settings, under Notifications."
+    if notes and notes.may == "never":
+        return "They come without buttons. Turn Jarvis on in System Settings, under Notifications, to have them."
+    return "Reminders, news and long answers, when his window isn't in front. Reply right there."
+
+
+def _windows_shortcut(s, value):
+    from .hud.quick_windows import shortcut
+    key = shortcut(value)
+    if not key:
+        raise Refused("Try Alt J or Ctrl Alt K. Leave Windows and editing shortcuts free.")
+    return key["key"]
+
+
+def _quick_help(s):
+    return "Click here and press the new combination. " + s.quick_notice()
 
 
 def _bar(s, on):
@@ -361,8 +390,10 @@ PAGES = (
     Page("screen", "Screen", "What is on it, and what comes up by itself.", (
         S("quick.key", "Quick box shortcut", "Click the shortcut, then press the new combination.", "text", clean=_shortcut,
           apply=AT_ONCE, there=lambda s: s.mac_menu),
+        S("quick.windows_key", "Quick box shortcut", _quick_help, "text", clean=_windows_shortcut,
+          apply=AT_ONCE, there=lambda s: s.windows_box),
         S("quick.speak_typed", "Read out what I type too", "In the quick box. Held questions are answered aloud.", default=False,
-          apply=AT_ONCE, there=lambda s: s.mac_menu),
+          apply=AT_ONCE, there=lambda s: s.quick_box),
         S("hud.top_bar", "Show the top bar icon", "On a Mac. Hiding it also brings back the window at startup.", apply=_bar, there=lambda s: s.mac_menu),
         S("hud.start_in", "Start in", "Choosing the top bar also closes this window now.", "choice", (("screen", "My window"), ("top_bar", "Top bar")),
           apply=_start_in, there=lambda s: s.mac_menu),
@@ -399,6 +430,8 @@ PAGES = (
     Page("alerts", "Speaking up", "What he brings up by himself.", (
         S("headsup.events", "Before calendar events", "", **_headsup("events")),
         S("headsup.event_minutes", "How long before", "", "slider", low=1, high=60, step=1, unit="minutes", **_headsup("minutes")),
+        S("mac_notifications.show", "Mac notifications", _mac_notes, "choice", (("all", "Everything"), ("reminders", "Only reminders"), ("off", "None")), default="all", apply=AT_ONCE, there=lambda s: s.mac_menu),
+        S("mac_notifications.words", "Everything written out in them", "Off, names, messages and marks stay out of them, as anyone may be looking.", default=False, apply=AT_ONCE, there=lambda s: s.mac_menu),
         S("headsup.schoolwork", "Schoolwork nearly due", "Once in the evening, and once more two hours before.", **{**_headsup("school"), "there": lambda s: getattr(s.brain, "headsup", None) and s.value_of("toddle.enabled")}),
         S("marks.enabled", "Marks and feedback on Toddle", "When a teacher lets you see one. He never says the mark until you ask.", read=lambda b: b.marks.on, apply=lambda s, v: s.brain.marks.switch(v), there=_has("marks")),
         S("headsup.quiet_from", "Quiet from", "Nothing about schoolwork, news or your PC between these.", "time", apply=_quiet("quiet_from"), names=r"quiet (?:hours )?(?:from|start)"),
@@ -436,9 +469,10 @@ PAGES = (
           apply=lambda s, v: s.brain.backups.limit(v), there=_has("backups")),
         S("whats_open.enabled", "Remembers what you had open", "For “where was I?” and “where did my day go?”, and “what was that site I saw?” for a month. Never private windows. Turning it off clears it.",
           read=lambda b: not b.whats_open.off, apply=_whats_open, there=_has("whats_open")),
-        S("rewind.on", "Keeps the last hour of your screen", "For “show me what was on my screen 10 minutes ago”. In memory on this PC only. Never private windows, sign-in pages, passwords or games. Turning it off deletes it.",
+        S("rewind.on", "Keeps the last hour of your screen", lambda s: s.brain.rewind.explanation() if s.brain.rewind.mac else "For “show me what was on my screen 10 minutes ago”. In memory on this PC only. Never private windows, sign-in pages, passwords or games. Turning it off deletes it.",
           read=lambda b: b.rewind.on, kept=_rewind, default=False, there=_has("rewind.here"), names=r"(?:the |your )?(?:screen rewind|rewind(?:ing)?(?: (?:of )?my screen)?)"),
         S("diary.write", "Keeps your diary", "A few lines about each day, written at night, to look back on. Turning it off keeps what's in it.", read=lambda b: not b.diary.off, apply=lambda s, v: s.brain.diary.set_off(not v), there=_has("diary")),
+        S("reusable_texts.enabled", "Saved texts", "Save words by name and paste them again, with gaps for names and dates."),
         S("copied.enabled", "Remembers what you copied", "Until the end of the day, in memory only."),
         S("debug_log.enabled", "Keeps a log", "What you asked and what he answered, for two weeks. Past conversations need it.", apply=_log, there=_has("log.enabled"), names=r"(?:the |your )?(?:debug )?log(?:s|ging)?"),
         S("phone.alert_text", "Words in phone alerts", "Off, an alert only says that he has something for you.", there=_has("phone")),
@@ -468,7 +502,10 @@ class Settings:
     def __init__(self, cfg, brain, pages=PAGES):
         self.cfg, self.brain, self.pages, self.user = cfg, brain, list(pages), str(cfg.raw.get("user_name", "sir"))
         from .hud.window import _mac_app
+        from .mac.banners import Choice
         self.mac_menu = bool(_mac_app())
+        self.mac_notes = Choice()
+        self.windows_box = sys.platform == "win32"
         self.quick_open = lambda pin: self.hud and self.hud.quick.show(pin)
         self.stage = self.hud = None      # set once there is a screen
         self.speaker = self.wake = None   # and a voice, and ears
@@ -478,6 +515,13 @@ class Settings:
         self.started = {s.key: self._in_file(s) for s in self._all()}
         for s in ("voice.tts_engine", "messages.enabled"):
             self.started[s] = self._look(cfg.raw, s)
+
+    @property
+    def quick_box(self):
+        return self.mac_menu or self.windows_box
+
+    def quick_notice(self):
+        return getattr(getattr(self.hud, "quick", None), "notice", "")
 
     def _all(self):
         return [s for p in self.pages for s in p.settings if s.kind not in _BUTTONS]
@@ -658,23 +702,35 @@ class Settings:
         t = normalize(re.sub(r"(?<=\d)\.(?=\d)", "_", text.replace("’", "'"))).replace("_", ".")
         while (less := _TIDY.sub("", t)) != t:
             t = less
-        change_key = re.fullmatch(r"change (?:the |your )?quick box shortcut to (.+)", t)
-        if change_key or t in ("open the quick box", "pin yourself in the corner", "read out what i type too", "stop reading out what i type"):
-            if not self.mac_menu:
+        # The Mac menu bar is also called the top bar. Keep these aliases
+        # local to its controls, not other settings or the shortcut value.
+        mac = after_preface(t)
+        if re.fullmatch(r"(?:open|show|bring up) (?:the |your )?quick box", mac):
+            mac = "open the quick box"
+        if re.fullmatch(r"stay in the (?:menu|top) bar|(?:show|hide) (?:your|the) (?:menu|top) bar icon(?: (?:for me|would you|could you))*", mac):
+            mac = re.sub(r"(?: (?:for me|would you|could you))+$", "", mac)
+            mac = mac.replace("menu bar", "top bar").replace("the top bar icon", "your top bar icon")
+        change_key = re.fullmatch(r"change (?:the |your )?quick box shortcut to (.+)", mac)
+        if change_key or mac in ("open the quick box", "pin yourself in the corner", "read out what i type too", "stop reading out what i type"):
+            if not self.quick_box:
                 return "The quick box needs Jarvis.app on a Mac with Apple's command line tools."
             if change_key:
-                return self._say_changed(self.find("quick.key"), change_key[1])
-            if "type" in t:
-                return self._say_changed(self.find("quick.speak_typed"), t.startswith("read"))
-            if self.brain._from_elsewhere() or not self.quick_open(t.startswith("pin")):
+                return self._say_changed(self.find("quick.windows_key" if self.windows_box else "quick.key"), change_key[1])
+            if "type" in mac:
+                return self._say_changed(self.find("quick.speak_typed"), mac.startswith("read"))
+            if self.brain._from_elsewhere() or not self.quick_open(mac.startswith("pin")):
                 return "I can't show my quick box just now."
             return "Here I am."
-        if t in ("stay in the top bar", "open full screen when you start", "hide your top bar icon", "show your top bar icon"):
+        if self.mac_menu and not self.brain._from_elsewhere():
+            notes = self.hud and self.hud.banners
+            if said := self.mac_notes.handle(t, lambda key, value: self._say_changed(self.find(key), value), notes.may if notes else ""):
+                return said
+        if mac in ("stay in the top bar", "open full screen when you start", "hide your top bar icon", "show your top bar icon"):
             if not self.mac_menu:
                 return "That needs Jarvis.app on a Mac with Apple's command line tools."
-            if "icon" in t:
-                return self._say_changed(self.find("hud.top_bar"), t.startswith("show"))
-            stay = t.startswith("stay")
+            if "icon" in mac:
+                return self._say_changed(self.find("hud.top_bar"), mac.startswith("show"))
+            stay = mac.startswith("stay")
             if not self.value_of("hud.top_bar" if stay else "hud.fullscreen"):
                 first = self.change("hud.top_bar" if stay else "hud.fullscreen", True)
                 if not first["ok"]:
@@ -746,6 +802,9 @@ class Settings:
         done = self.change(s.key, value)
         if not done["ok"]:
             return done["why"]
+        if s.key == "quick.windows_key" and self.hud and self.hud.quick.host:
+            if report := self.hud.quick.host.report(self.value(s)):
+                return report
         return f"Done, {self.user}. That counts once I've been started again. Say “restart yourself” whenever it suits." if done["waits"] else f"Done, {self.user}."
 
 

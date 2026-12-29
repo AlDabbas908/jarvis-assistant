@@ -166,6 +166,14 @@ class Microphone:
             now = time.monotonic()
             self.silences += self.heard_anything and now - self._sound_at > 1
             self.heard_anything, self._sound_at = True, now
+        # During a private take and its playback even the room, name detector, echo
+        # canceller and recent-speech buffer must never get a copy.
+        private = getattr(self, "aside", None)
+        if getattr(private, "exclusive", False):
+            if not self.muted():
+                private(frame)
+            self._q.put(np.zeros_like(frame))
+            return
         if self.live_show and self.live_show.is_set():
             # Don't copy a talk into the lead-in buffer or any other listener, even briefly.
             if self.muted():
@@ -908,8 +916,13 @@ class Transcriber:
         """Use only the loaded ears. No model reload on errors and no names from the user's notes."""
         return self._timed(audio, mark_unclear=True)
 
-    def _timed(self, audio: np.ndarray, mark_unclear=False) -> list[tuple[float, float, str]]:
-        segments, info = self.model.transcribe(audio, beam_size=1, vad_filter=True, temperature=0.0, max_new_tokens=200)
+    def caption_words(self, audio: np.ndarray) -> list[tuple[float, float, str]]:
+        """Ask the same local model for word boundaries where it has them."""
+        return self._timed(audio, mark_unclear=True, word_times=True)
+
+    def _timed(self, audio: np.ndarray, mark_unclear=False, word_times=False) -> list[tuple[float, float, str]]:
+        segments, info = self.model.transcribe(audio, beam_size=1, vad_filter=True, temperature=0.0, max_new_tokens=200,
+                                               **({"word_timestamps": True} if word_times else {}))
         segments = list(segments)
         said = [(float(s.start), float(s.end), _CIRCLES.sub(lambda m: m["a"] or m["b"], not_noise(s.text.strip()))) for s in segments if not _unsure(s)]
         said = [s for s in said if s[2]]
@@ -917,13 +930,24 @@ class Transcriber:
             self._sure.last = (min((s.avg_logprob for s in segments), default=-9.0), bool(segments) or info.duration_after_vad > 0)
             arabic = self._in_arabic(audio, " ".join(s[2] for s in said))
             if arabic:
+                if word_times:
+                    # These ears only time a whole utterance. Leave leading and trailing silence off the page.
+                    level = np.abs(audio)
+                    speech = np.flatnonzero(level > max(0.005, level.max() * .04))
+                    if len(speech):
+                        return [(float(speech[0]) / SAMPLE_RATE, float(speech[-1] + 1) / SAMPLE_RATE, arabic)]
                 return [(0.0, len(audio) / SAMPLE_RATE, arabic)]
         if mark_unclear:
             from .subtitle_ears import made_up
 
-            return [(float(s.start), float(s.end),
-                     "" if _unsure(s) or s.avg_logprob < -0.85 or made_up(s) or _CIRCLES.search(s.text) else not_noise(s.text.strip()))
-                    for s in segments]
+            rows = []
+            for s in segments:
+                text = "" if _unsure(s) or s.avg_logprob < -0.85 or made_up(s) or _CIRCLES.search(s.text) else not_noise(s.text.strip())
+                if text and word_times and getattr(s, "words", None):
+                    rows.extend((float(w.start), float(w.end), w.word.strip()) for w in s.words if w.word.strip())
+                else:
+                    rows.append((float(s.start), float(s.end), text))
+            return rows
         return said
 
     def __call__(self, audio: np.ndarray, before: str = "") -> str:

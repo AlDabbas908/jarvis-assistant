@@ -117,3 +117,27 @@ def test_he_sends_one_of_the_users_files_after_a_yes(tmp_path, monkeypatch):
     r.answer_pending("yes")
     assert app.sent == [("Omar", mine)]
     assert "couldn't find my zebra" in ask(r, "my zebra", "send") and "not to a group" in ask(r, "my physics IA", "send", to="the group") and len(app.sent) == 1
+
+
+@pytest.mark.parametrize("photo", [True, False])
+def test_a_file_that_arrives_during_the_download_is_never_replaced(tmp_path, monkeypatch, photo):
+    from types import SimpleNamespace
+    from jarvis import whatsapp_files as files
+
+    path = tmp_path / "Receipt.pdf"
+    page = SimpleNamespace(eval=lambda js: ["image/png", "YWJj"], call=lambda *a, **kw: None)
+
+    def claim(*args):
+        path.write_bytes(b"mine")
+        return path
+
+    def download(folder):
+        got = folder / "Receipt.pdf"
+        got.write_bytes(b"other")
+        return got
+
+    monkeypatch.setattr(files, "_put", claim)
+    monkeypatch.setattr(files, "_click", lambda *a: True)
+    monkeypatch.setattr(files, "_come", download)
+    files.fetch(page, dict(id="m", photo=photo, file="Receipt.pdf", mine=True), tmp_path)
+    assert path.read_bytes() == b"mine"

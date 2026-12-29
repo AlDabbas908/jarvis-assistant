@@ -14,6 +14,7 @@ import copy
 import difflib
 import json
 import re
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .request_words import after_preface
 from .config import Config, Route
 from .lessons import FRAMES, Listener, _file_name, quietest
 from .personality import normalize
@@ -107,7 +109,7 @@ _TO_HIM = re.compile(r"[\s,.]*\b(?:hey|hay|okay|ok|hi)\W+(?:jarvis|travis|servic
 
 
 def _plain(text: str) -> str:
-    return re.sub(r"(?: (?:please|jarvis|sir|for me|thanks|thank you))+$", "", normalize(_CALLED.sub("", text.replace("’", "'"))))
+    return re.sub(r"(?: (?:please|jarvis|sir|for me|thanks|thank you))+$", "", normalize(_CALLED.sub("", after_preface(text).replace("’", "'"))))
 
 
 def asked(text: str) -> tuple[str, str] | None:
@@ -588,6 +590,7 @@ class MindMaps:
         self.still = lambda: False     # whether the last thing he said was about the map. Set by Brain
         self.tell = None               # says something by himself
         self.card: dict | None = None
+        self._original = None
         self.maps: list[Map] = self._load()     # the last one used at the end
         self.map: Map | None = None    # the one that is being talked about
         self.said = ""                 # his last words about one
@@ -608,8 +611,12 @@ class MindMaps:
     # ---------- kept ----------
     def _load(self) -> list[Map]:
         try:
-            kept = json.loads(self.path.read_text(encoding="utf-8"))["maps"] if self.path and self.path.exists() else []
-            return [m for m in map(Map.read, kept) if m]
+            if not self.path or not self.path.exists():
+                return []
+            data = self.path.read_bytes()
+            kept = [m for m in map(Map.read, json.loads(data)["maps"]) if m]
+            self._original = data
+            return kept
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             print(f"[mind map] couldn't read the maps there are ({e.__class__.__name__}).")
             return []
@@ -619,12 +626,10 @@ class MindMaps:
             self.maps = self.maps[-KEEP:]
             if not self.path:
                 return
-            data = json.dumps({"maps": [m.kept() for m in self.maps if not m.empty]}, ensure_ascii=False)
+            from .study_store import save
+
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                part = self.path.with_suffix(".part")
-                part.write_text(data, encoding="utf-8")
-                part.replace(self.path)
+                self._original = save(self.path, self._original, {"maps": [m.kept() for m in self.maps if not m.empty]})
             except OSError as e:
                 print(f"[mind map] couldn't keep it: {e}")
 
@@ -1156,16 +1161,22 @@ class MindMaps:
         if got.empty or not self.folder:
             return f"There's nothing on it to save yet, {self.user}."
         self._use(got)
+        from .file_work import CantDo, publish
+
         name = _file_name(got.title) or "Mind map"
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
             n = next(i for i in range(1, 1000) if not any((self.folder / f"{name}{f' {i}' if i > 1 else ''}{end}").exists() for end in (".md", ".png")))  # never over one there is
             stem = f"{name}{f' {n}' if n > 1 else ''}"
-            (self.folder / f"{stem}.md").write_text(f"# {got.title}\n\n{got.outline()}\n", encoding="utf-8")
-            img = picture(got)
-            if img:
-                img.save(self.folder / f"{stem}.png")
-        except (OSError, StopIteration) as e:
+            with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+                outline, png = Path(tmp) / "map.md", Path(tmp) / "map.png"
+                outline.write_text(f"# {got.title}\n\n{got.outline()}\n", encoding="utf-8")
+                img = picture(got)
+                if img:
+                    img.save(png)
+                    publish(png, self.folder / f"{stem}.png")
+                publish(outline, self.folder / f"{stem}.md")
+        except (OSError, StopIteration, CantDo) as e:
             print(f"[mind map] couldn't save it: {e.__class__.__name__}: {e}")
             return f"I couldn't save it, {self.user}. Something is wrong with the folder {self.folder.name}."
         where = f"in your {self.folder.parent.name} folder, under {self.folder.name}"

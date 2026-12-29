@@ -13,7 +13,7 @@ from pathlib import Path
 from ..actions.pc import ActionError
 from ..actions.windows import BROWSERS, HIS_APP, Window, is_display
 from ..shown_watch import MOST_VALUE, Front, Spot
-from . import ask_to_allow, native, osa
+from . import ask_to_allow, banners, native
 
 LEFT_DOWN, LEFT_UP, RIGHT_DOWN, RIGHT_UP, KEY, WHEEL = 1, 2, 3, 4, 10, 22
 _NAMES = {code: name for name, code in native.KEYS.items()}
@@ -56,7 +56,7 @@ class MacLook:
             raise ActionError(ask_to_allow("see your clicks and shortcuts", "Input Monitoring"))
         try:
             finish = "do the rest" if self.listing else "done"
-            osa(f'display notification "Say “Hey Jarvis, {finish}” when you have finished." with title "Jarvis is watching what you do"')
+            banners.tell("Jarvis is watching what you do", f"Say “Hey Jarvis, {finish}” when you have finished.")
         except ActionError:
             pass  # his display and his voice say so too
 

@@ -295,11 +295,14 @@ class Deals(Research):
                 return f"I've {len(waiting)} things to find for less already, {self.user}. Ask me again once one is done."
             today = sum(j["asked"][:10] == self.now().date().isoformat() for j in self.jobs)
             used = 0 if anyway else self.used()
+            if not anyway and self.budget and (question := self.budget.ask(self, lambda: self._begin(asked, anyway=True))):
+                return question
             if not anyway and (used >= self.plan_limit or today >= self.per_day):
                 self._offered, self._later = (asked["topic"], time.monotonic()), asked
                 why = f"{used:.0f} percent of your {self.plan()} allowance is used already" if used >= self.plan_limit else f"I've looked for {_count(today, 'better price')} today already, and each uses some of your {self.plan()} allowance"
                 return f"{why[:1].upper()}{why[1:]}, {self.user}. Shall I do it anyway?"
-            self.jobs.append({**asked, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0})
+            self.jobs.append({**asked, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0,
+                              **(self.budget.approved(self) if self.budget else {})})
             self._save()
             self._go()
         to = f" for {asked['place']}" if asked.get("place") else ""

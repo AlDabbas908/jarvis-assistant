@@ -53,9 +53,11 @@ LEARN_SCHEMA = {
 }
 
 # Never learned by itself. Broad on purpose: missing a fact costs nothing.
+_CREDENTIALS = (
+    r"pass ?(word|code|phrase)s?|pin( (code|number))?|log ?in|(wi-?fi|door|gate|alarm|security|access) (code|key)|code is|"
+    r"api key|secret|passport|(id|card|account|phone|mobile|national) number|my number|iban|cvv|credit card|debit card|card ends")
 _PRIVATE = re.compile(
-    r"\b(pass ?(word|code|phrase)s?|pin( (code|number))?|log ?in|(wi-?fi|door|gate|alarm|security|access) (code|key)|code is|"
-    r"api key|secret|passport|(id|card|account|phone|mobile|national) number|my number|iban|cvv|credit card|debit card|card ends|"
+    rf"\b({_CREDENTIALS}|"
     r"live (at|on)|my (home )?address|"
     r"medic(ation|ine|al)\w*|pills?|diagnos\w+|therap\w+|depress\w+|anxi\w+|adhd|autis\w+|asthma\w*|diabet\w+|allerg\w+|"
     r"disease|disorder|illness|sick|cancer|surgery|hospital|pregnan\w+|suicid\w+|self harm|eating disorder|weigh|"

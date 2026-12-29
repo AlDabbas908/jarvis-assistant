@@ -5,6 +5,7 @@ import json
 import re
 import time
 
+from .request_words import after_preface
 from . import vault_index
 from .actions.yes_no import confirm_reply
 from .codex_backend import CodexError
@@ -29,8 +30,15 @@ ASK = ("May I read the documents in your usual folders, such as Documents, Deskt
 NOTHING = "I couldn't find an answer in your documents."
 
 
+def _question(text):
+    t = re.sub(r"^(?:(?:please|(?:can|could|would) you tell me|tell me) )+| please$", "", normalize(after_preface(text).replace("’", "'")))
+    # "Tell me what my lease says" and "what does my lease say"
+    # need the same file ownership and permission checks.
+    return re.sub(r"^what ((?:my|our|the) .+?) says (?=about |on |regarding )", r"what does \1 say ", t)
+
+
 def request(text):
-    t = re.sub(r"^(?:(?:please|can you tell me|tell me) )+| please$", "", normalize(text.replace("’", "'")))
+    t = _question(text)
     if not t.startswith(("what ", "which ")) or about_notes(text):
         return
     if m := _WHICH.fullmatch(t):
@@ -44,7 +52,7 @@ def request(text):
 
 
 def about_theirs(text):
-    t = normalize(text.replace("’", "'"))
+    t = _question(text)
     return bool(_WHICH.search(t) or re.search(r"\bd(?:oes|o|id) (?:my|our) ", t) or (m := _ASK.search(t)) and _THEIRS.search(m[1]))
 
 
@@ -121,6 +129,7 @@ class FileAnswers:
                     return question
 
             b.actions.pending.adjust = adjust
+            b.actions.bind_message()
             return question
         which, title, topic, kinds = wanted
         self.library.refresh()

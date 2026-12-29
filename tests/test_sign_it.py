@@ -542,3 +542,48 @@ def test_a_picture_that_says_it_is_enormous_is_refused():
     head = b"IHDR" + struct.pack(">IIBBBBB", 60000, 60000, 8, 6, 0, 0, 0)
     with pytest.raises(ValueError):
         drawn(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + head + struct.pack(">I", zlib.crc32(head)) + struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND")))
+
+
+def test_deleting_the_old_drawing_cannot_delete_its_replacement(desk):
+    desk.say("delete my signature")
+    desk.sign_it.keep(png(scribble(500, 150)), replace=True)
+    desk.say("yes")
+    assert desk.sign_it.have()
+
+
+@pytest.mark.parametrize("answer", ["yes", "save the signed copy"])
+def test_a_yes_received_before_the_preview_cannot_sign(desk, answer):
+    desk.say("sign this")
+    desk.actions.received_at = 0
+    desk.say(answer)
+    assert list(desk.pdf.parent.iterdir()) == [desk.pdf]
+
+
+def test_an_old_yes_cannot_erase_the_signature(desk):
+    desk.say("delete my signature")
+    desk.actions.received_at = 0
+    desk.say("yes")
+    assert desk.sign_it.have()
+
+
+def test_the_pdf_name_is_not_kept_in_the_conversation(desk):
+    desk.say("sign this")
+    desk.say("yes")
+    assert "Trip form" not in str(list(desk.history))
+
+
+def test_unpairing_while_checking_the_pdf_stops_signing(paired, monkeypatch):
+    b = paired.brain
+    send(paired)
+    paired.say("sign the trip consent form")
+    assert b.sign_it.ready
+    read = b.sign_it._read
+
+    def unpair(path):
+        data = read(path)
+        b.phone.phones.clear()
+        return data
+
+    monkeypatch.setattr(b.sign_it, "_read", unpair)
+    paired.say("yes")
+    assert not paired.pdf.with_name("Trip consent form signed.pdf").exists()

@@ -18,6 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .file_work import CantDo, publish
 from .own_chrome import ChromeError, PageError
 from .whatsapp_audio import VOICE
 
@@ -107,7 +108,10 @@ def _photo(page, message: dict, folder: Path) -> Path | None:
         return None
     kind = {"image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}.get(got[0], ".jpg")
     path = _put(folder, f"Photo from {'you' if message['mine'] else message['who']}{kind}")
-    path.write_bytes(base64.b64decode(got[1], validate=True))
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        part = Path(tmp) / "photo"
+        part.write_bytes(base64.b64decode(got[1], validate=True))
+        publish(part, path)
     return path
 
 
@@ -126,11 +130,14 @@ def fetch(page, message: dict, folder: Path) -> Path | None:
                 path = None
                 if came:
                     path = _put(folder, message["file"] if Path(message["file"]).suffix else came.name)
-                    shutil.move(came, path)
+                    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                        part = Path(tmp) / "document"
+                        shutil.move(came, part)
+                        publish(part, path)
         if path is None:
             print(f"[whatsapp] a file couldn't be taken. Its message: {page.eval(_code(_MADE_OF, message['id']))}")
         return path
-    except (PageError, OSError, ValueError) as e:
+    except (PageError, OSError, ValueError, CantDo) as e:
         print(f"[whatsapp] a file couldn't be taken: {e.__class__.__name__}")
         return None
 
@@ -167,13 +174,13 @@ class PartlyGone(ChromeError):
     """Some of it has been sent, and the rest hasn't."""
 
 
-def send_with(whatsapp, phone: str, name: str, text: str, files) -> str:
+def send_with(whatsapp, phone: str, name: str, text: str, files, still=None) -> str:
     """The files, one by one, and then the words, to a number or to the chat of that name. How far the last of it got, as WhatsApp.send
     says. Raises what that raises when nothing has gone, and PartlyGone when some of it has."""
-    gone = []
+    gone, sure = [], {"still": still} if still else {}  # still: whether the chat by that name is the right one
     for file in files:
         try:
-            got = whatsapp.send_file(phone, file) if phone else whatsapp.send_file_to(name, file)
+            got = whatsapp.send_file(phone, file) if phone else whatsapp.send_file_to(name, file, **sure)
         except ChromeError as e:
             if not gone:
                 raise
@@ -184,7 +191,7 @@ def send_with(whatsapp, phone: str, name: str, text: str, files) -> str:
             return got
         gone.append(Path(file).name)
     try:
-        got = whatsapp.send(phone, text) if phone else whatsapp.send_to(name, text)
+        got = whatsapp.send(phone, text) if phone else whatsapp.send_to(name, text, **sure)
     except ChromeError as e:
         if not gone:
             raise
@@ -192,3 +199,25 @@ def send_with(whatsapp, phone: str, name: str, text: str, files) -> str:
     if gone and got in ("failed", ""):
         raise PartlyGone(f"{' and '.join(gone)} went, but {'WhatsApp could not send' if got else 'I cannot tell whether it sent'} what you wrote with it.")
     return got
+
+
+def send_recording(whatsapp, person, folder: Path, data: bytes) -> str:
+    """Chrome's trusted file drop needs a path. Create it only after yes and undo."""
+    import io
+    import secrets
+
+    import av
+
+    with av.open(io.BytesIO(data), format="ogg") as sound:
+        seconds = sound.duration / av.time_base
+    if seconds <= 0 or folder.is_symlink() or folder.is_junction() or any(folder.iterdir()):
+        raise ChromeError("I couldn't prepare the recording.")
+    path = folder / f"voice-{secrets.token_hex(8)}.ogg"
+    with path.open("xb") as f:
+        f.write(data)
+    try:
+        if person["phone"]:
+            return whatsapp.send_file(person["phone"], path, recording=seconds)
+        return whatsapp.send_file_to(person["whatsapp"], path, recording=seconds)
+    finally:
+        path.unlink(missing_ok=True)

@@ -11,6 +11,7 @@ import os
 import platform
 import queue
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -53,11 +54,18 @@ _PUBLIC = {"state": ("state",), "voice": ("on",), "mic": ("mode",), "mute": ("mi
            "window": ("do", "can", "full"), "easy": ("captions", "text_size", "contrast", "movement", "keys"), "wallpaper": ("screen", "draw"), "away": ("to",), "recording": ("on", "label", "paused", "countdown", "voice", "seconds")}  # that he is recording is never hidden
 
 
+def _off_wallpaper(card):
+    """The editor and its saved-file notice share a key but have different kinds."""
+    return bool(card and (card.get("kind") in ("spending", "rewind", "reusable_texts", "video-captions", "went_wrong", "lab_results", "newsletters")
+                          or card.get("key") in ("video-captions", "group_answers")))
+
+
 class EventBus:
     """Fan-out of events to every open HUD page."""
 
     def __init__(self):
         self._clients: dict[queue.Queue, tuple | set] = {}  # and the events each has no use for
+        self._boxes = {}
         self._behind: set[queue.Queue] = set()  # those that are the wallpaper: it hears what goes on, but nobody is looking at a page
         self._lock = threading.Lock()
         self.state = "idle"
@@ -84,10 +92,12 @@ class EventBus:
         self.share = None  # a ScreenShare (screen_share.py) while the user shares their screen: the picture is its curtain, and it says what may be heard
         self.camera = None
 
-    def subscribe(self, without: tuple | set = (), behind: bool = False) -> queue.Queue:
+    def subscribe(self, without: tuple | set = (), behind: bool = False, *, quick=None) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=200)
         with self._lock:
             self._clients[q] = without
+            if quick:
+                self._boxes[q] = quick
             if self.showcase and "stage" not in without:
                 q.put_nowait({"event": "stage", **self.showcase})
             if behind:
@@ -108,6 +118,7 @@ class EventBus:
         with self._lock:
             self._clients.pop(q, None)
             self._behind.discard(q)
+            self._boxes.pop(q, None)
 
     def mute(self, what: str, on: bool, seconds: float = 0):
         """what: "voice" (Jarvis's own sound) or "mic". Whoever plays or listens checks `muted`.
@@ -177,11 +188,19 @@ class EventBus:
         return True
 
     def publish(self, event: str, **data):
+        log_text = data.pop("log_text", None)  # a private readback is for the live display only
+        as_asked = data.pop("as_asked", None)  # before it was translated or put his way, for the phone to know the question by
         picture = self.showcase
         if (turn := quick_ask.current.get()) and "quick" not in data:
             data["quick"] = turn.id
         elif data.get("quick", "") is None:  # said meanwhile, and no answer to that box
             del data["quick"]
+        if data.pop("_quick_private", False):
+            # Do not put unkept answers in the menu, replay buffer, or other HUD clients.
+            with self._lock:
+                if turn and not self.showcase:
+                    self._send(event, data, only=turn.box)
+            return
         if event == "hands":
             self.camera = {"on": bool(data.get("on")), "live": bool(data.get("live")), "text": "Camera on" if data.get("live") else "Camera off"}
         if picture:
@@ -203,22 +222,30 @@ class EventBus:
             self.council = dict(data) if data.get("who") else {}
         elif event == "reply" and self.character != "jarvis":
             data = {**data, "who": self.own["name"] if self.character == "own" and self.own else self.character.capitalize()}
-        for tap in self.taps:
-            tap(event, data)
+        # A phone delivers the live line and keeps its own short replay.
+        if not (event == "partial" and data.get("private")):
+            tapped = {**data, **({} if log_text is None else {"log_text": log_text}), **({} if as_asked is None else {"as_asked": as_asked})} if log_text is not None or as_asked is not None else data
+            for tap in self.taps:
+                tap(event, tapped)
+            if tapped is not data and "reply_number" in tapped:
+                data["reply_number"] = tapped["reply_number"]  # the menu's row and the page's are the same one
         with self._lock:
             if self.showcase is not picture:
                 return
-            if event in ("heard", "reply", "error", "route") and data.get("route") != "match":
-                self.log = (self.log + [{"event": event, **data}])[-40:]
+            if event in ("heard", "reply", "error", "route") and data.get("route") != "match" and (log_text is not None or not data.get("private")):
+                saved = data if log_text is None else {**data, "text": log_text}
+                self.log = (self.log + [{"event": event, **saved}])[-40:]
             self._send(event, data)
 
-    def _send(self, event, data):
+    def _send(self, event, data, *, only=None):
         msg = {"event": event, "time": time.time(), **(data if event in _LEVELS else known_as.shown(data))}
         for q, without in self._clients.items():
+            if only and self._boxes.get(q) != only or event == "partial" and data.get("private") and q in self._behind:
+                continue
             if event in without or data.get("route") == "match" and "match" in without:
                 continue
             try:
-                q.put_nowait({**msg, "card": None} if q in self._behind and (msg.get("card") or {}).get("kind") == "spending" else msg)
+                q.put_nowait({**msg, "card": None} if q in self._behind and _off_wallpaper(msg.get("card")) else msg)
             except queue.Full:  # a page that is asleep, or stuck: it starts over from how things are by then
                 if self.showcase:  # project() sees to it that the last clear screen gets there
                     continue
@@ -325,6 +352,7 @@ class Hud:
         self.wallpaper.lock = self.lock
         self.bar = Bar(self)
         self.quick = quick_ask.Quick(self)
+        self.banners = None  # his notifications on a Mac (mac/banners.py), once there is somebody to have them
         self.song = None  # a SongPanel (song_panel.py), when the panel is on
         self.pick = lambda route: route  # the route with the model that would answer it now
 
@@ -544,6 +572,19 @@ class Hud:
                 that point their own domain name at this address to read or command Jarvis."""
                 if not is_local(self.headers.get("Host", ""), hud.port):
                     return False
+                path = self.path.partition("?")[0]
+                if path in ("/api/quick", "/api/bar", "/api/banner", "/quick/index.html"):
+                    # Loopback also admits other logins. Only Jarvis.app gets the handoff key.
+                    key = self.headers.get("X-Jarvis-App", "")
+                    if not key and path == "/api/quick":
+                        for cookie in self.headers.get("Cookie", "").split(";"):
+                            if cookie.strip().startswith("jarvis_quick="):
+                                key = cookie.strip().partition("=")[2]
+                    once = path == "/quick/index.html" and hud.window.came_with(parse_qs(urlsplit(self.path).query).get("once", [""])[0])
+                    if not once and (not key.isascii() or not secrets.compare_digest(key, hud.window.app_key)):
+                        return False
+                    if self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none"):
+                        return False
                 origin = self.headers.get("Origin")
                 return not origin or (origin.startswith("http://") and is_local(origin[7:], hud.port))
 
@@ -569,14 +610,14 @@ class Hud:
                     return self._events()
                 if path == "/api/info":
                     info = hud.info()
-                    if "wallpaper=" in self.path and (info["stage"].get("card") or {}).get("kind") == "spending":
+                    if "wallpaper=" in self.path and _off_wallpaper(info["stage"].get("card")):
                         info["stage"] = {**info["stage"], "card": None}
                     return self._json(info)
                 if path == "/api/status":
                     return self._json(hud.status())
                 if path == "/api/quick":
                     box = parse_qs(urlsplit(self.path).query).get("box", [""])[0]
-                    if not quick_ask.TOKEN.fullmatch(box) or hud.quick.blocked():
+                    if not hud.quick.allowed_box(box) or hud.quick.blocked():
                         return self._json({"ok": False}, 409)
                     return self._quick(box)
                 if path == "/api/bar":
@@ -623,6 +664,11 @@ class Hud:
                     guard = getattr(hud.brain, "guard", None)
                     got = guard.photo(parse_qs(urlsplit(self.path).query).get("id", [""])[0]) if guard else b""
                     return self._send(200, got, "image/jpeg") if got else self._send(404, b"", "text/plain")
+                if path == "/api/photo-review":
+                    review = getattr(hud.brain, "double_photos", None)
+                    key = parse_qs(urlsplit(self.path).query).get("key", [""])[0]
+                    page = review.page(key) if review else None
+                    return self._json(page) if page else self._send(404, b"")
                 if path == "/api/picture":  # one of the pictures on a card (pictures.py)
                     asked, pictures = parse_qs(urlsplit(self.path).query), hud.stage.pictures
                     key, n = asked.get("key", [""])[0], asked.get("n", [""])[0]
@@ -658,25 +704,33 @@ class Hud:
                 file = (STATIC / name).resolve()
                 if STATIC in file.parents and file.is_file():
                     more = {"Content_Security_Policy": FRAMES} if file.suffix == ".html" else {}
+                    if file == STATIC / "quick/index.html":
+                        if path != "/quick/index.html":
+                            return self._send(403, b"")
+                        more = {"Set_Cookie": f"jarvis_quick={hud.window.app_key}; Path=/api/quick; HttpOnly; SameSite=Strict",
+                                "Content_Security_Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
                     return self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"), **more)
                 self._send(404, b"not found", "text/plain")
 
             def do_POST(self):
                 # Read the body before any answer: closing with it unread makes Windows drop the
                 # connection, and the browser then sees an error instead of the 403.
-                most = {"/api/gadget": 100_000, "/api/helpers": 30_000}.get(self.path, 10_000)  # what is typed into a little tool is saved whole
+                most = {"/api/gadget": 100_000, "/api/helpers": 30_000, "/api/quick": 500_000}.get(self.path, 10_000)  # what is typed into a little tool is saved whole, and a right-click brings the whole text
                 try:
-                    length = max(0, min(int(self.headers.get("Content-Length", 0)), most))
+                    size = int(self.headers.get("Content-Length", 0))
+                    if self.path == "/api/quick" and size > most:
+                        return self._json({"ok": False, "why": "That request is too long."}, 413)
+                    length = max(0, min(size, most))
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/quick", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
+                if self.path not in ("/api/quick", "/api/banner", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/photo-review", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/video-captions", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
                 try:
                     sent = json.loads(body or b"{}")
-                except ValueError:
+                except (ValueError, RecursionError):
                     sent = {}
                 sent = sent if isinstance(sent, dict) else {}
                 guard = getattr(hud.brain, "guard", None)
@@ -690,6 +744,8 @@ class Hud:
                 if remote and (self.path not in FROM_THE_REMOTE or self.path == "/api/talk" and sent.get("on") is not False) and remote.at_it():  # there it can only be silenced
                     remote.refused()
                     return self._json({"ok": False}, 409)
+                if self.path == "/api/banner":  # what was pressed on one of his notifications
+                    return self._json(*hud.banners.post(sent)) if hud.banners else self._json({"ok": False}, 409)
                 if self.path == "/api/quick":
                     return self._json(*hud.quick.post(sent))
                 if self.path == "/api/remote":  # the page can only end it
@@ -783,6 +839,11 @@ class Hud:
                     if missed:
                         missed.turn_off()
                     return self._json({"ok": bool(missed)})
+                if self.path == "/api/video-captions":
+                    editor = getattr(hud.brain, "video_captions", None)
+                    if not editor or hud.stage.presenting or self.client_address[0] not in ("127.0.0.1", "::1"):
+                        return self._json({"ok": False}, 403)
+                    return self._json(editor.from_page(hud.stage, sent))
                 if self.path == "/api/rewind":  # which picture is up. Otherwise only off
                     rewind = getattr(hud.brain, "rewind", None)
                     if rewind and sent.get("off") is True:
@@ -814,6 +875,9 @@ class Hud:
                         hud.centre.close()
                         return self._json({"ok": True})
                     return self._json({"ok": sent.get("do") == "hide" and hud.centre.take(sent.get("panel"))})
+                if self.path == "/api/photo-review":
+                    review = getattr(hud.brain, "double_photos", None)
+                    return self._json({"ok": bool(review and review.choose(sent))})
                 if self.path == "/api/pictures":  # one was clicked, or the player says how the video is going
                     n, at, pictures = sent.get("n"), sent.get("at"), hud.stage.pictures
                     if not pictures or n is not None and type(n) is not int or at is not None and type(at) not in (int, float):
@@ -856,6 +920,12 @@ class Hud:
                 text = str(sent.get("text", "")).strip()
                 if not text:
                     return self._json({"ok": False}, 400)
+                if "preview" in sent:
+                    signing = getattr(hud.brain, "sign_it", None)
+                    ready = signing and signing.ready
+                    if (not ready or ready.source or ready.key != sent["preview"] or not ready.seen
+                            or not signing._in_front(ready) or signing.brain.actions.pending is not ready.asked):
+                        return self._json({"ok": False}, 409)
                 hud.requests.put(known_as.heard(text))
                 self._json({"ok": True})
 
@@ -865,32 +935,39 @@ class Hud:
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
-                q = hud.bus.subscribe(without=("music", "song", "match", "lyrics", "voice_level", "level"), behind=True)
+                q = hud.bus.subscribe(without=("music", "song", "match", "lyrics", "voice_level", "level"), behind=True, quick=box)
+                hud.quick.connected(box, q)
                 def send(event):
                     self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
                     self.wfile.flush()
                 try:
                     if hud.quick.blocked():
                         return
-                    send({"event": "ready", "easy": hud.easy.now(), "colour": hud.stage.colour,
-                          "pending": hud.quick.pending(box),
-                          "log": [e for row in hud.bus.log if row.get("quick") and (e := hud.quick.for_box(row, box))]})
+                    ready = {"event": "ready", "easy": hud.easy.now(), "colour": hud.stage.colour,
+                             "pending": hud.quick.pending(box),
+                             "log": [e for row in hud.bus.log if row.get("quick") and (e := hud.quick.for_box(row, box))]}
+                    if self.show_number != hud.bus.show_number or hud.quick.blocked():
+                        return send({"event": "blocked"})
+                    send(ready)
+                    sweep = time.monotonic()
                     while True:
                         try:
                             msg = q.get(timeout=2)
                         except queue.Empty:
                             msg = {"event": "ping"}
-                        if msg["event"] == "again":
+                        if time.monotonic() - sweep >= 2:
+                            hud.quick.expire()
+                            sweep = time.monotonic()
+                        if msg["event"] == "again" or hud.quick.streams.get(box) is not q:
                             return
                         event = hud.quick.for_box(msg, box)
+                        if self.show_number != hud.bus.show_number or not hud.quick.allowed_box(box) or hud.quick.blocked():
+                            return send({"event": "blocked"})
                         if event or msg["event"] == "ping":
-                            if hud.quick.blocked():
-                                send({"event": "blocked"})
-                                return
                             send(event or msg)
                 finally:
                     hud.bus.unsubscribe(q)
-                    hud.quick.disconnected(box)
+                    hud.quick.disconnected(box, q)
 
             def _lock_screen(self):
                 """For MacLock (see lock.py): a line of JSON whenever what it should draw changes, and short
@@ -946,6 +1023,8 @@ class Hud:
                             msg = q.get(timeout=15)
                             if msg["event"] == "again":  # it looks for him afresh once this has ended
                                 return
+                            if msg["event"] == "quick_done":
+                                continue  # the confirmation detail belongs to the quick page alone
                             if msg["event"] == "helpers":
                                 msg = {**msg, "jobs": hud.stage.work()}
                             self.wfile.write(f"data: {json.dumps(msg)}\n\n".encode("utf-8"))
@@ -965,6 +1044,8 @@ class Hud:
         self.url = url
         print(f"HUD running at {url}")
         self.window.url = url
+        if quick_ask.IS_MAC and self.window.app():
+            self.window.tell_app()  # an app already open across a restart also needs the new key
         WINDOWS[url] = self.window
         if self.weather:
             threading.Thread(target=self.weather.latest, daemon=True).start()
@@ -1008,6 +1089,7 @@ class Hud:
         open_app_window(url)
 
     def stop(self):
+        self.quick.stop()
         if self.server:
             self.server.shutdown()
 

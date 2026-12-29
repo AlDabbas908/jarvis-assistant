@@ -350,3 +350,12 @@ def test_words_own_marks_are_no_change():
     plain = stamp('<w:p><w:r><w:t>Teh cat</w:t></w:r></w:p>')
     assert plain == stamp('<w:p w:rsidR="00AB12"><w:proofErr w:type="spellStart"/><w:r><w:lastRenderedPageBreak/><w:t>Teh cat</w:t></w:r></w:p>')
     assert plain != stamp('<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Teh cat</w:t></w:r></w:p>')
+
+
+def test_a_yes_already_waiting_cannot_cut_a_passage(pair):
+    b, doc = pair
+    before = doc.text = "One. Two. Three.\r"
+    b.instant("cut the last sentence")
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert doc.text == before

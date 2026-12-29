@@ -9,10 +9,12 @@ import uuid
 from datetime import date
 from pathlib import Path
 
+from .request_words import after_preface
 from . import study_store
 from .actions.runner import plain
 from .card_sources import passages
 from .codex_backend import CodexError
+from .conversation import unkept
 from .personality import normalize
 from .quiz import OPEN_SECONDS, _parse, _schema, how_many, key
 from .revision import GAPS, back_on, schedule
@@ -33,7 +35,7 @@ _SKIP = {"skip", "next", "next card", "skip flashcard", "next flashcard"}
 def request(text):
     if "card" not in text.lower():
         return None
-    said = plain(text)
+    said = plain(after_preface(text))
     match = _MAKE.fullmatch(said) or _TURN.fullmatch(said)
     if match:
         count = how_many(re.sub(r"flash ?cards?", "questions", said, flags=re.I), 10)
@@ -141,7 +143,7 @@ class Flashcards:
         self.card = dict(kind="flashcard", key="flashcards", private=True, title=self.deck["title"],
                          text=f"{words}\n\nSource: {c['source']}", face=words, source=c["source"], back=self.back,
                          position=f"{self.at + 1} of {len(self.round)}")
-        return words
+        return unkept(words)
 
     def _review(self, topic, due_only):
         decks = [d for d in self.decks if not topic or normalize(topic) in normalize(d["title"] + " " + d["cards"][0]["source"])]
@@ -154,7 +156,7 @@ class Flashcards:
         if due_only:
             return "No flashcards are due today."
         latest = decks[-1]
-        return self._begin([(latest, c) for c in latest["cards"]], latest["title"] + ".")
+        return self._begin([(latest, c) for c in latest["cards"]], unkept(latest["title"]) + ".")
 
     def _next(self, right):
         said = ""
@@ -199,13 +201,13 @@ class Flashcards:
         except OSError:
             return "I couldn't save the Anki file. Your cards are still here."
         self.card = dict(title="Import into Anki", text=f"{path}\n\nIn Anki choose File → Import and use Basic, with Front and Back.", private=True)
-        return f"I saved {path.name} in the Flashcards folder in my workspace. Use File, Import in Anki."
+        return f"I saved {unkept(path.name)} in the Flashcards folder in my workspace. Use File, Import in Anki."
 
     def handle(self, text):
         """Controls are local. Short answers like 'right' only belong to a card that's still being discussed."""
         if not self.round and "card" not in text.lower() and "anki" not in text.lower():
             return None
-        t = normalize(plain(text))
+        t = normalize(plain(after_preface(text)))
         if _ANKI.fullmatch(t):
             self.card = None
             return self._export()

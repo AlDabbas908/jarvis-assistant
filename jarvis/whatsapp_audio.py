@@ -122,3 +122,56 @@ def sound(page, key: str, allowed: bool) -> bytes | str | None:
     except (PageError, ValueError, TypeError):
         pass
     return None
+
+
+# Only metadata from this chat, never the words. A file may appear as a document
+# (match its unique filename) or an audio player (match the duration).
+_OUTGOING = r"""
+  const main = document.querySelector('#main'), head = main?.querySelector('header');
+  const title = head?.querySelector('span[dir=auto], span[title]');
+  const clean = s => s.replace(/[\u200b-\u200f\ufe0f]/g, '').trim();
+  const name = title && clean(title.title || words(title));
+  const rows = [...document.querySelectorAll('#main [data-id]')].filter(e => !quoted(e));
+  const right = name && (phone ? name.replace(/\D/g, '') === phone && /^[+()\d -]+$/.test(name)
+                               : name === clean(person));
+  if (!navigator.onLine || location.origin !== origin || !right ||
+      rows.some(e => e.dataset.id.includes('@g.us')) || head.querySelector('[data-icon*="group" i]') ||
+      /group info/i.test(head.innerText)) return null;
+  const named = el => el.innerText.includes(file) || [...el.querySelectorAll('[title]')].some(e => e.title === file);
+  if (button) {
+    const at = document.elementFromPoint(button.x, button.y)?.closest('button,[role="button"]');
+    if (!at || at.closest('footer, [data-id]') || !at.querySelector('[data-icon*="send"], svg title') &&
+        !/^send$/i.test(at.getAttribute('aria-label') || '')) return null;
+    const preview = at.closest('[role="dialog"]') || main;
+    if ([...preview.querySelectorAll('[contenteditable=true]')].some(e => clean(e.innerText))) return null;
+    const audio = [...preview.querySelectorAll('audio')].filter(e => !e.closest('[data-id]'));
+    if (!named(preview) && !(audio.length === 1 && Math.abs(audio[0].duration - seconds) < 1)) return null;
+  }
+  return rows.slice(-40).map(e => {
+    const id = e.dataset.id, out = id.startsWith('true_') || e.closest('.message-out') || e.querySelector('.message-out, [aria-label="You:"]');
+    const own = !!out && !id.startsWith('false_') && !e.closest('.message-in') && !e.querySelector('.message-in');
+    if (!own || [...e.querySelectorAll('[data-testid], [aria-label]')].some(quoted)) return {id, own, matches: false};
+    const note = voice(e);
+    return {id, own, matches: named(e) || !!note.seconds && Math.abs(note.seconds - seconds) < 1, status: status(e)};
+  });
+"""
+
+
+def outgoing(page, status_js, site, phone, name, file, seconds, button=None):
+    """Also recheck the open person and preview immediately before pressing Send."""
+    from urllib.parse import urlsplit
+
+    url = urlsplit(site)
+    args = json.dumps([f"{url.scheme}://{url.netloc}", phone, name, file, seconds, button])
+    code = "(([origin, phone, person, file, seconds, button]) => {" + status_js + VOICE + _OUTGOING + "})"
+    return page.eval(f"{code}({args})")
+
+
+def tick(before, rows):
+    """Only a new outgoing attachment below the previous messages. No guess between two."""
+    old = {m["id"] for m in before}
+    last = max((i for i, m in enumerate(rows) if m["id"] in old), default=-1)
+    if old and last < 0:
+        return ""
+    new = [m for m in rows[last + 1:] if m["own"]]
+    return new[0]["status"] if len(new) == 1 and new[0]["id"] and new[0]["matches"] else ""

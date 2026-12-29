@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .request_words import after_preface
 from . import proof
 from .actions.pc import ActionError
 from .later import read_when, say
@@ -422,6 +423,9 @@ class OneJobs:
             return "data", f"I can't do that one by myself, {self.user}."
         if due <= now:
             return "data", f"That time has gone, {self.user}. Give me one that's still to come."
+        worker = self.workers().get(self._how(what))
+        if getattr(worker, "budget", None) and (question := worker.budget.ask(worker, lambda: self.add(what, due)[1])):
+            return "ask", question
         with self._lock:
             same = next((i for i in self.coming() if i.what.lower() == what.lower()), None)
             if same:
@@ -522,7 +526,8 @@ class OneJobs:
 
     def _manage(self, t: str) -> str | None:
         there = self.coming()
-        if re.fullmatch(r"how did the overnight job go|(?:show )?(?:me )?(?:my |the )?job report", t, re.I):
+        if re.fullmatch(r"(?:(?:mate|hey|so) )*(?:how did (?:the|my) overnight job go(?: then)?|"
+                        r"(?:show )?(?:me )?(?:my |the )?(?:overnight )?job report)", after_preface(t), re.I):
             return self._night_report() or f"I have no recent job for later to report, {self.user}."
         if _DID.fullmatch(t):
             return self._night_report()

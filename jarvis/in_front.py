@@ -28,23 +28,38 @@ class InFront:
             front = self.desktop.front()
         return next((w for w in self.desktop.windows() if w.id == front), None)
 
-    def look(self, window=None) -> tuple[str, object]:
+    def look(self, window=None, *, sending=False) -> tuple[str, object]:
         """("page", its address), ("files", their paths) or ("", None) for what is in front."""
         from .quick_ask import current
         if request := current.get():
-            return request.look()
+            # The quick box can infer a document from its title. Only explicit attachments are safe to offer.
+            return request.look() if not sending or request.files else ("", None)
         w = window or self._window()
         if w is None:
             return "", None
         exe = w.exe.lower()
+        if sending:
+            from .selection import off_limits
+
+            if off_limits(exe):
+                return "", None
         if exe in BROWSERS or exe == "safari.exe":
+            if sending:
+                # Only the browser's own bar, outside the page, or the Mac's document attribute.
+                if IS_MAC:
+                    path = self._mac_document(w)
+                else:
+                    page = self.desktop.page(w)
+                    path = local_file(page.address) if page else ""
+                return ("files", [path]) if path else ("", None)
             url = self._address(w)
             path = local_file(url)
             if path and os.path.isfile(path):
                 return "files", [path]
             return ("page", url) if web_address(url) else ("", None)
-        paths = self._selected(w) if exe in FOLDERS else self._document(w)
-        paths = [p for p in paths if os.path.exists(p)]
+        paths = self._selected(w, sending=sending) if exe in FOLDERS else self._document(w, sending=sending)
+        if not sending:  # a missing item in a selection mustn't silently decide which to send
+            paths = [p for p in paths if os.path.exists(p)]
         return ("files", paths) if paths else ("", None)
 
     def open_documents(self) -> list[str]:
@@ -76,10 +91,16 @@ class InFront:
             return ""
 
     # ---------- files ----------
-    def _selected(self, w) -> list[str]:
+    def _selected(self, w, *, sending=False) -> list[str]:
         """What is selected in the folder window in front."""
         if IS_MAC:
             try:
+                if sending:  # reject Finder aliases before coercing them to paths, including a link to an ordinary file
+                    out = osa('set out to ""\ntell application "Finder"\nset chosen to selection\nrepeat with f in chosen\n'
+                              'if class of f is alias file then return ""\nset p to POSIX path of (f as alias)\n'
+                              'if p contains linefeed or p contains return then return ""\nset out to out & p & linefeed\n'
+                              'end repeat\nend tell\nreturn out')
+                    return [p for p in out.split("\n") if p]
                 return [p for p in osa('set out to ""\ntell application "Finder" to set chosen to selection as alias list\nrepeat with f in chosen\n'
                                        'set out to out & POSIX path of f & linefeed\nend repeat\nreturn out').splitlines() if p]
             except ActionError as e:
@@ -118,7 +139,7 @@ class InFront:
             tabs = [t for t in tabs if t.LocationName and w.title.startswith(str(t.LocationName))]
         return tabs[0] if len(tabs) == 1 else None
 
-    def _document(self, w) -> list[str]:
+    def _document(self, w, *, sending=False) -> list[str]:
         """The file the window in front shows."""
         if IS_MAC:
             path = self._mac_document(w)
@@ -129,8 +150,12 @@ class InFront:
             mine = next((d for d in self.office.open_now() if d.front and d.program == program), None)
             if mine and not mine.path:
                 raise ActionError("That document has never been saved, so there's no file to send yet. Save it, then ask me again.")
+            if sending and mine and mine.changed:
+                raise ActionError("That document has unsaved changes. Save it, then ask me again.")
             if mine and os.path.isabs(mine.path) and os.path.exists(mine.path):
                 return [mine.path]
+        if sending:
+            return []
         named = _NAMED.search(w.title)
         if not named or not self.files:
             return []

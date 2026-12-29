@@ -279,3 +279,24 @@ def test_lookup_timeout_never_reaches_a_socket(monkeypatch):
     monkeypatch.setattr(socket, "socket", lambda *args: pytest.fail("unexpected connection"))
     with pytest.raises(TimeoutError):
         headers.post(URL)
+
+
+def test_a_yes_received_before_the_list_cannot_unsubscribe(tmp_path):
+    brain, box = review(tmp_path, *music())
+    sent = []
+    box.unsubscribe_email = sent.append
+    lists.handle(brain, REQUEST)
+    brain.actions.received_at = 0
+    brain.actions.answer_pending("yes")
+    assert not sent
+
+
+def test_mailing_list_details_stay_out_of_the_next_prompt(tmp_path, monkeypatch):
+    b, _ = together.everything(tmp_path, monkeypatch)
+    b.actions.outlook = Mailbox(*music())
+    sent = []
+    b.actions.outlook.unsubscribe_email = sent.append
+    b.instant(REQUEST)
+    b.instant("yes")
+    assert sent == [ADDRESS]
+    assert ADDRESS not in str(list(b.history)) and "Music Weekly" not in str(list(b.history))

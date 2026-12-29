@@ -267,10 +267,11 @@ class Review:
     @staticmethod
     def _answer(t):
         from .mac.apple_apps import parse as apple_request
+        from .pdf_jobs import parse as pdf_request
         from .recording_notes import request as recording_request
 
-        # "Write up this recording" and "add this to my ... note" are separate requests.
-        if t.startswith(("write ", "add ")) and (recording_request(t) or apple_request(t)):
+        # A recording, Apple note or PDF annotation is a new request, not a correction.
+        if t.startswith(("write ", "add ")) and (recording_request(t) or apple_request(t) or pdf_request(t)):
             return False
         appending = t.startswith("add ") and not re.search(r"\b(?:calendar|reminders?|todo|to do|playlist|contacts?|shopping list)\b", t)
         return (_REPLY.fullmatch(t) or appending or t in _NEXT | _BACK | _STOP | _UNDO | _YES or _RESOLVE.fullmatch(t) or _STYLE.fullmatch(t) or _WRITE.fullmatch(t)

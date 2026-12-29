@@ -29,73 +29,66 @@ function patience(ms) {
   it.heard();
   return it;
 }
-const LOOKING = 10e3, SILENT = 20e3, SENDING = 120e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
+const LOOKING = 30e3, SILENT = 30e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
 const LOST = "I can't be reached. Type below to leave a request on this phone.";
 
-async function ask(body, by, two = false) {  // two: recorded while he interpreted, so it is never a request
+let signing = null;
+function dropSigning() {
+  const box = signing;
+  signing = null;
+  if (box) { box.replaceChildren(); box.remove(); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) dropSigning(); });
+window.addEventListener("pagehide", dropSigning);
+
+async function ask(body, by, two = false, question = now.question || "") {  // two: recorded while he interpreted, so it is never a request
   day.show(false);
   if (document.body.dataset.follow === "left") delete document.body.dataset.follow;  // wanted here after all
   const turn = ++now.asked;
   now.by = by; following = true; player.stop(); show("thinking");
   now.since = Date.now(); now.doing = ""; now.photo = now.stops = false;  // a new one may be asked while he is still at the last
-  let done = false, spoken = "", got = null, goes = null;  // goes: the episode that he is to play now, or go on with
+  let spoken = "", goes = null;  // goes: the episode that he is to play now, or go on with
   const on = episode.ask();
   const sees = seeing() && !two ? vision.asked(body) : null, drawn = !sees && !two && shot.drawn, photos = sees || two ? [] : shot.take(), figures = addPhotos(photos), bare = photos.map((p) => p.slice(p.indexOf(",") + 1));
   sketch.asks(sees || photos.length, drawn);
   if (sees) body = { photo: sees.photo, live: true, ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
-  const wait = patience(sees || bare.length ? SENDING : body instanceof ArrayBuffer ? 2 * SILENT : SILENT);  // photos take a while to get there
   if (bare.length) { now.photo = true; now.doing = `Sending your ${drawn ? "sketch" : bare.length > 1 ? "photos" : "photo"}`; thinking(); }
   if (bare.length) body = { photo: bare.length > 1 ? bare : bare[0], ...(drawn ? { sketch: true } : {}), ...(body instanceof ArrayBuffer ? { sound: base64(body) } : body) };
-  try {
-    const options = { signal: wait.signal, headers: { "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) } };
-    got = body.id ? await call("/api/outbox", body, options) : await call("/api/say", body, { ...options, signal: wait.signal });
-    if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
-    if (body.id && !await outbox.received(body.id, got)) {
-      if (turn === now.asked) { show("ready"); episode.release(); }
-      return;
-    }
-    if (!got.ok) throw new Error(got.status);
-    const reader = got.body.getReader(), text = new TextDecoder();
-    let rest = "";
-    for (;;) {
-      wait.heard(SILENT);
-      const { value, done: over } = await reader.read();
-      if (over) break;
-      rest += text.decode(value, { stream: true });
-      const lines = rest.split("\n"); rest = lines.pop();
-      for (const l of lines) {
-        if (!l.trim()) continue;
-        const e = JSON.parse(l);
-        if (e.done) done = true;
-        if (e.said) { if (e.said.who === "him") spoken = e.said.text; add(e.said); }
-        if (e.card) addCard(e.card);
-        if (e.board) onBoard(e.board, turn);
-        if (e.unopened) sent = sent.filter((f) => !figures.includes(f));
-        if (e.solid) sketch.stands(e.solid);
-        if (e.marks) ring(e.marks);
-        if (e.vision) e.vision === "open" ? vision.open() : vision.close();
-        if (e.lesson && turn === now.asked) lesson.offer(e.lesson);
-        if (e.scan && turn === now.asked) scan.open(e.name || "");
-        if (sees && turn === now.asked) sees.take(e);
-        if (e.signature && turn === now.asked) pad.sign();
-        if (e.remote && turn === now.asked) remote.open();
-        if (e.table && turn === now.asked) window.Table?.told(e.table, audio.ctx ? player.until - audio.ctx.currentTime : 0);  // his voice comes a little ahead
-        if (e.episode) goes = e.episode;
-        if (e.between) setTwo(e.between);
-        if (turn !== now.asked) continue;  // something else was asked meanwhile: his words still count, his voice doesn't
-        if (e.state) now.stops = !!e.stop;
-        if (e.doing) { now.doing = e.doing; if (now.state === "thinking") thinking(); }
-        if (e.partial !== undefined) growing(e.partial);
-        if (e.sound) player.add(e.sound, e.rate);
-      }
-    }
-    if (!done) throw new Error("cut off");
-    if (!goes) episode.held = false;  // he was told to stop it
-  } catch {
-    if (photos.length && !got && !shot.pics.length) { (figures[0].closest(".pages") || figures[0]).remove(); sent = sent.filter((f) => !figures.includes(f)); shot.put(photos, drawn); }  // it never left: they can ask again
-    if (turn === now.asked) { show("lost"); setTimeout(look, 2500); episode.release(); }  // if he did hear it, look() brings the answer
+  const preview = signing?.dataset.seen || "none";
+  dropSigning();
+  const job = new Delivery(body, question, turn);
+  const headers = { "X-Signing": preview, "X-Voice": quiet() ? "off" : "on", ...(two ? { "X-Two": "on" } : {}), ...(on ? { "X-Episode": on } : {}), ...((there) => there == null ? {} : { "X-Table": there })(window.Table?.has()) };
+  const complete = await job.deliver(async (row, signal) => {
+    if (job.saved) return await call("/api/outbox", row, { headers, signal });
+    return await call("/api/say", row, { headers, signal: signal });
+  }, (e) => {
+    if (e.said) { if (e.said.who === "him") spoken = e.said.text; add(e.said); }
+    if (e.card && (!e.card.signing || (turn === now.asked && !document.hidden))) addCard(e.card);
+    if (e.board) onBoard(e.board, turn);
+    if (e.unopened) sent = sent.filter((f) => !figures.includes(f));
+    if (e.solid) sketch.stands(e.solid);
+    if (e.marks) ring(e.marks);
+    if (e.vision) e.vision === "open" ? vision.open() : vision.close();
+    if (e.lesson && turn === now.asked) lesson.offer(e.lesson);
+    if (e.scan && turn === now.asked) scan.open(e.name || "");
+    if (sees && turn === now.asked) sees.take(e);
+    if (e.signature && turn === now.asked) pad.sign();
+    if (e.remote && turn === now.asked) remote.open();
+    if (e.table && turn === now.asked) window.Table?.told(e.table, audio.ctx ? player.until - audio.ctx.currentTime : 0);  // his voice comes a little ahead
+    if (e.episode) goes = e.episode;
+    if (e.between) setTwo(e.between);
+    if (turn !== now.asked) return;  // something else was asked meanwhile: his words still count, his voice doesn't
+    if (e.state) now.stops = !!e.stop;
+    if (e.doing) { now.doing = e.doing; if (now.state === "thinking") thinking(); }
+    if (e.partial !== undefined) growing(e.partial);
+    if (e.sound) player.add(e.sound, e.rate);
+  });
+  if (!complete) {
+    if (preview !== "none" && !spoken) add({ who: "him", text: "I'm not sure whether the signed copy was saved. Check beside the original before trying again." });
+    if (turn === now.asked) { growing(""); show("ready"); episode.release(); }
     return;
-  } finally { wait.over(); }
+  }
+  if (!goes) episode.held = false;
   growing("");
   if (turn !== now.asked) return;
   if (!sketch.settled() && photos.length) from(photos.length === 1 && figures[0].querySelector("ellipse") ? figures[0] : [...said.querySelectorAll(".him")].pop());
@@ -277,6 +270,7 @@ function atEnd(change) { change(); toEnd(); }
 const shownLines = new Set();
 function add(line) {
   if (line.n) { if (shownLines.has(line.n) || !line.text) return; shownLines.add(line.n); now.seen = Math.max(now.seen, line.n); }
+  if (line.who === "him" && line.n && line.n >= now.seen) now.question = line.question || "";
   atEnd(() => {
     if (line.who === "him") $("growing")?.remove();
     const p = document.createElement(line.who === "him" ? "div" : "p");
@@ -368,6 +362,15 @@ function addCard(c) {
       (c.figures || []).map((p) => `<img src="${esc(p)}" alt="">`).join("") +
       (c.link ? `<a class="watch" href="${esc(c.link)}" target="_blank" rel="noopener">Watch it</a>` : "");
     said.append(box);
+    if (c.signing) {
+      dropSigning();
+      signing = box;
+      const page = box.querySelector("img:last-of-type");
+      page.decode().then(() => {
+        if (box === signing && !document.hidden) box.dataset.seen = c.signing;
+      }).catch(() => { if (box === signing) dropSigning(); });
+      setTimeout(() => { if (box === signing) dropSigning(); }, 180000);
+    }
   });
 }
 
@@ -627,7 +630,7 @@ const WAIT = 8, WAIT_TWO = 45, PAUSE = 1.3, LONGEST = 55;  // seconds: for the f
 const ears = {
   on: null,
   async start(receive, current = () => true) {
-    const ctx = wakeAudio();
+    const ctx = wakeAudio(), question = now.question || "";
     session("play-and-record");
     const opening = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     let timer, expired = false;
@@ -641,7 +644,7 @@ const ears = {
       if (!current()) throw new Error("Microphone cancelled");
       var from = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 });
     } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e; }
-    const it = this.on = { stream, from, node, pieces: [], floor: 0.01, spoke: 0, still: 0, time: 0, two: now.two.length > 0 };
+    const it = this.on = { stream, from, node, question, pieces: [], floor: 0.01, spoke: 0, still: 0, time: 0, two: now.two.length > 0 };
     node.port.onmessage = ({ data: piece }) => {
       if (this.on !== it) return;
       if (receive) return receive(piece, ctx.sampleRate);
@@ -661,7 +664,7 @@ const ears = {
     it.from.disconnect(); it.node.port.onmessage = null; it.stream.getTracks().forEach((t) => t.stop());
     session("playback");
     if (lessonOnly) return;
-    if (send) return ask(at16k(it.pieces, audio.ctx.sampleRate), "voice", it.two);
+    if (send) return ask(at16k(it.pieces, audio.ctx.sampleRate), "voice", it.two, it.question);
     now.note = now.two.length ? "" : "I didn't hear anything. Tap and try again"; show("ready");
     episode.release();
   },
@@ -689,11 +692,14 @@ async function listen() {
   } finally { now.opening = false; }
 }
 
+function cancelCurrent() {
+  for (const job of outbox.active.values()) if (job.turn === now.asked) job.cancel();
+}
 $("core").addEventListener("click", () => {
   wakeAudio();
   if (ears.on) return ears.stop(ears.on.spoke > 0.1);
   if (["speaking", "thinking"].includes(now.state)) call("/api/stop", {}).catch(() => {});
-  if (now.state === "thinking") { now.asked++; player.stop(); show("ready"); return episode.release(); }
+  if (now.state === "thinking") { cancelCurrent(); now.asked++; player.stop(); show("ready"); return episode.release(); }
   listen();
 });
 $("type").addEventListener("submit", (e) => {
@@ -702,22 +708,28 @@ $("type").addEventListener("submit", (e) => {
   if (!text) return;
   if (ears.on) { ears.stop(false); }
   const plain = !seeing() && !shot.pics.length && !now.two.length && !shot.drawn;
-  const saved = plain && outbox.keep(text);
-  if (!saved && (now.state === "lost" || navigator.onLine === false)) {
+  const question = now.typingQuestion ?? now.question ?? "";
+  const saved = plain && outbox.keep(text, question);
+  if (plain && !saved && (now.state === "lost" || navigator.onLine === false)) {
     $("state").textContent = "Couldn't save that here. Keep it in the box until I'm back.";
     return;
   }
   $("text").value = ""; $("send").hidden = true;
-  if (!saved) ask({ text }, "typed");
+  delete now.typingQuestion;
+  if (!saved) ask({ text }, "typed", false, question);
 });
-$("text").addEventListener("input", () => { $("send").hidden = !$("text").value.trim(); });
+$("text").addEventListener("input", () => {
+  $("send").hidden = !$("text").value.trim();
+  if ($("send").hidden) delete now.typingQuestion;
+  else now.typingQuestion ??= now.question || "";
+});
 /* With a keyboard on an iPad: just start typing, and Esc to stop him. */
 document.addEventListener("keydown", (e) => {
   if ($("lesson").open || !wide.matches || $("talk").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "Escape") {
     if (ears.on) return ears.stop(false);
     if (!["speaking", "thinking"].includes(now.state)) return;
-    call("/api/stop", {}).catch(() => {}); now.asked++; player.stop(); growing(""); show("ready"); episode.release();
+    call("/api/stop", {}).catch(() => {}); cancelCurrent(); now.asked++; player.stop(); growing(""); show("ready"); episode.release();
   } else if (e.key.length === 1 && e.key !== " " && !document.activeElement?.matches("input")) $("text").focus();
 });
 for (const on of ["focus", "blur"]) $("text").addEventListener(on, () => document.body.classList.toggle("typing", on === "focus"));

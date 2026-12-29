@@ -62,3 +62,26 @@ def request(text: str, lately: str = "", focus: str = "") -> Action | None:
             kind = "words"
         return Action("whatsapp_read", group[2] if group else name or focus or lately, text=("voice " + kind).strip(), to=name if group else "")
     return None
+
+
+_SEND = re.compile(r"(?:send|record(?: and send)?) (?:(?P<before>[\w+][\w .'+&-]{0,48}?) )?"
+                   r"(?:a |an |my )?(?:voice (?:message|note|memo)|audio message)(?: (?:to|for) (?P<after>[\w+][\w .'+&-]{0,48}))?", re.I)
+
+
+def sending(text: str) -> str | None:
+    """Just a request to record, never the words of a text, reminder or incoming note."""
+    if not re.search(r"\b(?:voice|audio) (?:message|note|memo)\b", text, re.I) or _ELSEWHERE.search(text):
+        return None
+    said = re.sub(r"^what'?s ?app ", "send ", plain(text), flags=re.I)
+    said = re.sub(r"\b(?:(?:on|in|via) )?what'?s ?app\b *", "", said, flags=re.I).strip()
+    said = re.sub(r"[, ]+in my (?:own )?voice$", "", said, flags=re.I)
+    m = _SEND.fullmatch(re.sub(r" +", " ", said))
+    if not m:
+        return None
+    before = re.sub(r"^(?:a|an|my)$", "", m["before"] or "", flags=re.I)
+    if before and m["after"]:
+        return None
+    who = (before or m["after"] or "").strip()
+    if re.search(r"\b(?:that|saying|tell|about|said|from|message|send|read|his|her own|your|their|this|last|latest|tomorrow|later)\b|'s\b|(?:^| )the$|^me ", who, re.I):
+        return None
+    return who

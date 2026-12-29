@@ -310,7 +310,7 @@ class People:
         if kind == "next" or not who:
             return self._result(self._next_one)
         if kind == "birthday":
-            return "data", self._birthday(who)
+            return self._result(lambda: self._birthday(who))
         return self._result(lambda: self._brief(who, kind))
 
     def _result(self, run) -> tuple[str, str]:
@@ -650,6 +650,12 @@ class People:
         person, today = self._person(who), self.now().date()
         got = self._born(person, [e for e in self._calendar("birthday", 366) if _BORN.search(e["subject"])])
         if not got:
+            book = getattr(self.brain, "mac_contacts", None)
+            if book and book.reader and book.enabled and self.runner._plain:
+                from .mac_contacts import asked as contact_question
+
+                if contact_question(self.runner.heard) == (who, "birthday"):
+                    return book.lookup(who, "birthday")[1]
             return f"I don't know when {who}'s birthday is. Tell me, like: remember that {who}'s birthday is 5 March."
         return f"{who}'s birthday is {when_is(got[0], today, got[1])}."
 

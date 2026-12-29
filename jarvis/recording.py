@@ -9,6 +9,7 @@ from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from .request_words import after_preface
 from . import clips, recording_files, screen_video, windows_capture
 from .actions.pc import ActionError, EXE_NAMES
 from .actions.runner import tidy
@@ -155,6 +156,7 @@ class Recorder:
                 self._tell({"on": False})
 
         runner._ask(question, test, themselves=True)
+        runner.bind_message()
         pending = runner.pending
         pending.adjust = check
         return None
@@ -184,7 +186,7 @@ class Recorder:
 
     def handle(self, text: str, fresh: bool = False):
         try:
-            return self._handle(tidy(text.replace("’", "'")), fresh)
+            return self._handle(tidy(after_preface(text).replace("’", "'")), fresh)
         except ActionError as e:
             return str(e)
         except OSError:

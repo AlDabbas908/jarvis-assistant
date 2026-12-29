@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from .actions import ActionError
 from .given_files import find
 from .collect_sources import allowed
-from .phone_files import private
+from .phone_files import private, sensitive_text
 from .secrets_out import without_secrets
 from .making.sources import KINDS, PHOTOS, one
 from .page_lines import bare
@@ -42,7 +42,7 @@ def _file(b, name, here):
                       kinds=KINDS - PHOTOS, again=lambda _: "ask me for flashcards from this file")
     if why or len(paths) != 1 or paths[0].suffix.lower() not in KINDS - PHOTOS:
         return [], why or "Select one document and ask for flashcards from this file."
-    if private(paths[0].name):
+    if private(paths[0].name) or sensitive_text(paths[0]):
         return [], "I leave private files alone."
     with tempfile.TemporaryDirectory(prefix="jarvis-cards-") as scratch:
         source = one(paths[0], Path(scratch))

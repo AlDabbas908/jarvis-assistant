@@ -336,3 +336,91 @@ def test_windows_tells_where_each_word_is(monkeypatch):
         return "100\t200\t200\t40\tWater\r\nsomething else\r\n"
     monkeypatch.setattr(screenshot_reader, "_windows", reader)
     assert screenshot_reader.where(b"x", 1000, 2000) == [("Water", 0.1, 0.1, 0.2, 0.02)] and "JARVIS_WHERE" in seen
+
+
+def test_save_the_scan_cannot_approve_a_different_question(him):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    ran = []
+    him.brain.actions._ask("Delete the folder?", lambda: ran.append(True) or "Deleted.", themselves=True)
+    him.brain._about_paper_scan("save the scan")
+    assert not ran
+
+
+def test_yes_keeps_the_destination_shown_even_if_another_folder_appears(him):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    (him.docs / "Bills").mkdir(parents=True)
+    him.send("yes")
+    assert saved(him.docs) == ["Scans/Bills/Northfield Water bill, 3 March 2027.pdf"]
+
+
+def test_approval_for_one_scan_does_not_save_its_replacement(him):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    other = paper_scan.Draft(him.scans.held().pages, title="Different")
+    him.scans.keep(other)
+    him.send("yes")
+    assert not saved(him.docs)
+    assert him.scans.held() is other
+
+
+def test_a_yes_received_before_the_scan_cannot_save_it(him):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    him.brain.actions.received_at = 0
+    him.brain.actions.answer_pending("yes")
+    assert not saved(him.docs)
+
+
+def test_a_full_disk_does_not_leave_a_partial_pdf(him, monkeypatch):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    partial = []
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def opened(path, mode):
+        with open(path, mode) as f:
+            def write(data):
+                f.write(data[:10])
+                f.flush()
+                partial.extend(him.docs.rglob("*.pdf"))
+                raise OSError("disk full")
+            yield types.SimpleNamespace(write=write)
+
+    monkeypatch.setattr(paper_scan, "open", opened, raising=False)
+    assert "still have the pages" in said(him.send("yes"))
+    assert not partial
+    assert not saved(him.docs) and him.scans.held()
+
+
+def test_a_broken_link_does_not_trap_a_scan_in_an_endless_retry(him, monkeypatch):
+    him.model.replies = [filed()]
+    him.send("Scan this letter", PHOTO)
+    target = him.docs / "Scans/Bills/Northfield Water bill, 3 March 2027.pdf"
+    target.parent.mkdir(parents=True)
+    target.symlink_to(target.parent / "missing.pdf")
+    free, attempts = paper_scan._free, []
+
+    def bounded(*args):
+        attempts.append(1)
+        if len(attempts) > 4:
+            raise OSError("still retrying the same name")
+        return free(*args)
+
+    monkeypatch.setattr(paper_scan, "_free", bounded)
+    him.send("yes")
+    assert len(attempts) <= 4 and target.is_symlink()
+    assert target.with_name(target.stem + " (2).pdf").is_file()
+
+
+def test_a_previous_timer_cannot_discard_new_pages(him):
+    first = paper_scan.Draft([], title="First")
+    second = paper_scan.Draft([], title="Second")
+    him.scans.keep(first)
+    expired = him.scans._timer
+    him.scans.keep(second)
+    expired.function(*expired.args, **expired.kwargs)
+    assert him.scans.held() is second

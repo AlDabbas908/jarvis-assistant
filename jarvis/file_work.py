@@ -446,6 +446,11 @@ def edit(asked, dst, progress):
 
 def main():
     asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    if asked["job"] == "pdf":
+        from .pdf_work import work
+
+        sys.stdout.buffer.write(json.dumps(work(asked)).encode())
+        return
     dst = Path(asked["to"])
     part, last = None, 0.0
 

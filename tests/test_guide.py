@@ -115,9 +115,12 @@ def _two_corrections(b):
 
 # What has to be so for an example to mean anything.
 FIRST = {
+    **{said: together.after_a_sum for said in ("Are you sure?", "Is that really right?", "Check that again")},
+    **{said: together.pdf_in_front for said in ("Underline inflation on page 1", "Add a note here saying check the figures", "Highlight every mention of inflation in this PDF")},
     "Make my grade calculator an app": lambda b: with_a_tool(b),
     "Send my grade calculator to a friend": lambda b: with_a_tool(b),
     **{said: lambda b: b.instant("Open my command centre") for said in ("Move the music to the top left", "Make the weather bigger", "Swap my day and the messages", "Close the command centre")},
+    "Paste my absence email": lambda b: b.instant("Save this as my absence email"),
     "Read my notes": lambda b: b.instant("Note this down: buy milk"),  # with none of his own it may be a school one
     "Measure it again": lambda b: b.game_tuner.kept["games"].append({"id": "a", "game": "Rocket League", "at": datetime.now().isoformat(), "state": "done", "changes": []}),
     **{said: lambda b: b.mods.kept["mods"].append({"id": "a", "game": "Minecraft", "key": "minecraft:a", "kind": "minecraft", "root": "", "mod": "x", "name": "Sodium", "version": "", "needed": False, "needs": [], "loader": False, "files": [], "dirs": []})

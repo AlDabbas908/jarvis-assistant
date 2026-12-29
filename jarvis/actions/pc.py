@@ -449,8 +449,11 @@ class WindowsPC:
         user32.GetWindowTextW.argtypes = user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
         user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        from ..quick_ask import current, keys_back
+        keys_back()
         window = user32.GetForegroundWindow()
-        if not window:
+        req = current.get()
+        if not window or req and req.host and window != req.target:
             return ""
         title, kind, owner = ctypes.create_unicode_buffer(300), ctypes.create_unicode_buffer(100), wintypes.DWORD()
         user32.GetWindowTextW(window, title, 300)
@@ -461,7 +464,7 @@ class WindowsPC:
         if kind.value in ("Progman", "WorkerW", "Shell_TrayWnd") or owner.value == os.getpid() or kind.value.startswith("Chrome_WidgetWin") and is_display(title.value):
             return ""  # the desktop, the taskbar or Jarvis himself
         user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE
-        return title.value or "it"
+        return "it" if req and req.host else title.value or "it"
 
     def windows(self) -> list[tuple[int, str, str]]:
         """(window, title, program) of each open window, front to back."""
@@ -727,6 +730,8 @@ class WindowsPC:
 def _send(inputs):
     import ctypes
 
+    from ..quick_ask import keys_back
+    keys_back()
     arr = (_INPUT * len(inputs))(*inputs)
     own_hand.moved()
     ctypes.windll.user32.SendInput(len(inputs), arr, ctypes.sizeof(_INPUT))

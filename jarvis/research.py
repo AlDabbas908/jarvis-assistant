@@ -341,10 +341,13 @@ class Research(Background):
                 used = self.used()
                 why = f"{used:.0f} percent of your {self.plan()} allowance is used already" if used >= self.plan_limit else \
                     f"I've already looked into {_count(today, 'thing')} today, and each uses a fair bit of your {self.plan()} allowance" if today >= self.per_day else ""
+                if self.budget and (question := self.budget.ask(self, lambda: self.start(topic, anyway=True), why)):
+                    return question
                 if why:
                     self._offered = (topic, time.monotonic())
                     return f"{why}, {self.user}. Shall I look into it anyway?"
-            self.jobs.append({"topic": topic, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0})
+            self.jobs.append({"topic": topic, "state": "waiting", "asked": self.now().isoformat(timespec="seconds"), "tries": 0, "told": False, "searches": 0, "pages": 0,
+                              **(self.budget.approved(self) if self.budget else {})})
             self._just = (topic, time.monotonic())
             self._save()
             self._go()

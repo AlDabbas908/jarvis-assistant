@@ -8,7 +8,11 @@ from calendar import month_name
 from collections import defaultdict
 from datetime import timedelta
 
+from .halfway import changed_mind
+from .request_words import after_preface
 from .actions.pc import ActionError
+from .conversation import unkept
+from .excel_table import CHANGED
 from .making import formulas
 from .making.common import day
 from .personality import normalize
@@ -36,12 +40,16 @@ UNSURE = "I couldn't find a safe way to do that in this table. Try naming the co
 
 
 def request(text, front):
-    t = re.sub(r"^(?:(?:please|can you|could you|now|and) )+", "", normalize(text))
+    t = re.sub(r"^(?:(?:please|can you|could you|now|and) )+", "", normalize(after_preface(text)))
     explicit = re.search(rf"\b(?:in|on|using|from|of) {_TABLE}\b", t)
     t = re.sub(rf"^(?:in|on|using|from) {_TABLE} ", "", t)
+    if re.match(r"how (?:do|can|would|should) (?:i|we|you) (?:use |go about )?(?:add|insert|make|create|sort|filter|format|remove|delete|fix|change)\b", t):
+        return ""
     op = next((k for k, pattern in CHANGES.items() if re.match(pattern, t)), "")
+    if op and (changed_mind(text) or re.search(r"\b(?:don'?t|do not|never mind|cancel that|no wait)\b", t)):
+        return ""
     if not op and re.match(r"(?:which|what|how|where|when|who|find|calculate|count|compare|sum|average)\b", t):
-        if explicit or re.search(r"\b(?:which month did i spend|column|row|average of|sum of)\b", t):
+        if explicit or re.search(r"\b(?:which month did i spend|columns?|rows?|average of|sum of|(?:highest|average) price)\b", t):
             op = "answer"
     if not op:
         return ""
@@ -192,7 +200,7 @@ def describe(op, tables, plans, raw):
         using = f"using the {method} of {sources}"
         if op == "column":
             return f"add the column {plans[0][2]} {using}"
-    h = tables[0].rows[0][plans[0][0]]
+    h = tables[0].heads[plans[0][0]]
     if op == "sort":
         order = "ascending" if p["option"] == "asc" else "descending"
         return f"sort the rows by {h} in {order} order"
@@ -233,14 +241,59 @@ class Spreadsheet:
             tables = self.excel.read(many)
             if many and "both" in normalize(text).split() and len(tables) != 2:
                 return "There aren't exactly two sheets. Choose one or say all sheets."
+            return self.prepare(text, op, ask, many, tables)
+        except ActionError as e:
+            return str(e)
+
+    def confirm(self, question, go):
+        actions = self.brain.actions
+        asked = actions._ask(question, go, about="the current Excel request", themselves=True)
+
+        def adjust(reply):
+            if confirm_reply(reply, asked=asked) == "yes" and not re.fullmatch(r"yes(?: please)?|sure|yeah|yep|go ahead|ok(?:ay)?", normalize(reply)):
+                return asked
+
+        actions.pending.adjust = adjust
+        actions.bind_message()
+        return asked
+
+    def clarify(self, text, op, ask, many, tables, at):
+        t = tables[at]
+        index = t.unsure[0]
+        where = f" on sheet {at + 1}" if many else ""
+
+        def resume(total):
+            if not self.here():
+                return "Ask me at the computer."
+            if self.excel.read(many) != tables:
+                raise ActionError(CHANGED)
+            resolved = tables.copy()
+            resolved[at] = t.decide(index, total)
+            return self.prepare(text, op, ask, many, resolved)
+
+        question = f"Is row {t.top + index}{where} a total? Say yes to leave it out, or no to count it as data."
+        asked = self.confirm(question, lambda: resume(True))
+        self.brain.actions.pending.answer = lambda reply: (lambda: resume(False)) if normalize(reply) in ("no", "nope") else None
+        return asked
+
+    def prepare(self, text, op, ask, many, tables):
+        try:
+            for i, t in enumerate(tables):
+                if t.unsure:
+                    return self.clarify(text, op, ask, many, tables, i)
+                t.allow(op)
+            n = sum(len(t.totals) for t in tables)
+            note = "" if not n else " I left the total row where it is." if n == 1 else " I left the total rows where they are."
             first = tables[0]
-            raw = ask(prompt(text, op, first.rows), SCHEMA) if op != "duplicates" else json.dumps(dict.fromkeys(_FIELDS, ""))
-            plans = [plan(op, raw, t.rows, t.top, t.left) for t in tables]
+            if op == "answer" and re.fullmatch(r"(?:how many rows(?: are there)?|count (?:the )?rows)(?: in (?:excel|this (?:sheet|table)))?", normalize(text)):
+                return f"{len(first.data):,} data rows." + note
+            raw = ask(prompt(text, op, first.records), SCHEMA) if op != "duplicates" else json.dumps(dict.fromkeys(_FIELDS, ""))
+            plans = [plan(op, raw, t.records, t.first - 1, t.left) for t in tables]
             if op == "answer":
-                return f"{plans[0]}. I checked all {len(first.rows) - 1:,} rows."
+                return f"{unkept(plans[0])}. I checked all {len(first.data):,} rows." + note
             if op == "duplicates" and not sum(p[0] for p in plans):
-                return "I didn't find any duplicate rows."
-            question = describe(op, tables, plans, raw)
+                return "I didn't find any duplicate rows." + note
+            question = unkept(describe(op, tables, plans, raw))
             where = f"all {len(tables)} sheets" if len(tables) > 1 else "the current sheet"
 
             def go():
@@ -248,16 +301,9 @@ class Spreadsheet:
                     return "Ask me at the computer to change the sheet."
                 ticket = self.excel.change(tables, op, plans, many)
                 self.brain.deeds.did(f"changed Excel ({op})", {"do": "spreadsheet", "id": ticket}, kept=False)
-                return "Done in Excel. I haven't saved it. Say “undo that” to put it back."
+                return "Done in Excel." + note + " I haven't saved it. Say “undo that” to put it back."
 
-            asked = self.brain.actions._ask(f"Shall I {question} on {where} in Excel?", go, themselves=True)
-
-            def adjust(reply):
-                if confirm_reply(reply, asked=asked) == "yes" and not re.fullmatch(r"yes(?: please)?|sure|yeah|yep|go ahead|ok(?:ay)?", normalize(reply)):
-                    return asked
-
-            self.brain.actions.pending.adjust = adjust
-            return asked
+            return self.confirm(f"Shall I {question} on {where} in Excel?", go)
         except ActionError as e:
             return str(e)
         except (formulas.Wrong, KeyError, IndexError, TypeError, ValueError, RecursionError, ArithmeticError):

@@ -25,16 +25,20 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import downloads_fs, quick_ask, version_fs
+from .request_words import PDF, after_preface
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, tidy
 from .conversation import shown, unkept
@@ -60,7 +64,7 @@ CLOSED = "The page isn't on my display any more, so nothing is saved. Ask me to 
 NO_SCREEN = "I show you the page before I sign anything, and I can't show it just now. Open my display, or stop sharing your screen, then ask me again."
 
 # ---------- understanding ----------
-_PAPER = r"(?:pdfs?|forms?|contracts?|agreements?|slips?|documents?|papers?|paperwork|waivers?|consent|leases?|applications?|files?|declarations?|certificates?|letters?|page)"
+_PAPER = rf"(?:{PDF}s?|forms?|contracts?|agreements?|slips?|documents?|papers?|paperwork|waivers?|consent|leases?|applications?|files?|declarations?|certificates?|letters?|page)"
 _THIS = re.compile(rf"(?:it|this|that|(?:this|that|the) (?:(?:open|selected|current) )?{_PAPER}|the {_PAPER} (?:i have |i've got )?(?:open|selected)|(?:this|that) (?:one|[\w'-]+ {_PAPER}))", re.I)
 _NAMED = re.compile(rf"(?:the|my|our|that|this) (?:[\w'’.&()-]+ ){{0,7}}?{_PAPER}(?: (?:for|from|about|called|named) (?:[\w'’.&()-]+ ?){{1,7}})?|[\w'’&()-]+(?: [\w'’&()-]+){{0,7}}\.pdf|(?:the|my) (?:last|latest|newest) pdf", re.I)
 _NOT_PAPER = re.compile(r"\b(?:e ?mails?|messages?|texts?|replies|reply|whatsapp|petitions?|guest ?books?|language|birthday|up|off|out|online|google|account|website)\b", re.I)
@@ -133,6 +137,7 @@ _LEAD = r"(?:(?:no|nope|yes|yeah|ok|okay|but|just|actually|please|and|now|not qu
 _MOVE = re.compile(rf"{_LEAD}(?P<w>higher|up|upwards|lower|down|downwards|left|right|bigger|larger|wider|smaller)(?: (?:and|then) (?:a )?(?:(?:little|bit|to the|much) )*(?P<w2>higher|up|lower|down|left|right|bigger|larger|smaller))?(?: (?:a (?:little|bit|touch|lot)|a little bit|please|again|more|slightly))*", re.I)
 _ELSEWHERE = re.compile(rf"{_LEAD}(?:{_PAGE}|{_SPOT}|(?P<spot2>(?:top|bottom)(?: (?:left|right|middle))?(?: corner)?)|{_HINT})(?: (?:instead|please))*", re.I)
 _SAVE = re.compile(r"(?:(?:yes|yeah|ok|okay)[ ,]+)?save (?:it as )?(?:a|the|my|that) signed copy", re.I)  # what the button on the display says
+_YES = re.compile(r"(?:(?:yes|yeah|yep|sure|ok|okay|go ahead|please do|confirm)(?: please)?)(?: jarvis)?", re.I)
 _OTHER = re.compile(rf"{_LEAD}(?:on |in |at )?(?:the )?(?:other|next|wrong) (?:one|line|place|box|spot|signature)(?: (?:instead|please))*", re.I)
 
 
@@ -146,11 +151,16 @@ def run_work(asked: dict, blobs: list[bytes], wait: float = WAIT) -> tuple[dict,
     line, _, rest = p.stdout.partition(b"\n")
     try:
         done = json.loads(line)
+        sizes = done.pop("sizes")
+        expected = 3 if asked["job"] == "sign" and not done.get("error") else 0
+        if (p.returncode or len(sizes) != expected or any(type(n) is not int or n <= 0 for n in sizes)
+                or sum(sizes) != len(rest)):
+            raise ValueError("incomplete response")
         out = []
-        for n in done.pop("sizes"):
+        for n in sizes:
             out.append(rest[:n])
             rest = rest[n:]
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         print(f"(signing: the PDF stopped it, {p.returncode})")
         raise ActionError("Something in that PDF stopped me, so nothing is signed.") from None
     if done.get("error"):
@@ -195,6 +205,7 @@ class Ready:
     signature: str               # which signature is on it
     source: str                  # "" for this computer, or the phone's page it was asked on
     places: list = field(default_factory=list)
+    original: tuple = ()       # folder and file identities at preview
     at: int = 0                  # which of them
     where: list = field(default_factory=list)  # left, top, width, height
     size: list = field(default_factory=list)   # of the page
@@ -206,6 +217,11 @@ class Ready:
     signed: bytes = b""
     pictures: tuple = ()
     until: float = 0.0
+    offered: float = 0.0
+    question: str = ""
+    preview_digest: str = ""
+    approved: bool = False
+    check_tab: bool = False
     asked: object = None         # the question about it (runner.Pending)
     key: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -233,21 +249,42 @@ def _called(places: list[dict], pages: int) -> list[str]:
 
 
 class SignIt:
+    ANSWER_IN_BOX = "Answer the original question where I asked it."
+
     def __init__(self, brain, folder: Path, work=run_work, now=time.time):
         self.brain, self.file, self.work, self.now = brain, Path(folder) / FILE, work, now
         self.user = brain.cfg.raw.get("user_name", "sir")
         self.ready: Ready | None = None
         self._lock = threading.RLock()
+        # A crash during a replacement must not leave a second drawing.
+        try:
+            self._part().unlink(missing_ok=True)
+        except OSError:
+            pass  # forget() retries and reports a failure
+
+    def _part(self):
+        return self.file.with_suffix(".png.tmp")
 
     # ---------- who asks ----------
     def _source(self) -> str | None:
         """"" at this computer, the mark of the phone's page it was asked on, or None if it may not be the user's own asking."""
         b = self.brain
-        if (b.on_schedule or b.perhaps_not_me or b.always_allow.standing_in or b.actions.last_moment.source == "computer"):
+        origin = b.actions.last_moment.source
+        if b.on_schedule or b.perhaps_not_me or b.always_allow.standing_in or origin not in ("", "typed", "voice", "phone", "quick"):
             return None
+        if origin == "typed":
+            from .always_allow import OWN_HANDS
+
+            if (b.always_allow.typed_at or time.time()) - b.actions.touched_at < OWN_HANDS:
+                return None
         if b.away_speaker:
-            return getattr(b.away_speaker, "page_mark", "") or None  # a car, a watch or the button shows no page
-        return None if b.actions._locked() else ""
+            phone, speaker = b.phone, b.away_speaker
+            mark = getattr(speaker, "page_mark", "")
+            if (not mark or not phone or speaker is not phone.speaker or speaker.gone or phone._now is None
+                    or not any(p["key"] == mark and not p.get("button") for p in phone.phones)):
+                return None
+            return mark
+        return None if origin == "phone" or b.actions._locked() else ""
 
     def _voice(self) -> bool | None:
         """Whose request this is. True: typed, pressed, from their phone's page, or surely in the user's voice. False: someone else's voice.
@@ -262,8 +299,29 @@ class SignIt:
 
     def _may_say_yes(self, r: Ready) -> bool:
         """A signature binds them, so a "yes" from whoever is in the room isn't enough: it is pressed, or it follows a request that was surely theirs."""
+        return self._confirmed_voice(r.sure)
+
+    def _confirmed_voice(self, sure: bool) -> bool:
+        b = self.brain
+        if not b.said_aloud:
+            return True
+        if not sure or not b.my_voice or not b.my_voice.checking or b.heard_voice is None:
+            return False
         mine = self._voice()
-        return mine is True or mine is None and r.sure and bool(self.brain.my_voice and self.brain.my_voice.checking)
+        if mine is not None:
+            return mine
+        # Short answers need positive evidence too. An extra enrolled speaker
+        # may pass the ordinary same-speaker check, so require a press then.
+        return not getattr(b.my_voice, "also", ()) and (b.heard_voice.mine is True or
+                bool(getattr(b.my_voice, "same_speaker", lambda *_: False)(b.heard_voice, None)))
+
+    def _fresh(self, offered: float) -> bool:
+        runner = self.brain.actions
+        typed = self.brain.always_allow.typed_at if runner.last_moment.source in ("typed", "quick") else 0
+        if typed and runner.pending and typed < runner.pending.asked:
+            return False
+        _, received = runner.message_turn()
+        return received >= offered and (runner.received_at is None or runner.received_at >= offered)
 
     # ---------- the signature ----------
     def have(self) -> bool:
@@ -276,7 +334,8 @@ class SignIt:
             if self.have() and not replace:
                 return False
             self.file.parent.mkdir(parents=True, exist_ok=True)
-            fd, name = tempfile.mkstemp(dir=self.file.parent, prefix=".jarvis-", suffix=".tmp")  # for this account only
+            name = self._part()
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
             try:
                 with os.fdopen(fd, "wb") as f:
                     f.write(clean)
@@ -289,12 +348,21 @@ class SignIt:
     def forget(self):
         with self._lock:
             self.let_go()
+            self._part().unlink(missing_ok=True)
             self.file.unlink(missing_ok=True)
 
     def _signature(self) -> bytes:
         try:
-            return self.file.read_bytes()
-        except OSError:
+            version_fs.parents(self.file)
+            before = self.file.lstat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > MOST_PICTURE:
+                return b""
+            with open(self.file, "rb", opener=downloads_fs.read_fd) as f:
+                opened = os.fstat(f.fileno())
+                if not os.path.samestat(before, opened) or opened.st_nlink != 1:
+                    return b""
+                return f.read(MOST_PICTURE + 1)
+        except (OSError, version_fs.Unsafe):
             return b""
 
     # ---------- by voice ----------
@@ -305,7 +373,7 @@ class SignIt:
                 return self._moved(r, text)
             self._over(r)
             return CLOSED
-        asked = understand(text)
+        asked = understand(after_preface(text))
         if not asked:
             return None
         pending = b.actions.pending if b.actions.awaiting() else None
@@ -350,12 +418,65 @@ class SignIt:
         if not self.have():
             return f"I have no signature of yours, {self.user}."
 
-        def go():
-            if self._source() != source:
-                raise ActionError("Ask me again from the same place. I still have it.")
+        original = _digest(self._signature())
+
+        def remove():
+            if not self.have() or _digest(self._signature()) != original:
+                raise ActionError("The drawing changed. I didn't delete it.")
             self.forget()
             return "Your signature is deleted. PDFs you've signed stay as they are."
-        return self.brain.actions._ask("Delete the signature you drew? You'd have to draw it again.", go, themselves=True)
+        return self._confirm_removal("Delete the signature you drew? You'd have to draw it again.", source, remove)
+
+    def undo(self, deed):
+        from . import downloads_bin
+
+        source = self._source()
+        if source is None or self._voice() is False:
+            return ONLY_YOU
+        how = deed.how
+        path = Path(how["path"])
+
+        def unchanged():
+            return not deed.undone and version_fs.mark(path, inside=True) == how["stamp"]
+
+        def recycle():
+            try:
+                if not unchanged() or _digest(self._read(path)[0]) != how["digest"]:
+                    return "That copy changed. I left it alone."
+                downloads_bin.recycle(path, unchanged)
+            except (OSError, version_fs.Unsafe):
+                return "I'm not sure the copy reached the bin. Check before trying again."
+            deed.undone = True
+            self.brain.deeds._settled()
+            return "The signed copy is in the bin. The original is unchanged."
+        return self._confirm_removal(f"Move {unkept(path.name)} to the bin? The original stays.", source, recycle)
+
+    def _confirm_removal(self, prompt, source, remove):
+        runner = self.brain.actions
+        sure = self.brain.said_aloud and self._voice() is True
+        offered, approved = time.monotonic(), False
+
+        def answer(text):
+            nonlocal approved
+            if confirm_reply(text, asked=question) != "yes":
+                return None
+            last = shown(self.brain.history.last()) if self.brain.history else ""
+            mine = quick_ask.may_agree(p) if p.quick_id else last == shown(question)
+            approved = bool(mine
+                            and p.question == question and _YES.fullmatch(tidy(text))
+                            and self._confirmed_voice(sure) and self._fresh(offered) and self._source() == source)
+            return None if approved else question
+
+        def go():
+            with self._lock:
+                if not approved or self._source() != source or time.time() > p.expires:
+                    raise ActionError("Nothing removed. Ask me again.")
+                return remove()
+        question = runner._ask(prompt, go, themselves=True)
+        runner.bind_message()
+        p = runner.pending
+        p.adjust = answer
+        return question
 
     def _sign(self, asked: Asked, source: str) -> str:
         if not self.have():
@@ -364,7 +485,9 @@ class SignIt:
             return NO_SCREEN
         found = self._find(asked.what, source)
         if len(found) > 1:
-            names = [p.name for p in found]
+            if len({unicodedata.normalize("NFKC", p.name).casefold() for p in found}) != len(found):
+                raise ActionError("Several PDFs have the same name. Select just the one to sign on the computer.")
+            names = [unkept(p.name) for p in found]
             return self._which(f"Which one: {_or(names)}?", names, lambda i: self._begin(found[i], asked, source), source)
         return self._begin(found[0], asked, source)
 
@@ -402,27 +525,38 @@ class SignIt:
             if not found:
                 raise ActionError("I can't show that file on your phone, so I can't sign it from there.")
         for p in found:
+            if any(unicodedata.category(c).startswith("C") for c in p.name):
+                raise ActionError("There are hidden characters in that file name. Rename it first.")
             if p.suffix.lower() != ".pdf":
-                raise ActionError(f"I only sign PDFs, and {p.name} isn't one. Say “make this a PDF” first, then ask me to sign that.")
+                raise ActionError(f"I only sign PDFs, and {unkept(p.name)} isn't one. Say “make this a PDF” first, then ask me to sign that.")
         return found
 
     @staticmethod
-    def _read(path: Path) -> bytes:
+    def _read(path: Path) -> tuple[bytes, tuple]:
         try:
-            if path.stat().st_size > MOST_BYTES:
-                raise ActionError(f"{path.name} is too big for me to sign.")
-            data = path.read_bytes()
-        except OSError:
-            raise ActionError(f"I can't open {path.name}. Nothing is signed.") from None
+            folder = version_fs.folder_key(path.parent)
+            stamp = version_fs.mark(path, inside=True)
+            if stamp.size > MOST_BYTES:
+                raise ActionError(f"{unkept(path.name)} is too big for me to sign.")
+            with version_fs.reading(path, stamp) as f:
+                data = f.read(MOST_BYTES + 1)
+            if len(data) != stamp.size:
+                raise ActionError("That PDF changed while I was reading it.")
+        except (OSError, version_fs.Unsafe):
+            raise ActionError(f"I can't open {unkept(path.name)}. Nothing is signed.") from None
         if b"%PDF" not in data[:1024]:
-            raise ActionError(f"{path.name} isn't really a PDF. Nothing is signed.")
-        return data
+            raise ActionError(f"{unkept(path.name)} isn't really a PDF. Nothing is signed.")
+        return data, (folder, stamp)
 
     # ---------- where, and showing it ----------
     def _begin(self, path: Path, asked: Asked, source: str) -> str:
-        data = self._read(path)
+        data, original = self._read(path)
         done, _ = self.work({"job": "find", "page": asked.page, "hint": asked.hint, "spot": asked.spot}, [data])
-        r = Ready(path, data, "", source, done["places"], pages=done["pages"], note=done["note"], more=asked.more, sure=self._voice() is True)
+        r = Ready(path, data, "", source, done["places"], original=original, pages=done["pages"], note=done["note"], more=asked.more, sure=self.brain.said_aloud and self._voice() is True)
+        return self._choose(r)
+
+    def _choose(self, r: Ready) -> str:
+        path, source = r.path, r.source
         if len(r.places) == 1:
             return self._offer(r)
         names = _called(r.places, r.pages)
@@ -432,7 +566,7 @@ class SignIt:
         def take(i: int) -> str:
             r.at = i
             return self._offer(r)
-        return self._which(f"There are {len(names)} places to sign in {path.name}. Which one: {_or(said)}?{more}", names, take, source)
+        return self._which(f"There are {len(names)} places to sign in {unkept(path.name)}. Which one: {_or(said)}?{more}", names, take, source)
 
     def _which(self, question: str, names: list[str], take, source: str) -> str:
         from .messages import pick
@@ -441,20 +575,24 @@ class SignIt:
         plain = [shown(n) for n in names]
 
         def answer(text: str):
-            if self._source() != source:
+            if self._source() != source or self._voice() is False or not self._fresh(offered):
                 return None
             if re.search(r"\b(?:both|all|every|each)\b", text, re.I):
                 return lambda: self._which(f"One at a time, so that you see each page. {question}", names, take, source)
             i = pick(text, plain)
             return None if i is None else lambda: take(i)
+        offered = time.monotonic()
         said = runner._ask(question, lambda: "", themselves=True)
         runner.pending.answer, runner.pending.needs = answer, True
         runner.pending.expires = time.time() + ASKS
         return said
 
     def _can_show(self) -> bool:
+        guard, remote = getattr(self.brain, "guard", None), getattr(self.brain, "remote", None)
+        if guard and guard.guarding or remote and remote.at_it() or self.brain.actions._locked():
+            return False
         stage = getattr(self.brain, "stage", None)
-        return bool(stage and stage.bus.watched() and not stage.presenting and not (getattr(stage, "lock", None) and stage.lock.up))
+        return bool(stage and stage.bus.watched() and not stage.presenting and not stage.shared and not (getattr(stage, "lock", None) and stage.lock.up))
 
     def _offer(self, r: Ready) -> str:
         """Make the signed copy, show it, and ask."""
@@ -466,18 +604,30 @@ class SignIt:
         r.signature = _digest(signature)
         done, (r.signed, *pictures) = self.work({"job": "sign", "page": r.place["page"], "box": r.place["box"], "at": r.where or None}, [r.data, signature])
         r.where, r.size, r.pictures, r.key = done["at"], done["size"], tuple(pictures), uuid.uuid4().hex
-        self._show(r)
-        with self._lock:
-            self.ready = r
         runner = self.brain.actions
         where = f"page {r.place['page'] + 1} of {r.path.name}" if r.pages > 1 else r.path.name
         by = f", by {_called([r.place], 1)[0]}" if r.place["label"] else ""
         odd = {"none": " I found no line for a signature, so I put it in an empty space.", "taken": " Every line I found has something on it already, so I put it in an empty space."}.get(r.note, "")
         date = " I've left the date for you." if r.more.lower().startswith("date") else ""
-        question = runner._ask(f"This is {where} with your signature on it{by}.{odd}{date} Shall I save it as a signed copy?", lambda: self._save(r), themselves=True)
+        description = unkept(f"{where} with your signature on it")
+        question = runner._ask(f"This is {description}{by}.{odd}{date} Shall I save it as a signed copy?", lambda: self._save(r), themselves=True)
+        runner.bind_message()
         p = runner.pending
         p.expires, p.adjust, p.refused = time.time() + ASKS, lambda text: self._moved(r, text), lambda: self._leave(r)
-        r.asked = p
+        r.asked, r.question, r.preview_digest = p, question, _digest(r.signed)
+        r.offered = time.monotonic()
+        with self._lock:
+            self.let_go()
+            try:
+                if self._source() != r.source or self._signature() != signature or runner.pending is not p:
+                    raise ActionError("The request or signature changed before I could show the page. Nothing is signed.")
+                self._show(r)
+            except Exception:
+                if runner.pending is p:
+                    runner.pending = None
+                self.let_go()
+                raise
+            self.ready = r
         self._later(r)
         return question
 
@@ -492,10 +642,24 @@ class SignIt:
         gone.daemon = True
         gone.start()
 
+    def away(self, mark):
+        with self._lock:
+            if self.ready and self.ready.source == mark:
+                self.let_go()
+
+    def delivered(self, mark, key):
+        """The card was flushed to this page, not just queued for delivery."""
+        with self._lock:
+            r = self.ready
+            if r and r.source == mark and r.key == key and self.brain.actions.pending is r.asked:
+                r.seen = True
+                r.offered = time.monotonic()
+
     def _in_front(self, r: Ready) -> bool:
         """Whether they have had the page before them, and it still is."""
         if r.source:
-            return r.seen
+            key = self.brain.phone.speaker.signing_key
+            return r.seen and (key == r.key or key is None and not r.check_tab)
         stage = self.brain.stage
         return bool(r.seen and self._can_show() and "card" in stage.open and (stage.card or {}).get("preview") == r.key)
 
@@ -507,14 +671,14 @@ class SignIt:
             if phone._now is None or phone.speaker.gone:
                 raise ActionError("I couldn't show you the page, so nothing is signed.")
             urls = ["data:image/jpeg;base64," + base64.b64encode(p).decode() for p in reversed(r.pictures)]
-            r.seen = True
-            phone._now.put({"card": {"title": title, "text": r.path.name, "to": "", "pictures": urls}})
+            r.check_tab = phone.speaker.signing_key is not None
+            phone._now.put({"card": {"signing": r.key, "title": title, "text": r.path.name, "to": "", "pictures": urls}})
             return
         stage = self.brain.stage
         if self._can_show():
             with self._lock:
                 self.ready = r  # its picture is asked for as soon as the card is up
-            stage.put_up(title, r.path.name, kind="signing", by="user", private=True, key=CARD, preview=r.key, name=r.path.name)
+            stage.put_up(title, unkept(r.path.name), kind="signing", by="user", private=True, key=CARD, preview=r.key, name=r.path.name)
             if "card" in stage.open and (stage.card or {}).get("preview") == r.key:
                 return
         self.let_go()
@@ -525,12 +689,24 @@ class SignIt:
         """What comes of a change to where it goes, or None if the words are something else."""
         if self.ready is not r or self._source() != r.source:
             return None
+        if (self.brain.actions.pending is not r.asked or r.asked.question != r.question
+                or not self._fresh(r.offered) or time.time() > r.asked.expires):
+            self._over(r)
+            return CLOSED
         t = tidy(text.replace("’", "'"))
         runner, clear = self.brain.actions, bool(_SAVE.fullmatch(t))
-        if clear or confirm_reply(text) == "yes":
+        # "Save the signed copy" can reach here directly, before runner.answer_pending.
+        if not quick_ask.may_agree(r.asked):
+            return self.ANSWER_IN_BOX
+        if clear and runner._message_blocked(r.asked):
+            return runner._refuse_message(r.asked)
+        if clear or confirm_reply(text, asked=r.asked.question) == "yes":
+            if not clear and not _YES.fullmatch(t):
+                return r.asked.question
             last = shown(self.brain.history.last()) if self.brain.history else ""
-            mine = last in (PRESS, shown(runner.pending.question))
+            mine = bool(r.asked.quick_id) or last in (PRESS, shown(runner.pending.question))
             if self._may_say_yes(r) and (clear or mine):
+                r.approved = True
                 if not clear:
                     return None  # an ordinary yes (runner.answer_pending)
                 runner.pending = None
@@ -541,6 +717,8 @@ class SignIt:
             runner.pending.expires = time.time() + ASKS  # it goes on waiting, for them
             self._later(r)
             return PRESS if not self._may_say_yes(r) else runner.pending.question  # he has said something else since, and the yes may be to that
+        if self._voice() is False:
+            return NOT_YOU
         t = re.sub(r"[,.]", "", t)
         try:
             if m := _MOVE.fullmatch(t):
@@ -568,7 +746,9 @@ class SignIt:
                 if a.spot and a.page is None:
                     a.page = r.place["page"] + 1
                 done, _ = self.work({"job": "find", "page": a.page, "hint": a.hint, "spot": a.spot}, [r.data])
-                return self._offer(self._again(r, places=done["places"], at=0, where=[], note=done["note"]))
+                moved = self._again(r, places=done["places"], at=0, where=[], note=done["note"])
+                self._over(r)
+                return self._choose(moved)
         except ActionError as e:
             self.brain.actions.pending = None
             self.let_go()
@@ -577,57 +757,110 @@ class SignIt:
 
     @staticmethod
     def _again(r: Ready, **changed) -> Ready:
-        return Ready(**{**{k: getattr(r, k) for k in ("path", "data", "signature", "source", "places", "at", "where", "size", "pages", "note", "more", "sure")}, **changed})
+        return Ready(**{**{k: getattr(r, k) for k in ("path", "data", "original", "signature", "source", "places", "at", "where", "size", "pages", "note", "more", "sure")}, **changed})
 
     # ---------- the yes ----------
     def _save(self, r: Ready) -> str:
         with self._lock:
-            mine = self.ready is r and self._in_front(r)
+            mine = (self.ready is r and r.approved and self._in_front(r)
+                    and time.time() <= min(r.until, r.asked.expires) and self._fresh(r.offered)
+                    and self.brain.actions.pending is None and r.asked.question == r.question
+                    and _digest(r.signed) == r.preview_digest)
+            if not mine:
+                self._over(r)
+                raise ActionError(CLOSED)
+            copy = replace(r)
             self.let_go()
-        if not mine:
-            raise ActionError(CLOSED)
+            return self._commit(copy)
+
+    def _commit(self, r: Ready) -> str:
         if not self._may_say_yes(r):
             raise ActionError(f"{PRESS} Ask me to sign it again first.")
         if self._source() != r.source:
             raise ActionError(f"{ONLY_YOU} Ask me again from the same place.")
         if _digest(self._signature()) != r.signature:
             raise ActionError("Your signature has changed since I showed you the page. Nothing is saved. Ask me again.")
-        if self._read(r.path) != r.data:
-            raise ActionError(f"{r.path.name} has changed since I showed it to you. Nothing is saved. Ask me again and I'll take it as it is now.")
+        if self._read(r.path) != (r.data, r.original):
+            raise ActionError(f"{unkept(r.path.name)} has changed since I showed it to you. Nothing is saved. Ask me again and I'll take it as it is now.")
+        if self._source() != r.source:
+            raise ActionError(f"{ONLY_YOU} Ask me again from the same place.")
         stem = r.path.stem if re.search(r" signed(?: \(\d+\))?$", r.path.stem) else f"{r.path.stem} signed"
-        to = self._written(r.path.parent, safe_name(f"{re.sub(r' \(\d+\)$', '', stem)}.pdf"), r.signed)
+        name = safe_name(f"{re.sub(r' \(\d+\)$', '', stem)}.pdf")
+        try:
+            with downloads_fs.guard(r.path.parent, r.original[0]):
+                to = self._written(r, name)
+        except OSError:
+            raise ActionError("I couldn't check the folder. I'm not sure the copy was saved. Check before trying again.") from None
         from .file_jobs import _Job
 
         left = " I signed one place, and left the others." if len(r.places) > 1 else ""
         then = " Have a look at it, then ask me for the rest." if r.more and not r.more.lower().startswith(("date", "save", "open", "show")) else ""
         date = " The date is still yours to write." if r.more.lower().startswith("date") else ""
         opens = r.more.lower().startswith(("open", "show"))
-        return self.brain.file_jobs._made([to], f"put your signature on a copy of {r.path.name}", _Job("sign", opens=opens and not r.source),
-                                          f"Saved as {to.name}, beside the original, which is as it was.{left}{date}{then}")
+        saved = f"Saved as {unkept(to.name)}, beside the original, which is as it was.{left}{date}{then}"
+        try:
+            undo = {"do": "signed_copy", "path": str(to), "stamp": downloads_fs.stamp(to), "digest": r.preview_digest}
+            return self.brain.file_jobs._made([to], "put your signature on a PDF copy", _Job("sign", opens=opens and not r.source),
+                                              saved, edit=undo)
+        except Exception:
+            # Publication already succeeded. Don't retry or log a private path.
+            return saved + " I couldn't finish checking it. Please look in the folder."
 
-    @staticmethod
-    def _written(folder: Path, name: str, data: bytes) -> Path:
+    def _written(self, r: Ready, name: str) -> Path:
         from .file_work import CantDo, publish
 
-        part = None
+        folder, part, identity = r.path.parent, None, None
+        uncertain = "I'm not sure whether the signed copy was saved. Check the folder before trying again."
+
+        def ours(path):
+            try:
+                st = path.lstat()
+                return identity == (st.st_dev, st.st_ino)
+            except OSError:
+                return False
+
+        def unchanged():
+            return (self._read(r.path) == (r.data, r.original) and _digest(self._signature()) == r.signature
+                    and self._source() == r.source)
+
         try:
-            with tempfile.NamedTemporaryFile(dir=folder, prefix=".jarvis-", suffix=".pdf", delete=False) as f:
+            with tempfile.NamedTemporaryFile(dir=folder, prefix=".jarvis-", suffix=".tmp", delete=False) as f:
                 part = Path(f.name)
-                f.write(data)
+                st = os.fstat(f.fileno())
+                identity = (st.st_dev, st.st_ino)
+                f.write(r.signed)
+                f.flush()
+                os.fsync(f.fileno())
             for _ in range(5):  # somebody may take the name in between
                 to = _free(folder, name)
+                if not unchanged() or not ours(part):
+                    raise ActionError("Something changed while I was saving. Nothing is signed.")
                 try:
                     publish(part, to)
-                    return to
                 except CantDo:
                     continue
+                except OSError:
+                    # A lost reply can follow a successful rename or link. Never retry it.
+                    raise ActionError(uncertain) from None
+                if not ours(to):
+                    raise ActionError(uncertain)
+                try:
+                    if unchanged() and to.read_bytes() == r.signed:
+                        return to
+                except (ActionError, OSError):
+                    pass
+                # Withdraw only our own unfinished output, never a replacement.
+                if not ours(to):
+                    raise ActionError(uncertain)
+                to.unlink()
+                raise ActionError("Something changed while I was saving. I took the copy back.")
             raise ActionError("I couldn't find a free name for the copy. Nothing is saved.")
         except PermissionError:
-            raise ActionError(f"I'm not allowed to save anything in {folder.name}. Move the PDF to your Documents and ask me again.") from None
+            raise ActionError(f"I'm not allowed to save anything in {unkept(folder.name)}. Move the PDF to your Documents and ask me again.") from None
         except OSError as e:
             raise ActionError("The disk is full, so nothing is saved." if e.errno == 28 else "I couldn't save the copy.") from None
         finally:
-            if part:
+            if part and ours(part):
                 part.unlink(missing_ok=True)
 
     def _leave(self, r: Ready) -> str:
@@ -642,7 +875,12 @@ class SignIt:
     def let_go(self):
         """The copy that waited, its pictures and its card."""
         with self._lock:
-            self.ready = None
+            r, self.ready = self.ready, None
+            if r:
+                if self.brain.actions.pending is r.asked:
+                    self.brain.actions.pending = None
+                # Timers and stale buttons may keep references to this object.
+                r.signed, r.pictures, r.data = b"", (), b""
             stage = getattr(self.brain, "stage", None)
             if stage and hasattr(stage, "forget_card") and any(c.get("key") == CARD for c in getattr(stage, "cards", [])):
                 stage.forget_card(CARD)
@@ -657,12 +895,14 @@ def serve(request, hud):
     it = getattr(hud.brain, "sign_it", None)
     r = it.ready if it else None
     query = parse_qs(urlsplit(request.path).query)
-    if not r or r.source or query.get("key") != [r.key] or hud.lock.up or hud.bus.show_number != request.show_number or hud.bus.showcase \
+    if not r or r.source or not it._can_show() or it.brain.actions.pending is not r.asked or time.time() > r.asked.expires \
+            or query.get("key") != [r.key] or hud.lock.up or hud.bus.show_number != request.show_number or hud.bus.showcase \
             or "card" not in hud.stage.open or (hud.stage.card or {}).get("preview") != r.key:
         return request._send(404, b"")
+    result = request._send(200, r.pictures[1 if "near" in query else 0], "image/jpeg", Cross_Origin_Resource_Policy="same-origin")
     if "near" not in query:
         r.seen = True
-    return request._send(200, r.pictures[1 if "near" in query else 0], "image/jpeg", Cross_Origin_Resource_Policy="same-origin")
+    return result
 
 
 def make_sign_it(cfg, brain) -> SignIt | None:

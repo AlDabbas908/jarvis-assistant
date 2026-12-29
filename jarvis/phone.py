@@ -42,6 +42,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from .request_words import after_preface
 from . import phone_places
 from .holo_table import angle
 from .hud import STATIC, TYPES, PageServer
@@ -49,7 +50,7 @@ from .personality import normalize
 from . import phone_share
 from .phone_alerts import PhoneAlerts
 from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind, supports
-from .phone_outbox import Outbox
+from .phone_outbox import Answer, Outbox, page_reply, shown
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
 from .phone_files import PhoneFiles
 from .phone_watch import FILE as WATCH_SHORTCUT, NAME as WATCH_NAME, Watch
@@ -86,10 +87,10 @@ _CONNECT = re.compile(rf"(?:please )?(?:connect|pair|link|add|set up|hook up)(?:
                       rf"(?:(?:connect|pair|link|set up|hook up)|(?:connecting|pairing|linking|setting up)) {_MY}?{_PHONE}(?: (?:to|with) (?:you|yourself|jarvis))?(?: for me)?(?: please)?|"
                       rf"(?:(?:please|can you|could you|help me(?: to)?|how do i) )*(?:set up|connect|link) (?:my )?tailscale(?: (?:on|with|to|for) {_MY}?{_PHONE})?(?: for me)?(?: please)?")
 _TROUBLE = re.compile(rf"(?:(?:help|please|why|how come|still) )*(?:(?:my |the )?{_PHONE} (?:still )?"
-                      rf"(?:won't|wont|will not|can't|cant|cannot|doesn't|doesnt|does not|fails to|isn't|is not) (?:connect|connecting|pair|pairing|reach you)|"
+                      rf"(?:won't|wont|will not|can't|cant|cannot|doesn't|doesnt|does not|fails to|isn't|is not) (?:connect|connecting|pair|pairing|reach (?:you|jarvis))|"
                       rf"(?:i (?:can't|cant|cannot)|i'm having trouble) (?:connect|connecting|pair|pairing) (?:my |the )?{_PHONE}|"
                       rf"(?:won't|doesn't|can't) my {_PHONE} (?:connect|pair)|(?:fix|troubleshoot|check) (?:my |the )?{_PHONE} connection)"
-                      rf"(?: to (?:you|jarvis))?(?: again| please)?")
+                      rf"(?: to (?:you|jarvis))?(?: again| please| for some reason)?")
 _DISCONNECT = re.compile(rf"(?:please )?(?:disconnect|unpair|unlink|forget|remove|block|lock out|kick (?:off|out)) (?:my |the |all |every |all my |my old |my lost )*{_PHONE}s?(?: please)?|"
                          rf"(?:please )?(?:disconnect|unpair|unlink|lock out) (?:my )?{_PHONE} and (?:my )?{_PHONE}(?: please)?|"
                          rf"(?:i(?:'ve| have)? lost|someone (?:stole|has|took)) my {_PHONE}|my {_PHONE} (?:was|got|is|has been|'s been) (?:stolen|lost)")
@@ -391,6 +392,7 @@ class Phone:
         self.files = PhoneFiles(self)
         self.signing = None  # keeps the signature drawn on the page (sign_it.py), set by the brain
         self.outbox = Outbox(self)
+        self.pending = lambda: None
         self._load()
 
     # ---------- what is kept ----------
@@ -414,16 +416,21 @@ class Phone:
     def handle(self, text: str, confirm=None) -> str | None:
         """What to say to "connect my phone", "disconnect my phone" or "is my phone connected?". None if it is none of these."""
         t = normalize(text.replace("’", "'"))
-        trouble = _TROUBLE.fullmatch(t)
+        trouble = _TROUBLE.fullmatch(after_preface(t))
         if _CONNECT.fullmatch(t) or trouble:
             return self.connect(meant(t) or "phone", confirm=confirm, trouble=bool(trouble))
         if t in ("check again", "check it again") and self._checking and self.stage and (self.stage.card or {}).get("key") == "phone":
             what, until = self._checking
             if self.clock() < until:
                 return self.connect(what, confirm=confirm, trouble=True)
-        if t == "how does my phone outbox work":
+        if t == "what if my phone loses connection":
+            return ("I'll keep trying with the same request number. Tap Cancel to stop retries. "
+                    "Keep the page open for photos and recordings. If I asked a question, answer it live.")
+        if re.fullmatch(r"(?:(?:please|can you|could you|would you) )*(?:how does (?:my |the )?phone out ?box work|"
+                        r"(?:what(?:'s| is)|explain|tell me about) (?:my |the )?phone out ?box|"
+                        r"(?:my |the )?phone out ?box how does (?:it|that) work)(?: please)?", after_preface(t)):
             return ("Open my paired page once online. When the computer is off, type there. It waits on that phone until I'm back. "
-                    "Tap Delete to drop it. I ask again for actions and after ten minutes.")
+                    "Tap Cancel to drop it. I ask again for actions and after ten minutes.")
         if _DISCONNECT.fullmatch(t):
             return self.disconnect("" if meant(t) == "phone" and re.search(r"\b(?:all|every)\b", t) else meant(t))
         if _STATUS.fullmatch(t):
@@ -510,6 +517,9 @@ class Phone:
             left = _listed(self.phones)
             if self.host:
                 self._save()
+        if self.signing:
+            for device in out:
+                self.signing.away(device["key"])
         if self.follow:
             self.follow.look()  # he can't be on a phone that is locked out
         self.stir()
@@ -614,6 +624,8 @@ class Phone:
 
     def shut(self, mark: str):
         self._shut.add(mark)
+        if self.signing:
+            self.signing.away(mark)
         self.stir()  # what still waits for it can go
 
     def stir(self):
@@ -649,10 +661,14 @@ class Phone:
                 self.seen[mark] = self.clock()
                 self._open[mark] -= 1
 
-    def _to_show(self, card: dict | None) -> dict | None:
+    def _to_show(self, card: dict | None, *, fresh=False) -> dict | None:
         """What a phone is given of something on the display."""
-        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing") or card.get("key") in (
-                "phone", "remote", "compare_documents", "recording_notes", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
+        # A scan needs a preview before the phone user can approve saving it.
+        # Never pass it along to a page following the display later.
+        if card and card.get("private") and "about" in card and not (fresh and card.get("kind") == "scanned"):
+            return None
+        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing", "went_wrong", "reusable_texts") or card.get("key") in (
+                "phone", "remote", "compare_documents", "recording_notes", "video-captions", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
@@ -688,7 +704,12 @@ class Phone:
             with self._lock:
                 self._n += 1
                 line = {"n": self._n, "who": kind, "text": str(data.get("text") or data.get("said") or data.get("message") or ""), "at": self.clock()}
-                self.said = [*self.said, line][-40:]
+                if kind == "him" and (number := shown(self.pending(), data.get("as_asked", line["text"]))):
+                    line["question"] = number
+                # An unkept reply belongs to this turn, never to another page’s catch-up history.
+                saved = {**line, "text": data["log_text"]} if "log_text" in data else line
+                if saved is not line or not data.get("private"):
+                    self.said = [*self.said, saved][-40:]
             self.stir()
             if now is not None:
                 now.put({"said": line})
@@ -714,7 +735,7 @@ class Phone:
         elif now is not None and event == "state":
             now.put({"state": data.get("state", ""), **({"stop": True} if data.get("stop") else {})})  # stop: a tap would end it
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = "", shared: tuple[Path, bool] | None = None):
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = "", shared: tuple[Path, bool] | None = None, signing_key: str | None = None, question=""):
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
         page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
         table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
@@ -758,6 +779,7 @@ class Phone:
                 self._solid = (before or {}).get("key"), {k: (before or {}).get(k) for k in ("apart", "part", "order")}
                 self.speaker.message_turn = (self._page(mark), came)
                 self.speaker.page_mark = mark if page else ""
+                self.speaker.signing_key = signing_key
                 self.speaker.requested_at = came  # a queued answer may predate the question
                 self.speaker.page = page
                 self.speaker.new_turn(wanted and not (self.lessons and self.lessons.quiet()), ahead, driving, plays, two, wrist)
@@ -799,13 +821,15 @@ class Phone:
                         shared_check.set(still_here)
                         shared_file.set(shared[0])  # local to this one turn's thread
                         phone_share.as_link.set(shared[1])
+                    if page:
+                        page_reply.set((question, allowed))
                     self.answer(text, None if sound is None else np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768)
                     if plays and self.episodes and (its_own := self.episodes.go_on()):
                         out.put({"episode": its_own})
                     if self.photos and self.photos.marks and not live:
                         out.put({"marks": self.photos.marks})
                     card = self.stage.card if self.stage else None
-                    if card and card is not before and card.get("kind") != "board" and not (card.get("kind") == "model" and card.get("sketch")) and (new := self._to_show(card)):
+                    if card and card is not before and card.get("kind") != "board" and not (card.get("kind") == "model" and card.get("sketch")) and (new := self._to_show(card, fresh=True)):
                         out.put({"card": new})
                 except Exception as e:  # main has said what it could
                     print(f"[error] phone: {e.__class__.__name__}: {e}")
@@ -842,6 +866,8 @@ class Phone:
                     yield b'{"done": true}\n'
                     return
                 yield json.dumps(line).encode("utf-8") + b"\n"
+                if self.signing and (key := (line.get("card") or {}).get("signing")) and allowed():
+                    self.signing.delivered(mark, key)
         except GeneratorExit:  # closed, as it hung up. His voice may be for another request by now
             hung_up.set()
             if self._now is out:
@@ -1039,6 +1065,10 @@ class Phone:
                 if not 0 <= length <= most:
                     self.close_connection = True
                     return self._json({"error": "too long"}, 413)
+                # Older live pages have no request number. Pin them to what was
+                # pending before the body arrived, never to a later question.
+                before = phone.pending() if urlsplit(self.path).path in ("/api/say", "/api/outbox") else None
+                legacy = before, before.question if before else ""
                 began = time.monotonic()
                 body = self.rfile.read(length)  # before any answer: Windows drops the connection otherwise
                 sent_s = time.monotonic() - began
@@ -1077,6 +1107,16 @@ class Phone:
                     return self._json(phone.button.press(text, mark, allowed))
                 if not self._known():
                     return self._json({"error": "not connected"}, 401)
+                if path == "/api/piece":
+                    try:
+                        offset = int(self.headers.get("X-Offset", ""))
+                    except ValueError:
+                        offset = -1
+                    if not sound or len(body) != length:
+                        return self._json({"error": "incomplete piece"}, 400)
+                    limit = MOST_PHOTO if phone.photos or phone.sketches else MOST_SOUND
+                    status, data = phone.outbox.piece(_print_of(self._key()), self.headers.get("X-Request"), offset, body, limit)
+                    return self._json(data, status)
                 if path == "/api/lesson":
                     if not phone.lessons or sent.get("do") == "start" and not phone.can_start_lesson():
                         return self._json({"error": "Lesson notes aren't available right now."}, 409)
@@ -1136,16 +1176,30 @@ class Phone:
                     return self._json(phone.scan.begin(sent) if phone.scan else {"error": "not found"}, 200 if phone.scan else 404)
                 if path == "/api/look":
                     return self._look(sent)
-                queued = path == "/api/outbox"
-                if queued:
-                    if sound or any(k in sent for k in ("photo", "sound", "sketch", "live")):
-                        return self._json({"error": "text only"}, 400)
-                    reply = phone.outbox.accept(_print_of(self._key()), sent, MOST_TEXT)
-                    if reply:
-                        status, data = reply
-                        return self._json(data, status)
-                elif path != "/api/say":
+                if path not in ("/api/say", "/api/outbox"):
                     return self._json({"error": "not found"}, 404)
+                queued = path == "/api/outbox"
+                if queued and (sound or any(k in sent for k in ("photo", "sound", "sketch", "live", "upload"))):
+                    return self._json({"error": "text only"}, 400)
+                mark, request = _print_of(self._key()), sent
+                resume = "after" in request
+                upload = ""
+                if resume:
+                    token, after = request.get("id"), request["after"]
+                    if reply := phone.outbox.replay(mark, token, after):
+                        return self._replay(reply, token, after)
+                    if "upload" in request:
+                        upload = request["upload"]
+                        body = phone.outbox.upload(mark, token, upload)
+                        if body is None:
+                            return self._json({"id": token, "restart": True}, 409)
+                        sound = request.get("format") == "audio"
+                        try:
+                            sent = {} if sound else json.loads(body)
+                        except ValueError:
+                            sent = None
+                        if not isinstance(sent, dict) or not sound and not (sent.get("photo") and (phone.photos or phone.sketches and sent.get("sketch"))):
+                            return self._json({"error": "not understood"}, 400)
                 text = None if sound else str(sent.get("text", "")).strip()[:MOST_TEXT]
                 photos, sketch = [], not sound and bool(sent.get("sketch")) and phone.sketches is not None
                 if not sound and sent.get("photo") and (sketch or phone.photos):  # with one, a recording comes in the JSON too
@@ -1161,9 +1215,25 @@ class Phone:
                     return self._json({"error": "nothing to say"}, 400)
                 phone.in_use(self._key())
                 on = re.fullmatch(r"([0-9a-f]{12})@(\d{1,5}(?:\.\d{1,3})?)", self.headers.get("X-Episode", ""))
+                question = legacy if not queued or sent.get("waiting") is False else ""  # what waited on the phone answers nothing
+                if resume:
+                    question = request.get("question", "") if request.get("waiting") is False else ""
                 lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photos=photos, page=True, live=len(photos) == 1 and sent.get("live") is True and phone.vision is not None,
                                    table=self.headers.get("X-Table"), sketch=sketch, sent_s=sent_s,
-                                   plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on", mark=_print_of(self._key()))
+                                   signing_key=self.headers.get("X-Signing"), plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on", mark=mark,
+                                   question=question)
+                if queued or resume:
+                    item = dict(request, text="Media") if upload else request
+                    if reply := phone.outbox.accept(mark, item, MOST_TEXT, resume=resume, media=upload):
+                        if resume:
+                            return self._replay(reply, token, after)
+                        status, data = reply
+                        return self._json(data, status)
+                    if resume:
+                        # Drain the producer independently, even if the first response byte is lost.
+                        answer = phone.outbox.answers[mark, token]
+                        threading.Thread(target=answer.record, args=(lines,), name="phone answer", daemon=True).start()
+                        return self._replay(answer, token, after)
                 # Start an accepted turn even if writing the very first byte back fails.
                 first = next(lines) if queued else None
                 try:
@@ -1174,6 +1244,16 @@ class Phone:
                     lines.close()
                     return
                 self._pass_on(lines)  # if it hangs up, what was asked is still done, and the answer kept for when it is back
+
+            def _replay(self, reply, token, after):
+                if not isinstance(reply, Answer):
+                    status, data = reply
+                    return self._json(dict(data, id=token), status)
+                try:
+                    self._head(200, "application/x-ndjson; charset=utf-8", None)
+                    self._pass_on(reply.read(after, self._known))
+                except OSError:
+                    pass  # the page will come back with the last complete number
 
             def _pass_on(self, lines):
                 try:
@@ -1292,6 +1372,7 @@ def make_phone(cfg, tailscale: Tailscale | None = None) -> Phone | None:
     workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
     phone = Phone(workspace / ".jarvis_phone.json", cfg.raw.get("user_name", "sir"),
                   cfg.raw.get("assistant_name", "Jarvis"), tailscale, places_path=phone_places.local_record(workspace))
+    phone.outbox.minutes = max(5, min(60, int(p.get("answer_minutes", 30))))
     phone.share.limit = max(0, int(p.get("share_mb", phone_share.DEFAULT_MB))) * 1_000_000
     phone.places.enabled = bool(p.get("places", True))
     phone.alerts.words = bool(p.get("alert_text", True))

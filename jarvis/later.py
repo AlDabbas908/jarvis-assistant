@@ -530,8 +530,11 @@ class Later:
             if self.runner._locked():
                 raise NotSent("The Mac is locked.", again=False)
             try:
-                through._same_apple_contact(through.as_person(item.person))
-                return through.imessage.send(item.person["phone"], item.text, ready=lambda: not self.runner._locked())
+                person = through.as_person(item.person)
+                found = through.contacts.apple(person.name)
+                through._same_apple_contact(person)
+                return through.imessage.send(person.phone, item.text, ready=lambda: (
+                    not self.runner._locked() and through.contacts.apple(person.name) == found))
             except ActionError as exc:
                 raise NotSent(str(exc), again=False) from exc
         if through is None or through.whatsapp is None:

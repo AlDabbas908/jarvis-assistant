@@ -6,10 +6,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .actions.pc import ActionError
+from .excel_table import CHANGED, LIMIT, SIMPLE, Table, summary
 
 OPEN = "Put the table in front of you in the Windows desktop version of Excel and select a cell in it."
-CHANGED = "The workbook, selection or data changed. I left it alone."
-SIMPLE = "Select a plain rectangular table with unique headings and no merged cells."
 
 
 def _check(sheet):
@@ -21,8 +20,8 @@ def _range(sheet, top, left, height, width):
     return sheet.Range(sheet.Cells(top, left), sheet.Cells(top + height - 1, left + width - 1))
 
 
-def _matrix(area):
-    value = area.Value2
+def _matrix(area, field="Value2"):
+    value = getattr(area, field)
     return value if isinstance(value, tuple) else ((value,),)
 
 
@@ -31,27 +30,38 @@ def _write(area, rows):
     area.Value2 = tuple(tuple("'" + v if isinstance(v, str) else v for v in row) for row in rows)
 
 
-@dataclass(frozen=True)
-class Table:
-    book: tuple
-    sheet: str
-    top: int
-    left: int
-    rows: tuple
-    formulas: tuple
+def _region(sheet, active):
+    """CurrentRegion stops at an empty line. Check for a separate totals block
+    just beyond it, without sweeping in another table from UsedRange."""
+    area = active.CurrentRegion
+    used = sheet.UsedRange
+    top, left, width = area.Row, area.Column, area.Columns.Count
+    if width > 100 or area.CountLarge > 500000:
+        raise ActionError(SIMPLE + LIMIT)
+    end = top + area.Rows.Count
+    if used.Row + used.Rows.Count > end + 1:
+        n = min(32, used.Row + used.Rows.Count - end - 1)
+        extra = _range(sheet, end + 1, left, n, width)
+        start = end + 1
+        for i, (row, formulas) in enumerate(zip(_matrix(extra), _matrix(extra, "Formula")), start):
+            if not summary(row, formulas, i):
+                break
+            end = i + 1
+    if top >= used.Row + 2:
+        extra = _range(sheet, top - 2, left, 1, width)
+        if summary(_matrix(extra)[0], _matrix(extra, "Formula")[0], top - 2):
+            top -= 2
+    if top != area.Row or end != area.Row + area.Rows.Count:
+        return _range(sheet, top, left, end - top, width)
+    return area
 
-    def area(self, sheet, op, plan):
-        r, c = self.top, self.left
-        h, w = len(self.rows), len(self.rows[0])
-        if op == "column":
-            return _range(sheet, r, c + w, h, 1)
-        if op == "total":
-            return _range(sheet, r + h, c + plan[0], 1, 1)
-        if op in ("format", "dates"):
-            return _range(sheet, r + 1, c + plan[0], h - 1, 1)
-        if op in ("sort", "duplicates"):
-            return _range(sheet, r + 1, c, h - 1, w)
-        return _range(sheet, r, c, h, w)
+
+def _structured(sheet, area):
+    for i in range(1, sheet.ListObjects.Count + 1):
+        obj = sheet.ListObjects(i)
+        if obj.Range.Address == area.Address and obj.ShowHeaders:
+            return obj.Name, obj.TotalsRowRange.Row if obj.ShowTotals else 0
+    return "", 0
 
 
 @dataclass
@@ -62,6 +72,16 @@ class Copy:
     before: object = None
     after: object = None
     chart: str = ""
+
+    def area(self, sheet):
+        return _range(sheet, *self.table.bounds(self.op, self.plan))
+
+    def verify(self, sheet, original=False):
+        t = self.table
+        if t.totals:
+            sheet.Calculate()
+            area = _range(sheet, t.top, t.left, len(t.rows), len(t.heads))
+            t.verify("original" if original else self.op, _matrix(area), _matrix(area, "Formula"))
 
     def state(self, sheet, area):
         if self.op == "chart":
@@ -75,15 +95,19 @@ class Copy:
 
     def check(self, sheet):
         _check(sheet)
-        area = self.table.area(sheet, self.op, self.plan)
-        if area.MergeCells is not False or sheet.ListObjects.Count or sheet.PivotTables().Count:
-            raise ActionError(SIMPLE + " I leave Excel tables and pivot tables alone.")
+        area = self.area(sheet)
+        if area.MergeCells is not False or (sheet.ListObjects.Count and not self.table.structured) or sheet.PivotTables().Count:
+            raise ActionError(SIMPLE + " Select just one table without a pivot table.")
         if self.op in ("sort", "duplicates", "dates"):
+            if getattr(sheet, "FilterMode", False) or (getattr(sheet, "AutoFilterMode", False) and not self.table.structured):
+                raise ActionError("Clear the existing filter and show all rows first.")
             if area.HasFormula is not False or area.Hyperlinks.Count or area.EntireRow.Hidden is not False:
                 raise ActionError("I can only move visible plain values, without formulas or links.")
-        if self.op in ("sort", "duplicates") and getattr(getattr(sheet, "Comments", None), "Count", 0):
+        if self.op in ("sort", "duplicates") and any(getattr(getattr(sheet, k, None), "Count", 0) for k in ("Comments", "CommentsThreaded")):
             raise ActionError("There are comments on that sheet, and they'd end up beside the wrong rows. I left it alone.")
-        if self.op in ("sort", "duplicates") and any(getattr(getattr(area, part, None), "Color", 0) is None for part in ("Interior", "Font")):
+        if self.op in ("sort", "duplicates") and (any(getattr(getattr(area, part, None), "Color", 0) is None for part in ("Interior", "Font"))
+                or getattr(getattr(area, "Interior", None), "ColorIndex", -4142) != -4142
+                or getattr(getattr(area, "Font", None), "ColorIndex", -4105) != -4105):
             raise ActionError("Some of those rows are coloured by hand, and the colours wouldn't move with them. I left it alone.")
         if self.op == "filter" and (sheet.AutoFilterMode or area.EntireRow.Hidden is not False):
             raise ActionError("Clear the existing filter and show all rows first.")
@@ -91,10 +115,11 @@ class Copy:
             raise ActionError("There's something where that would go. I won't write over it.")
         if self.op in ("format", "dates") and area.NumberFormat is None:
             raise ActionError("That column has mixed formats. I left it alone.")
+        self.verify(sheet, original=True)
         self.before = self.state(sheet, area)
 
     def apply(self, sheet):
-        area = self.table.area(sheet, self.op, self.plan)
+        area = self.area(sheet)
         p = self.plan
         if self.op == "chart":
             chart = sheet.ChartObjects().Add(area.Left + area.Width + 15, area.Top, 420, 260)
@@ -109,7 +134,7 @@ class Copy:
             area.FormulaR1C1 = p[1]
         elif self.op == "column":
             area.Cells(1, 1).Value2 = p[2]
-            data = _range(sheet, self.table.top + 1, self.table.left + p[0], len(self.table.rows) - 1, 1)
+            data = _range(sheet, self.table.first, self.table.left + p[0], len(self.table.data), 1)
             data.FormulaR1C1 = p[1]
         else:
             rows = p[1]
@@ -123,7 +148,7 @@ class Copy:
         self.after = self.state(sheet, area)
 
     def restore(self, sheet):
-        area = self.table.area(sheet, self.op, self.plan)
+        area = self.area(sheet)
         if self.op == "chart":
             if self.chart:
                 sheet.ChartObjects(self.chart).Delete()
@@ -133,7 +158,7 @@ class Copy:
         elif self.op in ("column", "total"):
             area.ClearContents()
         else:
-            rows = self.table.rows[1:]
+            rows = self.table.records[1:]
             if self.op in ("dates", "format"):
                 area.NumberFormat = self.before[1]
                 rows = tuple((row[self.plan[0]],) for row in rows)
@@ -201,18 +226,14 @@ class Excel:
             _check(sheet)
             if sheet.Visible != -1:
                 raise ActionError("There are hidden sheets. Choose one visible sheet instead.")
-            area = sheet.UsedRange if many else app.ActiveCell.CurrentRegion
+            area = sheet.UsedRange if many else _region(sheet, app.ActiveCell)
             if area.Rows.Count < 2 or area.Columns.Count > 100 or area.CountLarge > 500000 or area.MergeCells is not False:
-                raise ActionError(SIMPLE + " I can check up to 500,000 cells in 100 columns.")
-            rows = _matrix(area)
-            if any(type(v) is int and -2146826300 <= v <= -2146826200 for row in rows for v in row):
-                raise ActionError("There's an Excel error in the table. Fix it before I calculate with those values.")
-            heads = rows[0]
-            if not all(isinstance(v, str) and 0 < len(v.strip()) <= 100 for v in heads) or len(set(h.casefold() for h in heads)) != len(heads):
-                raise ActionError(SIMPLE)
-            if out and out[0].rows[0] != heads:
+                raise ActionError(SIMPLE + LIMIT)
+            table = Table(self.key(app, book), sheet.Name, area.Row, area.Column, _matrix(area), _matrix(area, "Formula"),
+                          *_structured(sheet, area))
+            if out and out[0].heads != table.heads:
                 raise ActionError("Choose one sheet. The headings don't match across sheets.")
-            out.append(Table(self.key(app, book), sheet.Name, area.Row, area.Column, rows, area.Formula))
+            out.append(table)
         return out
 
     def read(self, many):
@@ -231,6 +252,8 @@ class Excel:
                 for c in copies:
                     started.append(c)
                     c.apply(book.Worksheets(c.table.sheet))
+                for c in copies:
+                    c.verify(book.Worksheets(c.table.sheet))
             except Exception as e:
                 incomplete = False
                 for c in reversed(started):
@@ -238,9 +261,15 @@ class Excel:
                         c.restore(book.Worksheets(c.table.sheet))
                     except Exception:
                         incomplete = True
+                for c in started:
+                    try:
+                        c.verify(book.Worksheets(c.table.sheet), original=True)
+                    except Exception:
+                        incomplete = True
                 if incomplete:
                     raise ActionError("Excel couldn't restore every sheet. Check the workbook before saving.") from e
-                raise ActionError("Excel couldn't do that. I put the table back.") from e
+                why = str(e) if isinstance(e, ActionError) else "Excel couldn't do that."
+                raise ActionError(why + " I put the table back.") from e
             ticket = uuid.uuid4().hex
             self.copies[ticket] = copies
             return ticket
@@ -253,9 +282,12 @@ class Excel:
             for c in copies:
                 sheet = book.Worksheets(c.table.sheet)
                 _check(sheet)
-                if c.after != c.state(sheet, c.table.area(sheet, c.op, c.plan)):
+                if c.after != c.state(sheet, c.area(sheet)):
                     raise ActionError(CHANGED)
             for c in reversed(copies):
                 c.restore(book.Worksheets(c.table.sheet))
+            for c in copies:
+                if c.table.totals:
+                    book.Worksheets(c.table.sheet).Calculate()
             del self.copies[ticket]
         return "I've put Excel back as it was."

@@ -9,6 +9,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from .request_words import after_preface
 from .actions.yes_no import confirm_reply
 from .secrets_out import without_secrets
 from .codex_backend import CodexError
@@ -16,7 +17,7 @@ from .codex_server import ServerDown
 from .personality import normalize
 from .pictures import Picture, Up, prepare, unfit
 from .rewind_eyes import pictures_folder
-from .services import CLAUDE
+from .services import CHATGPT, CLAUDE
 from .whiteboard import wants_drawing
 
 NEED = "Drawing pictures needs the Codex app server signed in with ChatGPT. Claude alone can't draw them here."
@@ -106,7 +107,7 @@ class Drawings:
 
     def handle(self, text):
         b = self.brain
-        t = re.sub(r"^(?:(?:can you|could you|now|please|and|just) )+| please$", "", normalize(text))
+        t = re.sub(r"^(?:(?:can you|could you|now|please|and|just) )+| please$", "", normalize(after_preface(text)))
         if not t or _BOARD.search(t) or t in ("draw it", "draw that", "draw something", "draw a card", "draw the curtains"):
             return None
         if re.match(r"draw (?:up |money |cash |a card |(?:the )?(?:curtains|blinds)\b)|make it (?:louder|quieter|silent|fullscreen)$", t):
@@ -149,9 +150,15 @@ class Drawings:
             self.start(lambda: self.draw(client, brief, previous))
             return "I'm drawing it. I'll put it on my display when it's ready."
 
+        cost = ""
+        if b.services.pacing.active(CHATGPT):
+            b.services.refresh([CHATGPT])
+            cost = b.services.pacing.warning(CHATGPT, "picture")
         if used is None or used > 80:
             reason = "I couldn't check your ChatGPT usage." if used is None else f"You've used {used:g}% of your ChatGPT plan."
-            return self._confirm(f"{reason} Draw one picture anyway?", go)
+            return self._confirm(f"{reason} {cost} Draw one picture anyway?".replace("  ", " "), go)
+        if cost:
+            return self._confirm(f"{cost} Draw one picture?", go)
         return go()
 
     def start(self, job):
@@ -160,7 +167,8 @@ class Drawings:
     def draw(self, client, brief, previous):
         b = self.brain
         try:
-            png, (data, size) = generate(client, b.cfg.routes[b.actions_route].model, brief, previous)
+            with b.services.pacing.measure([CHATGPT], "picture", b.services.refresh), b.services.pacing.using(CHATGPT):
+                png, (data, size) = generate(client, b.cfg.routes[b.actions_route].model, brief, previous)
             card = Up("Your drawing", "pictures", [Picture("", "Original illustration", "Made with ChatGPT", data=data, size=size)], 0)
             self.png, self.card, self.brief, self.saved = png, card, brief, None
             self.turn = b.deeds.turn

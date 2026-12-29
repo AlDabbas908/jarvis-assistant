@@ -286,3 +286,11 @@ def test_a_folder_gone_for_a_moment_keeps_its_rule(desk, monkeypatch):
     step(r)
     step(r, 61)
     assert not r.rules
+
+
+def test_a_yes_already_waiting_cannot_start_moving_downloads(desk):
+    b, r, _, _ = desk
+    b.instant(MOVE)
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert not r.rules

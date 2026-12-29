@@ -119,7 +119,12 @@ def found(done: list, missed: list) -> str:
     for a, said in done:
         from ..conversation import hidden
 
-        said = "(read out to the user; what it says isn't for you)" if a.tool in PRIVATE else framed((hidden(said) if a.tool == "own_job" else said)[:MOST_FOUND])
+        if a.tool in PRIVATE:
+            said = "(read out to the user; what it says isn't for you)"
+        elif a.tool.startswith("email_"):
+            said = hidden(framed(said))[:MOST_FOUND]  # remove unkept Gmail text before a cut can lose its closing mark
+        else:
+            said = framed((hidden(said) if a.tool == "own_job" else said)[:MOST_FOUND])
         lines.append(f"- {describe(a)}: {said}")
     lines += [f"- {describe(m.a)}: NOT DONE. {m.why}".rstrip() for m in missed if m.a is not None]
     return "\n".join(lines)

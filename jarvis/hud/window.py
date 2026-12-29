@@ -13,7 +13,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -46,6 +48,8 @@ class AppWindow:
         self.covered = covered or _covered
         self.app = app or _mac_app  # his own app on a Mac, or None
         self.url = ""
+        self.app_key = secrets.token_hex(32)
+        self._once = set()  # addresses for the Windows quick box, each good for one opening
         self.full = self.away = self.front = False  # as his page or his app last said
         self.by_app = False   # it is his own app that has it
         self._told_at = 0.0
@@ -74,6 +78,19 @@ class AppWindow:
             return True
         return self._start()
 
+    def quick_page(self, url: str) -> str:
+        """For the quick box on Windows: a WebView2 opens an address and can't add a header, so its first request brings this instead of the key."""
+        self._once.add(once := secrets.token_hex(32))
+        return f"{url}quick/index.html?once={once}"
+
+    def came_with(self, once: str) -> bool:
+        """Whether that address was given out and not used yet. It isn't good for a second time."""
+        try:
+            self._once.remove(once)
+        except KeyError:
+            return False
+        return True
+
     def raise_app(self):
         return bool((app := self.app()) and subprocess.run(["open", "-a", str(app)], capture_output=True).returncode == 0)
 
@@ -101,7 +118,10 @@ class AppWindow:
         """What his Mac app should do when it is next opened. It reads this file, as it may not be running yet."""
         file = self.folder.parent / "app_window.json"
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps({"url": self.url, "at": time.time(), "fullscreen": self.fullscreen, **what}), encoding="utf-8")
+        # Only this login may read the key. Replace even an old, world-readable file atomically.
+        with tempfile.NamedTemporaryFile(dir=file.parent, mode="w", encoding="utf-8", delete=False) as out:
+            json.dump({"url": self.url, "at": time.time(), "fullscreen": self.fullscreen, "app_key": self.app_key, **what}, out)
+        os.replace(out.name, file)
 
     def _later(self):
         """Open it once what has the screen is over. Not in the way even then: the user is on to something else."""

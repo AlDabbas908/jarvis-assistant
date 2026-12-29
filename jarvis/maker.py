@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .request_words import PDF, after_preface
 from .background import Background
 from .codex_backend import CodexError
 from .files import usual_folders
@@ -90,13 +91,13 @@ def _plain(text: str) -> str:
 
 
 _TRANSLATE = re.compile(r"translate (?:this|that|the|my|these|those) (?:whole |entire |open |selected )?"
-                        r"(?:word(?: doc(?:ument)?| file)?|docx?|document|file|pdf(?: file| document)?|pptx?|power ?point(?: presentation| file| slides)?|presentation|slides|slide deck)"
+                        rf"(?:word(?: doc(?:ument)?| file)?|docx?|document|file|{PDF}(?: file| document)?|pptx?|power ?point(?: presentation| file| slides)?|presentation|slides|slide deck)"
                         r" (?:in|to|into) (?P<language>[a-z]+)", re.I)
 
 
 def language(text: str) -> str:
     """Only a whole request about a file. 'Translate this' is still about the selection."""
-    m = _TRANSLATE.fullmatch(_plain(text))
+    m = _TRANSLATE.fullmatch(_plain(after_preface(text)))
     if not m:
         return ""
     from .between import CODES, OTHERS
@@ -332,6 +333,8 @@ class Maker(Background):
             job["source_stamp"] = source_stamp(Path(job["given"][0]))
             if not job["source_stamp"]:
                 return "Please select an ordinary local document without credentials."
+        if self.budget and (question := self.budget.ask(self, lambda: self._add(job))):
+            return question
         used = self.used()
         if used >= PLAN_LIMIT or len(names) > ASK_FILES:
             self._sure = (job, self.clock() + SURE_SECONDS)

@@ -233,7 +233,7 @@ def _say_time(now: datetime) -> str:
 
 
 def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
-                   weather: dict | None = None, now: datetime | None = None, weekend: int = 4) -> str | None:
+                   weather: dict | None = None, now: datetime | None = None, weekend: int = 4, facts_only: bool = False) -> str | None:
     """Answer simple things locally, in well under a second. None means ask ChatGPT."""
     now = now or datetime.now()
     t = normalize(text)
@@ -242,6 +242,8 @@ def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
         return pick(GREETINGS[:1], user=user)
     from . import reckon
 
+    if facts_only and reckon.by_chance(text):
+        return None
     said = reckon.answer(text, user, now, weekend) if words else None
     if said:
         return said
@@ -253,6 +255,8 @@ def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
         return f"It's {_say_time(now)}, {user}."
     if re.fullmatch(r"(what('s| is) (the )?(date|day)( today)?|what day is it( today)?|what('s| is) today('s date)?|today's date)( please)?", t):
         return f"It's {now.strftime('%A')}, the {now.day}{_suffix(now.day)} of {now.strftime('%B')}."
+    if facts_only:
+        return None
     if weather_place(text) is not None:
         return _weather_line(t, weather, user)
     if re.fullmatch(r"((how much|how's|how is|what's|what is|check) )(the |my )?battery( level| life| percentage)?"

@@ -808,3 +808,13 @@ def test_native_mac_movie_rejects_a_hidden_audio_track(world):
     world.run("record my screen for a second")
     shutil.copyfile(world.rec.files.last.path, movie)
     assert video.playable(movie)
+
+
+def test_a_yes_from_before_the_question_cannot_recycle_a_movie(saved, monkeypatch):
+    taken = []
+    monkeypatch.setattr(files, "recycle", lambda path: taken.append(path) or ["receipt"])
+    b = saved.brain
+    b.instant("delete that recording")
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert not taken

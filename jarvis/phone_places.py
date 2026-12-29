@@ -151,6 +151,7 @@ class Places:
             return remove()
 
         runner._ask(question, go, themselves=True)
+        runner.bind_message()
         pending = runner.pending
         pending.adjust = check
         return question

@@ -99,6 +99,26 @@ def _words(text: str) -> str:
     return said
 
 
+def asks_again(text: str) -> bool:
+    """A request to double-check. Never consent, even to a question taking a free-form answer."""
+    from ..personality import normalize
+
+    return bool(re.fullmatch(r"(?:please )?(?:are you (?:really )?sure(?: about that)?|is that really right|"
+                             r"(?:(?:can|could|would) you )?(?:please )?check that again)(?: please| jarvis)?", normalize(text)))
+
+
+def pending_readback(runner) -> str | None:
+    """Check the same pairing and share permissions without deciding or cancelling anything."""
+    from ..quick_ask import may_agree
+
+    if runner.last_moment.on:  # said yes to already: a doubt in the seconds before it goes stops it
+        return "Stopping it." if runner.last_moment.undo() else None
+    p = runner.pending
+    if not p or p.parked or not may_agree(p) or runner._message_blocked(p) or (p.shared_check and not p.shared_check(runner.brain)):
+        return "I can't repeat that here. Ask again on the original device."
+    return getattr(p, "whole", "") or p.question  # whole: with what the log and the planner don't get
+
+
 def _plainly(said: str, sending: bool, text: str) -> str | None:
     """"yes" or "no" if that is all that was said, in any of the usual ways."""
     t = said + " "
@@ -129,6 +149,8 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "", lightly: st
     sending: the question was about sending an email, where "close it" is not a yes.
     asked: the question, as "yes, cancel it" is a yes to "Cancel padel?" and a no to most others.
     lightly: whether "you do it" is a yes as well: "any", "yes" with a yes in front ("okay, fix it"), or "" for never (see Pending.lightly)."""
+    if asks_again(text):
+        return None
     # English confirmation must not discard a second language, a direction
     # override or the markers around somebody else's words.
     if sending and re.search(r"[^\x00-\x7f\W]|[\u202a-\u202e\u2066-\u2069\ue000-\ue003]", text):

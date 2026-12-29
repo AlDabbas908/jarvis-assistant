@@ -31,6 +31,25 @@ def showing(windows: list, screen) -> list:
     return out
 
 
+def safe_focus(spot) -> bool:
+    return spot is not None and spot.ref is not None and not spot.is_secret and not SECRET.search(spot.name or "")
+
+
+def hidden(w, leave_out, address="") -> bool:
+    """Shared by Windows and Mac. A browser must positively identify a normal page."""
+    if is_display(w.title) or SECRET.search(w.title):
+        return True
+    front = Front(w.id, w.title, w.exe)
+    if front.program in VAULTS:
+        return True
+    if w.exe in BROWSERS:
+        if not web_address(address) and not local_file(address):
+            return True
+        front.address = web_address(address)
+    told = f"{w.title} {front.program} {address}".lower()
+    return bool(front.hidden) or any(word in told for word in leave_out)
+
+
 class RewindEyes:
     def __init__(self, desktop, *, front=None, focus=None, grab=None, unlocked=None, leave_out=()):
         """desktop: windows.Desktop. The rest are Windows' own unless a test gives them. leave_out: words in a title, a program or an address."""
@@ -60,24 +79,13 @@ class RewindEyes:
         if front not in seen or any(self._hidden(w) for w in seen):
             return None
         spot = self._focus()
-        if spot is None or spot.ref is None or spot.is_secret or SECRET.search(spot.name or ""):  # its "show password" button counts too
+        if not safe_focus(spot):  # its "show password" button counts too
             return None
         return screen.full, front.title, tuple((w.id, w.title, w.rect) for w in seen)
 
     def _hidden(self, w) -> bool:
-        if is_display(w.title) or SECRET.search(w.title):  # himself: he may be showing something that isn't to be kept, or an older picture
-            return True
-        front, address = Front(w.id, w.title, w.exe), ""
-        if front.program in VAULTS:
-            return True
-        if w.exe in BROWSERS:
-            page = self.desktop.page(w)
-            address = page.address if page else ""
-            if not web_address(address) and not local_file(address):
-                return True
-            front.address = web_address(address)
-        told = f"{w.title} {front.program} {address}".lower()
-        return bool(front.hidden) or any(word in told for word in self.leave_out)
+        page = self.desktop.page(w) if w.exe in BROWSERS else None
+        return hidden(w, self.leave_out, page.address if page else "")
 
     # ---------- Windows ----------
     @staticmethod

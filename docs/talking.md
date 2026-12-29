@@ -156,11 +156,11 @@ of `notes.md`, comma separated. The notes can be about two pages long (a whole y
 
 **He learns a name from one correction.** Some mishearings look nothing like the name: "Email our Berson" for
 Abbas. Say "No, Abbas" ("I meant Abbas", "Not Berson, Abbas" or just "Abbas!" work too) and he says "Abbas. I'll know
-next time.", redoes the email, and from then on hears "our Berson" as Abbas. Abbas has to be in your notes or `contacts.md`, and
+next time.", redoes the email, and from then on hears "our Berson" as Abbas. Abbas has to be in your notes, `contacts.md` or the names heard from Mac Contacts, and
 he only learns it if it looks misheard: nobody by that name in your contacts, or it sounds like the right one.
 "No, send it to Omar" about someone else you know is just a change of mind. If he learned it wrong, say
 "No, I said Berson" the next time he changes it. It's kept in `workspace/.jarvis_heard_names.json` on your PC, needs no
-model call, and never changes what you type.
+model call, and never changes what you type. Corrections learned solely from Mac Contacts last only for this session.
 
 **"What did you hear?"** He says the words he heard and what he did with them, and shows them on his screen. "That's not what I said" does the
 same and asks what you said; the next thing you say is then done in its place. "That's not what I said, I said open Steam" does it in one go. A question he had

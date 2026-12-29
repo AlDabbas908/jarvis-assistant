@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("PIL")
 import test_plugins
-from together import DURING_WORD_REVIEW, everything, owner
+from together import DURING_WORD_REVIEW, OTHER_REQUESTS, after_a_sum, everything, outgoing_whatsapp, owner
 
 from jarvis import main as jmain
 
@@ -20,12 +20,18 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("remind me to take notes on this call at 8 tonight", "reminder"),
     ("Set up Send to Jarvis", "phone:"), ("Install Send to Jarvis on my iPad", "phone:"),
     ("sign this PDF", "sign_it"), ("set up my signature", "sign_it"), ("sign in to Toddle", "quick_command school"), ("remind me to sign the consent form at 8 tonight", "reminder"),
+    ("Put captions on this video", "video_captions"), ("Add Arabic captions to my newest video", "video_captions"),
     ("Write up this recording", "recording_notes"), ("what was said in this voice memo?", "recording_notes"),
     ("who does what from this meeting?", "recording_notes"), ("write up my newest recording", "recording_notes"),
     ("Run my Homework shortcut", "shortcuts"), ("what shortcuts do I have?", "shortcuts"), ("run Make QR code with this link", "shortcuts"),
     ("Turn on Do Not Disturb", "mac_focus"), ("study focus for an hour", "mac_focus"), ("turn my focus off", "mac_focus"),
     ("Put this in my Apple Notes", "apple_notes"), ("find my note about padel", "apple_notes"), ("add this to my Shopping note", "apple_notes"),
     ("AirDrop this to my phone", "airdrop"), ("send this to my phone", "phone_files"), ("help me focus for 25 minutes", "study"),
+    ("Send this photo to Dad", "whatsapp_file whatsapp_file: Which picture"),
+    ("Send Omar this file", "whatsapp_file whatsapp_file: Which file"),
+    ("Send Dad this picture on WhatsApp", "whatsapp_file whatsapp_file: Which picture"),
+    ("Message Mum on WhatsApp that I sent this photo to Dad", "a message"),
+    ("What's Omar's number?", "mac_contacts"), ("what's Sara's email?", "mac_contacts"), ("when is Dad's birthday?", "mac_contacts"),
     ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
     ("How much did I spend on subscriptions?", "spending"), ("How much do I spend on subscriptions?", "orders"),
     ("Show me my spending", "spending"), ("What was my biggest purchase?", "spending"), ("How much did I spend last month?", "spending"),
@@ -122,6 +128,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("stop the homework heads-ups", "headsup"), ("warn me 20 minutes before my meetings", "headsup"), ("message Abbas on WhatsApp to tell me when Omar replies", "-> pc (a message"),
     ("stop welcoming me back", "welcome_back"), ("welcome me back", "welcome_back"), ("welcome me back again", "welcome_back"),
     ("what did Ms Dina say?", "-> chat"),
+    ("Ask Omar, Sara and Dad: pizza or burgers?", "ask_group"), ("ask the boys who can come on Friday", "ask_group"),
     ("find a time for padel with Omar and Sara this week", "a time for everyone"), ("when can Omar and I play padel?", "a time for everyone"), ("message Abbas on WhatsApp to find a time for padel with Omar", "-> pc (a message"),
     ("ask Omar if he has the notes, and chase him tomorrow", "an answer from someone"), ("find out from Abbas if practice is on", "an answer from someone"), ("answer Omar for me when I'm gaming", "answering for you"), ("when I'm gaming, answer Omar", "answering for you"), ("remind me to ask Omar if he has the notes at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp to ask Omar if he has the notes", "-> pc (a message"),
@@ -174,6 +181,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
     ("record this lesson", "lesson"), ("record the last minute", "clip"), ("stop recording games", "clip"),
     ("show me what was on my screen 10 minutes ago", "rewind: I haven't"), ("keep my screen", "rewind: I'll keep"), ("keep my screen on", "quick_command keep_awake"), ("remind me in 10 minutes what was on my screen", "reminder"),
+    ("show me my screen 10 minutes ago", "rewind"), ("what was that number I saw earlier?", "rewind"), ("search my screen rewind for meadow", "rewind"),
     ("what did he just say?", "missed: I haven't"), ("catch what I miss", "missed: I'm keeping"), ("listen to this film", "missed: I'm keeping"), ("what did he say?", "->"), ("play it again", "->"), ("message Abbas on WhatsApp what did he just say", "-> pc (a message"),
     ("remind me to catch what I miss at 8 tonight", "reminder"), ("listen to my physics lesson", "lesson"),
     ("cite this page", "cite"), ("message Abbas on WhatsApp to cite this page", "-> pc (a message"), ("use APA for my citations", "cite"), ("how many words is this?", "word_count"), ("how many words are in the Quran?", "->"),
@@ -223,6 +231,21 @@ def test_a_score_during_chess_or_revision(tmp_path, monkeypatch):
     brain.quiz.questions, brain.quiz._until = [{"question": "Which way is north?"}], time.time() + 300
     assert owner(brain, "what's the score?").startswith("quiz")
     assert owner(brain, "what's my score?").startswith("quiz")
+
+
+def test_only_asking_for_a_check_gets_one(tmp_path, monkeypatch):
+    from test_quiz import q
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    after_a_sum(brain)
+    assert "42" in owner(brain, "Jarvis, are you sure?")
+    assert not owner(brain, "Really?").startswith("recheck")
+    assert owner(brain, "Ask the council whether I should change courses").startswith("-> council")
+    brain.council._ask_first("Which courses?", "")
+    assert owner(brain, "Are you sure?").startswith("-> council")
+    brain.council.pause()
+    brain.quiz.questions, brain.quiz._until = [q(1)], time.time() + 300
+    assert owner(brain, "Is that really right?").startswith("-> quiz")
 
 
 def test_what_did_i_miss_takes_the_rest_and_the_game_once(tmp_path, monkeypatch):
@@ -275,6 +298,13 @@ def test_in_the_middle_of_a_debate(tmp_path, monkeypatch, said, whose):
     brain.debate.turns, brain.debate._last = [("Zoos are cruel", "Then who would save the oryx?")], time.time()
     brain.history.append(brain.debate.turns[0])
     assert owner(brain, said).startswith(whose)
+
+
+def test_check_in_a_debate_belongs_to_the_debate(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    brain.debate.turns, brain.debate._last = [("Trains are faster", "What about the stops?")], time.time()
+    brain.history.append(brain.debate.turns[0])
+    assert owner(brain, "Check that again").startswith("-> debate")
 
 
 @pytest.mark.parametrize("said, whose", [
@@ -723,3 +753,195 @@ def test_which_words_belong_to_another_way(tmp_path, monkeypatch, said, whose):
     if "another way" not in whose:
         assert "(another way)" not in got
     assert not [c for c in did.calls if c[0] == "whatsapp"]
+
+
+@pytest.mark.parametrize("said,expected", [
+    ("find a time for padel with Omar and Sara", "a time for everyone"),
+    ("Plan my trip to Aqaba with Mum and Dad in January for two nights", "friend_plan"),
+    ("Start a geography group project with Omar and Sara, due 20 November", "group_projects"),
+    ("split the bill between me and Omar", "bills: \ue000How much"),
+    ("split the bill between me and Omar", "->"),
+])
+def test_other_requests_while_waiting_for_group_answers(tmp_path, monkeypatch, said, expected):
+    from test_messages import chat
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    app = brain.actions.messages.whatsapp
+    app.chats.extend(chat(n, "Old", at="10:00") for n in ("Mum", "Dad"))
+    assert "Shall I send" in owner(brain, "Ask Mum and Dad: pizza or burgers?")
+    assert "Sent to" in owner(brain, "yes")
+    assert brain.actions.group_questions.waiting()
+    if expected == "->":  # The original fallback when the newer bill splitter is off.
+        brain.bills = brain.actions.bills = None
+    assert owner(brain, said).startswith(expected)
+    assert brain.actions.group_questions.waiting()
+
+
+def test_check_before_and_after_a_message(tmp_path, monkeypatch):
+    from jarvis.conversation import shown
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    owner(brain, "message Abbas on WhatsApp that practice is at six")
+    pending = brain.actions.pending
+    assert pending and shown(brain.instant("Are you sure?").text) == shown(pending.question)
+    assert brain.actions.pending is pending and not pending.parked
+    assert owner(brain, "yes").startswith("confirmation : Sent to Abbas")
+    recorded = len(brain.deeds.items)
+    assert shown(brain.instant("Is that really right?").text) == "My record says I sent Abbas Hourani a message on WhatsApp."
+    assert len(brain.deeds.items) == recorded
+
+
+@pytest.mark.parametrize("start", ["Send a voice message", "Send Mum a voice message"])
+@pytest.mark.parametrize("next_request,feature,people", [
+    ("Send this file to Dad", "whatsapp_file", ["Dad"]),
+    ("Ask Mum and Dad who can come on Friday", "ask_group", ["Mum", "Dad"]),
+])
+def test_switch_from_recording_to_another_send(tmp_path, monkeypatch, start, next_request, feature, people):
+    brain, calls, mic = outgoing_whatsapp(tmp_path, monkeypatch)
+    assert owner(brain, start).startswith("send_voice")
+    old = brain.actions.pending
+    stale = old.answer("yes") if old.leaving else None
+    assert owner(brain, next_request).startswith(feature)
+    assert brain.voice_sender.data is None and not brain.voice_sender.folder.exists()
+    pending = brain.actions.pending
+    assert pending is not old and pending.leaving and not pending.allow
+    assert owner(brain, "Are you sure?").startswith("recheck")
+    assert brain.actions.pending is pending and not pending.parked
+    if stale:
+        assert "expired" in stale()
+    assert not mic.sent and not [c for c in calls if c[0] == "whatsapp"]
+    owner(brain, "yes")
+    assert [c[1] for c in calls if c[0] == "whatsapp"] == people and not mic.sent
+
+
+def test_unkept_group_readback_is_live_only(tmp_path, monkeypatch):
+    from jarvis.hud import EventBus
+    from test_abilities import Speaker
+
+    brain, _, _ = outgoing_whatsapp(tmp_path, monkeypatch)
+    bus, speaker = EventBus(), Speaker()
+    owner(brain, "Ask Mum and Dad: tea or lemonade?")
+    entry = jmain.respond(brain, speaker, "Are you sure?", bus, source="typed")
+    assert "lemonade" in str(speaker.said)
+    assert "lemonade" not in str((entry, bus.log))
+    assert brain.actions.awaiting()
+
+
+def test_lab_readings_stay_out_of_replay_and_speech_correction(tmp_path, monkeypatch):
+    from jarvis.hud import EventBus
+    from test_abilities import Speaker
+
+    brain, _ = everything(tmp_path, monkeypatch)
+    bus, speaker = EventBus(), Speaker()
+    for text in ("Here are my readings", "L (m), T (s)", "1.237, 2.41"):
+        entry = jmain.respond(brain, speaker, text, bus, source="typed")
+        assert entry["local"] == "lab_results"
+    assert "1.237" in str(speaker.said)
+    assert "1.237" not in str((entry, bus.log, brain.what_heard.last, brain.history, brain.stage.about()))
+
+
+@pytest.mark.parametrize("kind,key", [
+    ("spending", "spending"), ("went_wrong", "went_wrong"), ("video-captions", "video-captions"),
+    ("voice", "video-captions"), ("lab_results", "lab_results"), ("newsletters", "unsubscribe"),
+    ("note", "group_answers"),
+])
+def test_private_cards_stay_off_the_wallpaper(kind, key):
+    from jarvis.hud import EventBus
+
+    bus = EventBus()
+    wall, display = bus.subscribe(behind=True), bus.subscribe()
+    card = dict(kind=kind, key=key, text="Private example", private=True)
+    bus.publish("stage", card=card)
+    assert display.get_nowait()["card"] == card
+    assert wall.get_nowait()["card"] is None
+
+
+def test_caption_notice_waits_for_a_send_and_cannot_offer_a_reminder(tmp_path, monkeypatch):
+    import threading
+    from jarvis.background import Background
+    from jarvis.hud import EventBus
+
+    brain, calls, mic = outgoing_whatsapp(tmp_path, monkeypatch)
+    notes, captions = brain.recording_notes, brain.video_captions
+    desk = types.SimpleNamespace(recording_notes=notes, video_captions=captions, actions=brain.actions,
+                                 stage=brain.stage, history=[], gaming=None)
+    monkeypatch.setattr(Background, "watch", lambda self: None)
+    monkeypatch.setattr(jmain, "_offered", threading.Event())
+    notices = []
+    jmain._tell_jobs(desk, EventBus(), lambda text, **kw: notices.append((text, kw)) or True)
+    assert "Shall I send" in owner(brain, "Send Mum a voice message")
+    pending = brain.actions.pending
+    assert notes.hold() and captions.hold()
+    assert owner(brain, "Are you sure?").startswith("recheck") and brain.actions.pending is pending
+    owner(brain, "no")
+    assert not notes.hold() and not captions.hold()
+    captions.announce("Your captions are ready.")
+    assert len(notices) == 1 and notices[0][1]["here"]
+    assert not jmain._offered.is_set() and not brain.actions.awaiting()
+    assert not mic.sent and not [c for c in calls if c[0] == "whatsapp"]
+
+
+@pytest.mark.parametrize("request_text", OTHER_REQUESTS)
+def test_a_reminder_or_message_about_another_feature(tmp_path, monkeypatch, request_text):
+    b, _ = everything(tmp_path, monkeypatch)
+    for phrase, expected in ((f"Remind me to {request_text} at 8 tonight", "reminder"),
+                             (f"Message Nila on WhatsApp to {request_text}", "-> pc (a message")):
+        got = owner(b, phrase)
+        assert got.startswith(expected), (phrase, got)
+        assert not b.actions.awaiting()
+
+
+def test_gmail_alert_waits_for_a_saved_text_question(tmp_path, monkeypatch):
+    from test_reusable_texts import Desk
+    from jarvis.reusable_texts import Texts
+    from jarvis.conversation import shown
+
+    b, _ = everything(tmp_path, monkeypatch)
+    desk = Desk()
+    desk.selected = "Meet at [place]."
+    b.reusable_texts = Texts(tmp_path / "texts.json", b.actions, desk)
+    alerts = b.actions.mail_alerts
+    alerts.run = lambda: None
+    b.actions.messages.chats.alerts = None
+    bus = types.SimpleNamespace(state="standby", muted={})
+    monkeypatch.setattr(jmain, "_last_request", [time.time()])
+    jmain._watch_messages(b, None, bus, lambda *a, **k: None)
+    alerts._waiting.append(dict(id="a", sender="Nila Vale", gmail="lin@example.test", address="nila@example.test", subject="yes"))
+    assert "place open" in shown(owner(b, "Save this as my directions"))
+    waiting = b.actions.pending
+    assert waiting and not alerts.due() and b.actions.pending is waiting
+    assert owner(b, "no").startswith("reusable_texts")
+    assert not b.actions.awaiting()
+    assert [m["id"] for m in alerts.due()] == ["a"]
+    assert not alerts.due() and not desk.pasted
+
+
+def test_doubt_in_the_seconds_before_it_goes_stops_it():
+    from jarvis.actions.yes_no import pending_readback
+
+    undone = []
+    runner = types.SimpleNamespace(last_moment=types.SimpleNamespace(on=True, undo=lambda: undone.append(1) or True), pending=None)
+    assert pending_readback(runner) == "Stopping it." and undone
+
+
+def test_a_quick_box_question_is_not_read_back_elsewhere(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    owner(brain, "message Abbas on WhatsApp that practice is at six")
+    brain.actions.pending.quick_id = "a" * 32
+    assert "practice" not in brain.instant("Are you sure?").text
+
+
+def test_names_said_or_written_another_way():
+    from jarvis.messages import pick_person
+    from jarvis.right_name import RightNames, check_names
+
+    names = ["Omar Haddad", "Omar Khalil"]
+    assert [pick_person(t, names) for t in ("to Haddad", "Haddad, thanks", "Mr Haddad", "Khalil please", "the second one")] == [0, 0, 0, 1, 1]
+    assert pick_person("tell Haddad I'm late", names) is None
+    check_names(["\u200fعمر\u200f"])  # as WhatsApp writes many Arabic names
+    kept = RightNames()
+    kept.mean("Omar", "Omar Haddad")
+    people = [["o@example.test", "Haddad, Omar"], ["k@example.test", "Omar Khalil"]]
+    assert kept.best("email", "Omar", people) == 0
+    kept.mean("Omar", "Omar Haddad")
+    assert kept.best("email", "Omar", [*people, ["x@example.test", "Omar Haddad"]]) is None  # two fit: he asks

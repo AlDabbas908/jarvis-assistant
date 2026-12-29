@@ -86,6 +86,7 @@ const PANEL = {
         <div><button class="btn${c.back ? "" : " yes"}" data-say="flip the flashcard" data-hold="flip">${c.back ? "Flip back" : "Flip"}</button>
         ${grade}<button class="btn" data-say="skip flashcard">Skip</button></div></div>` };
     }
+    if (c.kind === "video-captions") return captionEditor(c, turn);
     if (c.kind === "voice") {
       const notes = c.text.trim().split("\n\n").map(note => {
         const [who, ...lines] = note.split("\n");
@@ -126,8 +127,12 @@ const PANEL = {
     }
     if (c.kind === "signing") {
       const url = "/api/signing?key=" + encodeURIComponent(c.preview);
-      return { title: c.title, tool: turn, key: c.key, html: `<figure class="signing"><img src="${url}" alt="The page with your signature on it"><div><img src="${url}&amp;near=1" alt="Your signature, close up"><figcaption dir="auto">${esc(c.name)}</figcaption>
+      return { title: c.title, tool: turn, key: c.key, html: `<figure class="signing" data-preview="${esc(c.preview)}"><img src="${url}" alt="The page with your signature on it"><div><img src="${url}&amp;near=1" alt="Your signature, close up"><figcaption dir="auto">${esc(c.name)}</figcaption>
         <p>Nothing is saved yet. Say “a bit higher”, “bigger” or “on page 2” to move it.</p><button class="btn" data-say="save the signed copy">Save a signed copy</button> <button class="btn" data-say="no">Leave it</button></div></figure>` };
+    }
+    if (c.kind === "photo-review") {
+      return { title: c.title, tool: turn, key: c.review, html: '<div class="photo-review">Preparing local previews…</div>',
+        after: (body) => reviewPhotos(body, c.review) };
     }
     if (c.kind === "pictures") {
       return { title: c.title, tool: turn, key: c.key, html: Pics.html(c), after: (body) => Pics.at(body, c) };
@@ -165,6 +170,10 @@ const PANEL = {
       }).join("");
       const table = `<table><thead><tr>${heading}</tr></thead><tbody>${body}</tbody></table>`;
       return { title: c.title, tool: turn, follow: ".here", html: `<div class="md comparison"><p>${esc(summary)}</p>${table}</div>` };
+    }
+    if (c.kind === "lab_results") {
+      const graph = c.figures.map((p) => `<img style="width:100%" src="${esc(p)}" alt="Measured points and fitted lines">`).join("");
+      return { title: c.title, tool: turn, html: `<div class="md">${graph}${md(c.text)}</div>` };
     }
     if (c.kind === "sources") {
       // Keep the author's spelling and spacing. Even Markdown in a quote is just text.
@@ -309,4 +318,53 @@ function drawPanel(name, el = document.querySelector(`.panel[data-panel="${name}
   if (el.isConnected) threads();
   const at = p.follow && body.querySelector(p.follow);  // what is being read stays in the middle
   if (at) body.scrollTop += at.getBoundingClientRect().top - body.getBoundingClientRect().top - (body.clientHeight - at.offsetHeight) / 2;
+}
+
+/* Never send a line through the command box. Every edit belongs to one revision of one local video. */
+function captionEditor(c, turn) {
+  const end = c.start + c.lines.length;
+  const input = (id, label) => `<input data-name="${id}" aria-label="${label}" placeholder="${label}" dir="auto" maxlength="60" autocomplete="off">`;
+  const toggle = (id, label) => `<label><input type="checkbox" data-style="${id}"${c.style[id] ? " checked" : ""}> ${label}</label>`;
+  const button = (id, label, disabled = false) => `<button type="button" class="btn${id === "burn" ? " yes" : ""}" data-caption="${id}"${disabled ? " disabled" : ""}>${label}</button>`;
+  const rows = c.lines.map(([a, b, words], i) =>
+    `<label class="cue"><span><b>${c.start + i + 1}</b> ${esc(a)} – ${esc(b)}</span>
+     <textarea data-line="${i}" dir="auto" rows="2" maxlength="180" spellcheck="false" autocomplete="off">${esc(words)}</textarea></label>`).join("");
+  const languages = c.languages.map(name => `<option value="${esc(name)}">${esc(name[0].toUpperCase() + name.slice(1))}</option>`).join("");
+  const html = `<div class="caption-editor" data-revision="${esc(c.revision)}">
+    <div class="caption-control"><div>${button("back", "Previous", !c.start)}
+    <span>${c.start + 1}–${end} of ${c.total}</span>${button("next", "Next", end === c.total)}${button("edit", "Apply edits")}</div>
+    <div>${input("old", "Find name")}${input("new", "Replace everywhere")}</div>
+    <div>${toggle("big", "Larger")}${toggle("yellow", "Yellow")}${toggle("top", "At the top")}<small>Video copy only</small></div>
+    <div><select aria-label="Translate captions into"><option value="">Language</option>${languages}</select>
+    ${button("translate", "Translate")}${button("srt", "Save SRT")}${button("burn", "Save video copy")}</div>
+    <p role="status">All buttons apply your edits. Translation sends only text to your signed-in model.</p></div>
+    ${rows}</div>`;
+  return { title: c.title, tool: turn, html, after(body) {
+    const box = body.querySelector(".caption-editor");
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = "true";
+    box.onclick = async event => {
+      const action = event.target.closest("[data-caption]")?.dataset.caption;
+      if (!action || box.inert) return;
+      const status = box.querySelector("[role=status]"), language = box.querySelector("select").value;
+      if (action === "translate" && !language) {
+        status.textContent = "Choose a language first.";
+        return;
+      }
+      const style = Object.fromEntries([...box.querySelectorAll("[data-style]")].map(x => [x.dataset.style, x.checked]));
+      const request = { do: action, revision: c.revision, style, language,
+        lines: [...box.querySelectorAll("textarea")].map(x => x.value),
+        old: box.querySelector('[data-name="old"]').value, new: box.querySelector('[data-name="new"]').value };
+      box.inert = true;
+      try {
+        const result = await (await post("/api/video-captions", request)).json();
+        status.textContent = result.message || "Reopen the captions on this computer.";
+        if (result.ok) body.scrollTop = 0;
+      } catch {
+        status.textContent = "I couldn't save those edits. Try again.";
+      } finally {
+        box.inert = false;
+      }
+    };
+  }};
 }

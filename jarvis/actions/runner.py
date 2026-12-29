@@ -26,12 +26,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from .. import keep_awake, media_edits, my_games, programs
+from .. import keep_awake, media_edits, my_games, programs, quick_ask, usage
 from .. import later as times  # read when it is used: that module needs this package too
 from ..abilities import INSTEAD
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
-from ..conversation import about_others, earlier_lines, from_email
+from ..conversation import about_others, earlier_lines, from_email, shown
 from ..taste import NoTaste
 from ..right_name import RightNames, check_names, named_instead, other_said, the_other
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
@@ -51,7 +51,7 @@ from .playlists import says_playlist
 from .pc import ActionError, WhichOne
 from .profiles import ANY_PROFILE, PICK_A_PROFILE, Profiles
 from .screen import hands_in
-from .yes_no import HANDING_IN, _ANSWER_WORDS, confirm_reply, half_heard
+from .yes_no import HANDING_IN, _ANSWER_WORDS, asks_again, confirm_reply, half_heard, pending_readback
 from .sound import is_music, move_asked, split_where
 
 TOOLS = {
@@ -90,7 +90,7 @@ TOOLS = {
     "keep_awake": "Stop the computer going to sleep by itself, or let it again; on a Mac, Vorssaint's Keep Awake. For 'keep my computer awake', 'turn on keep awake'. target: on, off or status. count: for on, how many minutes, or 0 for until they say. It answers by itself, so leave say empty.",
     "full_control": "Check that you are allowed to work this computer's screen, mouse and keyboard, and have it ask the user for whatever is missing. Only when they ask whether you can control it, or tell you to take control with no job in it. With a job, just do the job. It answers by itself, so leave say empty.",
     "power": "Shut down, restart, sleep, hibernate or sign out of the whole PC, never one app or yourself. target: shutdown, restart, sleep, hibernate or sign out; cancel to call off one that is set; or when, to say what is set. text: the time as YYYY-MM-DDTHH:MM, empty for now, or after if it should wait for something to finish. Asks the user first.",
-    "email_unread": "List the newest unread emails in Outlook. count: how many (default 5).",
+    "email_unread": "List the newest unread emails in the configured mailbox. count: how many (default 5).",
     "email_search": "Find emails by person, address or subject words. target: what to look for, matched to the letter: for a group or a kind (school, my teachers, anything important), leave it empty with a count of 15, and pick out the ones that fit in later; when they said what it is about, use those words rather than a name, which may have been misheard. text: where, one of inbox, sent, outbox or drafts; empty looks in all of them. count: how many.",
     "email_read": "Read out the newest email matching target (sender or subject). Empty target: the newest email.",
     "email_draft": "Write a new email. It is kept out of sight in Drafts; you read it back and the user then confirms sending. target: empty, \"open\" to rewrite the email just written, or \"show\" to open it in a window, only when they ask to see it or to finish it themselves. to: names or addresses, separated by commas. subject: the subject. text: the full email body, ready to send, signed off naturally. If it is to go at a later time rather than now, put that time in target as YYYY-MM-DDTHH:MM (after open, when both are needed).",
@@ -346,6 +346,7 @@ class Action:
     subject: str = ""
     count: int = 0
     files: str = ""  # for an email: what to attach, one to a line (from email_attach, see steps.with_files)
+    mailbox: str = ""  # only set locally when a mailbox was named, never chosen by a model
 
     @classmethod
     def from_dict(cls, d: dict) -> "Action | None":
@@ -414,6 +415,7 @@ class Pending:
     detail: str = ""        # for that: what would happen, whole, where the question and `about` don't say it all
     concerns: list = field(default_factory=list)  # what seemed wrong with it and was said with the question (second_look.py)
     swap: object = None     # takes `run`, puts the newer file on in place of the one they heard about ("use the newer one"), and asks again
+    quick_id: str = field(default_factory=quick_ask.owner)
     mac_question: bool = False  # answers relayed from a linked PC must name this exact question
     shared_check: object = None  # approval must come from the page that paired this share shortcut
     phone_file: bool = False  # an explicit yes is needed, but this is not a school submission
@@ -936,6 +938,7 @@ class ActionRunner:
         self.touched_at = 0.0  # when he last typed, pressed or clicked something himself
         self._plain = False  # what is being done came straight out of the user's own words (Plan.plain)
         self.pages = None  # a PageWatch (page_watch.py), set by Brain
+        self.mailboxes = None  # email in Outlook and Gmail, separate from the calendar
         self.mail_alerts = None  # a MailAlerts (mail_alerts.py), set by Brain
         self.power = power.Power(self)
         self.deeds = noted.NoDeeds()  # what he has really done (deeds.py), and the Brain it is about, both set by Brain
@@ -1101,6 +1104,7 @@ class ActionRunner:
         """Do what `p` asked about. text: the words that said yes to it."""
         if self.pending is not p:  # another yes was first, or something else is asked by now
             return "That question no longer waits for an answer."
+        if not quick_ask.may_agree(p): return "Nothing approved. Answer the original question where I asked it."
         if self._message_blocked(p, unasked):  # it may have locked during the last seconds to stop the send
             return self._refuse_message(p)
         if p.shared_check and (unasked or self.pending is not p or p.parked or time.time() > p.expires
@@ -1151,10 +1155,18 @@ class ActionRunner:
         self.revising_message = None
         if not self.awaiting():
             return self._said_twice(text)
+        if shown(text) != text:  # check before normalising away the marks around somebody else’s words
+            return "I need your own answer to that."
+        if asks_again(text):
+            return pending_readback(self)
         text = self.as_answer(text)
         if self.last_moment.on:  # said yes to already, and about to go: from elsewhere, at the same time
             return "Stopping it." if self.last_moment.heard(text) in ("undo", "change") else None
         p = self.pending
+        if p.quick_id and not quick_ask.may_agree(p) and normalize(text) not in ("cancel", "stop", "undo"):
+            return "Answer in the quick box where I asked it." if confirm_reply(text, p.sending, p.question) in ("yes", "no") else None
+        from ..phone_outbox import REPEAT, matches
+        if not matches(p): return REPEAT
         if self._message_blocked(p):  # before edits, choices and "send it at six" as well
             return self._refuse_message(p)
         if p.shared_check and (p.parked or not p.shared_check(self.brain)):
@@ -1376,11 +1388,21 @@ class ActionRunner:
     def _about_mail(self, text: str) -> list[Action] | None:
         """ "Show me the email" just written, "tell me when Mr Tamer emails me", and "read it" for one he spoke up about."""
         said = plain(text)
+        if self.mailboxes:
+            gmail = self.mailboxes.gmail
+            if (gmail.draft or gmail.just_sent()) and says_send(text) and not getattr(self.outlook, "has_draft", False):
+                return [Action("email_send")]
+            if gmail.draft and _SEE_IT.fullmatch(said):
+                return [Action("email_show")]
+            if found := self.mailboxes.asked(text):
+                return found
         if _SEE_IT.fullmatch(said) and self.recent_draft() and not self.draft_sent() and hasattr(self.outlook, "show_draft"):
             return [Action("email_show")]
         if self.mail_alerts is None:
             return None
         if self.about_told_mail(text):
+            if self.mailboxes and getattr(self.mail_alerts, "gmail", None):
+                return [Action("email_read", mailbox="gmail_alert")]
             return [Action("email_read", self.mail_alerts.just_told())]
         found = self.mail_alerts.asked(text)
         return [found] if found else None
@@ -1396,6 +1418,8 @@ class ActionRunner:
         if time.time() - at > SAID_TWICE_SECONDS or self.undone() or confirm_reply(text) != "yes" or \
                 not (normalize(text) == normalize(before) or (says_send(text) and says_send(before))):
             return None
+        if self.mailboxes and self.mailboxes.gmail.just_sent():
+            return self.mailboxes.gmail.status()
         if self.outlook is not None and self.outlook.sent_since(60):
             return None  # an email: Outlook knows how that went (see _send_open)
         self.trace.append({"note": "the same yes again"})
@@ -1784,7 +1808,7 @@ class ActionRunner:
             if name and name.group()[0].isupper() and self.pc.closest(a.target):
                 return self.run(Plan(actions=[Action("open", name.group())]))  # a name, misheard: ask
             return None  # "open the thing I was working on": the model may know what's meant
-        if a.tool.startswith(("email", "calendar")) and self.outlook is None:
+        if a.tool.startswith(("email", "calendar")) and self.outlook is None and not (self.mailboxes and a.tool.startswith("email_")):
             return None
         if a.tool in ("switch_to", "close_app") and not self.pc.resolve(a.target):
             left = self._undone
@@ -2148,6 +2172,8 @@ class ActionRunner:
                 self._in_front(plan, at)
                 held = self._might_send(plan.actions[:at], a)
                 kind, msg = held or self._do(a)
+                if self.pending and self.pending.about == usage.ABOUT and self.pending.question in msg:
+                    kind = "ask"
                 if kind != "ask" and a.tool in ON_SCREEN and self._screen_left and not self._alone:
                     raise ActionError(msg)
             except ActionError as e:
@@ -2446,8 +2472,13 @@ class ActionRunner:
 
     def _do(self, a: Action, picked: tuple = ()) -> tuple[str, str]:
         """Returns (kind, message): kind is done, data (to read out) or ask (needs a yes)."""
+        if self.mailboxes and self.mailboxes.use_gmail(a):
+            return self.mailboxes.act(a)
         was = noted.before(self, a)
         kind, said = self._carry_out(a, picked)
+        if self.mailboxes and a.tool in ("email_unread", "email_read", "email_search", "email_draft", "email_reply") and self.mailboxes.gmail.set_up:
+            self.mailboxes.gmail.forget_read()
+            said = "In Outlook. " + said
         noted.write_down(self, a, kind, said, was)
         return kind, said
 
@@ -2894,6 +2925,8 @@ class ActionRunner:
             url = site if re.match(r"https?://", site) else self._site(site) if site else ""
             if url is None:
                 raise ActionError(f"I don't know the site {site}. What's its address?")
+            if self.mailboxes and url.rstrip("/") == self.mailboxes.gmail.site:
+                return "done", self.mailboxes.gmail.sign_in()
             try:
                 self.chrome.open(url, sign_in=only_to_sign_in(url))
             except ChromeError as e:
@@ -3027,7 +3060,7 @@ class ActionRunner:
                 return "ask", self._ask("Close everything that's open? Anything unsaved there may be lost.", self._noting(a, lambda: self._use_screen(goal, aside=aside)[1]))
             return self._use_screen(goal, aside=aside)
         # ---------- Outlook ----------
-        if ol is None:
+        if ol is None and not (t == "email_alerts" and self.mailboxes):
             raise ActionError("Outlook actions are switched off in my settings.")
         if t == "email_unread":
             return "data", from_email(ol.unread(a.count or 5))
@@ -3052,6 +3085,9 @@ class ActionRunner:
             spoken_to = self.right_names.mail_to(a.to)
             self._wrote(_as_text(spoken_to, a.subject, body))
             self.taste.wrote("email", spoken_to, body, self.heard if again else "")
+            mail, book = getattr(ol, "mail", None), getattr(self.brain, "mac_contacts", None)
+            if book and not at and hasattr(mail, "try_contacts") and (offer := mail.try_contacts(self, book)):
+                return offer
             asked = self._maybe_send(f"The first one has already gone, so this is a new email. {msg}" if gone else msg, at, show=bool(show))
             if picked and self.pending and asked[0] == "ask":
                 self.bind_message()
@@ -3324,6 +3360,8 @@ class ActionRunner:
                                     allow="email" if "Shall I send it" in msg and not show else "", detail=self._email_whole(d),
                                     going=self._email_going(d, at))
             self.pending.keep = later.add_email if later else None
+            if getattr(getattr(self.outlook, "mail", None), "uses_contacts", False):
+                self.pending.allow, self.pending.keep = "", None
             p, newer = self.pending, next((c for c in self.pending.concerns if c.newer), None)
             p.swap = (lambda run: self._swap_file(newer, at, p, run)) if newer else None
             return asked

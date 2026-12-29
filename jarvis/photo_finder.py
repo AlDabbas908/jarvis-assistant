@@ -8,6 +8,7 @@ import multiprocessing
 import re
 import threading
 
+from .request_words import after_preface
 from . import photo_index as index, photo_model, version_fs
 from .personality import normalize
 from .pictures import Picture, Up
@@ -95,7 +96,7 @@ def period(when, today):
 
 
 def request(text, today=None):
-    words = re.sub(r"^(?:(?:please|can you|could you|would you) )+| please$", "", normalize(text))
+    words = re.sub(r"^(?:(?:please|can you|could you|would you) )+| please$", "", normalize(after_preface(text)))
     if re.search(r"\b(?:then|and (?:send|share|move|copy|open|delete|post|email|submit|print))\b", words):
         return None
     bare = shots = False

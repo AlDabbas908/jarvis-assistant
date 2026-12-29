@@ -474,3 +474,30 @@ def test_who_may_say_yes_to_a_message(mac, monkeypatch, asked, answered, unasked
     else:
         runner.answer_pending("yes")
     assert bool(done) is goes
+
+
+@pytest.mark.parametrize("action", ["read", "now", "cancel"])
+def test_a_yes_for_an_earlier_question_cannot_approve_messages(mac, action):
+    if action != "read":
+        mac.tell("text Dad at six that hello")
+        mac.tell("yes")
+    deliver = together.queued_answer(mac.brain)
+    if action == "read":
+        mac.tell("any new texts?")
+    else:
+        mac.later.act(action, "Dad")
+    deliver()
+    assert not mac.apple.reading and not mac.box.sent
+    assert len(mac.later.items) == int(action != "read")
+
+
+def test_a_scheduled_text_rechecks_the_number_after_the_database_lookup(mac, monkeypatch):
+    mac.tell("text Dad at six that hello")
+    mac.tell("yes")
+
+    def change_number():
+        mac.runner.messages.contacts.path.write_text("- Dad: 079 555 0102\n", encoding="utf-8")
+
+    monkeypatch.setattr(mac.apple, "_last", change_number)
+    mac.go(hours=3, seconds=5)
+    assert not mac.box.sent

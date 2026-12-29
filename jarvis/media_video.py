@@ -218,7 +218,8 @@ def _even(size, ops):
 
 
 class _Pictures:
-    def __init__(self, out, codec, size, fps, smaller, length):
+    def __init__(self, out, codec, size, fps, smaller, length, overlay=None):
+        self.overlay = overlay
         nv = codec == "h264_nvenc"
         options = ({"preset": "p5", "rc": "vbr", "cq": "30" if smaller else "21"} if nv else
                    {"preset": "veryfast", "crf": "28" if smaller else "20", "threads": "3"})
@@ -249,6 +250,8 @@ class _Pictures:
             picture = av.VideoFrame.from_image(im)
         picture = picture.reformat(width=self.size[0], height=self.size[1], format="yuv420p")
         picture.time_base, picture.pts, picture.pict_type = TICK, pts, 0
+        if self.overlay:
+            picture = self.overlay(picture)
         self.last = pts
         self._mux(self.stream.encode(picture))
 
@@ -267,7 +270,7 @@ class _Pictures:
         self.out.mux(self.previous)
 
 
-def _write(dst, parts, size, ops, codec, progress):
+def _write(dst, parts, size, ops, codec, progress, overlay=None):
     speed = ops.get("speed", 1)
     total = sum(p.length for p in parts)
     channels = max(p.channels for p in parts) if ops.get("sound") != "off" else 0
@@ -275,7 +278,7 @@ def _write(dst, parts, size, ops, codec, progress):
         raise CantDo("There's no sound in the original video to turn on.")
     check_at = 0.0
     with av.open(str(dst), "w", format="mp4", options={"movflags": "faststart", "max_interleave_delta": "2000000"}) as out:
-        pictures = _Pictures(out, codec, size, max(p.fps for p in parts) * speed, "smaller" in ops, total / speed)
+        pictures = _Pictures(out, codec, size, max(p.fps for p in parts) * speed, "smaller" in ops, total / speed, overlay)
         audio = media_sound.sound(out, channels, total, speed, "smaller" in ops)
         offset = 0
         for part in parts:

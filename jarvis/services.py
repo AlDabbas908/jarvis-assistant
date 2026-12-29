@@ -18,9 +18,8 @@ from datetime import datetime
 from . import online, working_on
 from .codex_backend import NOT_WANTED, CodexError
 from .config import Config, Route
-from .usage import Meter
+from .usage import CHATGPT, CLAUDE, Meter, Pacing
 
-CHATGPT, CLAUDE = "ChatGPT", "Claude"
 REFRESH_SECONDS = 600
 # How long to leave a service alone after it fails this way. (After a limit, its meters take over.)
 _REST = {"limit": 900, "login": 300, "missing": 3600, "model": 3600, "down": 90}
@@ -130,25 +129,35 @@ class Web:
         name = self.plan()
         return self.services.used(name, model if name == CLAUDE else SOL)
 
-    def research(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, on_message=None, on_start=None) -> dict:
-        """model: Claude's. For the other it is SOL, or LUNA while the plan won't have that."""
+    def research(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, on_message=None, on_start=None, service: str = "") -> dict:
+        """model: Claude's. For the other it is SOL, or LUNA while the plan won't have that.
+        For an independent answer, service pins it to that plan and the exact model, without personal corrections."""
         s, there = self.services, self._there()
-        left, ends = self._order(there), time.time() + timeout
+        left = self._order(there) if not service else [service] if service in there else []
+        ends = time.time() + timeout
+        if approved := s.pacing.approved_web():
+            if approved not in there or s.only and s.only != approved:
+                raise CodexError("The plan you agreed to for this lookup isn't available.")
+            left = [approved]
         light, tries = s._resting.get((CHATGPT, SOL), 0) > time.time(), 0
         while left:
             name = left.pop(0)
-            named = model if name == CLAUDE else LUNA if light else SOL
+            named = model if service or name == CLAUDE else LUNA if light else SOL
             if tries and (fresh := getattr(on_message, "fresh", None)):
                 fresh()  # what the first one looked up doesn't count for the next
             tries += 1
             try:
-                got = there[name].research(prompt, model=named, effort=effort, schema=schema, timeout=max(1.0, ends - time.time()), on_message=on_message, on_start=on_start)
+                with s.pacing.using(name):
+                    got = there[name].research(prompt, model=named, effort=effort, schema=schema, timeout=max(1.0, ends - time.time()), on_message=on_message, on_start=on_start,
+                                           **({"personalize": False} if service and name == CLAUDE else {}))
             except CodexError as e:
                 e.service = name  # whose plan or sign-in it was, for what he says of it
                 s._failed(Route("research", "", named, effort, service=name), e)
-                if name == CHATGPT and e.kind == "model" and not light:
+                if not service and name == CHATGPT and e.kind == "model" and not light:
                     left.append(CHATGPT)  # the free plan has a lighter one only
                     light = True
+                if s.pacing.measuring(name):
+                    left = [other for other in left if other == name]  # the user agreed to this plan only
                 if not left or e.kind not in _REST or ends - time.time() < LEAST:
                     raise
                 print(f"  -> {name} couldn't look it up ({e.kind}), asking {left[0]}")
@@ -165,10 +174,12 @@ class Web:
 
 
 class Services:
-    def __init__(self, cfg: Config, codex, claude=None):
+    def __init__(self, cfg: Config, codex, claude=None, *, keep=False):
         """codex: a function returning the ChatGPT ask function; claude: a ClaudeCode, or None if off."""
         self.cfg, self._codex, self.claude = cfg, codex, claude
         self.chatgpt = bool(cfg.codex.get("enabled", True)) or not claude  # False: Claude answers everything
+        self.pacing = Pacing(cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_pacing.json" if keep else None,
+                             enabled=(getattr(cfg, "raw", {}).get("pacing") or {}).get("enabled", True))
         self.switch_at = float(cfg.claude.get("switch_at", 80))
         self.meters: dict[str, list[Meter]] = {CHATGPT: [], CLAUDE: []}
         self._resting: dict[tuple[str, str], float] = {}  # (service, model or "") -> until when
@@ -206,6 +217,8 @@ class Services:
     def _claude_for(self, model: str, effort: str) -> str:
         """The model itself, or what stands in for Fable while it can't be used or `switch_at` percent of it is gone:
         Sonnet where a quick answer matters most (low effort), else Opus."""
+        if "haiku" in model.lower():
+            return "claude-sonnet"
         if not model.startswith(FABLE):
             return model
         if self._resting.get((CLAUDE, model), 0) <= time.time() and self.used(CLAUDE, model) < self.switch_at:
@@ -246,6 +259,32 @@ class Services:
         if not stay and used[first] >= self.switch_at and used[other] < used[first]:
             return options[other], f"{first} is {used[first]:.0f}% used"
         return options[first], ""
+
+    def for_request(self, chosen: Route, text: str) -> Route:
+        """Only standalone small talk, trivia and tiny creative requests. Internal callers
+        (including checks that reuse chat), actions and marked work never opt in."""
+        if chosen.name not in ("chat", "writing") or chosen.sandbox != "read-only" or not self.pacing.active(chosen.service):
+            return chosen
+        from .personality import normalize
+
+        small = re.fullmatch(r"(?:(?:can you|please|could you) )*(?:how are you(?: today)?|what's up|"
+                             r"(?:tell|give) me (?:a |another )?(?:fun fact|joke|pun|riddle)|"
+                             r"(?:what(?:'s| is) the capital of|who wrote|who painted|how tall is) [a-z ]{1,32}|"
+                             r"(?:write|make up|tell)(?: me)? a (?:short |little |silly |funny )?(?:poem|rhyme|joke|limerick)"
+                             r"(?: about [a-z ]{1,32})?)(?: please)?", normalize(text))
+        if not small or re.search(r"\b(?:safe\w*|check|mark\w*|grad\w*|school\w*|homework|assign\w*|exam\w*|submit|send|email|"
+                                  r"pay\w*|money|finance|bank\w*|cost\w*|buy\w*|price\w*|sell\w*|credit|debt|invest\w*)\b", text, re.I):
+            return chosen
+        return replace(chosen, model=LUNA if chosen.service == CHATGPT else "claude-sonnet", effort="low", fast=False)
+
+    def defer(self, name: str) -> bool:
+        """Learning from the last conversation can wait. Leave it in its existing queue."""
+        if not self.pacing.active():
+            return False
+        section = getattr(self.cfg, "raw", {}).get(name) or {"claude": {"model": "opus" if name == "diary" else "sonnet"}, "prefer": "claude"}
+        c = section.get("claude") or {}
+        route = Route(name, "", section.get("model", LUNA), claude_model=c.get("model", ""), prefer=section.get("prefer", "chatgpt"))
+        return self.pacing.active(self.choose(route)[0].service)
 
     def lacks(self, asked: str) -> str:
         """What to say first when they named one that isn't on this PC at all."""
@@ -306,7 +345,8 @@ class Services:
                 kw["service_tier"] = "fast"
         if on_text:
             kw["on_text"] = on_text
-        return ask(prompt, model=r.model, effort=r.effort, **kw)
+        with self.pacing.using(r.service):
+            return ask(prompt, model=r.model, effort=r.effort, **kw)
 
     def still_offline(self) -> bool:
         """Whether there is no internet, looked at again if there was none before. False costs nothing."""
@@ -344,7 +384,7 @@ class Services:
         meters = list(self.claude.meters.values()) if service == CLAUDE and self.claude else self.meters[service]
         return max((m.resets_at for m in meters if not m.model and m.resets_at and m.now() >= 99), default=None)
 
-    def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, **kw) -> Answer:
+    def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, fallback: bool = True, **kw) -> Answer:
         """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
         if working_on.left():
             raise CodexError(NOT_WANTED, "left")
@@ -367,6 +407,8 @@ class Services:
             if working_on.left():  # nothing is wrong with the service, and the other one isn't wanted either
                 raise
             self._failed(chosen, e)
+            if not fallback:  # asking the original model again wouldn't be an independent answer
+                raise
             options = self.options(route)
             other = next((r for s, r in options.items() if s != chosen.service), None)
             same = options.get(chosen.service)
@@ -374,7 +416,7 @@ class Services:
                 other = same
             # A timeout has already kept the user waiting, and a job that writes files may be half done.
             unsafe = e.kind in ("timeout", "offline") or (e.kind in ("other", "down") and e.begun and kw.get("sandbox") == "workspace-write")
-            if sent or unsafe or other is None:
+            if sent or unsafe or other is None or (other.service != chosen.service and self.pacing.measuring(chosen.service)):
                 raise
             on_plan = other.service == chosen.service
             why = f"{chosen.model if on_plan else chosen.service} failed ({e.kind})"
@@ -401,10 +443,13 @@ class Services:
         """An ask function for one of Jarvis's own calls (the router, learning a pipeline)."""
         c = section.get("claude") or {}
 
-        def ask(prompt: str, *, model: str, effort: str = "low", service_tier=None, **kw) -> str:
+        def ask(prompt: str, *, model: str, effort: str = "low", service_tier=None, answered=None, **kw) -> str:
             route = Route(name, "", model, effort, fast=service_tier == "fast", claude_model=c.get("model", ""),
                           claude_effort=str(c.get("effort", "low")), prefer=str(section.get("prefer", "chatgpt")))
-            return self.ask(route, self.choose(route, stay=stay)[0], prompt, **kw).text
+            got = self.ask(route, self.choose(route, stay=stay)[0], prompt, **kw)
+            if answered:
+                answered(got.route)
+            return got.text
         return ask
 
     # --- usage ---------------------------------------------------------------
@@ -434,22 +479,40 @@ class Services:
         self._read_at = time.time()
         threading.Thread(target=self.refresh, name="usage", daemon=True).start()
 
-    def refresh(self):
-        """Read both plans' usage. Neither read uses any allowance."""
+    def available(self) -> list[str]:
+        return ([CHATGPT] if self.chatgpt else []) + ([CLAUDE] if self.claude else [])
+
+    def refresh(self, names=None):
+        """Read the requested plans, at no cost. Never quote a cached balance after a failed read."""
         with self._lock:
-            read = getattr(self._codex(), "read_usage", None) if self.chatgpt else None
-            for service, fn in ((CHATGPT, read), (CLAUDE, self.claude and self.claude.read_usage)):
+            for service in self.available() if names is None else names:
+                fresh, signed_out = [], False
                 try:
-                    if fn:
-                        self.meters[service] = fn()
+                    client = self._codex() if service == CHATGPT and self.chatgpt else self.claude if service == CLAUDE else None
+                    if read := getattr(client, "read_usage", None):
+                        fresh = read() or []
                 except CodexError as e:
-                    if e.kind in ("login", "missing"):
+                    signed_out = e.kind == "login"
+                    if names is None and e.kind in ("login", "missing"):
                         self._resting[(service, "")] = time.time() + _REST[e.kind]
-                    print(f"[usage] {service}: {e}")
+                    print(f"[usage] {service}: {e.kind}")
                 except Exception as e:
-                    print(f"[usage] {service}: {e}")
-        self._keep_waiting()
-        self.on_usage()
+                    print(f"[usage] {service}: {type(e).__name__}")
+                self.meters[service] = fresh
+                self.pacing.observe(service, fresh, signed_out=signed_out)
+        if names is None:
+            self._keep_waiting()
+            self.on_usage()
+
+    def pacing_reply(self, normalized: str) -> str | None:
+        return self.pacing.handle(normalized, self.available(), self.refresh)
+
+    def notice(self) -> str:
+        names = self.pacing.names()
+        if names:
+            self.refresh(names)
+            return self.pacing.report(names, automatic=True)
+        return ""
 
     def usage_reply(self, normalized: str) -> str | None:
         """The answer to "how much usage do I have left?", or None if that isn't the question."""
@@ -457,17 +520,14 @@ class Services:
         if not m:
             return None
         name = next((g for g in m.groups() if g), "")
-        wanted = [CLAUDE] if name.startswith("claude") or not self.chatgpt else [CHATGPT] if name else [CHATGPT, CLAUDE]
-        if not self.claude:
-            if name.startswith("claude"):
-                return "Claude isn't set up here."
-            wanted = [CHATGPT]
+        wanted = [CLAUDE if name.startswith("claude") else CHATGPT] if name else self.available()
+        if name and wanted[0] not in self.available():
+            return f"{wanted[0]} isn't set up here."
         self.refresh()
-        return " ".join(self._spoken_usage(s) for s in wanted)
+        return " ".join(self.pacing.report([s]) or self._spoken_usage(s) for s in wanted)
 
     def _spoken_usage(self, service: str) -> str:
-        meters = [m for m in (list(self.claude.meters.values()) if service == CLAUDE else self.meters[service])
-                  if not m.model]
+        meters = [m for m in self.meters[service] if not m.model and (not m.resets_at or m.resets_at > time.time())]
         if not meters:
             return f"I can't read your {service} usage just now."
         parts = [f"{m.now():.0f}% used for {'this week' if m.kind.startswith('weekly') else 'this session'}"

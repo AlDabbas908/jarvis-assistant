@@ -281,7 +281,7 @@ class MacPC(WindowsPC):
             if key.startswith("media_"):
                 native.media_key(key.removeprefix("media_"))
             else:
-                native.press(mac_keys(key))
+                self.press(key)
             time.sleep(0.02)
 
     # ---------- system ----------

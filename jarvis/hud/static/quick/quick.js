@@ -1,20 +1,57 @@
 "use strict";
 const el = id => document.getElementById(id), words = el("words"), chat = el("chat");
 const token = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2,"0")).join("");
-const box = token(), host = window.webkit?.messageHandlers?.quick;
+// WebView2 replies asynchronously. A missing or late reply must never release a request.
+const windows = window.chrome?.webview;
+function windowsHost() {
+  let seq = 0;
+  const waiting = new Map();
+  windows.addEventListener("message", ({data}) => {
+    if (data.seq) { waiting.get(data.seq)?.(data.ok === true); return; }
+    switch (data.action) {
+      case "down": down(data.pin, data.card, data.notice); break;
+      case "hold": hold(); break;
+      case "up": up(); break;
+      case "hide": hide(); break;
+      case "key": keyChanged(data.on); break;
+    }
+  });
+  return { postMessage(data) {
+    return new Promise(resolve => {
+      const id = ++seq;
+      const timeout = setTimeout(() => { waiting.delete(id); resolve(false); }, 2500);
+      waiting.set(id, ok => { clearTimeout(timeout); waiting.delete(id); resolve(ok); });
+      windows.postMessage({...data, seq:id});
+    });
+  }};
+}
+const box = token(), host = windows ? windowsHost() : window.webkit?.messageHandlers?.quick;
 const native = async (doThis, extra = {}) => host ? host.postMessage({do:doThis, ...extra}) : true;
 let front = "", files = [], photo = false, last = "", pinned = false, active = "", asking = "", editing = "";
 let holding = null, count, expires, events, online = false, shown = !host, keyboard = Promise.resolve();
 const status = text => { el("status").textContent = text; };
 const busy = on => document.body.classList.toggle("busy", on);
 const aside = text => { el("aside").textContent = text; el("aside").hidden = !text; };
+const uncertain = "I'm not sure what finished. Check before asking again.";
 async function post(data) {
-  const reply = await fetch("/api/quick", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({box,...data})});
-  const result = await reply.json();
+  let result;
+  try {
+    const reply = await fetch("/api/quick", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({box,...data})});
+    result = await reply.json();
+  } catch (e) {
+    if (!["ask","hold","release"].includes(data.do)) throw e;
+    words.value = last = front = ""; files = []; photo = false; chips();
+    if (data.do === "hold") await post({do:"cancel"}).catch(() => {});
+    throw Error(uncertain);
+  }
   if (!result.ok) throw Error(result.why || "The quick box isn't available just now.");
   return result;
 }
 function problem(e) { busy(false); status("Paused"); aside(e.message); }
+let generation = 0;
+function removeChip(data) {
+  attaching = attaching.then(() => post({do:"remove", ...data})).catch(problem);
+}
 function chips() {
   const row = el("chips");
   row.replaceChildren();
@@ -25,13 +62,22 @@ function chips() {
     b.onclick = () => { remove(); chips(); words.focus(); };
     row.append(b);
   }
-  if (front) chip(front, () => front = "");
-  files.forEach((path,i) => chip(path.split("/").pop(), () => files.splice(i,1)));
-  if (photo) chip("Screenshot", () => photo = false);
+  if (front) chip(front, () => { front = ""; removeChip({front:true}); });
+  files.forEach((path,i) => chip(path.split("/").pop(), () => { files.splice(i,1); removeChip({file:path}); }));
+  if (photo) chip("Screenshot", () => { photo = false; removeChip({photo:true}); });
 }
+let attaching = Promise.resolve(), dropFailed = false;
 function attach(paths) {
-  files = [...new Set(files.concat(paths))].slice(0,16);
-  chips();
+  const before = generation;
+  attaching = attaching.then(async () => {
+    const fresh = [...new Set(paths)].filter(p => !files.includes(p));
+    if (!fresh.length || !shown || before !== generation) return;
+    await post({do:"attach", files:fresh});
+    if (shown && before === generation) { dropFailed = false; files = files.concat(fresh); chips(); }
+  }).catch(e => {
+    if (shown && before === generation) { dropFailed = true; problem(e); }
+  });
+  return attaching;
 }
 function row(id) {
   let part = [...chat.children].find(r => r.dataset.id === id);
@@ -53,6 +99,7 @@ function question(e) {
   clearTimeout(expires);
   asking = e?.question ? e.quick : "";
   el("confirm").hidden = !asking;
+  el("question").textContent = "";
   if (asking) {
     el("question").textContent = [e.detail,e.question].filter(Boolean).join("\n");
     expires = setTimeout(() => question(), Math.max(0,e.expires*1000 - Date.now()));
@@ -61,6 +108,7 @@ function question(e) {
 function leaving(e) {
   clearInterval(count);
   el("undo").hidden = !e.on;
+  el("leaving").textContent = "";
   if (!e.on) { if (e.undone) aside("Undone"); return; }
   el("leaving").textContent = [e.app,e.who,e.words].filter(Boolean).join(" · ");
   const until = performance.now() + e.seconds * 1000;
@@ -101,37 +149,75 @@ function eventFromJarvis(e) {
         if (e.focus) typeAgain();
       }
       break;
-    case "clear": chat.replaceChildren(); last = ""; el("recent").replaceChildren(); break;
-    case "blocked": hide(); break;
+    case "clear": clearPrivate(); break;
+    case "blocked": conceal(); break;
   }
+}
+function clearPrivate() {
+  chat.replaceChildren(); el("recent").replaceChildren();
+  el("recent").hidden = true; el("past").setAttribute("aria-expanded","false");
+  words.value = last = active = editing = "";
+  question(); leaving({on:false}); aside(""); busy(false);
+  el("card").hidden = true;
+}
+function conceal() {
+  clearPrivate();
+  hide();
 }
 function connect() {
   if (events && events.readyState !== EventSource.CLOSED) return;
   events = new EventSource("/api/quick?box=" + box);
   events.onmessage = e => eventFromJarvis(JSON.parse(e.data));
   events.onerror = () => {
+    const waiting = document.body.classList.contains("busy") || !el("undo").hidden;
+    clearPrivate(); generation++; front = ""; files = []; photo = false; chips();
     online = false; question(); editing = ""; leaving({on:false}); status("Reconnecting…");
+    if (waiting) aside(uncertain);
     // A refusal during a lock or restart closes EventSource permanently.
     if (shown && events.readyState === EventSource.CLOSED) setTimeout(connect,3000);
   };
 }
-connect();
+if (!windows) connect();
 function keyChanged(key) {
   keyboard = keyboard.catch(() => {}).then(() => post({do:key?"key":"back"}));
   keyboard.catch(problem);
 }
-async function openBox(pin = false, card = false, notice = "") {
+async function openBox(pin = false, card = false, notice = "", refused = false) {
   await keyboard.catch(() => {});
-  const context = await post({do:"prepare",key:true});
+  const context = await post({do:"prepare",key:!!host,refused});
   connect();
   front = context.chip;
   chips();
   if (pin) setPin(true);
   if (card) el("card").hidden = false;
-  if (notice) aside(notice);
+  if (notice || context.notice) aside(notice || context.notice);
+  if (context.pending?.question) { active = context.pending.quick; question(context.pending); status("Waiting for you"); }
   shown = true;
   if (!await native("show")) throw Error("The quick box is paused.");
   words.focus();
+}
+// From the right-click menu of another app. What was given is attached, and only "Read" and "Save" say by themselves what to do with it.
+async function given(what, text, paths, from) {
+  try {
+    if (what !== "read") await openBox();
+    if (text && !paths.length) {
+      const got = await post({do:"give",text:text.slice(0,100001),from});
+      front = got.chip;
+      if (got.cut) aside("That was long: I took the first " + got.cut.toLocaleString("en") + " letters.");
+    } else { front = ""; await attach(paths); }
+    chips();
+    if (what === "save") await ask("Save this for later");
+    if (what === "read") {
+      active = token();
+      await post({do:"ask",id:active,text:"Read this to me",use:true});
+      front = ""; chips();
+      if (!shown) native("given");  // there is no box to close, so the keyboard goes back now
+    }
+  } catch (e) {
+    front = ""; chips();
+    if (!shown) await openBox(false,false,"",true).catch(() => {});
+    problem(e);
+  }
 }
 async function giveBack(hide = false) {
   if (!await native("back",{hide})) throw Error("I couldn't give the keyboard back.");
@@ -139,12 +225,28 @@ async function giveBack(hide = false) {
   await keyboard;
 }
 const typeAgain = () => shown && native("resume").then(ok => { if (ok && shown) words.focus(); });
+let submitting = false;
 async function ask(text, confirming, voice = false) {
+  if (submitting || !shown) return;
+  submitting = true;
+  try { await submitTurn(text, confirming, voice); }
+  finally { submitting = false; }
+}
+async function submitTurn(text, confirming, voice) {
+  const before = generation;
   if (!voice && !text.trim()) return;
+  if (voice && confirming) return aside("Use the buttons or type your answer. I can't tell who spoke.");
   if (!online) throw Error("I'm reconnecting. Try again in a moment.");
+  await attaching;
+  if (dropFailed) throw Error("Drop the file again or reopen the box.");
   const id = token(), data = {do:voice?"hold":"ask", id, text, use:!!front, files, photo};
   if (confirming) data.answer = confirming;
   await giveBack();
+  if (!shown || before !== generation || !online) return;
+  if ((confirming || "") !== (editing || asking)) {
+    typeAgain();
+    throw Error("That question has changed.");
+  }
   if (!pinned) chat.replaceChildren();
   question(); editing = ""; active = id;
   aside(""); busy(true); status(voice ? "Listening…" : "Working…");
@@ -172,7 +274,7 @@ function setPin(value) {
   native("pin",{on:value});
 }
 function hide() {
-  shown = false;
+  shown = false; generation++; dropFailed = false;
   front = ""; files = []; photo = false; chips(); aside("");
   keyboard = keyboard.catch(() => {}).then(() => post({do:"close"})).catch(() => {});
   native("close");
@@ -186,24 +288,38 @@ el("full").onclick = el("show").onclick = async () => {
   if (response.ok && (await response.json()).ok) { el("card").hidden = true; hide(); }
 };
 el("camera").onclick = async () => {
+  const before = generation;
+  photo = false; chips();
   try {
     await giveBack(true);
+    if (!shown || generation !== before) return;
     await post({do:"capture"});
-    photo = true; chips();
+    if (shown && generation === before) { photo = true; chips(); }
   } catch (e) { problem(e); }
-  finally { if (shown && await native("show")) { keyChanged(true); words.focus(); } }
+  finally { if (shown && generation === before && await native("show")) { keyChanged(true); words.focus(); } }
 };
-el("yes").onclick = () => ask("yes",asking).catch(problem);
-el("no").onclick = () => ask("no",asking).catch(problem);
-el("change").onclick = () => { editing = asking; question(); words.value = "Change it to "; words.focus(); };
+for (const choice of ["yes","no","change"]) {
+  const button = el(choice);
+  let pressed;
+  button.onpointerdown = () => { pressed = asking; };
+  button.onkeydown = e => { if (!e.repeat && ["Enter"," "].includes(e.key)) pressed = asking; };
+  button.onclick = () => {
+    const original = pressed ?? asking;
+    pressed = undefined;
+    if (!original || original !== asking) return;
+    if (choice !== "change") return ask(choice, original).catch(problem);
+    editing = original; question(); words.value = "Change it to "; words.focus();
+  };
+}
 el("stopSend").onclick = () => fetch("/api/undo",{method:"POST",body:"{}"});
 el("past").onclick = async () => {
-  const list = el("recent");
+  const before = generation, list = el("recent");
   list.hidden = !list.hidden;
   el("past").setAttribute("aria-expanded",String(!list.hidden));
   if (list.hidden) return;
   try {
     const {rows} = await post({do:"past"});
+    if (!shown || list.hidden || before !== generation) return;
     list.replaceChildren();
     if (!rows.length) list.textContent = "No conversations kept yet.";
     rows.forEach(item => {
@@ -229,5 +345,8 @@ addEventListener("keydown",e => {
 });
 document.querySelector("header").onmousedown = e => { if (!e.target.closest("button")) native("move"); };
 new ResizeObserver(() => { if (!pinned) native("size",{height:Math.ceil(document.querySelector("main").getBoundingClientRect().height)}); }).observe(document.querySelector("main"));
-if (host) native("ready");
+if (windows) {
+  el("camera").title = "Drag to select part of the screen";
+  native("ready", {box}).then(ok => { if (ok) connect(); });
+} else if (host) native("ready");
 else openBox().catch(problem);

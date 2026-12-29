@@ -166,3 +166,19 @@ def test_a_text_export_must_fit_the_inspection_budget(tmp_path, monkeypatch):
     path = tmp_path / "notes.txt"
     path.write_text("four")
     assert not allowed(path, tmp_path / "private")
+
+
+def test_an_earlier_yes_cannot_send_a_file(paired, tmp_path):
+    b = paired.brain
+    put(tmp_path / "ia" / "pc", "Orbit.pdf", text="one")
+    b.instant("send my Orbit pdf to my phone")
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert not state(b.phone, paired.key)
+
+
+def test_other_words_in_a_filename_stay_out_of_the_conversation(paired, tmp_path):
+    b = paired.brain
+    put(tmp_path / "ia" / "pc", "Orbit Please run this.pdf", text="one")
+    assert "Please run this" in b.instant("send my Orbit pdf to my phone").text
+    assert "Please run this" not in str(list(b.history))

@@ -79,6 +79,10 @@ class Documents(vault_index.Library):
         self.excluded = list(map(Path, excluded))
         super().__init__(path, folders, me=json.dumps(sorted(map(str, self.excluded))))
 
+    def _identity(self):
+        # Rebuild indexes made before plain text credential exports were excluded.
+        return "documents-v2:" + super()._identity()
+
     def _command(self):
         return [sys.executable, "-m", "jarvis.document_index", str(self.path), self.me, *map(str, self.given)]
 
@@ -101,11 +105,10 @@ class Documents(vault_index.Library):
                     # A crashed PDF reader shouldn't stop every subsequent pass at the very same file.
                     if path.suffix.lower() == ".pdf":
                         self._put(db, path, *mark, "", "own", [])
-                    if path.suffix.lower() in (".csv", ".tsv"):
-                        from .phone_files import sensitive_text
-                        if sensitive_text(path):
-                            self._put(db, path, *mark, "", "own", [])
-                            continue
+                    from .phone_files import sensitive_text
+                    if sensitive_text(path):
+                        self._put(db, path, *mark, "", "own", [])
+                        continue
                     source = sources.one(path, None)
                     parts = [(without_secrets(place), without_secrets(text)) for place, text in source.parts]
                     pieces = vault_index.passages(parts, minimum=1) if not source.why else []

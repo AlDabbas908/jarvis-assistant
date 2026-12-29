@@ -70,9 +70,12 @@ def full(folder: Path, monkeypatch):
                         OwnMonitor(types.SimpleNamespace(screens=lambda: []), pc, file=w / ".jarvis_own_monitor.json"))
     then, soon, secs = (now - timedelta(hours=3)).isoformat(), (now + timedelta(days=2)).isoformat(), now.timestamp() - 9000
     day = (now - timedelta(hours=5)).date().isoformat()
+    from jarvis.reusable_texts import key
     kept = {
         "last_place": {"word": "school", "at": secs, "marker": "zqlast_place"},
         "shortcuts": {str(n): f"zqshortcuts {n}" for n in (1, 2)},
+        "reusable_texts": {key(n): dict(name=n, parts=[dict(text="Hello", bold=False, link="")]) for n in ("zqreusable_texts", "Second text")},
+        "pacing": {"goals": {"Claude": {"until": soon[:10]}}, "costs": {"Claude/zqpacing/weekly_all": [3.5]}},
         "walk": {"at": 0, "serves": 2, "units": {}, "paused": False, "due": {}, "day": now.date().isoformat(),
                  "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
                           "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
@@ -119,6 +122,7 @@ def full(folder: Path, monkeypatch):
         "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
         "busy_replies": {"people": [{"name": "zqbusy_replies", "id": "a@lid", "when": ["game"]}, {"name": "zqbusy_replies two", "id": "b@lid", "when": ["game"]}], "name": "Mohammed", "plain": False, "busy": None,
                          "sent": {}, "untold": []},
+        "group_questions": [{"request": {"who": "Mum and Dad", "words": "zqgroup_questions"}, "people": [], "key": "g1", "start": then}],
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
         "the_rest": {"id": "abc", "op": "zqthe_rest", "done": [], "todo": []},
         "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
@@ -189,6 +193,9 @@ def full(folder: Path, monkeypatch):
     photos = w / ".jarvis_photos"
     photos.mkdir()
     (photos / "photos.sqlite3").write_bytes(b"zqphoto_finder")
+    review = w / ".jarvis_photo_review"
+    review.mkdir()
+    (review / "review.sqlite3").write_bytes(b"zqdouble_photos")
     shots = ScreenshotStore(w)
     with shots.db() as db:
         for n in (1, 2):
@@ -213,7 +220,9 @@ def full(folder: Path, monkeypatch):
     logs = folder / "logs"
     logs.mkdir()
     (logs / f"jarvis-{now:%Y-%m-%d}.jsonl").write_text("".join(json.dumps({"ts": t, "session": "s", "event": "exchange", "text": f"zqtalk {i}", "reply": "Very good."}) + "\n" for i, t in enumerate((then, now.isoformat()))), encoding="utf-8")
-    return build(folder)
+    b = build(folder)
+    known.newsletter_history(b).claim('zqnewsletters')
+    return b
 
 
 def build(folder: Path):
@@ -263,7 +272,7 @@ def no_model(*a, **k):
     raise AssertionError("no model is needed")
 
 
-LEFT = {"chrome", "phones", "copied", "rewind", "voice", "recorded_voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+LEFT = {"copy_picture", "chrome", "phones", "copied", "rewind", "voice", "recorded_voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
 
 
 @pytest.fixture
@@ -544,3 +553,10 @@ def test_deleting_a_conversation_forgets_the_last_request_and_retry(his):
     assert not b.what_heard.asking() and not b.what_heard.card
     assert "Nima" not in b.what_heard.handle("What did you hear?")
     assert not b.ways.ours("Try it another way") and "Nima" not in str(vars(b.ways))
+
+
+def test_temporary_picture_text_is_also_clearable(his):
+    b, folder = his
+    b.copy_picture.recent = ("zqcopy_picture", "text", "")
+    assert kinds(b)["copy_picture"]["there"] and not anywhere(folder, "zqcopy_picture")
+    assert b.known.delete("copy_picture")["ok"] and b.copy_picture.recent is None

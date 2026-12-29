@@ -42,10 +42,17 @@ def make_runner(cfg, codex=None, services=None) -> ActionRunner | None:
             on_the_web = a.get("email", True) and IS_WINDOWS and needed(chrome)
             outlook = WebOutlook(show=show, mail=WebMail(chrome)) if on_the_web else Outlook(show=show)
     screen = _make_screen(cfg, a, pc, codex, services)
-    return ActionRunner(pc, outlook, user=cfg.raw.get("user_name", "sir"),
+    runner = ActionRunner(pc, outlook, user=cfg.raw.get("user_name", "sir"),
                         confirm_seconds=float(a.get("confirm_seconds", 120)),
                         real_name=str(cfg.raw.get("user_real_name", "") or "").strip(),
                         screen=screen, profiles=profiles)
+    if a.get("gmail", True) and a.get("email", True):
+        from ..gmail_web import Gmail
+        from ..mailboxes import Mailboxes
+        from ..own_chrome import own_chrome
+
+        runner.mailboxes = Mailboxes(runner, Gmail(own_chrome(cfg)))
+    return runner
 
 
 def _make_screen(cfg, a, pc, codex=None, services=None):

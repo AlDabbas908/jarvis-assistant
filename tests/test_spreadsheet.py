@@ -318,3 +318,12 @@ def test_a_sort_leaves_comments_and_hand_made_colours_alone():
         with pytest.raises(ActionError, match="wrong rows|colours"):
             o.change(tables, "sort", [plan("sort", params(column="Cost", option="desc"), ROWS, 1, 1)], False)
         assert o.sheet.data.Formula == ROWS[1:]
+
+
+def test_a_yes_already_waiting_cannot_remove_rows(tmp_path, monkeypatch):
+    b, _ = together.everything(tmp_path, monkeypatch)
+    excel = b.spreadsheet.excel = Office()
+    b.spreadsheet.handle("remove duplicates", None)
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert not excel.copies and excel.sheet.data.Value2 == ROWS[1:]

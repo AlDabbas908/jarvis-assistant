@@ -261,3 +261,13 @@ def test_redirect_to_signon_is_not_a_public_source(desk):
     b, page = desk
     b.citer = citer(Look(ARTICLE, at="https://example.org/signon"))
     assert ask(b, SAVE).text == BLOCKED and not b.sources.items
+
+
+def test_a_yes_already_waiting_cannot_drop_a_quote(desk):
+    b, _ = desk
+    ask(b, SAVE)
+    ask(b, SHOW)
+    ask(b, DROP)
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert len(b.sources.items) == 1

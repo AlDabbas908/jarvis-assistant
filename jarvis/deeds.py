@@ -422,12 +422,14 @@ class Deeds:
         ago = self._ago(able[-1]) if len({d.group for d in able}) == 1 else ""
         question = f"{lead} {does}{ago}. Shall I undo {'it' if len(able) == 1 else 'that'}?"
         hands = self.brain.actions
-        self._question = hands._ask(question, lambda: self.undo(able))
-        hands.pending.answer = lambda said: (lambda: self.undo(able)) if _LAST.fullmatch(re.sub(_TAIL, "", re.sub(_LEAD, "", normalize(said)))) else None
+        self._question = hands._ask(question, lambda: self.undo(able, confirmed=True))
+        hands.pending.answer = lambda said: (lambda: self.undo(able, confirmed=True)) if _LAST.fullmatch(re.sub(_TAIL, "", re.sub(_LEAD, "", normalize(said)))) else None
         return question
 
-    def undo(self, group: list[Deed]) -> str:
+    def undo(self, group: list[Deed], confirmed=False) -> str:
         """Take back these, the last first. Says what was, and what couldn't be."""
+        if not confirmed and any(d.how and d.how["do"] == "pdf_marks" for d in group):
+            return self._ask(group, "I")
         done, said, trouble, ask, own = [], [], [], None, False
         for d in reversed(group):
             if d.undone:
@@ -436,6 +438,9 @@ class Deeds:
                 if not d.small:
                     trouble.append(f"I can't take back that I {d.did}: {d.why or 'there is no way to reverse it'}.")
                 continue
+            if d.how["do"] == "signed_copy":
+                # A signed copy must never be moved into the model's workspace.
+                return self.brain.sign_it.undo(d)
             if d.how["do"] == "screen":
                 ask = d
                 continue
@@ -524,13 +529,20 @@ class Deeds:
     def _day(at: datetime):
         return (at - timedelta(hours=DAY_STARTS)).date()
 
+    def since(self, when: str, now: datetime) -> datetime:
+        """Today or this week, also for the list of what went wrong. The week starts on Sunday."""
+        day = self._day(now)
+        if when == "this week":
+            day -= timedelta(days=(day.weekday() + 1) % 7)
+        return datetime.combine(day, datetime.min.time()) + timedelta(hours=DAY_STARTS)
+
     def _during(self, when: str) -> tuple[list[Deed], str]:
         when, now = re.sub(r"^on ", "", when or "today"), self.now()
         today = self._day(now)
         if when in ("lately", "recently"):
             return [d for d in self.items if d.when > now - timedelta(days=2)], "in the last two days"
-        if when == "this week":  # it starts on Sunday
-            start = datetime.combine(today - timedelta(days=(today.weekday() + 1) % 7), datetime.min.time()) + timedelta(hours=DAY_STARTS)
+        if when == "this week":
+            start = self.since(when, now)
             return [d for d in self.items if d.when >= start], "this week"
         if when == "just now":
             return [d for d in self.items if d.when > now - timedelta(minutes=10)], "in the last ten minutes"
@@ -566,6 +578,13 @@ class Deeds:
             return f"{word[:1].upper()}{word[1:]}, I {said}."
         count = f"{n} things {word}, {self.user}."
         return f"{count} {'Most recently' if len(real) > len(tell) or not real else 'What matters'}: I {said}." + (" The whole list is on your display." if shown else "")
+
+    def receipt(self, group: str) -> str | None:
+        """Only this request, including anything undone since. Never substitute a more recent, unrelated job."""
+        with self._lock:
+            facts = [d.did + (" (taken back since)" if d.undone else "") for d in self.items if group and d.group == group and not d.alone]
+        if facts:
+            return f"My record says I {_and(facts)}."
 
     def _just(self) -> str:
         g = next(iter(self._groups()), None)

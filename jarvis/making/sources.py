@@ -66,14 +66,14 @@ def in_folders(paths, most: int = 400) -> tuple[list[Path], list[str]]:
 
 
 # ---------- by a process of its own ----------
-def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False) -> list[Source]:
+def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False, readings=False) -> list[Source]:
     """Each file, in this order. scratch: a folder for the pictures of scans and photos."""
     got, left = {}, [str(p) for p in paths]
     scratch.mkdir(parents=True, exist_ok=True)
     quiet = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     while left:
         try:
-            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch)] + (["pages"] if all_pages else []), input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch)] + (["pages"] if all_pages else []) + (["readings"] if readings else []), input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                        cwd=Path(__file__).resolve().parent.parent.parent, timeout=min(900, 60 + 20 * len(left)), **quiet).stdout
         except subprocess.TimeoutExpired as e:
             done = e.stdout or b""
@@ -92,12 +92,12 @@ def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False) -> list[S
 def _reader(scratch: Path):
     out = sys.stdout.buffer
     for n, name in enumerate(json.loads(sys.stdin.buffer.read())):
-        s = one(Path(name), scratch, n, all_pages="pages" in sys.argv[2:])
+        s = one(Path(name), scratch, n, all_pages="pages" in sys.argv[2:], readings="readings" in sys.argv[2:])
         out.write(json.dumps({"path": name, "parts": s.parts, "pictures": [str(p) for p in s.pictures], "why": s.why, "cut": s.cut}).encode() + b"\n")
         out.flush()
 
 
-def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False) -> Source:
+def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False, readings=False) -> Source:
     s, ext = Source(path), path.suffix.lower()
     try:
         if not path.is_file():
@@ -113,9 +113,9 @@ def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False) -> Sou
         elif ext == SLIDES:
             s.parts = _slides(path)
         elif ext in SHEETS:
-            _workbook(s)
+            _workbook(s, readings)
         elif ext in (".csv", ".tsv"):
-            s.parts = [("", _table(list(csv.reader(io.StringIO(_plain(path)), delimiter="\t" if ext == ".tsv" else _comma(path)))[:MOST_ROWS]))]
+            s.parts = [("", (_readings if readings else _table)(list(csv.reader(io.StringIO(_plain(path)), delimiter="\t" if ext == ".tsv" else _comma(path)))[:MOST_ROWS]))]
         elif ext in TEXT:
             s.parts = [("", _plain(path))]
         else:
@@ -207,6 +207,13 @@ def _comma(path: Path) -> str:
     return max(",;\t|", key=first.count) if any(c in first for c in ",;\t|") else ","
 
 
+def _readings(rows):
+    """Lossless cell boundaries for numerical work. No guessing at multiline cells."""
+    if any(any(ch in cell for ch in "\r\n\t") for row in rows for cell in row):
+        raise ValueError("multiline cell")
+    return "\n".join("\t".join(row) for row in rows)
+
+
 def _table(rows) -> str:
     """Rows as lines of cells, with the empty ones at the end left off."""
     out = []
@@ -273,7 +280,7 @@ def _slides(path: Path) -> list[tuple[str, str]]:
     return out
 
 
-def _workbook(s: Source):
+def _workbook(s: Source, readings=False):
     """Every sheet's cells as they last came out, dates as dates."""
     with zipfile.ZipFile(s.path) as z:
         names = set(z.namelist())
@@ -292,6 +299,11 @@ def _workbook(s: Source):
                 continue
             rows = []
             for row in xml(target).iter(f"{_S}row"):
+                if readings:
+                    gap = int(row.get("r", len(rows)+1))-1-len(rows)
+                    if gap < 0 or gap >= MOST_ROWS:
+                        raise ValueError("row out of range")
+                    rows.extend([[]] * gap)
                 cells = []
                 for c in row.findall(f"{_S}c"):
                     at = re.match(r"[A-Z]+", c.get("r") or "")
@@ -299,9 +311,13 @@ def _workbook(s: Source):
                         col = 0
                         for ch in at[0]:
                             col = col * 26 + ord(ch) - 64
+                        if readings and (col <= len(cells) or col > 400):
+                            raise ValueError("column out of range")
                         cells += [""] * (min(col, 400) - 1 - len(cells))
                     v, kind = c.find(f"{_S}v"), c.get("t")
                     said = "".join(t.text or "" for t in c.iter(f"{_S}t")) if kind == "inlineStr" else (v.text or "") if v is not None else ""
+                    if readings and c.find(f"{_S}f") is not None:
+                        raise ValueError("give raw readings, not cached formula results")
                     if kind == "s" and said.isdigit() and int(said) < len(shared):
                         said = shared[int(said)]
                     elif kind == "b":
@@ -313,13 +329,13 @@ def _workbook(s: Source):
                             hours = round((x % 1) * 1440)
                             said = on.isoformat() + (f" {hours // 60:02d}:{hours % 60:02d}" if 0 < hours < 1440 else "")
                         else:
-                            said = f"{x:.12g}"
+                            said = said if readings else f"{x:.12g}"
                     cells.append(said)
                 rows.append(cells)
                 if len(rows) >= MOST_ROWS:
                     s.cut = f"only its first {MOST_ROWS} rows were read"
                     break
-            s.parts.append((f"sheet {sheet.get('name')}", _table(rows)))
+            s.parts.append((f"sheet {sheet.get('name')}", (_readings if readings else _table)(rows)))
 
 
 def _date_styles(styles) -> set[int]:

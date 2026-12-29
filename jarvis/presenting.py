@@ -106,6 +106,10 @@ def _minutes(length):
 
 def minutes(text):
     """A time limit for a live show, in the same words as a rehearsal."""
+    if re.fullmatch(r"(?:for )?(?:a )?quarter (?:of )?an hour", text):
+        return 15
+    if re.fullmatch(r"(?:for )?half an hour", text):
+        return 30
     length = _LENGTH.fullmatch(text)
     return _minutes(length) if length else None
 

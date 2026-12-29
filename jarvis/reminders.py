@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .request_words import after_preface
 from .commands import ONE_MORE
 from .conversation import hidden
 from .personality import normalize
@@ -228,9 +229,9 @@ def _as_said(what: str, text: str) -> str:
 
 def at_place(t: str) -> Reminder | None:
     """Only an explicit reminder with no clock time. Leave mixed requests to the usual parser."""
-    if "when i " not in t:
+    if "when i " not in t and "soon as i " not in t:
         return None
-    where, task = rf"when (?P<where>{PLACE})", r"(?:to|about|that) (?P<what>.+)"
+    where, task = rf"(?:when|(?:as )?soon as) (?P<where>{PLACE})", r"(?:to|about|that) (?P<what>.+)"
     m = (re.fullmatch(rf"remind me {task} {where}", t)
          or re.fullmatch(rf"{where} remind me {task}", t)
          or re.fullmatch(rf"remind me {where} {task}", t))
@@ -249,7 +250,7 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
         r = "when?" if re.fullmatch(r"wake me(?: up)?|(?:set |put on |make )?(?:an |my |a )?alarm", tidy(plain)) else parse(re.sub(r"\ba alarm", "an alarm", plain), now)
         return Reminder(r.due, r.kind, style) if isinstance(r, Reminder) and r.kind == "alarm" else r if r == "when?" else None
     t = minutes_past(tidy(text))
-    if found := at_place(t):
+    if found := at_place(after_preface(t)):
         return found
     if not any(word in t for word in ("timer", "alarm", "wake me", "remind")):
         return None
@@ -329,6 +330,7 @@ class Reminders:
         self.speak: dict = {}  # kind -> what to say when one comes due (focus.py); "" says nothing
         self.turn = lambda r: "now"  # "wait" while it may be for the user's other computer to say (shared.py)
         self.film = lambda what, due: False  # starts the alarm that is like in the films (wake_up.py), if it is one
+        self.put_off = lambda r: None  # told which one was snoozed (mac/banners.py)
         self.rang = lambda: None     # called once something has been taken to be said
         self._rang: tuple[Reminder, datetime] | None = None  # the one last announced, for "snooze"
         self._just: tuple[Reminder, datetime] | None = None  # the one just set or read out, for "make it two hours" and "cancel that", until something else is said
@@ -496,8 +498,16 @@ class Reminders:
             return None
         r, self._rang = self._rang[0], None
         length = span(m["span"] or m["span2"] or m["span3"] or (f"{m['n']} {m['u']}" if m["n"] else "10 minutes"))
-        self.add(Reminder((now + length).isoformat(), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what))
+        self.snooze(r, length)
         return f"Very well. {say_length(length).capitalize()} more, {self.user}."
+
+    def snooze(self, r: Reminder, length: timedelta = timedelta(minutes=10)) -> bool:
+        """The one that has just rung, once more in a while."""
+        self.add(Reminder((self.now() + length).isoformat(), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what))
+        if self._rang and self._rang[0] is r:
+            self._rang = None
+        self.put_off(r)
+        return True
 
     def rang_now(self, kind: str, due: datetime, what: str):
         """This has just been said, by another part of Jarvis: "five more minutes" is about it."""

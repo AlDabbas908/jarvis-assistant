@@ -41,11 +41,23 @@ function chat(to, title, draft) {
     if (kind === "nofiles" || !e.isTrusted || !file) return;
     foot.style.display = "none";
     main.insertAdjacentHTML("beforeend", '<div id="preview"><div contenteditable="true" aria-label="Add a caption"></div><div role="button" aria-label="Send"><span data-icon="wds-ic-send-filled">&gt;</span></div></div>');
+    if (file.name.endsWith(".ogg")) {
+      main.querySelector("#preview").append(file.name);
+      if (kind === "moved") main.querySelector("header span").innerText = "Sara Bay";
+    }
     main.querySelector('[aria-label="Send"]').addEventListener("click", ev => { if (!ev.isTrusted) return;
       document.getElementById("preview").remove(); foot.style.display = "";
       fetch("/sent", {method: "POST", body: JSON.stringify([to, `file ${file.name} ${file.size}`])});
       const m = document.createElement("div"); m.dataset.id = "3EB0C1"; document.getElementById("chat").append(m);
       const show = (...how) => m.innerHTML = `<span aria-label="You:"></span><span data-icon="media-play"></span>0:30${tick(...how)}`;
+      if (file.name.endsWith(".ogg")) {
+        m.dataset.id = "true_new";
+        m.innerHTML = `<span data-icon="audio-play"></span>0:01${tick("Pending", "wds-ic-pending")}`;
+        if (kind === "unrelated") {
+          m.insertAdjacentHTML("afterend", `<div data-id="true_text">Hello${tick("Sent", "wds-ic-sent")}</div>`);
+        } else setTimeout(() => m.innerHTML = `<span data-icon="audio-play" aria-label="audio 0:01"></span>${tick("Sent", "wds-ic-sent")}`, 500);
+        return;
+      }
       show("Pending", "wds-ic-pending");
       if (kind !== "waiting") setTimeout(() => show("Delivered", "wds-ic-read"), 1500); }); });
   box.addEventListener("keydown", e => {

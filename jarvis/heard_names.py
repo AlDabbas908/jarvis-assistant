@@ -3,7 +3,7 @@
 "Send our Berson an email." "I couldn't find Berson in your contacts." "No, Abbas." From then on
 "our Berson" is Abbas. It happens on this PC with no model call. Jarvis learns only when
 
-- the right name is someone in notes.md or contacts.md (or the user), and the wrong one isn't;
+- the right name is someone in notes.md, contacts.md or Mac Contacts (or the user), and the wrong one isn't;
 - something shows it was misheard, not a change of mind: nobody has that name in the contacts, the two
   sound alike, Jarvis had already guessed the right one, or the user says "I said Abbas".
 
@@ -16,6 +16,7 @@ import json
 import re
 import time
 from collections import deque
+from functools import cached_property
 from pathlib import Path
 
 from .notes import COMMON, PARTICLES, PLACES, TITLES, _letters, _similar
@@ -70,12 +71,17 @@ class HeardNames:
         except (OSError, ValueError):
             pass
 
+    @cached_property
+    def temporary(self) -> dict[str, str]:
+        """Corrections learned from Mac Contacts alone, never written out."""
+        return {}
+
     # ---------- using what was learned ----------
     def fix(self, text: str) -> str:
         """Speech recognition's text with the names learned so far put right."""
-        if not self.learned or self._taken_back(text):
+        if not (self.learned or self.temporary) or self._taken_back(text):
             return text
-        for heard, meant in self.learned.items():
+        for heard, meant in (self.learned | self.temporary).items():
             text = self._swap(text, heard, meant)
         return text
 
@@ -112,7 +118,7 @@ class HeardNames:
         text, self.just_learned = text.replace("’", "'"), {}
         back = self._taken_back(text)
         if back:
-            del self.learned[back]
+            (self.temporary if back in self.temporary else self.learned).pop(back)
             self._save()
             return f"{back} it is. I won't change it again."
         meant, plain, said_so = self._right_name(text)
@@ -123,16 +129,26 @@ class HeardNames:
                 break
             wrong = self._wrong_name(heard, reply, meant, said_so or bool(set(meant.lower().split()) & set(re.findall(r"\w+", to.lower())))) if plain else None
             if wrong:
-                self.learned = {k: v for k, v in self.learned.items() if k.lower() != wrong.lower()} | {wrong: meant}
+                for key in list(self.temporary):
+                    if key.lower() == wrong.lower():
+                        del self.temporary[key]
+                if meant not in self._people(extra=False):
+                    self.temporary[wrong] = meant
+                    if len(self.temporary) > len(self.notes.for_speech()):
+                        del self.temporary[next(iter(self.temporary))]
+                else:
+                    self.learned = {k: v for k, v in self.learned.items() if k.lower() != wrong.lower()} | {wrong: meant}
                 self.just_learned = {wrong: meant}
                 self._save()
                 return f"{meant}. I'll know next time."
         return None
 
-    def _people(self) -> list[str]:
+    def _people(self, extra=True) -> list[str]:
         """Every way the people Jarvis knows are called, longest first."""
         out = set()
         saved = [p.name for p in self.contacts.all()] if self.contacts else []
+        if extra:
+            saved.extend(getattr(self.notes, "for_speech", lambda: ())())
         for name in [*self.notes.names(), *saved, *([self.me] if self.me else [])]:
             core = [w for w in name.split() if _letters(w) not in TITLES]
             out |= {name, " ".join(core), *(w for w in core if len(_letters(w)) > 2 and w.lower() not in PARTICLES)}
@@ -212,10 +228,10 @@ class HeardNames:
 
     def _taken_back(self, text: str) -> str | None:
         """The name to forget, when `text` is "no, I said Hamad" straight after Hamad was changed."""
-        if not (self._recent and self.learned) or self.clock() - self._recent[0][0] > RECENT_SECONDS:
+        if not (self._recent and (self.learned or self.temporary)) or self.clock() - self._recent[0][0] > RECENT_SECONDS:
             return None
         before = self._recent[0][1]
-        changed = [k for k, v in self.learned.items() if self._swap(before, k, v) != before]
+        changed = [k for k, v in (self.learned | self.temporary).items() if self._swap(before, k, v) != before]
         m = _CORRECTS.match(text)
         if not re.search(rf"\b(?:{_NO}|{_I_SAID}|i meant?)\b", m["lead"], re.I):
             return None

@@ -468,7 +468,7 @@ class FileJobs:
             self.files.found(_file(paths[0]))
         if self.deeds:
             if edit:
-                self.deeds.did(what, edit, group=group)
+                self.deeds.did(what, edit, group=group, kept=job.how != "sign")
             elif alone:
                 self.deeds.finished(what, paths)
             else:
@@ -476,6 +476,10 @@ class FileJobs:
 
                 self.deeds.did(what, files_how(self.deeds.brain, paths), back=f"{'That file is' if len(paths) == 1 else 'Those files are'} out of the way, and yours are as they were.",
                                why="what I made isn't there any more")
+        if job.opens and not alone and job.how == "sign":
+            from .conversation import unkept
+
+            return f"{said} {unkept(self._show(paths))}"
         return f"{said} {self._show(paths)}" if job.opens and not alone else said
 
     def _where(self, path: Path) -> str:
@@ -661,6 +665,8 @@ def run_work(job: dict, wait: float, *, watch=None) -> dict:
     try:
         return json.loads(p.stdout.decode("utf-8").splitlines()[-1])
     except (ValueError, IndexError):
+        if job["job"] == "pdf":
+            return {"error": "I couldn't read that PDF. It may be damaged"}
         print(f"(file job failed: {p.stderr.decode('utf-8', 'replace')[-600:]})")
         return {"error": "Something in that file stopped me"}
 

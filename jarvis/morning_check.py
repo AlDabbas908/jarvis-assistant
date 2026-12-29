@@ -326,6 +326,9 @@ def make_checks(cfg, brain) -> list[Check]:
     if getattr(a, "toddle", None):
         found.append(Check("toddle", "Toddle", _toddle(a.toddle), 'Say "sign in to Toddle" and I\'ll open it.', lambda: a.toddle.connected))
     outlook = getattr(a, "outlook", None)
+    if getattr(a, "mailboxes", None) and a.mailboxes.gmail.set_up:
+        gmail = a.mailboxes.gmail
+        found.append(Check("gmail", "Gmail", _web_mail(gmail), 'Say "sign in to Gmail" to open it in my Chrome.', lambda: gmail.set_up))
     if getattr(outlook, "mail", None):
         found.append(Check("email", "Your email", _web_mail(outlook.mail), 'Say "check my email" and I\'ll open it for you to sign in.'))
     elif hasattr(outlook, "connection"):

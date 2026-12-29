@@ -22,6 +22,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .request_words import after_preface
 from . import the_rest, tricks
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
@@ -74,7 +75,13 @@ _SMALL = {"my", "the", "a", "an", "some", "your", "please", "that", "thing"}
 
 def said(text: str) -> str:
     t = re.sub(r"[^\w\s'-]", " ", plain(text).lower().replace("’", "'"))
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+", " ", t).strip()
+    # The local-only check in Brain and the action must hear the same
+    # request. Leave other teaching controls and learned names alone.
+    request = after_preface(t)
+    if the_rest.WATCH.fullmatch(request) or the_rest.REST.fullmatch(request):
+        return request
+    return t
 
 
 def starts(text: str) -> str | None:

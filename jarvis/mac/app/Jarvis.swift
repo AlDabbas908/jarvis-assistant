@@ -6,6 +6,7 @@
 import Cocoa
 import WebKit
 import Carbon.HIToolbox
+import UserNotifications
 
 // The panel can have the keyboard without making Jarvis the front application.
 final class QuickPanel: NSPanel {
@@ -49,6 +50,7 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let web: QuickWeb
     let page: URL
+    let appKey: String
     var key: EventHotKeyRef?
     var handler: EventHandlerRef?
     var shortcut = "", notice = ""
@@ -57,9 +59,11 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
     var height: CGFloat = 158
     var drag: NSEvent?
 
-    init(_ url: URL) {
+    init(_ url: URL, appKey: String) {
+        self.appKey = appKey
         page = url.appendingPathComponent("quick/index.html")
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
         if #available(macOS 12.3, *) { config.preferences.tabFocusesLinks = true }
         web = QuickWeb(frame: .zero, configuration: config)
         super.init()
@@ -78,7 +82,7 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         web.registerForDraggedTypes([.fileURL])
-        web.load(URLRequest(url: page))
+        loadPage()
 
         var kinds = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
@@ -117,7 +121,7 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
         allowed = false
         if let old = key { UnregisterEventHotKey(old); key = nil }
         shortcut = ""
-        if panel.isVisible || down { web.evaluateJavaScript("hide()") }
+        if ready { web.evaluateJavaScript("conceal()") }
         panel.orderOut(nil)
         down = false
     }
@@ -201,6 +205,7 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
         case "ready":
             ready = true
             if let config = delegate.scene["quick"] as? [String: Any] { update(config) }
+            delegate.giveService()
         case "show", "resume":
             guard allowed, action == "show" || panel.isVisible else { replyHandler(false, nil); return }
             place()
@@ -214,7 +219,19 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
                 replyHandler(!self.panel.isKeyWindow, nil)
             }
             return
-        case "close": panel.orderOut(nil)
+        case "close":
+            panel.orderOut(nil)
+            if !delegate.window.isVisible { delegate.giveBack() }  // else they went on in his own window
+            delegate.serviceApp = nil
+        case "given":
+            // Nothing has opened, and macOS may still be bringing Jarvis to the front.
+            let app = delegate.serviceApp
+            delegate.giveBack()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard app === delegate.serviceApp, !self.panel.isVisible else { return }
+                delegate.giveBack()
+                delegate.serviceApp = nil
+            }
         case "pin":
             pinned = data["on"] as? Bool == true
             place(reset: true)
@@ -246,12 +263,18 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
         decisionHandler(action.request.url == page && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
     }
 
+    func loadPage() {
+        var request = URLRequest(url: page)
+        request.setValue(appKey, forHTTPHeaderField: "X-Jarvis-App")
+        web.load(request)
+    }
+
     func reload() {
         ready = false
         suspend()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let box = self, !box.ready else { return }
-            box.web.load(URLRequest(url: box.page))
+            box.loadPage()
         }
     }
     func webViewWebContentProcessDidTerminate(_ v: WKWebView) { reload() }
@@ -304,6 +327,70 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         window.contentView = web
         come()
         follow()
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories(notes())
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        lastApp = otherApp()
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+    }
+
+    // MARK: the right-click menu of other apps, under Services (NSServices in app_icon.py)
+    var service: [String: Any]?
+    var serviceAt = Date.distantPast
+    var serviceApp: NSRunningApplication?  // where it came from, until his box has closed
+    var lastApp: NSRunningApplication?     // the last one in front that isn't this
+
+    @objc func askJarvis(_ board: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) { take("ask", board) }
+    @objc func readAloud(_ board: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) { take("read", board) }
+    @objc func saveForLater(_ board: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) { take("save", board) }
+
+    func take(_ what: String, _ board: NSPasteboard) {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let paths = what == "ask" ? urls.prefix(16).map { $0.path } : []
+        let text = String((board.string(forType: .string) ?? "").prefix(200_000))
+        guard !paths.isEmpty || !text.isEmpty else { return }
+        let concealed = board.types?.contains { $0.rawValue == "org.nspasteboard.ConcealedType" } == true  // how password managers mark what is secret
+        serviceApp = otherApp()
+        service = ["what": what, "text": text, "paths": paths, "from": concealed ? "" : serviceApp?.localizedName ?? ""]
+        serviceAt = Date()
+        giveBack()
+        giveService()
+    }
+
+    /// The app the user was in. macOS has already brought Jarvis to the front by the time a service gets here.
+    func otherApp() -> NSRunningApplication? {
+        let mine = ProcessInfo.processInfo.processIdentifier
+        if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != mine { return front }
+        if let last = lastApp, !last.isTerminated { return last }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []  // front to back
+        for w in windows where (w[kCGWindowLayer as String] as? Int) == 0 {
+            if let pid = w[kCGWindowOwnerPID as String] as? Int32, pid != mine { return NSRunningApplication(processIdentifier: pid) }
+        }
+        return nil
+    }
+
+    @objc func activated(_ note: Notification) {
+        if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier { lastApp = app }
+    }
+
+    /// The box doesn't need Jarvis to be the app in front, so the one the user was in stays there.
+    func giveBack() {
+        guard NSApp.isActive, let app = serviceApp, !app.isTerminated else { return }
+        if #available(macOS 14.0, *) {
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        } else { app.activate(options: [.activateIgnoringOtherApps]) }
+    }
+
+    /// Now, or once he has started: the box asks for it again when it is there.
+    func giveService() {
+        guard let given = service else { return }
+        if Date().timeIntervalSince(serviceAt) > 120 { service = nil; return }
+        guard let box = quick, box.ready, box.allowed else { return }
+        service = nil
+        box.web.callAsyncJavaScript("given(what,text,paths,from)", arguments: given, in: nil, in: .page, completionHandler: nil)
     }
 
     /// What Jarvis left for it to know: where his page is, whether to fill the screen, and whether to stay behind.
@@ -388,6 +475,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     // MARK: the top bar. The stream also watches for Jarvis going away.
     var quick: QuickBox?
+    var appKey = ""
     var item: NSStatusItem?
     var scene: [String: Any] = [:]
     var animation: Timer?
@@ -398,11 +486,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var lost: Date?
     var connected = false
     var answer: Int?
+    var noted = Set<String>()  // notifications already taken from him
+    var waitingNotes: [[String: Any]] = []
+    var askingLeave = false
+    var plainNotes = false     // he shows them himself, without buttons
+    var lookedAt = Date.distantPast
 
     func follow() {
         guard connection == nil, !quitting else { return }
-        if let at = told()["url"] as? String, let there = URL(string: at), there.host == "127.0.0.1", there.scheme == "http" { url = there }
+        let known = told()
+        if let at = known["url"] as? String, let there = URL(string: at), there.host == "127.0.0.1", there.scheme == "http" {
+            url = there
+            appKey = known["app_key"] as? String ?? ""
+        }
         var ask = URLRequest(url: url.appendingPathComponent("api/bar"))
+        ask.setValue(appKey, forHTTPHeaderField: "X-Jarvis-App")
         ask.timeoutInterval = 12
         lines.removeAll()
         connection = session.dataTask(with: ask)
@@ -436,12 +534,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func updateBar(_ next: [String: Any]) {
         scene = next
+        putUp(next)
         if let config = next["quick"] as? [String: Any] {
-            if quick?.page != url.appendingPathComponent("quick/index.html") {
+            if quick?.page != url.appendingPathComponent("quick/index.html") || quick?.appKey != appKey {
                 quick?.dispose()
-                quick = QuickBox(url)
+                quick = QuickBox(url, appKey: appKey)
             }
             quick?.update(config)
+            giveService()
         } else { quick?.suspend() }
         animation?.invalidate()
         animation = nil
@@ -533,6 +633,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func post(_ path: String, _ body: [String: Any], then: (() -> Void)? = nil) {
         var request = URLRequest(url: url.appendingPathComponent("api/" + path))
+        request.setValue(appKey, forHTTPHeaderField: "X-Jarvis-App")
         request.httpMethod = "POST"
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         request.timeoutInterval = 5
@@ -709,6 +810,132 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                       ("Paste", #selector(NSText.paste(_:)), "v", .command), ("Select All", #selector(NSText.selectAll(_:)), "a", .command)])
         menu("Window", [("Full Screen", #selector(toggle), "f", [.command, .control]), ("Minimise", #selector(away), "m", .command), ("Close", #selector(closeWindow), "w", .command)])
         NSApp.mainMenu = bar
+    }
+}
+
+// MARK: his notifications. What is worth one, and what a press comes to, is for mac/banners.py.
+extension App: UNUserNotificationCenterDelegate {
+    /// The buttons of each kind. None of them works on a locked Mac, and none says yes to anything.
+    func notes() -> Set<UNNotificationCategory> {
+        func button(_ id: String, _ title: String) -> UNNotificationAction { UNNotificationAction(identifier: id, title: title, options: [.authenticationRequired]) }
+        let done = button("done", "Done"), snooze = button("snooze", "Snooze 10 Minutes"), show = button("show", "Show")
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Tell Jarvis")
+        let kinds: [(String, [UNNotificationAction])] = [("reminder", [done, snooze, reply]), ("repeat", [done, reply]), ("answer", [show, reply]), ("question", [show]), ("news", [reply])]
+        return Set(kinds.map { UNNotificationCategory(identifier: $0.0, actions: $0.1, intentIdentifiers: [], options: []) })
+    }
+
+    func putUp(_ next: [String: Any]) {
+        let center = UNUserNotificationCenter.current()
+        if next["state"] as? String == "Private" { center.removeAllDeliveredNotifications() }
+        if let gone = next["gone"] as? [String], !gone.isEmpty { center.removeDeliveredNotifications(withIdentifiers: gone) }
+        for note in next["banners"] as? [[String: Any]] ?? [] {
+            guard let id = note["id"] as? String, !noted.contains(id) else { continue }
+            noted.insert(id)
+            waitingNotes.append(note)
+        }
+        if !waitingNotes.isEmpty && !askingLeave { mayI(first: true) }
+        if plainNotes && Date().timeIntervalSince(lookedAt) > 30 {  // he sends none while they come plainly, so look whether the user has allowed them since
+            lookedAt = Date()
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+                DispatchQueue.main.async {
+                    self.plainNotes = false
+                    self.post("banner", ["do": "may", "is": "yes"])
+                }
+            }
+        }
+    }
+
+    /// macOS asks the user the first time there is one to show. After a no, it never asks again.
+    func mayI(first: Bool) {
+        askingLeave = true
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let status = settings.authorizationStatus
+            DispatchQueue.main.async {
+                if status == .notDetermined && first {
+                    UserDefaults.standard.set(true, forKey: "NotesAsking")
+                    self.post("banner", ["do": "may", "is": "asking"])  // reminders come plainly until the user has answered
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in
+                        DispatchQueue.main.async {
+                            self.mayI(first: false)
+                        }
+                    }
+                    return
+                }
+                self.askingLeave = false
+                // Closed while the question was up: macOS counts that as a no, though nobody said it.
+                let lost = first && status == .denied && UserDefaults.standard.bool(forKey: "NotesAsking")
+                UserDefaults.standard.removeObject(forKey: "NotesAsking")
+                self.plainNotes = false
+                // Only what he still has up: a reminder may have been shown plainly, or put off, while macOS asked.
+                let still = Set((self.scene["banners"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+                let notes = self.waitingNotes.filter { still.contains($0["id"] as? String ?? "") }
+                for note in self.waitingNotes { if let id = note["id"] as? String, !still.contains(id) { self.noted.remove(id) } }
+                self.waitingNotes = []
+                if status == .authorized || status == .provisional {
+                    UserDefaults.standard.set(true, forKey: "NotesAsked")
+                    self.post("banner", ["do": "may", "is": "yes"])
+                    notes.forEach { self.show($0) }
+                } else {
+                    // Refused without the user having been asked: this app may not ask. Then he shows them without buttons.
+                    let refused = status == .denied && !lost && (first ? UserDefaults.standard.bool(forKey: "NotesAsked") : true)
+                    if refused { UserDefaults.standard.set(true, forKey: "NotesAsked") }
+                    self.plainNotes = !refused
+                    self.lookedAt = Date()
+                    self.post("banner", ["do": "may", "is": lost ? "lost" : refused ? "no" : "never"])
+                }
+            }
+        }
+    }
+
+    func show(_ note: [String: Any]) {
+        guard let id = note["id"] as? String else { return }
+        let content = UNMutableNotificationContent()
+        content.title = note["title"] as? String ?? "Jarvis"
+        content.body = note["body"] as? String ?? ""
+        content.categoryIdentifier = note["kind"] as? String ?? "news"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in
+            if error == nil { DispatchQueue.main.async { self.post("banner", ["do": "shown", "id": id]) } }
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        var body: [String: Any] = ["id": response.notification.request.identifier]
+        switch response.actionIdentifier {
+        case UNNotificationDefaultActionIdentifier: body["do"] = "show"
+        case "done", "snooze", "show", "reply": body["do"] = response.actionIdentifier
+        default: done(); return
+        }
+        if let typed = response as? UNTextInputNotificationResponse { body["text"] = typed.userText }
+        DispatchQueue.main.async { self.press(body, tries: 3) }
+        done()
+    }
+
+    /// Once more after a moment, as he may only just have seen that the Mac is unlocked.
+    func press(_ body: [String: Any], tries: Int) {
+        var request = URLRequest(url: url.appendingPathComponent("api/banner"))
+        request.setValue(appKey, forHTTPHeaderField: "X-Jarvis-App")
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 5
+        URLSession.shared.dataTask(with: request) { data, answer, _ in
+            let result = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async {
+                guard result?["ok"] as? Bool == true else {
+                    if (answer as? HTTPURLResponse)?.statusCode == 409 && tries > 1 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.press(body, tries: tries - 1) }
+                    }
+                    return
+                }
+                guard let row = result?["answer"] as? Int else { return }
+                self.answer = row
+                if self.scene["menu"] as? Bool == true { self.openScreen() } else { self.post("window", ["do": "open", "full": true]) }
+            }
+        }.resume()
     }
 }
 

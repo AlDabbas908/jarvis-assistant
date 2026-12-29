@@ -384,6 +384,8 @@ class Errands(Background):
     def start(self, request: str, about=(), at: datetime | None = None, by: str = "", cloud: bool = False) -> tuple[str, str]:
         """at: not to begin before then, though everything is planned and asked now. by: a name of the caller's own for it, for find().
         cloud: to be done there, which their own words may say too."""
+        if self.budget and (question := self.budget.ask(self, lambda: self.start(request, about, at, by, cloud)[1])):
+            return "ask", question
         if self.cloud:
             asked = wanted(request)
             cloud, request = cloud or bool(asked), asked or request

@@ -115,7 +115,7 @@ def _own_name(app: str, pid: int) -> str:
     return _filed[pid, app]
 
 
-def on_screen() -> list[dict]:
+def on_screen(*, layers=False) -> list[dict]:
     """The ordinary windows showing on this desktop, front to back: id, pid, app, title, rect (left, top, right, bottom)."""
     Q = quartz()
     rows = Q.CGWindowListCopyWindowInfo(Q.kCGWindowListOptionOnScreenOnly | Q.kCGWindowListExcludeDesktopElements, Q.kCGNullWindowID) or []
@@ -123,11 +123,28 @@ def on_screen() -> list[dict]:
     for r in rows:
         b = r.get("kCGWindowBounds") or {}
         x, y, w, h = (int(b.get(k, 0)) for k in ("X", "Y", "Width", "Height"))
-        if r.get("kCGWindowLayer", 0) != 0 or r.get("kCGWindowAlpha", 1) == 0 or w < 40 or h < 40:
+        layer = int(r.get("kCGWindowLayer", 0))
+        if r.get("kCGWindowAlpha", 1) == 0 or not layers and (layer != 0 or w < 40 or h < 40):
             continue
         out.append({"id": int(r["kCGWindowNumber"]), "pid": int(r["kCGWindowOwnerPID"]), "app": _own_name(str(r.get("kCGWindowOwnerName") or ""), int(r["kCGWindowOwnerPID"])),
                     "title": str(r.get("kCGWindowName") or ""), "rect": (x, y, x + w, y + h)})
+        if layers:  # rewind must see small windows, panels and password prompts too
+            out[-1]["layer"] = layer
     return out
+
+
+@functools.lru_cache(1)
+def _secure_input():
+    import ctypes
+
+    check = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon").IsSecureEventInputEnabled
+    check.argtypes, check.restype = [], ctypes.c_bool
+    return check
+
+
+def secure_input() -> bool:
+    """Secure Event Input can be on even if the focused app reports an ordinary text box."""
+    return _secure_input()()
 
 
 def at_point(x: float, y: float) -> str:

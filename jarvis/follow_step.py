@@ -1,6 +1,7 @@
 """“Do the first bit for me” after Jarvis explained how to do something."""
 import re
 
+from .request_words import after_preface
 from .actions.runner import plain
 from .personality import normalize
 
@@ -19,7 +20,9 @@ GUIDANCE = ("They want only the step they named from your last instructions. Kee
 def number(text):
     if not re.search(r"\b(?:step|part|bit)\b", text, re.I):
         return None
-    m = _STEP.fullmatch(normalize(plain(text)))
+    t = normalize(plain(after_preface(text)))
+    t = re.sub(r"^(?:the|that) ((?:first|second|third) (?:step|part|bit)) (?:do|handle) it$", r"do the \1", t)
+    m = _STEP.fullmatch(t)
     return _NUMBER[m[1] or m[2]] if m else None
 
 

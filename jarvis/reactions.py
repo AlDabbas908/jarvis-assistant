@@ -930,7 +930,8 @@ class Reactions:
                 if now == r.seen:
                     continue
                 r.seen, changed = now, True
-                if row["mine"] or _NO_MESSAGE.match(row["last"]):
+                group = getattr(self.hands, "group_questions", None)
+                if row["mine"] or _NO_MESSAGE.match(row["last"]) or group and group.expects(row):
                     continue
                 if not was:
                     if not (row["unread"] and self._after(row["at"], r.since, same=bool(r.about))):

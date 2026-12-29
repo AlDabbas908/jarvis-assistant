@@ -33,6 +33,7 @@ class Notes:
         self._mtime = None
         self._text = ""
         self._names: list[str] = []
+        self.for_speech = lambda: ()  # extra names for the ears only, never part of the notes or a prompt
         self._keep: list[str] = []
         self._before: tuple[str, str, str] | None = None  # the file before the last note, that note, and the file after it
 
@@ -77,7 +78,7 @@ class Notes:
 
     def fix(self, text: str, threshold: float = 0.8) -> str:
         """Correct misheard names in a transcript using the spellings in the notes."""
-        names = self.names()
+        names = [*self.names(), *self.for_speech()]
         return correct_names(text, names, threshold, keep=self._keep)
 
     def remember(self, text: str) -> tuple[str, str | None, str] | None:
@@ -162,9 +163,9 @@ class Notes:
         top, come first). Titles and repeats are dropped: "Mrs Salma Yaseen" after
         "Mr Tamer Yaseen" adds only "Salma". That fits about three times more people."""
         out, seen = "", set()
-        for n in self.names():
+        for n in (*self.names(), *self.for_speech()):
             for w in n.split():
-                key = _letters(w)
+                key = _letters(w) or "".join(c for c in w if c.isalpha())
                 if len(key) < 3 or key in TITLES or key in seen:
                     continue
                 if len(out) + len(w) + 2 > MAX_HOTWORD_CHARS:

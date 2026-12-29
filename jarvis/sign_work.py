@@ -191,7 +191,7 @@ def _on(rule, ink: Ink) -> tuple | None:
     a, z, y = rule
     z = min(z, a + SIZE[0] + 8)
     room = ink.above(a + 3, z - 3, y - 1.5, SIZE[1] + 6)
-    return (a + 3, y - min(room, SIZE[1]), z - 3, y - 0.5) if room >= LEAST_HIGH else None
+    return (a + 3, y - min(room, SIZE[1]), z - 3, y - 1.5) if room >= LEAST_HIGH else None
 
 
 def _near(piece, rules, ink: Ink, words) -> tuple[str, tuple | None]:
@@ -326,8 +326,7 @@ def corner(page: Page, spot: str = "") -> dict:
         for x in across:
             if ink.empty(x, y, x + w, y + h):
                 return {**_place(page, "", x, y, x + w, y + h, False), "free": True}
-    x, y = across[0], steps[0]
-    return {**_place(page, "", x, y, x + w, y + h, False), "free": False}
+    raise CantDo("I couldn't find enough empty space there")
 
 
 def find(pdf, page: int | None = None, hint: str = "", spot: str = "") -> dict:
@@ -377,6 +376,8 @@ def sign(pdf, picture, n: int, at) -> tuple[bytes, object, tuple]:
     x, y, w, h = at
     if not (w > 5 and h > 3 and x >= 0 and y >= 0 and x + w <= page.w + 0.5 and y + h <= page.h + 0.5):
         raise CantDo("That would be off the page")
+    if not Ink(page).empty(x, y, x + w, y + h):
+        raise CantDo("There isn't enough empty space there for your signature")
     before = page.picture(_steady(page))
     image = pdfium.PdfImage.new(pdf)
     image.set_bitmap(pdfium.PdfBitmap.from_pil(picture))
@@ -422,17 +423,43 @@ def pictures(page: Page, at) -> tuple[bytes, bytes]:
     return out[0], out[1]
 
 
-def _runs(data: bytes) -> bool:
-    """Whether something in it runs when it is opened. Going to a page is only a place."""
+def _check_form(data: bytes):
+    """Look through the catalog before enabling forms. PDFium can preserve actions
+    that do nothing in our preview but run when the copy is opened elsewhere."""
     from pypdf import PdfReader
+    from pypdf.generic import IndirectObject
 
     try:
-        root = PdfReader(io.BytesIO(data)).trailer["/Root"]
+        root = PdfReader(io.BytesIO(data), strict=True).root_object
         first = root.get("/OpenAction")
         first = first.get_object() if first is not None else None
-        return "/AA" in root or isinstance(first, dict) and first.get("/S") not in ("/GoTo", None)
+        if "/AA" in root or isinstance(first, dict) and first.get("/S") not in ("/GoTo", None):
+            raise CantDo("There's a program inside it that can change what it shows, so what I show you may not be what you sign")
+        todo = [root]
+        seen = set()
+        while todo:
+            item = todo.pop()
+            if isinstance(item, IndirectObject):
+                if item in seen:
+                    continue
+                seen.add(item)
+                item = item.get_object()
+            if isinstance(item, dict):
+                if item.get("/Type") in ("/Sig", "/DocTimeStamp") or item.get("/FT") == "/Sig" and "/V" in item:
+                    raise CantDo("That PDF already has a signed field, so I've left it alone")
+                # A local GoTo on open is navigation. Its /JS value is inert.
+                # Still inspect every child, including any chained actions.
+                navigation = item is first and item.get("/S") == "/GoTo"
+                if (item.keys() & {"/AA", "/JavaScript", "/XFA"} or "/JS" in item and not navigation
+                        or item.get("/S") in ("/JavaScript", "/Launch", "/SubmitForm", "/ImportData", "/ResetForm")):
+                    raise CantDo("That PDF can run actions or change a form, so I've left it alone")
+                todo.extend(item.values())
+            elif isinstance(item, list):
+                todo.extend(item)
+    except CantDo:
+        raise
     except Exception:
-        return b"/JavaScript" in data  # it opens here, but pypdf can't read it
+        raise CantDo("I couldn't check that PDF. It may be damaged") from None
 
 
 def opened(data: bytes):
@@ -453,8 +480,9 @@ def opened(data: bytes):
             raise CantDo("Somebody has signed it digitally already, and anything I add would break that signature")
     if pdf.get_formtype() == c.FORMTYPE_XFA_FULL:
         raise CantDo("It's a kind of form that only Adobe's own program shows, so I can't see where to sign")
-    if _runs(data) or c.FPDFDoc_GetJavaScriptActionCount(pdf) > 0:
+    if c.FPDFDoc_GetJavaScriptActionCount(pdf) > 0:
         raise CantDo("There's a program inside it that can change what it shows, so what I show you may not be what you sign")
+    _check_form(data)
     pdf.init_forms()  # before any page: what is filled in shows too
     return pdf
 

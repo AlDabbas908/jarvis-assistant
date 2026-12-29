@@ -809,6 +809,10 @@ def test_passed_on_to_the_public_page(him, tmp_path):
 
 @pytest.mark.parametrize("module", [
     "another_way", "right_name", "what_heard", "chase_emails", "mail_thread",
+    "ask_group", "group_question", "chat_files", "in_front", "whatsapp", "whatsapp_files", "whatsapp_audio",
+    "voice_send", "voice_requests", "voice_note", "unsubscribe_history", "unsubscribe_review", "unsubscribe_rules",
+    "copy_picture", "picture_reader", "video_captions", "caption_lines", "went_wrong", "recheck",
+    "spreadsheet", "excel_com", "excel_table", "lab_results/__init__", "lab_results/readings", "lab_results/workbook",
     "recording_notes", "media_transcript", "teacher_comments", "word_comments",
     "compare_documents", "document_pair", "document_diff", "photo_index",
     "references/check", "references/lookup", "references/essay", "references/words",
@@ -816,3 +820,22 @@ def test_passed_on_to_the_public_page(him, tmp_path):
 ])
 def test_self_fixes_cannot_change_the_new_permissions_or_private_data_readers(module):
     assert fix_rules.out_of_bounds(f"jarvis/{module}.py", kept_from_him)
+
+
+@pytest.mark.parametrize("module", [
+    "word_edit", "word_outline", "pdf_jobs", "pdf_marks", "pdf_text", "pdf_work",
+    "app_menus", "mac/menus", "mac_contacts", "mac/contacts", "mac/screen",
+    "gmail_page", "gmail_web", "mailboxes", "web_mail", "mail_alerts",
+    "double_photos", "photo_bin", "photo_scan", "reusable_texts", "text_gaps", "usage",
+    "hud/quick_capture", "hud/quick_webview", "hud/quick_windows", "phone_outbox",
+])
+def test_self_fixes_leave_private_readers_and_confirmations_alone(module):
+    assert fix_rules.out_of_bounds(f"jarvis/{module}.py", kept_from_him)
+
+
+@pytest.mark.parametrize("file", ["app_menus.py", "mac/menus.py", "mac_contacts.py", "mac/contacts.py",
+                                  "gmail_web.py", "gmail_page.py", "mailboxes.py", "photo_bin.py", "double_photos.py",
+                                  "reusable_texts.py", "pdf_jobs.py", "hud/quick_capture.py", "hud/quick_windows.py",
+                                  "hud/quick_webview.py", "hud/static/phone/phone.js", "hud/static/phone/outbox.js"])
+def test_own_changes_cannot_rewrite_these_approval_or_delivery_paths(file):
+    assert kept_from_him("jarvis/" + file)

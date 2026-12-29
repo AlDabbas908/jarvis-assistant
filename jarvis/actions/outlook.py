@@ -724,25 +724,142 @@ class Outlook:
             raise ActionError("it isn't in your inbox any more")
         return m
 
+    def _newsletter_accounts(self):
+        """Map a store to its sole SMTP account. COM objects never leave the Outlook thread."""
+        accounts = self._outlook().GetNamespace("MAPI").Accounts
+        by_store = {}
+        for i in range(1, accounts.Count + 1):
+            account = accounts.Item(i)
+            store = account.DeliveryStore
+            if store is not None:
+                key = store.StoreID
+                by_store[key] = account if key not in by_store else None
+        return {(key, a.SmtpAddress.strip().lower()): a for key, a in by_store.items() if a and a.SmtpAddress}
+
+    def newsletter_pages(self, since, most, go_on):
+        """Read both folders on every account in short calls. Yield plain labels, never MailItems."""
+        def page(account, which, offset, previous):
+            store = self._newsletter_accounts()[account].DeliveryStore
+            items = store.GetDefaultFolder(which).Items
+            sent = which == SENT
+            items.Sort("[SentOn]" if sent else "[ReceivedTime]", True)
+            if offset and items.Item(offset).EntryID != previous:
+                raise ActionError("Outlook changed during the scan")
+            rows, end = [], min(offset + 50, most, items.Count)
+            for i in range(offset + 1, end + 1):
+                if not go_on():
+                    return [], 0, ""
+                m = items.Item(i)
+                previous = m.EntryID
+                if getattr(m, "Class", 43) != 43:
+                    continue
+                at = _naive(m.SentOn if sent else m.ReceivedTime)
+                if at < since:
+                    return rows, 0, ""
+                if sent:
+                    rows.append((self._talk(m), at))
+                    continue
+                raw = self._prop(m, "http://schemas.microsoft.com/mapi/proptag/0x007D001F") or ""
+                rows.append({"id": previous, "at": at, "account": account, "topic": self._talk(m),
+                             "address": m.SenderEmailAddress or "", "sender": _sender(m), "subject": m.Subject or "",
+                             "headers": str(raw), "bulk": bool(self._prop(m, LIST_UNSUBSCRIBE)),
+                             "important": m.Importance == 2 or m.FlagStatus == 2, "unread": bool(m.UnRead),
+                             "answered": self._prop(m, LAST_VERB) in REPLIED})
+            return rows, end if end < items.Count else 0, previous
+
+        accounts = self._call(lambda: list(self._newsletter_accounts()))
+        if not accounts:
+            raise ActionError("No unambiguous Outlook account")
+        for account in accounts:
+            written, checked = set(), since
+            for which in (SENT, INBOX):
+                offset, previous = 0, ""
+                while go_on():
+                    rows, offset, previous = self._call(page, account, which, offset, previous)
+                    if which == SENT:
+                        written.update(topic for topic, at in rows)
+                        if offset == most:  # don't act on mail beyond the part of Sent Items we could check
+                            checked = rows[-1][1] if rows else datetime.now()
+                    else:
+                        for row in rows:
+                            row["mine"] = row["topic"] in written or row["at"] <= checked
+                        yield rows
+                    if not offset or offset >= most:
+                        break
+
+    def _newsletter_item(self, row):
+        store, address = row["account"]
+        item = self._outlook().GetNamespace("MAPI").GetItemFromID(row["id"], store)
+        folder = self._newsletter_accounts()[(store, address)].DeliveryStore.GetDefaultFolder(INBOX)
+        if (item.Parent.EntryID != folder.EntryID or item.Parent.StoreID != store or item.EntryID != row["id"]
+                or (item.Subject or "") != row["subject"] or _naive(item.ReceivedTime) != row["at"]
+                or (item.SenderEmailAddress or "").lower() != row["address"].lower() or bool(item.UnRead) != row["unread"]):
+            raise ActionError("the newsletter has changed")
+        return item
+
     def newsletter_label(self, mail: dict) -> dict:
-        """Read transport headers only for a possible newsletter. Never open it or mark it read."""
+        """Read a candidate's full safety information without opening it or changing its read flag."""
         def get():
-            m = self._still_in_inbox(mail)
-            if not m.UnRead or self._prop(m, LAST_VERB) in REPLIED or getattr(m, "FlagStatus", 0) == 2 or getattr(m, "Importance", 1) == 2:
+            m = self._newsletter_item(mail) if mail.get("account") else self._still_in_inbox(mail)
+            if (not m.UnRead and mail.get("unread", True) or self._prop(m, LAST_VERB) in REPLIED
+                    or getattr(m, "FlagStatus", 0) == 2 or getattr(m, "Importance", 1) == 2):
                 raise ActionError("the newsletter has changed")
-            return self._label(m)
+            label = self._label(m)
+            if mail.get("account"):
+                label["elsewhere"] = self._elsewhere(m)
+                label["received_by"] = self._prop(m, "http://schemas.microsoft.com/mapi/proptag/0x5D07001F") or ""
+            return label
         return self._call(get)
 
-    def unsubscribe_email(self, address: str):
-        """A separate, plain message to the agreed mailbox. Never use or replace the user's draft."""
+    def move_newsletter(self, row, *, junk):
+        """Only this unread item, only in its own store. Never delete or move a conversation."""
+        def move():
+            m = self._newsletter_item(row)
+            if (not m.UnRead or self._prop(m, LAST_VERB) in REPLIED or m.Importance == 2 or m.FlagStatus == 2
+                    or (self._prop(m, "http://schemas.microsoft.com/mapi/proptag/0x007D001F") or "") != row["headers"]):
+                raise ActionError("the newsletter has changed")
+            self._acting()
+            if junk:
+                destination = self._newsletter_accounts()[row["account"]].DeliveryStore.GetDefaultFolder(23)  # olFolderJunk
+            else:
+                folders = m.Parent.Folders
+                destination = next((f for f in folders if f.Name == "Newsletters"), None)
+                if destination is None:
+                    destination = folders.Add("Newsletters")
+            if destination.StoreID != row["account"][0]:
+                raise ActionError("wrong mailbox")
+            m.Move(destination)
+        self._call(move)
+
+    def unsubscribe_email(self, address: str, account=None):
+        """A separate plain message. Bind both the store and SMTP address and check them again after resolution."""
+        from ..unsubscribe_headers import ADDRESS, public_address
+
         def send():
-            mail = self._outlook().CreateItem(MAIL_ITEM)
+            app = self._outlook()
+            # An Outlook session must always supply an explicit account. A standalone message
+            # factory without MAPI has no account selector.
+            if not account and (isinstance(self, Outlook) or hasattr(app, "GetNamespace")):
+                raise ActionError("I couldn't verify which account received it")
+            mail = app.CreateItem(MAIL_ITEM)
+            if account:
+                mail.SendUsingAccount = self._newsletter_accounts()[account]
             mail.Recipients.Add(address)
             mail.Subject = mail.Body = "unsubscribe"
             if self._resolve(mail) or mail.Recipients.Count != 1 or mail.Recipients.Item(1).Address.lower() != address.lower():
                 raise ActionError("Outlook couldn't verify the unsubscribe address")
+            if account:
+                actual = mail.SendUsingAccount
+                if (not actual or (actual.DeliveryStore.StoreID, actual.SmtpAddress.lower()) != account
+                        or getattr(mail, "SentOnBehalfOfName", "") or mail.Subject != "unsubscribe" or mail.Body.strip() != "unsubscribe"):
+                    raise ActionError("Outlook couldn't verify the sending account")
             self._acting()
             mail.Send()
+
+        if not ADDRESS.fullmatch(address):
+            raise ActionError("Invalid address")
+        if account:
+            public_address(address.split("@")[1])
         self._call(send)
 
     def answer(self, mail: dict, body: str) -> str:

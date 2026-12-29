@@ -192,6 +192,13 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 
 What has no page of its own yet.
 
+- [Mac Contacts](more.md#mac-contacts)
+- [Copy text you can see](more.md#copy-text-you-can-see)
 - [Lesson notes from an iPhone or iPad](more.md#lesson-notes-from-an-iphone-or-ipad)
+- [Captions for your own video](more.md#captions-for-your-own-video)
 - [Notes from a recording](more.md#notes-from-a-recording)
 - [Notes from a call](more.md#notes-from-a-call)
+- [Are you sure?](more.md#are-you-sure)
+- [What went wrong today?](more.md#what-went-wrong-today)
+- [Gmail in Jarvis's own Chrome](more.md#gmail-in-jarviss-own-chrome)
+- [Make my usage last until Sunday](more.md#make-my-usage-last-until-sunday)

@@ -124,7 +124,7 @@ class LastMoment:
     def go(self) -> bool:
         """ "Yes, send it", again: no need to wait any longer."""
         with self._lock:
-            if self._over is None or self._undone:
+            if self.source == "quick" or self._over is None or self._undone:
                 return False
             self._over.set()
             return True

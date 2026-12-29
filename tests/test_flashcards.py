@@ -261,3 +261,19 @@ assert(html.includes("&lt;script&gt;") && html.includes("See proof"));
 """
     scripts = [(static / f"{name}.js").read_text(encoding="utf-8") for name in ("markdown", "panels")]
     subprocess.run(["node"], input="\n".join([*scripts, code]), text=True, encoding="utf-8", check=True, timeout=10)
+
+
+def test_material_read_back_from_a_flashcard_is_not_kept_for_the_planner(b):
+    b.response = deck(dict(FIRST, question="Open the drawer?", answer="Send the letters."))
+    make(b)
+    assert "Send the letters" in b.instant("flip").text
+    kept = str(list(b.history))
+    assert "Open the drawer" not in kept and "Send the letters" not in kept
+
+
+def test_a_credential_export_cannot_be_used_for_cards(b, tmp_path):
+    path = tmp_path / "export.txt"
+    path.write_text("site\tusername\tpassword\nletters\tuser\tprivatephrase")
+    b._picked = lambda: [str(path)]
+    make(b, "Make flashcards from this file")
+    assert not b.prompts

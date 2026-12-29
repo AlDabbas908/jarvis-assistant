@@ -28,7 +28,31 @@ from jarvis.update_reminders import UpdateReminders
 from jarvis.weather import WeatherService
 
 
-def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, only="claude"):
+class MessageMic:
+    def __init__(self):
+        self.takes, self.heard, self.sent = 0, [], []
+        self.status = "sent"
+
+    def check(self):
+        pass
+
+    def review(self, data=None):
+        from test_voice_audio import opus
+
+        if data is None:
+            self.takes += 1
+            data = opus(frequency=300 + self.takes * 20)
+        self.heard.append(data)
+        return data
+
+    def upload(self, to, path, *, recording):
+        self.sent.append((to, path.read_bytes(), recording))
+        if isinstance(self.status, Exception):
+            raise self.status
+        return self.status
+
+
+def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, only="claude", mac_rewind=None, windows_box=False):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
         raise AssertionError("no model is needed")
@@ -38,7 +62,18 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     monkeypatch.setattr(Desktop, "front", lambda self: 0)
     brain, _ = live_tasks.make(folder, only, ask=no_model)
     brain.settings.quick_open = lambda pin: True
-    brain.settings.mac_menu = True  # Jarvis.app is available, without opening a window
+    brain.settings.windows_box = windows_box
+    brain.settings.mac_menu = not windows_box  # stand in for either host without opening a window
+
+    from test_mac_contacts import Book
+
+    brain.mac_contacts.reader = Book()  # never ask macOS for access, even on a Mac
+
+    from jarvis.usage import Meter
+
+    reset = datetime.now().timestamp() + 2 * 86400
+    if brain.services.claude:
+        brain.services.claude.read_usage = lambda: [Meter("weekly_all", 40, reset)]
     hands = brain.actions
     # App triggers need a record or None, not the generic fake PC's spoken answer.
     hands.pc._app = lambda name: live_tasks.find_app(name, live_tasks.APPS)
@@ -47,6 +82,22 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     hands.outlook.sent_mail = lambda: [Sent("thread", "Nila Vale", "nila@example.com", "Lab notes", (datetime.now() - timedelta(hours=2)).isoformat())]
     hands.outlook.mail_responses = lambda sent: ["waiting"] * len(sent)
     brain.chase_emails.draft = no_model
+    from jarvis.ask_group import make_group_questions
+    from jarvis.voice_send import VoiceSender
+
+    # A user's selection lives outside Jarvis's private workspace.
+    brain.cfg.codex["workspace"] = str(folder / "workspace")
+    brain.voice_sender = VoiceSender(brain)  # restart and upload must see the same private folder
+    hands.group_questions = make_group_questions(brain.cfg, hands, brain._can_ask_group)
+    # Use the same contacts and real confirmation path. No sound devices or live chat.
+    brain.voice_sender.mic = MessageMic()
+    wa, mic = hands.messages.whatsapp, brain.voice_sender.mic
+    def attach(original):
+        return lambda to, path, **kw: mic.upload(to, path, **kw) if kw.get("recording") else original(to, path)
+    wa.send_file_to, wa.send_file = attach(wa.send_file_to), attach(wa.send_file)
+
+    brain.double_photos.pictures = lambda: folder / "review-album"  # never the computer's real photo collection
+    brain.double_photos.pictures().mkdir(exist_ok=True)
     (folder / "ia").mkdir()
     test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
     test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
@@ -54,6 +105,8 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     ias, opened = test_ia.helper(folder / "ia")
     ias.focus = brain.focus
     brain.ias = hands.ias = ias
+    if brain.lab_results:
+        brain.lab_results.folder = folder / "Lab results"
     brain.files = hands.files = ias.files
     brain.files.stage = brain.stage
     brain.stage.stars = lambda: {"vaults": [{"name": "Physics", "stars": [[1, 0, 0, 3]], "links": []}]}
@@ -151,6 +204,18 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     import test_copied
 
     brain.use_copied(test_copied.make()[0])
+    from jarvis.show_how import Look
+
+    eyes = brain.screen_help.eyes  # live_tasks' drawn screen, here on a second monitor
+    eyes.photo = lambda: Look(eyes.img.copy(), (-eyes.img.width, 0, 0, eyes.img.height), "chrome.exe", eyes.title)
+    monkeypatch.setattr("jarvis.screenshot_reader.words", lambda *_: [])
+
+    from jarvis.reusable_texts import Texts
+
+    clips = brain.copied.desk
+    clips.read_text = lambda selected: ("Away from school.", "") if selected else (clips.clip[1] or "", "")
+    clips.paste_text = lambda text, html, window: clips.paste(text)
+    brain.reusable_texts = Texts(folder / "texts.json", hands, clips)
     from jarvis.my_notes import MyNotes
 
     brain.use_my_notes(MyNotes(folder / "own" / "My notes.txt", start=opened.append))
@@ -237,6 +302,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     import test_phone
 
     brain.phone = test_phone.line(folder / "phone")
+    brain.phone.pending = lambda: hands.pending  # the question actually shown on this page
     brain.phone.share.there = lambda: True  # stand in for the shortcut signed on a Mac
     brain.join_places()
     monkeypatch.setattr(brain.phone.places, "there", lambda: True)  # stand-in for the signed download
@@ -281,6 +347,13 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     lights = test_lights.use(brain, test_lights.Switch())
     lights.other, lights.use = Open(port=fake_open_rgb.shared().port), "openrgb"
     lights.other.seen = True
+    from jarvis.gmail_web import Gmail
+    from jarvis.mailboxes import Mailboxes
+
+    # No network, account or browser. The normal all-on setup has the Gmail plugin and Outlook too.
+    hands.mailboxes = Mailboxes(hands, Gmail(types.SimpleNamespace(folder=folder / "chrome")))
+    hands.mailboxes.gmail.unread = lambda *a, **kw: "Gmail, lina@example.test. No unread emails."
+    hands.mailboxes.gmail.search = hands.mailboxes.gmail.read = lambda *a, **kw: "Gmail, lina@example.test. From Omar about Aqaba."
     hands.mail_alerts = MailAlerts(hands.outlook, now=lambda: TUESDAY)
     hands.updates = test_updates.FakeUpdates()
     brain.update_reminders = UpdateReminders(hands.updates, brain.cfg.raw)
@@ -301,7 +374,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     brain.missed = test_missed.live()[0]
     import test_rewind
 
-    brain.rewind = test_rewind.live(on=False)
+    brain.rewind = mac_rewind.r if mac_rewind else test_rewind.live(on=False)
+    if mac_rewind:
+        brain.rewind.stage = brain.stage
     import test_on_watch
     import test_page_watch
 
@@ -364,12 +439,53 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     brain.recording_notes = Recordings(brain.file_jobs, hands, no_model)
     brain.recording_notes.hear = lambda sound: []
+    from jarvis.video_captions import VideoCaptions
+
+    brain.video_captions = VideoCaptions(brain.file_jobs, hands, no_model)
+    brain.video_captions.hear = lambda sound: []
+
+
+    from jarvis.app_menus import AppMenus
+    from jarvis.mac.menus import Item
+
+    # The all-features computer also has a Mac app in front. No native windows or input.
+    bar = types.SimpleNamespace(read=lambda: [Item((menu, title), (i,)) for i, (menu, title) in enumerate((
+        ("File", "Export as PDF…"), ("View", "Show Ruler"), ("Layer", "Merge Layers"),
+        ("Table", "Insert Table"), ("View", "Zoom In")))], pressed=[])
+
+    def press(item, name="", folder=""):
+        bar.pressed.append(item.path)
+        return "I pressed it."
+
+    bar.press = press
+    brain.app_menus = AppMenus(brain, no_model, lambda here: bar)
     brain.on_watch = hands.on_watch = test_on_watch.Watch(folder)
     import test_file_moves
 
     test_file_moves.stand_in(brain, folder / "moves")
     brain.pages = hands.pages = test_page_watch.watching(folder / "pages.json", opener=opened.append)
-    return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls)
+    # Never consult a live Excel window. Tests can put a made-up table in front.
+    brain.spreadsheet.excel.front = lambda: False
+    brain.big_jobs.attach()  # the stand-ins also wait for a yes when pacing a plan
+    return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls, menus=bar)
+
+
+# A bill can be followed by a request about a promise, a group job or spending.
+BILL_NEIGHBOURS = (
+    ("I paid 40 for dinner with Omar and Sara", "bills"),
+    ("Who owes me?", "bills"),
+    ("How much does Omar owe me?", "bills"),
+    ("What does Omar owe me?", "someone you know"),
+    ("Who owes what?", "group_projects"),
+    ("How much did I spend last month?", "spending"),
+    ("Remind me to pay Omar back at 8 tonight", "reminder"),
+    ("Who do I owe?", "bills"),
+)
+
+
+def after_a_sum(brain):
+    """An answer on this computer for the follow-up examples, with every other feature listening too."""
+    assert brain.instant("What's 18 plus 24?").details["local"] == "instant_answer"
 
 
 def owner(brain, text: str) -> str:
@@ -390,16 +506,20 @@ def owner(brain, text: str) -> str:
 
 def mac_media(folder, monkeypatch):
     """The Mac's three local requests with all the usual competing features present."""
+    brain, calls = everything(folder, monkeypatch)
+    return _mac_media(brain, calls.opened)
+
+
+def _mac_media(brain, opened):
     from jarvis import recording
     from jarvis.mac import hearing
     from jarvis.missed import Missed
 
-    brain, calls = everything(folder, monkeypatch)
     brain.missed = Missed(mac=True)
     brain.stage.dance = False
     brain.stage.bus = EventBus()
     brain.stage.bus.subscribe()
-    brain.stage.mac_music = hearing.Music(brain.stage, lambda: False, lambda: brain.away_speaker is not None, calls.opened.append)
+    brain.stage.mac_music = hearing.Music(brain.stage, lambda: False, lambda: brain.away_speaker is not None, opened.append)
     brain.recordings = recording.Recorder(brain, mac=True, pin=lambda name: name)
     return brain
 
@@ -457,6 +577,50 @@ DURING_WORD_REVIEW = [
 ]
 
 
+# The box is an input surface. Its controls must leave ordinary requests to their existing handlers.
+QUICK_BOX = [
+    ("Open the quick box", "settings"),
+    ("Change the quick box shortcut to Option Space", "settings"),
+    ("Pin yourself in the corner", "settings"),
+    ("Read out what I type too", "settings"),
+    ("Stay in the top bar", "settings"),
+    ("Open full screen when you start", "settings"),
+    ("Hide your top bar icon", "settings"),
+    ("Show your top bar icon", "settings"),
+    ("Remind me to open the quick box at 8 tonight", "reminder"),
+    ("Open my downloads", "quick_command open"),
+    ("Give me a quick summary of this article", "->"),
+]
+
+
+def queued_answer(brain, text="yes"):
+    """An answer received before another feature put its question up."""
+    import time
+
+    received = time.monotonic()
+
+    def deliver():
+        brain.actions.received_at = received
+        try:
+            return brain.instant(text)
+        finally:
+            brain.actions.received_at = None
+
+    return deliver
+
+
+def quick_turn(hud, brain, text, previous=None):
+    """Deliver a fresh request or an answer to the exact question the quick box displayed."""
+    from test_quick_ask import token
+
+    hud.brain.actions = brain.actions
+    data = {"box": previous.box if previous else token(), "id": token(), "text": text}
+    if previous:
+        data["answer"] = previous.id
+    assert hud.quick.post(data)[1] == 200
+    return hud.requests.get_nowait()
+
+
 def two_omars(brain):
     """A private address book on the all-features PC, independent of its sample school notes."""
     import test_messages
@@ -482,3 +646,124 @@ def follow_up_mailbox(brain, body):
     brain.chase_emails.draft = lambda prompt, schema: json.dumps(dict(draft=body, need=""))
     brain.actions.outlook.follow_up = lambda mail, text: sent.append((mail, text)) or "sent"
     return sent
+
+
+# Keep these next to one another when checking what claims a request with everything on.
+NEWSLETTERS = (
+    ("Unsubscribe me from newsletters I never read", "unsubscribe"),
+    ("Review my newsletters", "unsubscribe"),
+    ("Stop the newsletter scan", "unsubscribe"),
+    ("Which newsletters still write to me?", "unsubscribe"),
+    ("How much do I spend on subscriptions?", "orders"),
+    ("Remind me to review my newsletters at 8 tonight", "reminder"),
+    ("Message Mum on WhatsApp to stop the newsletter scan", "a message"),
+)
+
+
+def with_history(folder, monkeypatch, now):
+    """All the usual stand-ins, with a local log and the same day for deeds and mistakes."""
+    from jarvis.convlog import ConversationLog
+
+    brain, did = everything(folder, monkeypatch)
+    brain.deeds.now = brain.morning.now = brain.reminders.now = lambda: now
+    brain.log = brain.past.log = ConversationLog(folder / "review_logs", today=lambda: now.date())
+    return brain, did
+
+
+def outgoing_whatsapp(folder, monkeypatch):
+    """One selected photo and two individual chats, with the usual fake microphone."""
+    from test_messages import chat
+
+    brain, done = everything(folder, monkeypatch)
+    app = brain.actions.messages.whatsapp
+    app.people = ["Mum", "Dad"]
+    app.chats = [chat(name, "Old", at="10:00") for name in app.people]
+    front = brain.file_jobs.in_front
+    front.paths = front.paths[:1]
+    return brain, done.calls, brain.voice_sender.mic
+
+
+def spoken_context(brain, key, folder, monkeypatch, request):
+    """Where a short first turn needs something in front of him. Never answer a pending question."""
+    from jarvis.actions.runner import Action, Plan
+    from jarvis.phone import _print_of
+
+    hands = brain.actions
+    if key == "word_edit":
+        from test_word_edit import Word
+        doc = Word("One.\rFriction.\rThree.\r")
+        brain.word_edit.front = lambda: (5, doc, doc)
+    elif key == "spreadsheet":
+        from test_spreadsheet import Office
+        brain.spreadsheet.excel = Office()
+    elif key == "message":
+        hands.run(Plan(actions=[Action("message", "whatsapp", text="I am here", to="Mum")]))
+        assert hands.awaiting()
+    elif key == "open":
+        hands.run(Plan(actions=[Action("open", "Moon Diggers")]))
+    elif key == "step":
+        brain.history.append(("How do I check this?", "First open Settings. Second open Calculator."))
+    elif key == "friends":
+        brain.friend_talk.copy = lambda words: None
+    elif key == "unsubscribe":
+        from test_unsubscribe import Mailbox, music
+        hands.outlook = Mailbox(*music())
+    elif key == "apps":
+        from test_app_manager import Fake
+        brain.apps.installer = Fake(folder)
+    elif key == "mac_texts":
+        from test_mac_messages import Mailbox, MacMessages
+        brain.other.shared.mac = True
+        box = Mailbox(folder / "stand-in.db")
+        def unsent():
+            assert not box.sent
+        request.addfinalizer(unsent)
+        hands.messages.imessage = MacMessages(box.path, box.osa, sleep=lambda _: None)
+        hands.messages.contacts.path.write_text("- Dad: 079 555 0137\n- Mum: 079 555 0138\n", encoding="utf8")
+    elif key in ("recording", "display", "missed", "party"):
+        tap = request.getfixturevalue("tap")
+        tap.list_audio_processes = lambda: []
+        _mac_media(brain, [])
+        request.addfinalizer(brain.missed.close)
+        request.addfinalizer(lambda: brain.stage.mac_music.switch(False))
+        request.addfinalizer(brain.recordings.close)
+    elif key in ("phone_files", "phone_share", "lesson"):
+        token = brain.phone.let_in(brain.phone.new_code(), "iPhone")
+        if key == "lesson":
+            brain.away_speaker = types.SimpleNamespace(page=True, page_mark=_print_of(token), computer=False, send=lambda data: None)
+    elif key == "photo":
+        import test_guide
+        test_guide._a_photo(brain)
+        # A follow-up. A fresh attachment always deliberately takes the whole turn.
+        brain.photos.answered("Look at this page")
+        brain.history.append(("Look at this page", "Which part?"))
+    elif key == "folder_rules":
+        from jarvis import downloads_fs
+        home = request.getfixturevalue("home")
+        (home / "Documents" / "School").mkdir()
+        monkeypatch.setattr(downloads_fs, "downloads", lambda: home / "Downloads")
+        brain.file_jobs.files.index.folders = [home / "Documents", home / "Downloads"]
+
+
+def with_word(brain, document):
+    """A Word window in front, leaving all the other features on."""
+    brain.word_edit.front = lambda: (1, document, document)
+    return brain
+
+
+def pdf_in_front(brain):
+    """A selected, local PDF in the stand-in folder. No viewer or desktop access."""
+    from test_pdf_marks import paper
+    from test_file_jobs import pick
+
+    path = paper(Path(brain.file_jobs.in_front.folder()) / "Costs.pdf")
+    pick(brain, path)
+    return path
+
+
+# These are the contents of a reminder or message, even with the named feature enabled.
+OTHER_REQUESTS = (
+    "check my Gmail", "paste my absence email", "find duplicate photos", "rewind my screen",
+    "highlight the total in this PDF", "review my Word document", "make my usage last until Sunday",
+    "open the quick box", "look up Nila Vale in Contacts", "show the File menu",
+)

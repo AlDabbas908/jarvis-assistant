@@ -14,12 +14,14 @@ import base64
 import io
 import json
 import re
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from .request_words import after_preface
 from . import paper_work
 from .actions import ActionError
 from .actions.runner import plain, tidy
@@ -186,6 +188,7 @@ class PaperScans:
         self.reader, self.find_folder = reader, find_folder or (lambda name: None)
         self.draft: Draft | None = None
         self.asked = ""         # his question about it, as said
+        self.pending = None
         self.at = 0.0
         self._lock = threading.RLock()
         self._timer: threading.Timer | None = None
@@ -203,14 +206,20 @@ class PaperScans:
             self.draft, self.at = draft, self.clock()
             if self._timer:
                 self._timer.cancel()
-            self._timer = threading.Timer(KEEP_SECONDS, self.forget)
+
+            def expire():
+                with self._lock:
+                    if self._timer is timer:
+                        self.forget()
+
+            timer = self._timer = threading.Timer(KEEP_SECONDS, expire)
             self._timer.daemon = True
             self._timer.start()
         self._read(draft)
 
     def forget(self) -> bool:
         with self._lock:
-            had, self.draft, self.asked = bool(self.draft), None, ""
+            had, self.draft, self.asked, self.pending = bool(self.draft), None, "", None
             if self._timer:
                 self._timer.cancel()
                 self._timer = None
@@ -219,7 +228,7 @@ class PaperScans:
     # ---------- what was said ----------
     def wants(self, text: str, new: bool, there: bool, recent: bool, last: str) -> str:
         """SCAN if the photos are to become a PDF, else "". new: they have just come. there: some are still held. recent: they are what was just talked about."""
-        said = tidy(plain(text))
+        said = tidy(plain(after_preface(text)))
         if new and self.goes_on(text, last):
             return SCAN
         if (new or there) and _SCAN.fullmatch(said) or (new or recent) and _SCAN_PHOTO.fullmatch(said):
@@ -242,6 +251,7 @@ class PaperScans:
                 return "yes" if just and not re.search(r"\b(?:show|where|about)\b", said, re.I) else "ask"
             if just and (changed := self._change(draft, said)):
                 return changed
+        said = tidy(plain(after_preface(text)))
         if _HOW.fullmatch(said) or _SCAN.fullmatch(said):
             return f"Photograph each page with the camera on my page on your phone or iPad, {self.user}, and say scan this letter. I'll straighten them, clean them up and make one PDF."
         return ""
@@ -444,30 +454,34 @@ class PaperScans:
                 "kind": "scanned", "private": True, "figures": ["data:image/jpeg;base64," + base64.b64encode(smaller(p.done["jpeg"], SHOWN, 70)).decode("ascii") for p in draft.pages]}
 
     # ---------- saving ----------
-    def save(self) -> Path:
+    def save(self, folder: Path | None = None, expected: Draft | None = None) -> Path:
         draft = self.held()
-        if not draft:
+        if not draft or expected is not None and draft is not expected:
             raise ActionError(f"I no longer have those pages, {self.user}. Send me the photos again.")
         if self._reading:
             self._reading.join(READ_WAIT)
-        name, folder = self.name(draft), self.place(draft)
+        name, folder = self.name(draft), folder or self.place(draft)
         data = paper_work.pdf([p.done for p in draft.pages], name)
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            while True:
-                to = _free(folder, safe_name(f"{name}.pdf"))
-                try:
-                    with open(to, "xb") as f:
-                        f.write(data)
-                    break
-                except FileExistsError:     # it has appeared since
-                    continue
-                except OSError:
-                    to.unlink(missing_ok=True)     # half a file is worse than none
-                    raise
+            from .file_work import CantDo, publish
+
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                part = Path(tmp) / "scan.part"
+                with open(part, "xb") as f:
+                    f.write(data)
+                while True:
+                    to = _free(folder, safe_name(f"{name}.pdf"))
+                    try:
+                        publish(part, to)
+                        break
+                    except CantDo:     # it has appeared since
+                        continue
         except OSError as e:
             raise ActionError(f"I couldn't save it, {self.user}: {e.strerror or e}. I still have the pages, so say save the scan to try again.") from e
-        self.forget()
+        with self._lock:
+            if self.draft is draft:
+                self.forget()
         return to
 
     def saved(self, to: Path) -> str:

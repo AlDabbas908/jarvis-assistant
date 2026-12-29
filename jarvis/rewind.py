@@ -1,7 +1,7 @@
 """Rewind my screen: "show me what was on my screen 10 minutes ago".
 
-Off until the user turns it on ("keep my screen"), and it stays as they left it. While it is on, a picture of the monitor in use is kept every
-ten seconds, for an hour, in memory and nowhere else: no file, no model, not the log, not the phone or the other computer. All of it goes when it
+Off until the user turns it on ("keep my screen"). Windows remembers the switch. On a Mac even the switch lasts only for this run.
+Pictures stay for up to an hour in memory and nowhere else: no file, no model, not the log, not the phone or the other computer. All of it goes when it
 is turned off or Jarvis closes. rewind_eyes.py decides what may be in a picture, and takes none when it isn't sure.
 
 - "Show me what was on my screen 10 minutes ago", "what was on my screen at 3:15?", "rewind my screen".
@@ -18,15 +18,20 @@ import re
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .conversation import shown, unkept
 from .mac import IS_MAC
 from .personality import normalize
 from .reckon import number
 
 EVERY = 10              # seconds between looks
+MAC_EVERY = 6
+LONG_SLEEP = 60         # a gap in the Mac's clock, including time spent asleep
+MAC_BYTES = 40 << 20    # leave room for Quartz, the small bitmap and JPEG compression
 KEEP = 3600             # seconds a picture is kept
 MOST_BYTES = 120 << 20  # of pictures. Past it every second one of the older half goes
 WIDE = 1920             # pixels: small print can still be read
@@ -60,6 +65,9 @@ _ON = re.compile(rf"(?:turn|switch) on {_KEEPING}|(?:turn|switch) {_KEEPING} on|
 _OFF = re.compile(rf"(?:turn|switch) off {_KEEPING}|(?:turn|switch) {_KEEPING} off|{_KEEPING} off|(?:stop|quit|don't|do not) (?:keep(?:ing)?|remember(?:ing)?|rewind(?:ing)?) (?:what's on |the last hour of )?{_MINE}(?: any ?more)?")
 _STATUS = re.compile(rf"(?:are you|do you) (?:still )?(?:keep(?:ing)?|remember(?:ing)?) (?:what's on |pictures of )?{_MINE}|is {_KEEPING} (?:still )?on")
 _FORGET = re.compile(rf"(?:forget|delete|erase|clear|wipe) (?:everything |all )?(?:(?:the )?(?:last|past) (?P<by>{_LONG}) of (?:what was on )?{_MINE}|what was on {_MINE}(?: (?:in |for )?the (?:last|past) (?P<by2>{_LONG}))?|{_KEEPING}|{_MINE} (?:rewind|history|pictures)|(?:the |all )?pictures of {_MINE})")
+_SHORT_FORGET = re.compile(rf"forget the (?:last|past) (?P<by>{_LONG})")
+_NUMBER = re.compile(rf"(?:what was|show me|find) (?:that|the) (?:phone )?number (?:that )?i saw(?: on {_MINE})? earlier")
+_FIND = re.compile(rf"search (?:my )?screen (?:rewind|history) for (.+)|find (?:the )?(?:words? )?(.+?) on {_MINE} earlier|find (.+?) in (?:my )?screen rewind")
 # With the picture up
 _STEP = re.compile(rf"(?:(?:go |a bit |a little |even |further |show me |and )*)(?:(?P<by>{_LONG}) )?(?P<way>earlier|before(?: that)?|back|further back|back further|later|after(?: that)?|forward|forwards|on|further on)(?: than that)?")
 _WAY = re.compile(rf"(?:go |skip |move )(?P<way>back|forward|forwards|on) (?P<by>{_LONG})")
@@ -140,6 +148,10 @@ class Hour:
         with self._lock:
             had = len(self.frames)
             self.frames = [f for f in self.frames if 0 <= now - f.until <= self.keep]
+            if not self.frames:
+                self._last = None
+            elif self.frames[0].at < now - self.keep:
+                self.frames[0].at = now - self.keep  # an unchanged screen can span the cutoff
             while len(self.frames) > 3 and sum(len(f.data) for f in self.frames) > self.most:
                 old = self.frames[:len(self.frames) // 2]
                 self.frames = old[::2] + self.frames[len(old):]
@@ -177,15 +189,24 @@ def _long(seconds: float) -> str:
 
 
 class Rewind:
-    def __init__(self, eyes, *, user: str = "sir", file: Path | None = None, folder=None, clock=time.time, windows: bool = True):
+    def __init__(self, eyes, *, user: str = "sir", file: Path | None = None, folder=None, clock=time.time, windows: bool = True, mac=False):
         """eyes.see() -> (picture, title) or None. folder(): where a picture that is to be saved goes."""
-        self.eyes, self.user, self.file, self.clock, self.here = eyes, user, file, clock, windows
+        self.eyes, self.user, self.clock, self.here = eyes, user, clock, windows or mac
+        self.mac, self.file = mac, None if mac else file
+        self.computer = "Mac" if mac else "PC"
         self.folder = folder
         self.stage = None                   # shows the picture; set by Brain
         self.busy = lambda: False           # a game is on, nobody is there, his lock screen is up; set by main
+        self.covered = lambda: False        # sharing, off the record, or working for someone elsewhere
+        self.off_record = False
+        self.tell = lambda line: None
+        self._checked = None
+        self._asleep = None
+        self._gaps = []
+        self._generation = 0               # invalidate a look or a search in progress when forgetting
         self.changed = lambda **what: None  # for the display
         self.did = lambda what: None
-        self.hour = Hour()
+        self.hour = Hour(most=MAC_BYTES if mac else MOST_BYTES)
         self.asked = ""                     # the last request about this, set by Brain
         self.shown: int | None = None       # the picture that is up
         self._card = ""                     # by which the page asks for its pictures: a new one each time
@@ -194,7 +215,7 @@ class Rewind:
         self._lock = threading.RLock()
         self.on = False
         try:
-            self.on = windows and bool(file and file.exists() and json.loads(file.read_text(encoding="utf-8")).get("on") is True)
+            self.on = windows and bool(self.file and self.file.exists() and json.loads(self.file.read_text(encoding="utf-8")).get("on") is True)
         except (OSError, ValueError, AttributeError):
             pass
 
@@ -210,26 +231,79 @@ class Rewind:
 
     def _run(self, stop: threading.Event):
         told = False
-        while not stop.is_set():
-            try:
-                self.look(stop)
-            except Exception as e:
-                if not told:
-                    told = True
-                    print(f"[rewind] couldn't look ({e.__class__.__name__})")  # never the title
-            stop.wait(EVERY)
+        next_look = 0
+        period = MAC_EVERY if self.mac else EVERY
+        watch = self.eyes.watch_lock(stop, self.wipe) if self.mac else nullcontext(stop.wait)
+        with watch as wait:
+            while not stop.is_set():
+                try:
+                    if time.monotonic() >= next_look:
+                        next_look = time.monotonic() + period
+                        self.look(stop)
+                    else:
+                        self._ready()  # check for a lock between pictures
+                except Exception as e:
+                    if not told:
+                        told = True
+                        print(f"[rewind] couldn't look ({e.__class__.__name__})")  # never the title
+                wait(1 if self.mac else EVERY)
+
+    def _ready(self) -> bool:
+        """Check before returning a picture too. A request can be the first thing after waking."""
+        if not self.on:
+            return False
+        if self.mac:
+            with self._lock:
+                now = self.clock()
+                previous, self._checked = self._checked, now
+                try:
+                    state = self.eyes.session()
+                except Exception:
+                    state = "locked"
+                if getattr(getattr(self.stage, "lock", None), "up", False):
+                    state = "locked"
+                if state == "permission":
+                    self.turn(False)
+                    self.tell(self.eyes.denied())
+                    return False
+                if previous is not None and now < previous:
+                    self.wipe()
+                    self._gaps.clear()
+                if previous is not None and now - previous >= 2 * MAC_EVERY and self._asleep is None:
+                    self._asleep = previous
+                if state == "asleep" and self._asleep is None:
+                    self._asleep = now
+                if self._asleep is not None:
+                    if now - self._asleep >= LONG_SLEEP:
+                        self.wipe()
+                    if state != "asleep":
+                        self._gaps.append((self._asleep, now))
+                        self._asleep = None
+                self._gaps = [(a, b) for a, b in self._gaps if now - b <= KEEP]
+                if state == "locked":
+                    self.wipe()
+                if state:
+                    return False
+        if self.off_record or self.covered():
+            if self._card:
+                self._down()
+            return False
+        return True
 
     def look(self, stop: threading.Event | None = None):
         self.sweep()
-        if self.busy():
+        if not self._ready() or self.busy():
             return
+        generation = self._generation
         seen = self.eyes.see()
         with self._lock:  # turned off, or something forgotten, while it looked
-            if seen and self.on and not (stop and stop.is_set()):
-                self.hour.add(*seen, self.clock())
+            if not (stop and stop.is_set()) and self._ready() and seen and generation == self._generation and not self.busy():
+                image, title = seen
+                self.hour.add(image, unkept(title) if self.mac else title, self.clock())
 
     def sweep(self):
-        if self.hour.sweep(self.clock()) and self._card and not any(f.id == self.shown for f in self.hour.now()):
+        self.hour.sweep(self.clock())
+        if self._card and not any(f.id == self.shown for f in self.hour.now()):
             self._down()
 
     # ---------- on and off ----------
@@ -240,12 +314,18 @@ class Rewind:
         with self._lock:
             if on == self.on:
                 return
+            if on and self.mac:
+                if why := self.eyes.permit():
+                    return why
+                self._checked = self.clock()
             self.on = on
             if on:
                 self.begin()
             else:
                 self._stop.set()
                 self.wipe()
+                self._asleep = self._checked = None
+                self._gaps.clear()
             self._save()
         self.changed(**self.state())
 
@@ -263,12 +343,15 @@ class Rewind:
     def close(self):
         with self._lock:
             self._stop.set()
-            self.hour.drop(lambda f: True)
+            self.on = False
+            self.wipe()
+            self._gaps.clear()
 
     # ---------- forgetting ----------
     def forget(self, which) -> int:
         """Drop the pictures for which which(frame), from the display too."""
         with self._lock:
+            self._generation += 1
             n = self.hour.drop(which)
             if n and self._card:
                 self._down()  # the page may have any of them
@@ -279,7 +362,7 @@ class Rewind:
 
     def drop(self, concerns):
         """The user wants something forgotten. What a picture shows can't be read, so it goes by the window's title."""
-        self.forget(lambda f: concerns(f.title))
+        self.forget(lambda f: concerns(shown(f.title)))
 
     def _down(self):
         self._card, self.shown = "", None
@@ -291,20 +374,31 @@ class Rewind:
         s = self.stage
         return bool(self._card and s and "card" in s.open and (s.card or {}).get("key") == KEY)
 
-    def handle(self, text: str, fresh: bool = False, away: bool = False) -> str | None:
+    def handle(self, text: str, fresh: bool = False, away: bool = False, ask=None) -> str | None:
         """What to say if this is about the screen as it was, or None. fresh: the last thing talked about was this. away: asked from the
         phone or the other computer."""
         t, was = normalize(re.sub(r"(?<=\d)[.:](?=\d\d\b)", " ", re.sub(r"\b([ap])\.m\b\.?", r"\1m", text.replace("’", "'"), flags=re.I))), None
         while t != was:
             was, t = t, _LEAD.sub("", t).strip()
         sure, self._sure = self._sure, 0.0
-        if fresh and sure > self.clock() and not away:
+        if fresh and sure > self.clock() and not away and not ask:
             from .actions.runner import confirm_reply
 
             answer = confirm_reply(text)
             if answer:
                 return self._start() if answer == "yes" else f"Very good, {self.user}. I'm not keeping your screen."
-        do = next((d for d, rx in (("off", _OFF), ("status", _STATUS), ("on", _ON), ("forget", _FORGET)) if rx.fullmatch(t)), "")
+        if self.mac and not away:
+            if t in ("off the record", "go off the record"):
+                self.off_record = True
+                self._generation += 1
+                self._down()
+                return "Screen rewind is paused. Say back on the record to end the pause. This only affects screen rewind."
+            if self.off_record and t in ("back on the record", "go back on the record"):
+                self.off_record = False
+                return "Screen rewind can resume." if self.on else "Screen rewind is still off."
+        if self.on and _SHORT_FORGET.fullmatch(t):
+            t += " of my screen"
+        do = next((d for d, rx in (("off", _OFF), ("status", _STATUS), ("on", _ON), ("forget", _FORGET), ("number", _NUMBER), ("find", _FIND)) if rx.fullmatch(t)), "")
         m = None if do else _SHOW.fullmatch(t) or _REWIND.fullmatch(t) or _BACK.fullmatch(t) or _WAS.fullmatch(t)
         if do or m:
             if not self.here:
@@ -314,31 +408,69 @@ class Rewind:
                 self.turn(False)
                 return f"I've stopped keeping your screen, {self.user}, and what I had is gone." if was_on else f"I wasn't keeping your screen, {self.user}."
             if do == "status":
-                return f"I'm keeping the last hour of your screen, {self.user}, in memory on this PC only." if self.on else f"I'm not keeping your screen, {self.user}. Say keep my screen, and I will."
-            if do == "forget":
-                return self._forget(t)
+                if self.on and not self._ready():
+                    return "Screen rewind is paused." if self.on else "Screen rewind is off."
+                return f"I'm keeping the last hour of your screen, {self.user}, in memory on this {self.computer} only." if self.on else f"I'm not keeping your screen, {self.user}. Say keep my screen, and I will."
             if away:
-                return f"I only do that for someone who is at the PC itself, {self.user}."
-            return self._start() if do == "on" else self._ask(m)
+                return f"I only do that for someone who is at the {self.computer} itself, {self.user}."
+            if do == "forget":
+                return self._forget(t, ask)
+            if do == "on":
+                return self._start()
+            if not self.on:
+                return self._offer(ask)
+            if not self._ready():
+                return "Screen rewind is paused." if self.on else "Screen rewind is off."
+            if do == "number":
+                return self._find()
+            if do == "find":
+                return self._find(next(word for word in _FIND.fullmatch(t).groups() if word))
+            when = self._when(m)
+            return self._show(when) if when is not None else f"I only keep the last hour of your screen, {self.user}."
         return self._after(t) if fresh and not away and self._up() else None
+
+    def _offer(self, ask):
+        line = f"I haven't been keeping your screen, {self.user}, so I can't go back."
+        question = f"{line} Shall I keep the last hour of it from now on, in memory on this {self.computer} only?"
+        if ask:
+            return ask(question, self._start)
+        if self.mac:
+            return line + " Say keep my screen to start."
+        self._sure = self.clock() + SURE
+        return question
 
     def _start(self) -> str:
         if self.on:
             return f"I already am, {self.user}. Ask me what was on your screen ten minutes ago."
-        self.turn(True)
+        if why := self.turn(True):
+            return why
+        return self.explanation()
+
+    def explanation(self) -> str:
+        if self.mac:
+            return (f"I'll keep up to an hour of changed screens in this Mac's memory, {self.user}. "
+                    "I skip private windows and password fields. Locking the Mac, a long sleep or closing me clears the pictures. "
+                    "Say stop keeping my screen to clear them and switch off. macOS may ask again every month for Screen Recording for Terminal.")
         return (f"I'll keep the last hour of your screen from now on, {self.user}, in memory on this PC only. "
                 "I leave out private windows, sign-in pages and passwords. Say stop keeping my screen to end it.")
 
-    def _forget(self, t: str) -> str:
+    def _forget(self, t: str, ask) -> str:
         m = _FORGET.fullmatch(t)
         by = m["by"] or m["by2"]
         seconds = seconds_of(by) if by else None
         if by and not seconds:
-            return f"How far back should I forget, {self.user}? Say it in minutes."
+            return f"Say how far back in minutes, {self.user}."
         since = self.clock() - seconds if seconds else 0
-        self.forget(lambda f: f.until >= since)
-        on = " I'm still keeping it from now on." if self.on else ""
-        return f"Forgotten, {self.user}: {f'the last {by}' if by else 'all I had'} of your screen.{on}"
+        what = f"the last {by}" if by else "all I had"
+        through = max((f.id for f in self.hour.now()), default=0)
+
+        def forget():
+            self.forget(lambda f: f.id <= through and f.until >= since)
+            on = " I'm still keeping it from now on." if self.on else ""
+            return f"Forgotten, {self.user}, {what} of your screen.{on}"
+        if ask and through:
+            return ask(f"Shall I forget {what} of your screen?", forget)
+        return forget()
 
     def _when(self, m: re.Match) -> float | None:
         """The time that is meant. None if it is more than an hour ago, or can't be told."""
@@ -352,18 +484,52 @@ class Rewind:
             when = now - seconds if seconds else None
         else:
             when = now - 60
-        return when if when is not None and now - when <= KEEP + 90 else None
+        return when if when is not None and now - when <= KEEP else None
 
-    def _ask(self, m: re.Match) -> str:
-        if not self.on:
-            self._sure = self.clock() + SURE
-            return f"I haven't been keeping your screen, {self.user}, so I can't go back. Shall I keep the last hour of it from now on, on this PC only?"
-        when = self._when(m)
-        if when is None:
-            return f"I only keep the last hour of your screen, {self.user}."
-        return self._show(when)
+    def _find(self, words=None) -> str:
+        """Read one JPEG at a time, newest first. Never keep a transcript, nor hold the whole hour alive during a search."""
+        from . import screenshot_reader, screenshot_words
+
+        self.sweep()
+        generation = self._generation
+        ids = [f.id for f in self.hour.now()]
+        for n in reversed(ids):
+            if not self._ready() or generation != self._generation:
+                return "I've stopped looking."
+            f = next((f for f in self.hour.now() if f.id == n), None)
+            if not f:
+                continue
+            try:
+                text = screenshot_reader.read(f.data)
+            except Exception:
+                return f"I couldn't use this {self.computer}'s text reader just now."
+            if not text or any(re.search(pattern, text, re.I) for _, pattern in screenshot_words.LABELS):
+                continue
+            if words:
+                if words not in normalize(text):
+                    continue
+                line = "I found those words"
+            else:
+                number = re.search(r"(?<!\d)\d(?:[ ()-]?\d){3,11}(?!\d)", text)
+                if not number:
+                    continue
+                line = "I found " + unkept(number[0])
+            with self._lock:
+                self.sweep()
+                if not self._ready() or generation != self._generation or f not in self.hour.now():
+                    return "That picture is no longer available."
+                if self.stage:
+                    self._put(f)
+                return f"{line} on your screen at {_clock(f.until)}."
+        return "I couldn't find that in the pictures I kept." if ids else "I have no pictures to search yet."
 
     def _show(self, when: float) -> str:
+        if not self._ready():
+            return "Screen rewind is paused."
+        if any(a <= when < b for a, b in self._gaps):
+            return "The Mac was asleep then. I kept nothing from that time."
+        if any(when < a and b - a >= LONG_SLEEP for a, b in self._gaps):
+            return "The Mac went to sleep since then, so I cleared those pictures."
         self.sweep()
         found = self.hour.at(when)
         if not found:
@@ -379,16 +545,24 @@ class Rewind:
         return f"I kept nothing at {_clock(when)}, {self.user}. This is the nearest, from {_clock(f.at if f.at > when else f.until)}."
 
     def _put(self, f: Frame) -> bool:
-        frames = self.hour.now()
-        self.shown = f.id
-        if not self._up():
-            self._card = uuid.uuid4().hex
-        self.stage.put_up("Your screen", "Only on this PC, for an hour.", kind="rewind", key=KEY, private=True, show=self._card, at=f.id,
-                          times=[[x.id, _clock(x.at), round(x.at)] for x in frames])
-        return self._up()
+        with self._lock:
+            if not self._ready():
+                return False
+            frames = self.hour.now()
+            if f not in frames:
+                return False
+            self.shown = f.id
+            if not self._up():
+                self._card = uuid.uuid4().hex
+            self.stage.put_up("Your screen", f"Only on this {self.computer}, for an hour.", kind="rewind", key=KEY, private=True, show=self._card, at=f.id,
+                              times=[[x.id, _clock(x.at), round(x.at)] for x in frames])
+            return self._up()
 
     def _after(self, t: str) -> str | None:
         """With the picture up."""
+        self.sweep()
+        if not self._ready():
+            return None
         if _CLOSE.fullmatch(t):
             self._down()
             return "Closed."
@@ -422,6 +596,8 @@ class Rewind:
         return None
 
     def _save_picture(self) -> str:
+        if self.mac:
+            return "Screen rewind stays in memory on this Mac. I can't save a copy."
         f = next((f for f in self.hour.now() if f.id == self.shown), None)
         if not f:
             return f"That one is gone, {self.user}. I only keep an hour."
@@ -440,14 +616,15 @@ class Rewind:
     # ---------- the page ----------
     def picture(self, card: str, n: int) -> bytes:
         """The bytes of one picture, for the card that is up and no other."""
-        if not card or card != self._card or not self._up():
-            return b""
-        self.sweep()
-        return next((f.data for f in self.hour.now() if f.id == n), b"")
+        with self._lock:
+            self.sweep()
+            if not card or card != self._card or not self._up() or not self._ready():
+                return b""
+            return next((f.data for f in self.hour.now() if f.id == n), b"")
 
     def from_page(self, card: str, n: int) -> bool:
         """The slider was moved to one."""
-        if card != self._card or not any(f.id == n for f in self.hour.now()):
+        if not card or card != self._card or not self._up() or not self._ready() or not any(f.id == n for f in self.hour.now()):
             return False
         self.shown = n
         return True
@@ -455,10 +632,13 @@ class Rewind:
     # ---------- the page of all he keeps (known.py) ----------
     def rows(self) -> list[tuple[int, str, float]]:
         """(which stay in one window, what to call it, when it began), the newest first."""
+        self.sweep()
+        if not self._ready():
+            return []
         by: dict[int, list[Frame]] = {}
         for f in self.hour.now():
             by.setdefault(f.stretch, []).append(f)
-        return [(s, f"{_clock(fs[0].at)} to {_clock(fs[-1].until)}: {fs[-1].title or 'your screen'}", fs[0].at) for s, fs in sorted(by.items(), reverse=True)]
+        return [(s, f"{_clock(fs[0].at)} to {_clock(fs[-1].until)}: {shown(fs[-1].title) or 'your screen'}", fs[0].at) for s, fs in sorted(by.items(), reverse=True)]
 
 
 def make_rewind(cfg, brain, desktop=None) -> Rewind | None:
@@ -468,6 +648,12 @@ def make_rewind(cfg, brain, desktop=None) -> Rewind | None:
     c = cfg.raw.get("rewind") or {}
     if not c.get("enabled", True):
         return None
+    if IS_MAC:
+        from .mac.desktop import MacDesktop
+        from .mac.screen import MacRewindEyes
+
+        eyes = MacRewindEyes(desktop or MacDesktop(getattr(brain.actions, "pc", None)), c.get("leave_out") or ())
+        return Rewind(eyes, user=str(cfg.raw.get("user_name", "sir")), mac=True, windows=False)
     windows, eyes = sys.platform == "win32" and not IS_MAC, None
     if windows:
         from .actions.windows import Desktop

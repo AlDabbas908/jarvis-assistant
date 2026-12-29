@@ -428,7 +428,8 @@ def test_two_menu_streams_are_not_open_windows(monkeypatch):
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://other.example"}))
         assert e.value.code == 403
-        with urllib.request.urlopen(url, timeout=4) as one, urllib.request.urlopen(url, timeout=4) as two:
+        app = urllib.request.Request(url, headers={"X-Jarvis-App": h.window.app_key})
+        with urllib.request.urlopen(app, timeout=4) as one, urllib.request.urlopen(app, timeout=4) as two:
             initial = get(one)
             assert get(two) == initial and not h.bus.watched()
             assert initial["state"] == "Listening for his name" and initial["needs"] == 2

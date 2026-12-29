@@ -25,6 +25,10 @@ APP_ID = "JarvisVoice.Jarvis"  # what Windows knows his windows and his shortcut
 BUNDLE = "local.jarvis.window"
 SWIFT = "jarvis/mac/app/Jarvis.swift"
 LOWEST = "12.0"  # the oldest macOS the app is built for
+_TEXT = ["public.utf8-plain-text", "NSStringPboardType"]
+# In the right-click menu of other apps, under Services. NSMessage is the function in Jarvis.swift. No NSReturnTypes: nothing goes back into the app.
+SERVICES = [{"NSMenuItem": {"default": name}, "NSMessage": does, "NSPortName": "Jarvis", "NSTimeout": "3000", "NSSendTypes": _TEXT, **files}
+            for name, does, files in (("Ask Jarvis", "askJarvis", {"NSSendFileTypes": ["public.item"]}), ("Read It Aloud with Jarvis", "readAloud", {}), ("Save for Later with Jarvis", "saveForLater", {}))]
 
 
 # ---------- Windows ----------
@@ -142,7 +146,7 @@ def _build(root: Path, app: Path) -> bool:
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     try:
-        done = subprocess.run(["xcrun", "swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos{LOWEST}", "-framework", "Cocoa", "-framework", "WebKit", "-framework", "Carbon",
+        done = subprocess.run(["xcrun", "swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos{LOWEST}", "-framework", "Cocoa", "-framework", "WebKit", "-framework", "Carbon", "-framework", "UserNotifications",
                                str(root / SWIFT), "-o", str(contents / "MacOS/Jarvis")], capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"His app couldn't be built: {e}")
@@ -162,7 +166,7 @@ def _dress(root: Path, app: Path, window: bool):
     info.pop("CFBundleIconName", None)  # what macOS would otherwise look for first
     info.update(CFBundleIconFile="Jarvis", CFBundleName="Jarvis", CFBundleDisplayName="Jarvis", CFBundleIdentifier=BUNDLE, JarvisHome=str(root), JarvisVersion=_version(root))
     if window:
-        info.update(CFBundleExecutable="Jarvis", CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="1.0", CFBundleVersion="1", JarvisWindow=True,
+        info.update(CFBundleExecutable="Jarvis", CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="1.0", CFBundleVersion="1", JarvisWindow=True, NSServices=SERVICES,
                     LSUIElement=True, LSMinimumSystemVersion=LOWEST, NSHighResolutionCapable=True, NSPrincipalClass="NSApplication", LSApplicationCategoryType="public.app-category.utilities",
                     NSAppTransportSecurity={"NSAllowsLocalNetworking": True})  # his page is on this Mac, with no certificate
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -203,6 +207,8 @@ def _mac(remove: bool, only_mine: bool, root: Path) -> list[str]:
             app.rename(Path(tmp) / "old.app")
         new.rename(app)
     subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", str(app)], capture_output=True)
+    if (pbs := Path("/System/Library/CoreServices/pbs")).exists():  # has macOS look again at what is in the right-click menus
+        subprocess.run([str(pbs), "-update"], capture_output=True)
     return [f"Jarvis's app is at {app}"]
 
 

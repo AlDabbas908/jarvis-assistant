@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from fractions import Fraction
 
 import numpy as np
 
@@ -18,6 +19,25 @@ class TooLong(Exception):
 
 class Unheard(Exception):
     pass
+
+
+def encode(samples: np.ndarray) -> bytes:
+    """16 kHz, signed mono microphone samples. Keep the actual attachment for playback."""
+    import av
+
+    data = io.BytesIO()
+    with av.open(data, "w", format="ogg") as out:
+        stream = out.add_stream("libopus", rate=RATE)
+        stream.codec_context.layout = "mono"
+        stream.codec_context.bit_rate = 32000
+        frame = av.AudioFrame.from_ndarray(samples[None, :], format="s16", layout="mono")
+        frame.sample_rate = RATE
+        frame.pts, frame.time_base = 0, Fraction(1, RATE)  # let Ogg trim the encoder delay even on very short takes
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    return data.getvalue()
 
 
 def decode(data: bytes) -> np.ndarray:

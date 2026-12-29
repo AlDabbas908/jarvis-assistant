@@ -7,6 +7,7 @@ import re
 import threading
 import time
 
+from .request_words import after_preface
 from . import presenting
 from .actions.pc import ActionError
 from .actions.powerpoint import BLACK, FRONT, RUNNING, PowerPoint, activity
@@ -22,7 +23,7 @@ _ABOUT = re.compile(r"go to the (?:one|slide) about ([\w'-]+(?: [\w'-]+){0,7})")
 def minutes(text):
     if "present with me" not in text.lower():
         return None
-    t = plain(text).lower()
+    t = plain(after_preface(text)).lower()
     if t == "present with me":
         return 5
     if t.startswith("present with me "):

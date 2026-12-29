@@ -13,6 +13,7 @@ on it early. It is left at the list with no chat open (`_leave`), or what came i
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ from urllib.parse import quote
 
 from . import online
 from .own_chrome import ChromeError, PageError, or_offline
-from .whatsapp_audio import VOICE, sound
+from .whatsapp_audio import VOICE, outgoing, sound, tick
 
 SITE = "https://web.whatsapp.com"
 LOAD_SECONDS = 75   # the first time after linking, it fetches the chats
@@ -140,10 +141,10 @@ WHERE = "((title, id, reading) => {" + _LEFT + r"""
 OPEN = "(title => {" + _LEFT + r"""
   const bare = s => s.replace(/[\u200b-\u200f\ufe0f\u{1f3fb}-\u{1f3ff}]|\p{Extended_Pictographic}/gu, '').replace(/\s+/g, ' ').trim() || s.trim();
   const head = document.querySelector('#main header');
-  const names = head ? [...head.querySelectorAll('span')].map(e => bare(e.title || text(e))).filter(Boolean) : [];
+  const titles = head ? [...head.querySelectorAll('span')].map(e => e.title || text(e)).filter(Boolean).slice(0, 6) : [];
   const numbers = [...document.querySelectorAll('#main [data-id]')].map(e =>
     (e.dataset.id.match(/^(?:true|false)_(\d+)@c\.us_/) || [])[1]).filter(Boolean);
-  return {open: !!head, right: names[0] === bare(title), heading: names[0], numbers: [...new Set(numbers)],
+  return {open: !!head, right: bare(titles[0] || "") === bare(title), exact: titles[0] === title, heading: bare(titles[0] || ""), numbers: [...new Set(numbers)],
           box: !!document.querySelector('footer [contenteditable="true"]'),
           group: !!document.querySelector('#main [data-id*="@g.us"], #main header [data-icon*="group" i]') || /group info/i.test(head ? head.innerText : '')}; })"""
 # The messages of the open chat. The page keeps only what is near the screen filled in, so the rest come as null
@@ -534,22 +535,25 @@ class WhatsApp:
             before = self._ready(page, text)
             return self._enter(page, text, before, self._number_chat(page, phone))
 
-    def _select(self, page, name, still):
+    def _select(self, page, name, still, direct=""):
         chat = ""
-        if still:
-            now = [r for r in page.eval(LIST) if r["name"] == name and not r["group"]]
-            if len(now) != 1 or not now[0]["id"] or not still(now[0]):
+        if still or direct:
+            if direct and not direct.endswith(("@lid", "@c.us")):
+                raise NotThere("I couldn't verify a private WhatsApp chat.")
+            now = [r for r in page.eval(LIST) if r["name"] == name and not r["group"] and (not direct or r["id"] == direct)]
+            if len(now) != 1 or not now[0]["id"] or still and not still(now[0]):
                 raise NotThere(f"{name}'s chat isn't as it was, so nothing was sent.")
             chat = now[0]["id"]
         self._click(page, name, chat)
 
-    def send_to(self, name: str, text: str, still=None) -> str:
+    def send_to(self, name: str, text: str, still=None, *, direct: str = "") -> str:
         """The same, to someone `find` found, by exactly the name WhatsApp shows. still(row): for one that goes with nobody there, whether it is still to go,
-        asked with their chat as the list shows it (see `unread`) just before it is opened. Such a one leaves a window the user has open alone."""
+        asked with their chat as the list shows it (see `unread`) just before it is opened. Such a one leaves a window the user has open alone.
+        direct: pin this send to an already confirmed individual chat and check the exact draft and new bubble."""
         with self._list_page(spare=still is not None) as page:
             self._search(page, name)
             with _timed("open"):
-                self._select(page, name, still)
+                self._select(page, name, still, direct)
                 self._opened(page, name)
             now = page.eval(STATE)
             if now["flat"] and _draft(now["box"]) != _draft(text):
@@ -559,16 +563,16 @@ class WhatsApp:
             before = self._ready(page, text)
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
-            return self._enter(page, text, before, name)
+            return self._enter(page, text, before, direct=direct, name=name, still=still)
 
-    def send_file(self, phone: str, file) -> str:
+    def send_file(self, phone: str, file, *, recording: float = 0) -> str:
         """Send a video or another file to a number. The same answers as `send`."""
         with self._page() as page:
             page.go(f"{self.site}/send?phone={phone}")
             before = self._ready(page, "")
-            return self._drop_in(page, file, before, self._number_chat(page, phone))
+            return self._drop_in(page, file, before, self._number_chat(page, phone), recording=recording, phone=phone)
 
-    def send_file_to(self, name: str, file, still=None) -> str:
+    def send_file_to(self, name: str, file, still=None, *, recording: float = 0) -> str:
         """The same, to someone `find` found, by exactly the name WhatsApp shows."""
         with self._list_page() as page:
             self._search(page, name)
@@ -580,7 +584,7 @@ class WhatsApp:
                 raise ChromeError(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
-            return self._drop_in(page, file, before, name)
+            return self._drop_in(page, file, before, name, recording=recording)
 
     @staticmethod
     def _number_chat(page, phone):
@@ -600,26 +604,49 @@ class WhatsApp:
             if not now["right"] or now["group"]:
                 raise ChromeError("The WhatsApp chat changed, so nothing was sent.")
 
-    def _drop_in(self, page, file, before: dict, name: str = "") -> str:
+    def _drop_in(self, page, file, before: dict, name: str = "", *, recording=0, phone="") -> str:
         """Drop the file on the open chat, as from a folder, wait for WhatsApp to show it, and press its send button."""
+        def audio(button=None):
+            return outgoing(page, _STATUS, self.site, phone, name, Path(file).name, recording, button)
+
+        if recording and (before["box"] is None or before["flat"] or audio() is None):
+            raise ChromeError("I couldn't verify the WhatsApp chat.")
         if page.eval(PREVIEW):
             raise self._odd(page, "WhatsApp already had something waiting to be sent, so I've sent nothing.")
         at = page.eval(MIDDLE)
         for kind in ("dragEnter", "dragOver", "drop"):
-            page.call("Input.dispatchDragEvent", type=kind, x=at["x"], y=at["y"], data={"items": [], "files": [str(file)], "dragOperationsMask": 1})
+            page.call("Input.dispatchDragEvent", type=kind, x=at["x"], y=at["y"], data={"items": [], "files": [os.fspath(file)], "dragOperationsMask": 1})
             self.sleep(0.2)
         until, send, was = time.time() + FILE_SECONDS, None, None
+        settled = False
         while time.time() < until:
             self.sleep(0.3)
             send = page.eval(PREVIEW)
             if send and send == was:  # it has stopped moving into place
+                settled = True
                 break
             was = send
         if not send or send["count"] != 1:
             raise self._odd(page, "WhatsApp didn't take the file, so nothing was sent.")
+        if recording:
+            before = audio(send)
+            if before is None or not settled or page.eval(PREVIEW) != send:
+                raise ChromeError("I couldn't verify the recording and recipient.")
+        os.fspath(file)  # chat_files checks the original again after WhatsApp built the preview
         self._same_chat(page, name)
         for kind in ("mousePressed", "mouseReleased"):
             page.call("Input.dispatchMouseEvent", type=kind, x=send["x"], y=send["y"], button="left", clickCount=1)
+        if recording:
+            until = time.monotonic() + FILE_GONE_SECONDS
+            while time.monotonic() < until:
+                self.sleep(0.3)
+                now = audio()
+                if now is None:
+                    return ""
+                got = tick(before, now)
+                if got in ("sent", "read", "delivered", "failed"):
+                    return got
+            return ""
         try:
             return self._gone(page, "", before, FILE_GONE_SECONDS)
         except Exception as e:  # it may have gone, so it mustn't look as if nothing was sent
@@ -790,7 +817,7 @@ class WhatsApp:
         page.call("Input.dispatchKeyEvent", type="keyDown" if text else "rawKeyDown", **k, **({"text": text} if text else {}))
         page.call("Input.dispatchKeyEvent", type="keyUp", **k)
 
-    def _enter(self, page, text: str, before: dict, name: str = "") -> str:
+    def _enter(self, page, text: str, before: dict, name: str = "", *, direct: str = "", still=None) -> str:
         page.eval(FOCUS)
         if not page.eval(STATE)["focused"]:
             raise ChromeError("I couldn't get into WhatsApp's message box, so nothing was sent.")
@@ -800,11 +827,23 @@ class WhatsApp:
             if [m["id"] for m in before["messages"]] == [m["id"] for m in was["messages"]]:
                 break
         if not before["focused"] or _draft(before["box"] or "") != _draft(text):
-            raise ChromeError("The message in WhatsApp's box changed, so nothing was sent.")
-        self._same_chat(page, name)
+            raise (NotThere if direct else ChromeError)("The message in WhatsApp's box changed, so nothing was sent.")
+        if direct:
+            # The list can change while the chat opens or the draft is typed. Update the
+            # pre-send preview and let a new reply veto a reminder, right up to Enter.
+            if still:
+                rows = [r for r in page.eval(LIST) if r["id"] == direct and not r["group"] and r["name"] == name]
+                if len(rows) != 1 or not still(rows[0]):
+                    raise NotThere("The conversation changed. Nothing was sent.")
+            head = page.eval(f"{OPEN}({json.dumps(name)})")
+            peers = {m["id"].split("_")[1] for m in before["messages"] if m["id"].startswith(("true_", "false_"))}
+            if not head["exact"] or head["group"] or peers != {direct} or not before["focused"] or before["box"] != text:
+                raise NotThere("The chat or the words changed. Nothing was sent.")
+        else:
+            self._same_chat(page, name)
         try:
             self._key(page, "Enter", 13, text="\r")
-            return self._gone(page, text, before)
+            return self._gone(page, text, before, direct=direct)
         except Exception as e:  # from here on it may have been sent, so never say it wasn't
             print(f"[whatsapp] {e.__class__.__name__}")
             return ""
@@ -830,7 +869,7 @@ class WhatsApp:
                 raise ChromeError("There was something else in that WhatsApp chat's box, so I've sent nothing.")
         raise ChromeError(or_offline("WhatsApp didn't open the chat, so nothing was sent.", "nothing was sent"))
 
-    def _gone(self, page, text: str, before: dict, seconds: float = 0) -> str:
+    def _gone(self, page, text: str, before: dict, seconds: float = 0, *, direct: str = "") -> str:
         """Find the message in the chat and watch how far it gets. Closing sooner could lose it."""
         old, got = {m["id"] for m in before["messages"]}, ""
         start = _plain(text)[:300]  # the end of a long one is behind "Read more"
@@ -840,7 +879,11 @@ class WhatsApp:
             messages = page.eval(STATE)["messages"]
             # Below the ones that were there, as older ones may be added above. Only the user's own have a status.
             last = max((i for i, m in enumerate(messages) if m["id"] in old), default=-1)
-            now = next((m["status"] for m in reversed(messages[last + 1:]) if m["status"] and start in _plain(m["text"])), got)
+            if direct:
+                fresh = {m["id"] for m in messages[last + 1:] if last >= 0 and m["id"].startswith(f"true_{direct}_")}
+                now = next((m["own"] for k, m in reversed(page.eval(CHAT)) if k in fresh and m and m["own"] and m["text"] == text), got)
+            else:
+                now = next((m["status"] for m in reversed(messages[last + 1:]) if m["status"] and start in _plain(m["text"])), got)
             if now == "sent" != got:
                 until = min(until, time.time() + self.arrive_seconds)
             got = now

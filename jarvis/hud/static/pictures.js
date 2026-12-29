@@ -111,3 +111,40 @@ const Film = {
 };
 addEventListener("message", (e) => Film.hear(e));
 setInterval(() => Film.tell(), 500);
+
+/* Only this window gets previews. A click can select a photo, never agree to moving it. */
+async function reviewPhotos(body, key) {
+  const box = body.querySelector(".photo-review");
+  if (!box || box.dataset.key) return;
+  box.dataset.key = key;
+  if (WALL || DEMO) { box.textContent = "Open the review in Jarvis’s window."; return; }
+  const unavailable = () => { box.textContent = "This review is unavailable. Try “show the photo review” here."; };
+  try {
+    const page = await get("/api/photo-review?key=" + encodeURIComponent(key));
+    if (!box.isConnected || hud.stage.card?.review !== key) return;
+    const button = (action, name, off) => `<button type="button" class="btn" data-review="${action}"${off ? " disabled" : ""}>${name}</button>`;
+    const photos = page.items.map((p, i) => {
+      const status = p.best ? "Best · Kept" : p.kept ? "Kept" : "Move to bin";
+      const image = p.data ? `<img alt="Photo ${i + 1}" src="data:image/jpeg;base64,${p.data}">` : "<strong>Preview unavailable</strong>";
+      const tick = p.kept ? "" : `<input type="checkbox" data-number="${i}"${p.selected ? " checked" : ""}${p.data ? "" : " disabled"}>`;
+      return `<label class="${p.kept ? "kept" : ""}">${image}<b>${i + 1} · ${tick}${status}</b>` +
+        `<span>${esc([p.day, p.size, p.dimensions, p.problem].filter(Boolean).join(" · "))}</span>` +
+        `<span dir="auto">${esc(p.name)}</span>${p.place ? `<span>GPS ${esc(p.place)}</span>` : ""}</label>`;
+    }).join("");
+    const more = page.count > page.items.length ? `<nav>${button("back", "Earlier photos", !page.offset)}` +
+      `${page.offset + 1}–${page.offset + page.items.length} of ${page.count}${button("more", "More photos", page.offset + page.items.length >= page.count)}</nav>` : "";
+    box.innerHTML = `<nav><b>${esc(page.label)} · ${page.at + 1} of ${page.total}</b>` +
+      button("previous", "Previous", !page.at) + button("leave", "Leave these") + button("next", "Next set", page.at + 1 >= page.total) +
+      `</nav><div class="photo-pair">${photos}</div>${more}<nav><button type="button" class="btn" data-say="all of the doubles but not the blurry ones">Doubles only, skip blur</button>` +
+      `<button type="button" class="btn yes" data-say="review selected photos"${page.selected ? "" : " disabled"}>Review selected (${page.selected})</button></nav>`;
+    async function choose(action, n) {
+      box.querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+      try {
+        const response = await post("/api/photo-review", { key, do: action, n });
+        if (!(await response.json()).ok) unavailable();
+      } catch { unavailable(); }
+    }
+    box.onchange = ({ target }) => choose(target.checked ? "tick" : "untick", +target.dataset.number);
+    box.onclick = ({ target }) => { if (target.dataset.review) choose(target.dataset.review); };
+  } catch { unavailable(); }
+}

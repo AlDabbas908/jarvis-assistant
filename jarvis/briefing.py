@@ -702,7 +702,15 @@ class Briefing:
         top = best[:MOST_SPOKEN]
         said = f"{_capital(_n(len(top), 'email'))} worth a look: " + "; ".join(
             f"{m['sender']}, about {_short(m['subject']).rstrip('?!. ') or 'nothing in particular'}" for m in top) + "."
-        return Section(said, [f"{m['sender']}: {_short(m['subject'], 100) or 'no subject'}" for m in best[:8]], "Email")
+        lines = [f"{m['sender']}: {_short(m['subject'], 100) or 'no subject'}" for m in best[:8]]
+        if any(m.get("gmail") for m in best):
+            from .conversation import unkept
+
+            source = lambda m: f"Gmail, {m['gmail']}" if m.get("gmail") else "Outlook"
+            said = unkept(f"{_capital(_n(len(top), 'email'))} worth a look. " + ". ".join(
+                f"{source(m)}. {m['sender']}, about {_short(m['subject'])}" for m in top))
+            lines = [unkept(f"{source(m)}. {line}") for m, line in zip(best, lines)]
+        return Section(said, lines, "Email")
 
     def _reminders(self, got, now, focus) -> Section:
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)

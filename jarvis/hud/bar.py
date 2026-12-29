@@ -9,10 +9,11 @@ from datetime import datetime
 
 from .. import known_as
 from ..mac import IS_MAC
+from ..quick_ask import label
 
 
 def line(words):
-    short = " ".join(str(words).split())
+    short = " ".join(label(str(words)).split())
     return short if len(short) <= 58 else short[:57] + "…"
 
 
@@ -49,6 +50,7 @@ class Bar:
     def __init__(self, hud):
         self.hud = hud
         self.restarting = False
+        self.listening = 0  # how many apps read this
         self._replies = itertools.count(1)
         self._card = None
         self._today = 0
@@ -77,6 +79,9 @@ class Bar:
             return "Guarding the computer"
         if h.lock.up or check_screen and locked():
             return "Locked"
+        remote = getattr(b, "remote", None)
+        if remote and remote.at_it():
+            return "Private"
         if h.bus.showcase or h.bus.share or h.stage.presenting or getattr(getattr(b, "screen_share", None), "on", False):
             return "Private"
         if getattr(getattr(b, "gaming", None), "playing", None) or check_screen and h.window.covered() and not document_fullscreen():
@@ -107,8 +112,9 @@ class Bar:
         why = self.blocked()
         if why:
             return {**bare, "state": why}
-        remote = getattr(h.brain, "remote", None)
-        if h.quick.available and not (remote and remote.at_it()):
+        if h.banners:
+            bare.update(h.banners.scene())
+        if h.quick.available:
             bare["quick"] = h.quick.scene()
         if not on:
             return bare
@@ -138,6 +144,7 @@ class Bar:
         bus = self.hud.bus
         q = bus.subscribe(without=("level", "voice_level", "quick_level", "music", "song", "lyrics", "match", "partial"), behind=True)
         last, sent = None, 0
+        self.listening += 1
         try:
             while True:
                 scene = self.scene()
@@ -152,4 +159,5 @@ class Bar:
                 except queue.Empty:
                     pass
         finally:
+            self.listening -= 1
             bus.unsubscribe(q)

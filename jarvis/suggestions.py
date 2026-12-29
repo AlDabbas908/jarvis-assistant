@@ -134,6 +134,25 @@ class Exchange:
     n: int = 0  # counts up from 1; times can be equal on Windows
 
 
+def complained(text: str, worked: bool) -> tuple[int, str] | None:
+    """The sign alone, without making or offering a report."""
+    clauses = [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", text.lower().replace("’", "'"))]
+    if any(_COMPLAINT.match(c) for c in clauses):
+        return 2, "The user complained about how I handled it."
+    if any(_FED_UP.match(c) for c in clauses):
+        return 2, FED_UP
+    if any(_HUFF.fullmatch(c) for c in clauses):
+        return 1, FED_UP
+    if not worked and any(_CORRECTION.match(c) for c in clauses):
+        return 1, "The user had to correct me."
+
+
+def asked_again(text: str, last: Exchange, now: float) -> bool:
+    said = _words(text)
+    return (now - last.at < 120 and len(said.split()) > 2 and not last.entry.get("local")
+            and last.entry.get("error_kind") not in _NOT_HIS_FAULT and SequenceMatcher(None, said, _words(str(last.entry.get("text", "")))).ratio() > 0.8)
+
+
 class Suggestions:
     offers, late = OFFERS, LATE
 
@@ -200,23 +219,14 @@ class Suggestions:
             else:
                 add(2, "I hit an unexpected error while answering.", str(entry["error"]))
 
-        clauses = [_LEAD.sub("", c.strip()) for c in re.split(r"[.?!,;]+", text.lower().replace("’", "'"))]
-        if any(_COMPLAINT.match(c) for c in clauses):
-            add(2, "The user complained about how I handled it.")
-        elif any(_FED_UP.match(c) for c in clauses):
-            add(2, FED_UP)
-        elif any(_HUFF.fullmatch(c) for c in clauses):
-            add(1, FED_UP)
-        elif not worked and any(_CORRECTION.match(c) for c in clauses):
-            add(1, "The user had to correct me.")
+        if complaint := complained(text, worked):
+            add(*complaint)
         again = self._said_again(entry, worked, now)
         if again:
             add(again, LOOPING)
         if local:
             return found  # done or answered on the PC: asking for "volume up" twice is no sign of trouble
-        said, last = _words(text), self._recent[-1] if self._recent else None
-        if last and not worked and now - last.at < 120 and len(said.split()) > 2 and not last.entry.get("local") \
-                and last.entry.get("error_kind") not in _NOT_HIS_FAULT and SequenceMatcher(None, said, _words(str(last.entry.get("text", "")))).ratio() > 0.8:
+        if not worked and self._recent and asked_again(text, self._recent[-1], now):
             add(1, "The user had to ask for the same thing again.")
         if not steps and _CANT.search(str(entry.get("reply", "")).lower().replace("’", "'")):
             add(1, "I said I couldn't do something.")

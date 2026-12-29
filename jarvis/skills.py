@@ -341,6 +341,8 @@ class Skills(Background):
             if len(going) > QUEUE:
                 return f"I've {len(going)} {self.ONE}s to run already, {self.user}. Ask me again once one is done."
             used = self.used()
+            if not anyway and self.budget and (question := self.budget.ask(self, lambda: self.start(request, about, name, anyway=True, names=names))):
+                return question
             if used >= PLAN_LIMIT and not anyway:
                 self._offered = (request, about, time.monotonic(), name, names)
                 return f"{used:.0f} percent of your {self.SERVICE} allowance is used already, {self.user}. Shall I run it anyway?"

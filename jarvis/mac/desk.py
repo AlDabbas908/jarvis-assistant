@@ -26,14 +26,30 @@ class MacDesk:
     def selected(self) -> str:
         """The highlighted text, or "" if there is none. The clipboard is left as it was."""
         from ..quick_ask import current, keys_back
-        keys_back()
-        if req := current.get():
-            if not req.front.window or req.files or self.front()[0] != req.front.window:
-                return ""
         with self.busy:
+            keys_back()
+            if req := current.get():
+                window, title, _ = self.front()
+                if not req.front.window or req.files or window != req.front.window or title and title != req.front.title:
+                    return ""
             return self._selected()
 
-    def _selected(self) -> str:
+    def read_text(self, selected: bool) -> tuple[str, str]:
+        """Plain and HTML versions of the same copy, respecting the application's privacy markers."""
+        with self.busy:
+            return (self._selected(self._rich_copy) or ("", "")) if selected else self._rich_copy()
+
+    def _rich_copy(self):
+        was = self.count()
+        kind, text = self.peek()
+        if kind != "text":
+            return "", ""
+        data = native.clip_data("public.html")
+        if self.count() != was:
+            raise ActionError("The clipboard changed.")
+        return text, data[:2_000_000].rstrip(b"\0").decode("utf-8", "replace")
+
+    def _selected(self, read=None):
         native.ax()
         before, was = native.clip_save(MAX_SAVED), native.clip_count()
         self.pc.press("cmd+c")
@@ -44,12 +60,20 @@ class MacDesk:
             time.sleep(0.02)
         time.sleep(0.05)
         try:
-            return self.copied()
+            return (read or self.copied)()
         finally:
             self._restore(before)
 
     def paste(self, text: str):
         self._paste([{native.TEXT: text.encode("utf-8")}])
+
+    def paste_text(self, text: str, html: str, window: tuple):
+        """A temporary rich copy. Recheck the target after touching the clipboard, just before Paste."""
+        with self.busy:
+            item = {native.TEXT: text.encode("utf-8")}
+            if html:
+                item["public.html"] = f'<meta charset="utf-8">{html}'.encode()
+            self._paste([item], window=window)
 
     def paste_picture(self, png: bytes):
         self._paste([self._as_picture(png)], PASTE_WAIT * 2)
@@ -57,11 +81,13 @@ class MacDesk:
     def paste_files(self, files: list[str]):
         self._paste(self._as_files(files), PASTE_WAIT * 2)
 
-    def _paste(self, items: list[dict], wait: float = PASTE_WAIT):
+    def _paste(self, items: list[dict], wait: float = PASTE_WAIT, window=None):
         native.ax()
         before = native.clip_save(MAX_SAVED)
-        native.clip_write([{**item, native.PASSING: b""} for item in items])
         try:
+            native.clip_write([{**item, native.PASSING: b""} for item in items])
+            if window is not None and self.front() != window:
+                raise ActionError("The window changed before I could paste.")
             self.pc.press("cmd+v")
             time.sleep(wait)
         finally:

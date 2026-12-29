@@ -3,36 +3,50 @@ does it.
 
 ## New in this version
 
-Ten new things, and Jarvis can now run several big jobs at once.
+Everything that was ready, all at once: more than 30 new things to ask him, and about 40 repairs.
 
-### Getting it right
+- **Gmail:** "Check my Gmail", or search, read and answer it. He reads an email back and sends it only after your yes.
+- **Surer sending:** he can no longer send the same message twice, and a no in Arabic is never taken for a yes. If two people share a name he asks once, then remembers.
+- **"Are you sure?":** he checks his last answer again and says so if he was wrong. "That didn't work, try another way" works too, and so does "what did you hear?".
 
-- **The right Omar:** when you know two people of one name he asks which one, and remembers. "No, the other Omar" puts it right before anything goes.
-- **"What did you hear?":** he tells you the words he heard. "That's not what I said" drops it and does what you really asked, and he learns from it.
-- **"Try it another way":** when something didn't work he takes a different road, and tells you what he does instead. He never repeats what may already have been sent, bought or deleted.
+### Messages
 
-### Several big jobs at once
-
-- **Jobs side by side:** give him two or three long jobs and each gets its own page, on Claude or ChatGPT. Ask "how is the biology one going?", change it halfway, or stop just that one.
+- **Your voice on WhatsApp:** "Send Mum a voice message". You hear it before it goes.
+- **Ask several people at once:** "Ask Mum and Dad: pizza or burgers?". He asks each one alone and counts the answers.
+- **Who hasn't replied:** "Tell me if my teacher hasn't replied by Thursday".
+- **Fewer newsletters:** "Unsubscribe me from newsletters I never read". You choose which ones.
 
 ### For school
 
-- **Your teacher's comments:** "Go through my teacher's comments". He takes a Word document's comments one by one, suggests a fix, and changes only what you say yes to.
-- **References:** "Check the references in my essay". He looks for wrong dates, dead links, missing page numbers and quotes that don't match the source.
-- **Comparing two versions:** "What changed between these two?", for Word, PDF and text files.
+- **Lab results:** "Here are my readings". He works them out, with their uncertainties, and plots them.
+- **Sources and comments:** "Check the references in my essay", or go through your teacher's Word comments one at a time.
+- **Word by voice:** "Move the second paragraph to the end", in long documents too.
+- **PDFs:** "Highlight every mention of inflation in this PDF". He marks a copy.
 
-### Less to keep in mind
+### On your computer
 
-- **Emails nobody answered:** "Tell me if my teacher hasn't replied by Thursday". He watches, tells you, and writes a follow-up if you want one. This needs Outlook on Windows or Outlook on the web.
-- **Notes from a recording:** "Write up this recording". You get the main points, who does what, and the whole text with times. The sound stays on your computer.
-- **Finding a photo:** "Find my pictures of the whiteboard", then "more" or "only from May". Better at saying when he is unsure or has found nothing.
+- **Tables in Excel:** "Which month did I spend most?", "add a column with the average".
+- **Compare two documents:** "What changed between these two?".
+- **Copy from a picture:** "Copy the text in this picture", or from a paused video.
+- **Recordings and videos:** "Write up this recording", and "put captions on this video".
+- **Your photos:** "Find the photo of the dog on the beach", and "find my double and blurry photos". Nothing goes in the bin before your yes.
+- **Texts you use often:** "Save this as my absence email", then "paste my absence email".
+- **The quick box on Windows:** tap Alt J in any app to type to him, or hold it to talk.
 
 ### On a Mac
 
-- **Apple's own apps:** "Run my Homework shortcut", "put this in my Apple Notes", "turn on Do Not Disturb for an hour" and "AirDrop this". He asks before a shortcut's first run.
+- **His notifications:** reply right there. A yes is never taken from one.
+- **Right-click:** choose text in any app and ask him about it, have it read, or save it for later.
+- **More of the Mac:** the menus of the app in front, your shortcuts, Focus, Apple Notes, AirDrop and your contacts.
+- **What was on your screen:** "Keep my screen", then "show me what was on my screen 10 minutes ago". It is off until you ask, and stays on your Mac.
 
-He asks before he sends or changes anything, as before. The new things were tested without a real Mac, real Outlook or real Word, so
-watch him the first time, and tell him "report a problem" if something goes wrong.
+### On your phone
+
+- **Bad connections:** he keeps trying, does each request once, and picks up the answer where it broke off.
+
+He asks before he sends, signs or changes anything, as before. The new things were tested without a real iPhone, a real WhatsApp or Gmail account, or a
+real Windows desktop for the quick box, so watch him the first time, and tell him "report a problem" if something goes wrong. He now refuses to sign a PDF
+that has scripts in it.
 
 Already have him? Say "update yourself". What is yours stays.
 

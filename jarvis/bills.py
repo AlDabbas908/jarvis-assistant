@@ -20,15 +20,17 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .request_words import after_preface
 from .actions.pc import ActionError
-from .actions.runner import Action
+from .actions.runner import Action, confirm_reply
 from .group_projects import _NO_ANSWER, _NO_NAME
 from .messages import named
-from .page_look import CURRENCIES, MONEY, amount, currency
+from .page_look import CURRENCIES, MONEY, _NUMBER, amount, currency
 from .trackers import _and, _cap, _clean, _rx, _stems
 
 ME = "me"
@@ -45,7 +47,7 @@ _UNITS = {w: n for n, w in enumerate("zero one two three four five six seven eig
 _TENS = {w: n * 10 for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 _WORD = "|".join([*_UNITS, *_TENS, "hundred", "thousand"])
 _SPOKEN = rf"(?:a (?=hundred|thousand))?(?:{_WORD})(?:(?:[ -]| and )(?:{_WORD}))*(?: and a half| point (?:{_WORD})(?: (?:{_WORD}))?)?"
-_FIGURES = r"\d{1,3}(?:,\d{3})+(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?"
+_FIGURES = _NUMBER  # use the same decimal and grouping separators as amount()
 # A number that counts something else than money.
 _COUNTS = r"(?!\w)(?!\.\d)(?! ?(?:%|percent\b|per cent\b|[ap]\.?m\b|o'clock|:\d)|[ -](?:ways?|of us|friends?|people|persons?|others|mates|guys|girls|boys|kids|times?|minutes?|hours?|days?|weeks?|months?|years?|million|billion|k|kilos?|km|" \
           r"jan\w*|feb\w*|mar(?:ch)?|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\b)"
@@ -150,22 +152,27 @@ def _in_words(said: str) -> float | None:
         n = {**_UNITS, **_TENS}.get(w)
         if n is None:
             return None
-        digits = str(int(digits) + n) if digits.endswith("0") and n < 10 else digits + str(n)
+        digits = str(int(digits) + n) if len(digits) == 2 and digits.endswith("0") and n < 10 else digits + str(n)
     return total + group + (float(f"0.{digits}") if digits else 0) + (0.5 if half else 0)
 
 
 def _marked(t: str) -> tuple[str, list[tuple[int, str]]]:
     """The text with "¤0", "¤1" for its amounts, and those: (hundredths, currency code or "")."""
+    # Never pick up the unsigned tail of "-$10", "minus ten" or "-1,234".
+    if re.search(rf"(?<!\w)(?:[-−–]|minus\b|negative\b|سالب) *(?:(?:{MONEY}) *)?(?:\d|(?:{_WORD})\b)", t, re.I):
+        return t.replace("¤", " "), []
     found: list[tuple[int, str]] = []
 
     def one(m):
         coin = currency(m["pre"] or m["post"] or "")
-        n = amount(m["n"].replace(",", "")) if m["n"] else _in_words(m["w"])
-        if not n or m["w"] and not coin and n < 2 or round(n * 100) > MOST_MONEY:
+        if m["pre"] and m["post"] and coin != currency(m["post"]):
+            return m[0]
+        n = amount(m["n"]) if m["n"] else _in_words(m["w"])
+        if not n or m["w"] and not coin and n < 2 or not 0 < round(n * 100) <= MOST_MONEY:
             return m[0]
         found.append((round(n * 100), coin))
         return f"¤{len(found) - 1}"
-    return _AMOUNT.sub(one, t.replace("¤", " ")), found
+    return _AMOUNT.sub(one, t.replace("¤", " ").replace("٫", ".").replace("٬", ",")), found
 
 
 def money(c: int, coin: str) -> str:
@@ -206,15 +213,19 @@ def owed(e: dict) -> dict[str, int]:
 def describe(was: dict, now: dict) -> tuple[str, str]:
     """What was done, and what to say once it is taken back. was, now: {id: what is kept, or None}, for what changed."""
     new, gone = [v for k, v in now.items() if v and not was[k]], [v for k, v in was.items() if v and not now[k]]
-    called = lambda e: f"{money(e['total'], e['coin'])}{' for ' + e['what'] if e['what'] else ''}"
     if new and not gone:
         bills = [e for e in new if e["kind"] == "bill"]
         if bills:
-            return f"noted {called(bills[0])} between you and your friends", f"I've taken {called(bills[0])} off the count again."
+            return "noted a shared bill", "That bill is off the count again."
         return "noted that a debt was paid back", "That payment is off the count again."
     if gone and not new:
         return ("deleted a shared bill" if len(gone) == 1 else f"deleted {len(gone)} shared bills"), "It's back on the count." if len(gone) == 1 else "They're back on the count."
     return "changed a shared bill", "That bill is as it was."
+
+
+def _plain(value: str) -> bool:
+    """No direction overrides, log delimiters or markup that changes the readback."""
+    return isinstance(value, str) and not any(unicodedata.category(c).startswith("C") for c in value) and not re.search(r"https?://|[\[\]`*]", value, re.I)
 
 
 class _Say(Exception):
@@ -222,11 +233,18 @@ class _Say(Exception):
 
 
 class Bills:
+    PRIVATE = "(private bill)"
+    BLOCKED = "I can only discuss bills with you in private. Nothing changed."
+
     def __init__(self, file: Path | None = None, user: str = "sir", coin: str = "", now=datetime.now, clock=time.time):
         """file: where it is kept; None: not at all. coin: the currency of an amount said without one, as a code, or ""."""
         self.file, self.user, self.coin, self.now, self.clock = file, user, coin, now, clock
+        self.runner = None
+        self.standalone = True  # the ledger alone, without the voice or phone interface
         self.messages = lambda: None   # a Messages (messages.py), or None; set by Brain
+        self.private = lambda: True  # a direct request on a private device
         self.home = lambda: ""         # the currency of the user's own country, likewise
+        self.ambiguous = lambda name: False
         self.known = lambda name: False  # whether that is someone the user has a contact for, likewise
         self.still = lambda said: True   # whether `said` was the last thing he said, so that "make it 6" can be about it, likewise
         self.card: dict | None = None
@@ -235,10 +253,11 @@ class Bills:
         self._recent = ("", 0.0)       # the last bill noted, and when
         self._person = ("", 0.0)       # the one person last talked about: "he paid me back"
         self._asked: tuple[dict | None, float] = (None, 0.0)  # a bill he has just asked about: who shared it, or how much it was
-        self._drafts: dict[str, tuple[float, str]] = {}  # {name: (when, words)} of reminders he wrote that haven't gone
+        self._drafts: dict[str, tuple[float, str, str]] = {}  # {name: (when, words, debtor)} of reminders he wrote that haven't gone
         # {id: {"kind": "bill", "by", "total", "coin", "what", "day", "heads": [names], "own": {name: a share that was said}}
         #    or {"kind": "paid", "by", "to", "total", "coin", "what", "day"}}. "me" is the user, amounts are in hundredths, ids sort by time.
         self.kept: dict[str, dict] = {}
+        self._saved = {}
         try:
             self.take_in(json.loads(file.read_text(encoding="utf-8")).get("kept") or {} if file else {}, save=False)
         except FileNotFoundError:
@@ -246,7 +265,9 @@ class Bills:
         except (OSError, ValueError, AttributeError) as e:
             print(f"(bills: {file.name} couldn't be read: {e.__class__.__name__})")
             try:  # the user's own, so it is put aside, not written over
-                file.replace(file.with_suffix(".unreadable"))
+                from .other_computer import _free
+
+                file.replace(_free(file.parent, file.with_suffix(".unreadable").name))
             except OSError:
                 pass
 
@@ -261,31 +282,44 @@ class Bills:
             if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MOST_MONEY * MOST_HEADS:
                 raise ValueError
             return v
-        name = lambda v: str(v)[:LONGEST]
+        def name(v):
+            if not _plain(v) or not v.strip() or len(v) > LONGEST or not re.fullmatch(r"[\w'. -]+", v):
+                raise ValueError
+            return v
         with self._lock:
             for key, v in changes.items():
+                if not isinstance(key, str) or not re.fullmatch(r"[0-9]{1,16}(?:-[0-9a-f]{2,20})?", key):
+                    continue
                 if v is None:
                     self.kept.pop(key, None)
                     continue
                 try:
-                    e = {"kind": v["kind"], "by": name(v["by"]), "total": sum_(v["total"]), "coin": str(v.get("coin") or "")[:3], "what": name(v.get("what") or ""), "day": date.fromisoformat(v["day"]).isoformat()}
+                    e = {"kind": v["kind"], "by": name(v["by"]), "total": sum_(v["total"]), "coin": v.get("coin") or "", "what": v.get("what") or "", "day": date.fromisoformat(v["day"]).isoformat()}
+                    if not e["total"] or not re.fullmatch(r"(?:[A-Z]{3})?", e["coin"]) or not _plain(e["what"]):
+                        continue
+                    e["what"] = e["what"][:LONGEST]
                     if e["kind"] == "paid":
                         e["to"] = name(v["to"])
                         if (e["by"] == ME) == (e["to"] == ME):
                             continue
                     elif e["kind"] == "bill":
-                        e["heads"] = list(dict.fromkeys(name(h) for h in v["heads"]))[:MOST_HEADS]
-                        e["own"] = {name(h): sum_(c) for h, c in (v.get("own") or {}).items() if name(h) in e["heads"]}
-                        if not e["heads"] or sum(e["own"].values()) > e["total"]:
+                        if not isinstance(v["heads"], list) or not 0 < len(v["heads"]) <= MOST_HEADS:
                             continue
+                        e["heads"] = list(dict.fromkeys(name(h) for h in v["heads"]))
+                        e["own"] = {name(h): sum_(c) for h, c in (v.get("own") or {}).items() if name(h) in e["heads"]}
+                        if len(e["heads"]) != len(v["heads"]) or (e["by"] != ME and ME not in e["heads"]) or e["heads"] == [e["by"]] or not set(v.get("own") or {}) <= set(e["heads"]):
+                            continue
+                        self._checked(e)
                     else:
                         continue
-                    self.kept[str(key)[:40]] = e
-                except (KeyError, TypeError, ValueError, AttributeError):
+                    self.kept[key] = e
+                except (KeyError, TypeError, ValueError, AttributeError, _Say):
                     continue
             self.kept = dict(sorted(self.kept.items()))
             if save:
                 self._save()
+            else:
+                self._saved = self.kept.copy()
 
     def _save(self):
         if self.file:
@@ -294,16 +328,21 @@ class Bills:
                 new = self.file.with_name(self.file.name + ".new")
                 new.write_text(json.dumps({"kept": self.kept}, ensure_ascii=False, indent=1), encoding="utf-8")
                 new.replace(self.file)
-            except OSError as e:
-                print(f"[bills] not saved: {e.__class__.__name__}")
+                self._saved = self.kept.copy()
+            except (OSError, UnicodeError) as e:
+                self.kept = self._saved.copy()
+                raise ActionError("I couldn't save that change. Check the bill before trying again.") from e
 
-    def _keep(self, *new: dict) -> str:
+    def _keep(self, *new: dict, names=()) -> str:
         """Write these down, and give the id of the last."""
         if len(self.kept) + len(new) > MOST:
             raise _Say(f"I'm keeping {MOST:,} bills already, {self.user}. Delete some under what I know about you first.")
+        self._in_full(names)
         key = ""
-        for i, e in enumerate(new):
-            key = f"{max(int(self.clock() * 1000), int(max(self.kept, default='0').partition('-')[0]) + 1):013d}-{secrets.token_hex(2)}"
+        last = max((int(prefix) for k in self.kept if (prefix := k.partition("-")[0]).isdecimal()), default=0)
+        for e in new:
+            last = max(int(self.clock() * 1000), last + 1)
+            key = f"{last:013d}-{secrets.token_hex(2)}"
             self.kept[key] = e
         self._save()
         return key
@@ -320,16 +359,32 @@ class Bills:
         out = {n: {coin: c for coin, c in s.items() if c} for n, s in sums.items()}
         return {n: s for n, s in out.items() if s}
 
-    def _open(self, name: str) -> list[tuple[dict, int]]:
+    def _open(self, name: str, entries=None) -> list[tuple[dict, int]]:
         """The bills and payments with someone since they were last even, each with what it added."""
         since: dict[str, list] = {}
-        for e in self.kept.values():
-            if c := owed(e).get(name):
-                mine = since.setdefault(e["coin"], [])
-                mine.append((e, c))
-                if not sum(x for _, x in mine):
+        balance = Counter()
+        if entries is None:
+            entries = ((e, owed(e).get(name)) for e in self.kept.values())
+        for e, c in entries:
+            if c:
+                coin = e["coin"]
+                mine = since.setdefault(coin, [])
+                balance[coin] += c
+                if not balance[coin]:
                     mine.clear()
-        return [x for mine in since.values() for x in mine]
+                    continue
+                # Allocate a named repayment only against earlier, matching bills.
+                if e["kind"] == "paid" and (words := set(_stems(e["what"]))):
+                    for i, (bill, left) in enumerate(mine):
+                        if bill["kind"] == "bill" and left * c < 0 and words <= set(_stems(bill["what"])):
+                            paid = min(abs(left), abs(c)) * (1 if c > 0 else -1)
+                            mine[i] = bill, left + paid
+                            c -= paid
+                            if not c:
+                                break
+                if c:
+                    mine.append((e, c))
+        return [(e, c) for mine in since.values() for e, c in mine if c]
 
     # ---------- people ----------
     def _names(self, said: str, sure: bool = True, typed: bool = True) -> list[str]:
@@ -341,7 +396,7 @@ class Bills:
             kin, part = part, _FAMILY.sub("", part)
             if re.fullmatch(r"me|i|myself", part, re.I):
                 name = ME
-            elif not part or _HOW_PAID.fullmatch(part) or re.search(r"'s$", part) or not re.fullmatch(r"[^\W\d_][\w'.-]*(?: [^\W\d_][\w'.-]*){0,2}", part):
+            elif not part or re.match(r"(?:send|delete|ignore|submit|buy)\b", part, re.I) or _HOW_PAID.fullmatch(part) or re.search(r"'s$", part) or not re.fullmatch(r"[^\W\d_][\w'.-]*(?: [^\W\d_][\w'.-]*){0,2}", part):
                 return []
             else:
                 name = self._who(part)
@@ -361,7 +416,7 @@ class Bills:
         want, have = said.lower().split(), self.names()
         same = [n for n in have if n.lower().split() == want]
         part = [n for n in have if want and set(want) <= set(n.lower().split())]
-        if not same and len(part) > 1:
+        if len(part) > 1:
             raise _Say(f"Which {part[0].split()[0]}, {self.user}: {' or '.join(part)}? Say it again with the whole name.")
         return (same or part or [""])[0]
 
@@ -369,9 +424,10 @@ class Bills:
         """ "Omar Khalil", where there was only an "Omar" until now: he is the same one, under his whole name from here on."""
         for name in names:
             short = [n for n in self.names() if n != name and set(n.lower().split()) < set(name.lower().split())]
-            if len(short) == 1 and name not in self.names():
+            if len(short) == 1 and name not in self.names() and not self.ambiguous(short[0]):
                 swap = lambda n: name if n == short[0] else n
-                for e in self.kept.values():
+                for key, old in self.kept.items():
+                    e = self.kept[key] = old.copy()  # leave the last saved version intact
                     e["by"] = swap(e["by"])
                     if e["kind"] == "paid":
                         e["to"] = swap(e["to"])
@@ -385,12 +441,14 @@ class Bills:
         with self._lock:
             try:
                 do = self._heard(text)
+                if do is not None and not self.private():
+                    return self.BLOCKED
                 if do is None or isinstance(do, Action):
                     return None
                 self._asked = (None, 0.0)
                 self._said = do()
-            except _Say as said:
-                self._said = str(said)
+            except (_Say, ActionError) as said:
+                self._said = str(said) if self.private() else self.BLOCKED
             return self._said
 
     def asked(self, text: str) -> Action | None:
@@ -404,14 +462,17 @@ class Bills:
 
     def _heard(self, text: str):
         """What `text` wants: something to call that says what came of it, an Action for a reminder, or None."""
-        t = _REMEMBER.sub("", _clean(text))
-        if not t or len(t.split()) > 60:
+        if not _plain(text):
             return None
-        if _WHO_OWES.fullmatch(t):
+        t = _REMEMBER.sub("", _clean(text))
+        if not t or len(t.split()) > 60 or re.search(r"\b(?:said|says|texted|wrote|messaged|emailed) (?:i|we|he|she|they)\b", t, re.I):
+            return None
+        question = after_preface(t)
+        if _WHO_OWES.fullmatch(question):
             return self._everyone
-        if _I_OWE.fullmatch(t):
+        if _I_OWE.fullmatch(question):
             return lambda: self._everyone(mine=True)
-        if _SHOW.fullmatch(t):
+        if _SHOW.fullmatch(question):
             return self._show
         tip = _TIP.search(t)
         if tip:
@@ -419,7 +480,7 @@ class Bills:
         t, found = _marked(t)
         first = lambda rxs: (m for rx in rxs if (m := rx.fullmatch(t)))
         if answer := self._answered(t, found):
-            return answer
+            return None if self.runner else answer  # the runner checks which device answered
         if found and (m := _WAS.fullmatch(t)) and (key := self._last()):
             return lambda: self._was(key, *found[int(m["amt"])], bool(m["each"]))
         if self.kept:
@@ -435,7 +496,7 @@ class Bills:
                 if who := self._all_here(m["who"] or m["who2"]):
                     return lambda: self._even(who, let_off=True)
             if (m := _DROP.fullmatch(t)) and (key := self._last() if m["last"] else self._bill_for(m["what"])):
-                return lambda: self._remove(key)
+                return lambda: self._remove(key) if self.standalone else self._ask_remove(key)
             if key := self._last():
                 for rxs, there in ((_THERE, True), (_NOT_THERE, False)):
                     for m in first(rxs):
@@ -520,6 +581,8 @@ class Bills:
             n = [ME] if re.fullmatch(r"mine|my .+|i", said, re.I) else self._names(said)
             if len(n) != 1:
                 return m[0]
+            if n[0] in own:
+                raise _Say("I heard two shares for the same person. I haven't noted that bill.")
             own[n[0]] = found[int(m["amt"])][0]
             return ""
         rest = _OWN.sub(had, f" {rest}") if len(found) > 1 else f" {rest}"
@@ -578,6 +641,8 @@ class Bills:
         if unnamed:
             return lambda: f"Tell me their names, {self.user}, and I'll keep count. Say, for one: I paid 40 for dinner with Omar and Sara."
         c, coin = found[int(left[0])] if left else (0, "")
+        if own and any(unit and unit != self._coin(coin) for _, unit in found):
+            raise _Say("The shares and the total need to be in the same currency. I haven't noted that bill.")
         c = round(c * (1 + (tip or 0) / 100))
         if not heads:
             if by == ME or not self._who(by) and not self.known(by):
@@ -594,17 +659,59 @@ class Bills:
     # ---------- a question of his ----------
     def _ask_who(self, by: str, c: int, coin: str, what: str, own: dict, day: date) -> str:
         self._asked = ({"by": by, "total": c, "coin": coin, "what": what, "own": own, "day": day}, self.clock())
-        return f"Was that just you and {by}, {self.user}, or who else was there?"
+        return self._detail(f"Was that just you and {by}, {self.user}, or who else was there?")
 
     def _ask_much(self, by: str, heads: list[str], what: str, day: date) -> str:
         self._asked = ({"by": by, "heads": heads, "what": what, "day": day}, self.clock())
-        return f"How much was it, {self.user}?"
+        return self._detail(f"How much was it, {self.user}?")
+
+    def _detail(self, question):
+        if self.standalone:
+            return question
+        if not self.runner:
+            self._asked = (None, 0.0)
+            return "Say the bill again with the amount and everyone who shared it."
+        pending = self._asked
+
+        def answer(text):
+            with self._lock:
+                if not self.private() or self._asked is not pending or not _plain(text):
+                    return None
+                try:
+                    do = self._answered(*_marked(_clean(text)))
+                except _Say as e:
+                    return lambda message=str(e): message
+                if not do:
+                    return None
+
+            def record():
+                with self._lock:
+                    if not self.private() or self._asked is not pending:
+                        return self.BLOCKED
+                    self._asked = (None, 0.0)
+                    try:
+                        self._said = do()
+                    except _Say as e:
+                        self._said = str(e)
+                    return self._said
+            return record
+
+        self.runner._ask(question, None, about=self.PRIVATE)
+        self.runner.bind_message()
+        self.runner.pending.needs, self.runner.pending.answer = True, answer
+        return question
 
     def _answered(self, t: str, found: list):
         """An answer to what he has just asked."""
         b, at = self._asked
-        if b is None or self.clock() - at > ASKED or not self.still(self._said):
+        if b is None or self.clock() - at > ASKED:
             return None
+        if not self.still(self._said):
+            # The quick box removed the private read-back from conversation history.
+            from .quick_ask import may_agree
+            p = self.runner and self.runner.pending
+            if not (p and p.quick_id and p.about == self.PRIVATE and p.question == self._said and may_agree(p)):
+                return None
         if "heads" in b:
             m = re.fullmatch(rf"(?:it was |it's |about |it came to |just )?{_AMT}(?P<each>{_EACH})?{_WHOLE}", t, re.I)
             if not m:
@@ -633,14 +740,13 @@ class Bills:
     def _bill(self, by: str, heads: list[str], c: int, coin: str, what: str = "", own: dict | None = None, day: date | None = None) -> str:
         e = {"kind": "bill", "by": by, "total": c, "coin": self._coin(coin), "what": what, "day": (day or self.now().date()).isoformat(), "heads": heads, "own": own or {}}
         self._checked(e)
-        self._in_full([by, *heads])
-        key = self._keep(e)
+        key = self._keep(e, names=[by, *heads])
         return self._noted(key)
 
     def _many(self, given: list[tuple]) -> str:
         """What the user owes several people."""
-        for by, heads, c, coin, what in given:
-            key = self._keep({"kind": "bill", "by": by, "total": c, "coin": self._coin(coin), "what": what, "day": self.now().date().isoformat(), "heads": heads, "own": {}})
+        key = self._keep(*[{"kind": "bill", "by": by, "total": c, "coin": self._coin(coin), "what": what,
+                            "day": self.now().date().isoformat(), "heads": heads, "own": {}} for by, heads, c, coin, what in given])
         return self._noted(key) if len(given) == 1 else f"Noted, {self.user}. {self._tell(mine=True)}"
 
     def _noted(self, key: str) -> str:
@@ -696,6 +802,32 @@ class Bills:
         self.kept[key] = new
         self._save()
         return self._noted(key)
+
+    def _ask_remove(self, key: str) -> str:
+        if not self.runner:
+            return "I can't ask for confirmation with actions off. Nothing deleted."
+        before = self.shareable()[key]
+        approved = False
+
+        def answer(said):
+            nonlocal approved
+            approved = self.runner.pending is p and not p.parked and bool(re.fullmatch(r"yes(?:,? please)?[.!]?", said, re.I))
+
+        def remove():
+            nonlocal approved
+            with self._lock:
+                if not approved or p.question != question:
+                    return "Nothing deleted. Ask again and say yes to that bill."
+                approved = False
+                if not self.private() or self.kept.get(key) != before:
+                    return "That bill is no longer available as read. Nothing deleted."
+                return self._remove(key)
+
+        question = self.runner._ask(f"{self.line(before)}. Shall I take that off the count?", remove, about=self.PRIVATE)
+        self.runner.bind_message()
+        p = self.runner.pending
+        p.adjust = answer
+        return question
 
     def _remove(self, key: str) -> str:
         e = self.kept.pop(key)
@@ -789,9 +921,9 @@ class Bills:
         found = sorted(((n, s) for n, s in found if s), key=lambda x: -max(x[1].values()))
         if not found:
             return ""
-        say = [f"{f'{n} owes you' if not mine else f'you owe {n}'} {_and([money(c, coin) for coin, c in s.items()])}{self._fors(n)}" for n, s in found]
+        say = [f"{f'{n} owes you' if not mine else f'you owe {n}'} {_and([money(c, coin) for coin, c in s.items()])}{self._fors(n)}" for n, s in found[:5]]
         coins = {coin for _, s in found for coin in s}
-        said = _cap("; ".join(say[:5])) + (f"; and {len(say) - 5} more, on your screen" if len(say) > 5 else "") + "."
+        said = _cap("; ".join(say[:5])) + (f"; and {len(found) - 5} more, on your screen" if len(found) > 5 else "") + "."
         return said + (f" That's {money(sum(s[c] for _, s in found for c in s), next(iter(coins)))} in all." if len(found) > 1 and len(coins) == 1 else "")
 
     def _everyone(self, mine: bool = False) -> str:
@@ -818,15 +950,17 @@ class Bills:
 
     def _as_card(self) -> dict:
         now, lines = self.balances(), []
+        entries = {n: [] for n in now}
+        for e in self.kept.values():
+            for n, c in owed(e).items():
+                if n in entries:
+                    entries[n].append((e, c))
         for n in sorted(now, key=lambda n: -max(now[n].values())):
-            lines.append(f"### {self._sum(n, cap=True)}")
-            open_ = self._open(n)
-            for e, c in open_[-8:]:
+            lines.append(f"### {self._sum(n, cap=True, of=now[n])}")
+            for e, c in self._open(n, entries[n]):
                 what = f"{_cap(e['what'] or 'Lent')}" if e["kind"] == "bill" else f"{'You' if e['by'] == ME else n} paid back"
                 lines.append(f"- {what}, {self._on(e['day'])}: {'' if c > 0 else '−'}{money(abs(c), e['coin'])}")
-            if len(open_) > 8:
-                lines.append(f"- and {len(open_) - 8} before that")
-        return {"title": "Who owes whom", "text": "\n".join(lines) or "Everyone's even", "key": "bills", "private": True}
+        return {"title": "Who owes whom", "text": "\n".join(lines) or "Everyone's even", "key": "bills", "private": True, "about": self.PRIVATE}
 
     def line(self, e: dict) -> str:
         """A bill or a payment in one line, for the page of what he knows (known.py)."""
@@ -839,6 +973,8 @@ class Bills:
     def act(self, a: Action) -> tuple[str, str]:
         """A step of a plan: (kind, what to say). Raises ActionError."""
         self.card = None
+        if not self.private():
+            raise ActionError(self.BLOCKED)
         what = a.target.strip().lower()
         if what == "nudge":
             return self._nudge(a)
@@ -849,7 +985,10 @@ class Bills:
                 except _Say as e:
                     raise ActionError(str(e)) from e
                 return "data", self._nobody(names[0] if names else a.text if a.text.strip().lower() != "all" else "")
+            pending = self.runner and self.runner.pending
             said = self.handle(a.text) or (self._everyone() if what == "show" else "")
+            if self.runner and self.runner.pending is not pending:
+                return "ask", said
         if not said:
             raise ActionError("I didn't catch who paid what. Say it like this: I paid 40 for dinner with Omar and Sara, or Omar owes me 15.")
         return "data", said
@@ -894,8 +1033,9 @@ class Bills:
 
     def letter(self, who: str) -> str:
         """A reminder in the user's own voice. Days are said whole, as it may be sent or read later."""
-        sums = [money(c, coin) for coin, c in self.balances().get(who, {}).items() if c > 0]
-        bills = [e for e, c in self._open(who) if e["kind"] == "bill" and c > 0 and e["what"]]
+        due = {coin: c for coin, c in self.balances().get(who, {}).items() if c > 0}
+        sums = [money(c, coin) for coin, c in due.items()]
+        bills = [e for e, c in self._open(who) if e["kind"] == "bill" and e["coin"] in due and c > 0 and e["what"]]
         day = date.fromisoformat(bills[0]["day"]) if len(bills) == 1 else None
         whats = list(dict.fromkeys(e["what"] for e in bills))
         about = f" for {_and(whats)}" if 0 < len(whats) < 4 else ""
@@ -913,24 +1053,74 @@ class Bills:
             before = f"That's {a.count} to write to, one at a time. " if a.count > 1 else ""
             hands = self.messages()
             if hands is None:
-                self.card = {"title": f"For {who}", "text": text, "private": True}
+                self.card = {"title": "Bill reminder", "text": text, "private": True, "about": self.PRIVATE}
                 return "data", f"I can't send messages here, so this is for you to send {who}: \"{text}\""
             to = who.removeprefix("your ")  # "your brother" is Brother in their contacts
-            self._drafts[to] = (self.clock(), text)
+            self._drafts[to] = (self.clock(), text, who)
         try:
             kind, said = hands.act(Action("message", "", text=text, to=to))
         except ActionError:
             self._drafts.pop(to, None)
             raise
         p = hands.runner.pending
+        if p is not None and p.sending:
+            p.about = self.PRIVATE
         if p is not None and p.sending and not p.refused:
             p.refused = lambda: self._drafts.pop(to, None) and None
         return kind, before + said
 
+    def protect(self, person, text):
+        """Guard the final question, including after a choice of contact or a revision."""
+        with self._lock:
+            key = self._draft_for(person.name, str(text))
+            if not key:
+                return
+            draft = self._drafts[key]
+            _, original, who = draft
+        messages = self.messages()
+        contacts = messages.contacts.find(key)
+        runner = messages.runner
+        p = runner.pending
+        p.about = self.PRIVATE
+        send, adjust, question, until = p.run, p.adjust, p.question, p.expires
+        approved = False
+
+        def answer(said):
+            nonlocal approved
+            approved = False
+            if adjust and (changed := adjust(said)) is not None:  # keep the Apple source check
+                return changed
+            if runner.pending is p and not p.parked and confirm_reply(said, True, question) == "yes":
+                approved = not re.search(r"\b(?:e[ -]?mail|i am|we are|it is)\b", said, re.I)
+
+        def checked():
+            nonlocal approved
+            with self._lock:
+                if not approved or not self.private() or p.question != question or p.parked or time.time() > until:
+                    raise ActionError("Nothing sent. Ask me for a fresh reminder.")
+                approved = False
+                if contacts != messages.contacts.find(key):
+                    raise ActionError("That contact has changed. Nothing sent. Check the number and ask me again.")
+                if (self._drafts.get(key) is not draft or not any(c > 0 for c in self.balances().get(who, {}).values())
+                        or self.letter(who) != original):
+                    raise ActionError("The bill has changed. Nothing sent. Ask me for a fresh reminder.")
+                try:
+                    return send()
+                except ActionError:
+                    raise
+                except Exception as e:  # delivery may have succeeded before the connection broke
+                    raise ActionError("I'm not sure whether the reminder went. Check the chat. I won't try again.") from e
+
+        p.adjust, p.run, p.allow, p.keep = answer, checked, "", None  # scheduled messages cannot check the balance at delivery
+
     def _draft_for(self, name: str, text: str) -> str:
         now = self.clock()
         self._drafts = {k: v for k, v in self._drafts.items() if now - v[0] < ANY_WORDS}
-        return next((k for k, v in self._drafts.items() if v[1] == text or k == name or named(name, k) or named(k, name)), "")
+        # Two people with the same first name and equal shares can have word-for-word identical reminders.
+        for k in self._drafts:
+            if k.casefold() == name.casefold():
+                return k
+        return next((k for k, v in self._drafts.items() if v[1] == text or named(name, k) or named(k, name)), "")
 
     def asks_first(self, name: str, text: str) -> bool:
         """Whether a message to `name` is a reminder of his own wording, or may be that put another way: nobody but the user says yes to it (messages.py)."""
@@ -951,7 +1141,17 @@ def make_bills(cfg, brain, keep: bool = True) -> Bills | None:
         return None
     it = Bills(cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_bills.json" if keep else None, str(cfg.raw.get("user_name", "sir")), currency(str(raw.get("currency") or "")))
     hands = brain.actions
+    it.runner, it.standalone = hands, False
     it.messages = lambda: hands.messages if hands else None
+
+    def private():
+        if brain.show_off and brain.show_off.covered or brain.screen_share and brain.screen_share.on or getattr(brain.stage, "presenting", False):
+            return False
+        if hands:
+            return bool(brain._apple_source())
+        from .guard import locked
+        return not (brain.perhaps_not_me or brain._from_elsewhere() or brain.always_allow.standing_in) and locked() is False
+    it.private = private
 
     def home() -> str:
         from .missions import AT_HOME
@@ -962,6 +1162,8 @@ def make_bills(cfg, brain, keep: bool = True) -> Bills | None:
     if hands and hands.messages:
         m = hands.messages
         it.known = lambda name: bool(m.contacts.find(name))
+        it.ambiguous = lambda name: len(m.contacts.find(name)) > 1
+        m.bill_draft, m.protect_bill = it.asks_first, it.protect
         asks, went = m.asks_first, m.went
         m.asks_first = lambda name, text: asks(name, text) or it.asks_first(name, text)
 

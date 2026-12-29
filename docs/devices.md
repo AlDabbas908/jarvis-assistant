@@ -136,10 +136,23 @@ Only that paired page can fetch it, for 24 hours, while the computer is reachabl
 the pairing, and sends the file straight from disk. Changing or removing it invalidates the offer. Sign-in and password files,
 hidden files, links and Jarvis’s workspace are left out of the choices.
 
+### When the phone loses connection
+
+“**What if my phone loses connection?**” Leave the page open. After a couple of seconds you’ll see **Still sending**.
+After about 30 seconds without progress it says **No connection, I'll send it when it's back** and keeps trying.
+Return to the page after unlocking your phone. Tap **Cancel** to stop retries. If the computer has already started,
+check the conversation first. Cancelling retries can’t undo work already done.
+
+Photos and recordings travel in pieces. Keep this tab open for them. Only typed requests survive closing the tab.
+The computer keeps unfinished uploads in memory for ten minutes and up to 16 recent answers for about 30 minutes
+(`phone.answer_minutes`). A retry picks up at the last complete part. Very long readings can outgrow the buffer.
+After a restart or once the answer is gone, the receipt still prevents a second run. A yes or no goes with the
+question shown when you started typing or recording. If that question changed, answer the new one yourself.
+
 ### Typing while the computer is off
 
 Open the paired phone page once online so the browser can keep a copy of the empty page. If the computer is asleep or off,
-open the same page and type. **Waiting on this phone** means the request is still on that phone. Tap **Delete** to remove
+open the same page and type. The outbox shows what is waiting. Tap **Cancel** to remove
 it before it leaves. Keep the page open or return to it when the computer is reachable. Jarvis checks for waiting requests
 without needing a push notification. Only typed words are queued. Clearing the browser's site data also clears them.
 

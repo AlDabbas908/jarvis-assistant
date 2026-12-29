@@ -26,7 +26,7 @@ class Front:
     def __init__(self, *paths, folder="", folder_window=True):
         self.paths, self.where, self.window = [str(p) for p in paths], str(folder), folder_window
 
-    def look(self):
+    def look(self, *, sending=False):
         return ("files", self.paths) if self.paths else ("", None)
 
     def folder(self):

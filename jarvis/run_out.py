@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from datetime import time as clock_time
 from pathlib import Path
 
+from .request_words import after_preface
 from . import corrections
 from .headsup import _clock
 from .trackers import _and, _cap, _clean, _rx, _stems
@@ -283,7 +284,9 @@ class RunOut:
         except (OSError, ValueError, AttributeError) as e:
             print(f"(run-out dates: {file.name} couldn't be read: {e.__class__.__name__})")
             try:  # the user's own, so it is put aside, not written over
-                file.replace(file.with_suffix(".unreadable"))
+                from .other_computer import _free
+
+                file.replace(_free(file.parent, file.with_suffix(".unreadable").name))
             except OSError:
                 pass
 
@@ -361,7 +364,7 @@ class RunOut:
             return None
         with self._lock:
             open_, self._question = self._open(), {}
-            said = (self._answered(t, open_) if open_ else None) or self._fixed(t) or self._understood(t)
+            said = (self._answered(t, open_) if open_ else None) or self._fixed(t) or self._understood(after_preface(t))
             if said is None:
                 self._question = open_
             else:
@@ -520,7 +523,10 @@ class RunOut:
             start = got[0].replace(day=1) if got[1] else got[0]
             if start > today and not re.search(_YEAR, m["from"]):  # it was bought, so the last 3 June
                 start = later(start, -12)
-            return self._put(*name, later(start, months), got[1])
+            end = later(start, months)
+            if got[1]:
+                end, _ = _whole(end.year, end.month)
+            return self._put(*name, end, got[1])
         said = self._put(*name, later(start, months), False)
         return f"{said} I counted from today: say the day if you bought it before."
 
@@ -633,8 +639,14 @@ class RunOut:
             first = max(today, last.replace(day=1) if "month" in w else last.replace(month=1, day=1))
         elif w in ("today", "tomorrow"):
             first = last = today + timedelta(days=w == "tomorrow")
-        elif w == "soon" or w.startswith("in the next"):
-            last = today + timedelta(days=365 if "year" in w else SOON)
+        elif w.startswith("in the next") and "week" in w:
+            last = today + timedelta(weeks=3 if w.endswith("weeks") else 1)
+        elif w.startswith("in the next") and "month" in w:
+            last = later(today, 3 if w.endswith("months") else 1)
+        elif w == "in the next year":
+            last = later(today, 12)
+        elif w == "soon":
+            last = today + timedelta(days=SOON)
         found = [k for k in self._sorted() if self._days(k) >= 0 and first.isoformat() <= self.kept[k]["on"] and (last is None or self.kept[k]["on"] <= last.isoformat())]
         if w == "next":
             found = found[:1]

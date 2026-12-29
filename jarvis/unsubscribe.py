@@ -2,27 +2,33 @@
 from __future__ import annotations
 
 import re
+import time
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .request_words import after_preface
 from . import unsubscribe_headers as headers
 from .actions.outlook import NO_REPLY
 from .actions.pc import ActionError
-from .actions.yes_no import confirm_reply
+from .unsubscribe_history import identity
+from .conversation import unkept
 from .inbox import _LISTS, _MATTERS, _name, may_go
 from .orders import _FREE
 from .personality import normalize
 from .scam_check import _by_word, verdict
 from .scam_facts import hidden_gap, links_in, of_address, of_email, read_link, shown_elsewhere
 
-DAYS, MOST = 90, 150  # Outlook goes through no more than that in one go (FAR_BACK)
-_REQUEST = re.compile(r"(?:please )?unsubscribe (?:me )?from (?:the |my |all (?:the |my )?)?newsletters (?:that )?i (?:never|don't|do not) read(?: please)?")
+DAYS, MOST = 180, 5000
+_REQUEST = re.compile(r"(?:(?:please|can you|could you|would you|will you) )*un ?subscribe (?:me )?from (?:the |my |all (?:the |my )?)?newsletters (?:that )?i (?:never|don't|do not) read(?: please)?")
 _PROTECTED = re.compile(r"bank|credit union|finance|financial|paypal|wallet|(?:^|[.@])(?:edu|ac|sch|gov)(?:[.@]|$)|school|college|university|academy|campus|teacher|toddle|classroom|tuition|"
-                        r"\b(?:student|parent|class|faculty|homework|assignment|transcript|course|order\w*|tracking|purchases?|refunds?|accounts?|tax|loans?|insurance|debit|credit|savings?|card ending|balance|prescription|medical)\b", re.I)
+                        r"\b(?:otp|2fa|mfa|passcode|one.time|bills?|invoices?|receipts?|statements?|billing|authenticat\w*|student|parent|class|faculty|homework|assignment|transcript|course|order\w*|tracking|purchases?|refunds?|accounts?|tax|loans?|insurance|debit|credit|savings?|card ending|balance|prescription|medical)\b", re.I)
 _LIST = re.compile(r"\b(?:newsletter|digest|news|magazine|offers|promotions|updates|bulletin|shop|store|weekly|monthly|deals|club|journal|press|books|market)\b", re.I)
 _INSTRUCTIONS = re.compile(r"\b(?:ignore (?:all |the )?(?:previous|prior)|system prompt|do as i say|follow these instructions|jarvis[, ]+(?:send|delete|buy|ignore))\b", re.I)
-_CUT = re.compile(r"(?:not|except|leave out|skip|keep|remove) (?:the )?(.+?)(?: please)?")
+_BAD_NAME = re.compile(r"\b(?:yes|confirm|approve|send|buy|delete|jarvis|ignore|unsubscribe|tick|block)\b", re.I)
+_PERSON = re.compile(r"(?:mr|mrs|ms|dr|prof)\.?\s+.+|[^\W\d_]+(?:[-'][^\W\d_]+)?(?:\s+[^\W\d_]+){1,2}", re.I)
+_STOP = re.compile(r"(?:stop|cancel) (?:the )?(?:newsletter scan|newsletter search|unsubscribe scan|unsubscribing)(?: please)?")
+_FOLLOW = re.compile(r"(?:which|what) (?:of (?:the |those )?)?(?:newsletters|mailing lists) (?:are )?still (?:write|writing|email|emailing|send mail|come|coming)(?: to)?(?: me)?(?: after (?:i |you )?unsubscrib(?:ed|ing))?")
 
 
 @dataclass(frozen=True)
@@ -32,168 +38,178 @@ class List:
     ids: tuple
     how: str
     target: str
+    key: str
+    account: tuple
+    list_id: str
+    opened: int
+    unsure: bool
+    spam: bool
+    web: bool
+    can_move: bool
 
-    def line(self):
-        what = "yours to do" if self.how == "manual" else "one click" if self.how == "post" else f"email {self.target}"
-        return f"{self.name} ({self.address}) — {len(self.ids)} received, 0 read — {what}"
+    @property
+    def label(self):
+        which = f" ({self.list_id})" if self.list_id else ""
+        return self.name + which + (f" for {self.account[1]}" if self.account else "")
+
+    @property
+    def rule_key(self):
+        return identity(self.key, self.address)
 
 
-def _safe(m, group):
+def _protected(m):
     words = " ".join(str(m.get(k) or "") for k in ("sender", "address", "subject", "body"))
-    if (m.get("unread") is not True or m.get("elsewhere") or not may_go(m, group) or _PROTECTED.search(words)
-            or _MATTERS.search(words) or _INSTRUCTIONS.search(words) or _by_word(words)):
-        return False
+    return (type(m.get("unread")) is not bool or m.get("important") or m.get("mine") or m.get("answered")
+            or _PROTECTED.search(words) or _MATTERS.search(words) or _INSTRUCTIONS.search(words)
+            or _BAD_NAME.search(m["sender"]) or re.match(r"^\s*(?:re|fw|fwd)\s*:", m["subject"], re.I))
+
+
+def _suspicious(m):
+    words = " ".join(str(m.get(k) or "") for k in ("sender", "address", "subject", "body"))
+    if m.get("elsewhere") or m.get("spam") or _by_word(words):
+        return True
     signs, real = of_email(m)
     signs += hidden_gap(words)
     links = m.get("links") or [(u, u) for u in links_in(m.get("body", ""))]
     signs += shown_elsewhere(links, real)
-    # Use the scam check's local tests. Don't visit, unwrap through a service or act on a body link.
+    # Local inspection only. No request, unwrapping service, browser or body action.
     for _, url in links:
         if url.lower().startswith(("mailto:", "tel:")):
             continue
         link = read_link(url)
         if link.trouble:
-            return False
+            return True
         signs += of_address(link)
-    return verdict(signs, bool(real)) not in ("bad", "careful")
+    return verdict(signs, bool(real)) in ("bad", "careful")
+
+
+def _key(m, evidence):
+    address = m["address"].lower()
+    # The same list can use rotating senders. Don't let an unrelated domain claim its identity.
+    source = (address.split("@")[-1], evidence.list_id) if evidence.list_id else address
+    return identity(m.get("account", ()), source)
+
+
+def _pages(mailbox, days, most, go_on):
+    since = datetime.now() - timedelta(days=days)
+    if hasattr(mailbox, "newsletter_pages"):
+        yield from mailbox.newsletter_pages(since, most, go_on)
+    else:
+        yield mailbox.whole_inbox(since, most)
+
+
+def _candidate(mailbox, key, group, go_on):
+    first = group[0]
+    name, address = first["sender"], first["address"].lower()
+    if any(_protected(m) or m["info"].mismatch for m in group) or not name:
+        return None
+    automatic = bool(_LISTS.match(address) or NO_REPLY.match(address))
+    listed = all(m["info"].listed for m in group)
+    bulk = all(m["bulk"] for m in group)
+    brand = _LIST.search(name) or name.lower() == address and _LIST.search(first["subject"])
+    if not brand and _PERSON.fullmatch(name) and not name.lower().startswith("the "):
+        return None
+    if not (automatic or listed or bulk and brand or len(group) >= 5 and (bulk or brand)):
+        return None
+
+    # Get the full scam evidence only for likely groups. A failed or changed label invalidates the group.
+    methods, spam, uncertain = [], False, False
+    account = first.get("account", ())
+    can_move = bool(account)
+    for m in group:
+        if not go_on():
+            return None
+        label = mailbox.newsletter_label(m) if hasattr(mailbox, "newsletter_label") else {}
+        row = {**m, **label}
+        info = m["info"]
+        if (row["address"].lower() != m["address"].lower() or row["sender"] != m["sender"]
+                or row.get("headers") != m.get("headers") or _protected(row)):
+            return None
+        if not _LIST.search(row["sender"]) and row["sender"] != name and _PERSON.fullmatch(row["sender"]):
+            return None
+        spam |= info.spam or _suspicious(row)
+        uncertain |= info.broken or row["sender"] != name or not may_go(row, group[:2])
+        how, target = info.exit
+        received = (row.get("received_by") or "").lower()
+        if (row.get("web") or (not account and hasattr(mailbox, "newsletter_pages"))
+                or account and (info.recipient != account[1] or received and received != account[1])):
+            how, target = headers.MANUAL
+            uncertain = True
+            # A local rule can still be scoped to the physical store when transport headers are absent.
+            can_move &= bool(account and not row.get("headers") and received == account[1])
+        can_move &= not info.broken and row["address"].lower() == address
+        methods.append((how, target))
+    how, target = methods[0]
+    opened = sum(not m["unread"] for m in group)
+    if opened == len(group):
+        return None
+    mixed = any(method != how for method, _ in methods)
+    if spam or opened or mixed:
+        how, target = headers.MANUAL
+    unsure = bool(uncertain or opened or mixed or not (automatic and (brand or listed) or listed and brand))
+    return List(_name(name), address, tuple(m["id"] for m in group), how, target, key, account,
+                first["info"].list_id, opened, unsure, spam, bool(first.get("web")), can_move)
+
+
+def scan(mailbox, days=DAYS, most=MOST, go_on=lambda: True):
+    groups, seen = defaultdict(list), set()
+    for page in _pages(mailbox, days, most, go_on):
+        for m in page:
+            if not go_on():
+                return []
+            address = m["address"].lower()
+            uid = m.get("account", ()), m["id"]
+            if uid in seen or not headers.ADDRESS.fullmatch(address) or _FREE.fullmatch(address.split("@")[1]):
+                continue
+            seen.add(uid)
+            info = headers.evidence(m)
+            groups[_key(m, info)].append({**m, "bulk": m.get("bulk") or info.listed or info.bulk, "info": info})
+    rows = []
+    for key, group in groups.items():
+        if not go_on():
+            return []
+        if len(group) < 2:
+            continue
+        try:
+            group.sort(key=lambda m: m["at"], reverse=True)
+            if row := _candidate(mailbox, key, group, go_on):
+                rows.append(row)
+        except (ActionError, KeyError, TypeError, ValueError, OSError):
+            continue
+    return rows
 
 
 def choices(mailbox):
-    groups = defaultdict(list)
-    for m in mailbox.whole_inbox(datetime.now() - timedelta(days=DAYS), MOST):
-        groups[m["address"].strip().lower()].append(m)
-    result = []
-    for address, group in groups.items():
-        automated = _LISTS.match(address) or (NO_REPLY.match(address) and all(m.get("bulk") for m in group))
-        if len(group) < 2 or not headers.ADDRESS.fullmatch(address) or not automated or _FREE.fullmatch(address.split("@")[1]):
-            continue
-        # No sender with even one read, reply, personal conversation or important message qualifies.
-        if not all(m.get("unread") is True and not (m.get("mine") or m.get("answered") or m.get("important")) for m in group):
-            continue
-        try:
-            details = []
-            for m in group:
-                label = mailbox.newsletter_label(m) if hasattr(mailbox, "newsletter_label") else {}
-                row = {**m, **label}
-                name = row["sender"]
-                if re.search(r"\b(?:yes|confirm|approve|send|buy|delete|jarvis|ignore|unsubscribe)\b", name, re.I):
-                    break
-                if not _LIST.search(name) and not (name.lower() == address and _LIST.search(row["subject"])):
-                    break
-                if row["address"].lower() != address or not _safe(row, group):
-                    break
-                details.append(row)
-            else:
-                how, target = headers.method(details[0])
-                if any(headers.method(m)[0] != how or m["sender"] != details[0]["sender"] for m in details[1:]):
-                    how, target = headers.MANUAL
-                result.append(List(_name(details[0]["sender"]), address, tuple(m["id"] for m in group), how, target))
-        except (ActionError, KeyError, TypeError, ValueError, OSError):
-            continue  # changed since the list was read, or impossible to check
-    return result
-
-
-def _match(what, row):
-    plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
-    word = plain(what)
-    return bool(word and (word == plain(row.address) or word in plain(row.name) or word in plain(row.address.split("@")[1].split(".")[0])))
-
-
-def _here(brain):
-    return not (brain.on_schedule or getattr(brain, "away_speaker", None) or getattr(brain, "perhaps_not_me", False)
-                or getattr(getattr(brain, "always_allow", None), "standing_in", False)
-                or brain.actions.last_moment.source == "computer" or brain.actions._locked())
-
-
-class Review:
-    def __init__(self, brain):
-        self.brain, self.runner = brain, brain.actions
-        self.mailbox = self.runner.outlook
-        self.done = False
-        self.approved = None
-
-    def show(self, rows):
-        self.approved = None
-        runner = self.runner
-        if runner.pending and runner.pending.about == "the newsletters on the unsubscribe card":
-            runner.pending = None  # don't discard an unrelated Outlook draft when editing this card
-        if not rows:
-            return "There's nothing left on that list. I haven't sent anything."
-        actions = [r for r in rows if r.how != "manual"]
-        lines = [r.line() for r in rows]
-        note = "This can't be undone." if actions else "These are yours to do."
-        if runner.display:
-            runner.display.put_up("Newsletters you never read", "\n\n".join([f"Last {DAYS} days, up to {MOST} messages.", *lines, note]),
-                                  key="unsubscribe", private=True)
-        if not actions:
-            return "These are yours to do. " + ". ".join(r.name for r in rows) + ". I haven't sent anything."
-        names = ", ".join(r.name for r in actions)
-        emails = [r.target for r in actions if r.how == "email"]
-        detail = " I'll email " + " and ".join(emails) + " with “unsubscribe” as the subject and message." if emails else ""
-        manual = [r.name for r in rows if r.how == "manual"]
-        left = " Yours to do are " + ", ".join(manual) + "." if manual else ""
-        question = f"Unsubscribe from {names}?{detail}{left} This can't be undone. Shall I go ahead?"
-        said = runner._ask(question, lambda: self.finish(actions), about="the newsletters on the unsubscribe card", themselves=True)
-
-        unresolved = False
-
-        def adjust(text):
-            nonlocal unresolved
-            t = normalize(text)
-            if cut := _CUT.fullmatch(t):
-                matching = [row for row in rows if _match(cut[1], row)]
-                if len(matching) != 1:
-                    unresolved = True
-                    return "Which sender should I leave out? Say not, then the full name."
-                return self.show([row for row in rows if row != matching[0]])
-            if confirm_reply(text, asked=question) == "yes":
-                if unresolved:
-                    return "I still need to know which sender to leave out. Nothing sent."
-                if t not in ("yes", "yes please"):
-                    return "Please say yes or no to the list."
-                if runner.pending is pending and _here(self.brain):
-                    self.approved = actions
-
-        pending = runner.pending
-        pending.adjust = adjust
-        return said
-
-    def finish(self, approved):
-        if self.done or self.approved is not approved or not _here(self.brain) or self.runner.outlook is not self.mailbox:
-            return "I can't use that list now. Nothing sent."
-        self.done = True
-        try:
-            current = choices(self.mailbox)
-        except Exception:
-            return "I couldn't check the inbox again. Nothing sent."
-        sent, left = [], []
-        for row in approved:
-            if row not in current or not _here(self.brain) or self.runner.outlook is not self.mailbox:
-                left.append(row.name)
-                continue
-            try:
-                if row.how == "post":
-                    if not headers.post(row.target):
-                        left.append(row.name)
-                        continue
-                elif row.how == "email":
-                    self.mailbox.unsubscribe_email(row.target)
-                sent.append(row.name)
-            except Exception:
-                left.append(row.name)  # the request may have gone. Never retry it or use a different method.
-        return " ".join(filter(None, ("Unsubscribe requests sent for " + ", ".join(sent) + "." if sent else "",
-                                      "Check these yourself before trying again. I couldn't confirm " + ", ".join(left) + "." if left else "")))
+    """The never-read, non-suspicious part of the review."""
+    return [r for r in scan(mailbox) if not r.opened and not r.spam]
 
 
 def handle(brain, text):
-    if "unsubscribe" not in text.lower() or not _REQUEST.fullmatch(normalize(text.replace("’", "'"))):
+    if not re.search(r"newsletter|subscrib|mailing list", text, re.I):
         return None
-    if not _here(brain) or not brain.inbox or not hasattr(brain.actions.outlook, "whole_inbox"):
+    t = normalize(after_preface(text).replace("’", "'"))
+    editing = re.fullmatch(r"(?:tick|untick|move|block) newsletter (?:number )?\d+", t)
+    if not (editing or _REQUEST.fullmatch(t) or _STOP.fullmatch(t) or _FOLLOW.fullmatch(t) or t == "review my newsletters"):
+        return None
+    from .unsubscribe_review import Review, here, _EDIT
+
+    if not here(brain) or not brain.inbox or not hasattr(brain.actions.outlook, "whole_inbox"):
         return "Ask me directly with your Outlook inbox connected. I haven't sent anything."
+    old = getattr(brain, "newsletter_review", None)
+    if editing:
+        if not old or old.busy or old.done or not old.current() or time.monotonic() > old.expires:
+            return None
+        if brain.actions.awaiting() and brain.actions.pending is not old.pending:
+            return None
+        if old.pending and brain.actions.pending is not old.pending:
+            return None
+        return old.edit(_EDIT.fullmatch(t.replace("number ", "")))
+    if _STOP.fullmatch(t):
+        return old.stop() if old else "There's no newsletter scan running."
+    if old and old.busy:
+        return "I'm still checking. Say “stop the newsletter scan” to stop here."
+    if t == "review my newsletters" and old and old.waiting:
+        return old.resume()
     brain.actions.moved_on()
-    review = Review(brain)
-    try:
-        rows = choices(review.mailbox)
-    except Exception:
-        return "I couldn't check your inbox just now. Nothing sent."
-    return review.show(rows) if rows else f"I found no newsletters to unsubscribe from among the last {MOST} emails in {DAYS} days."
+    brain.newsletter_review = review = Review(brain)
+    return review.start(bool(_FOLLOW.fullmatch(t)))

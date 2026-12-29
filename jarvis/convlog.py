@@ -221,7 +221,7 @@ _SAYS_SO = re.compile(r"pass(?:word|code|phrase|wd)|secret|(?:api|access|private
 def _clean(value):
     """As it may be written down: cut to a length, without secrets or other people's words."""
     if isinstance(value, str):
-        return without_secrets(hidden(_trim(value)))
+        return without_secrets(_trim(hidden(value)))  # cutting through an unkept quotation would lose its closing mark
     if isinstance(value, dict):
         return {k: GONE if isinstance(v, str) and v and _SAYS_SO.fullmatch(str(k)) else _clean(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

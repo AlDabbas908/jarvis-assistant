@@ -557,3 +557,18 @@ def test_slow_recognition_does_not_hold_the_turn_or_publish_late_words(tap, monk
         release.set()
     assert until(lambda: not m._recognizing.locked())
     assert not calls[0].any() and not m.card and not m.told
+
+
+def test_a_yes_received_before_the_question_cannot_start_listening(tap, tmp_path, monkeypatch):
+    from jarvis.mac import film
+    from jarvis.recording import Recorder
+    from together import everything
+
+    b, _ = everything(tmp_path, monkeypatch)
+    b.recordings = Recorder(b, mac=True)
+    monkeypatch.setattr(film, "pin", lambda name: 12)
+    monkeypatch.setattr(film.Desk, "check", lambda self: True)
+    b.instant("record my screen for a minute")
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert not tap.calls

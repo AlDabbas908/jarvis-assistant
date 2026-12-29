@@ -65,7 +65,7 @@ const Settings = {
   },
   control(r) {
     const k = `data-set="${esc(r.key)}" data-hold="${esc(r.key)}" aria-labelledby="set-${esc(r.key)}"`;
-    if (r.key === "quick.key") return `<input type="text" readonly value="${esc(r.value)}" ${k}>`;
+    if (r.key === "quick.key" || r.key === "quick.windows_key") return `<input type="text" readonly value="${esc(r.value)}" ${k}>`;
     if (r.kind === "switch") return `<button type="button" class="toggle" role="switch" aria-checked="${!!r.value}" ${k}><i></i></button>`;
     if (r.kind === "action") return `<button type="button" class="btn" data-say="${esc(r.say)}">${esc(r.button)}</button>`;
     if (r.kind === "open") return `<button type="button" class="btn" data-opens="${esc(r.say)}">${esc(r.button)}</button>`;
@@ -133,10 +133,11 @@ addEventListener("DOMContentLoaded", () => {
   box.addEventListener("focusout", () => { if (Settings.stale) setTimeout(() => Settings.load()); });
   box.addEventListener("keydown", (e) => {
     if (!inside(e)) return;
-    if (e.target.dataset.set === "quick.key" && !["Escape","Tab"].includes(e.key)) {
+    const shortcut = e.target.dataset.set, windows = shortcut === "quick.windows_key";
+    if ((windows || shortcut === "quick.key") && !["Escape","Tab"].includes(e.key)) {
       e.preventDefault(); e.stopPropagation();
       const key = /^(?:Key[A-Z]|Digit[0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(e.code) && e.code.replace(/^(Key|Digit)/,"").toLowerCase();
-      if (key && !e.repeat) Settings.set("quick.key", [e.metaKey && "command",e.shiftKey && "shift",e.altKey && "option",e.ctrlKey && "control",key].filter(Boolean).join(" "));
+      if (key && !e.repeat) Settings.set(shortcut, [e.metaKey && "command",e.shiftKey && "shift",e.altKey && (windows ? "alt" : "option"),e.ctrlKey && "control",key].filter(Boolean).join(" "));
       return;
     }
     if (e.key === "Enter" && e.target.matches("input")) e.target.blur();  // which is what takes it

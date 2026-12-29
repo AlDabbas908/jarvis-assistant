@@ -93,6 +93,7 @@ class MailAlerts:
         self._reporting = set()          # ids in a welcome being spoken
         self._verified = True
         self._watching = self._verify = self.checking = False
+        self.gmail = None  # account and sender of the last Gmail heads-up, for "read it"
         self._last = ("", 0.0)           # whose email was said, and when
         self._lock = threading.RLock()
         self._stop, self._wake = threading.Event(), threading.Event()
@@ -199,7 +200,8 @@ class MailAlerts:
                 self._waiting = [m for m in reversed(found) if m["id"] not in self.told and self._wants(m)]
                 self._verified = not self._verify
             for a in self.also:
-                a.mailed(found)
+                # Gmail is for heads-ups only. Never pass its subjects to a reaction's model.
+                a.mailed([m for m in found if not m.get("gmail")])
             return True
         finally:
             if verify:
@@ -212,7 +214,7 @@ class MailAlerts:
             if not self._verified:
                 return []
             start = datetime.fromtimestamp(since).replace(second=0, microsecond=0)
-            return [(m["id"], m["sender"], bool(m.get("important"))) for m in self._waiting if m["at"] >= start and m["id"] not in self.told]
+            return [(m["id"], unkept(m["sender"]) if m.get("gmail") else m["sender"], bool(m.get("important"))) for m in self._waiting if m["at"] >= start and m["id"] not in self.told]
 
     def welcomed(self, keys):
         with self._lock:
@@ -229,8 +231,11 @@ class MailAlerts:
             if not ready:
                 return []
             sender = ready[0]["sender"]
-            mails = [m for m in ready if m["sender"] == sender]
-            self._waiting = [m for m in self._waiting if m["sender"] != sender or m["id"] in self._reporting]
+            account = ready[0].get("gmail")
+            self.gmail = (account, ready[0]["address"]) if account else None
+            mails = [m for m in ready if m["sender"] == sender and m.get("gmail") == account
+                     and (not account or m["address"] == ready[0]["address"])]
+            self._waiting = [m for m in self._waiting if m not in mails]
             self.told = [*self.told, *(m["id"] for m in mails)][-KEEP_TOLD:]
             self._last = (sender, self.clock())
             self._save()
@@ -244,6 +249,8 @@ class MailAlerts:
         if self.taught < TEACH:
             self.taught += 1
             text += ". To hear it, say read it"
+        if account := mails[0].get("gmail"):
+            return unkept(f"Gmail, {account}. {text}.")
         return text + "."
 
     # ---------- running ----------
@@ -275,7 +282,7 @@ class MailAlerts:
             try:
                 mails = self.due() if self.say else []
                 if mails:
-                    self.say(self.words(mails), f"{mails[0]['sender']} emailed the user")
+                    self.say(self.words(mails), "new Gmail" if mails[0].get("gmail") else f"{mails[0]['sender']} emailed the user")
             except Exception as e:
                 print(f"[email heads-ups] {e.__class__.__name__}")
 

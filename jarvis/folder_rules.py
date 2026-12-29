@@ -7,6 +7,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 
+from .request_words import after_preface
 from . import downloads_fs as fs, file_moves, version_fs
 from .actions.pc import ActionError
 from .actions.runner import plain
@@ -40,7 +41,7 @@ LIMITS = "A folder rule can only move, copy, rename, sort by month or make a PDF
 
 
 def parse(text):
-    t = plain(text).strip(" .!?")
+    t = plain(after_preface(text)).strip(" .!?")
     if m := _ARRIVAL.fullmatch(t):
         return m[1].lower() != "when", m[2].lower(), m[3], m[4]
     if m := _EVERY.fullmatch(t):
@@ -137,6 +138,7 @@ class FolderRules:
 
         self.brain.actions._ask(question, yes, themselves=True)
         self.brain.actions.pending.adjust = adjust
+        self.brain.actions.bind_message()
         return question
 
     def poll(self, rule):

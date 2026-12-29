@@ -15,6 +15,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from .request_words import after_preface
 from .games import _spoken
 
 IS_WINDOWS = sys.platform == "win32"
@@ -173,7 +174,7 @@ def at(target: str) -> str:
     return path if target.startswith(PROGRAM) and _here(path) and path.lower().endswith((".exe", ".lnk", ".url")) and os.path.isfile(path) else ""
 
 
-_AN_APP = re.compile(r"(?:(?:no|nope|yes|yeah|well|but|actually|sorry|jarvis|sir)[\s,.!]+)*"
+_AN_APP = re.compile(r"(?:(?:no|nope|nah(?: mate)?|yes|yeah|well|but|actually|sorry|jarvis|sir)[\s,.!]+)*"
                      r"(?:(?:it'?s|it is|that'?s|this is|i mean|i meant|i'm talking about|(?:open|launch|start|run) it,? it'?s) )?(?:actually |just )?(?:an?|the|my) (?:installed |normal |desktop |windows |computer |pc |mac )?"
                      r"(?:app|application|program|programme|game|software)(?: (?:called|named) (?P<name>[^,.!?]{2,40}?))?(?:[\s,]+not an? [\w ]{2,20})?"
                      r"(?:[\s,]+(?:installed |that'?s )?on (?:my|this|the) (?:computer|pc|laptop|desktop|mac))?(?:[\s,]+(?:sir|jarvis|please))*", re.I)
@@ -181,7 +182,7 @@ _AN_APP = re.compile(r"(?:(?:no|nope|yes|yeah|well|but|actually|sorry|jarvis|sir
 
 def said_app(text: str) -> str | None:
     """For "it's an app", said when he couldn't find something: the name in it, or "" if there is none. None: it is something else."""
-    m = _AN_APP.fullmatch(text.strip(" .!?").replace("’", "'"))
+    m = _AN_APP.fullmatch(after_preface(text).strip(" .!?").replace("’", "'"))
     return (m["name"] or "").strip() if m else None
 
 

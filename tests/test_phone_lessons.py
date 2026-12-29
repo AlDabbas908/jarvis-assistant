@@ -254,3 +254,16 @@ def test_lesson_controls_but_no_audio_are_in_the_offline_page():
     worker = Path("jarvis/hud/static/phone/sw.js").read_text()
     assets = json.loads(re.search(r"const ASSETS = (\[.*?\]);", worker, re.S)[1])
     assert "/lesson.js" in assets and "/api/lesson" not in assets
+
+
+def test_a_yes_already_waiting_does_not_discard_a_lesson(jarvis, tmp_path):
+    brain = jarvis.brain
+    brain.lessons = it = make(tmp_path)[0]
+    try:
+        it.phone("first", {"do": "start"})
+        brain._about_lessons("delete the lesson")
+        brain.actions.received_at = 0
+        brain.actions.answer_pending("yes")
+        assert it.on
+    finally:
+        it.close()

@@ -44,6 +44,8 @@ class Floating:
         self._starts, self._told, self._showing, self._loud_at = 0, None, False, 0.0
         self._lock = threading.Lock()
         self._news = threading.Event()
+        self.recording_shown = threading.Event()
+        self.stop_recording = threading.Event()
         bus.taps.append(self._heard)
 
     # ---------- the strip ----------
@@ -52,12 +54,21 @@ class Floating:
         if self.available and not self.game():
             self._send({})
 
+    def record(self, seconds: float) -> bool:
+        """Wait for the strip to be drawn before the microphone opens."""
+        self.recording_shown.clear()
+        self.stop_recording.clear()
+        return bool(self.available and not self.game() and
+                    self._send({"leaving": {"app": "recording", "who": "", "words": "", "seconds": seconds}}) and
+                    self.recording_shown.wait(5))
+
     def leaving(self, leaving, seconds: float) -> bool:
         """Show that something is about to go. False if that can't be shown here now."""
         return bool(self.available and not self.game() and
                     self._send({"leaving": {"who": leaving.who, "words": leaving.words[:200], "app": leaving.app, "seconds": seconds}}))
 
     def left(self):
+        self.recording_shown.clear()
         if self._proc:
             self._send({"leaving": None})
 
@@ -137,7 +148,11 @@ class Floating:
 
     def _listen(self, proc):
         for line in proc.stdout:
-            if line.strip() == b"undo":
+            if line.strip() == b"recording":
+                self.recording_shown.set()
+            elif line.strip() == b"stop recording":
+                self.stop_recording.set()
+            elif line.strip() == b"undo":
                 self.undo()
             elif line.startswith(b"trouble"):
                 print(f"[floating] {line.decode('utf-8', 'replace').strip()}")
@@ -147,6 +162,7 @@ class Floating:
     def _gone(self, proc):
         """It has ended. It is started again when next needed, unless it keeps ending."""
         if proc is self._proc:
+            self.recording_shown.clear()
             self._proc, self._told, self._showing = None, None, False
             self.available = self._starts < MOST_STARTS
 
@@ -292,7 +308,7 @@ def main():
         told.put(None)  # Jarvis has gone
 
     def undo():
-        print("undo", flush=True)
+        print("stop recording" if show.leaving and show.leaving["app"] == "recording" else "undo", flush=True)
     screen = Screen()
     show = Show(screen, undo)
     from . import float_pictures as pictures
@@ -314,6 +330,9 @@ def main():
         except queue.Empty:
             pass
         screen.pump(show.draw() if show.busy() else 0.0)
+        if show.leaving and show.leaving["app"] == "recording" and not show.leaving.get("shown"):
+            show.leaving["shown"] = True
+            print("recording", flush=True)
 
 
 if __name__ == "__main__":

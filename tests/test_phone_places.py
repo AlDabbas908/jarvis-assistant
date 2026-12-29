@@ -408,3 +408,18 @@ function call(path, body, more) {
   clearTimeout(timer);
 })();
 """], check=True, timeout=5)
+
+
+def test_an_earlier_yes_cannot_cancel_an_arrival_reminder(ready, tmp_path):
+    import live_tasks
+
+    p, _, key, _ = ready
+    b, _ = live_tasks.make(tmp_path, "chatgpt", ask=lambda *_: pytest.fail("local only"))
+    b.phone = p
+    b.join_places()
+    post(p, key, "home")
+    b.instant("remind me to print this when I get home")
+    b.instant("cancel my home reminder")
+    b.actions.received_at = 0
+    b.actions.answer_pending("yes")
+    assert b.reminders.items

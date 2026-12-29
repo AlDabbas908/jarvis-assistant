@@ -1,15 +1,16 @@
 """Jarvis's eyes and hands on a Mac: the same methods as WindowsScreen, Eyes and dictation's Window."""
 from __future__ import annotations
 
+import functools
 import subprocess
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from ..actions.pc import ActionError
 from ..actions.windows import BROWSERS, HIS_APP, is_display
-from . import ask_to_allow, native
+from . import IS_MAC, ask_to_allow, native
 
 
 def _picture(path: Path, *how: str):
@@ -210,6 +211,10 @@ class MacEyes(MacScreen):
         img.save(path, quality=92, subsampling=0)
 
     # ---------- for show_how.py and circling.py ----------
+    def pointed(self, rect):
+        """Only the element under the pointer, even on a second monitor."""
+        return self._of(rect)
+
     def photo(self):
         """The screen in use, and where it is in the points the mouse goes by (a show_how.Look)."""
         from ..show_how import Look
@@ -276,3 +281,202 @@ def idle_seconds() -> float:
         return native.idle_seconds()
     except Exception:
         return 0.0
+
+
+# ---------- Screen rewind. Never call _picture here, even as a fallback. ----------
+# Window names aren't proof of what owns them. Unknown apps might be browsers or
+# vaults. Only ordinary windows of recognised apps can go into the composite.
+_DOCUMENTS = {
+    "com.apple.finder", "com.apple.TextEdit", "com.apple.Preview", "com.apple.Notes", "com.apple.Stickies",
+    "com.apple.iWork.Pages", "com.apple.iWork.Keynote", "com.apple.iWork.Numbers", "com.apple.iCal",
+    "com.apple.mail", "com.apple.MobileSMS", "com.apple.iChat", "com.apple.reminders", "com.apple.calculator",
+    "com.apple.Photos", "com.apple.Music", "com.apple.Dictionary", "com.apple.dt.Xcode",
+    "com.microsoft.Word", "com.microsoft.Excel", "com.microsoft.Powerpoint", "com.microsoft.Outlook",
+    "com.microsoft.onenote.mac", "com.microsoft.VSCode", "md.obsidian", "com.sublimetext.4",
+    "com.tinyspeck.slackmacgap", "com.hnc.Discord", "net.whatsapp.WhatsApp", "com.spotify.client",
+}
+_BROWSERS = {"com.google.Chrome": "chrome.exe", "com.microsoft.edgemac": "msedge.exe",
+             "com.brave.Browser": "brave.exe", "com.vivaldi.Vivaldi": "vivaldi.exe"}
+
+
+def _bundle(pid):
+    from AppKit import NSRunningApplication
+
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    return str(app.bundleIdentifier() or "") if app else ""
+
+
+@functools.lru_cache(1)
+def _scripting_bridge():
+    import objc
+
+    objc.loadBundle("ScriptingBridge", {}, bundle_path="/System/Library/Frameworks/ScriptingBridge.framework", scan_classes=False)
+    return objc.lookUpClass("SBApplication")
+
+
+def _browser(pid):
+    """Scripting Bridge, as in tab_browser, addressed by process. No shell, window titles in arguments or files."""
+    app = _scripting_bridge().applicationWithProcessIdentifier_(pid)
+    if app:
+        app.setTimeout_(60)  # one second, in Apple event ticks
+    return app
+
+
+def _normal_address(w):
+    """Like MacDesktop.page, require an unambiguous normal window. Don't mistake another profile's copy for this one."""
+    from ..actions.windows import page_title
+
+    app = _browser(w.pid)
+    if not app or not app.isRunning():
+        return ""
+    matches = [win for win in app.windows() if win.activeTab().title() in (w.title, page_title(w.title))]
+    if len(matches) != 1 or app.lastError() or matches[0].mode() != "normal":
+        return ""
+    tab = matches[0].activeTab()
+    title, address = tab.title(), tab.URL()
+    return str(address) if title and address and w.title.startswith(title) and not app.lastError() else ""
+
+
+def _packed_screen(full, ids):
+    """Only the checked window IDs, front to back. Quartz clips in global points, including negative origins.
+    Draw into a bounded RGB buffer, never a full Retina bitmap in Python."""
+    from PIL import Image
+
+    q = native.quartz()
+    x, y, right, bottom = full
+    width, height = right - x, bottom - y
+    rect = q.CGRectMake(x, y, width, height)
+    shot = q.CGWindowListCreateImageFromArray(rect, ids, q.kCGWindowImageNominalResolution)
+    if shot is None:
+        return None
+    scale = min(1, 1440 / width, 1000 / height)
+    w, h = round(width * scale), round(height * scale)
+    data = bytearray(4 * w * h)
+    context = q.CGBitmapContextCreate(data, w, h, 8, w * 4, q.CGColorSpaceCreateDeviceRGB(), q.kCGImageAlphaNoneSkipLast)
+    if context is None:
+        return None
+    q.CGContextDrawImage(context, q.CGRectMake(0, 0, w, h), shot)
+    return Image.frombytes("RGB", (w, h), data, "raw", "RGBX")
+
+
+class MacRewindEyes:
+    """Look without moving windows, waking the display or making a temporary screenshot."""
+
+    def __init__(self, desktop, leave_out=()):
+        from .watching import MacLook
+
+        self.desktop = desktop
+        self.leave_out = [str(w).strip().casefold() for w in leave_out if str(w).strip()]
+        look = MacLook()
+
+        def focused():
+            spot = look.focus()
+            return spot if spot and native.get(spot.ref, "AXRole") else None
+
+        self.focus = focused
+        self.grab = _packed_screen
+
+        self.pool = nullcontext
+        if IS_MAC:
+            import objc
+            self.pool = objc.autorelease_pool
+
+    @contextmanager
+    def watch_lock(self, stop, clear):
+        """Listen for locks shorter than the sampling interval. Keep polling the session as well."""
+        try:
+            from Foundation import NSDate, NSDistributedNotificationCenter, NSRunLoop
+
+            center = NSDistributedNotificationCenter.defaultCenter()
+            loop = NSRunLoop.currentRunLoop()
+            observer = center.addObserverForName_object_queue_usingBlock_(
+                "com.apple.screenIsLocked", None, None, lambda note: None if stop.is_set() else clear())
+        except Exception:
+            yield stop.wait
+            return
+
+        def wait(seconds):
+            end = time.monotonic() + seconds
+            with self.pool():
+                loop.runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
+            stop.wait(max(0, end - time.monotonic()))  # a run loop with no sources can return immediately
+
+        try:
+            yield wait
+        finally:
+            center.removeObserver_(observer)
+
+    def permit(self):
+        from . import setup
+
+        try:
+            if setup._screen():
+                if not native.may_control():
+                    return ask_to_allow("check for password fields", "Accessibility")
+                return ""
+        except Exception:
+            pass
+        return self.denied()
+
+    @staticmethod
+    def denied():
+        return ask_to_allow("keep your screen", "Screen Recording") + " macOS may ask again every month."
+
+    def session(self):
+        with self.pool():
+            if any(native.session_state()):
+                return "locked"
+            q = native.quartz()
+            if q.CGDisplayIsAsleep(q.CGMainDisplayID()):
+                return "asleep"
+            return "" if native.may_see() else "permission"
+
+    def _safe(self):
+        from ..actions.windows import Window, screen_of, web_address
+        from ..rewind_eyes import hidden, safe_focus
+        from ..screen_share import _PRIVATE_WINDOW
+
+        if self.session() or native.secure_input():
+            return None
+        rows = [r for r in native.on_screen(layers=True)
+                if r["app"] not in ("Window Server", "Dock", "SystemUIServer", "Control Center", "WindowManager")]
+        front = next((r for r in rows if r["layer"] == 0), None)
+        if not front:
+            return None
+        full = screen_of(Window(front["id"], "", "", rect=front["rect"]), self.desktop.screens()).full
+        seen = []
+        for r in rows:
+            x, y, right, bottom = r["rect"]
+            if right <= full[0] or bottom <= full[1] or x >= full[2] or y >= full[3]:
+                continue
+            if r["layer"] or not r["app"] or not r["title"].strip() or not r["id"] or right <= x or bottom <= y:
+                return None
+            bundle = _bundle(r["pid"])
+            exe = native.exe_of(r["app"])
+            if bundle not in _DOCUMENTS and (bundle not in _BROWSERS or _BROWSERS[bundle] != exe):
+                return None
+            if any(word in (r["app"] + " " + bundle).casefold() for word in self.leave_out):
+                return None
+            w = Window(r["id"], r["title"], exe, rect=r["rect"], pid=r["pid"])
+            address = _normal_address(w) if bundle in _BROWSERS else ""
+            if _PRIVATE_WINDOW.search(w.title) or (bundle in _BROWSERS and not web_address(address)) or hidden(w, self.leave_out, address):
+                return None
+            seen.append((w.id, w.pid, w.rect, w.title, address))
+        if not seen or seen[0][0] != front["id"] or not safe_focus(self.focus()) or native.secure_input() or self.session():
+            return None
+        return full, seen
+
+    def see(self):
+        from ..screenshot_reader import low_battery
+
+        if low_battery():
+            return None
+        with self.pool():
+            before = self._safe()
+            if not before:
+                return None
+            full, seen = before
+            image = self.grab(full, [w[0] for w in seen])
+            if image is not None and self._safe() == before:
+                return image, seen[0][3]
+        return None

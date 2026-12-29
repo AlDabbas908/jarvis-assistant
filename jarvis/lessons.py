@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .request_words import after_preface
 from . import call_notes, downloads_fs
 from .background import Background
 from .codex_backend import CodexError
@@ -105,7 +106,7 @@ _CALLED = re.compile(r"^\W*(?:(?:hey|yo|ok|okay|hi|a)\W+)?jarvis\b\W*", re.I)
 
 
 def _plain(text: str) -> str:
-    t, was = normalize(text.replace("’", "'")), None
+    t, was = normalize(after_preface(text).replace("’", "'")), None
     while t != was:
         was, t = t, _POLITE.sub("", t).strip()
     return t
@@ -770,6 +771,7 @@ class Lessons(Background):
                 return self._throw()
 
         runner._ask(question, discard, themselves=True)
+        runner.bind_message()
         pending = runner.pending
         pending.adjust = check
         return question

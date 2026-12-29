@@ -8,6 +8,7 @@ import time
 import uuid
 from urllib.parse import unquote, urlsplit
 
+from .request_words import after_preface
 from . import cite
 from .actions.pc import ActionError
 from .actions.windows import BROWSERS, web_address
@@ -198,11 +199,12 @@ class Sources:
 
         b.actions._ask(question, yes, themselves=True)
         b.actions.pending.adjust = adjust
+        b.actions.bind_message()
         return question
 
     def handle(self, text):
         self.card = None
-        t = cite._TAIL.sub("", cite._LEAD.sub("", normalize(text.replace("’", "'"))))
+        t = cite._TAIL.sub("", cite._LEAD.sub("", normalize(after_preface(text).replace("’", "'"))))
         save, show = _SAVE.fullmatch(t), _SHOW.fullmatch(t)
         if save or show:
             name = project((save or show)[1])

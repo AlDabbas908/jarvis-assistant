@@ -13,6 +13,9 @@ not_used: []              # what the guide and his tips leave out, by its name i
 name_correction: 0.8      # fix misheard names from your notes (0.7 = eager, 0.9 = cautious, 0 = off)
 what_heard: {enabled: true}  # "what did you hear?" and "that's not what I said": says what he heard and learns the right words
 
+mac_contacts:
+  enabled: true           # read only, when asked on a Mac. Set false and restart to forget its speech hints
+
 codex:
   enabled: true           # false = no ChatGPT, for someone with only a Claude plan: Claude answers everything
   command: codex          # path to the Codex CLI if it is not on PATH
@@ -33,6 +36,11 @@ claude:
   command: claude         # path to Claude Code if it is not found
   timeout_seconds: 300
   switch_at: 97           # once a plan is this % used, its requests go to the other one, if that has more left
+
+# "Make my usage last until Sunday" starts this for one plan or both. Nothing is paced until you ask.
+# "Use it normally again" stops it. A morning update comes once between 7 and noon, at a quiet moment.
+pacing:
+  enabled: true
 
 # Your Claude projects (claude.ai/code), by voice: "how's the Website project going?", "tell the Website project to
 # fix the login page". Give each a name and the session link of its main conversation, claude.ai/code/session_...
@@ -76,6 +84,10 @@ changes:
   enabled: true
   route: coding           # which of the routes below writes it
   minutes: 30             # the longest that may take, and the tests again as long
+
+# "What went wrong today?", "What did you get wrong this week?" The records already here, with no model or report.
+went_wrong:
+  enabled: true
 
 # When something in his own code fails, he looks for the cause while you're not there, and has a tested fix waiting for your yes. He is told only what kind
 # of error it was and where in his code, never what you said or what he read. "Fix yourself", "show me your fix", "take your fix out", "pass your fix on".
@@ -203,8 +215,11 @@ routes:
 actions:
   enabled: true
   route: pc               # the route whose requests become actions
+  spreadsheet: true       # Ask about and edit open Windows Excel tables. He checks for totals and asks before each edit.
   outlook: true           # needs the classic Outlook desktop app (not "new Outlook")
-  email: true             # false = only the calendar, on a Mac
+  email: true             # false turns off web email, keeping the calendar
+  gmail: true             # "check my Gmail" can use my own Chrome. Sign in there by hand. No background checks before setup.
+                          # A connected ChatGPT Gmail plugin takes priority. With both mailboxes, "my email" means Outlook.
   show_drafts: false      # false = he writes emails out of sight and reads them back; they wait in Drafts for your yes, and "show me
                           # the email" opens one. true = each one opens in a window
   confirm_seconds: 120    # how long a "Shall I send it?" waits for your yes
@@ -263,6 +278,11 @@ marks:
 teacher_comments:
   enabled: true
 
+# Word for Windows: "make the introduction shorter", "cut the second last sentence".
+# He keeps an outline in memory while the document stays the same. Cuts and uncertain matches need a yes.
+word_edit:
+  heading_context: true   # include up to 48 characters of the nearest heading when rewriting a paragraph
+
 # Highlighted text: "explain this", "translate this", "read this to me", "fix the grammar in this".
 # The highlighted text goes to ChatGPT or Claude with the request, except for reading aloud. The clipboard
 # is put back afterwards, and what is on it goes to them only when you say "what I copied".
@@ -278,6 +298,12 @@ finish_this:
   model: gpt-6.3-astra    # when Claude can't answer
   effort: low
 
+# "Save this as my absence email", "paste my absence email", "what texts have I saved?"
+# Local to this computer and shared like spoken notes when you link two computers.
+reusable_texts:
+  enabled: true
+  date_format: system      # system, dmy (31/12/2027), mdy (12/31/2027), iso (2027-12-31) or long (31 December 2027)
+
 # What you copied today: "paste the link I copied before lunch", "what did I copy today?", "forget what I copied".
 # Only ever in memory: not saved, not in the debug log, shown to no model, and gone at the end of the day (4 AM) or when he closes.
 # Passwords, codes and card numbers are left out, and so is anything from a password manager, a terminal or a private window.
@@ -289,6 +315,11 @@ copied:
 # It all happens on this PC. What was read lately and how far he got is kept in workspace/reading.
 reading:
   enabled: true
+
+# Copy printed text locally. A blank language uses the system default. Set ar for Arabic, for example.
+copy_picture:
+  enabled: true
+  language: ""
 
 # Questions about what you can see: "what does this error mean?", "help me with this question", "explain this graph".
 # Jarvis looks once at the monitor you're using and answers. He clicks nothing. The picture goes to Claude (ChatGPT
@@ -476,7 +507,7 @@ file_jobs:
   enabled: true
 
 # "Sign this PDF": the signature you drew once on your phone's or iPad's page, put on a copy beside the original. You see the page and say
-# yes first, every time. The drawing stays on this computer, and "delete my signature" is the end of it.
+# yes first, every time. "Delete my signature" removes the saved drawing after confirmation. Existing signed PDFs keep their ink.
 sign_it:
   enabled: true
 
@@ -485,6 +516,16 @@ recording_notes:
   enabled: true
   model: gpt-6.3-astra
   claude: {model: opus, effort: medium}
+
+# Your own local videos. Only translation uses the writer, after you ask for a language.
+video_captions:
+  enabled: true
+  model: gpt-6.3-astra
+  claude: {model: opus, effort: medium}
+
+# "Highlight inflation in this PDF". Marks go in a copy. Only a request by meaning needs a model to read the pages.
+pdf_marks:
+  enabled: true
 
 # Moving, copying, zipping and deleting files, making folders and organising a desktop, by voice, with no window and no mouse: "move
 # these to my Physics folder", "organise my desktop". He asks before anything goes in the Recycle Bin, and "undo that" puts it back.
@@ -547,11 +588,14 @@ sharing:
 # WhatsApp Web in Jarvis's own Chrome: the first time, he shows its code for you to scan with your phone. He sends only
 # after you say yes. On Discord he types the message in the chat and you press Enter, as Discord bans accounts that let a
 # program send for them. He finds people by name in each app, and keeps who that was in contacts_file, on this PC only.
+# With whatsapp and read on, “send this photo to Dad” and “send Omar this file” use the selection in File Explorer
+# or Finder or a saved file open in front. He checks the file again after your yes, even with “always allow” on.
 messages:
   enabled: true
   whatsapp: true
   # Before your yes you can add a second message or change the text. He asks again with all the words.
   # "Read my last WhatsApp to Mum" can use what he sent in the past ten minutes, otherwise he checks the last five.
+  voice_silence_seconds: 4  # quiet that ends a WhatsApp recording (2–10 seconds). Esc or “that's it” ends it sooner, two minutes at most
   read: true              # "any new WhatsApps?", "what did Abbas say?", and new ones in your briefing. Only when you ask
   alerts: true            # "tell me when Abbas messages me". Nobody is watched until you pick them. While someone is, WhatsApp
                           # stays open in the background (about 650 MB of memory), except during games
@@ -573,6 +617,9 @@ replies:
 inbox:
   enabled: true
   days: 7                 # how far back he looks, at most 40 emails
+  # A separate background scan for “unsubscribe me from newsletters I never read”. Say “stop the newsletter scan” to cancel.
+  newsletter_days: 180    # 7 to 365 days. Read counts use Outlook's flags.
+  newsletter_limit: 5000  # 100 to 20000 rows per folder per account. The web inbox supplies previews only.
   folder: Newsletters     # where newsletters go, made in your inbox if there is none. On a Mac they go to Outlook's Archive
 
 # "What do I need to know before I see Omar?", "what did I promise Omar?". One card from your calendar, WhatsApp, email and notes, put together
@@ -590,6 +637,12 @@ find_time:
 # most) with their times, and one yes covers them all. ChatGPT or Claude says from what they write whether it's the answer. Kept in the
 # workspace folder of this computer: whom he asked, what he sent and when, never what they wrote.
 get_answers:
+  enabled: true
+
+# "Ask Mum and Dad: pizza or burgers?" One yes for these exact words in up to ten separate WhatsApp chats.
+# Watch their latest replies for a day. No automatic reminders. The question and delivery record stay on this
+# computer, the answers only in memory. Needs WhatsApp reading and alerts.
+ask_group:
   enabled: true
 
 # "Answer Omar for me when I'm gaming". While you're in a game or a study session, or have said "I'm busy until 8", people you picked who write on
@@ -639,6 +692,10 @@ deals:
   effort: medium
   minutes: 8              # the longest one may take
   per_day: 10             # he asks before going over this
+
+# "Find my double and blurry photos". Local folders only. Review on this display and confirm before using the system bin.
+double_photos:
+  enabled: true
 
 # Pictures and videos on his own screen: "show me pictures of Petra", "what does an okapi look like?", "show me a video about volcanoes".
 # Pictures come from Wikipedia and Openverse (free, no key). Claude finds the videos, which play in YouTube's own player.
@@ -739,6 +796,11 @@ workshop:
 scan:
   enabled: true
 
+# Your measured data. Confirm readings before I use them. Photo transcription uses handwriting above.
+lab_results:
+  enabled: true
+  folder: ""              # empty = Lab results under Documents, unless you name an IA
+
 # His physics lab: "show me a beam with a weight on it", then "now double the weight", "make it wood", "what if it was on the moon?".
 # It moves on his screen with real figures and graphs, all worked out on this computer from the formulas, with no model.
 physics_lab:
@@ -789,6 +851,7 @@ playlists:
 # your face, finger or passcode each time. Esc here ends it, and so do five minutes without a touch.
 phone:
   enabled: true
+  answer_minutes: 30      # keep recent answers in memory for a reconnect (5 to 60 minutes). Receipt numbers last until disconnection
   alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
   remote: true            # false = no phone may ever work the mouse and keyboard
   share_mb: 100           # per item from Send to Jarvis on iPhone or iPad, once signed. 0 turns sharing off
@@ -881,13 +944,14 @@ missed_lines:
 screen_recording:
   enabled: true           # allow explicit requests only. Does not start a recording
 
-# Rewind my screen: "show me what was on my screen 10 minutes ago", then "earlier", "a minute later" or "save that picture". Say "keep my screen"
-# first: it is off until then, and stays as you leave it. A picture every ten seconds, for an hour, in this PC's memory and nowhere else. None at all
-# while a private window, a sign-in or payment page, a password box, a password manager, a terminal or his own window shows on that monitor, in
-# games, or while nobody is there. "Keeping your screen" shows on the HUD for as long as it is on; click it, or say "stop keeping my screen". Windows only.
+# "Keep my screen" starts rewind. "Show me my screen ten minutes ago", "what was that number I saw earlier?"
+# and "search my screen rewind for meadow" work locally. Say "stop keeping my screen" to clear it and stop.
+# Up to one hour of changed pictures in memory. Windows remembers the switch and can save a picture on request.
+# On Mac the switch starts off each time. Give Terminal Screen Recording and Accessibility. A lock or a minute
+# asleep clears the pictures. "Off the record" pauses rewind. Say "I'm sharing my screen" before you share.
 rewind:
-  enabled: true           # false = no such thing. true only means you can turn it on
-  leave_out: []           # more to leave out, by a word in a window's title, a program or an address: [diary, telegram]
+  enabled: true           # false removes the feature. true only makes it available
+  leave_out: []           # skip the whole monitor on a match in an app, title or address, e.g. [diary, telegram]
 
 # macOS 12 or later, here or on the linked Mac. Shortcut permissions are local to the Mac.
 # Make these two shortcuts in Shortcuts with Set Focus. See "Apple apps on the Mac" in the README.
@@ -1003,6 +1067,12 @@ speaking_partner:
   fast: true
   claude: {model: opus, effort: low}
   prefer: claude          # starts answering soonest
+
+# "Are you sure?" checks the last answer for three minutes. With both plans he asks the other one.
+# With one plan he checks public questions on the web. A question waiting for your yes is always read back.
+recheck:
+  enabled: true
+  timeout_seconds: 40     # for the fresh answer and the comparison together
 
 # The council: "should I take this offer?" and Jarvis, Friday and Ultron each argue their side in their own voice, then give one
 # verdict. "Ask the council" always brings them in. One model call a sitting, and nothing of it is kept.
@@ -1428,6 +1498,12 @@ errands:
 missions:
   enabled: true
 
+# On a Mac, read the front app's menu bar and press an item through Accessibility.
+# “Turn on the ruler”, “Choose Zoom In from the View menu”. No mouse or shortcuts.
+app_menus:
+  enabled: true
+  suggest: true          # let ChatGPT or Claude suggest a title when local matching fails. Always asks before pressing a suggestion.
+
 # Watching a window: "watch the Claude tab and press Allow whenever it asks", "watch this and tell me when it's done, until 6". He looks at it
 # once a second on this computer, for nothing, and shows a model a picture only when something has changed. He goes on until you say stop
 # watching, the time you gave, or what you were waiting for, and tells you if it ends any other way. He answers only the kind of thing you
@@ -1603,9 +1679,14 @@ debug_log:
 
 # The on-screen HUD: opens in its own window and shows what Jarvis hears, which
 # model is answering, the weather and your PC's vitals. You can type requests there too.
-quick:                 # the Mac quick box
-  key: option j         # physical key, even with a different input language
+quick:                 # tap to type or hold to talk over another app
+  windows_key: alt j    # Windows checks this first, then tries other combinations
+  key: option j         # Mac physical key, even with a different input language
   speak_typed: false    # held questions are spoken either way
+
+mac_notifications:     # his own notifications on a Mac, with Reply
+  show: all             # all, reminders or off. "Stop sending me notifications on my Mac"
+  words: false          # true: names, messages and marks written out in them too
 
 hud:
   enabled: true

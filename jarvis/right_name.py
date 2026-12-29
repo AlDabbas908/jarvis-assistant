@@ -31,7 +31,7 @@ def check_names(names):
     """A contact cannot start another line in contacts.md, reverse the display or close an unkept span."""
     from .actions.pc import ActionError
 
-    if any(re.search(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ue000-\ue003]", n) for n in names):
+    if any(re.search(r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069\ue000-\ue003]", n) for n in names):
         raise ActionError("I can't safely read one of those names. Check the contact or give me the number or address.")
 
 
@@ -128,7 +128,8 @@ class RightNames:
             if not k:
                 return None
             if k["among"] == ["*"]:  # explicitly taught by full name
-                fits = [i for i, p in enumerate(people) if p and k["ids"] == [_key(p[-1 if way == "email" else 0])]]
+                said = set(k["ids"][0].split())
+                fits = [i for i, p in enumerate(people) if p and (said <= set(re.findall(r"[\w'-]+", _key(p[-1]))) if way == "email" else k["ids"] == [_key(p[0])])]
                 if len(fits) == 1:
                     self.learn(way, who, people, fits[0], k["name"])
             else:

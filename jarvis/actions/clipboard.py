@@ -87,10 +87,31 @@ class Desk:
     # ---------- highlighted text ----------
     def selected(self) -> str:
         """The highlighted text, or "" if there is none. The clipboard is left as it was."""
+        from ..quick_ask import current, keys_back
         with self.busy:
+            keys_back()
+            if req := current.get():
+                if not req.front.window or req.files or self.front()[0] != req.front.window:
+                    return ""
             return self._selected()
 
-    def _selected(self) -> str:
+    def read_text(self, selected: bool) -> tuple[str, str]:
+        """Plain and HTML versions of the same copy, respecting the application's privacy markers."""
+        with self.busy:
+            return (self._selected(self._rich_copy) or ("", "")) if selected else self._rich_copy()
+
+    def _rich_copy(self):
+        was = self.count()
+        kind, text = self.peek()
+        if kind != "text":
+            return "", ""
+        with _Open(self):
+            data = self._read(self.u.RegisterClipboardFormatW("HTML Format")) or b""
+        if self.count() != was:
+            raise ActionError("The clipboard changed.")
+        return text, data[:2_000_000].rstrip(b"\0").decode("utf-8", "replace")
+
+    def _selected(self, read=None):
         before = self._save()
         was = self.u.GetClipboardSequenceNumber()
         self.pc.press("ctrl+insert")
@@ -101,7 +122,7 @@ class Desk:
             time.sleep(0.02)
         time.sleep(0.05)  # apps that write several formats, one after another
         try:
-            return self.copied()
+            return (read or self.copied)()
         finally:
             self._restore(before)
 
@@ -109,16 +130,26 @@ class Desk:
         """Type over the highlighted text by pasting. The clipboard is left as it was."""
         self._paste({CF_UNICODETEXT: self._as_text(text)})
 
+    def paste_text(self, text: str, html: str, window: tuple):
+        """A temporary rich copy. Recheck the target after touching the clipboard, just before Paste."""
+        with self.busy:
+            data = {CF_UNICODETEXT: self._as_text(text)}
+            if html:
+                data[self.u.RegisterClipboardFormatW("HTML Format")] = html_format(html)
+            self._paste(data, window=window)
+
     def paste_picture(self, dib: bytes):
         self._paste({CF_DIB: dib}, PASTE_WAIT * 2)
 
     def paste_files(self, files: list[str]):
         self._paste({CF_HDROP: self._as_files(files)}, PASTE_WAIT * 2)
 
-    def _paste(self, data: dict[int, bytes], wait: float = PASTE_WAIT):
+    def _paste(self, data: dict[int, bytes], wait: float = PASTE_WAIT, window=None):
         before = self._save()
-        self._write(data, passing=True)
         try:
+            self._write(data, passing=True)
+            if window is not None and self.front() != window:
+                raise ActionError("The window changed before I could paste.")
             self.pc.press("ctrl+v")
             time.sleep(wait)
         finally:
@@ -251,6 +282,8 @@ class Desk:
                 self.k.GlobalUnlock(handle)
                 if not self.u.SetClipboardData(fmt, handle):  # on success Windows owns the memory
                     self.k.GlobalFree(handle)
+                    if fmt == CF_UNICODETEXT:
+                        raise ActionError("Windows refused the text.")
 
 
 def html_format(html: str) -> bytes:

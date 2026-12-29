@@ -162,7 +162,9 @@ class Doing:
         was, going = self.before.get("now") or {}, [str(g) for g in self.before.get("going") or []]
         words = str(was.get("text") or "").strip()
         words = words if len(words) <= LONG else words[:LONG].rsplit(" ", 1)[0] + "..."
-        if was.get("sending"):
+        if was.get("source") == "signing":
+            said.append("I'm not sure whether the signed copy was saved. Check beside the original before trying again.")
+        elif was.get("sending"):
             said.append("Something may have been on its way to someone just then, and I can't tell whether it went. Have a look before you send it again.")
         elif was and was.get("source") == "schedule":
             said.append("I was in the middle of one of your repeating jobs.")

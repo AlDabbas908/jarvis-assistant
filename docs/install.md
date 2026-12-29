@@ -187,7 +187,7 @@ What is different there:
 - **Keyboard shortcuts** follow the Mac's conventions. "Press Ctrl C" presses Command C.
 - **The calendar** is the one in the Calendar app, with whatever accounts it has.
 - **Spotify** plays, pauses, skips, shuffles and changes its own volume. A song asked for by name goes through Spotify's search box.
-- **Email** is Outlook on the web, read in Jarvis's own Chrome with no window showing. Say
+- **Email** can use [Gmail](more.md#gmail-in-jarviss-own-chrome) or Outlook on the web in Jarvis's own Chrome. Say
   "sign in to Outlook" once and type your password in the window that opens. He can check, search, read, write and reply, save
   what's attached, and speak up about an email. He can't delete one, because Outlook on the web would delete the whole conversation.
 - **Discord** has to be open and signed in. **Liking songs, playlists and the queue** work through Spotify's own window.
@@ -262,6 +262,27 @@ Check the file name and size before saying yes. **You pick the device in Apple's
 recipient. The same private-file checks as for the paired phone page exclude Jarvis's workspace, sign-ins and password files.
 “Send this to my phone” still uses that page.
 
+### Using an app’s menus on a Mac
+
+Bring the app to the front and say “Export this as a PDF”, “Turn on the ruler” or “Merge these layers”.
+For any other command, try “Choose Zoom In from the View menu” or “Choose menu item Fit to Page”.
+“Which menus are there for tables?” lists matching paths, ticks, shortcuts and unavailable items.
+
+Jarvis needs Accessibility in System Settings under Privacy & Security. He reads the closed menu bar and presses
+an item directly, without moving the mouse or typing a shortcut. If an app hides its commands until a menu opens,
+he may be unable to find one. He checks the app, title, position and state again before pressing.
+
+When two items fit, say the menu name or “the second one”. Jarvis asks for your own yes before risky or unfamiliar
+commands, including translated labels. He leaves password managers, Keychain, System Settings and terminals alone.
+This works at the unlocked Mac itself. The menus aren’t saved.
+
+Try “Export this as a PDF called Spring in Downloads”. If a save dialog opens, Jarvis fills in only the name you
+gave and selects the folder only if he can identify it in the panel. He leaves the final Save or Replace to you.
+
+Under `app_menus` in `config.yaml`, set `suggest: false` to keep matching entirely on the Mac. Otherwise, when local
+matching fails, ChatGPT or Claude can see the requested command and a list of menu titles to suggest one.
+You decide whether to press it. Set `enabled: false` to turn the whole feature off.
+
 ## His icon and his own window
 
 ```powershell
@@ -294,6 +315,33 @@ Say “stay in the top bar” to close his window and start quietly next time, o
 The defaults are `hud.top_bar: true` and `hud.start_in: screen`. Starting in `top_bar` needs the icon and Jarvis.app built
 with Apple's command line tools. Without the tools, his browser window and voice still work.
 
+### The Windows quick box
+
+On Windows 10 or 11, tap **Alt J** to type in a small box near the bottom of the monitor with the pointer.
+Hold for 0.3 seconds to talk, then let go. **Esc** closes it. You can also say “open the quick box”.
+Typed questions get written answers. Say “read out what I type too” to change that, or “stop reading out what I type”
+to change it back. Spoken questions get spoken answers. Right Ctrl still dictates into the app.
+
+Windows checks the shortcut. If it's taken, look in Settings → Screen or the main Jarvis window for the one he got.
+He tries Alt J, Ctrl Alt J, Alt Shift J and Ctrl Alt Shift J, starting with your choice. Click the shortcut in
+Settings and press a new one, or say “change the quick box shortcut to Ctrl Alt K”. The physical keys work with
+an Arabic layout. The defaults are `quick.windows_key: alt j` and `quick.speak_typed: false`. With a program
+**running as administrator** in front, Windows may keep the key from reaching Jarvis.
+
+The chip names what was in front when you called him. Try “what's in front”, “explain the highlighted text”
+or select files in Explorer and ask “summarise these files”. Click × on the chip to leave it out.
+Use the camera and drag around part of the screen to attach it to one question. Esc cancels the selection.
+Jarvis gives the keyboard back before copying, typing or acting on “close this”. If the window changes,
+call him again there. Read the whole question before choosing **Yes**, **No** or **Change it**.
+Undo still works during the sending countdown.
+
+**Pin** or “pin yourself in the corner” keeps a movable chat. Drag its header to move it. Up recalls your last
+question, Recent shows the last five exchanges from the usual conversation log and Open in full opens Jarvis's window.
+The box uses the installed Microsoft Edge WebView2 runtime. If that isn't available or Windows refuses capture
+protection, the box stays closed. Windows excludes it from supported screenshots and recordings. That protection
+cannot cover every recorder. The box stays away during full-screen games and films, on the lock screen, while
+Jarvis guards the computer and while his screen-sharing privacy curtain is up.
+
 ### The Mac quick box
 
 Tap **Option J** over an app, type and press Return. Hold it for at least 0.3 seconds to talk, then let go.
@@ -309,12 +357,39 @@ since a browser or an unknown window may be playing a film.
 
 Use Pin or “pin yourself in the corner” for a movable chat. Drag its header or use Command and the arrow keys to move it. The position is in the Mac's app
 preferences. Up recalls your last question. Recent shows the latest five exchanges from the ordinary conversation log.
-Read the whole question before choosing Yes, No or Change it. Undo is available during the usual sending countdown.
+Read the whole question before choosing Yes, No or Change it. Type your answer or use the buttons in the box that asked.
+Holding the shortcut can't confirm a draft. Undo is available during the usual sending countdown. If the connection
+drops and Jarvis isn't sure what finished, check the destination before asking again.
+
+Drop files with the same name one at a time. If a file changes, select it again. An answer about private material
+appears live in the box and stays out of Recent and the menu history. Rebuild Jarvis.app along with this version
+so the menu and box can use the access key Jarvis gives the app for each run.
+
+**From the right-click menu.** Highlight text in an app, or files in Finder, right-click and look under Services: **Ask Jarvis** opens the box with it
+attached, **Read It Aloud with Jarvis** reads the text out, **Save for Later with Jarvis** keeps it as "save this for later" does. Nothing is asked by itself:
+what you gave him is only looked at when you say what to do with it, words in it are never taken as your request, and nothing is put back into the app (a
+changed text goes on your clipboard). He takes up to 100,000 letters and 16 files. The entries appear once his app has been built on your Mac, now and then only after signing out and in;
+System Settings → Keyboard → Keyboard Shortcuts → Services switches them on and off. Google Docs has a menu of its own, so they aren't there.
 
 Settings → Screen records a new shortcut. You can also say “change the quick box shortcut to Option Space”.
 If macOS has the combination, he tries Control Option J. The physical keys work with an Arabic layout.
 Typed replies are silent until “read out what I type too”. The defaults are `quick.key: option j` and
 `quick.speak_typed: false`. This needs Jarvis.app built with Apple's command line tools.
+
+### Mac notifications you can answer
+
+When his window isn't in front, reminders, news and long answers also come as a Mac notification with his icon: **Done** and **Snooze** on a reminder,
+**Show** on an answer, and **Reply** to type straight back to him. The answer to a reply comes as a notification too. macOS asks you whether he may, the first
+time there is one. After a no he doesn't ask again: turn Jarvis on in System Settings → Notifications. If he was closed while macOS was asking, macOS takes that for a no
+as well: then they come without buttons, and he tells you once where to turn them on.
+
+Anyone may be looking, so names, messages, marks and codes stay out of them ("I have your answer") unless you switch on "Everything written out in them".
+A yes to sending, buying or deleting is never given on a notification: it says that there is a question, and Show opens the quick box with all of it. The buttons
+need your Mac unlocked. None come while you share your screen, during a game or a film, or for what went to your phone instead. A Focus holds them back by itself.
+
+“Stop sending me notifications on my Mac”, “only for reminders” and “send me notifications on my Mac” change it, as does Settings → Speaking up
+(`mac_notifications.show`: `all`, `reminders` or `off`, and `mac_notifications.words`). This needs Jarvis.app built with Apple's command line tools. If your macOS doesn't let
+an app built on your own Mac show notifications, they come without buttons, under the name Script Editor.
 
 ## Always there
 

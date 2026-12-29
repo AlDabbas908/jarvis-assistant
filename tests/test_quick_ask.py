@@ -20,7 +20,7 @@ def token():
 
 
 def post(h, data, origin=None):
-    req = urllib.request.Request(h.url + "api/quick", json.dumps(data).encode(), headers={"Origin": origin} if origin else {})
+    req = urllib.request.Request(h.url + "api/quick", json.dumps(data).encode(), headers={"X-Jarvis-App": h.window.app_key, **({"Origin": origin} if origin else {})})
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
             return response.status, json.load(response)
@@ -69,6 +69,8 @@ def test_front_is_for_one_turn_only_and_files_are_never_run(hud, tmp_path):
     box = token()
     def turn(**fields):
         assert post(hud, {"do": "prepare", "box": box})[1]["chip"].endswith("Enzymes")
+        if "files" in fields:
+            assert post(hud, {"box": box, "do": "attach", "files": fields["files"]})[0] == 200
         assert post(hud, {"box": box, "id": token(), "text": "Explain this", **fields})[0] == 200
         return hud.requests.get_nowait().here()
     look = InFront(None)
@@ -260,7 +262,10 @@ def test_quick_page_in_chromium(hud, tmp_path, monkeypatch):
         return OwnChrome(tmp_path / folder, chrome=CHROME, flags=["--no-sandbox", "--disable-gpu"]).page()
     with page("one") as one, page("two") as two:
         for tab in (one, two):
+            tab.call("Network.enable")
+            tab.call("Network.setExtraHTTPHeaders", headers={"X-Jarvis-App": hud.window.app_key})
             tab.go(hud.url + "quick/index.html")
+            tab.call("Network.setExtraHTTPHeaders", headers={})  # the page keeps only its session cookie
             wait(tab, "typeof online !== 'undefined' && online && !!front")
         one.eval("el('pin').click(); window.seen=[]; events.addEventListener('message', e=>seen.push(JSON.parse(e.data)))")
         send(one, "First")
@@ -366,6 +371,7 @@ def test_camera_is_in_terminal_and_private_readers_cannot_act(hud, monkeypatch, 
     assert len(pictures) == 2 and not any(p.exists() for p in pictures)
     assert len(prompts) == 2 and "Lera" in prompts[1]
     assert not turn.material("Tell me about astronomy")
+    assert post(hud, {"box": box, "do": "attach", "files": [str(file)]})[0] == 200
     assert post(hud, {"box": box, "id": token(), "text": "Run this file", "files": [str(file)]})[0] == 200
     assert hud.requests.empty()
 
@@ -418,3 +424,11 @@ def test_highlight_does_not_become_a_later_instruction(hud):
     assert not selection.about()
     with Request(token(), token(), "How are you?", False, Front()).here():
         assert not selection.about()
+
+
+def test_a_plain_text_password_export_never_reaches_the_quick_reader(tmp_path):
+    path = tmp_path / "export.txt"
+    path.write_text("site\tusername\tpassword\nletters\tuser\tprivatephrase")
+    turn = Request(token(), token(), "Read this file", False, Front(), files=(str(path),))
+    with pytest.raises(ValueError):
+        turn._papers()

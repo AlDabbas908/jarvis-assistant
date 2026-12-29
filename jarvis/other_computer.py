@@ -293,7 +293,7 @@ def _free(folder: Path, name: str) -> Path:
     """Where to put it without going over anything that is there."""
     path = folder / name
     n = 2
-    while path.exists():
+    while os.path.lexists(path):
         path = folder / f"{Path(name).stem} ({n}){Path(name).suffix}"
         n += 1
     return path

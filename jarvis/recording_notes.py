@@ -340,16 +340,17 @@ class Recordings(Background):
         return line + unkept(" " + job["summary"]) + question
 
 
-def make_recordings(cfg, services, files, runner):
-    section = cfg.raw.get("recording_notes") or {}
+def make_recordings(cfg, services, files, runner, worker=Recordings):
+    section = cfg.raw.get(worker.NAME) or {}
     if not section.get("enabled", True):
         return None
     quiet = cfg.raw.get("headsup") or {}
-    ask = services.ask_fn({"claude": {"model": "opus", "effort": "medium"}, **section}, "recording_notes")
+    ask = services.ask_fn({"claude": {"model": "opus", "effort": "medium"}, **section}, worker.NAME)
 
     def writer(prompt, **kw):
         return ask(prompt, model=section.get("model", "gpt-6.3-astra"), effort="medium", sandbox="read-only",
                    no_tools=True, personalize=False, **kw)
 
-    return Recordings(files, runner, writer, path=cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_recording_notes.json",
-                      user=cfg.raw.get("user_name", "sir"), quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))
+    workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
+    return worker(files, runner, writer, path=workspace / f".jarvis_{worker.NAME}.json",
+                  user=cfg.raw.get("user_name", "sir"), quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))

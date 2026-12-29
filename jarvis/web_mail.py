@@ -219,10 +219,50 @@ def fits(row: dict, query: str, whole: bool = False) -> bool:
     return all(w in there for w in words)
 
 
-class WebMail:
-    def __init__(self, chrome, site: str = SITE, sleep=time.sleep, load_seconds: float = LOAD_SECONDS, send_seconds: float = SEND_SECONDS, settle: float = 0.4):
+class _NoAddress(ActionError):
+    """A successful search with no match, unlike a sign-in, a failure or several matches."""
+
+
+class BrowserMail:
+    """The waiting and reporting common to Outlook and Gmail. Each site owns its page and its send checks."""
+
+    def __init__(self, chrome, site, sleep, load_seconds, send_seconds, settle):
         self.chrome, self.site, self.sleep = chrome, site, sleep
         self.load_seconds, self.send_seconds, self.settle = load_seconds, send_seconds, settle
+
+    def _until(self, look, seconds: float):
+        """look() until it gives something. The page can be between two addresses, which is an error of its own."""
+        stop = time.monotonic() + seconds
+        while True:
+            try:
+                got = look()
+            except PageError:
+                got = None
+            if got or time.monotonic() > stop:
+                return got
+            self.sleep(0.2)
+
+    def _said(self, r: dict) -> str:
+        return f"{r['who'] or 'someone'}, about {r['subject'] or 'nothing in particular'}, {_when(_at(r))}"
+
+    def _summary(self, total, rows, count, lead="You have"):
+        head = f"{lead} {_plural(total, 'unread email')}."
+        lines = [self._said(r) for r in rows[:count]]
+        if not lines:
+            return head
+        lead = "The latest is from " if len(lines) == 1 else f"The latest {len(lines)}: from "
+        return f"{head} {lead}" + "; from ".join(lines) + "."
+
+    @staticmethod
+    def _since(rows, since, most):
+        return [{"id": f"{r['id']} {r['at']}", "sender": r["who"], "address": r["address"], "subject": r["subject"], "at": _at(r),
+                 "important": r["important"], "bulk": bool(re.search(r"no-?reply|newsletter|notifications?@", r["address"], re.I))}
+                for r in rows if _at(r) >= since][:most]
+
+
+class WebMail(BrowserMail):
+    def __init__(self, chrome, site: str = SITE, sleep=time.sleep, load_seconds: float = LOAD_SECONDS, send_seconds: float = SEND_SECONDS, settle: float = 0.4):
+        super().__init__(chrome, site, sleep, load_seconds, send_seconds, settle)
         self._draft: dict | None = None  # {to, name, subject, body, reply: a row or None, everyone}, waiting for "send it"
         self._shown: dict | None = None  # the same, kept after a "no" so that a change can go into it
         self._last: Sending | None = None
@@ -298,18 +338,6 @@ class WebMail:
                 self._kind_file.write_text(site, encoding="utf-8")
             except OSError as e:
                 print(f"[mail] couldn't note where their email is: {e.__class__.__name__}")
-
-    def _until(self, look, seconds: float):
-        """look() until it gives something. The page can be between two addresses, which is an error of its own."""
-        stop = time.monotonic() + seconds
-        while True:
-            try:
-                got = look()
-            except PageError:
-                got = None
-            if got or time.monotonic() > stop:
-                return got
-            self.sleep(0.2)
 
     def _signed_out(self, state: dict) -> bool:
         return bool(re.search(r"(?:^|\.)(?:login|account)\.|microsoftonline|^(?!outlook\.)(?:.+\.)?live\.com$|^(?:www\.)?microsoft\.com$", state["host"])) or (state["password"] and not state["ready"])
@@ -442,9 +470,6 @@ class WebMail:
         except _SignedOut:
             return False
 
-    def _said(self, r: dict) -> str:
-        return f"{r['who'] or 'someone'}, about {r['subject'] or 'nothing in particular'}, {_when(_at(r))}"
-
     def unread(self, count: int = 5) -> str:
         count = max(1, min(count or 5, 10))
         with self._page() as page:
@@ -458,12 +483,7 @@ class WebMail:
             if not state["known"]:
                 raise ActionError(CHANGED)
             return "Your inbox is clear. No unread emails."
-        head = f"You have {_plural(total, 'unread email')}."
-        lines = [self._said(r) for r in rows[:count]]
-        if not lines:
-            return head
-        lead = "The latest is from " if len(lines) == 1 else f"The latest {len(lines)}: from "
-        return f"{head} {lead}" + "; from ".join(lines) + "."
+        return self._summary(total, rows, count)
 
     def unread_since(self, since: datetime, most: int = 40, launch: bool = True) -> list[dict] | None:
         """As in outlook.py. None when he isn't signed in or his Chrome is in use: this is for the briefing and the
@@ -482,9 +502,7 @@ class WebMail:
                 print(f"[mail] {e}")
                 return None
             self._unread = (time.monotonic(), since, newest([r for r in rows if r["unread"]]))
-        return [{"id": f"{r['id']} {r['at']}", "sender": r["who"], "address": r["address"], "subject": r["subject"], "at": _at(r),
-                 "important": r["important"], "bulk": bool(re.search(r"no-?reply|newsletter|notifications?@", r["address"], re.I))}
-                for r in self._unread[2] if _at(r) >= since][:most]
+        return self._since(self._unread[2], since, most)
 
     def search(self, query: str, count: int = 5, where: str = "") -> str:
         where, count = (where or "").strip().lower(), max(1, min(count or 5, 10))
@@ -669,6 +687,44 @@ class WebMail:
         return found[:most]
 
     # ---------- the whole inbox in one go (inbox.py) ----------
+    def newsletter_pages(self, since, most, go_on):
+        """Read only visible rows, including Sent Items. Don't open mail or bring up a sign-in window."""
+        def pages(page):
+            seen = set()
+            rows = page.eval(STATE)["rows"]
+            while rows and go_on():
+                fresh = []
+                for r in rows:
+                    if r["id"] not in seen:
+                        seen.add(r["id"])
+                        if r["at"] and _at(r) >= since:
+                            fresh.append(r)
+                    if len(seen) >= most:
+                        break
+                yield fresh
+                if (not go_on() or len(seen) >= most or
+                        len(rows) >= 3 and all(r["at"] and _at(r) < since for r in rows[-3:])):
+                    break
+                page.eval(DOWN)
+                rows = self._settled(page, seconds=4)["rows"]
+                if all(r["id"] in seen for r in rows):
+                    break
+
+        with self._page("sent", ask=False) as page:
+            written, topics = set(), set()
+            for rows in pages(page):
+                written.update(r["id"] for r in rows)
+                topics.update(self._talk(r) for r in rows)
+            if not go_on():
+                return
+            self._go(page, "inbox")
+            for rows in pages(page):
+                yield [{"id": r["id"], "sender": r["who"] or r["address"], "address": r["address"],
+                        "at": _at(r), "subject": r["subject"], "body": r["start"], "unread": r["unread"],
+                        "web": True, "bulk": False, "important": r["important"] or r.get("attached"),
+                        "mine": r["id"] in written or self._talk(r) in topics, "answered": False}
+                       for r in rows]
+
     def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
         """As in outlook.py, with only the start of each email, which the list shows. None is opened. The list doesn't say what is from a mailing list."""
         with self._page() as page:
@@ -824,7 +880,7 @@ class WebMail:
             rows = [r for r in self._find(page, name, 10) if r["address"] and not re.match(r"(?i)no-?_?reply", r["address"]) and fits({**r, "subject": ""}, name)]
         people = {r["address"].lower(): r["who"] for r in reversed(rows)}
         if not people:
-            raise ActionError(f"I couldn't find {name} in your emails. What is their address?")
+            raise _NoAddress(f"I couldn't find {name} in your emails. What is their address?")
         if len(people) > 1:
             raise WhichOne(name, list(people.items()))
         return next(iter(people.items()))
@@ -833,18 +889,22 @@ class WebMail:
         """Kept here, read back, and sent only by send_draft."""
         asked = [p.strip() for p in re.split(r"[;,]| and ", to or "") if p.strip()]
         old = self._shown if again and self._shown and not self._shown["reply"] else None
-        people = old["people"] if old and old["asked"] == asked else []
+        people = old["people"] if old and not old.get("contact") and old["asked"] == asked else []
+        unknown = False
         missing, self.which = "", None
         if not people:
             try:
                 people = [self._address(p) for p in asked]
             except ActionError as e:
+                unknown = isinstance(e, _NoAddress) and len(asked) == 1
                 missing = str(e)
                 self.which = e if isinstance(e, WhichOne) else None
         self._draft = self._shown = {"asked": asked, "people": people, "subject": subject or "", "body": body or "", "reply": None, "everyone": False}
         if missing or not people:
             self._draft = None  # nothing to say yes to yet
         if missing:
+            if unknown:
+                self._shown["unknown"] = True
             return f"The email is written. {missing}"
         if not people:
             return "The email is written, but it needs someone to send it to. Who is it for?"
@@ -853,6 +913,33 @@ class WebMail:
             return "The draft is open in my Chrome. Shall I send it?"
         to = self._to({"people": [(a, f"{n}, at {a}" if "@" in q and n != a else n) for q, (a, n) in zip(asked, people)]})  # an address is read back as one
         return f"It's to {to}{f', about {subject}' if subject else ''}. {_gist(body)} Shall I send it?"
+
+    @property
+    def uses_contacts(self):
+        return bool(self._draft and self._draft.get("contact"))
+
+    def try_contacts(self, runner, book):
+        """Only an immediate draft for one missing name. Never a lookup for a background job."""
+        draft = self._shown
+        if not draft or not draft.get("unknown"):
+            return None
+        who = draft["asked"][0]
+
+        def offer(recipient, label):
+            if self._shown is not draft:
+                raise ActionError("The draft has changed. Please ask again.")
+            # The draft and the planner know the name the user gave. Resolve the
+            # actual address again only when sending through Outlook.
+            self._draft = self._shown = {**draft, "unknown": False, "people": [("", who)], "contact": recipient}
+            address = "address" if label == "email" else f"{label} address"
+            subject = draft["subject"]
+            msg = f"I found the {address} in Mac Contacts. It's to {who}{f', about {subject}' if subject else ''}. {_gist(draft['body'])} Shall I send it?"
+            asked = runner._maybe_send(msg, show=True)
+            if asked[0] == "ask":
+                runner.bind_message()
+            return asked
+
+        return book.lookup(who, "email", offer)
 
     @staticmethod
     def _to(d: dict) -> str:
@@ -892,6 +979,12 @@ class WebMail:
         there, self._draft, self._shown = self._shown is not None, None, None
         return there
 
+    @staticmethod
+    def _resolved(d):
+        if contact := d.get("contact"):
+            return {**d, "people": [(contact.value(), d["asked"][0])]}
+        return d
+
     def _compose(self, d: dict) -> str:
         return (f"/mail/deeplink/compose?to={quote(';'.join(a for a, _ in d['people']), safe='')}&subject={quote(d['subject'], safe='')}"
                 f"&body={quote(d['body'], safe='')}")
@@ -902,7 +995,7 @@ class WebMail:
             return False
         if d["reply"]:
             raise ActionError("I can't open a reply in a window before it's sent, but I can read all of it to you or change it.")
-        self.chrome.open(self.site + self._compose(d), sign_in=True)
+        self.chrome.open(self.site + self._compose(self._resolved(d)), sign_in=True)
         return True
 
     def shown_draft(self) -> dict | None:
@@ -925,6 +1018,7 @@ class WebMail:
             raise ActionError("There's no draft waiting to be sent.")
         if not d["people"]:
             raise ActionError("That email needs someone to send it to. Tell me their address.")
+        d = self._resolved(d)
         with self._page(path="" if d["reply"] else self._compose(d)) as page:
             try:
                 self._write(page, d)
@@ -952,6 +1046,8 @@ class WebMail:
         d = self._draft
         if d is None or not d["people"]:
             raise ActionError("That email needs someone to send it to first.")
+        if d.get("contact"):
+            raise ActionError("I can't save an address from Mac Contacts for later.")
         self._draft = self._shown = None
         return json.loads(json.dumps({**d, "to": self._to(d)}))
 
@@ -1171,6 +1267,12 @@ class OnTheWeb:
 
     def whole_inbox(self, since: datetime, most: int = 40) -> list[dict]:
         return self._mail().whole_inbox(since, most)
+
+    def newsletter_pages(self, since, most, go_on):
+        return self._mail().newsletter_pages(since, most, go_on)
+
+    # Neither the receiving address nor the signed headers can be proved from a web row.
+    unsubscribe_email = move_newsletter = property()
 
     def newsletter_label(self, mail: dict) -> dict:
         return {}  # the list in the browser shows no transport headers. Leave this one to the user.

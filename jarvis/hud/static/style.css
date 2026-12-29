@@ -27,3 +27,17 @@
 .colours .on { border: 2px solid var(--ink); }
 .setting .colours input[type="color"] { width: 28px; min-height: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
 .setting:has(+ .names) { border-bottom: 0; padding-bottom: 2px; }
+
+/* The video editor uses the card's own scroll area, even for a two-hour recording. */
+.caption-editor { display: grid; gap: 12px; padding: 2px; }
+.caption-control { display: grid; gap: 10px; border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
+.caption-control > div { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.caption-editor :is([data-name], select, textarea) { min-width: 0; padding: 7px 10px; background: var(--wash); border: 1px solid var(--rule); border-radius: 5px; color: var(--ink); font: inherit; }
+.caption-editor [data-name] { flex: 1 1 120px; }
+.caption-editor option { color: #162333; background: white; }
+.caption-editor :is([role=status], small, .cue span) { font-size: 14px; line-height: 1.4; color: var(--soft); }
+.caption-editor .cue { display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.caption-editor .cue b { color: var(--theme); margin-inline-end: 7px; }
+.caption-editor textarea { resize: vertical; line-height: 1.45; }
+.caption-editor input[type=checkbox] { accent-color: var(--theme); }
+.caption-editor :focus-visible { outline: 2px solid var(--theme); outline-offset: 1px; }

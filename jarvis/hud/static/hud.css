@@ -842,3 +842,15 @@ body[data-game] *, body[data-game] *::before, body[data-game] *::after { animati
 body:has(.showing) .song-words { display: none; }
 @media (max-width: 1000px) { #lyrics { width: 96vw; height: 56vh; } .song-words { display: none; } }
 @media (prefers-reduced-motion: reduce) { #lyric-lines, #lyric-lines li { transition: none; } #lyric-lines li.rest span { animation: none !important; } }
+
+/* Local photo review. Keep the entire frame visible, including the edges of a crop. */
+.photo-review nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.photo-review nav b { margin-right: auto; }
+.photo-review .photo-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.photo-pair label { display: grid; align-content: start; gap: 5px; padding: 10px; border: 1px solid var(--rule); border-radius: 10px; cursor: pointer; }
+.photo-pair label:only-child { grid-column: 1 / -1; }
+.photo-pair label.kept { cursor: default; color: var(--accent); background: var(--wash); }
+.photo-pair label:has(:checked) { border-color: var(--work); }
+.photo-pair img { width: 100%; height: clamp(125px, 23vh, 300px); object-fit: contain; background: var(--bg); border-radius: 5px; }
+.photo-pair span { font-size: .88em; color: var(--soft); overflow-wrap: anywhere; }
+.photo-pair input { accent-color: var(--work); vertical-align: middle; margin-right: 6px; width: 18px; height: 18px; }

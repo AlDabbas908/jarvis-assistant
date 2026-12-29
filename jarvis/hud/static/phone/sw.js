@@ -27,7 +27,7 @@ self.addEventListener("fetch", e => {
   if (r.method !== "GET" || url.origin !== self.location.origin || r.headers.has("Authorization") || !ASSETS.includes(url.pathname)) return;
   e.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 3000);
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 30000);
     try {
       const got = await fetch(r, { signal: controller.signal, redirect: "error" });
       if (got.status >= 500) return (await cache.match(url.pathname)) || got;

@@ -465,6 +465,8 @@ class Podcasts(Background):
             if not anyway:
                 used, today = self.used(), sum(j["asked"][:10] == self.now().date().isoformat() for j in self.jobs)
                 why = f"{used:.0f} percent of your Claude allowance is used already" if used >= PLAN_LIMIT else f"We've made {today} episodes today already, and each uses a fair bit of your allowance" if today >= PER_DAY else ""
+                if self.budget and (question := self.budget.ask(self, lambda: self.start(**request, anyway=True), why)):
+                    return question
                 if why:
                     self._question = ("anyway", request, self.clock())
                     return f"{why}, {self.user}. Shall I make it anyway?"

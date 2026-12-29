@@ -60,6 +60,7 @@ _ASK = re.compile(
 _HARD = re.compile(r"\b(solve|answer|work out|mark|grade|analy[sz]e|review|wrong with|help me with|step by step)\b")
 _UNDO = re.compile(r"(?:undo|revert|reverse) (?:that|this|it|the change|your change|what you (?:just )?did)|undo|"
                    r"(?:put|change|turn) (?:it|that) back(?: (?:to )?(?:how|the way|what) it was)?")
+_ACTS = re.compile(r"\W*(?:(?:please|can you|could you|would you|jarvis|hey|then|and|now|just)\b\W*)*(?:send|text|message|forward|remind|e-?mail|post|(?:add|put) .*\bcalendar)\b.*", re.I | re.S)
 _BY_NAME = re.compile(rf"\b(?:{_MARKED}|selection|highlight|clipboard)\b")
 
 
@@ -91,7 +92,7 @@ def parse(said: str) -> Job | None:
 class Selection:
     def __init__(self, desk, user: str = "sir", clock=time.time):
         """desk: actions/clipboard.py's Desk, or a stand-in."""
-        self.desk, self.user, self.clock = desk, user, clock
+        self._desk, self.user, self.clock = desk, user, clock
         self.job: Job | None = None     # the request being answered
         self._last: Job | None = None   # the text follow-ups are about
         self._last_at = 0.0
@@ -100,15 +101,31 @@ class Selection:
         self.read_long = lambda text, title: None  # reads a long text aloud (aloud.py): what to say, or None to just say the text
         self._lock = threading.Lock()
 
+    @property
+    def desk(self):
+        from . import quick_ask
+
+        return quick_ask.desk(self._desk)
+
+    @desk.setter
+    def desk(self, desk):
+        self._desk = desk
+
     # ---------- a new request ----------
     def handle(self, said: str) -> str | None:
         """What to say, if this can be dealt with here. None: it isn't about highlighted text, or
         `job` now holds what is to be answered."""
+        from .quick_ask import current
+
         self.job = None
         undone = self._undo(said)
         if undone:
             return undone
         job = parse(said)
+        if not job and (req := current.get()) and req.front.given:  # they right-clicked that text for this, whatever the question
+            if _ACTS.fullmatch(said):
+                return f"I only read, explain, rewrite or save text you hand me like that, {self.user}. To send it or set something from it, tell me yourself what to put."
+            job = Job("ask", False, True, bool(_HARD.search(said.lower())))
         if not job:
             return None
         try:
@@ -142,6 +159,7 @@ class Selection:
         from .quick_ask import current
         if req := current.get():
             req.private = True
+            req.selection = job
             return  # a quick selection belongs to this request alone
         self._last, self._last_at = job, self.clock()
 
@@ -166,7 +184,7 @@ class Selection:
         job = self.job if current.get() else self._last
         text = job.text
         cut = f"\n(cut here: only the first {MAX_READ} characters are shown)" if len(text) > MAX_READ else ""
-        how = "copied" if job.copied else f"highlighted in the window \"{job.title}\"" if job.title else "highlighted"
+        how = "copied" if job.copied else f"highlighted in the window \"{job.title}\"" if job.title and not current.get() else "highlighted"
         foreign = ("Your voice can only read out English. If they want it in Arabic or another language not written in Latin "
                    "letters, say one short English sentence and put the translation itself in a [[screen: Title]] block.\n"
                    if display else "")
@@ -196,7 +214,9 @@ class Selection:
         with self._lock:
             placed = not job.copied and self._replace(job, new)
             waiting = not placed and self._leave(new)
-        self._last, self._last_at = Job("ask", job.copied, False, text=new, title=job.title), self.clock()
+        from .quick_ask import current
+        if not current.get():
+            self._last, self._last_at = Job("ask", job.copied, False, text=new, title=job.title), self.clock()
         self.placed = placed
         if placed:
             self._changed = (job.window, job.title, self.clock())
@@ -240,8 +260,13 @@ class Selection:
         return f"Back as it was, {self.user}."
 
 
+# As they are called on a Mac, with a version after it or not.
+_KEEPS_SECRETS = re.compile(r"(?:1password|bitwarden|keepass\w*|macpass|strongbox|lastpass|dashlane|nordpass|enpass|proton ?pass|passwords|keychain ?access)\b", re.I)
+
+
 def off_limits(program: str) -> bool:
-    return program.lower().removesuffix(".exe").replace(" ", "") in OFF_LIMITS
+    name = program.strip().lower().removesuffix(".exe")
+    return name.replace(" ", "") in OFF_LIMITS or bool(_KEEPS_SECRETS.match(name))
 
 
 def _only_text(reply: str, original: str) -> str:

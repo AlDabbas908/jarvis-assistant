@@ -21,6 +21,8 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .request_words import after_preface
+from .halfway import changed_mind
 from .actions import noted
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain, quick_actions, revises
@@ -51,7 +53,7 @@ HALF = timedelta(minutes=30)
 _J = r"(?:jarvis(?:es|'s|s)?|assistants?)"
 _NAME = r"(?P<who>(?!(?:my|your|the|this|that|another|hey|yo|a) )[\w][\w .,'&-]{0,70}?)"
 _WHO = rf"{_NAME}(?:'s|s'|')? {_J}"
-_INVITE = re.compile(rf"invite {_NAME} to jarvis(?P<app> (?:on|by|via) whats ?app)?", re.I)
+_INVITE = re.compile(rf"(?:invite|mind inviting) {_NAME} to jarvis(?P<app> (?:on|by|via) whats ?app)?", re.I)
 _THEY = r"(?:he|she|they|\w+)"
 _FREE = r"(?:free|available|around|not busy)"
 _ASK = r"(?:ask|check with|find out from|see with|check|have)"
@@ -124,7 +126,7 @@ class Want:
 def parse(text: str, now: datetime | None = None) -> Want | None:
     """What `text` wants of a friend's Jarvis, or None if it isn't about one."""
     text = text.replace("’", "'")
-    said = re.sub(r"\s+", " ", plain(text))
+    said = re.sub(r"\s+", " ", plain(after_preface(text)))
     if (m := _LAST.search(text)) and not re.search(rf"\b{_J}$", said, re.I):  # "add Omar's Jarvis": here his name isn't who is spoken to
         said = f"{said} {m[1]}"
     if len(said.split()) > 80:
@@ -140,6 +142,8 @@ def parse(text: str, now: datetime | None = None) -> Want | None:
         them = people(m["who"])
         return [] if not them or not all(them) or any(_NOT_WHO.fullmatch(n) for n in them) else them
     if m := _INVITE.fullmatch(said):
+        if changed_mind(text) or re.search(r"\b(?:or|instead|not)\b", m["who"], re.I):
+            return None
         return Want("whatsapp" if m["app"] else "invite", them) if (them := who(m)) else None
     for kind, forms in (("news", _NEWS), ("cut", _CUT), ("stop", [_STOP]), ("link", _LINK)):
         for m in filter(None, (rx.fullmatch(said) for rx in forms)):

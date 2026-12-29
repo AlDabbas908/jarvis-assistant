@@ -67,6 +67,12 @@ class ResponseCache:
             if self.path:
                 self.path.unlink(missing_ok=True)
 
+    def expire(self, text: str):
+        """A check disproved this answer. Don't give it again or cache the material used to correct it."""
+        with self._lock:
+            if self._items.pop(normalize(text), None):
+                self._save()
+
     def put(self, text: str, answer: str, route: str, model: str):
         if not cacheable(text):
             return
@@ -75,10 +81,12 @@ class ResponseCache:
             if len(self._items) > self.max:  # drop the oldest
                 for k in sorted(self._items, key=lambda k: self._items[k]["at"])[: len(self._items) - self.max]:
                     del self._items[k]
-            data = json.dumps(self._items)
+            self._save()
+
+    def _save(self):
         if self.path:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(data, encoding="utf-8")
+                self.path.write_text(json.dumps(self._items), encoding="utf-8")
             except OSError:
                 pass

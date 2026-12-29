@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 import numpy as np
 
+from .request_words import after_preface
 from .clips import _LAST, _seconds
 from .conversation import unkept
 from .mac import IS_MAC, hearing
@@ -43,7 +44,7 @@ _WHO = rf"(?:he|she|they|it|someone|somebody|(?:that|this|the)(?: other)? {_PERS
 _ONE = rf"(?:he|she|(?:that|this|the)(?: other)? {_PERSON})"  # who "what did he say?" is about when nobody else fits
 _NOW = r"(?:just now|just then|right then|right there|there|then|a (?:second|moment) ago)"
 _LINE = r"(?:that|the last|his last|her last|their last) (?:line|bit|part|sentence)"
-_LEAD = re.compile(r"^(?:(?:sorry|wait|hang on|hold on|hey|so|and|ok|okay|oh|um|please|quick|can you|could you|jarvis) )+|(?: (?:please|jarvis|sir|sorry))+$")
+_LEAD = re.compile(r"^(?:(?:sorry|i missed (?:it|that)(?= what )|wait|hang on|hold on|hey|so|and|ok|okay|oh|um|please|quick|can you|could you|jarvis) )+|(?: (?:please|jarvis|sir|sorry))+$")
 _JUST = re.compile(rf"what(?:'s| did| has| was| is)? {_WHO} just (?:say|said)(?: {_NOW})?|what did {_WHO} say {_NOW}|what was {_WHO} (?:just )?saying {_NOW}|what was just said|"
                    rf"what was (?:that|the last) line|what was the last thing {_WHO} said|what did i just miss|i (?:just )?(?:missed|didn't (?:catch|hear|get)) {_LINE}|"
                    rf"(?:say|repeat|tell me) {_LINE}(?: again)?|tell me what {_WHO} just said")
@@ -244,7 +245,7 @@ class Missed:
         """What to say if this is about a missed line, or None. fresh: the last thing talked about was this. away: asked from the phone or
         the other computer. theirs: it could as well be about a message that was just read."""
         self.card, self._play = None, None
-        t, was = normalize(text.replace("’", "'")), None
+        t, was = normalize(after_preface(text).replace("’", "'")), None
         while t != was:
             was, t = t, _LEAD.sub("", t).strip()
         sure, self._sure = self._sure, 0.0
