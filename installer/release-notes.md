@@ -14,7 +14,8 @@ does it.
 - **On a Mac, record your screen:** "Record this window with my voice", with pause, stop and a sign that he is recording.
 - **On a Mac, find photos in Photos:** "Find the beach in my Photos app", once you allow it.
 
-+ **From 1.5.1, if you missed it:** WhatsApp opens the right person, and files and documents go through on it again. Voice recordings may still not.
++ **From 1.5.1, if you missed it:** WhatsApp opens the right person, and he can take documents out of a chat again.
++ **Not working yet:** sending files on WhatsApp still fails for some, above all several at once. He tells you when nothing went, and a fix is being made.
 
 Printing, Word and Excel, and everything for the Mac here passed their tests but haven't been tried on many real computers yet. Tell him
 "report a problem" if something goes wrong.
