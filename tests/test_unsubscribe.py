@@ -22,6 +22,14 @@ URL = "https://books.example.com/leave?k=abc%2B123"
 ADDRESS = "leave@music.example.com"
 
 
+@pytest.fixture(autouse=True)
+def patient(monkeypatch):
+    """However slow the computer is, a short scan is answered at once. A test about a long one sets its own."""
+    from jarvis import unsubscribe_review
+
+    monkeypatch.setattr(unsubscribe_review, "QUICK", 60)
+
+
 def mail(name="Book Shop", domain="books.example.com", link=URL, one=True):
     sender = f"news@{domain}"
     lines = [

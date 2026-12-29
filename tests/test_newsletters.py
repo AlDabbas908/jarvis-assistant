@@ -18,7 +18,7 @@ from jarvis.unsubscribe_rules import Rules
 from jarvis.web_mail import OnTheWeb, WebMail, STATE, DOWN
 
 from jarvis import unsubscribe_headers as headers
-from test_unsubscribe import ADDRESS, URL, mail, music
+from test_unsubscribe import ADDRESS, URL, mail, music, patient  # noqa: F401
 
 
 def test_list_fields_are_evidence_even_without_an_exit():
