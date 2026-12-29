@@ -115,7 +115,7 @@ def test_it_has_an_end():
     m = Map("Big")
     for i in range(MOST + 20):
         m.add(f"Idea {i}", random.Random(i).choice(list(m.nodes)))
-    assert len(m.nodes) <= MOST + 1 and max(m.depth(k) for k in m.nodes) <= DEEPEST
+    assert len(m.nodes) <= MOST + 1 and max(m.depth(k) for k in list(m.nodes)) <= DEEPEST
     assert m.add("Idea 1", m.nodes[next(k for k, n in m.nodes.items() if n["t"] == "Idea 1")]["u"]) is None  # no idea twice in one place
 
 

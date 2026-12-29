@@ -149,7 +149,7 @@ def matched(key, wanted, i, turn, steps):
     if key in ("phone_files", "unsubscribe", "folder_rules") and wanted:
         return found and turn.waiting
     if key == "phone_outbox":
-        return local == "phone" and "tap delete" in text
+        return local == "phone" and "tap cancel" in text
     if key == "phone_share":
         return local == "phone" and "send to jarvis" in text
     if key == "phone_places":

@@ -1285,7 +1285,7 @@ class Messages:
             found = [n for n in found if _words(n) == _words(queries[0])] or found
         if not found:
             book = getattr(self.runner.brain, "mac_contacts", None)
-            if book and self.can_wait and not time_of(text) and name == _spoken(person.name):
+            if book and self.can_wait and not time_of(text) and name == _spoken(person.name) and not self.bill_draft(person.name, text):
                 def chosen_number(recipient, label):
                     source = "number" if label == "number" else f"{label} number"
                     return self._check(person, text, requested=requested, recipient=recipient, source=f"I found the {source} in Mac Contacts. ")
