@@ -26,7 +26,7 @@ from pathlib import Path
 
 from ..codex_backend import CodexError
 from . import document, form, sheet, slides
-from .common import LOOKS, clean, day, number, plain
+from .common import LINK, LOOKS, clean, day, number, plain
 from .formulas import FUNCTIONS
 from .sources import WHY, Source, in_folders, read
 
@@ -119,6 +119,7 @@ First thing: 489
 Second thing: 429
 ```
   (`line` in place of `bar` for something over time. The word after it is the unit.)
+- A link is written [its name](its address), only with an address that the request or a file gives, letter for letter. Never say that something can be clicked if you have no address for it.
 - Don't repeat the title or `short` in the body.
 {cite}""",
     "slides": """Write the slides, ready to be shown.
@@ -673,7 +674,8 @@ THE ANSWERS:
         say = re.sub(r"\s+([.,])", r"\1", _CITE.sub("", plain(made.get("say"))))
         if kind == "document":
             drawn, used = _cited({**made}, all_ if cites else [])
-            document.build(drawn, part, sources=used, colours=colours, today=self.m.now().date())
+            basis = {**basis, "links": self._links(f"{made.get('short')}\n{made['body']}", web, basis)}
+            document.build(drawn, part, sources=used, links=basis["links"], colours=colours, today=self.m.now().date())
         elif kind == "slides":
             drawn, used = _slide_sources(made, all_ if cites else [])
             slides.build(drawn, part, colours=colours, pictures=self._drawn(drawn) if basis.get("public") else {}, sources=used)
@@ -686,6 +688,11 @@ THE ANSWERS:
         shutil.copyfile(part, to)
         missing = list(dict.fromkeys(plain(x) for x in [*self.missing, *(re.sub(r"(?:\s*\[\d+\])+", "", x) for x in made.get("missing") or [])] if plain(x)))
         return {"files": [str(to)], "say": say, "missing": missing[:12], "kind": kind, "title": title, "made": {"kind": kind, "request": self.request, "made": _bare(made), "basis": _small(basis)}}
+
+    def _links(self, words: str, web: list[dict], basis: dict) -> dict:
+        """The addresses in it that somebody gave, never one the model thought up. Those that weren't found on the web by himself show where they lead: a file may call one anything."""
+        found, given = {s.get("url") for s in web}, f"{self.request}\n{basis.get('sources') or ''}"
+        return {m[2]: m[2] not in found for m in LINK.finditer(words) if m[2] in found or m[2] in (basis.get("links") or {}) or re.search(re.escape(m[2]) + r"(?![\w/?#=&%-])", given)}
 
     def _pictures(self, made: dict) -> dict:
         """{what a slide calls its picture: (JPEG, whose it is)} for those that could be found."""

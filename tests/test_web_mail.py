@@ -326,3 +326,17 @@ def test_ambiguous_or_partially_visible_address_blocks_a_name_match():
     expected = [("june@example.com", "June Birch")]
     assert not goes_to([["June Birch", "other@"]], expected)
     assert not goes_to([["June Birch"], ["June Birch"]], expected, more=True)
+
+
+@needs_chrome
+def test_follow_up_on_the_sent_row(mail, monkeypatch, tmp_path):
+    # Local page only. A reply stays in the same conversation, as on Outlook.
+    site = SITE.read_text(encoding="utf-8").replace("id: at, who: to", "id: 's0', who: to")
+    site = site.replace("Omar Khalil", "Nila Vale").replace("omar.k@school.edu", "nila@example.com")
+    (tmp_path / "site.html").write_text(site, encoding="utf-8")
+    monkeypatch.setattr(__import__(__name__), "SITE", tmp_path / "site.html")
+    sent, = mail.sent_mail()
+    assert sent.conversation == "s0"
+    assert mail.mail_responses([sent]) == ["waiting"] and not mail.sent
+    assert mail.follow_up(sent, "Hello,\nAny news?") == "sent"
+    assert mail.sent == [["nila@example.com", "Re: Old one", "Hello,\nAny news?"]]

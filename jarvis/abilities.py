@@ -23,6 +23,7 @@ from .personality import normalize
 _SETUP = "“Run your setup” adds it."
 _WINDOWS = "a Windows PC: it doesn't work on a Mac."
 NEEDS = {
+    "apple_apps": "control of a Mac running macOS 12 or later, here or linked to this PC.",
     "actions": "my control of this computer, which is off in config.yaml (actions).",
     "actions.outlook": f"your email and calendar, which aren't connected. {_SETUP}",
     "actions.mail_alerts": f"your email, which isn't connected. {_SETUP}",
@@ -86,7 +87,7 @@ NEEDS = {
     "lab": "my physics lab, which is off in config.yaml (physics_lab).",
     "dreams": "my dream worlds, which are off in config.yaml (dream_worlds).",
     "maker": "my making of files, which is off in config.yaml (making).",
-    "errands": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
+    "errands": "Claude or ChatGPT, signed in, with my longer jobs switched on (errands in config.yaml).",
     "errands.cloud": "Claude, signed in, with my longer jobs switched on (errands in config.yaml).",
     "missions": "Claude, signed in, with mission mode and my longer jobs switched on (missions and errands in config.yaml).",
     "on_watch": "my use of the mouse and keyboard, which is off.",
@@ -120,7 +121,6 @@ NEEDS = {
 # What does work, for whoever has only the other of the two plans. Said after what it needs.
 INSTEAD = {
     "make_playlist": "Without it I can still play any song, artist or playlist you name, and queue more.",
-    "errands": "Without it I can still do the parts one at a time: research something, compare prices, or make you a document, slides or a sheet.",
     "cloud": "Without it I can still do research and make files while this computer is on.",
     "missions": "Without it I can still research a trip, compare prices, and put a plan in a document or a sheet for you.",
     "skills": "Without it, tell me what the skill does and I'll do it in my own way.",

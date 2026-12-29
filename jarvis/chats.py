@@ -499,6 +499,17 @@ class Chats:
         _, found, messages = self.whatsapp.look(queries, named, opens, self._enough(kind))
         return those(found), messages
 
+    def which_chat(self, who: str, found: list[dict]) -> int | None:
+        """The one of these chats that `who` has meant before (right_name.py). None to ask, also when it is one of the others who has just written."""
+        i = self.messages.whom(who, [self.messages.someone(r["name"]) for r in found])
+        return None if i is None or found[i]["group"] or not found[i]["unread"] and any(r["unread"] for r in found) else i
+
+    def is_chat(self, who: str, found: list[dict], i: int):
+        """They have just said which. That tells whom they mean when writing too, unless they said so for that already."""
+        people = [self.messages.someone(r["name"]) for r in found]
+        if not found[i]["group"] and self.messages.whom(who, people) is None:
+            self.messages.is_whom(who, people, i)
+
     def _one(self, who: str, kind: str) -> tuple[str, str]:
         if kind == "mine" and (sent := self.messages.last_sent(who)):
             self._on(self._queries(who)[0])
@@ -518,10 +529,15 @@ class Chats:
             raise ActionError(f"I can't find {who} in your WhatsApp.")
         if len(found) > 1:
             names = [r["name"] for r in found]
+            i = self.which_chat(who, found)
+            if i is not None:
+                return self._chat(found[i], kind)
             few = names if len(names) <= 4 else [*names[:3], "someone else"]
 
             def answer(said: str):
                 i = pick(said, names)
+                if i is not None:
+                    self.is_chat(who, found, i)
                 return None if i is None else lambda: self._try(lambda: self._chat(found[i], kind))[1]
             question = f"Which {who}: {_or(few)}?"
             self.runner._ask(question, None, about=f"Reading a WhatsApp chat to the user. You asked which: {', '.join(names)}.")

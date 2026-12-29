@@ -3,42 +3,35 @@ does it.
 
 ## New in this version
 
-Everything that was ready, all at once: 15 new things to ask him.
+Ten new things, and Jarvis can now run several big jobs at once.
 
-### Less to do by hand
+### Getting it right
 
-- **Show him two, he does the rest:** "Watch me do two of these", then "do the rest". For files in a folder, rows in Excel on Windows, or a list to click through. He shows every change before he makes it.
-- **Longer jobs you can follow:** each one has a name, shows what it is doing now, and asks its questions on the screen. What it makes goes into your Downloads.
-- **Notes on a call:** "Take notes on this call". Afterwards you get what was decided and who does what. Tell the others first. On a Mac he hears only your microphone.
+- **The right Omar:** when you know two people of one name he asks which one, and remembers. "No, the other Omar" puts it right before anything goes.
+- **"What did you hear?":** he tells you the words he heard. "That's not what I said" drops it and does what you really asked, and he learns from it.
+- **"Try it another way":** when something didn't work he takes a different road, and tells you what he does instead. He never repeats what may already have been sent, bought or deleted.
 
-### Paper and forms
+### Several big jobs at once
 
-- **A scanner:** "Scan this letter", and photograph the pages with your phone. You get one straight, clean PDF that you can search.
-- **Signing:** "Sign this PDF". You draw your signature once, and he shows you the page before he saves a signed copy.
-- **Before things run out:** "My passport runs out on 14 March 2031", or a warranty, or a school form. He reminds you in good time.
-- **Who owes whom:** "I paid 40 for dinner with my brother", then "who owes me?". He only keeps count, and pays nothing.
+- **Jobs side by side:** give him two or three long jobs and each gets its own page, on Claude or ChatGPT. Ask "how is the biology one going?", change it halfway, or stop just that one.
 
 ### For school
 
-- **Mind maps:** "Make a mind map while I talk about my essay". It grows on his screen as you think out loud.
-- **Lesson notes from your phone or iPad:** put it on the desk and it listens for him. Ask your teacher first.
+- **Your teacher's comments:** "Go through my teacher's comments". He takes a Word document's comments one by one, suggests a fix, and changes only what you say yes to.
+- **References:** "Check the references in my essay". He looks for wrong dates, dead links, missing page numbers and quotes that don't match the source.
+- **Comparing two versions:** "What changed between these two?", for Word, PDF and text files.
 
-### On your phone
+### Less to keep in mind
 
-- **Send to Jarvis:** share a file, a photo, a link or some text from any app on your iPhone or iPad. Say "set up Send to Jarvis".
-- **Reminders by place:** "Remind me to print this when I get home". Set up Places on your iPhone first.
-
-### Messages
-
-- **Files on WhatsApp:** "Save the file Mum sent me on WhatsApp" and "send Dad my essay on WhatsApp".
-- **Surer WhatsApp:** he checks that he has the right chat before he sends, and tells you whether it arrived. You can correct a message before it goes.
+- **Emails nobody answered:** "Tell me if my teacher hasn't replied by Thursday". He watches, tells you, and writes a follow-up if you want one. This needs Outlook on Windows or Outlook on the web.
+- **Notes from a recording:** "Write up this recording". You get the main points, who does what, and the whole text with times. The sound stays on your computer.
+- **Finding a photo:** "Find my pictures of the whiteboard", then "more" or "only from May". Better at saying when he is unsure or has found nothing.
 
 ### On a Mac
 
-- **In the menu bar, with a quick box:** tap Option J in any app to type to him, or hold it to talk. Say "stay in the top bar" to do without the full screen.
-- **Texts and a missed line:** "Text Dad", "any new texts?", and "what did he just say?" for a video. That last one needs macOS 14.2.
+- **Apple's own apps:** "Run my Homework shortcut", "put this in my Apple Notes", "turn on Do Not Disturb for an hour" and "AirDrop this". He asks before a shortcut's first run.
 
-He asks before he sends, signs or changes anything, as before. The new things were tested without a real iPhone, real calls or a real WhatsApp account, so
+He asks before he sends or changes anything, as before. The new things were tested without a real Mac, real Outlook or real Word, so
 watch him the first time, and tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.

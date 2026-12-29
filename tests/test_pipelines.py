@@ -221,7 +221,7 @@ def test_a_failing_pipeline_is_planned_afresh_and_repaired(tmp_path):
 
 
 def test_a_failed_task_teaches_nothing(tmp_path):
-    brain, _, pipes = make(tmp_path, [plan({"tool": "open", "target": "zoom"})] * 2)
+    brain, _, pipes = make(tmp_path, [plan({"tool": "open", "target": "zoom"})] * 4)  # each time he looks for another way too, and is given the same one
     for _ in range(2):
         say(brain, "get me into my video lesson on this pc")
     assert pipes.items == [] and pipes.watching == {} and pipes.last is None

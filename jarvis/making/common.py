@@ -139,6 +139,20 @@ def plain(text) -> str:
     return re.sub(r"^(?:[-*•]|#{1,6}) +", "", t)
 
 
+LINK = re.compile(r"\[([^\[\]\n]+)\]\((https?://[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\)", re.I)  # [its name](its address)
+
+
+def site(url: str) -> str:
+    """The name of the site an address leads to, as a reader can check it, or "" for one that is made to be misread."""
+    from urllib.parse import urlsplit
+
+    try:
+        host = (urlsplit(url).hostname or "").removeprefix("www.")
+        return host if "@" not in urlsplit(url).netloc and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host) and "xn--" not in host else ""
+    except ValueError:
+        return ""
+
+
 def clean(text) -> str:
     """Without the characters a file of this kind can't hold."""
     return "".join(c for c in str(text or "") if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cs") and c not in "\ufffe\uffff")

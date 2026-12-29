@@ -153,6 +153,32 @@ def test_an_old_question_or_another_one_is_no_yes(tmp_path):
     assert until(lambda: codex.allowed) and codex.allowed == [(False, "")]
 
 
+def test_a_yes_to_another_question_lets_nothing_through(tmp_path):
+    p = plugins(tmp_path)
+    row = {"request": "x", "name": "mine:Gmail", "asked": datetime.now().isoformat(), "tries": 1, "about": [], "this": "", "details": "", "files": [], "state": "asking"}
+    other, permit = {**row, "question": "Shall I use the new list?", "told": True}, {**row, "question": "Gmail wants to send. Shall I let it?", "permit": True, "told": False}
+    p.jobs = [other, permit]
+    p._asked, p._go = (other, time.monotonic()), lambda: None
+    assert not p.asking_leave() and not p.agrees("yes")
+    assert "pass that on" in p.answers("yes") and p._reply is None and other["answer"] == "yes"
+    p._asked = (permit, time.monotonic())
+    assert p.agrees("yes") and p.answers("yes") == "Very good, sir." and p._reply == (True, "")
+
+
+def test_a_permission_that_was_never_said_aloud_is_not_given(tmp_path):
+    p = plugins(tmp_path)
+    permit = {"request": "x", "name": "mine:Gmail", "asked": datetime.now().isoformat(), "tries": 1, "about": [], "this": "", "details": "", "files": [], "state": "asking",
+              "question": "Gmail wants to send. Shall I let it?", "permit": True, "told": False}
+    p.jobs = [permit]
+    assert p.handle("tell the plugin yes") is None and "waiting for an answer" in p.answer("yes") and p._reply is None
+    p.announce = lambda text, card=None: False  # a game or a shared screen: it is kept back
+    p.tell()
+    assert permit["told"] and not p.asking_leave() and p.answers("yes") is None and p._reply is None
+    permit["told"], p.announce = False, lambda text, card=None: True
+    p.tell()
+    assert p.asking_leave() and p.answers("yes") == "Very good, sir." and p._reply == (True, "")
+
+
 def test_a_question_left_when_jarvis_closed(tmp_path):
     (tmp_path / "plugins.json").write_text(json.dumps([{"request": "x", "name": "mine:Gmail", "state": "asking", "permit": True, "question": "?", "asked": datetime.now().isoformat(), "tries": 1,
                                                         "told": True, "about": [], "this": ""}]))

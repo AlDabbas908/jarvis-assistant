@@ -12,13 +12,14 @@ from pathlib import Path
 
 from ..hud.blocks import chart as _chart
 from ..hud.blocks import runs
-from .common import BODY, HEAD, Look, clean, lines, look, number, plain, right_to_left, width
+from .common import BODY, HEAD, LINK, Look, clean, lines, look, number, plain, right_to_left, site, width
 
 PAPER = {"A4": (21.0, 29.7), "Letter": (21.59, 27.94)}  # centimetres
 SIDE, TOP = 2.3, 2.2
 _RULE = re.compile(r"\s*\|?\s*:?-{2,}")
 _ITEM = re.compile(r"(\s*)([-*•]|\d+[.)])\s+(.*)")
 _CITED = re.compile(r"\[(\d{1,2})((?:, ?\d{1,2})*)\]")
+_MARKED = re.compile(rf"{_CITED.pattern}|\ue000(?P<link>\d+)\ue001")
 
 
 def parse(text: str, as_typed: bool = False) -> list[dict]:
@@ -78,11 +79,11 @@ def parse(text: str, as_typed: bool = False) -> list[dict]:
 class _Paper:
     """One document on its way."""
 
-    def __init__(self, colours: Look, rtl: bool, paper: str, sources: list):
+    def __init__(self, colours: Look, rtl: bool, paper: str, sources: list, links: dict | None = None):
         from docx import Document
         from docx.shared import Cm
 
-        self.doc, self.c, self.rtl, self.sources = Document(), colours, rtl, sources
+        self.doc, self.c, self.rtl, self.sources, self.links = Document(), colours, rtl, sources, links or {}
         s = self.doc.sections[0]
         s.page_width, s.page_height = (Cm(x) for x in PAPER.get(paper, PAPER["A4"]))
         s.left_margin = s.right_margin = Cm(SIDE)
@@ -161,9 +162,25 @@ class _Paper:
     def fill(self, p, text: str, bold: bool = False, colour: str = ""):
         from docx.oxml import OxmlElement
 
-        for piece, how in runs(clean(text)):
+        kept: list[tuple[str, str]] = []  # the links in it: (name, address)
+
+        def put_by(m):
+            if m[2] not in self.links or not site(m[2]):
+                return m[0]  # its name alone is left of it below
+            kept.append((plain(m[1]), m[2]))
+            return f"\ue000{len(kept) - 1}\ue001"
+        text = LINK.sub(put_by, re.sub("[\ue000\ue001]", "", clean(text)))
+        for piece, how in runs(text):
             at = 0
-            for m in _CITED.finditer(piece) if how != "c" else ():
+            for m in _MARKED.finditer(piece) if how != "c" else ():
+                if m["link"]:
+                    self._run(p, piece[at:m.start()], how, bold, colour)
+                    name, url = kept[int(m["link"])]
+                    self._link(p, name, url=url, colour=colour, bold=bold or how == "b")
+                    if self.links[url] and site(url) not in name.lower():
+                        self._run(p, f" ({site(url)})", "", bold, colour)
+                    at = m.end()
+                    continue
                 numbers = [int(n) for n in re.findall(r"\d+", m[0])]
                 if any(n < 1 or n > len(self.sources) for n in numbers):
                     continue
@@ -190,7 +207,7 @@ class _Paper:
         if colour:
             r.font.color.rgb = RGBColor.from_string(colour)
 
-    def _link(self, p, text: str, *, url: str = "", anchor: str = "", raised: bool = False):
+    def _link(self, p, text: str, *, url: str = "", anchor: str = "", raised: bool = False, colour: str = "", bold: bool = False):
         from docx.opc.constants import RELATIONSHIP_TYPE as RT
         from docx.oxml import OxmlElement
         from docx.oxml.ns import qn
@@ -202,8 +219,8 @@ class _Paper:
         else:
             h.set(qn("w:anchor"), anchor)
         r = p.add_run(text)
-        r.font.color.rgb = RGBColor.from_string(self.c.accent)
-        r.font.superscript = True if raised else None
+        r.font.color.rgb = RGBColor.from_string(colour or self.c.accent)
+        r.font.superscript, r.bold = True if raised else None, True if bold else None
         h.append(r._r)
         p._p.append(h)
 
@@ -322,7 +339,7 @@ class _Paper:
                     p.paragraph_format.left_indent = Cm(0.35)
                 if figures[n]:
                     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                for r in p.runs:
+                for r in [*p.runs, *(r for h in p.hyperlinks for r in h.runs)]:
                     r.font.size = Pt(size)
                 if y == 0:
                     self._shade(cell._tc.get_or_add_tcPr(), c.deep)
@@ -331,7 +348,7 @@ class _Paper:
     def _widths(self, head, rows, size, figures) -> list[float]:
         """Centimetres for each column: enough for its longest word, and the rest shared by how much each has to say."""
         cm = size / 28.35
-        said = lambda x: re.sub(r"\*\*|`", "", x)
+        said = lambda x: re.sub(r"\*\*|`", "", LINK.sub(lambda m: m[1] + (f" ({site(m[2])})" if self.links.get(m[2]) and site(m[2]) not in m[1].lower() else ""), x))
         need = [max([width(w, cm, BODY, True) for x in [head[n], *(r[n] for r in rows)] for w in said(x).split()] or [0]) + (0.8 if n and figures[n - 1] and not figures[n] else 0.42) for n in range(len(head))]
         whole = [max([width(said(x), cm, BODY, y == 0) for y, x in enumerate([head[n], *(r[n] for r in rows)])] or [0]) + (0.8 if n and figures[n - 1] and not figures[n] else 0.42) for n in range(len(head))]
         if sum(whole) <= self.room:
@@ -459,15 +476,16 @@ def pages(made: dict) -> float:
     return high / ((PAPER["A4"][1] - 2 * TOP) / 2.54 * 72)
 
 
-def build(made: dict, to: Path, *, sources=(), colours: str = "", paper: str = "A4", today: date | None = None) -> dict:
-    """Write the document. made: {"title", "subtitle", "short", "body", "letter"}. Returns {"words": how many}."""
+def build(made: dict, to: Path, *, sources=(), links=None, colours: str = "", paper: str = "A4", today: date | None = None) -> dict:
+    """Write the document. made: {"title", "subtitle", "short", "body", "letter"}. Returns {"words": how many}.
+    links: the addresses that may be opened from its words, each with whether its site is to be shown beside it. Of any other link the name alone is left."""
     sources = [s for s in sources if s.get("title")]
     letter = bool(made.get("letter"))  # its title is the file's name, and not on the page
     blocks = parse(made["body"], letter)
     title = clean(made["title"]).strip()
     if blocks and blocks[0]["t"] == "h" and blocks[0]["text"].lower() == title.lower():
         blocks = blocks[1:]
-    p = _Paper(look(colours), right_to_left(f"{title} {made['body']}"), paper, sources)
+    p = _Paper(look(colours), right_to_left(f"{title} {made['body']}"), paper, sources, links)
     if not letter:
         p.title(title, clean(made.get("subtitle", "")).strip())
     if not letter and made.get("short", "").strip():

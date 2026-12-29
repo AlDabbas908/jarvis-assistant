@@ -1,6 +1,7 @@
 """Find objects and places in Pictures. Only the local worker sees the search words."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 import time
 import multiprocessing
@@ -14,11 +15,20 @@ from .rewind_eyes import pictures_folder
 
 ASK = (f"Download TinyCLIP from Hugging Face (about {photo_model.MB} MB) and index your Pictures folder on this computer? "
        "Your photos and searches stay here. I'll leave out screenshots and never identify people.")
+ASK_SHOTS = (f"Download TinyCLIP if needed (about {photo_model.MB} MB) and index the pictures in your screenshots here? "
+             "I'll use Pictures and the system screenshot folder. Nothing is sent or moved.")
 HERE = "Ask me on this computer, with screen sharing off."
 FAIL = "I couldn't open the local photo index. Check the computer's Pictures folder and free space."
-FIND = re.compile(r"(?:(?:find|search for|look for)(?: me)? (?:the|my) (?:photos?|pictures?)|"
-                  r"(?:search )?my (?:photos?|pictures?)|photos) (?:of|with|for) (.+)")
-WHEN = re.compile(r" (?:from |in )?(last|this) (summer|spring|autumn|fall|winter|year)$")
+MONTHS = "january february march april may june july august september october november december".split()
+WHEN = re.compile(r"(?:^| )(?:(?:from|in|during) )?(?:(last|this) (summer|spring|autumn|fall|winter|year)|("
+                  + "|".join(MONTHS) + r")(?: ((?:19|20)\d\d))?|((?:19|20)\d\d))$")
+FIND = re.compile(
+    r"(?:(?:find|search for|look for|get|pull up|bring up)(?: me)? (?:the|my|that|those) |"
+    r"(?:search (?:through )?)?my |show (?:me )?my (?=pictures?)|(?P<bare>))"
+    r"(?P<kind>pictures?|photos?|pics?|photographs?|images?|screen ?shots) "
+    r"(?:(?:that )?i (?:took|saved) )?(?P<link>of|with|showing|for|from|in|taken in|taken at|taken|at) (?P<what>.+)")
+ONE = re.compile(r"(?:(?:find|show|get|pull up)(?: me)? )?(?:the|that) one with (.+)")
+IN_MINE = re.compile(r"(?:find|look for|search for)(?: me)? (.+?) in my (photos|pictures|screenshots)")
 PERSON = re.compile(r"\b(?:me|myself|us|him|her|friends?|faces?|people|persons?|family|man|woman|boy|girl|child|kids?|"
                     r"recognize|recognise|identify|who|named|looks? like|mum|mom|dad|sister|brother|selfies?)\b")
 
@@ -42,6 +52,10 @@ swimming sailing walking running jumping playing flying surfing skiing kayak can
 soccer tennis padel basketball cricket volleyball stadium field pitch court ball racket net goal medal trophy sport
 food dinner lunch breakfast restaurant coffee tea drink cup glass fruit apple banana orange strawberry pizza burger
 pasta salad bread sushi chocolate cake dessert candle birthday wedding party gift christmas concert stage festival
+science project experiment laboratory lab chemistry physics biology fair model poster display board presentation
+school classroom homework robot robotics rocket volcano circuit wire battery magnet microscope telescope solar system
+diagram chart map graph screen game code website timetable schedule recipe menu receipt ticket document whiteboard
+lighthouse pineapple flowerpot skyscraper backpack notebook playground museum aquarium trip holiday graduation
 guitar piano violin drum camera phone computer laptop watch dress shoe hat bag umbrella flag art painting drawing
 """.split())
 DETAILS = set("""the a an with and of next to by from in on at near over under behind beside around through during
@@ -57,28 +71,73 @@ def scene(subject):
     return " ".join(w for w in words if w in things or w in DETAILS)
 
 
-def request(text, today=None):
-    words = re.sub(r"^(?:(?:please|can you|could you) )+| please$", "", normalize(text))
-    m = FIND.fullmatch(words)
-    if not m or "screenshot" in words or "screen shot" in words:
-        return None
-    subject = m[1]
-    when = WHEN.search(subject)
-    if not when:
-        # Keep ordinary web picture requests and the existing "show me my photos" route.
-        return None if words.startswith("photos ") else (subject, None)
-    today = today or date.today()
-    month = {"spring": 3, "summer": 6, "fall": 9, "autumn": 9, "winter": 12, "year": 1}[when[2]]
-    length = 12 if when[2] == "year" else 3
-    year = today.year
-    if when[1] == "last":
-        # Most recently completed season. Winter can start two calendar years ago.
-        while date(year + (month + length - 1) // 12, (month + length - 1) % 12 + 1, 1) > today:
+def period(when, today):
+    season, month_name, year = when[2], when[3], when[5]
+    if month_name:
+        month = MONTHS.index(month_name) + 1
+        if not when[4]:
+            return index.Filters(month=month)
+        year, length = int(when[4]), 1
+    elif year:
+        year, month, length = int(year), 1, 12
+    else:
+        month = {"spring": 3, "summer": 6, "fall": 9, "autumn": 9, "winter": 12, "year": 1}[season]
+        length = 12 if season == "year" else 3
+        year = today.year
+        if when[1] == "last":
+            # Most recently completed season. Winter can start two calendar years ago.
+            while date(year + (month + length - 1) // 12, (month + length - 1) % 12 + 1, 1) > today:
+                year -= 1
+        elif month == 12 and today.month < 3:
             year -= 1
-    elif month == 12 and today.month < 3:
-        year -= 1
     end = date(year + (month + length - 1) // 12, (month + length - 1) % 12 + 1, 1)
-    return subject[:when.start()], (date(year, month, 1), end)
+    return (date(year, month, 1), end)
+
+
+def request(text, today=None):
+    words = re.sub(r"^(?:(?:please|can you|could you|would you) )+| please$", "", normalize(text))
+    if re.search(r"\b(?:then|and (?:send|share|move|copy|open|delete|post|email|submit|print))\b", words):
+        return None
+    bare = shots = False
+    if m := FIND.fullmatch(words):
+        shots = m["kind"].startswith("screen")
+        bare = m["bare"] is not None
+        subject = (m["link"].removeprefix("taken ") + " " if m["link"] in ("from", "in", "at", "taken in", "taken at") else "") + m["what"]
+    elif m := ONE.fullmatch(words):
+        subject = m[1]
+    elif m := IN_MINE.fullmatch(words):
+        subject, shots = m[1], m[2] == "screenshots"
+    else:
+        return None
+    if re.search(r"\bscreen ?shots?\b", subject):
+        return None
+    dates = place = None
+    # Both orders, e.g. "from May in Aqaba" and "in Aqaba last summer".
+    for _ in range(2):
+        if not dates and (when := WHEN.search(subject)):
+            dates = period(when, today or date.today())
+            subject = subject[:when.start()]
+        elif not place and (where := re.search(r"(?:^| )(?:in|from|at|near) ((?:(?!(?:in|from|at|near) )[\w ])+)$", subject)):
+            from .globe import find
+            town = find(where[1])
+            if not town or town["kind"] == "country" or scene(where[1]):
+                break
+            place = (where[1], town["lat"], town["lon"])
+            subject = subject[:where.start()]
+        else:
+            break
+    if bare and not (shots or dates or place):
+        return None  # "pictures of Petra" is still for the web
+    subject = re.sub(r"^(?:from |in |at |with |of |the one with |the ones with )+", "", subject)
+    if subject and not place and not scene(subject) and not PERSON.search(subject):
+        from .globe import find
+        town = find(subject)
+        if town and town["kind"] != "country":
+            place = (subject, town["lat"], town["lon"])
+            subject = ""
+    if shots or place:
+        dates = replace(index.filters(dates), shots=shots, place=place)
+    return subject, dates
 
 
 SEARCH_SECONDS = 3600
@@ -115,6 +174,7 @@ class PhotoFinder:
         self.lock = threading.Lock()
         self.process = None
         self.generation = 0
+        self.query = self.card = self.before = None
         self.ready = lambda finish: finish()
 
     def _here(self):
@@ -122,10 +182,24 @@ class PhotoFinder:
         return guard._here() and not guard.covered() and not (self.brain.actions and self.brain.actions._locked())
 
     def handle(self, text):
-        query = request(text)
-        if not query:
-            return None
         b = self.brain
+        query = request(text)
+        words = normalize(text)
+        if not query:
+            if not self.card or not self.query or not b.pictures or b.pictures.showing() is not self.card:
+                return None
+            if b.actions and b.actions.awaiting():
+                return None
+            subject, previous = self.query
+            scope = index.filters(previous)
+            if words in ("more", "show me more", "not those", "more please"):
+                if not self.before:
+                    return "There are no more close matches." if self._here() else HERE
+                query = subject, replace(scope, before=self.before)
+            elif (m := re.fullmatch(r"only (?:from|in) (\w+)", words)) and m[1] in MONTHS:
+                query = subject, replace(scope, month=MONTHS.index(m[1]) + 1, before=None)
+            else:
+                return None
         if b.pipelines and (b.pipelines.match(text) or b.pipelines.teaching(text)):
             return None
         if not self._here():
@@ -135,7 +209,12 @@ class PhotoFinder:
         b.actions.moved_on()
         b.actions.trace = []
         b.files.moved_on()
-        if not (what := scene(query[0])):
+        settings = b.cfg.raw.get("pictures") or {}
+        scope = index.filters(query[1])
+        if not settings.get("local_search", True) or scope.shots and not settings.get("visual_screenshots", True):
+            return "That local picture search is switched off."
+        what = scene(query[0])
+        if not what and (query[0] or not (scope.period or scope.month or scope.place)):
             return "Try describing something in the scene, like a beach or a dog. I can't recognise people."
         query = (what, query[1])
         if not self.brain.pictures or not self.brain.stage:
@@ -143,13 +222,15 @@ class PhotoFinder:
         try:
             if self.folder.exists():
                 index.check_folder(self.folder)
-                if (self.folder / "approved").read_text("ascii") == photo_model.REVISION:
+                if (self.folder / ("screens-approved" if scope.shots else "approved")).read_text("ascii") == photo_model.REVISION:
                     return self.start(query)
         except FileNotFoundError:
             pass
         except (OSError, ValueError, version_fs.Unsafe):
             return FAIL
-        return self.brain.screenshots._ask(ASK, lambda: self.start(query, approve=True))
+        generation = self.generation
+        return b.screenshots._ask(ASK_SHOTS if scope.shots else ASK,
+                                  lambda: self.start(query, approve=True) if generation == self.generation else "Ask me again.")
 
     def start(self, query, approve=False):
         with self.lock:
@@ -162,7 +243,7 @@ class PhotoFinder:
                 if approve:
                     self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
                 index.check_folder(self.folder)
-                marker = self.folder / "approved"
+                marker = self.folder / ("screens-approved" if index.filters(query[1]).shots else "approved")
                 if approve:
                     marker.write_text(photo_model.REVISION, encoding="ascii")
                 if marker.read_text("ascii") != photo_model.REVISION:
@@ -181,6 +262,7 @@ class PhotoFinder:
                 finally:
                     tx.close()
                 self.process = job
+                self.query, self.card, self.before = query, None, None
                 self.generation += 1
                 threading.Thread(target=self.watch, args=(job, flag, rx, self.generation), daemon=True).start()
             except (OSError, RuntimeError, ValueError, version_fs.Unsafe):
@@ -226,12 +308,21 @@ class PhotoFinder:
             if error:
                 return error
             if not photos:
+                if self.query and index.filters(self.query[1]).shots:
+                    return "None of your screenshots came close."
                 return "None of your photos came close."
             items = [Picture("", f"Photo {i}", data=data, size=size) for i, (data, size) in enumerate(photos, 1)]
-            self.brain.pictures._put_up(Up("Your photos", "pictures", items, local=True))
+            shots = self.query and index.filters(self.query[1]).shots
+            self.card = Up("Your screenshots" if shots else "Your photos", "pictures", items, local=True)
+            self.before = getattr(photos, "before", None)
+            self.brain.pictures._put_up(self.card)
+            if getattr(photos, "unsure", False):
+                n = len(items)
+                return "This might be it." if n == 1 else "These two might be it." if n == 2 else f"These {n} might be it."
             return "Here are the closest matches." if len(items) > 1 else "Here's the closest match."
 
     def _cancel(self):
+        self.query = self.card = self.before = None
         self.generation += 1
         if job := self.process:
             stop_worker(job)

@@ -937,7 +937,12 @@ class OtherComputer:
             raise CantDo(f"I can't pass that on to another computer, {self.user}.")
         self.card = None
         text = tidy(text)
-        return self._go(parse(text, self.shared.mac, True) or Want("ask", text))
+        want = parse(text, self.shared.mac, True) or Want("ask", text)
+        from .mac.apple_apps import parse as apple_request
+
+        if want.kind == "ask" and apple_request(want.text):
+            raise CantDo("Ask me for that Mac feature directly.")  # pass_on takes a model's words
+        return self._go(want)
 
     def come(self, talk: list, card: dict | None, there) -> str:
         """Go on with this conversation there (follow.py), and what to say. there() is called once he is, which may be later. Raises what ready() does."""
@@ -967,8 +972,13 @@ class OtherComputer:
         return re.sub(r"\b(the|this|your|my) PC\b", r"\1 Windows PC", said, flags=re.I) if self.shared.mac else said
 
     def _ask(self, want: Want, answers: str = "", *, apple=False) -> str:
+        from .mac.apple_apps import parse as for_its_apps
+
+        # However it was worded here, what goes there may run a shortcut or change its notes: only the user, at this computer, asks for that.
+        its_apps = bool(for_its_apps(want.text))
+        apple = apple or its_apps
         origin = self.text_source()
-        if apple and not origin:
+        if apple and not origin or its_apps and origin != "here":
             return "Please ask again with the computer unlocked."
 
         def telling(done: dict) -> str:

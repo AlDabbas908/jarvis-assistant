@@ -33,9 +33,9 @@ def stamp(st):
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, changed]
 
 
-def sensitive_text(path):
+def sensitive_text(path, also=()):
     # A password export may have an innocent name. Check plain text without keeping it in memory.
-    if path.suffix.lower() not in (".txt", ".md", ".csv", ".tsv", ".rtf", ".html", ".htm", ".key"):
+    if path.suffix.lower() not in (".txt", ".md", ".csv", ".tsv", ".rtf", ".html", ".htm", ".key", *also):
         return False
     with path.open("rb") as f:
         tail = ""

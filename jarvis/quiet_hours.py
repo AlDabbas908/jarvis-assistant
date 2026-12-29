@@ -1,4 +1,4 @@
-"""Windows' own Do Not Disturb, switched on and off for screen_share.py.
+"""Windows Do Not Disturb and, on the Mac, the user’s two Set Focus shortcuts.
 
 Windows gives programs no documented way to do this. What its Settings page uses is an object of its own (IQuietHoursSettings), and which
 of its functions is which is known only from others having looked: gist.github.com/riverar/085d98ffb1343e92225a10817109b2e3. So:
@@ -11,6 +11,8 @@ from __future__ import annotations
 import ctypes
 import subprocess
 import sys
+import threading
+from datetime import datetime, timedelta
 
 OFF, PRIORITY, ALARMS = (f"Microsoft.QuietHoursProfile.{name}" for name in ("Unrestricted", "PriorityOnly", "AlarmsOnly"))
 PROFILES = (OFF, PRIORITY, ALARMS)
@@ -77,6 +79,118 @@ class QuietHours:
     def set(self, profile: str) -> str:
         """Choose one. What is on afterwards, "" if that can't be told."""
         return self._ask(profile) if profile in PROFILES else ""
+
+
+class MacFocus:
+    """Only the user's own Set Focus shortcuts can do this. No API tells us the previous Focus."""
+    def __init__(self, shortcuts, config, direct):
+        self.shortcuts, self.direct = shortcuts, direct
+        self.on = config.get("focus_on") or "Jarvis Focus On"
+        self.off = config.get("focus_off") or "Jarvis Focus Off"
+        self._lock = threading.Lock()
+        self._automatic = {}  # reason -> the original input, including any end time
+
+    def _setup(self, stage):
+        from .mac import osa
+
+        steps = (f"1. Make a Study Focus in Settings and two shortcuts named “{self.on}” and “{self.off}”.\n"
+                 f"2. In “{self.on}”, Get Text from Shortcut Input. Split Text by New Lines. Get the first and last items.\n"
+                 "3. If the first is Study, use Set Focus for Study. Otherwise use Do Not Disturb. In each branch, if the last item is manual, "
+                 "turn it on until turned off. Otherwise get the date from the last item and turn it on until that time.\n"
+                 f"4. In “{self.off}”, use Set Focus to turn Study off and Do Not Disturb off.\n"
+                 "5. Ask me to turn Focus on and then off to approve each shortcut.")
+        osa('tell application "Shortcuts" to activate')
+        if stage:
+            stage.put_up("Set up Focus in Shortcuts", steps)
+            return f"I opened Shortcuts. The steps for “{self.on}” and “{self.off}” are on your display."
+        return steps
+
+    def _named(self):
+        items = self.shortcuts.items()
+
+        def one(name):
+            matches = [s for s in items if s.name.casefold() == name.casefold()]
+            return matches[0] if len(matches) == 1 else None
+        return one(self.on), one(self.off)
+
+    @staticmethod
+    def _input(mode, length):
+        from .actions.pc import ActionError
+
+        if mode == "off":
+            return ""
+        if length is not None and not timedelta(minutes=1) <= length <= timedelta(days=1):
+            raise ActionError("Choose a Focus time between a minute and a day.")
+        until = (datetime.now() + length).isoformat(timespec="seconds") if length else "manual"
+        return f"{mode}\n{until}"
+
+    def request(self, mode, length, ask, stage):
+        from .reminders import say_length
+
+        on, off = self._named()
+        if not on or not off or on == off:
+            return self._setup(stage)
+
+        def finished(_):
+            self._automatic.clear()  # ending a workspace later mustn't undo this new choice
+            if mode == "off":
+                return "The Focus Off shortcut finished."
+            name = "Study Focus" if mode == "Study" else mode
+            return f"{name} is on" + (f" for {say_length(length)}." if length else ".")
+        return self.shortcuts.request(off if mode == "off" else on, ask, self._input(mode, length), focus=True, finished=finished)
+
+    def start(self, why, length=None):
+        """No setup or new permissions in the middle of sharing or arranging windows."""
+        from .actions.pc import ActionError
+
+        if not self.direct() or not self.shortcuts.file.exists():
+            return False
+        with self._lock:
+            try:
+                on, off = self._named()
+                if not on or not off or on == off or not all(map(self.shortcuts.approved, (on, off))):
+                    return False
+                if why == "study" and "sharing" in self._automatic:
+                    return False  # keep Do Not Disturb while others can see the screen
+                mode = "Study" if why == "study" else "Do Not Disturb"
+                value = self._input(mode, length)
+                self.shortcuts.checked(on, value, focus=True)
+                self._automatic[why] = value
+                return True
+            except (ActionError, OSError):
+                return False
+
+    def stop(self, why):
+        from .actions.pc import ActionError
+
+        with self._lock:
+            if why not in self._automatic:
+                return True
+            if not self.direct():
+                return False
+
+            previous = self._automatic.pop(why)
+            if "sharing" in self._automatic:
+                return True
+
+            def ended(value):
+                until = value.splitlines()[-1]
+                return until != "manual" and datetime.fromisoformat(until) <= datetime.now()
+
+            if "study" in self._automatic and ended(self._automatic["study"]):
+                self._automatic.pop("study")  # it ended while the screen was shared
+            if why == "study" and ended(previous):
+                return True  # macOS already ended it
+            try:
+                on, off = self._named()
+                value = self._automatic.get("study", "")
+                item = on if value else off
+                if not item or on == off:
+                    return False
+                self.shortcuts.checked(item, value, focus=True)
+                return True
+            except (ActionError, OSError):
+                return False
 
 
 if __name__ == "__main__":

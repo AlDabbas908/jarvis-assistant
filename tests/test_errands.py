@@ -14,7 +14,7 @@ from test_actions import runner
 from jarvis.actions.pc import ActionError, NotSent, WhichOne
 from jarvis.claude_backend import ClaudeCode, ClaudeError
 from jarvis.errand_door import Door, looks_only, may
-from jarvis.errands import Errands, alone
+from jarvis.errands import Errands, _stamp, alone
 
 RACKETS = {"title": "the racket table", "say": "I'll compare the three best rackets, make a table and email it to Dad.",
            "parts": [{"what": "Find three rackets", "check": "three with prices"}, {"what": "Make a table", "check": "the file opens"}, {"what": "Email it to Dad", "check": "it has gone"}],
@@ -147,7 +147,7 @@ def errands(tmp_path, claude, plan=RACKETS, clock=None, mail=None, **kw):
         return json.dumps(plan)
     e = Errands(claude, planned, hands, folder=tmp_path / "errands", path=tmp_path / "errands.json", now=clock or Clock(), home=tmp_path, **kw)
     e.online, e.prompts, e.said = lambda: True, prompts, []
-    e.announce = lambda text, card=None: e.said.append(text)
+    e.announce = lambda text, card=None, final=None: e.said.append(said) if (said := final() if final else text) else False
     hands.errands = e
     return e
 
@@ -207,6 +207,67 @@ def test_a_waiting_message_takes_priority_until_it_expires(tmp_path):
     e.runner.pending.expires = 0
     assert "The email to Dad" in e.waiting_for_yes()
     assert not e.runner.outlook.sent
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_a_whatsapp_from_a_job_waits_for_a_yes(tmp_path, answer):
+    from test_messages import Contacts, FakeNotes, FakeWhatsApp, Messages
+
+    def go(t, prompt):
+        go.said = t("send", kind="whatsapp", to="Omar", text="Get the Head, it is the best of the three.")
+        return all_done(t, prompt)
+    (tmp_path / "contacts.md").write_text("- Omar: +962790000001\n", encoding="utf-8")
+    e, wa = errands(tmp_path, Claude(go, ok(1, 2, 3)), {**RACKETS, "sends": [{"kind": "whatsapp", "to": "Omar", "what": "which one"}]}), FakeWhatsApp("sent")
+    e.runner.messages = Messages(e.runner, Contacts(tmp_path / "contacts.md", FakeNotes(), "962"), wa)
+    kind, said = e.act("start", "find rackets and whatsapp Omar which one")
+    assert kind == "ask" and "Omar" in said
+    e.runner.answer_pending("no")  # not without seeing it first
+    wait(e)
+    assert not wa.sent and "once the user says yes" in go.said
+    e.tell()
+    assert "Omar" in e.said[0] and "Get the Head" in e.said[0] and e.said[0].endswith("?") and not wa.sent
+    e.runner.answer_pending(answer)
+    assert len(wa.sent) == (answer == "yes") and e.jobs[0]["tray"][0]["state"] == ("sent" if answer == "yes" else "left")
+
+
+def test_an_earlier_try_at_a_file_is_put_away_and_nothing_else_is(tmp_path):
+    made, theirs = tmp_path / "Made for you", tmp_path / "essay.docx"
+    made.mkdir()
+    theirs.write_text("mine")
+
+    def make(request, kind, files, web, on_start):
+        f = made / f"{request}.docx"
+        f.write_text(request)
+        return {"files": [str(f)], "say": "Made.", "missing": []}
+
+    def uses(t, prompt):
+        t("make_file", request="one", kind="document")
+        t("make_file", request="two", kind="document", instead_of=str(made / "one.docx"))
+        t("make_file", request="three", kind="document", instead_of=str(theirs))  # not made here
+        (made / "three.docx").write_text("they have changed it")
+        t("make_file", request="four", kind="document", instead_of=str(made / "three.docx"))
+        t("send", kind="email", to="dad", subject="x", text="x", files=[str(made / "four.docx")])
+        t("make_file", request="five", kind="document", instead_of=str(made / "four.docx"))  # it goes with a message
+        return all_done(t, prompt)
+    e = errands(tmp_path, Claude(uses, ok(1, 2, 3)), {**RACKETS, "sends": []})
+    e.brain = SimpleNamespace(maker=SimpleNamespace(make=make))
+    e.act("start", "rackets")
+    job = wait(e)
+    assert sorted(f.name for f in made.iterdir()) == ["five.docx", "four.docx", "three.docx", "two.docx"] and theirs.read_text() == "mine"
+    assert (Path(job["folder"]) / "earlier tries/one.docx").read_text() == "one" and str(made / "one.docx") not in job["files"]
+
+
+def test_a_file_that_already_went_is_not_put_away(tmp_path):
+    f = tmp_path / "table.docx"
+    f.write_text("x")
+    e = errands(tmp_path, Claude())
+    job = e.made("rackets", RACKETS)
+    job.update(made={str(f): _stamp(f)}, folder=str(tmp_path), sent=[{"kind": "email", "name": "Dad", "files": ["table.docx"]}])  # only the name is kept of what went
+    e._put_away(job, str(f), [])
+    assert f.exists()
+    job["sent"] = []
+    e._put_away(job, str(f), [])
+    assert not f.exists()
 
 
 def test_what_he_is_not_told_he_decides_and_starts_anyway(tmp_path):
@@ -696,6 +757,21 @@ def test_a_question_nobody_answers_does_not_hold_up_the_rest(tmp_path):
     assert wait(e)["state"] == "done"
     e.tell()
     assert "Left for you" in e.said[-1] and "Is 95 dinars too much?" in e.said[-1]
+
+
+def test_a_second_question_waits_for_the_answer_to_the_first(tmp_path):
+    e = errands(tmp_path, Claude())
+    for title in ("the rackets", "the trip"):
+        e.jobs.append(e.made(title, {**RACKETS, "title": title}))
+        e.jobs[-1].update(state="asking", questions=[{"id": title, "q": f"Which colour for {title}?", "a": None, "at": e.now().isoformat()}])
+    e._go = lambda: None
+    e.tell(), e.tell()
+    assert len(e.said) == 1 and "for the rackets?" in e.said[0]
+    assert "go on with that" in e.answers("Blue")
+    e.tell()
+    assert e.said[1].endswith("Which colour for the trip?") and [j["questions"][0]["a"] for j in e.jobs] == ["Blue", None]
+    e.answers("Red")
+    assert [j["questions"][0]["a"] for j in e.jobs] == ["Blue", "Red"]
 
 
 # ---------- by voice ----------

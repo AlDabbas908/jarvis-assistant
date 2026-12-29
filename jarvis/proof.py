@@ -50,7 +50,8 @@ def messages_clear(job):
 
 
 def complete(job):
-    return bool(job["parts"]) and all(checked(p) for p in job["parts"]) and messages_clear(job)
+    wanted = [p for p in job["parts"] if p["state"] != "skipped"]
+    return bool(wanted) and all(checked(p) for p in wanted) and messages_clear(job)
 
 
 def part(p, over):
@@ -61,6 +62,8 @@ def part(p, over):
         return row(p["what"], "Unchecked", "No check came back." if over else "Waiting for a check.")
     if p["state"] == "waiting":
         return row(p["what"], "Needs you", p.get("note") or "Waiting for an answer.")
+    if p["state"] == "skipped":
+        return row(p["what"], "Skipped", p.get("note"))
     if p["state"] == "stuck" or over:
         return row(p["what"], "Not done", p.get("note") or "The job stopped before this step.")
     return row(p["what"], "In progress" if p["state"] == "doing" else "Not started")

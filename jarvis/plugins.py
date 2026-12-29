@@ -144,7 +144,15 @@ class Plugins(Skills):
 
     def asking_leave(self) -> bool:
         """Whether "Shall I let it?" has just been asked."""
-        return bool(self._permit()) and self._just_asked()
+        with self._lock:
+            return self._just_asked() and bool(self._asked[0].get("permit"))
+
+    def _waiting(self) -> dict | None:
+        """A yes only lets something through once the question about it has been said, whatever else it may be meant for."""
+        asked = self._asked and self._asked[0]
+        if asked and asked["state"] == "asking":
+            return asked
+        return next((j for j in self.jobs if j["state"] == "asking" and not j.get("permit")), None)
 
     def agrees(self, text: str) -> bool:
         """Whether `text` is a yes to it, however much like goodbye: "that's fine"."""
@@ -178,7 +186,10 @@ class Plugins(Skills):
         while time.monotonic() < until and not self._closing and self._reply is None and job in self.jobs:
             time.sleep(0.1)
         with self._lock:
-            reply, self._reply, self._asked = self._reply or (False, ""), None, None
+            reply, self._reply = self._reply or (False, ""), None
+            if self._asked and self._asked[0] is job:
+                self._asked = None
+            self._ask_rest(job)
             if job in self.jobs:
                 job.update(state="running", permit=False, question="", details="")
                 self._save()
@@ -189,7 +200,8 @@ class Plugins(Skills):
 
     def answer(self, text: str) -> str:
         with self._lock:
-            if not self._permit():
+            job = self._permit()
+            if not job or self._waiting() is not job:  # a yes to another question lets nothing through
                 return super().answer(text)
             said = sk._tidy(text)
             m = self.SAYS.ANSWER.fullmatch(said)

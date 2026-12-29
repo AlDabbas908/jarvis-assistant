@@ -422,6 +422,19 @@ def pictures(page: Page, at) -> tuple[bytes, bytes]:
     return out[0], out[1]
 
 
+def _runs(data: bytes) -> bool:
+    """Whether something in it runs when it is opened. Going to a page is only a place."""
+    from pypdf import PdfReader
+
+    try:
+        root = PdfReader(io.BytesIO(data)).trailer["/Root"]
+        first = root.get("/OpenAction")
+        first = first.get_object() if first is not None else None
+        return "/AA" in root or isinstance(first, dict) and first.get("/S") not in ("/GoTo", None)
+    except Exception:
+        return b"/JavaScript" in data  # it opens here, but pypdf can't read it
+
+
 def opened(data: bytes):
     import pypdfium2 as pdfium
     import pypdfium2.raw as c
@@ -440,6 +453,8 @@ def opened(data: bytes):
             raise CantDo("Somebody has signed it digitally already, and anything I add would break that signature")
     if pdf.get_formtype() == c.FORMTYPE_XFA_FULL:
         raise CantDo("It's a kind of form that only Adobe's own program shows, so I can't see where to sign")
+    if _runs(data) or c.FPDFDoc_GetJavaScriptActionCount(pdf) > 0:
+        raise CantDo("There's a program inside it that can change what it shows, so what I show you may not be what you sign")
     pdf.init_forms()  # before any page: what is filled in shows too
     return pdf
 

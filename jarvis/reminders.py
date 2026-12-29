@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .commands import ONE_MORE
+from .conversation import hidden
 from .personality import normalize
 from .places import PLACE, WORDS, place_of
 from .wake_up import described, film, is_film
@@ -535,7 +536,7 @@ class Reminders:
     def about(self) -> str:
         """What is set, for the planner's prompt, or ""."""
         now = self.now()
-        return "\n".join(f"- {r.kind}: {('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.what) or '(no name)'}, " + (f"{say_length(r.at - now)} left" if r.kind == "timer" else f"{r.at:%A %Y-%m-%dT%H:%M}")
+        return "\n".join(f"- {r.kind}: {('film alarm' if r.kind == 'alarm' and is_film(r.what) else hidden(r.what)) or '(no name)'}, " + (f"{say_length(r.at - now)} left" if r.kind == "timer" else f"{r.at:%A %Y-%m-%dT%H:%M}")
                          + (", the one just set or talked about" if self._newest is r else "") for r in sorted(self._of(""), key=lambda r: r.due)[:20])
 
     def change(self, do: str, which: str, due: str = "", seconds: int = 0, words: str = "") -> str:

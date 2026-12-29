@@ -29,7 +29,7 @@ class WhichOne(ActionError):
 
     def __init__(self, name: str, people: list):
         super().__init__(f"Which {name} do you mean: {' or '.join(f'{who}, at {address}' for address, who in people[:3])}?")
-        self.people = people
+        self.name, self.people = name, people
 
 
 class NotSent(ActionError):

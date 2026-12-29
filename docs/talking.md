@@ -162,9 +162,22 @@ he only learns it if it looks misheard: nobody by that name in your contacts, or
 "No, I said Berson" the next time he changes it. It's kept in `workspace/.jarvis_heard_names.json` on your PC, needs no
 model call, and never changes what you type.
 
+**"What did you hear?"** He says the words he heard and what he did with them, and shows them on his screen. "That's not what I said" does the
+same and asks what you said; the next thing you say is then done in its place. "That's not what I said, I said open Steam" does it in one go. A question he had
+asked because of the wrong words is dropped, so a later "yes" can't send it, and the right words are asked about like any new request: nothing goes
+a second time by itself. If the two sound alike he learns it: a name of something ("Todel" for Toddle) wherever he hears it, ordinary words only when he
+hears that same sentence again. "No, I said open team" the next time he changes it takes it back. What he learned is in `workspace/.jarvis_heard_words.json` on
+your computer and on the page of what he knows about you, never goes to a model by itself, and never changes what you type. `what_heard` in `config.yaml` switches it off.
+
 **His own name wins.** When "Hey Jarvis" sets him listening or cuts him off, he keeps the whole name in the recording, so
 it isn't heard as a name from your notes ("Al-Saleh, morning briefing"). If it still comes out as "Al-Harvis" or "Javis", he knows
 that's him. "Email Mrs Al-Saleh" is still about her.
+
+**"Try it another way."** When something he did on your computer failed, or wasn't what you meant, he plans it again by a road he hasn't taken: the
+website in place of the app, another app, another name for it, and with the mouse only if nothing else is left. He says what he does instead, and after
+three ways he says what he tried and leaves it. When an app, a page or a window won't open he tries one other way by himself. What may already have been
+sent, bought, handed in or deleted is never tried again, and whatever asks you first still does. `another_way` in `config.yaml` switches it off, or only
+the trying by himself.
 
 **HL and SL.** "Chemistry HL" often gets heard as "Chemistry at Shell" or "at Chad". Right after
 a school subject, Jarvis changes those back to HL. Anywhere else, "Shell" stays Shell.

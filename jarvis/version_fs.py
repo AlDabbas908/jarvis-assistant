@@ -127,11 +127,12 @@ def closed(path, *, absent=False):
 
 
 @contextmanager
-def reading(path, expected):
-    """Share for reading only. Even a same-size change or a rename during the read invalidates it."""
+def reading(path, expected, *, editing=False):
+    """Share for reading only unless comparing an open document. Even a same-size change or a rename during the read invalidates it."""
     if mark(path, inside=True) != expected:
         raise Unsafe("The file changed. Please ask me again.")
-    with open(path, "rb", opener=fs.read_fd) as f:
+    opener = (lambda p, flags: fs.read_fd(p, flags, editing=True)) if editing else fs.read_fd
+    with open(path, "rb", opener=opener) as f:
         st = os.fstat(f.fileno())
         if (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) != expected[:4]:
             raise Unsafe("The file changed. Please ask me again.")

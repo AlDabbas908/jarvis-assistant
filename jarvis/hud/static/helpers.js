@@ -32,7 +32,7 @@ const Helpers = (() => {
     b.innerHTML = (key === more ? "" : '<canvas width="144" height="144" aria-hidden="true"></canvas>') +
       '<svg viewBox="-25 -25 50 50" aria-hidden="true"><circle class="rim" r="22" pathLength="100"/><circle class="arc" r="22" pathLength="100" stroke-dasharray="100"/></svg><b></b><span></span>';
     line.innerHTML = '<path/><path pathLength="100"/>';
-    b.onclick = () => selected === key ? close() : open(key);
+    b.onclick = () => selected === key ? close() : choose(key);
     buttons.append(b); threads.append(line);
     const node = { b, line, arc: b.querySelector(".arc"), x: null };
     nodes.set(key, node);
@@ -88,6 +88,14 @@ const Helpers = (() => {
     if (n.words !== words) n.b.querySelector("span").innerHTML = n.words = words;
   }
 
+  /* A longer job has a page of its own. The others have the few lines beside their light. */
+  async function choose(key) {
+    const job = jobs.find((j) => j.id === key);
+    if (job?.kind !== "errand") return open(key);
+    if (DEMO) return demoThread(job);
+    try { if ((await (await post("/api/thread", { id: key, do: "show" })).json()).ok) { if (selected) close(); return; } } catch { /* then the few lines */ }
+    if (jobs.some((j) => j.id === key)) open(key);
+  }
   function anchor() { return nodes.get(selected) || nodes.get(more); }
   function open(key) {
     selected = key; confirming = sending = false;
@@ -118,7 +126,7 @@ const Helpers = (() => {
           const b = document.createElement("button");
           b.type = "button"; b.className = "choice"; b.textContent = item.title;
           const state = document.createElement("small"); state.textContent = called(item) + " · " + states[item.state];
-          b.append(state); b.onclick = () => open(item.id); panel.append(b);
+          b.append(state); b.onclick = () => choose(item.id); panel.append(b);
         }
       } else {
         panel.insertAdjacentHTML("beforeend", '<time></time><p class="detail"></p><small></small><div class="going"></div><p role="alert" hidden></p>');

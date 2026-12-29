@@ -43,6 +43,10 @@ _STOPS = re.compile(r"\b(?:stop|cancel|abort|don't|undo|unsend|un send)\b")
 
 def takes_back(text: str) -> bool:
     """Whether this stops something that is about to go. Not sending is the safe way to be wrong, so this is generous."""
+    from .what_heard import misheard
+
+    if misheard(text):  # "that's not what I said"
+        return True
     t = re.sub(r"[^a-z' ]+", " ", text.lower().replace("’", "'"))
     t = re.sub(r"\s+", " ", t).strip()
     return bool(_FIRST.match(t) or _THAT.search(t) or (_ALONE.fullmatch(t) and _STOPS.search(t)))

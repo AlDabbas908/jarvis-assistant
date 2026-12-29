@@ -184,7 +184,7 @@ Command Space, type "Jarvis" and press Return.
 
 What is different there:
 
-- **Shortcuts** you name are taken as the Mac's: "press Ctrl C" presses Command C.
+- **Keyboard shortcuts** follow the Mac's conventions. "Press Ctrl C" presses Command C.
 - **The calendar** is the one in the Calendar app, with whatever accounts it has.
 - **Spotify** plays, pauses, skips, shuffles and changes its own volume. A song asked for by name goes through Spotify's search box.
 - **Email** is Outlook on the web, read in Jarvis's own Chrome with no window showing. Say
@@ -217,6 +217,50 @@ lasts only for this run. The recorder uses Apple's `screencapture -v` and keeps 
 altogether, set `missed_lines.enabled` or `screen_recording.enabled` to `false` in `config.yaml` and restart.
 
 The Mac code is in `jarvis/mac`. `python tests/live_mac.py` tries it on a real Mac without changing anything.
+
+### Apple apps on the Mac
+
+On macOS 12 and later, these work with either ChatGPT or Claude. They run locally through Terminal. Allow Terminal to control
+Notes or Shortcuts if macOS asks. You can turn the group off with `mac_apple_apps.enabled` in `config.yaml`.
+
+**Shortcuts.** “What shortcuts do I have?” “Run my Homework shortcut.” “Run Make QR code with this link.”
+For the last one, leave the page open on your Mac. Jarvis passes the address as a text file. A returned PNG, JPEG or PDF goes to
+Downloads. If Shortcuts asks for input, answer it on the Mac. Check the app after a timeout before asking again.
+
+Jarvis reads the shortcut's name and asks before its first run. A yes remembers its exact name and identifier on this Mac.
+A rename or replacement needs another yes. Say “Show me what you know about me” to revoke a shortcut’s permission.
+He can't see the actions inside a shortcut or detect edits that keep its name and identifier. **Only approve shortcuts you trust.**
+For any shortcut that sends, buys, deletes or submits, make it ask for confirmation inside Shortcuts each time. Jarvis also asks
+again when the name suggests one of these actions or you're passing a link.
+
+From a linked Windows PC, say “On my Mac, run my Homework shortcut.” Jarvis can also pass these commands on without “on my Mac”.
+The usual link permissions and confirmations apply. “This” refers to what's open, highlighted or selected **on the Mac**.
+Ask directly from an unlocked computer. Scheduled jobs, model suggestions and phone requests can’t run these commands.
+
+**Focus.** Say “Turn on Do Not Disturb”, “Study Focus for an hour” or “Turn my Focus off”. The first time, Jarvis opens
+Shortcuts and shows how to make two shortcuts. You can change their names under `mac_apple_apps` in `config.yaml`.
+
+1. In Settings (System Preferences on older Macs), create a Focus called Study if you don't have one.
+2. Make **Jarvis Focus On**. Use Get Text from Shortcut Input, then Split Text by New Lines. Use Get Item from List twice
+   on the split text to get the first item (Study or Do Not Disturb) and last item (`manual` or a local date and time).
+3. Use If to choose Study or Do Not Disturb from the first item. In each branch, when the last item is `manual`, use
+   Set Focus to turn that Focus on until turned off. Otherwise use Get Dates from Input on the last item, then Set Focus
+   to turn it on until that time. The Mac handles the end time even with Jarvis closed.
+4. Make **Jarvis Focus Off** with Set Focus actions to turn Study and Do Not Disturb off.
+5. Ask Jarvis to turn Do Not Disturb on and off and approve each shortcut. Then study mode can use Study Focus and
+   screen sharing can use Do Not Disturb. Jarvis can check whether a shortcut finished. He can't read or restore an
+   unrelated Focus you had on before. Check Control Centre if you're unsure.
+
+**Apple Notes.** Highlight text and say “Put this in my Apple Notes” to make a new note. “Find my note about padel”
+looks for an unlocked note. Say “Find my Apple note about padel” to specify Apple Notes if you also dictated one to Jarvis.
+“Add this to my Shopping note” reads back the destination and waits for your yes. It adds plain text at the end.
+“Undo that” takes the addition back only while the note is unchanged and Jarvis hasn't restarted. Shared notes, notes with
+attachments and notes too large to undo safely are read-only here. Jarvis leaves locked notes alone and never deletes an Apple note.
+
+**AirDrop.** Select one file in Finder or open it and say “AirDrop this to my phone”. You can also name a file.
+Check the file name and size before saying yes. **You pick the device in Apple's window.** Jarvis can't choose a
+recipient. The same private-file checks as for the paired phone page exclude Jarvis's workspace, sign-ins and password files.
+“Send this to my phone” still uses that page.
 
 ## His icon and his own window
 

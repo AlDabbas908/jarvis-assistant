@@ -904,7 +904,11 @@ class Transcriber:
         """What was said and when: (start, end, text), in seconds, for each piece of it. For someone else's words, so without the names to listen for."""
         return self._or_on_the_cpu(lambda: self._timed(audio))
 
-    def _timed(self, audio: np.ndarray) -> list[tuple[float, float, str]]:
+    def recording(self, audio: np.ndarray) -> list[tuple[float, float, str]]:
+        """Use only the loaded ears. No model reload on errors and no names from the user's notes."""
+        return self._timed(audio, mark_unclear=True)
+
+    def _timed(self, audio: np.ndarray, mark_unclear=False) -> list[tuple[float, float, str]]:
         segments, info = self.model.transcribe(audio, beam_size=1, vad_filter=True, temperature=0.0, max_new_tokens=200)
         segments = list(segments)
         said = [(float(s.start), float(s.end), _CIRCLES.sub(lambda m: m["a"] or m["b"], not_noise(s.text.strip()))) for s in segments if not _unsure(s)]
@@ -914,6 +918,12 @@ class Transcriber:
             arabic = self._in_arabic(audio, " ".join(s[2] for s in said))
             if arabic:
                 return [(0.0, len(audio) / SAMPLE_RATE, arabic)]
+        if mark_unclear:
+            from .subtitle_ears import made_up
+
+            return [(float(s.start), float(s.end),
+                     "" if _unsure(s) or s.avg_logprob < -0.85 or made_up(s) or _CIRCLES.search(s.text) else not_noise(s.text.strip()))
+                    for s in segments]
         return said
 
     def __call__(self, audio: np.ndarray, before: str = "") -> str:

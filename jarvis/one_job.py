@@ -392,7 +392,7 @@ class OneJobs:
         if who:
             return who
         quick = _QUICK.match(what) and not (_LONG.match(what) and not re.match(r"(?:start|turn)\b", what, re.I)) and len(what.split()) <= WORDS and not re.search(r"\bthen\b", what, re.I) and not sends(what)
-        return "plain" if quick or "errands" not in self.workers() else "errands"
+        return "plain" if quick or not (errands := self.workers().get("errands")) or errands.unable() else "errands"
 
     def wants(self, text: str) -> bool:
         """Whether this sets a job, which may take a while to plan."""

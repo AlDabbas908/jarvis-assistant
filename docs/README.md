@@ -193,4 +193,5 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 What has no page of its own yet.
 
 - [Lesson notes from an iPhone or iPad](more.md#lesson-notes-from-an-iphone-or-ipad)
+- [Notes from a recording](more.md#notes-from-a-recording)
 - [Notes from a call](more.md#notes-from-a-call)

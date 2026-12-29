@@ -10,7 +10,8 @@ KEPT = 8
 _FILES = {"Read": "Reading", "NotebookEdit": "Working on", "Write": "Writing", "Edit": "Changing", "MultiEdit": "Changing"}
 _CHROME = {"get_page_text": "Reading a page in Chrome", "read_page": "Reading a page in Chrome", "find": "Looking for something on a page", "form_input": "Filling in a page in Chrome",
            "computer": "Working on a page in Chrome", "tabs_create_mcp": "Opening a tab in Chrome"}
-_OWN = {"ask_user": "Writing a question for you", "make_file": "Making a document", "act": "Putting something down for you", "board": "Looking over the board"}
+_OWN = {"ask_user": "Writing a question for you", "make_file": "Making a document", "act": "Putting something down for you", "board": "Looking over the board",
+        "list_folder": "Looking through files", "find_files": "Looking through files", "calculate": "Working out sums", "read_skill": "Reading one of your skills"}
 _LOOKS = {"whatsapp": "Reading in your WhatsApp", "email": "Looking in your email", "calendar": "Looking at your calendar", "school": "Looking at your school work"}
 
 
@@ -54,6 +55,11 @@ def in_words(tool: str, given: dict) -> str:
         return _CHROME.get(name, "")
     if name == "look":
         return _LOOKS.get(str(given.get("what") or "").split("_")[0], "")
+    if name == "search_web":  # these are ChatGPT's (errand_hands.py)
+        return f"Searching the web for {_cut(given.get('question'))}" if given.get("question") else "Searching the web"
+    if name in ("read_file", "write_file"):
+        file = re.split(r"[\\/]", str(given.get("path") or given.get("name") or ""))[-1]
+        return f"{'Reading' if name == 'read_file' else 'Writing'} {_cut(file, 50)}" if file else ""
     if name == "send":
         return f"Writing {'an email' if given.get('kind') == 'email' else 'a WhatsApp'}{' to ' + _cut(given['to'], 40) if given.get('to') else ''}"
     if name == "jarvis":

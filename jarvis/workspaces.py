@@ -311,6 +311,7 @@ class Workspaces:
         self.modes = modes if modes is not None else {"study": STUDY}
         self.unfill = lambda: False  # takes his own window out of full screen, True if it was in it; set by Brain
         self.focus = None   # a Focus, to time a session; set by Brain
+        self.mac_focus = None  # Set Focus shortcuts, separate from the session timer
         self.toddle = None  # a Toddle, for which subject is due next; set by Brain
         self.whats_open = None  # a WhatsOpen, for "where was I?"; set by Brain
         self.song = song
@@ -789,6 +790,9 @@ class Workspaces:
             said = [f"{names[0]} and {names[1]} are side by side" if len(names) == 2 else f"{_and(names)} {'is' if len(names) == 1 else 'are'} up"] if names else []
         if not said and not music:
             raise ActionError(f"I couldn't open anything for {want.name} mode.")
+        if self.mac_focus and want.name == "study" and self.mac_focus.start("study", want.length):
+            self._on["mac_focus"] = True
+            said.append("Study Focus is on")
         parts = [f"{want.name.capitalize()} mode.", *[self._sentence(s) for s in said], why, music,
                  f"I couldn't open {_and(trouble)}." if trouble else "", self._time(want)]
         return " ".join(p for p in parts if p)
@@ -853,6 +857,8 @@ class Workspaces:
             self.desktop.put_back(on["before"])
             self._before = None
         ended = self.focus.handle("stop the session") if on.get("session") and self.focus and self.focus.current else ""
+        if on.get("mac_focus") and not self.mac_focus.stop("study"):
+            ended = (ended + " Check Focus in Control Centre.").strip()
         return " ".join(x for x in (f"{want.name.capitalize()} mode off. Your windows are back where they were.", ended) if x)
 
 

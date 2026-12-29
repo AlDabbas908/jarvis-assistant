@@ -651,7 +651,8 @@ class Phone:
 
     def _to_show(self, card: dict | None) -> dict | None:
         """What a phone is given of something on the display."""
-        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
+        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing") or card.get("key") in (
+                "phone", "remote", "compare_documents", "recording_notes", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}

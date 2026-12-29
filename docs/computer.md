@@ -131,6 +131,34 @@ He selects the result, or the spot a cut left. **"Put it back"** uses one Word u
 since, use Word's Undo list yourself. He never saves. He leaves protected documents, tracked changes and documents
 with fields, pictures, equations, notes, tables or other embedded material alone.
 
+### Going through a teacher’s Word comments
+
+Open a saved document in Word for Windows and say **“Go through my teacher's comments”** or **“What did my teacher
+say about my essay?”**. You can also select one .docx file in Explorer or Finder, or say **“Go through the comments
+in Village Trade.docx”**. On a Mac, save first. Jarvis uses the saved file.
+
+He reads the author, marked words, comment and replies. Add **“including resolved ones”** to hear closed threads.
+Say **“next comment”**, **“skip”**, **“no”**, **“go back”** or **“stop”**. At the end he counts the fixes, skips and
+comments left. A fresh review starts at the first unresolved comment, even if you fixed the wording last time.
+
+* For a wording suggestion, only the marked text goes to ChatGPT or Claude. Try **“say it shorter”** or dictate
+  **“write that the demand is elastic instead”**. For evidence, sources, figures or your own reasoning he asks you
+  for the words. **“Add my survey had 25 responses”** appends your words. He reads the proposal before changing anything.
+* **“Yes”** replaces just the marked words with a tracked change. The comment stays open. **“Yes and resolve it”**
+  also marks the thread resolved. **“Mark it resolved”** changes only its status.
+* To write a reply, select or name the saved file and say **“reply to this comment saying I used the survey”**.
+  He reads it back and asks first. Replies go only into the reviewed copy. He never posts through a live Word window.
+* **“Undo that”** takes back the last fix and **“undo all of them”** takes back the round. Use these while reviewing
+  or just after the count. If you change the document yourself, start the review again.
+* In the Word window he restores your Track Changes setting and leaves saving to you. For a selected or named file,
+  the first change makes a reviewed copy beside the original. He tells you its path. Select that copy next time.
+* He reads comments on pictures, tables, multiple paragraphs, missing words and mixed formatting, leaving unsafe
+  edits to you. He never sends or hands in the file. PDF and Google Docs comments aren't supported. Feedback on
+  Toddle or in email still belongs to those services.
+
+The review runs at the unlocked computer. Jarvis keeps no review log. Switch it off under `teacher_comments` in
+`config.yaml` by setting `enabled` to `false`.
+
 ### Text you've highlighted
 
 Highlight something in any app and say what you want done with "this":
@@ -216,6 +244,37 @@ He checks up to about 60,000 characters and can read up to 20 scanned pages in a
 on the card and aloud, including when he can only see the screen. Check quotations from scans and photos against
 the original. "Not found" means he didn't find it in the part he could read. He's not a lawyer, and other pages,
 linked policies and unreadable text can change the answer. Switch this off with the page reader in `ask_page`.
+
+### Checking the references in an essay
+
+Open a Word document, PDF with selectable text, or text file on the computer. You can also select one file in Explorer
+or Finder, highlight the passage and its references, or name the file. Try **“Check the references in my essay”**,
+**“Check the citations in my history essay”**, **“Are my quotes right?”** or, with a single entry highlighted,
+**“Is this source real?”**. “Cite this page” still makes a new citation.
+
+Jarvis matches the citations to the list, looks for unused entries, inconsistent names and dates, missing page numbers,
+dead links and mixed MLA, APA, Harvard or Chicago conventions. The style check is a guide to common patterns. Unusual
+layouts, scans, notes outside the main text and references without a clear heading can be missed. A References,
+Bibliography or Works Cited heading and a separate paragraph for each entry help.
+
+He compares publication details with Crossref, Open Library and public pages. He compares quoted words in order on
+your computer, showing small differences word for word. Brackets and omissions need your judgement. A private list
+shows the most important findings first. Each check says **right**, **wrong, and here is what the source says**,
+**not found**, or **couldn't be checked** with a reason. **Not found never means made up.** He doesn't judge the
+truth of the source's claims. Paywalls and sign-ins stay closed. Offline, he still checks consistency within the essay.
+
+- **“How's the reference check going?”**, **“Stop checking references”**, **“Resume the reference check”** and
+  **“Show the reference check”** work while Jarvis stays open. He keeps one check in memory. Starting a new check
+  replaces the old one.
+- **“Save the reference check as a Word file”** saves the list in `workspace/Reference checks`.
+- **“Fix my references”** shows an exact change. Answer yes or no, then say **“Fix the next reference”**.
+  Each yes makes a fresh text-only Word copy of the checked text in the same folder, including the earlier changes
+  you approved. It leaves out formatting, pictures and later edits. The original stays as it was.
+
+Under `check_references` in `config.yaml`, the default limit is 120 lookups per essay, one at a time. Up to six
+of these can be searches by ChatGPT or Claude. Either service works alone. Searches use publication details only.
+For a difficult entry the model can also sort masked fields. The essay and quote text stay on this computer.
+Set `lookups` to 0 for local checks only.
 
 ### Collecting quotes for an essay
 
@@ -379,6 +438,29 @@ If the invitation is old or damaged, he can finish setup and use a fresh one as 
   and come with no promise. Windows may ask whether Python may use the network. It works either way.
 - Friends need Jarvis too, this version or a newer one, and a Mac needs an Apple chip. Consoles, phones and Minecraft: Bedrock Edition can't join. The server is Mojang's own, so it takes no mods or plugins. [Mods](#mods-for-your-games) that only change your own game, such as Sodium, work on it.
 
+### Waiting for an email reply
+
+- “Tell me if my teacher hasn't replied by Thursday.” Jarvis looks among your 50 most recent sent emails. He can use
+  the teachers in your notes. If more than one person or email fits, pick one by name, subject or position.
+  Right after Jarvis sends an email, try “and tell me if she hasn't answered by tomorrow evening” or “in three days”.
+- Add “and tell me if she does” for a heads-up when a reply arrives. Otherwise an answer quietly ends the watch.
+  An automatic response, such as an out-of-office notice, gets a mention and the watch continues.
+- “Who hasn't replied to me?” checks your watched emails now. “Stop watching for that one” asks before removing a watch.
+  You can also remove it under “show me what you know about me”. The original email stays in Outlook.
+- Jarvis checks periodically while running and again before alerting you. After sleep or a restart he catches up when
+  it's a good time to speak. He respects quiet hours and screen sharing, and uses your reminder alerts when you're away.
+  If he can't check at the deadline, he says so and tries again later.
+- When a reply is overdue he tells you once. Say “draft the email follow-up”. ChatGPT or Claude can write a short note
+  using your writing preferences without seeing the mail. Jarvis reads you the recipient, address, subject and every word.
+  **Only a separate yes sends it.** He checks again and replies in the original conversation to that person alone.
+  If sending is uncertain, check Sent Items and the Outbox yourself. He won't retry.
+- This needs a conversation ID and recipient address in classic Outlook or English Outlook on the web. On the web he
+  checks recent inbox rows, up to 60 per list. Replies moved out of the inbox can be missed. If the list is too short
+  to check or the sent conversation can't be verified, he can't confirm the status.
+- `chase_emails` in `config.yaml` controls the feature and the interval (15 minutes by default). Up to ten watches stay on
+  this computer in `workspace/.jarvis_chase_emails.json`. Each holds the recipient, subject, Outlook identifiers,
+  sent time, deadline and watch status. The email body and follow-up text stay out of this file.
+
 ### Sort my inbox
 
 - "Sort my inbox" goes through the emails of the last week (at most 40) and puts up one card: replies written for you, word for
@@ -455,6 +537,27 @@ English essay", "pull up the supply and demand slides", "open my economics folde
 It all happens on your PC. The names he reads out become part of the conversation, which ChatGPT or Claude sees with
 your next question. He looks in your user folder and OneDrive. Add other places under `files:` in `config.yaml`.
 
+### Compare two documents
+
+Select two saved files in Explorer or Finder, or open them, and ask **“What changed between these two?”**
+You can also say **“Compare contract A and contract B”**, **“Compare this document with Contract B.pdf”** or
+**“Compare my draft with the one the teacher sent back”**. The teacher's copy must already be on the computer.
+Jarvis asks you to choose when the names are ambiguous, and asks which came first if the order is unclear.
+
+He compares Word (.docx and .docm), text, Markdown and selectable PDF text locally. Save open edits first.
+He reads Word revisions as accepted and tells you about them. He compares the words in paragraphs and table cells,
+ignoring changes to fonts, spaces and line wrapping. A PDF needs selectable text. He flags picture-only pages and
+can't read a password-locked copy. For long files you can carry on talking or say **“Stop comparing”**.
+
+The display pairs the older and newer words, with figures, dates and amounts first. A dash marks a missing side.
+He reads the first few changes. Say **“Read me the next one”**, **“Only the numbers”** or **“Show all the changes”**.
+**“Save that as a Word file”** saves the displayed list in a new document in **Made for you** under Documents
+(or the folder set under `making`). Both originals stay untouched.
+
+No passages go to a model. The current comparison stays in memory on this computer and is cleared with conversation
+history. A Word report you ask for stays in your folder. Switch the feature off under `compare_documents` in
+`config.yaml`. For a single file's history, use older file versions below.
+
 ### Older file versions
 
 Say **“Keep versions of my essay”** or **“Keep versions of everything in my Physics folder”**. Jarvis also watches IA drafts he knows
@@ -490,21 +593,43 @@ copies your IA drafts by himself a few minutes after each change, and anything y
 
 ### Find a photo on this computer
 
-Say **"Find the photo of the dog on the beach"**, **"Find my photos of sailing boats"** or **"Photos of the sea from last summer"**.
-Jarvis asks once before downloading about **28 MB** from Hugging Face and indexing Pictures. After that, searches work offline with either account.
-He searches using a vocabulary of common objects, places and colours. He leaves unfamiliar words and names out of the search and never matches faces.
-He shows up to nine close matches on this computer and says when none is close. Try "the second one", "next" or "close the pictures". "Show me pictures of the sea" remains a web request.
+Say **"Find my pictures of the science project"**, **"The one with the red car"**, **"Photos from last summer"** or
+**"My photos of boats in Aqaba"**. **"Show me pictures of Petra"** still searches the web. For your own photos say
+**"Find my pictures of Petra"**. Both ChatGPT alone and Claude alone work. Jarvis asks before downloading about
+28 MB from Hugging Face and indexing Pictures. Searches then work offline.
 
-The first pass can take a while. On each search a low-priority CPU process checks for new, changed and missing photos. It pauses during
-games and whenever the computer is on battery. It skips hidden files, links, cloud-only files and screenshots identified by their folder,
-filename or metadata. An unmarked, renamed screenshot can look like an ordinary image. The supported formats are JPEG, PNG, WebP, BMP
-and TIFF, up to 50 MB and 80 megapixels, with a short side of at least 240 pixels. Dates come from the camera when available, otherwise
-the file's modification time. "Last summer" means the most recent completed June through August. You can also say "this spring",
-"last autumn", "last winter" or "last year". Winter runs from December through February.
+- He tries three descriptions of the scene on this computer. He uses familiar objects, colours and places, leaves
+  unfamiliar words out and never identifies people. Matches can be wrong. He says when he's unsure or finds nothing.
+- Up to nine appear, best first. With just a date or place he shows the newest first. Try **"the second one"**, **"next"**,
+  **"more"**, **"not those"**, **"only from May"** or **"close the pictures"**. A month without a year includes all
+  matching years. "Last summer" means the last complete June through August. Winter runs from December through February.
+- Camera dates take priority over file modification dates. For a known town or sight, he checks the picture's GPS
+  position within about 25 km or a matching city tag if GPS is missing. He uses the offline globe. A picture without
+  this information won't match a place filter.
+- **"Screenshots of the red car"** searches visually with its own permission in Pictures and the system screenshot
+  folder. **"Find the screenshot with the bus times"** still uses the separate text reader below. Ordinary photos leave
+  out screenshots identified by folder, filename or metadata. An unmarked, renamed screenshot may look like a photo.
+  Under `pictures` in config.yaml, `visual_screenshots: false` turns off the visual screenshot search and
+  `local_search: false` turns off both visual searches.
 
-The local index contains file fingerprints, dates and numeric image descriptions. No photos or search words go to a model service.
-Use **What you know about me -> Your photo index -> Delete** and confirm to stop a search and remove the index, downloaded model,
-permission and photo cards. The originals stay in Pictures.
+The first pass can take a while. A low-priority CPU process checks for changed and missing files on each search.
+It pauses during games and on battery. It skips hidden files, links and cloud-only files. It reads JPEG, PNG, WebP,
+BMP and TIFF up to 50 MB and 80 megapixels with a short side of at least 240 pixels.
+
+The local index holds file fingerprints, dates, approximate locations or city fingerprints and numeric image descriptions.
+No photos or search words go to a model service. Use **What you know about me → Your photo index → Delete** and
+confirm to stop the search and remove the index, model, permissions and photo cards. Originals stay in place.
+
+**How the cutoff was chosen.** `python -m tools.measure_photos MODEL_FOLDER` uses already verified weights, ONNX Runtime,
+tokenizers and the free Noto Color Emoji font. It draws eight variants of 40 subjects and asks for each subject and 20
+absent ones. On first pages, the old 0.22 cutoff gave 242 correct and 298 wrong hits. Three wordings at 0.36 gave 201
+correct and 135 wrong. A 0.32 floor tightened according to the collection's score distribution gave 203 correct and
+92 wrong. Seven absent subjects still got results, down from 20. This calibration favours precision and misses some
+matches. Personal photos may give different results.
+
+The same drawings also tested phrasing. Alternating "find my pictures of the ..." and "the one with the ..." for the
+40 present subjects, the old search understood 20 requests and showed 117 correct and 63 wrong pictures. The new
+one understood all 40 and showed 203 correct and 41 wrong pictures.
 
 | Quantized ONNX export | Model and tokenizer | Licence listed by distributor |
 | --- | ---: | --- |
@@ -1438,7 +1563,7 @@ What he kept back is there when you ask "what did I miss?" afterwards.
 apps such as Steam and Discord draw themselves. A new private window shows for about a second before it goes. He can't see into Firefox or Safari, so check those
 yourself. If you've given an app priority in Do Not Disturb, it may still get through. He tells you when that applies, and his screen lists it for as long as you share.
 
-**On a Mac** no program may switch notifications off, so do that in Control Centre, under Focus. The rest works there too.
+**On a Mac** Jarvis uses the two [Focus shortcuts](install.md#apple-apps-on-the-mac) once you've approved both. Otherwise turn on Do Not Disturb in Control Centre under Focus.
 
 It lasts until you say you're done, even if he is restarted.
 

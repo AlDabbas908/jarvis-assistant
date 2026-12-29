@@ -47,6 +47,23 @@ class InFront:
         paths = [p for p in paths if os.path.exists(p)]
         return ("files", paths) if paths else ("", None)
 
+    def open_documents(self) -> list[str]:
+        """Saved documents in other windows too. Never activate a window or start an editor."""
+        paths = []
+        if self.office:
+            paths.extend(d.path for d in self.office.open_now() if d.program == "Word" and d.path and os.path.isabs(d.path))
+        for w in self.desktop.windows():
+            exe = w.exe.lower()
+            if exe in FOLDERS or self.office and exe in ("winword.exe", "excel.exe", "powerpnt.exe"):
+                continue
+            if exe in BROWSERS or exe == "safari.exe":
+                path = local_file(self._address(w))
+                if path:
+                    paths.append(path)
+            else:
+                paths.extend(self._document(w))
+        return list(dict.fromkeys(paths))
+
     def _address(self, w) -> str:
         url = self.desktop.addresses([w]).get(w.id, "")
         if url or IS_MAC:

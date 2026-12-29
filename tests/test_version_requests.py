@@ -951,3 +951,10 @@ def test_privacy_switch_stops_polling_immediately_and_does_not_erase_anything(b,
     settle(b)
     assert len(list(b.versions.store.objects.iterdir())) == 2
     assert "private" in p.read_text()
+
+
+def test_what_i_changed_since_monday_is_still_one_document(b):
+    example(b)
+    assert "paragraphs added" in say(b, "what changed in my essay since Monday?")
+    reply = b.instant("what did I change since Monday?")
+    assert reply.details["local"] == "versions" and "paragraphs added" in reply.text

@@ -548,10 +548,15 @@ class Replies:
         if len(found) == 1:
             return go(found[0], messages)
         names = [r["name"] for r in found]
+        i = self.chats.which_chat(who, found)
+        if i is not None:
+            return go(found[i])
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
 
         def answer(said: str):
             i = pick(said, names)
+            if i is not None:
+                self.chats.is_chat(who, found, i)
             return None if i is None else lambda: self.chats._try(lambda: go(found[i]))[1]
         self.runner._ask(question, None, about=f"What to say back to someone. You asked which: {', '.join(names)}.")
         self.runner.pending.answer, self.runner.pending.needs = answer, True

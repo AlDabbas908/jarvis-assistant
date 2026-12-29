@@ -75,7 +75,7 @@ def page(job, got):
     return "\n\n".join(parts) + "\n"
 
 
-def local_answer(runner):
+def local_answer(runner, subject="call notes"):
     """These questions can only be answered directly, here, while they are current."""
     pending = runner.pending
     pending.keep = pending.swap = None
@@ -87,7 +87,7 @@ def local_answer(runner):
             if pending.sending:
                 yes += r"|send it(?: please)?"
             if not re.fullmatch(rf"(?:{yes})[.! ]*", reply.strip(), re.I):
-                return "Please say yes or no to the question about your call notes."
+                return f"Please say yes or no to the question about your {subject}."
 
     pending.adjust = adjust
 

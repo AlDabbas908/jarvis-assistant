@@ -47,10 +47,16 @@ Claude account can only be read from. He is told never to buy, order, book, post
 to you. In Chrome it only reads, unless you asked for something to be pressed or filled in on a site, and it never opens mail, chats or payment pages there.
 Another Claude then checks each part, and what isn't right goes back once.
 
+Without Claude, or while its plan is used up, **ChatGPT does the work** and goes on where Claude stopped. It gets nothing but the tools Jarvis hands it, and
+he looks at each step before it happens. It reads your files (never hidden ones, or those that hold passwords), looks things up, does sums and makes documents,
+slides and sheets. It can't run programs, use your Chrome or change a file you have, so a job that needs those waits for Claude if you have it, and is otherwise
+left to you with a note. What it reads for a job goes to OpenAI. It needs Codex 0.179 or newer: with an older one he says so and doesn't start. To keep longer
+jobs on Claude alone, set `enabled: false` under `errands:`, `chatgpt:` in `config.yaml`.
+
 If one part gets stuck he goes on with the others. A question that comes up goes to your iPhone if you have set it up, and your answer there is
 passed on. If you don't answer for a few hours, he finishes the rest and leaves that part to you. The computer stays awake until the job is done,
-though not with its lid closed, and for up to six hours while it waits for your plan. If Jarvis is closed, the internet goes, or your Claude
-plan is used up, he carries on by himself afterwards. Research, skills and vaults wait for the plan in the same way.
+though not with its lid closed, and for up to six hours while it waits for your plan. If Jarvis is closed, the internet goes, or your
+plans are used up, he carries on by himself afterwards. Research, skills and vaults wait for the plan in the same way.
 What he makes is in `workspace/errands`. Settings are under `errands:` in `config.yaml`.
 
 ### Checking a job when you get back

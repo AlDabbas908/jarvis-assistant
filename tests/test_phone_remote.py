@@ -464,7 +464,7 @@ def test_his_own_window_takes_nothing_from_it(its):
     try:
         _, s = its.unlocked()
         its.act(s, CLICK)
-        for path in ("/api/ask", "/api/settings", "/api/known", "/api/helpers", "/api/gadget", "/api/needs", "/api/mute", "/api/talk"):
+        for path in ("/api/ask", "/api/settings", "/api/known", "/api/helpers", "/api/thread", "/api/gadget", "/api/needs", "/api/mute", "/api/talk"):
             assert _post(hud, path, {"text": "yes"}) == 409, path
         assert "own window" in its.act(s, CLICK)["note"]
         assert asked == []

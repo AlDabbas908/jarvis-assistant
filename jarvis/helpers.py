@@ -65,6 +65,8 @@ def _doing(kind, owner, j):
 
         name = spoken(j.get("name") or "")
         return j.get("request") or name, f"Using {name}" if name else f"Choosing a {kind}", 0, 0
+    if kind == "scam":
+        return f"Is {j['topic']} real?", "Checking it", 0, 0
     if kind == "vault":
         return f"{j['subject']} vault", "Writing the notes" if j.get("of") else "Reading the files", j.get("done", 0), j.get("of", 0)
     if kind == "file":
@@ -87,7 +89,7 @@ def _doing(kind, owner, j):
     if kind == "errand":
         now = next((p for p in j["parts"] if p["state"] == "doing"), None)
         return j["title"], _brief(now["what"]) if now else "Checking it over" if all(p["state"] not in ("todo", "doing") for p in j["parts"]) else "Working on it", \
-            sum(p["state"] not in ("todo", "doing") for p in j["parts"]), len(j["parts"])
+            sum(p["state"] not in ("todo", "doing", "skipped") for p in j["parts"]), sum(p["state"] != "skipped" for p in j["parts"])
     if kind == "lesson":
         detail = {"listening": "Paused" if owner.paused else "Listening", "finishing": "Catching the last words"}.get(j["state"], "Writing up the notes")
         return j.get("subject") or "Lesson notes", detail, 0, 0
@@ -163,7 +165,7 @@ def _view(kind, owner, job, now):
             duration = _usual(kind, job, owner.previews)
     progress = None
     if state == "waiting":
-        detail, progress = {"limit": "Waiting for your Claude plan", "offline": "Waiting for the internet", "trouble": "Trying again soon"}.get(job.get("put_off"), "Waiting for a turn"), 0
+        detail, progress = {"limit": f"Waiting for your {job.get('on') or 'Claude'} plan", "offline": "Waiting for the internet", "trouble": "Trying again soon"}.get(job.get("put_off"), "Waiting for a turn"), 0
     elif state == "paused":
         detail = "Paused"
     elif state == "asking":

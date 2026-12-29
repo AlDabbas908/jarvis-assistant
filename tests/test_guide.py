@@ -130,6 +130,8 @@ FIRST = {
     "How should I reply to this email?": lambda b: (b.actions.outlook.inbox.append(live_tasks.Mail("Sara Khoury", "Lab notes", "Can you send yours?", 1)),
                                                       setattr(b.replies, "ask", lambda prompt, schema: '{"options": ["Say yes", "Say no"]}')),
     "Less piano": lambda b: b.playlists._keep(Playlist("spotify:playlist:" + "A" * 22, "Calm Study", "calm study music", 60, [{"uri": "x", "title": "Nights", "artist": "", "ms": 1}], time.time())),
+    **{said: lambda b: [b.ways.note("Open Toldun", [])] + [b.ways.note("Open Toldun", [{"tool": "power", "target": "restart", "error": "It wouldn't."}])]
+       for said in ("Try it another way", "Is there another way?", "That didn't work, try something else")},  # one he won't, as the others need a model
     "Leave the call": lambda b: b.instant("Join my Discord call"),
     "Stop interpreting": lambda b: b.instant("Interpret between English and Spanish"),
     "Did I get this right?": _a_photo, "Add these to my calendar": _a_photo,
@@ -143,6 +145,7 @@ FIRST = {
     **{said: lambda b: setattr(b.inbox, "ask", lambda prompt, schema: '{"reply": [], "yours": [], "away": []}') for said in ("Sort my inbox", "Clean up my emails", "Get my inbox under control")},
     "What are you waiting for?": lambda b: b.reactions.act(Action("when_happens", "back", text="open Spotify")),
     "How's the research going?": lambda b: b.instant("Look into electric scooters"),
+    **{said: lambda b: setattr(b.errands, "plan", lambda prompt, schema: "{}") for said in ("Write me an economics IA, do the research, perfect it and grade it", "Perfect my maths IA and mark it")},
 }
 
 

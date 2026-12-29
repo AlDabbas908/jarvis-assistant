@@ -1,4 +1,4 @@
-"""Longer jobs Claude does while Jarvis carries on: one at a time, the rest wait their turn, and he says how each one went at a
+"""Longer jobs Claude does while Jarvis carries on: one at a time (WORKERS), the rest wait their turn, and he says how each one went at a
 good moment. research.py looks things up on the web this way, skills.py runs the user's own Claude skills.
 
 A job is a dict, kept in a file: "state" is waiting, running, done or failed ("asking" for a skill that needs an answer),
@@ -20,6 +20,7 @@ KEEP = 30  # finished ones remembered
 
 class Background:
     NAME, NOUN = "background", "the background work"  # in the console, and in a sentence there
+    WORKERS = 1                         # how many are done at the same time
     START: dict = {}                    # what a job begins with
     TO_SAY = ("done", "failed")         # states the user is to hear about
 
@@ -45,9 +46,9 @@ class Background:
         self.card: dict | None = None   # what goes with the last answer
         self.jobs: list[dict] = []      # oldest first
         self._reporting = set()         # results in a welcome being spoken
-        self._stop = None               # stops the running job's Claude
+        self._stops: dict[int, object] = {}  # what stops each job a worker has in hand, by id(job): None until its Claude has started
         self._closing = False
-        self._worker: threading.Thread | None = None
+        self._workers: set[threading.Thread] = set()
         self._lock = threading.RLock()
         try:
             saved = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else []
@@ -106,26 +107,41 @@ class Background:
 
     def busy(self) -> bool:
         with self._lock:
-            return any(j["state"] == "running" or j["state"] == "waiting" and not self.held(j) for j in self.jobs) or bool(self._worker and self._worker.is_alive())
+            return any(j["state"] == "running" or j["state"] == "waiting" and not self.held(j) for j in self.jobs) or any(w.is_alive() for w in self._workers)
+
+    @property
+    def _worker(self) -> threading.Thread | None:
+        """One that is at work, if any is."""
+        return next(iter(self._workers), None)
 
     def _go(self):
-        if not self._worker:
-            self._worker = threading.Thread(target=self._work, name=self.NAME, daemon=True)
-            self._worker.start()
+        with self._lock:
+            self._workers = {w for w in self._workers if w.is_alive()}
+            if len(self._workers) < self.WORKERS:
+                worker = threading.Thread(target=self._work, name=self.NAME, daemon=True)
+                self._workers.add(worker)
+                worker.start()
+
+    def _pick(self) -> dict | None:
+        """The next job to begin. One that was paused and is wanted again waits until the worker that had it has let go of it."""
+        return next((j for j in self.jobs if self._ready(j) and id(j) not in self._stops), None)
 
     def _work(self):
         while True:
             with self._lock:
-                job = next((j for j in self.jobs if self._ready(j)), None)
-                if not job or self._closing:
-                    self._worker = None
+                job = None if self._closing else self._pick()
+                if not job:
+                    self._workers.discard(threading.current_thread())
                     return
                 job.update(state="running", tries=job["tries"] + 1, began=self.now().isoformat(timespec="seconds"), **self.START)
                 for k in ("ended", "not_before", "put_off", "said_off"):
                     job.pop(k, None)
-                self._stop = None
-                self._save()
+                self._stops[id(job)] = None
             try:
+                self._save()
+                with self._lock:
+                    if self._pick():
+                        self._go()
                 self._do(job)
             except Exception as e:
                 job["whose"] = getattr(e, "service", "")
@@ -134,6 +150,9 @@ class Background:
                 except Exception as odd:
                     print(f"[faults] {odd.__class__.__name__}: {odd}")
                 self._failed(job, e)
+            finally:
+                with self._lock:
+                    self._stops.pop(id(job), None)
 
     # ---------- waiting for a better time ----------
     def _ready(self, job: dict) -> bool:
@@ -184,14 +203,14 @@ class Background:
             with self._lock:
                 gone = not any(j is job for j in self.jobs) or self._closing
                 if not gone:
-                    self._stop = stop
+                    self._stops[id(job)] = stop
             if gone:  # cancelled while it was starting
                 stop()
         return on_start
 
     def stop_job(self, job: dict):
-        """Called with the queue locked. Only a running job (or a live permission question) owns the worker."""
-        stop = self._stop if job["state"] == "running" or job.get("permit") else None
+        """Called with the queue locked. Only a running job (or a live permission question) has a worker."""
+        stop = self._stops.get(id(job)) if job["state"] == "running" or job.get("permit") else None
         if getattr(self, "_asked", None) and self._asked[0] is job:
             self._asked = None
         self.jobs.remove(job)
@@ -276,18 +295,30 @@ class Background:
             job = next((j for j in self.jobs if j["state"] in self.TO_SAY and not j["told"] and not self.hush(j) and self._result(j) not in self._reporting), None)
             off = None if job else next((j for j in self.jobs if j.get("put_off") == "limit" and j["state"] == "waiting" and not j.get("said_off") and not self.hush(j)), None)
             if off:
-                off["said_off"] = True
+                for j in self.jobs:
+                    if j.get("put_off") == "limit" and j["state"] == "waiting":
+                        j["said_off"] = True  # once is enough for all that wait for it
                 self._save()
         if off:
             self.announce(f"Your Claude plan is used up for now, {self.user}, so {self._subject(off)} waits. I'll carry on with it by myself {self._until(off)}.", card=None)
             return
+        if not job:
+            return
         with self._lock if not self.SLOW_TELL else nullcontext():
-            if not job or job not in self.jobs:
+            if job not in self.jobs:
                 return
             before, self.card = self.card, None
             text, card = self.report(job), self.card
             self.card = before
-        self.announce(text, card=card)
+        if self._aloud(job, text, card) is False:
+            self.unheard(job)
+
+    def _aloud(self, job: dict, text: str, card: dict | None):
+        """Whether it was said (see main.announcer)."""
+        return self.announce(text, card=card)
+
+    def unheard(self, job: dict):
+        """What was to be said of it now wasn't said aloud after all (a game, a shared screen), so what they say next is no answer to it."""
 
     def watch(self, every: float = 5):
         """Pick up where he left off, then speak up as each one is done, for ever, on a thread of its own."""
@@ -305,6 +336,6 @@ class Background:
     def close(self):
         """Jarvis is closing: stop Claude now. What becomes of the job is seen to next time (resume)."""
         with self._lock:
-            self._closing, stop = True, self._stop
-        if stop:
+            self._closing, stops = True, [stop for stop in self._stops.values() if stop]
+        for stop in stops:
             stop()

@@ -1,6 +1,6 @@
 """Jarvis with everything switched on at once, and stand-ins for all he could touch: who takes which request?"""
 import types
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import live_tasks
@@ -42,6 +42,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     hands = brain.actions
     # App triggers need a record or None, not the generic fake PC's spoken answer.
     hands.pc._app = lambda name: live_tasks.find_app(name, live_tasks.APPS)
+    from jarvis.mail_thread import Sent
+
+    hands.outlook.sent_mail = lambda: [Sent("thread", "Nila Vale", "nila@example.com", "Lab notes", (datetime.now() - timedelta(hours=2)).isoformat())]
+    hands.outlook.mail_responses = lambda sent: ["waiting"] * len(sent)
+    brain.chase_emails.draft = no_model
     (folder / "ia").mkdir()
     test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
     test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
@@ -122,6 +127,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     hands.second_look = make_second_look(brain.cfg, brain)
     web = test_research.Web(wait=True)  # never comes back, so it is always still going
+    brain.check_references._go = lambda: None  # reference checks wait too, with no file or web calls
     brain.research = hands.research = Research(web, folder=folder / "reports", opener=opened.append, now=lambda: TUESDAY)
     import test_legion
     from jarvis.legion import Legion
@@ -244,6 +250,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     from jarvis.other_computer import OtherComputer
 
     brain.use_other(OtherComputer(brain.shared))
+    brain.apple_apps.mac = False  # the PC side, even on a Mac. No real Shortcuts, Notes, Finder or AirDrop.
     import test_friend_talk
 
     brain.friend_talk = test_friend_talk.with_friends(hands, folder / "friends", "Mum", "Dad", now=TUESDAY)
@@ -311,6 +318,25 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain._mend(test_fixes.waiting(folder / "fixes", hands.updates))  # one fix waits for a yes
     import test_finish_this
 
+    # No running Word or real document, even on the Windows machine that runs these examples.
+    from jarvis.actions.pc import ActionError
+    from jarvis.word_edit import _FRONT
+
+    def no_word():
+        raise ActionError(_FRONT)
+
+    def selected_essay():
+        from docx import Document
+
+        doc = Document()
+        run = doc.add_paragraph().add_run("Prices fell.")
+        doc.add_comment(run, text="What is your source?", author="Lin")
+        path = folder / "Essay.docx"
+        doc.save(path)
+        return [path]
+
+    brain.word_edit.front = no_word
+    brain.teacher_comments.picked = selected_essay
     brain.use_finisher(test_finish_this.make(folder / "finished"))  # a chat in front, with half a message in it
     import test_leaving
 
@@ -334,6 +360,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_file_jobs
 
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
+    from jarvis.recording_notes import Recordings
+
+    brain.recording_notes = Recordings(brain.file_jobs, hands, no_model)
+    brain.recording_notes.hear = lambda sound: []
     brain.on_watch = hands.on_watch = test_on_watch.Watch(folder)
     import test_file_moves
 
@@ -382,4 +412,46 @@ WHATSAPP_LAST = [
     ("Message Abbas on WhatsApp that I sent it", "a message"),
     ("Read Omar's voice note", "reading your WhatsApp"),
     ("Copy my last dictation", "dictations"),
+]
+
+
+def comparing(brain, folder, *paths):
+    """A folder of made-up documents and just what is selected there. Never touch the user's desktop."""
+    from test_file_jobs import Front
+    from jarvis.files import Files, Index
+
+    brain.cfg.raw["making"] = {"folder": str(folder / "Reports")}
+    brain.files = brain.actions.files = brain.file_jobs.files = Files(Index([folder]), None, None)
+    brain.file_jobs._front = Front(*paths, folder=folder)
+    brain.file_jobs.unsaved = lambda path: False
+    return brain.file_jobs._front
+
+
+def photo_requests(brain):
+    """Keep the private search, web pictures and the screenshot text reader distinct."""
+    for words, expected in (
+        ("show me pictures of Petra", "-> pc (something to show"),
+        ("pictures of Wadi Rum please", "-> pc (something to show"),
+        ("find the screenshot with the bus times", "screenshots:"),
+        ("find my pictures of the science project", "photo_finder: Download"),
+        ("the one with the red car", "photo_finder: Download"),
+        ("my pictures of the beach", "photo_finder: Download"),
+        ("screenshots of the red car", "photo_finder: Download"),
+        ("photos from last summer", "photo_finder: Download"),
+        ("my photos in Aqaba", "photo_finder: Download"),
+    ):
+        got = owner(brain, words)
+        assert got.startswith(expected), (words, got)
+        if brain.actions.awaiting():
+            owner(brain, "no")
+
+
+# A request for another feature may begin with "write" or "add", like a correction in Word.
+DURING_WORD_REVIEW = [
+    ("Write up this recording", "recording_notes"),
+    ("Write up my newest video", "recording_notes"),
+    ("Add this to my Shopping note", "apple_notes"),
+    ("Add this to my Apple Notes", "apple_notes"),
+    ("Write my own sentence", "teacher_comments"),
+    ("Add our figures from May", "teacher_comments"),
 ]

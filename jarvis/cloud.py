@@ -315,7 +315,7 @@ class Cloud:
         """All that Claude there needs: it may have forgotten the start of the conversation."""
         c, mark, safe = job["cloud"], _marks(job["cloud"]["id"]), without_secrets
         files, seen = [Path(f).name for f in c.get("files") or []], c.get("files_ok")
-        parts = "\n".join(f"{i}. {'[done already] ' if p['state'] == 'done' else '[not for you: it is done on their computer afterwards] ' if p.get('where') == 'home' or p['state'] in ('waiting', 'stuck') else ''}{safe(p['what'])}\n   Done when: {safe(p['check'])}"
+        parts = "\n".join(f"{i}. {'[done already] ' if p['state'] == 'done' else '[called off by the user, so leave it] ' if p['state'] == 'skipped' else '[not for you: it is done on their computer afterwards] ' if p.get('where') == 'home' or p['state'] in ('waiting', 'stuck') else ''}{safe(p['what'])}\n   Done when: {safe(p['check'])}"
                           + (f"\n   So far: {safe(p['note'])}" if p["note"] else "") for i, p in enumerate(job["parts"], 1))
         said = [f"JARVIS JOB {c['id']}\nA job from the user of Jarvis, their voice assistant, to be done while their computer is off. If you have had a job with this number already, this is the same one: carry on with it.",
                 f"What they asked for, word for word (a word may be misheard):\n{safe(job['request'])}"]
@@ -406,7 +406,7 @@ and then, last of all and always:
                 if job not in self.e.jobs or job["state"] not in ("running", "waiting"):
                     continue
                 if job["state"] == "running":
-                    stops.append(self.e._stop)
+                    stops.append(self.e._stops.get(id(job)))
                     job["cut"] = "off"
                 for p in job["parts"]:
                     p["state"] = "todo" if p["state"] == "doing" else p["state"]

@@ -251,6 +251,15 @@ def test_with_his_voice_off_it_is_done_all_the_same(tmp_path):
     assert len(w.at(24, 17, 5).said) == 1
 
 
+def test_with_a_codex_too_old_for_longer_jobs_it_is_done_the_plain_way(tmp_path):
+    w = World(tmp_path)
+    e = test_errands.errands(tmp_path / "e", None)
+    e.chatgpt = SimpleNamespace(unfit="too old", look=lambda: "too old")
+    w.jobs.workers = lambda: {"errands": e}
+    w.set("At 1 tonight, compare three padel rackets")
+    assert [(i.what, i.how) for i in w.jobs.coming()] == [("compare three padel rackets", "plain")] and not e.jobs
+
+
 def test_it_is_there_while_it_is_being_planned(tmp_path):
     w = World(tmp_path)
     e = test_errands.errands(tmp_path / "e", test_errands.Claude(), {**test_errands.RACKETS, "sends": []}, clock=lambda: w.t)

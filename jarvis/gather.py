@@ -31,7 +31,7 @@ from .chats import _dot, _quote
 from .codex_backend import CodexError
 from .conversation import hidden, unkept
 from .last_moment import Leaving
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, named, pick
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick
 from .reminders import _CLOCK, _SPAN, span, tidy
 from .second_look import Going
 
@@ -598,19 +598,29 @@ class Gather:
         return said
 
     def _choose(self, g, who, names, again, guess, near, people: list[Person], left=None) -> str:
-        question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
+        names = apart(people)
 
-        def answer(said: str):
-            i = pick(said, names)
-            if i is None:
-                return None
-
+        def chosen(i: int, near: str = ""):
             def go() -> str:
                 if again and not (people[i].phone or people[i].whatsapp):
                     return self._try(lambda: self._who(g, again(i), guess, near))[1]
                 self._add(g, people[i])
                 return self._try(lambda: self._who(g, again(i)[1:] if again else left, guess, near))[1]
             return go
+        i = self.messages.whom(who, people)
+        if i is not None:  # they have said so before (right_name.py)
+            said = chosen(i, near)()
+            if self.runner.pending:
+                self.runner.pending.allow = ""
+            return said
+        question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
+
+        def answer(said: str):
+            i = pick(said, names)
+            if i is None:
+                return None
+            self.messages.is_whom(who, people, i)
+            return chosen(i, near)
         self.runner._ask(question, None, about=f"Finding a time for {g.what}. You asked which: {', '.join(names)}.")
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return f"{near}{question}"

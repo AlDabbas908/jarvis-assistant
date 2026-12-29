@@ -144,6 +144,7 @@ const PANEL = {
     if (c.kind === "place") return Place.card(c, turn);
     if (c.kind === "globe") return { title: c.title, tool: turn, html: `<div class="whereabouts">${Globe.html(c)}</div>` };
     if (c.kind === "mission") return { title: c.title, side: c.mission.when, tool: turn, html: Mission.html(c), after: (body) => Mission.after(body, c) };
+    if (c.kind === "thread") return Thread.card(c, turn);
     if (c.kind === "heavens") return { title: c.title, tool: turn, html: Heavens.html(c) };
     if (c.kind === "planes") return { title: c.title, tool: turn, html: Planes.html(c) };
     if (c.kind === "chess") return { title: c.title, side: c.state, tool: ChessBoard.tools(c), html: ChessBoard.html(c), after: (body) => ChessBoard.after(body) };
@@ -153,6 +154,18 @@ const PANEL = {
     if (c.kind === "project") return Projects.card(c, turn);
     if (c.kind === "gadget") return Gadget.card(c, turn);
     if (c.kind === "preview") return Projects.preview(c, turn);
+    if (c.kind === "compare_documents") {
+      // Quotes and names are literal text. Never run the Markdown or action parsers over them.
+      const { names, summary, rows } = JSON.parse(c.text);
+      const heading = names.map((name, i) => `<th scope="col"><b>${i ? "Newer" : "Older"}</b><br><bdi>${esc(name)}</bdi></th>`).join("");
+      const cell = (label, place, text) => `<td><small>${esc(label)}${place ? " · " + esc(place) : ""}</small><div dir="auto">${esc(text || "—")}</div></td>`;
+      const body = rows.map((row, i) => {
+        const label = (i + 1) + ". " + row.kind;
+        return `<tr${i + 1 === c.at ? ' class="here" aria-current="true"' : ""}>${cell(label, row.old_at, row.old)}${cell(label, row.new_at, row.new)}</tr>`;
+      }).join("");
+      const table = `<table><thead><tr>${heading}</tr></thead><tbody>${body}</tbody></table>`;
+      return { title: c.title, tool: turn, follow: ".here", html: `<div class="md comparison"><p>${esc(summary)}</p>${table}</div>` };
+    }
     if (c.kind === "sources") {
       // Keep the author's spelling and spacing. Even Markdown in a quote is just text.
       return { title: c.title, tool: copy, html: `<div class="md" dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.text)}</div>` };

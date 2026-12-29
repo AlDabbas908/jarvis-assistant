@@ -338,3 +338,20 @@ def test_answered_without_a_model(world):
     r = brain.instant("What song is this?")
     assert r.text == "That's One Dance by Drake." and not prompts
     assert brain.history[-1] == ("What song is this?", r.text)
+
+
+def test_a_question_is_put_together_when_it_can_be_heard(world):
+    brain, _ = make_brain()
+    speaker, asked = Speaker(), []
+    announce = jmain.announcer(brain, speaker)
+
+    def final():
+        asked.append(jmain._busy.locked())  # no request can come between it and the answer
+        return "It's done. Shall I send it?" if len(asked) == 1 else None
+    assert announce("It's done.", urgent=False, final=final) and speaker.said == ["It's done. Shall I send it?"] and asked == [True]
+    assert brain.history[-1][1] == "It's done. Shall I send it?"
+    assert announce("Another one waits.", urgent=False, final=final) is False and len(speaker.said) == 1 and len(brain.history) == 1
+    brain.gaming = world.mode()
+    brain.gaming.say = announce
+    start(world, brain.gaming)
+    assert announce("It's done.", urgent=False, final=final) is False and len(asked) == 2  # kept as news, with nothing to say yes to

@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from .. import corrections
+from ..mail_thread import Sent, automatic
 from .pc import IS_WINDOWS, ActionError, NotSent, WhichOne
 
 DELETED, OUTBOX, SENT, INBOX, CALENDAR, DRAFTS = 3, 4, 5, 6, 9, 16
@@ -157,6 +158,7 @@ class Sending:
     folders: dict = field(default_factory=dict)  # "sent"/"outbox" -> [(folder id, store id)]
     before: dict = field(default_factory=dict)  # "sent"/"outbox" -> ids, missing if it couldn't be read
     state: str = "unknown"  # sent, outbox or unknown
+    follow_up: Sent | None = None  # private, never quote the recipient or subject in a prompt
 
 
 class _Asked:
@@ -191,6 +193,7 @@ class Outlook:
         self._stuck: _Asked | None = None  # what it hadn't answered when he stopped waiting
         self.caught_up = lambda text: None  # told what came of something after all, once Outlook answers again
         self._app = None
+        self.which: WhichOne | None = None  # the people a name in the email just written fits, when it fits several
         self._draft = None  # the email waiting for "send it"
         self.has_draft = False
         self._shown = None  # the email Jarvis last wrote, kept after a "no" so a change can go into it
@@ -508,6 +511,110 @@ class Outlook:
                 out += got
             return out
         return self._call(get)
+
+    # ---------- waiting for a reply to an email we sent (chase_emails.py) ----------
+    def _connected(self):
+        self._catch_up()
+        ns = self._outlook().GetNamespace("MAPI")
+        if ns.ExchangeConnectionMode in (100, 200, 300, 400) or getattr(ns, "Offline", False):
+            raise ActionError(LOST)
+
+    @staticmethod
+    def _sent_to(mail) -> list[Sent]:
+        # _talk's fallback to a subject isn't enough evidence here.
+        thread = getattr(mail, "ConversationID", "")
+        if not thread or thread == getattr(mail, "ConversationTopic", None):
+            return []
+        people = []
+        for i in range(1, mail.Recipients.Count + 1):
+            person = mail.Recipients.Item(i)
+            address = _address(person.AddressEntry).strip()
+            if "@" in address and not NO_REPLY.search(address):
+                people.append(Sent(thread, person.Name or address, address, mail.Subject or "",
+                                   mail.SentOn.replace(tzinfo=None).isoformat(), mail.EntryID))
+        return people
+
+    def sent_mail(self) -> list[Sent]:
+        """Recent Sent Items, with a separate choice for each recipient."""
+        def get():
+            self._connected()
+            items = self._folder(SENT).Items
+            items.Sort("[SentOn]", True)
+            return [s for i in range(1, min(items.Count, 50) + 1)
+                    if (m := items.Item(i)).Class == 43 for s in self._sent_to(m)]
+        return self._call(get)
+
+    def _original(self, sent: Sent):
+        mail = self._by_id(sent.entry)
+        if mail.Parent.EntryID != self._folder(SENT).EntryID or sent not in self._sent_to(mail):
+            raise ActionError(LOST)
+        return mail
+
+    def _response(self, sent: Sent) -> str:
+        """Use Outlook's conversation, including read or filed replies. Don't infer silence from a truncated inbox."""
+        thread = self._original(sent).GetConversation()
+        if thread is None:
+            return "unknown"
+        remaining = list(thread.GetRootItems())
+        seen, result = set(), "waiting"
+        while remaining:
+            item = remaining.pop()
+            if item.EntryID in seen:
+                continue
+            seen.add(item.EntryID)
+            remaining.extend(thread.GetChildren(item) or ())
+            if item.EntryID == sent.entry or item.Class != 43 or item.ConversationID != sent.conversation or not item.Sent:
+                continue
+            if item.Parent.EntryID == self._folder(SENT).EntryID:
+                if item.SentOn.replace(tzinfo=None) >= sent.at:
+                    return "another"  # the user has already written again
+                continue
+            if item.ReceivedTime.replace(tzinfo=None) < sent.at:
+                continue
+            sender = _address(item.Sender) if item.SenderEmailType == "EX" else item.SenderEmailAddress
+            if sender.lower() != sent.address.lower():
+                continue
+            headers = self._prop(item, "http://schemas.microsoft.com/mapi/proptag/0x007D001F") or ""
+            if automatic(item.Subject or "", item.Body or "", headers) or "OOF" in item.MessageClass.upper():
+                result = "automatic"
+            else:
+                return "reply"
+        return result if sent.entry in seen else "unknown"
+
+    def mail_responses(self, sent: list[Sent]) -> list[str]:
+        def get():
+            self._connected()
+            results = []
+            for s in sent:
+                try:
+                    results.append(self._response(s))
+                except Exception:  # a moved item mustn't hide the answer to another email
+                    results.append("unknown")
+            return results
+        return self._call(get)
+
+    def follow_up(self, sent: Sent, body: str) -> str:
+        """After a yes only. Reply to the exact Sent item, replacing Outlook's default recipient (often the user)."""
+        def send():
+            self._connected()
+            original = self._original(sent)
+            mail = original.Reply()
+            while mail.Recipients.Count:
+                mail.Recipients.Remove(1)
+            mail.Recipients.Add(sent.address)
+            mail.Subject, mail.BodyFormat, mail.Body = sent.reply_subject, 1, body
+            if (self._resolve(mail) or mail.Recipients.Count != 1 or mail.Attachments.Count
+                    or _address(mail.Recipients.Item(1).AddressEntry).lower() != sent.address.lower()
+                    or mail.Subject != sent.reply_subject or mail.Body.replace("\r\n", "\n").strip() != body.strip()):
+                raise NotSent("I couldn't verify the follow-up.")
+            sending = self._prepare(mail)
+            sending.follow_up = sent
+            self._acting()
+            self._last = sending
+            mail.Send()
+            self._push(sending)
+            return sending.state
+        return self._call(send)
 
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         """Emails that came after `since` and weren't replied to, the newest of each conversation, newest first, as {id, sender,
@@ -872,6 +979,7 @@ class Outlook:
         mail.Subject = subject or ""
         mail.Body = body or ""
         unresolved = self._resolve(mail)
+        self.which = self._several_of(unresolved)
         self._reply_of = ("", "")
         self._put(mail, show)
         seen = self._kept is None
@@ -884,6 +992,18 @@ class Outlook:
                 f"{who}. The email is written, so just tell me their address, or say show me the email."
         return "The draft is open on screen. Shall I send it?" if seen else \
             f"It's to {_names(mail)}{f', about {mail.Subject}' if mail.Subject else ''}. {_gist(body)} Shall I send it?"
+
+    def _several_of(self, names: list[str]) -> WhichOne | None:
+        """The first of these that fits several people who have written to the user, so that he can ask which."""
+        for name in names:
+            if "@" not in name:
+                try:
+                    self._whose(name)
+                except WhichOne as e:
+                    return e
+                except Exception as e:  # then he says that he couldn't find them
+                    print(f"[mail] {e.__class__.__name__}")
+        return None
 
     @staticmethod
     def _resolve(mail) -> list[str]:
@@ -1417,7 +1537,7 @@ class Outlook:
 
     @staticmethod
     def _report(s: Sending, again: bool = False) -> str:
-        who = f" to {s.to}" if s.to else ""
+        who = f" to {s.to}" if s.to and not s.follow_up else ""
         if s.state == "sent":
             return f"That email{who} has already gone. It's in Sent Items, sent {_when(s.at)}." if again \
                 else f"Sent{who}."
@@ -1455,7 +1575,7 @@ class Outlook:
     def about_last(self) -> str:
         """The last email sent, for a model's prompt. Empty if there is none. Doesn't ask Outlook."""
         s = self._last
-        if s is None:
+        if s is None or s.follow_up:
             return ""
         state = {"sent": "It was seen in Sent Items, so it did go.",
                  "outbox": "When last checked it was in the Outbox and had not left yet.",

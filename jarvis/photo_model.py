@@ -105,3 +105,14 @@ class Model:
         if v.shape != (512,) or not np.isfinite(length) or length < 1e-8:
             raise ValueError("Bad photo vector")
         return v / length
+
+    def query(self, subject):
+        """Average three local descriptions once. Images and old vectors stay unchanged."""
+        import numpy as np
+
+        core = subject.removeprefix("the ").removeprefix("an ").removeprefix("a ")
+        prompts = ("a photo of the " + core, core, "a picture of a " + core)
+        if core == "science project":
+            prompts = (prompts[0], "a school science fair project", "a science experiment")
+        v = sum(self.vector(text=prompt) for prompt in prompts)
+        return v / np.linalg.norm(v)

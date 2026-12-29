@@ -34,7 +34,7 @@ from .conversation import hidden, unkept
 from .gather import _object, _same
 from .last_moment import Leaving
 from .later import say
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, named, pick
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick
 from .own_chrome import ChromeError
 from .second_look import Going
 
@@ -344,7 +344,7 @@ class Answers:
         """Find them in WhatsApp, asking which when the name fits two. go(person, near) carries on."""
         known = self.messages.contacts.find(who)
         if len(known) > 1:
-            return self._pick(who, [p.name for p in known], lambda i: go(known[i], near) if known[i].phone or known[i].whatsapp else self._find(known[i].name, go, near))
+            return self._pick(who, known, lambda i: go(known[i], near) if known[i].phone or known[i].whatsapp else self._find(known[i].name, go, near))
         if known and (known[0].phone or known[0].whatsapp):
             return go(known[0], near)
         name = _spoken(known[0].name if known else who)
@@ -358,15 +358,27 @@ class Answers:
         if len(names) < len(found):
             raise ActionError(f"There's more than one {names[0]} in your WhatsApp, and I can't tell which you mean. I haven't asked.")
         if len(names) > 1:
-            return self._pick(who, names, lambda i: go(self.messages.someone(names[i]), near))
+            return self._pick(who, [self.messages.someone(n) for n in names], lambda i: go(self.messages.someone(names[i]), near))
         return go(self.messages.someone(names[0]), near + (f"I can't find {who} in your WhatsApp, but there's {names[0]}. " if tried else ""))
 
-    def _pick(self, who: str, names: list[str], go) -> str:
+    def _pick(self, who: str, people: list[Person], go) -> str:
+        """Go on with the one of `people` they mean, asking which if they haven't said so before (right_name.py)."""
+        i = self.messages.whom(who, people)
+        if i is not None:
+            said = go(i)
+            if self.runner.pending:
+                self.runner.pending.allow = ""  # whom it is for comes from an earlier answer, so it always waits for a yes
+            return said
+        names = apart(people)
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
 
         def answer(said: str):
             i = pick(said, names)
-            return None if i is None else lambda: self._try(lambda: go(i))[1]
+
+            def chosen() -> str:
+                self.messages.is_whom(who, people, i)
+                return self._try(lambda: go(i))[1]
+            return None if i is None else chosen
         self.runner._ask(question, None, about=f"Asking someone something on WhatsApp. You asked which: {', '.join(names)}.")
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return question

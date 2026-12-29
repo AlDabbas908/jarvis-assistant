@@ -379,13 +379,15 @@ class Looker:
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()  # one page at a time
 
-    def _get(self, url: str, check, most: int = MOST) -> tuple[str, str, str]:
+    def _get(self, url: str, check, most: int = MOST, *, accept: str = "", pdf: bool = False) -> tuple[str, str, str | bytes]:
         """(where it ended up, what kind of file it is, its text)."""
         opener = urllib.request.build_opener(_Follow(check))
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en,ar;q=0.6"})
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept or "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en,ar;q=0.6"})
         try:
             with opener.open(req, timeout=PATIENCE) as r:
                 raw, kind = r.read(most), r.headers.get_content_type()
+                if pdf and kind == "application/pdf":
+                    return r.geturl(), kind, raw
                 code = r.headers.get_content_charset() or (re.search(rb"charset=[\"']?([\w-]+)", raw[:3000]) or [b"", b"utf-8"])[1].decode("ascii")
                 try:
                     return r.geturl(), kind, raw.decode(code, "replace")

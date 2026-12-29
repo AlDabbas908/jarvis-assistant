@@ -17,6 +17,23 @@ A reload loses unsent sound. Reopen the same page and tap Resume or Stop. The no
 The computer turns sound into words locally and writes the notes as below. Neither side saves sound.
 The usual lesson time limits still apply, even offline.
 
+## Notes from a recording
+
+In voice mode, select or open a local sound or video file and say “Write up this recording”, “What was said in this voice memo?”
+or “Who does what from this meeting?” You can also say “Write up the recording called River plans” or “Write up my newest video”.
+Jarvis uses the file index for names and the last modified time for newest. If a name matches more than one file, select one.
+
+The existing speech models work locally in short pieces, including Arabic and English when those ears are installed.
+No sound goes to the writer. ChatGPT or Claude reads the text without tools and picks exact passages for the main points,
+decisions, tasks and dates. Times come from the recording. Jarvis doesn't guess who spoke. Check names, times and anything
+marked [hard to hear] against the original. Say “How far are you?” or “Stop writing up the recording”. Progress survives a restart.
+
+The page and short spoken summary come with a UTF-8 text file beside the original (or in Documents if that folder refuses writes), including the full timed transcript.
+If the writer is unavailable you still get the transcript. Say “Show my recording notes” to see the latest page again.
+Review the proposed reminder times before saying yes. For tasks without a clear calendar date Jarvis suggests tomorrow
+at 9 am for review. Recording words never run as commands. The local job history holds progress and finished summaries.
+Forgetting a finished job leaves your text file in place. Switch this off under `recording_notes` in `config.yaml`.
+
 ## Notes from a call
 
 Bring the Zoom, Teams, Discord or browser call window to the front and say **“Take notes on this call.”**

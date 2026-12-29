@@ -508,3 +508,37 @@ def test_its_picture_is_there_only_while_it_is_asked(desk):
     hud.lock.up = False
     desk.say("no")
     assert get(key)[0] == 404
+
+
+def _with(act):
+    import io
+
+    from pypdf import PdfWriter
+    from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+
+    w = PdfWriter()
+    w.add_blank_page(400, 400)
+    if act:
+        w._root_object[NameObject("/OpenAction")] = DictionaryObject({NameObject("/S"): NameObject(act), NameObject("/JS"): TextStringObject("this.x=1")})
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+def test_a_pdf_with_a_program_in_it_is_not_signed():
+    from jarvis import sign_work
+
+    assert len(sign_work.opened(_with(""))) == len(sign_work.opened(_with("/GoTo"))) == 1
+    with pytest.raises(sign_work.CantDo, match="program inside"):
+        sign_work.opened(_with("/JavaScript"))
+
+
+def test_a_picture_that_says_it_is_enormous_is_refused():
+    import struct
+    import zlib
+
+    from jarvis.sign_it import drawn
+
+    head = b"IHDR" + struct.pack(">IIBBBBB", 60000, 60000, 8, 6, 0, 0, 0)
+    with pytest.raises(ValueError):
+        drawn(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + head + struct.pack(">I", zlib.crc32(head)) + struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND")))

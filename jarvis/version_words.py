@@ -13,7 +13,7 @@ from .version_store import Item
 _KEEP = re.compile(r"(?:start )?(keep|save|stop keeping|stop saving|delete|forget|remove) (?:all )?(?:the |my )?(?:old(?:er)? |saved |past )?versions (?:of|for) (.+)")
 _LIST = re.compile(r"what (?:files |folders |files and folders )?(?:are you keeping|do you keep|are you saving) versions of|(?:show me|list) (?:the )?(?:files |folders )?you keep versions of")
 _SHOW = re.compile(r"(?:show(?: me)?|open|pull up|let me see) (.+)|how did (.+?) look(?: like)?(.*)|what did (.+?) look like(.*)")
-_DIFF = re.compile(r"what(?:'s| has)? changed(?: (?:in|to|on) (.+?))?(?: (?:since|from) (.+))?|(?:show me )?(?:the )?changes (?:in|to) (.+)")
+_DIFF = re.compile(r"(?:what(?:'s| has)? changed|what did i change)(?: (?:in|to|on) (.+?))?(?: (?:since|from) (.+))?|(?:show me )?(?:the )?changes (?:in|to) (.+)")
 _BACK = re.compile(r"(?:bring|put) (.+) back|(?:bring back|restore) (.+)")
 _FILE = re.compile(r"\b(?:ia|internal assessment|essay|draft|report|assignment|document|file|workbook|paper|notes|slides|presentation|spreadsheet|budget|pdf|word|powerpoint|excel|markdown|docx?|txt|md|xlsx?|pptx?)\b")
 _IT = re.compile(r"(?:(?:the|this|that|my) )?(?:it|this|that|one|file|document|draft|copy|version|same one)")

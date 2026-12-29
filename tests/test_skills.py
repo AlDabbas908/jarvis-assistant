@@ -284,6 +284,24 @@ def test_who_takes_it(tmp_path):
     assert "The slides are ready." in b.build_prompt("how many slides are there?")
 
 
+def test_two_questions_each_get_their_own_answer(tmp_path):
+    claude = FakeClaude({**DONE, "question": "Which subject?"}, {**DONE, "question": "Which article?"}, {**DONE, "say": "The marks are in."}, {**DONE, "say": "The cards are ready."})
+    s = skills(tmp_path, claude)
+    s.start("make cards", name="calc-cards:calc-cards")
+    s.start("grade my essay", name="ia-grader:ia-grader")
+    assert "Which subject?" in finish(s) and "Which article?" in finish(s)
+    assert "pass that on" in s.answers("The one on tariffs")
+    finish(s)
+    prompt, _, kw = claude.jobs[2]
+    assert prompt == "The user's answer: The one on tariffs" and kw["session"] == claude.jobs[1][2]["session"]  # the one he asked about last
+    s.tell()
+    assert "Which subject?" in "".join(s.said[-2:]) and "The marks are in." in "".join(s.said[-2:])  # the first one is asked again
+    s.answers("Physics")
+    finish(s)
+    prompt, _, kw = claude.jobs[3]
+    assert prompt == "The user's answer: Physics" and kw["session"] == claude.jobs[0][2]["session"]
+
+
 # ---------- ChatGPT or Claude, by name ----------
 @pytest.mark.parametrize("said,service,rest", [
     ("write me a poem with ChatGPT", CHATGPT, "write me a poem"), ("write me a poem, use ChatGPT", CHATGPT, "write me a poem"), ("write me a poem and use ChatGPT for it", CHATGPT, "write me a poem"),

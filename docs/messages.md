@@ -13,6 +13,11 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   so he doesn't. He types only once he has checked whose chat is open, and leaves a half-written message of yours alone.
 - He finds people by name in WhatsApp's own chats and contacts. If a name fits two people he asks which. Only when nobody
   fits does he ask what name they're saved under, or for their number.
+- **Two people called Omar:** he asks once, "Which Omar: Omar Haddad or Omar Khalil?", and then remembers, for WhatsApp, Discord and email
+  apart. The whole name is still in "Shall I send it?", and he always asks that, also when he may otherwise send without asking. "No, the other Omar"
+  asks about the other one instead, who is Omar from then on. It works right after one has gone, too: the other one gets the same words after a yes. He asks
+  again when a new Omar turns up. "When I say Omar, I mean Omar Haddad" settles it beforehand, and "forget which Omar I mean" has him ask again.
+  When you ask what Omar wrote and it is the other one who has just written, he asks. It is kept in `workspace/.jarvis_right_names.json`, on this computer only.
 - **Two messages to one person**, asked for together, are read back in one question, and one yes sends each of them once, on WhatsApp.
   If the first may not have arrived he stops and says so. "Send it to Omar" is a yes too, when Omar is who it is for.
 - **Two names for one person:** when he says "I can't find Omar Nasser in your WhatsApp, but there's Omar", tell him "they're the same person".

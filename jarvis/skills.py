@@ -388,8 +388,20 @@ class Skills(Background):
         return next((j for s in ("running", "asking", "waiting") for j in self.jobs if j["state"] == s), None)
 
     def _waiting(self) -> dict | None:
-        """The job with a question the user hasn't answered."""
-        return next((j for j in self.jobs if j["state"] == "asking"), None)
+        """The job with a question the user hasn't answered: of several, the one whose question they heard last."""
+        asking = [j for j in self.jobs if j["state"] == "asking"]
+        return next((j for j in asking if self._asked and j is self._asked[0]), asking[0] if asking else None)
+
+    def unheard(self, job: dict):
+        with self._lock:
+            if self._asked and self._asked[0] is job:
+                self._asked = None
+
+    def _ask_rest(self, answered: dict):
+        """Called with the queue locked: whatever else was asked has gone by, so it is asked again."""
+        for j in self.jobs:
+            if j is not answered and j["state"] == "asking":
+                j["told"] = False
 
     def _just_asked(self) -> bool:
         return bool(self._asked and self._asked[0]["state"] == "asking" and time.monotonic() - self._asked[1] < ANSWER_SECONDS)
@@ -405,6 +417,7 @@ class Skills(Background):
                 return f"None of your {self.ONE}s is waiting for an answer, {self.user}."
             job.update(state="waiting", answer=text.strip(), told=False)
             self._asked = None
+            self._ask_rest(job)
             self._save()
             self._go()
         return f"Very good, {self.user}. I'll pass that on."

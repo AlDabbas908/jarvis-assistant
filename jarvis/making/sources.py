@@ -153,10 +153,10 @@ def _photo(path: Path, to: Path) -> Path:
     return to
 
 
-def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False):
+def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False, *, data=None):
     import pypdfium2 as pdfium
 
-    pdf = pdfium.PdfDocument(s.path)
+    pdf = pdfium.PdfDocument(s.path if data is None else data)
     try:
         # For a translated copy we need the original layout of every page, even those with selectable text.
         if all_pages and len(pdf) > 100:
@@ -190,7 +190,10 @@ def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False):
 
 
 def _plain(path: Path) -> str:
-    data = path.read_bytes()
+    return decode(path.read_bytes())
+
+
+def decode(data: bytes) -> str:
     for code in ("utf-8-sig", "utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252"):
         try:
             return data.decode(code)

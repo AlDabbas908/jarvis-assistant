@@ -362,7 +362,7 @@ class Fixes(Background):
                 return f"I'm not working on a fix, {self.user}."
             self.jobs.remove(job)
             self.faults.give_up(job["fault"]["code"])
-            stop = self._stop if job["state"] == "running" else None
+            stop = self._stops.get(id(job)) if job["state"] == "running" else None
             self._save()
         if stop:
             stop()

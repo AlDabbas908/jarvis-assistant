@@ -319,6 +319,12 @@ body:not(.resting) .home:hover, .home:focus-within { opacity: 1 !important; }
 .md ul, .md ol { margin: 0 0 12px; padding-left: 1.35em; }
 .md li { margin: 3px 0; } .md li::marker { color: var(--theme); }
 .md table { border-collapse: collapse; width: 100%; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.comparison table { table-layout: fixed; }
+.comparison th, .comparison td { overflow-wrap: anywhere; white-space: pre-wrap; }
+.comparison th { position: sticky; top: 0; background: var(--bg); }
+.comparison td small { display: block; color: var(--soft); margin-bottom: 5px; }
+.comparison tr.here td small, .comparison th b { color: var(--theme); }
+.comparison tr.here { background: color-mix(in srgb, var(--theme) 9%, transparent); }
 .md th { text-align: left; font-weight: 500; color: var(--soft); }
 .md th, .md td { padding: 7px 18px 7px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .md code { font: 15px/1.5 "Cascadia Mono", Consolas, ui-monospace, monospace; background: rgba(255, 255, 255, .07); padding: 1px 5px; border-radius: 2px; }

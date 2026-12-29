@@ -157,7 +157,7 @@ class Legion(Research):
         self.rival = lambda: None  # the ordinary research, which "the report" may be about instead. Set by Brain
         self._ready_until = 0.0
         self._trips: list[str] = []  # the day of each since he was started
-        self._stops: dict[int, object] = {}  # what stops each of those that are out, by its mark
+        self._out: dict[int, object] = {}  # what stops each of those that are out, by its mark
 
     # ---------- by voice ----------
     @property
@@ -326,7 +326,7 @@ class Legion(Research):
         """Called with the queue locked, for a whole job or for one of the small ones."""
         if "mark" not in job:
             return super().stop_job(job)
-        stop = self._stops.get(job["mark"]) if job["state"] == "running" else None
+        stop = self._out.get(job["mark"]) if job["state"] == "running" else None
         job.update(state="failed", why="stopped", ended=self.now().isoformat(timespec="seconds"))
         self._save()
         return stop
@@ -375,7 +375,7 @@ class Legion(Research):
 
     def busy(self) -> bool:
         with self._lock:
-            return any(j["state"] in ("running", "waiting") for j in self.jobs) or bool(self._worker and self._worker.is_alive())
+            return any(j["state"] in ("running", "waiting") for j in self.jobs) or any(w.is_alive() for w in self._workers)
 
     # ---------- the work ----------
     def _do(self, job: dict):
@@ -383,10 +383,10 @@ class Legion(Research):
 
         def halt():
             called_off.set()
-            for stop in list(self._stops.values()):
+            for stop in list(self._out.values()):
                 stop()
         with self._lock:
-            self._stops, self._stop = {}, halt
+            self._out, self._stops[id(job)] = {}, halt
             if job not in self.jobs or self._closing:
                 return
         if not job["pieces"]:
@@ -463,7 +463,7 @@ class Legion(Research):
 
         def on_start(stop):
             with self._lock:
-                self._stops[p["mark"]] = stop
+                self._out[p["mark"]] = stop
                 gone = called_off.is_set() or p["state"] != "running"
             if gone:
                 stop()
@@ -485,7 +485,7 @@ class Legion(Research):
                 trouble.append(e)
             found, how = None, {"state": "failed", "why": getattr(e, "kind", "") or "other"}
         with self._lock:
-            self._stops.pop(p["mark"], None)
+            self._out.pop(p["mark"], None)
             if p["state"] == "running":  # or it was called back
                 p.update(ended=self.now().isoformat(timespec="seconds"), **how, **({"found": found} if found else {}))
             self._save()

@@ -17,7 +17,8 @@
    settings, settings-style, settings-privacy, settings-waiting (settings.js),
    replay, replay-held, replay-end (a clip he goes through after a match, replay.js),
    centre, centre-quiet, centre-card, centre-asking, centre-moved, centre-news (his window as a wall of panels, centre.js),
-   helpers, helpers-standing, helpers-stars, helpers-table, job, legion, show (one minute for a visitor). */
+   threads (four longer jobs at once), thread, thread-asking, thread-done (the page of one, thread.js),
+   helpers, helpers-standing, helpers-stars, helpers-table, job, job-asks, job-done, legion, show (one minute for a visitor). */
 
 const later = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEMO_ROUTES = [["chat", "Everyday chat", "Small talk, quick facts and simple questions", "Claude Sonnet", "Answers quickly"], ["pc", "Doing things for you", "Apps, windows, music, messages, email and your calendar", "Claude Opus", "Answers quickly"],
@@ -284,6 +285,28 @@ function demoStop(id) {
 }
 demoHelpers.rows = (n) => handle({ event: "helpers", jobs: [["research", "running", "Trains from Milan to Florence", "4 searches, 7 pages read", 97, 145], ["document", "running", "Physics IA", "Grading it, step 3 of 3", 218, null, 3, 2 / 3], ["research", "waiting", "A telescope for the balcony", "Waiting for a turn", 29]].slice(0, n)
   .map(([kind, state, title, detail, elapsed, duration, steps = 0, progress], i) => ({ id: "demo" + i, kind, state, title, detail, since: Date.now() / 1000 - elapsed, elapsed, duration, steps, progress: progress ?? (duration ? elapsed / duration : null) })) });
+/* Four longer jobs at once, and the page of one of them as thread_page.py gives it. */
+const DEMO_THREAD = { id: "threadia", state: "running", status: "Working", now: "Mark the second draft against the criteria", question: null, files: ["Economics IA, draft 2.docx", "Sources.docx"], where: "in your Downloads", said: "",
+  lately: [["18:46", "Reading Economics IA, draft 2.docx"], ["18:45", "Opening worldbank.org"]].map(([at, what]) => ({ at, what })),
+  waiting: [], steps: [["Find an article", "done", "You chose the sugar tax one"], ["Look up the figures", "done", "Nine sources"], ["Plan it and draw the diagrams", "done", ""], ["Write the first draft", "done", "Marked 10 of 14"], ["Mark the second draft against the criteria", "doing", ""], ["Fix what the marker found", "todo", ""]].map(([what, state, note]) => ({ what, state, note })),
+  log: [["18:41", "The evaluation was thin, so I added who loses from the tax"], ["18:33", "use the newer figures", true], ["18:29", "First mark: 10 of 14"], ["18:12", "the sugar tax one", true], ["18:10", "Which article: the sugar tax or the fuel subsidy?"]].map(([at, what, yours = false]) => ({ at, what, yours })) };
+function demoThreads() {
+  const now = Date.now() / 1000;
+  demoJobs = [["ia", "errand", "running", "Economics IA", "Mark the second draft · Step 5 of 6", 2040, 6, 4 / 6], ["class", "lesson", "running", "Economics class", "Listening", 1380], ["rackets", "errand", "running", "Padel rackets", "Compare eight of them · Step 2 of 3", 300, 3, 1 / 3], ["mail", "errand", "asking", "Email to Ms Haddad", "Waiting for your answer", 60]]
+    .map(([id, kind, state, title, detail, elapsed, steps = 0, progress = null]) => ({ id: "thread" + id, kind, state, title, detail, since: now - elapsed, elapsed, duration: null, steps, progress, listening: kind === "lesson" }));
+  handle({ event: "helpers", jobs: demoJobs });
+}
+function demoThread(job, sent = {}) {
+  const up = hud.stage.card && hud.stage.card.thread, t = { ...DEMO_THREAD, ...(up && up.id === job.id ? up : job.id === DEMO_THREAD.id ? {} : { id: job.id, steps: [{ what: job.title, state: "doing", note: "" }], log: [], files: [], now: "" }) };
+  if (sent.do === "stop") { demoStop(job.id); return demoStage({ panels: [] }); }
+  if (sent.do === "say") Object.assign(t, { log: [{ at: "18:46", what: sent.text, yours: true }, ...t.log], question: null });
+  if (sent.do === "pause") Object.assign(t, { state: "paused", status: "Paused" });
+  if (sent.do === "resume") Object.assign(t, { state: "running", status: "Working" });
+  if (sent.do === "ask") Object.assign(t, { state: "asking", status: "Needs you", now: "", lately: [], question: { id: "q", q: "Which article: the sugar tax or the fuel subsidy?" }, waiting: [{ how: "Email", to: "Ms Haddad", about: "The new version" }] });
+  if (sent.do === "done") Object.assign(t, { state: "done", status: "Finished", now: "", lately: [], said: "The last mark was 13 of 14. The one lost is for the diagram's labels.", steps: t.steps.map((s) => ({ ...s, state: "done" })), log: [{ at: "19:20", what: "Finished", yours: false }, ...t.log] });
+  const title = job.id === DEMO_THREAD.id ? "Economics IA" : job.title || hud.stage.card.title;
+  demoStage({ panels: ["card"], card: { title, kind: "thread", key: "thread", text: "", thread: t }, card_at: 0, card_count: 1 });
+}
 /* Two longer jobs, with what the first is doing beside its light. */
 function demoJob(asks) {
   SCENES.idle();
@@ -405,6 +428,10 @@ const SCENES = {
   },
   known() { heard("Show me what you know about me"); SCENES.idle(); Known.open(); },
   helpers() { demoHelpers("idle"); },
+  threads() { SCENES.idle(); demoThreads(); },
+  thread() { SCENES.idle(); demoThreads(); demoThread(DEMO_THREAD); },
+  "thread-asking"() { SCENES.thread(); demoThread(DEMO_THREAD, { do: "ask" }); },
+  "thread-done"() { SCENES.thread(); demoThread(DEMO_THREAD, { do: "done" }); },
   job: demoJob, "job-asks": () => demoJob(true), "job-done": () => demoJob("done"),
   legion() { demoLegion(); },
   "helpers-standing"() { demoHelpers("figure"); },

@@ -11,6 +11,7 @@ notes_file: ./notes.md    # your names and facts (teachers, friends, places). Ne
                           # sent to ChatGPT or Claude with each request so the model knows who you mean.
 not_used: []              # what the guide and his tips leave out, by its name in jarvis/guide.py, e.g. [play, song, dj] without Spotify
 name_correction: 0.8      # fix misheard names from your notes (0.7 = eager, 0.9 = cautious, 0 = off)
+what_heard: {enabled: true}  # "what did you hear?" and "that's not what I said": says what he heard and learns the right words
 
 codex:
   enabled: true           # false = no ChatGPT, for someone with only a Claude plan: Claude answers everything
@@ -257,6 +258,11 @@ marks:
   enabled: true
   check_minutes: 60
 
+# Go through Word comments. For wording help only the marked words go to the writing model.
+# A yes makes a tracked edit in the Word window, or in a copy beside a selected or named file.
+teacher_comments:
+  enabled: true
+
 # Highlighted text: "explain this", "translate this", "read this to me", "fix the grammar in this".
 # The highlighted text goes to ChatGPT or Claude with the request, except for reading aloud. The clipboard
 # is put back afterwards, and what is on it goes to them only when you say "what I copied".
@@ -448,6 +454,10 @@ files:
 screenshot_brain:
   enabled: false
 
+# Two saved files, compared on this computer. Only “save that as a Word file” writes a report, in the making folder.
+compare_documents:
+  enabled: true
+
 # Only confirmed IA drafts, files revised for you, and files or folders you name. Copies stay on this computer.
 versions:
   enabled: true
@@ -470,6 +480,12 @@ file_jobs:
 sign_it:
   enabled: true
 
+# Saved files only. Sound stays here. A signed-in writer selects time-stamped notes from the text.
+recording_notes:
+  enabled: true
+  model: gpt-6.3-astra
+  claude: {model: opus, effort: medium}
+
 # Moving, copying, zipping and deleting files, making folders and organising a desktop, by voice, with no window and no mouse: "move
 # these to my Physics folder", "organise my desktop". He asks before anything goes in the Recycle Bin, and "undo that" puts it back.
 file_moves:
@@ -489,6 +505,12 @@ memory:
   effort: low
   claude: {model: sonnet, effort: low}
   prefer: claude
+
+# "Try it another way", when something he did on this computer failed or wasn't it: he plans it once more by a road he hasn't taken, three at most.
+# Never what may already have been sent, bought or deleted.
+another_way:
+  enabled: true
+  by_himself: true        # when an app, a page or a window can't be opened he tries one other way unasked; false = only when you say so
 
 # What you've corrected: "stop showing me the orals", "always use the other one", "don't call me sir". Said once, it holds from then on in
 # everything he does, on both computers if you share his memory. Only what you say to him yourself counts, never what he reads somewhere.
@@ -595,6 +617,12 @@ friends:
 mail_alerts:
   enabled: true
 
+# "Tell me if my teacher hasn't replied by Thursday". Only the emails you pick, on this computer.
+# Uses the quiet hours under headsup. A follow-up needs its own yes after the full read-back.
+chase_emails:
+  enabled: true
+  check_minutes: 15       # at least 5, plus a fresh check at the deadline
+
 # Watching web pages: "tell me when this drops below 50" with the page open, or "tell me when tickets for Coldplay in Abu Dhabi go
 # on sale" and he finds it. He looks once an hour (every 15 minutes for tickets and stock), only while he is running, and tells
 # you once, on your phone if you're out. He only looks: he never buys or signs in, and he leaves sites alone that don't allow it.
@@ -617,6 +645,8 @@ deals:
 pictures:
   enabled: true
   model: sonnet           # finds the videos
+  local_search: true      # "Find my pictures of the science project". Asks before indexing Pictures.
+  visual_screenshots: true  # "Screenshots of the red car". Separate permission, independent of reading text.
 
 # Questions about the video in front of you: "where does he explain torque?" goes to that moment, "sum this video up", "does she mention
 # friction?". He opens its page in a hidden browser, signed in to nothing, and reads its captions. A video without any he can't answer about.
@@ -859,9 +889,16 @@ rewind:
   enabled: true           # false = no such thing. true only means you can turn it on
   leave_out: []           # more to leave out, by a word in a window's title, a program or an address: [diary, telegram]
 
+# macOS 12 or later, here or on the linked Mac. Shortcut permissions are local to the Mac.
+# Make these two shortcuts in Shortcuts with Set Focus. See "Apple apps on the Mac" in the README.
+mac_apple_apps:
+  enabled: true
+  focus_on: Jarvis Focus On
+  focus_off: Jarvis Focus Off
+
 # "I'm sharing my screen": notifications go off, chats, mail, calendars, password managers and private windows are minimised, his own screen shows
 # nothing of yours, and he says nothing aloud that may be private, until you say "I'm done sharing". He tells you what he can't hide, such as the names
-# on your browser's tabs. "Tell me anyway" has him say an answer he kept back. On a Mac you turn notifications off yourself.
+# on your browser's tabs. "Tell me anyway" has him say an answer he kept back. On a Mac this needs both approved Focus shortcuts.
 screen_share:
   enabled: true           # false = no such thing. true only means you can ask for it
   hide: []                # more to put away, by a word in a window's title, a program or an address: [diary, notion]
@@ -1273,6 +1310,12 @@ citations:
   enabled: true
   style: mla              # mla, apa, harvard or chicago, until you say another
 
+# "Check the references in my essay". Only bibliographic details leave the computer. Pause and resume in this session.
+check_references:
+  enabled: true
+  lookups: 120            # catalogue requests, public texts and searches per essay, one at a time (0 for local checks only)
+  searches: 6             # of those, at most this many web searches through ChatGPT or Claude, each up to three steps
+
 # When to leave: "tell me when to leave for padel at 6", "how's the traffic to school?". He looks at the traffic, looks again as it gets
 # closer, and speaks up ten minutes before and when it is time. Calendar events at a place he knows get this too. Say "set up traffic"
 # first: it needs your own free Mapbox key (no card). Mapbox sees the start and end of a drive, OpenStreetMap the name of a place you
@@ -1370,10 +1413,14 @@ making:
 # may do it unseen: anything else is written and waits for your yes. Closing him, no internet or a used-up plan only make it take longer.
 # Say "set up the cloud" once and he can put a job in a Claude conversation of your own, where it goes on with this computer off: "research
 # electric cars in the cloud", "finish the job with my PC off". What you ask goes there. A file's text only goes after you say yes to it.
+# Claude does them where you have it. Without it, or while its plan is used up, ChatGPT does, with only the tools he hands it and his own check
+# on every step: it reads your files, looks things up, does sums and makes new files, but runs no scripts, opens no Chrome and changes no file
+# of yours, so a job that needs those waits for Claude. This takes Codex 0.179 or newer, as an older one can't be held to that.
 errands:
   enabled: true
   model: opus             # opus or sonnet
   effort: medium
+  chatgpt: {enabled: true, model: gpt-6.3-astra, effort: medium}
   copy_to_downloads: true # what a job makes is put in Downloads too, once it is finished
 
 # Mission mode: "plan my trip to Aqaba" fills his display with a map, a timeline, a budget and the jobs, and he works through them while you

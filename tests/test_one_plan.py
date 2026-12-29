@@ -209,9 +209,9 @@ def test_every_feature_of_one_plan_alone_has_something_in_its_place():
 
 
 def test_it_is_said_with_what_does_work():
-    f = next(f for f in FEATURES if f.key == "errands")
-    guide = SimpleNamespace(brain=SimpleNamespace(cfg=load_config(), services=made(codex=One())), missing=lambda f: "errands", user="sir")
-    assert "Claude, signed in" in abilities.lacks(guide, f) and "research something" in abilities.lacks(guide, f)
+    f = next(f for f in FEATURES if f.key == "missions")
+    guide = SimpleNamespace(brain=SimpleNamespace(cfg=load_config(), services=made(codex=One())), missing=lambda f: "missions", user="sir")
+    assert "Claude, signed in" in abilities.lacks(guide, f) and "research a trip" in abilities.lacks(guide, f)
     guide.brain.services = made(One(), One())
     assert "Without it" not in abilities.lacks(guide, f)  # it's there, and only switched off
     orders = next(f for f in FEATURES if f.key == "orders")

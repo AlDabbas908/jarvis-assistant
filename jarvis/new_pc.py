@@ -682,7 +682,7 @@ class NewPC(Background):
             if not job:
                 return None if not self._last() else f"I'm not installing anything just now, {self.user}."
             left = [a["name"] for a in job["apps"] if a["state"] == "todo"]
-            stop = self._stop if job["state"] == "running" else None
+            stop = self._stops.get(id(job)) if job["state"] == "running" else None
             job.update(state="done", told=True, stopped=True, ended=self.now().isoformat(timespec="seconds"))
             for k in ("not_before", "put_off"):
                 job.pop(k, None)

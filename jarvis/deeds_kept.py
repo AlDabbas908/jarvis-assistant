@@ -1182,6 +1182,14 @@ def _windows(brain, how):
         raise ActionError(said)
 
 
+def _apple_note(brain, how):
+    from .mac import notes_app
+
+    if not brain.apple_apps or not brain.apple_apps.mac or not brain.apple_apps.direct():
+        raise ActionError("Ask me to undo that yourself on your Mac.")
+    return notes_app.undo(how)
+
+
 def _mode_off(brain, how):
     from .workspaces import Want
 
@@ -1541,6 +1549,7 @@ HOW = {
     "the_rest": lambda b, h: b.shown.rest.undo(h["id"]),
     "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
+    "apple_note": _apple_note,
     "word_edit": lambda b, h: b.word_edit.undo(h),
     "selection": _selection, "copied": _copied, "finish_form": _finish_form, "memory": _memory, "correction": _correction,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),

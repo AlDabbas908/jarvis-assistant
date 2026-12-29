@@ -71,7 +71,7 @@ def test_a_vault_being_made(tmp_path):
     assert row["title"] == "Biology vault" and row["detail"] == "Writing the notes · Step 3 of 8" and row["progress"] == .25
     assert "private" not in json.dumps(row)
     called = threading.Event()
-    maker._stop = called.set
+    maker._stops[id(maker.jobs[0])] = called.set
     assert helpers.stop(queued["id"]) and helpers.stop(row["id"], True)
     assert helpers.snapshot() == [] and [j["state"] for j in maker.jobs] == ["stopped", "stopped"]  # kept, for "carry on with the vault"
 
@@ -90,7 +90,7 @@ def test_real_steps_questions_and_privacy(tmp_path):
     assert by_kind["lesson"]["listening"] and by_kind["lesson"]["progress"] is None
     assert "permission" in by_kind["plugin"]["detail"]
     called = threading.Event()
-    b.skills._stop = b.plugins._stop = called.set
+    b.skills._stops[id(b.skills.jobs[1])] = b.plugins._stops[id(b.plugins.jobs[0])] = called.set
     b.skills._asked = (b.skills.jobs[0], 0)
     assert helpers.stop(rows[0]["id"], True)
     assert not called.is_set() and b.skills._asked is None and len(b.skills.jobs) == 1
@@ -240,6 +240,12 @@ def test_display_updates_and_only_accepts_ids_from_its_own_page(research):
             assert not post(good)["ok"] and not research.jobs and hud.requests.empty()
     finally:
         hud.stop()
+
+
+def test_a_shop_being_checked_has_a_light_of_its_own(tmp_path):
+    from jarvis.helpers import _doing
+
+    assert _doing("scam", None, {"topic": "shop.example", "state": "running"})[0] == "Is shop.example real?"
 
 
 def test_a_longer_job_shows_its_steps_and_what_it_is_doing(tmp_path):

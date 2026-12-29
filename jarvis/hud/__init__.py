@@ -670,7 +670,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/quick", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
+                if self.path not in ("/api/quick", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -713,6 +713,9 @@ class Hud:
                     helpers = hud.stage.helpers
                     ok = bool(helpers and helpers.stop(key, confirmed, from_page=True))
                     return self._json({"ok": ok, "jobs": hud.stage.work()})
+                if self.path == "/api/thread":  # the page of a longer job (thread_page.py)
+                    page = getattr(getattr(hud.brain, "errands", None), "page", None)
+                    return self._json(page.from_page(sent) if page else {"ok": False})
                 if self.path == "/api/gadget":  # what is typed into a little tool, or that it went wrong
                     gadgets = getattr(hud.brain, "gadgets", None)
                     return self._json({"ok": bool(gadgets and gadgets.from_page(sent))})

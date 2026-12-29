@@ -170,7 +170,7 @@ def drawn(data: bytes) -> bytes:
             if max(im.size) > MOST_SIDE or min(im.size) < 8:
                 raise ValueError("not that size")
             ink = im.convert("RGBA").getchannel("A")
-    except (OSError, SyntaxError) as e:
+    except (OSError, SyntaxError, Image.DecompressionBombError) as e:
         raise ValueError("not a picture") from e
     box = ink.point(lambda v: 255 if v > 40 else 0).getbbox()
     if not box or box[2] - box[0] < 40 or box[3] - box[1] < 8:

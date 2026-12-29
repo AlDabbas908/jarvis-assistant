@@ -805,3 +805,14 @@ def test_passed_on_to_the_public_page(him, tmp_path):
     until(lambda: not c.busy())
     job = c.jobs[-1]
     assert job["state"] == "failed" or job["state"] == "asking"
+
+
+@pytest.mark.parametrize("module", [
+    "another_way", "right_name", "what_heard", "chase_emails", "mail_thread",
+    "recording_notes", "media_transcript", "teacher_comments", "word_comments",
+    "compare_documents", "document_pair", "document_diff", "photo_index",
+    "references/check", "references/lookup", "references/essay", "references/words",
+    "mac/apple_apps", "mac/airdrop", "mac/notes_app", "mac/shortcuts",
+])
+def test_self_fixes_cannot_change_the_new_permissions_or_private_data_readers(module):
+    assert fix_rules.out_of_bounds(f"jarvis/{module}.py", kept_from_him)

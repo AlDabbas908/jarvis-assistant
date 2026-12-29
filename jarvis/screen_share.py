@@ -1,6 +1,6 @@
 """ "I'm sharing my screen", and until "I'm done sharing" he keeps what is private off it, and out of what he says aloud.
 
-- Notifications: Windows' Do Not Disturb goes on (quiet_hours.py), and back to how it was. A Mac lets no program do that, so he says how.
+- Notifications: Windows' Do Not Disturb goes on (quiet_hours.py), and back to how it was. On a Mac this takes the user's Set Focus shortcuts.
 - Windows: chats, mail, calendars, sticky notes, password managers, private browser windows and pages such as webmail or a bank are minimised,
   those that open later as well. One the user brings back is left alone. Those still minimised come back at the end.
 - His own page: a curtain, the one a visitor's show has (Stage.sharing). None of it leaves the server, so nothing is only painted over.
@@ -291,7 +291,8 @@ class ScreenShare:
         if self._lost:
             said.append(f"{_many(self._lost, 'window')[:1].upper()}{_many(self._lost, 'window')[1:]} I put away {'is' if self._lost == 1 else 'are'} still on your {'Dock' if self.mac else 'taskbar'}.")
         if not ok:
-            said.append("I couldn't turn Do Not Disturb off again, so look at that in Windows' settings.")
+            said.append("Check Focus in Control Centre. I couldn't switch it back." if self.mac else
+                        "I couldn't turn Do Not Disturb off again, so look at that in Windows' settings.")
         if news:
             said.append(f"{'One thing' if news == 1 else f'{news} things'} came up meanwhile. Ask me what you missed.")
         return " ".join(said)
@@ -369,6 +370,10 @@ class ScreenShare:
     def _hush(self):
         if not self.quiet:
             return
+        if self.mac:
+            if self.quiet.start("sharing"):
+                self.silenced, self._was = "priority", "sharing"
+            return
         was = self.quiet.now()
         if not was:
             return
@@ -381,7 +386,7 @@ class ScreenShare:
     def _unhush(self) -> bool:
         if not self._was or not self.quiet:
             return True
-        ok = self.quiet.set(self._was) == self._was
+        ok = self.quiet.stop("sharing") if self.mac else self.quiet.set(self._was) == self._was
         if ok:
             self._was = ""
         return ok
@@ -564,7 +569,7 @@ class ScreenShare:
         """The part of `still` that is worth hearing at once."""
         parts = []
         if not self.silenced:
-            parts.append("Turn notifications off yourself, in Control Centre under Focus, as macOS won't let me." if self.mac else
+            parts.append("Turn notifications off yourself, in Control Centre under Focus, as macOS won't let me without your two working Focus shortcuts." if self.mac else
                          "I couldn't turn notifications off, so turn on Do Not Disturb yourself.")
         elif self.silenced == "priority":
             parts.append("Apps you gave priority can still notify you.")
@@ -710,7 +715,7 @@ def make_screen_share(cfg, brain, desktop=None) -> ScreenShare | None:
     if not c.get("enabled", True):
         return None
     pc = getattr(getattr(brain, "actions", None), "pc", None)
-    quiet = None
+    quiet = getattr(getattr(brain, "apple_apps", None), "focus", None)
     if pc and sys.platform == "win32":
         from .actions.windows import Desktop
         from .quiet_hours import QuietHours

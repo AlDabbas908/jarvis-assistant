@@ -72,6 +72,7 @@ def full(folder: Path, monkeypatch):
     day = (now - timedelta(hours=5)).date().isoformat()
     kept = {
         "last_place": {"word": "school", "at": secs, "marker": "zqlast_place"},
+        "shortcuts": {str(n): f"zqshortcuts {n}" for n in (1, 2)},
         "walk": {"at": 0, "serves": 2, "units": {}, "paused": False, "due": {}, "day": now.date().isoformat(),
                  "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
                           "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
@@ -85,10 +86,11 @@ def full(folder: Path, monkeypatch):
         "taste": {"tastes": [{"id": "z1", "text": "Leave out zqtaste", "kind": "email", "at": secs}, {"id": "z2", "text": "Say zqtaste two", "kind": "message", "at": secs + 1}], "waiting": [], "files": [], "paused": False, "calls": ["", 0]},
         "room_ears": {"listens_for": ["bell"], "names": ["zqroom_ears", "zqroom_ears two"], "bell": [], "not_bell": []},
         "leaving": {"places": {"home": {"label": "12 zqplaces Street", "lat": 31.9, "lon": 35.9}, "school": {"label": "zqplaces School", "lat": 31.8, "lon": 35.8}}},
-        "heard_names": {"zqheard": "Omar"}, "heard_as": {"zqheard two": "Spotify"},
+        "heard_names": {"zqheard": "Omar"}, "right_names": {"whatsapp zqwhich": {"way": "whatsapp", "said": "zqwhich", "name": "zqwhich Haddad", "ids": ["zqwhich haddad"], "among": ["*"]}}, "heard_as": {"zqheard two": "Spotify"},
         "habits": {"things": {"open|zqhabits": {"kind": "open", "name": "zqhabits", "at": [then]}, "open|zqhabits b": {"kind": "open", "name": "zqhabits b", "at": [then, now.isoformat()]}}},
         "my_day": {"off": False, "since": secs, "days": {day: {"app:zqtime": 3600.0, "app:Word": 120.0}}},
         "open": {"off": False, "sessions": [{"start": secs, "end": secs + 600, "boot": 0, "worked": 600, "things": [{"kind": "app", "name": "zqopen essay", "target": "x"}]}]},
+        "heard_words": {"words": {"zqmisheard": "Toddle"}, "sentences": {"open zqmisheard two": "Open Steam"}},
         "game_server": {"eula": then, "version": "26.4.1", "me": {"name": "zqgame_server", "uuid": "ab" * 16}, "guests": [], "hosts": [{"who": "fone", "id": "cd" * 8, "v": "26.4.1", "state": "in", "secret": "ef" * 32, "name": "zqgame_server", "n": 1, "m": 1, "tell": "", "open": None, "yes": ""}]},
         "game_tuner": {"games": [{"id": str(n), "game": f"zqtuned_games {n}", "exe": "", "at": then, "state": "done", "changes": [], "before": None, "after": None} for n in (1, 2)]},
         "mods": {"mods": [{"id": str(n), "game": "zqgame", "key": "k", "kind": "bepinex", "root": "", "mod": f"zq{n}", "name": f"zqmods {n}", "version": "1.0.0", "at": then, "needed": False, "needs": [], "loader": False, "files": [], "dirs": []} for n in (1, 2)], "saves": []},
@@ -131,6 +133,7 @@ def full(folder: Path, monkeypatch):
         "paper": {"topics": ["zqtopics", "zqtopics b"]},
         "made_playlists": [{"uri": "spotify:playlist:1", "name": "zqplaylists", "what": "calm", "minutes": 60, "songs": [], "at": secs}],
         "spending": {"settings": {"mailbox": "zqspending@example.com", "active": True}, "months": {}},
+        "chase_emails": [{"id": "a1", "due": soon, "mail": {"who": "Nila Vale", "address": "nila@example.com", "conversation": "thread", "subject": "zqchase_emails", "sent": then}}],
         "orders": {"settings": {}, "looked": then, "parcels": [{"id": "o1", "item": "zqorders lamp", "shop": "Shop", "status": "shipped", "at": then, "expected": "", "mail": ""}], "subs": [], "closed": {}, "fakes": [], "said": {}},
         "mock_exam": {"name": "zqmock_exam", "topic": "motion", "questions": [{"topic": "speed", "question": "How do you find average speed?", "points": ["Divide distance by time"]}]},
         "ias": {"topic": {"physics": "zqias beam"}}, "exam_season": {"on": {"since": day}, "exams": {"zqexam_season|Paper 1|2099-05-05": {"subject": "zqexam_season", "paper": "Paper 1", "when": "2099-05-05"}}}, "past_papers": [{"id": f"p{n}", "at": then, "name": f"zqpast_papers {n}", "subject": "Physics", "got": 5, "of": 9, "left_out": 0, "lost": [{"question": "1", "topic": "zqpast_papers waves", "why": "", "scheme": "", "marks": 4}]} for n in (1, 2)], "quiz": {"topics": {"Chemistry": {"zqquiz": {"last": [1.0], "asked": 2, "points": 1.0, "due": day}}}, "recent": {}},
@@ -528,3 +531,16 @@ def test_last_place_needs_an_unlocked_local_display(web, his, monkeypatch):
     assert call(path)[0] == 403
     monkeypatch.setattr(b, "remote", None)
     assert b"school" in call(path)[1]
+
+
+def test_deleting_a_conversation_forgets_the_last_request_and_retry(his):
+    b, _ = his
+    text = "Open Nima's project"
+    b.what_heard.note(text, text, [])
+    b.what_heard.handle("That's not what I said")
+    b.ways.note(text, [{"tool": "open", "target": "Nima's project", "error": "Missing"}])
+    assert b.what_heard.asking() and b.ways.ours("Try it another way")
+    assert b.known.delete("talk")["ok"]
+    assert not b.what_heard.asking() and not b.what_heard.card
+    assert "Nima" not in b.what_heard.handle("What did you hear?")
+    assert not b.ways.ours("Try it another way") and "Nima" not in str(vars(b.ways))

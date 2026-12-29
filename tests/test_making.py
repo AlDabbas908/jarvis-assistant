@@ -104,6 +104,42 @@ def test_a_link_in_what_a_file_said_opens_nothing_odd(tmp_path):
     assert "file:" not in rels and "javascript:" not in rels
 
 
+def _links(to):
+    from docx import Document
+
+    d = Document(to)
+    return {"".join(r.text for r in h.runs): d.part.rels[h._hyperlink.rId].target_ref for p in [*d.paragraphs, *(p for t in d.tables for r in t.rows for c in r.cells for p in c.paragraphs)] for h in p.hyperlinks if h._hyperlink.rId}
+
+
+def test_a_link_can_be_opened_and_says_where_it_leads(tmp_path):
+    from docx import Document
+
+    to, a, b = tmp_path / "a.docx", "https://www.shop.example/item_(red)?a=1&b=2", "https://made-up.example/x"
+    body = f"See **[the Lumo]({a})** [1] and [this]({b}).\n\n| Dryer | Why |\n|---|---|\n| [Lumo]({a}) | x |"
+    document.build({"title": "T", "subtitle": "", "short": "", "body": body}, to, sources=[{"title": "Lab", "url": "https://lab.example/y"}], links={a: True})
+    assert _links(to) == {"the Lumo": a, "Lumo": a, "Lab": "https://lab.example/y"}
+    d = Document(to)
+    assert any(p.text.startswith("See the Lumo (shop.example)[1] and this.") for p in d.paragraphs) and d.tables[0].cell(1, 0).text == "Lumo (shop.example)"
+    assert len({r.font.size for h in d.tables[0].cell(1, 0).paragraphs[0].hyperlinks for r in h.runs} | {r.font.size for r in d.tables[0].cell(1, 0).paragraphs[0].runs}) == 1  # as large as the words beside it
+
+
+@pytest.mark.parametrize("odd", ["https://shop.example@evil.example/x", "https://xn--shp-qoa.example/x", "https://localhost/x"])
+def test_a_link_made_to_be_misread_is_only_its_name(tmp_path, odd):
+    document.build({"title": "T", "subtitle": "", "short": "", "body": f"See [this]({odd})."}, tmp_path / "a.docx", links={odd: True})
+    assert not _links(tmp_path / "a.docx")
+
+
+def test_a_long_address_takes_no_room_in_a_table(tmp_path):
+    from docx import Document
+
+    far, why = "https://shop.example/" + "a-long-way-to-it/" * 12, "Best for control, with a wide sweet spot that gives you room for error as you learn to time your shots."
+    wide = []
+    for name, links in (("[Lumo Two](%s)" % far, {far: False}), ("Lumo Two", {})):
+        document.build({"title": "T", "subtitle": "", "short": "", "body": f"| Dryer | Why |\n|---|---|\n| {name} | {why} |"}, tmp_path / "a.docx", links=links)
+        wide.append([c.width for c in Document(tmp_path / "a.docx").tables[0].columns])
+    assert wide[0] == wide[1] and wide[0][1] > 3 * wide[0][0]
+
+
 # ---------- PowerPoint ----------
 def one(kind, title="A title", **k):
     empty = {"points": [], "columns": [], "table": {"head": [], "rows": []}, "chart": {"kind": "bar", "unit": "", "names": [], "series": []}, "numbers": [], "quote": "", "by": "", "picture": "", "source": "", "notes": "Say this."}
@@ -273,6 +309,18 @@ def test_a_change_works_on_the_same_material(tmp_path):
     (tmp_path / "Flat.txt").unlink()
     second = w.change("make it shorter", json.loads(json.dumps(first["made"])))
     assert "one socket" in m.asked("write")[1] and "make it shorter" in m.asked("write")[1] and second["files"] != first["files"]
+
+
+def test_only_addresses_somebody_gave_become_links(tmp_path):
+    (tmp_path / "Shops.md").write_text("Lumo: https://shop.example/lumo and https://shop.example/drift-2", encoding="utf-8")
+    body = "[Lumo](https://shop.example/lumo), [Drift](https://shop.example/drift), [Page](https://mine.example/p)."
+    w = writer(tmp_path, Model(write={**MADE, "body": body}))
+    first = w.make("Compare dryers, and link https://mine.example/p", "document", [tmp_path / "Shops.md"])
+    want = {"Lumo": "https://shop.example/lumo", "Page": "https://mine.example/p"}
+    assert _links(first["files"][0]) == want  # the Drift's was thought up
+    kept = json.loads(json.dumps(first["made"]))
+    kept["basis"]["sources"] = ""  # a pile of files isn't kept whole
+    assert _links(w.change("make it shorter", kept)["files"][0]) == want
 
 
 def test_called_off_leaves_nothing(tmp_path):

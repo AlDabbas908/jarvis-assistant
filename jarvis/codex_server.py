@@ -68,6 +68,7 @@ class AppServer:
     """One `codex app-server` process and its JSON-RPC plumbing."""
 
     _older_codex = False
+    ABLE: dict = {}  # what the program is told that this can take, beyond the ordinary (codex_worker.py)
 
     def __init__(self, command: str = "codex", client: str = "jarvis"):
         self.exe = find_codex(command)
@@ -87,7 +88,7 @@ class AppServer:
         self._job_config: dict | None = None  # JUST_THE_JOB for this PC, {} if this Codex won't have it
         threading.Thread(target=self._read, name="codex-app-server", daemon=True).start()
         try:
-            self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}}, timeout=START)
+            self.call("initialize", {"clientInfo": {"name": client, "title": "Jarvis", "version": "1"}, **({"capabilities": self.ABLE} if self.ABLE else {})}, timeout=START)
             self.notify("initialized")
         except Exception:
             self.close()  # nobody else has hold of it, so it would run on, and one more with each new try

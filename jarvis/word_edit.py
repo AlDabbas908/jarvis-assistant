@@ -361,3 +361,36 @@ class Editor:
         except Exception:
             pass
         raise ActionError("Word couldn't undo that change.")
+
+
+def word_copy(folder, name, text, changes=()):
+    """A new, text-only Word file from the reviewed snapshot. Never write to the user's document.
+
+    Positions always refer to the original snapshot, even after several approvals.
+    """
+    from io import BytesIO
+
+    from docx import Document
+
+    end = len(text)
+    for change in sorted(changes, key=lambda c: c.at, reverse=True):
+        after = change.at + len(change.old)
+        if change.at < 0 or after > end or text[change.at:after] != change.old:
+            raise ActionError(_CHANGED)
+        text = text[:change.at] + change.new + text[after:]
+        end = change.at
+    doc = Document()
+    for line in text.split("\n"):
+        doc.add_paragraph(line)
+    data = BytesIO()
+    doc.save(data)
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in range(1, 1001):
+        path = folder / f"{name} {n}.docx"
+        try:
+            with path.open("xb") as file:
+                file.write(data.getvalue())
+            return path
+        except FileExistsError:
+            continue
+    raise ActionError("I couldn't find a free name for the copy.")

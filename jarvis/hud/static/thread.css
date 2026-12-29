@@ -1,0 +1,19 @@
+/* The page of one longer job (thread.js). Two columns where there is room, one under the other where there isn't. */
+.thread { container-type: inline-size; display: grid; gap: 16px; }
+.thread :is(ol, ul) { list-style: none; margin: 0; padding: 0; }
+.thread .cols { display: grid; gap: 22px 32px; align-items: start; }
+.thread .cols > div { display: grid; gap: 22px; }
+@container (min-width: 620px) { .thread .cols { grid-template-columns: 1.1fr 1fr; } }
+.thread h3 { margin: 0 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--rule); font-size: 16px; font-weight: 600; color: var(--theme); }
+.thread .now { font-size: 20px; line-height: 1.35; }
+.thread li { padding: 4px 0; line-height: 1.35; overflow-wrap: anywhere; }
+.thread small { display: block; color: var(--soft); font-size: 15px; font-weight: 400; }
+.thread .does .skipped { text-decoration: line-through; } .thread .does .skipped small { display: none; }
+.thread .log { max-height: 236px; overflow-y: auto; font-size: 16px; scrollbar-color: var(--rule) transparent; }
+.thread .log li { display: grid; grid-template-columns: 52px 1fr; } .thread .log time { color: var(--soft); font-variant-numeric: tabular-nums; } .thread .log b { font-weight: 600; }
+.thread .made { display: flex; flex-wrap: wrap; gap: 8px; } .thread .made .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 12px; }
+.thread .asks { font-size: 20px; line-height: 1.35; color: var(--hear); }
+.thread .ask { flex: none; max-width: none; }
+.thread .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.thread .wrong { color: var(--fail); }
+.thread .soon { margin-bottom: 20px; }

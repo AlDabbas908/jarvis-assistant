@@ -21,6 +21,7 @@ from urllib.parse import quote, urlsplit
 
 from .actions.outlook import NEW_OUTLOOK, NO_CLASSIC, _TITLE, NO_REPLY, PLACES, Outlook, Sending, _setup_problem, _clean_body, _downloads, _file_name, _free, _gist, _plural, _when
 from .actions.pc import ActionError, NotSent, WhichOne
+from .mail_thread import Sent, automatic
 from .own_chrome import ChromeError, PageError, or_offline
 
 SITE = "https://outlook.office.com"
@@ -124,6 +125,18 @@ WRITING = r"""(() => {
     subject: subject ? subject.value : null, send: !!send && !send.disabled}; })()"""
 INTO_BODY = r"""(() => { const b = [...document.querySelectorAll('[role=textbox][contenteditable=true]')].find(e => e.getClientRects().length && /message body/i.test(e.getAttribute('aria-label') || ''));
   if (!b) return false; b.focus(); const r = document.createRange(); r.selectNodeContents(b); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()"""
+# Select the entire new reply, including any automatic signature. Only the words read back should go.
+REPLACE_BODY = INTO_BODY.replace("r.collapse(true);", "")
+ONLINE = r"""navigator.onLine && ![...document.querySelectorAll('[role=alert], [role=status]')].some(
+  e => /offline|disconnected|trying to connect|not connected/i.test(e.innerText))"""
+SWITCH_INBOX = r"""(() => {
+  const tabs = [...document.querySelectorAll('[role=tab]')].filter(t => t.getClientRects().length && /^(Focused|Other)$/.test(t.innerText.trim()));
+  if (!tabs.length) return '';
+  const next = tabs.find(t => t.getAttribute('aria-selected') !== 'true');
+  if (tabs.length !== 2 || !next || !tabs.some(t => t.getAttribute('aria-selected') === 'true')) return null;
+  next.click(); return next.innerText.trim();
+})()"""
+INBOX_TAB = """[...document.querySelectorAll('[role=tab][aria-selected=true]')].find(t => /^(Focused|Other)$/.test(t.innerText.trim()))?.innerText.trim()"""
 SEARCH = r"""(() => { const b = document.querySelector('#topSearchInput, input[role=combobox][aria-label^="Search" i], input[placeholder="Search"]'); if (!b) return false; b.focus(); b.select(); return true; })()"""
 
 
@@ -201,6 +214,7 @@ class WebMail:
         self.read_at = 0.0  # when that was read out
         self._rows: dict[str, dict] = {}  # emails given to others by an id, to reply to
         self._mine = False  # see _write
+        self.which: WhichOne | None = None  # the people a name in the email just written fits, when it fits several
         self._asked_to_sign_in = False  # a window to sign in in was opened, and they may have used another account there
 
     # ---------- the page ----------
@@ -529,6 +543,91 @@ class WebMail:
         rows = page.eval(STATE)["rows"]
         return newest([r for r in self._more(page, rows, old) if r["at"] and _at(r) >= since])
 
+    # ---------- waiting for a reply (chase_emails.py) ----------
+    @staticmethod
+    def _sent_row(r: dict) -> Sent | None:
+        # A Sent Items row with several names but only one visible address isn't a safe target.
+        address = r["address"].strip()
+        if (r["id"] and r["at"] and r["who"] and ";" not in r["who"]
+                and re.fullmatch(r"[^\s<>;,@]+@[^\s<>;,@]+", address) and not NO_REPLY.search(address)):
+            return Sent(r["id"], r["who"], address, r["subject"], datetime.fromisoformat(r["at"]).isoformat())
+
+    def sent_mail(self) -> list[Sent]:
+        with self._page("sent", ask=False) as page:
+            rows = self._watch_rows(page, lambda rows: len(rows) >= 50)
+            return [s for r in newest(rows)[:50] if (s := self._sent_row(r))]
+
+    def _watch_rows(self, page, enough):
+        state = self._settled(page)
+        if not state["rows"] and not state["empty"]:
+            raise ActionError(LOST)
+        rows = self._more(page, state["rows"], enough)
+        if not page.eval(ONLINE) or any(not r["id"] or not r["at"] for r in rows):
+            raise ActionError(LOST)
+        for row in rows:
+            datetime.fromisoformat(row["at"])  # _at's fallback to "now" cannot prove a reply
+        return rows
+
+    def mail_responses(self, sent: list[Sent]) -> list[str]:
+        """A fresh page, never the unread cache. Verify Sent Items too, in case the account changed."""
+        ids = {s.conversation for s in sent}
+        since = min(s.at for s in sent)
+
+        def enough(rows):
+            return len(rows) >= 3 and all(_at(r) < since for r in rows[-3:])
+
+        with self._page("sent", patient=True, ask=False) as page:
+            originals = self._watch_rows(page, lambda rows: ids <= {r["id"] for r in rows})
+            self._go(page, "inbox")
+            lists = [self._watch_rows(page, enough)]
+            # Outlook remembers which tab was selected. Either list can be the second one.
+            tab = page.eval(SWITCH_INBOX)
+            if tab is None:
+                raise ActionError(LOST)
+            if tab:
+                self._settled(page, lambda now: now != lists[0])
+                if page.eval(INBOX_TAB) != tab:
+                    raise ActionError(LOST)
+                lists.append(self._watch_rows(page, enough))
+        rows = [r for group in lists for r in group]
+
+        def response(s):
+            original = next((r for r in originals if r["id"] == s.conversation), None)
+            if not original or self._sent_row(original) != s:
+                return "another" if original and _at(original) > s.at else "unknown"
+            covered = all(len(group) < FAR or all(_at(r) < s.at for r in group[-3:]) for group in lists)
+            result = "waiting" if covered else "unknown"
+            for r in rows:
+                if r["id"] != s.conversation or _at(r) < s.at:
+                    continue
+                if r["address"].lower() != s.address.lower():
+                    result = "unknown"
+                elif automatic(r["subject"], r["start"]):
+                    result = "automatic"
+                else:
+                    return "reply"
+            return result
+        return [response(s) for s in sent]
+
+    def follow_up(self, sent: Sent, body: str) -> str:
+        """Only after the read-back and yes. Keep any unrelated draft out of this."""
+        with self._page("sent", ask=False) as page:
+            rows = self._watch_rows(page, lambda rows: any(r["id"] == sent.conversation for r in rows))
+            row = next((r for r in rows if self._sent_row(r) == sent), None)
+            if not row:
+                raise NotSent(LOST)
+            d = {"people": [(sent.address, sent.who)], "subject": sent.reply_subject, "body": body,
+                 "reply": row, "everyone": False, "follow_up": True}
+            try:
+                self._write(page, d)
+            except ActionError as e:
+                raise NotSent(LOST) from e
+            sending = self._last = Sending(sent.who, sent.reply_subject, follow_up=sent)
+            if not self._press(page, r"^send(?: \(.*\))?$"):
+                raise NotSent(LOST)
+            self._until(lambda: page.eval(WRITING)["body"] is None, self.send_seconds)
+            return self._look(page, sending)
+
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         """As in outlook.py, with only the start of each email, which the list shows. None is opened."""
         talk = self._talk
@@ -712,12 +811,13 @@ class WebMail:
         asked = [p.strip() for p in re.split(r"[;,]| and ", to or "") if p.strip()]
         old = self._shown if again and self._shown and not self._shown["reply"] else None
         people = old["people"] if old and old["asked"] == asked else []
-        missing = ""
+        missing, self.which = "", None
         if not people:
             try:
                 people = [self._address(p) for p in asked]
             except ActionError as e:
                 missing = str(e)
+                self.which = e if isinstance(e, WhichOne) else None
         self._draft = self._shown = {"asked": asked, "people": people, "subject": subject or "", "body": body or "", "reply": None, "everyone": False}
         if missing or not people:
             self._draft = None  # nothing to say yes to yet
@@ -882,16 +982,22 @@ class WebMail:
         self._mine = not d["reply"]  # whether what is being written on the page is his, so that he may throw it away
         if d["reply"]:
             here = lambda rows: next((r for r in rows if r["id"] == d["reply"]["id"]), None)
-            row = here(page.eval(STATE)["rows"]) or here(self._find(page, f"{d['reply']['who']} {d['reply']['subject']}", 10))
+            row = here(page.eval(STATE)["rows"])
+            if d.get("follow_up") and row and self._sent_row(row) != self._sent_row(d["reply"]):
+                raise ActionError(LOST)
+            if not row and not d.get("follow_up"):
+                row = here(self._find(page, f"{d['reply']['who']} {d['reply']['subject']}", 10))
             if row is None:
                 raise ActionError("I can't find the email you're replying to any more, so I haven't sent anything.")
-            self._open(page, row)
+            opened = self._open(page, row)
+            if d.get("follow_up") and opened["at"] != row["at"]:
+                raise ActionError(LOST)
             if page.eval(WRITING)["body"] is not None:
                 raise ActionError("There's a half-written reply in that conversation already, so I've left it alone. Send it or throw it away in Outlook, then ask me again.")
             self._mine = True
             if not self._press(page, "^reply all$" if d["everyone"] else "^reply$", '[role=main][aria-label="Reading Pane"]'):
                 raise ActionError("I couldn't open a reply in Outlook, so I haven't sent anything.")
-            if not self._until(lambda: page.eval(INTO_BODY), 12):
+            if not self._until(lambda: page.eval(REPLACE_BODY if d.get("follow_up") else INTO_BODY), 12):
                 raise ActionError("I couldn't open a reply in Outlook, so I haven't sent anything.")
             self.sleep(0.5)
             page.call("Input.insertText", text=d["body"])
@@ -906,6 +1012,9 @@ class WebMail:
             w = page.eval(WRITING)
             mine = w["body"] is not None and _flat(w["body"]).startswith(_flat(d["body"]))
             about = d["reply"] or _flat(w["subject"]) == _flat(d["subject"])
+            if d.get("follow_up"):
+                mine = w["body"] is not None and w["body"].strip().replace("\r\n", "\n") == d["body"].strip()
+                about = w["subject"] is None or w["subject"].casefold() == d["subject"].casefold()
             return goes_to(w["people"], d["people"], more=d["everyone"]) and mine and about and w["send"]
         if not self._until(right, 12):
             raise ActionError("The email in Outlook didn't come out as I wrote it, so I haven't sent it.")
@@ -927,7 +1036,9 @@ class WebMail:
         for _ in range(3):
             self._go(page, "sent")
             rows = page.eval(STATE)["rows"]
-            if any(bare(r["subject"]) == bare(s.subject) and _at(r) >= s.at.replace(second=0, microsecond=0) - timedelta(minutes=1) for r in rows if r["at"]):
+            if any(bare(r["subject"]) == bare(s.subject) and _at(r) >= s.at.replace(second=0, microsecond=0) - timedelta(minutes=1)
+                   and (not s.follow_up or r["id"] == s.follow_up.conversation and _at(r) > s.follow_up.at)
+                   for r in rows if r["at"]):
                 s.state = "sent"
                 break
             self.sleep(2)
@@ -935,6 +1046,8 @@ class WebMail:
 
     @staticmethod
     def _report(s: Sending, again: bool = False) -> str:
+        if s.follow_up:
+            return "That follow-up is in Sent Items." if s.state == "sent" else "I can't confirm it went. Check Sent Items before sending again."
         if s.state == "sent":
             return f"That email to {s.to} has already gone. It's in Sent Items, sent {_when(s.at)}." if again else f"Sent to {s.to}."
         return f"I pressed Send on the email to {s.to}, but I can't see it in Sent Items yet, so I can't confirm it went. Check there before sending it again."
@@ -955,7 +1068,7 @@ class WebMail:
 
     def about_last(self) -> str:
         s = self._last
-        if s is None:
+        if s is None or s.follow_up:
             return ""
         state = "It was seen in Sent Items, so it did go." if s.state == "sent" else "Send was pressed, but it was not seen in Sent Items, so it isn't confirmed."
         return f"The last email you sent was to {s.to or 'someone'}, subject \"{s.subject}\", {_when(s.at)}. {state}"
@@ -1000,10 +1113,21 @@ class OnTheWeb:
         return self._mail().save_attachments(query, where, only, folder)
 
     def draft(self, to: str, subject: str, body: str, again: bool = False, show: bool = False) -> str:
-        return self._mail().draft(to, subject, body, again, show or self.show)
+        said = self._mail().draft(to, subject, body, again, show or self.show)
+        self.which = self.mail.which
+        return said
 
     def reply(self, query: str, body: str, everyone: bool = False, again: bool = False, show: bool = False, id: str = "") -> str:
         return self._mail().reply(query, body, everyone, again, show, id)
+
+    def sent_mail(self) -> list[Sent]:
+        return self._mail().sent_mail()
+
+    def mail_responses(self, sent: list[Sent]) -> list[str]:
+        return self._mail().mail_responses(sent)
+
+    def follow_up(self, sent: Sent, body: str) -> str:
+        return self._mail().follow_up(sent, body)
 
     def unanswered(self, since: datetime, most: int = 20) -> list[dict]:
         return self._mail().unanswered(since, most)

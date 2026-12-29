@@ -120,13 +120,13 @@ def _handle(path: Path, folder=False, metadata=False):
         _kernel().CloseHandle(handle)
 
 
-def read_fd(path, flags):
-    """For hashing only. Don't follow a link swapped in just before opening."""
+def read_fd(path, flags, *, editing=False):
+    """Read only, without following a swapped link. Only a live document comparison shares with an editor."""
     if sys.platform != "win32":
         return os.open(path, flags | os.O_NOFOLLOW)
     import msvcrt
 
-    handle = _open(path, 0x80000000, 1)  # GENERIC_READ, share read only
+    handle = _open(path, 0x80000000, 7 if editing else 1)  # GENERIC_READ
     try:
         return msvcrt.open_osfhandle(handle.value, os.O_BINARY | os.O_RDONLY)
     except OSError:

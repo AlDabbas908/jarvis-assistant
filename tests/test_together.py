@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("PIL")
 import test_plugins
-from together import everything, owner
+from together import DURING_WORD_REVIEW, everything, owner
 
 from jarvis import main as jmain
 
@@ -20,6 +20,12 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("remind me to take notes on this call at 8 tonight", "reminder"),
     ("Set up Send to Jarvis", "phone:"), ("Install Send to Jarvis on my iPad", "phone:"),
     ("sign this PDF", "sign_it"), ("set up my signature", "sign_it"), ("sign in to Toddle", "quick_command school"), ("remind me to sign the consent form at 8 tonight", "reminder"),
+    ("Write up this recording", "recording_notes"), ("what was said in this voice memo?", "recording_notes"),
+    ("who does what from this meeting?", "recording_notes"), ("write up my newest recording", "recording_notes"),
+    ("Run my Homework shortcut", "shortcuts"), ("what shortcuts do I have?", "shortcuts"), ("run Make QR code with this link", "shortcuts"),
+    ("Turn on Do Not Disturb", "mac_focus"), ("study focus for an hour", "mac_focus"), ("turn my focus off", "mac_focus"),
+    ("Put this in my Apple Notes", "apple_notes"), ("find my note about padel", "apple_notes"), ("add this to my Shopping note", "apple_notes"),
+    ("AirDrop this to my phone", "airdrop"), ("send this to my phone", "phone_files"), ("help me focus for 25 minutes", "study"),
     ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
     ("How much did I spend on subscriptions?", "spending"), ("How much do I spend on subscriptions?", "orders"),
     ("Show me my spending", "spending"), ("What was my biggest purchase?", "spending"), ("How much did I spend last month?", "spending"),
@@ -58,6 +64,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("play something for studying", "quick_command"), ("what song is this?", "gaming"), ("what's my next lesson?", "-> pc (your school site)"),
     ("update yourself", "-> pc (about my own version"), ("is there an update?", "-> pc (about my own version"), ("what's new in this version?", "-> pc (about my own version"),
     ("go back to the last version", "-> pc (about my own version"), ("remind me to update yourself at 9 tonight", "reminder"),
+    ("when I say Abbas, I mean Abbas Hourani", "a message"), ("forget which Omar I mean", "a message"), ("message the other Omar on WhatsApp that I'm late", "a message"), ("the other one", "-> "),
     ("message Abbas on WhatsApp is there an update", "-> pc (a message"), ("go back to my physics IA", "ia"),
     ("look into the best padel rackets under 100 dinars and have it ready", "research: Looking into the best padel"), ("research how sugar taxes work", "research"),
     ("look into cheap hotels in Aqaba for this weekend", "research"), ("how's the research going?", "research"), ("cancel the research", "research"),
@@ -119,6 +126,9 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("ask Omar if he has the notes, and chase him tomorrow", "an answer from someone"), ("find out from Abbas if practice is on", "an answer from someone"), ("answer Omar for me when I'm gaming", "answering for you"), ("when I'm gaming, answer Omar", "answering for you"), ("remind me to ask Omar if he has the notes at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp to ask Omar if he has the notes", "-> pc (a message"),
     ("remind me to find a time for padel with Omar at 8 tonight", "reminder"), ("any news on padel?", "->"), ("when am I free this evening?", "quick_command calendar_free"),
+    ("tell me if my teacher hasn't replied by Thursday", "chase_emails"), ("who hasn't replied to me?", "chase_emails"),
+    ("watch for a reply to my email to Nila by tomorrow evening", "chase_emails"), ("draft the email follow-up", "chase_emails"),
+    ("remind me to reply to my teacher tomorrow", "reminder"), ("message Abbas on WhatsApp who hasn't replied to me", "-> pc (a message"),
     ("who needs a reply?", "who needs a reply"), ("which emails do I need to reply to?", "who needs a reply"), ("what should I say back to Abbas?", "what to say back"),
     ("sort my inbox", "your inbox"), ("clean up my emails", "your inbox"), ("message Abbas on WhatsApp to sort my inbox", "-> pc (a message"), ("remind me to sort my inbox at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp who needs a reply", "-> pc (a message"), ("remind me to see who needs a reply at 8 tonight", "reminder"), ("what should I say in my TOK essay?", "->"), ("open WhatsApp", "quick_command open"), ("message Abbas on WhatsApp what did Omar say", "-> pc (a message"),
@@ -189,8 +199,13 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("are my IAs backed up?", "backups"), ("back up my files", "backups"), ("back up my essay", "backups"), ("stop backing up my essay", "backups"), ("is my physics IA backed up?", "backups"),
     ("keep my backups on my USB stick", "backups"), ("get back my essay from the backup", "backups"), ("I lost my phone", "phone"), ("I lost my keys", "->"), ("back up a bit", "->"), ("remind me to back up my files at 8", "reminder"),
     ("message Abbas on WhatsApp to back up my files", "-> pc (a message"), ("restore my last clip", "->"), ("bring yesterday's version back", "versions"), ("back up my pipelines", "->"),
+    ("What changed between these two?", "compare_documents"), ("compare my draft with the one the teacher sent back", "compare_documents"),
+    ("compare contract A and contract B", "compare_documents"), ("How did my IA look yesterday?", "versions"),
     ("What's in my Downloads?", "file"),
+    ("What did you hear?", "what_heard"), ("That's not what I said", "what_heard"), ("You misheard me", "what_heard"), ("What did you think I said?", "what_heard"),
+    ("What did you just say?", "->"), ("What did you do today?", "deeds"), ("Forget what you heard", "->"),
     ("find the physics PDF in my downloads", "file"), ("open my downloads", "quick_command open"),
+    ("try it another way", "->"), ("explain it another way", "->"), ("is there another way to school?", "->"),
     ("clean up my windows", "windows"), ("remind me to clean up my downloads at 8", "reminder"),
     ("wake me up like Tony Stark at 7", "reminder"), ("wake me up like in the films every weekday at 7", "schedule"), ("five more minutes", "->"), ("wake up Ultron", "cast"),
     ("message Abbas on WhatsApp to wake me up like Tony Stark at 7", "-> pc (a message"), ("play music like in the movies", "quick_command play_music"),
@@ -678,3 +693,13 @@ def test_one_whatsapp_among_the_rest(tmp_path, monkeypatch):
     brain, _ = everything(tmp_path, monkeypatch)
     for said, whose in WHATSAPP_LAST:
         assert owner(brain, said).startswith(whose), said
+
+
+@pytest.mark.parametrize("said,whose", DURING_WORD_REVIEW)
+def test_a_request_during_a_word_review(tmp_path, monkeypatch, said, whose):
+    brain, _ = everything(tmp_path, monkeypatch)
+    assert owner(brain, "Go through my teacher's comments").startswith("teacher_comments:")
+    assert brain.teacher_comments.asking()
+    assert owner(brain, said).startswith(whose + ":")
+    assert bool(brain.teacher_comments.asking()) == (whose == "teacher_comments")
+    assert not brain.teacher_comments.history  # no tracked change on a request alone
