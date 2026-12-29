@@ -700,3 +700,86 @@ def test_undo_takes_a_new_one_back(brain):
 
 def test_the_planner_has_it_only_where_it_is():
     assert "- when_happens:" in planner_prompt("x", user="sir", name="Jarvis", reactions="") and "- when_happens:" not in planner_prompt("x", user="sir", name="Jarvis")
+
+
+# ---------- a request put another way while they are writing (the log of 29 December) ----------
+LONG = "Start an errand using Claude Opus: take the file Omar has just sent me on WhatsApp, check every source in it, never inventing one, and leave the rest of his writing as it is. Save it as a new copy, then send it back to Omar on WhatsApp."
+
+
+def waits(w, do=LONG, about="about sending a file, his lab report"):
+    return w.r.act(Action("when_happens", "message", to="Omar", subject=about, text=do))[1]
+
+
+def test_what_came_while_it_was_being_put_another_way_counts(tmp_path):
+    w = World(tmp_path, "yes")
+    waits(w)
+    w.alerts.look([chat("Omar", "See you", 0)])
+    w.t += timedelta(minutes=2)
+    w.alerts.look([chat("Omar", "Lab report.docx", 1, at="12:01 PM")])  # and he hasn't got to it when they go on talking
+    w.r.act(Action("when_happens", "cancel", to="Omar"))
+    waits(w, LONG + " Keep the links as they are.")
+    w.step()
+    assert len(w.done) == 1 and "Keep the links" in w.done[0][0] and "Lab report.docx" in w.prompts[0]
+
+
+def test_one_called_off_for_good_leaves_nothing_behind(tmp_path):
+    w = World(tmp_path, "yes")
+    waits(w)
+    w.alerts.look([chat("Omar", "Lab report.docx", 1, at="12:01 PM")])
+    w.r.act(Action("when_happens", "cancel", to="Omar"))
+    w.step(60)
+    waits(w)
+    w.step()
+    assert not w.done and not w.prompts
+
+
+@pytest.mark.parametrize("about,comes", [("about sending a file", True), ("", False)])
+def test_a_message_of_the_very_minute_is_looked_at_when_it_can_be_told_what_it_is(tmp_path, about, comes):
+    w = World(tmp_path, *["yes"] * comes)
+    waits(w, about=about)
+    w.writes("Lab report.docx", at="12:00 PM")
+    assert bool(w.done) is comes
+
+
+def test_a_long_request_is_said_back_in_short_and_shown_whole(w):
+    said = waits(w)
+    assert "I'll take the file Omar has just sent you on WhatsApp, and the rest of what you asked" in said and len(said) < 330 and "before anything goes" in said
+    assert "never inventing one" in w.r.card["text"]
+    off = w.r.act(Action("when_happens", "cancel", to="Omar"))[1]
+    assert "the rest of" not in off and len(off) < 220
+
+
+def test_a_file_that_came_is_what_someone_waiting_for_a_file_waits_for():
+    assert "a file's name" in judge_prompt("Omar", "about sending a file", ["Lab report.docx"])
+
+
+def test_the_log_says_what_became_of_each_message_but_not_its_words(tmp_path):
+    w, log = World(tmp_path, "no", "yes"), []
+    w.r.log = lambda **what: log.append(what)
+    waits(w)
+    w.writes("Old secret", at="11:00 AM")
+    w.writes("Lunch secret?", unread=2)
+    w.writes("Lab secret.docx", unread=3, at="12:06 PM")
+    assert [(x["got"], x.get("fits")) for x in log] == [("there before", None), ("came", None), ("judged", "no"), ("came", None), ("judged", "yes")]
+    assert "secret" not in json.dumps(log) and "Omar" not in json.dumps(log)
+
+
+def test_a_file_that_was_there_already_is_not_the_one_to_come(tmp_path):
+    w = World(tmp_path, "yes")
+    w.alerts.look([chat("Omar", "Report 1.docx", 1, at="12:00 PM")])
+    waits(w)
+    w.writes("Report 1.docx", at="12:00 PM")
+    assert not w.done and not w.prompts
+    w.writes("Report 2.docx", unread=2, at="12:00 PM")
+    assert len(w.done) == 1
+
+
+def test_one_that_was_no_as_it_was_worded_before_is_looked_at_again(tmp_path):
+    w = World(tmp_path, "no", "yes")
+    waits(w, about="about his chemistry")
+    w.writes("Lab report.docx")
+    assert not w.done
+    w.r.act(Action("when_happens", "cancel", to="Omar"))
+    waits(w)
+    w.step()
+    assert len(w.done) == 1

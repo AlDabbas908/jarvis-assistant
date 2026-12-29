@@ -170,7 +170,7 @@ a summary, homework and dates, what was taught, and what he wasn't sure he heard
 | "Hey Jarvis, pause", "Hey Jarvis, carry on" | Nothing said in between is heard |
 | "Hey Jarvis, mark that" | What was just said is marked as important in the notes |
 | "Open my lesson notes", "read me my lesson notes", "what was the homework from that lesson?" | Afterwards |
-| "Delete the lesson" | Throws away what he heard, after a yes. Straight after starting, "never mind" does |
+| "Delete the lesson" | Asks before discarding it. Confirm at the unlocked computer, even for “never mind” |
 
 - **While he listens** the display says so, with the time, and so does the title of its window. He makes no sound at all: reminders and answers
   to what you type are only shown. The computer doesn't go to sleep by itself, but closing the lid ends the listening.
@@ -283,6 +283,29 @@ Say "help me practise my physics presentation, it has to be 5 minutes", and give
 - **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT for the advice and the questions,
   and are gone when you close him. The time, topic, words and umms of each talk stay in `workspace/.jarvis_talks.json`.
 - `presenting:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
+
+## Mind maps
+
+Say "make a mind map while I talk about my physics IA", and think out loud. A mind map grows on his screen as you go, and he doesn't say a word
+until "Hey Jarvis, I'm done".
+
+| Say | What happens |
+|---|---|
+| "Make a mind map while I talk", "let's brainstorm, make a mind map" | He listens. A few seconds after a sentence or two, what you said is on the map, under the branch it belongs to |
+| "Hey Jarvis, I'm done" | He stops listening and tells you how much is on it. "Pause", "carry on", "undo that" and "never mind" work in the middle too |
+| "Make a mind map of photosynthesis" | He fills one in by himself |
+| "Add friction under method", "move parallax to errors", "take off the pulley", "rename results to data" | Changed at once |
+| "Join the two about errors", "add some ideas to theory", "what's missing?" | He thinks first |
+| "Carry on with the mind map" | He listens again and adds to it |
+| "Save it" | A picture and an outline, in your Documents under Jarvis notes, Mind maps |
+| "Which mind maps do I have?", "open my mind map of the beam", "delete it" | The last forty are kept |
+
+- **It holds what you said, in few words**, and nothing you didn't say, unless you ask him for ideas. A branch keeps its place and its colour, so the
+  map grows and doesn't jump about.
+- **What is kept:** the sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT to be put on the map, and are
+  then gone. The maps stay in `workspace/.jarvis_mind_maps.json` until you delete them.
+- If you forget to tell him, he stops after four minutes of silence.
+- `mind_maps:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
 
 ## Presenting with PowerPoint
 

@@ -85,12 +85,19 @@ def quick(asked: str) -> bool:
     return bool(_QUICK.fullmatch(re.sub(r"[^\w' ]+", " ", asked.lower().replace("’", "'")).strip()))
 
 
-def smaller(data: bytes) -> bytes:
+def smaller(data: bytes | Path) -> bytes:
     """The photo as a JPEG of a sensible size, upright, and with nothing in it but the picture."""
     from PIL import Image, ImageOps
 
     try:
-        img = Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP"))
+        if isinstance(data, Path) and data.suffix.lower() in (".heic", ".heif"):
+            from .file_work import picture
+
+            img = picture(data)
+        elif isinstance(data, Path):
+            img = Image.open(data, formats=("JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF"))
+        else:
+            img = Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP"))
         if img.width * img.height > MOST_PIXELS:
             raise PhotoError("too large")
         img = ImageOps.exif_transpose(img).convert("RGB")

@@ -705,3 +705,45 @@ def test_queued_request_expires_without_running_later(phone, monkeypatch):
             assert b"Still busy" in b"".join(result)
             assert not phone._waiting
     assert not asked
+
+
+def test_whatsapp_edits_through_the_connected_phone(jarvis):
+    from test_messages import FakeNotes
+
+    messages = jarvis.brain.actions.messages
+    messages.contacts.notes = FakeNotes("Rami Fadel")
+    wa = messages.whatsapp
+    wa.people.append("Rami")
+
+    def turn(said):
+        reply = jarvis.say(sound=said, X_Voice="off")
+        assert not any("sound" in e for e in reply)
+        return " ".join(words(reply))
+
+    def sent():
+        return [c for c in jarvis.done.calls if c[0] == "whatsapp"]
+
+    assert "can't find Rami Fadel" in turn("Message Rami on WhatsApp that the poster is ready")
+    settled = turn("They're the same person")
+    assert "Shall I send it?" in settled and "can't find" not in settled
+    assert "Shall I send them?" in turn("Add a second message saying sorry for the wait")
+    edited = turn("Change the second message to thanks for waiting")
+    assert "Thanks for waiting" in edited and "Sorry for the wait" not in edited and not sent()
+    assert "delivered" in turn("and then send it").lower()
+    turn("yes")
+    assert sent() == [("whatsapp", "Rami", "The poster is ready"), ("whatsapp", "Rami", "Thanks for waiting")]
+    assert len(wa.searched) == 1
+    assert "Thanks for waiting" in turn("Read my last WhatsApp to Rami")
+    assert not wa.opened
+
+
+def test_another_pairing_cannot_confirm_an_edited_whatsapp(jarvis):
+    phone = jarvis.brain.phone
+    jarvis.brain.actions.messages.whatsapp.people.append("Lina Dar")
+    jarvis.say("Message Lina Dar on WhatsApp that we are leaving", X_Voice="off")
+    assert "Shall I send it?" in " ".join(words(jarvis.say("Change the message to wait here", X_Voice="off")))
+    other = "Bearer " + phone.let_in(phone.new_code(), "iPhone")
+    status, body, _ = ask(phone, "POST", "/api/say", {"text": "yes"}, Authorization=other, X_Voice="off")
+    assert status == 200 and b"Nothing sent" in body
+    assert not jarvis.brain.actions.awaiting()
+    assert not [c for c in jarvis.done.calls if c[0] == "whatsapp"]

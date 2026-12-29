@@ -191,8 +191,30 @@ What is different there:
   "sign in to Outlook" once and type your password in the window that opens. He can check, search, read, write and reply, save
   what's attached, and speak up about an email. He can't delete one, because Outlook on the web would delete the whole conversation.
 - **Discord** has to be open and signed in. **Liking songs, playlists and the queue** work through Spotify's own window.
-- **Not on a Mac**, and he says so: the hologram moving to the music.
+-
 - "Update yourself" works the same way.
+
+### Sound and screen recording on a Mac
+
+These features need macOS 14.2 or later on Intel or Apple silicon. They start off each time. The first check needs
+real playback. Before a silent recording, if sound has not been checked this session, Jarvis asks to listen
+for up to three seconds. This can include calls. The check saves nothing. Ask again to start recording. Under **System Settings → Privacy & Security → Screen & System Audio Recording**,
+allow system audio for **Terminal**, quit Terminal and restart Jarvis. If you run him from another terminal, allow that app.
+Silence can mean missing permission, a paused player or protected content. Try an ordinary local video. Jarvis plays no test tone.
+
+- With the HUD open, say **“Catch what I miss”** while a video plays. The sign stays up while he keeps the last minute in memory.
+  Ask **“What did he just say?”** or **“Play it again”**. **“Stop catching what I miss”** or disconnecting the HUD
+  clears it. The system mix can include people on a call. Tell them first. Jarvis leaves his own process out.
+- Open the display, play Spotify and say **“Move to the music”**. This listens to Spotify alone and keeps no recording.
+  **“Stop moving to the music”** releases the tap.
+- Allow Screen Recording and Accessibility for Terminal too. Say **“Record my screen for a minute”** at the Mac.
+  After the countdown, macOS records the main display silently to a MOV in Movies. Click the red sign or say **“Stop recording”**.
+  Ten minutes at most. Window capture, microphone audio and pause are Windows features. Keep private details off screen.
+  Losing the safety checks cancels the Mac take. Recover a binned recording in Finder.
+
+The audio checks use [catap](https://pypi.org/project/catap/) and need verification on a real Mac. A successful check
+lasts only for this run. The recorder uses Apple's `screencapture -v` and keeps no audio track. To disable requests
+altogether, set `missed_lines.enabled` or `screen_recording.enabled` to `false` in `config.yaml` and restart.
 
 The Mac code is in `jarvis/mac`. `python tests/live_mac.py` tries it on a real Mac without changing anything.
 
@@ -215,6 +237,40 @@ window. He never comes up over a game, a film or a presentation: his window open
   There, Control Command F takes the place of F11.
 
 An icon from before starts using this by itself the next time he starts. The artwork is made by `tools/icon.py`.
+
+### The ring in the Mac menu bar
+
+Click the ring for the next event or reminder, what needs you, the last three answers, Settings and the two mute switches.
+It fills when he listens, turns while he works and pulses when he speaks. A slash means the microphone is muted and a dot
+means he needs an answer. Reduce Motion stops the animation. Close the window to leave him there. Shut Jarvis down says
+“goodbye” to him. Private lines go away when you share your screen.
+
+Say “stay in the top bar” to close his window and start quietly next time, or “open full screen when you start” to go back.
+“Hide your top bar icon” and “show your top bar icon” change the ring. These choices are in Settings under Screen.
+The defaults are `hud.top_bar: true` and `hud.start_in: screen`. Starting in `top_bar` needs the icon and Jarvis.app built
+with Apple's command line tools. Without the tools, his browser window and voice still work.
+
+### The Mac quick box
+
+Tap **Option J** over an app, type and press Return. Hold it for at least 0.3 seconds to talk, then let go.
+You can also say “open the quick box” or choose Ask Jarvis in the menu bar. Escape closes the box and leaves work running.
+Open in full takes the same conversation to Jarvis's window. A card can be opened with Show it.
+
+The chip shows what was in front when you called him. Ask about it explicitly, or remove the chip with ×.
+Drop or paste files, then refer to “this file” or “these files” in that question. The camera lets you drag around
+part of the screen or press Space to choose a window. Terminal needs Screen Recording for that and Accessibility for
+copying a selection. The box stays out of games, films, screen sharing, the lock screen and guard mode.
+In full screen it recognises Finder, Word, Excel, TextEdit, Pages and Numbers. Leave full screen in other apps first,
+since a browser or an unknown window may be playing a film.
+
+Use Pin or “pin yourself in the corner” for a movable chat. Drag its header or use Command and the arrow keys to move it. The position is in the Mac's app
+preferences. Up recalls your last question. Recent shows the latest five exchanges from the ordinary conversation log.
+Read the whole question before choosing Yes, No or Change it. Undo is available during the usual sending countdown.
+
+Settings → Screen records a new shortcut. You can also say “change the quick box shortcut to Option Space”.
+If macOS has the combination, he tries Control Option J. The physical keys work with an Arabic layout.
+Typed replies are silent until “read out what I type too”. The defaults are `quick.key: option j` and
+`quick.speak_typed: false`. This needs Jarvis.app built with Apple's command line tools.
 
 ## Always there
 

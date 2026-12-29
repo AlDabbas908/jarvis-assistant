@@ -61,6 +61,11 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 
 ## Reading your WhatsApp
 
+- "Read the last WhatsApp from Omar" uses the chat list if it has the answer. "Read my last WhatsApp to Omar" can use
+  what Jarvis sent for you in the last ten minutes, from the same check he makes for duplicates. That misses anything
+  you sent yourself from another device. Otherwise he checks just the last five messages. Ask for earlier messages to go
+  further back. Delivery checks still use WhatsApp. The log gives seconds for the page, search, opening and reading,
+  without names or message text.
 - "Any new WhatsApps?" says who wrote and what, busy groups in a few words. "What did Abbas say?" is about one person or group.
   He sums up what they wrote, and the messages themselves are on the display. Only a few words, like "yes, two left", are said as they
   are. For the rest say "read it out word for word". Emoji and links are never said: a link is just "a link".

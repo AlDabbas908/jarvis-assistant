@@ -53,6 +53,7 @@ QUIET = {
     "briefing orders": "parcels and subscriptions in the briefing",
     "briefing trackers": "tracked applications and lists in the briefing",
     "briefing group projects": "group projects in the briefing",
+    "briefing run out": "passports, warranties and forms that run out, in the briefing",
     "briefing email": "email in the briefing",
     "briefing whatsapp": "WhatsApp messages in the briefing",
     "events": "speaking up shortly before a calendar event",
@@ -61,6 +62,7 @@ QUIET = {
     "week": "showing the user their week by himself",
     "pc": "speaking up about how the computer is doing (heat, storage, memory)",
     "orders": "speaking up about parcels and subscriptions",
+    "run out": "speaking up before a passport, a warranty or a form of the user's runs out",
     "study game": "speaking up when a game is opened during a study session",
     "internet": "saying that the internet is back",
     "backups": "speaking up about files that have no second copy (backup)",
@@ -79,6 +81,7 @@ QUIET = {
 _WHY = {
     "a calendar event is about to start": "events", "schoolwork is due soon": "schoolwork", "a habit of the user's he noticed": "habits",
     "it is time for the user's week in thirty seconds": "week", "about how the PC is doing": "pc", "the user's parcels and subscriptions": "orders",
+    "something of the user's runs out soon": "run out",
     "a game is open during a study session": "study game", "the internet is back": "internet",
     "files without a second copy": "backups", "something new on the home Wi-Fi": "wifi",
 }

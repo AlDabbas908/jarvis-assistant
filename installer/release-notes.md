@@ -3,50 +3,43 @@ does it.
 
 ## New in this version
 
-The biggest update so far: 19 new things to ask him, and he is quicker and more careful with the old ones.
+Everything that was ready, all at once: 15 new things to ask him.
 
-### For school and work
+### Less to do by hand
 
-- **Flashcards:** "Make flashcards from my biology notes". Flip them by voice, and the ones you miss come back on later days. They go into Anki too.
-- **Mock exams:** "Give me a mock exam on forces, 45 minutes". He sets it from your notes, times you, and marks your answers, typed or photographed.
-- **He runs your slides:** "Present with me" in PowerPoint on Windows. Then "next slide", "go to the one about friction" or "how long have I got?".
-- **Translated documents:** "Translate these slides into French". You get a new copy of the Word, PowerPoint or PDF file beside the old one.
-- **Quotes with their references:** highlight one and say "save this quote for my essay". Later, "put them in my essay".
-- **Editing in Word by voice,** on Windows: "Move the second paragraph to the end", "make the introduction shorter", "put it back".
-- **Talking to a spreadsheet,** in Excel on Windows: "Which month did I spend most?", "add a column with the average", "make a chart of this".
+- **Show him two, he does the rest:** "Watch me do two of these", then "do the rest". For files in a folder, rows in Excel on Windows, or a list to click through. He shows every change before he makes it.
+- **Longer jobs you can follow:** each one has a name, shows what it is doing now, and asks its questions on the screen. What it makes goes into your Downloads.
+- **Notes on a call:** "Take notes on this call". Afterwards you get what was decided and who does what. Tell the others first. On a Mac he hears only your microphone.
 
-### Your files and photos
+### Paper and forms
 
-- **Answers from your own documents:** "What does the rental contract say about pets?" He tells you which file it came from.
-- **Finding photos by what is in them:** "Find the photo of the dog on the beach". The search stays on your computer, and he never recognises people.
-- **Rules for new files:** "Whenever a PDF lands in Downloads, move it to School". He asks once for each rule, and "undo that" takes the last one back.
-- **Any program by name,** on Windows, even one that isn't in the Start menu. If he can't find it, say "it's an app".
+- **A scanner:** "Scan this letter", and photograph the pages with your phone. You get one straight, clean PDF that you can search.
+- **Signing:** "Sign this PDF". You draw your signature once, and he shows you the page before he saves a signed copy.
+- **Before things run out:** "My passport runs out on 14 March 2031", or a warranty, or a school form. He reminds you in good time.
+- **Who owes whom:** "I paid 40 for dinner with my brother", then "who owes me?". He only keeps count, and pays nothing.
 
-### Everyday
+### For school
 
-- **Drawing pictures:** "Draw me a poster for a padel tournament", then "make it blue" or "save it". This one needs ChatGPT.
-- **The small print:** "What am I agreeing to?" He quotes the lines about cost, cancelling, renewal and your data. He is not a lawyer.
-- **Unsubscribing:** "Unsubscribe me from newsletters I never read". He shows the list and waits for your yes. This one needs classic Outlook.
-- **Proof of what he did:** "How did the overnight job go?" shows each step, what he could check and what is left, with a button to undo.
-- **Inviting a friend:** "Invite Omar to Jarvis" makes one message with the download and a private invitation, so that your two Jarvises connect.
+- **Mind maps:** "Make a mind map while I talk about my essay". It grows on his screen as you think out loud.
+- **Lesson notes from your phone or iPad:** put it on the desk and it listens for him. Ask your teacher first.
 
 ### On your phone
 
-- **Files to your phone:** "Send my physics essay to my phone", or ask for it from the phone.
-- **Typing while the computer is off:** what you write waits on the phone, and goes when the computer is back.
-- **"My phone won't connect"** now finds where the connection stops and gives you one step at a time.
+- **Send to Jarvis:** share a file, a photo, a link or some text from any app on your iPhone or iPad. Say "set up Send to Jarvis".
+- **Reminders by place:** "Remind me to print this when I get home". Set up Places on your iPhone first.
 
-### Better than before
+### Messages
 
-- **Quicker answers with ChatGPT,** and photos from your phone too.
-- **He remembers a no,** and won't ask again for the rest of that request. "What's waiting for my yes?" tells you what is still open.
-- **Email in your own Chrome:** he finds the right profile by name, and reads your mail with that window open.
-- **He understands more everyday requests,** such as "download Chrome", "do step one for me" and "quick one, 19 times 6".
-- **He works better on computers set to other languages,** in Discord, Spotify and WhatsApp.
-- **His spare voice starts again by itself when it gets stuck,** and closing his window is no longer noted as a crash.
-- **31 faults fixed** in backups, saved work and questions that wait for your yes.
+- **Files on WhatsApp:** "Save the file Mum sent me on WhatsApp" and "send Dad my essay on WhatsApp".
+- **Surer WhatsApp:** he checks that he has the right chat before he sends, and tells you whether it arrived. You can correct a message before it goes.
 
-Tell him "report a problem" if something goes wrong.
+### On a Mac
+
+- **In the menu bar, with a quick box:** tap Option J in any app to type to him, or hold it to talk. Say "stay in the top bar" to do without the full screen.
+- **Texts and a missed line:** "Text Dad", "any new texts?", and "what did he just say?" for a video. That last one needs macOS 14.2.
+
+He asks before he sends, signs or changes anything, as before. The new things were tested without a real iPhone, real calls or a real WhatsApp account, so
+watch him the first time, and tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

@@ -101,12 +101,18 @@ def closed_file(root: Path = ROOT) -> Path:
     return supervisor.folder(root) / "closed"
 
 
-def _his(pid: int) -> bool:
+def _his(pid: int, root: Path) -> bool:
     """Whether that number is still a Jarvis. Version 1.0.0 doesn't note its own, so it may be from long ago and somebody else's by now."""
     try:
         import psutil
 
-        return any("jarvis" in x for x in psutil.Process(pid).cmdline()[1:])
+        process = psutil.Process(pid)
+        args = process.cmdline()[1:]
+        if sys.platform == "win32":
+            # An old PID can now be another copy, or even an editor with a Jarvis file open.
+            return (args[:2] == ["-m", "jarvis"] and Path(process.cwd()).samefile(root)
+                    and not any(a.split("=")[0] in (*supervisor.JUST_LOOKING, "--config", "--no-hud") for a in args[2:]))
+        return any("jarvis" in x for x in args)
     except Exception:  # gone, or not ours to look at
         return False
 
@@ -120,7 +126,7 @@ def close(child: subprocess.Popen, root: Path = ROOT, end=_end):
             pid = int(supervisor.pid_file(root).read_text())
         except (OSError, ValueError):
             return
-        if not _his(pid):
+        if not _his(pid, root):
             return
         closed_file(root).touch()
         end(pid)

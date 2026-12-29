@@ -74,8 +74,10 @@ async function ask(body, by, two = false) {  // two: recorded while he interpret
         if (e.solid) sketch.stands(e.solid);
         if (e.marks) ring(e.marks);
         if (e.vision) e.vision === "open" ? vision.open() : vision.close();
+        if (e.lesson && turn === now.asked) lesson.offer(e.lesson);
         if (e.scan && turn === now.asked) scan.open(e.name || "");
         if (sees && turn === now.asked) sees.take(e);
+        if (e.signature && turn === now.asked) pad.sign();
         if (e.remote && turn === now.asked) remote.open();
         if (e.table && turn === now.asked) window.Table?.told(e.table, audio.ctx ? player.until - audio.ctx.currentTime : 0);  // his voice comes a little ahead
         if (e.episode) goes = e.episode;
@@ -113,13 +115,14 @@ async function look() {
     if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
     if (!got.ok) throw new Error(got.status);
     const s = await got.json();
+    if (s.lesson?.id) lesson.recover(s.lesson);
     const fresh = s.said.filter((l) => l.n > now.seen);
     s.said.forEach(add);
     fileCards(s.files || []);
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
-    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; vision.offer(s.sees); scan.offer(s.scans); $("remote-go").hidden = !s.remote; now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup);
+    now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; pad.offer(s.signs); vision.offer(s.sees); scan.offer(s.scans); $("remote-go").hidden = !s.remote; now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup); places.offer(s.setup?.forPlace);
     document.body.dataset.character = s.character; him.own = s.own || null;
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
@@ -623,15 +626,25 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { if 
 const WAIT = 8, WAIT_TWO = 45, PAUSE = 1.3, LONGEST = 55;  // seconds: for the first word, that end a sentence, and the most at a time
 const ears = {
   on: null,
-  async start() {
+  async start(receive, current = () => true) {
     const ctx = wakeAudio();
     session("play-and-record");
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    if (!this.ready) { await ctx.audioWorklet.addModule("/mic.js"); this.ready = true; }
-    const from = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 });
+    const opening = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    let timer, expired = false;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => { expired = true; reject(new Error("Microphone timed out")); }, 30000);
+    });
+    opening.then(s => { if (expired) s.getTracks().forEach(t => t.stop()); }, () => {});
+    const stream = await Promise.race([opening, deadline]).finally(() => clearTimeout(timer));
+    try {
+      if (!this.ready) { await ctx.audioWorklet.addModule("/mic.js"); this.ready = true; }
+      if (!current()) throw new Error("Microphone cancelled");
+      var from = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "mic", { numberOfOutputs: 0 });
+    } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e; }
     const it = this.on = { stream, from, node, pieces: [], floor: 0.01, spoke: 0, still: 0, time: 0, two: now.two.length > 0 };
     node.port.onmessage = ({ data: piece }) => {
       if (this.on !== it) return;
+      if (receive) return receive(piece, ctx.sampleRate);
       const secs = piece.length / ctx.sampleRate, loud = Math.sqrt(piece.reduce((s, v) => s + v * v, 0) / piece.length);
       it.pieces.push(piece); it.time += secs; now.level = loud;
       it.floor = loud < it.floor ? it.floor * 0.7 + loud * 0.3 : it.floor * 1.003;  // the room: down quickly, up slowly
@@ -641,12 +654,13 @@ const ears = {
     };
     from.connect(node);
   },
-  stop(send) {
+  stop(send, lessonOnly = false) {
     const it = this.on;
     if (!it) return;
     this.on = null; now.level = 0;
     it.from.disconnect(); it.node.port.onmessage = null; it.stream.getTracks().forEach((t) => t.stop());
     session("playback");
+    if (lessonOnly) return;
     if (send) return ask(at16k(it.pieces, audio.ctx.sampleRate), "voice", it.two);
     now.note = now.two.length ? "" : "I didn't hear anything. Tap and try again"; show("ready");
     episode.release();
@@ -665,7 +679,7 @@ function at16k(pieces, rate) {
   return out.buffer;
 }
 async function listen() {
-  if (ears.on || now.opening) return;
+  if (ears.on || now.opening || $("lesson").open) return;
   if (!now.hears) { now.note = "I can't hear at the moment. Type below"; return show("ready"); }
   now.opening = true; now.asked++; player.stop(); episode.hold(); growing(""); show("listening"); day.show(false);
   try { await ears.start(); } catch (e) {
@@ -699,7 +713,7 @@ $("type").addEventListener("submit", (e) => {
 $("text").addEventListener("input", () => { $("send").hidden = !$("text").value.trim(); });
 /* With a keyboard on an iPad: just start typing, and Esc to stop him. */
 document.addEventListener("keydown", (e) => {
-  if (!wide.matches || $("talk").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ($("lesson").open || !wide.matches || $("talk").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "Escape") {
     if (ears.on) return ears.stop(false);
     if (!["speaking", "thinking"].includes(now.state)) return;
@@ -773,7 +787,7 @@ async function turnOnAlerts() {
 }
 
 /* ---------- the shortcuts on an iPhone: one press (jarvis/phone_button.py), Siri in the car (jarvis/phone_car.py), and on a watch (jarvis/phone_watch.py) ---------- */
-const HERE = ["talk", "setup", "press", "car", "watch"];
+const HERE = ["talk", "setup", "press", "car", "watch", "share", "place"];
 function steps(id) { HERE.forEach((m) => { $(m).hidden = m !== (id || "talk"); }); document.body.classList.toggle("steps", !!id); }
 const shortcut = (id, ask) => ({
   key: "", seen: "",
@@ -788,7 +802,14 @@ const shortcut = (id, ask) => ({
     const note = $(`${id}-copied`); note.className = "copied";
     try {
       if (!this.key) {
-        const got = (async () => { const r = await call("/api/button", ask); if (!r.ok) throw new Error(r.status); return this.key = (await r.json()).paste; })();
+        const got = (async () => {
+          const wait = patience(LOOKING);
+          try {
+            const r = await call("/api/button", ask, {signal: wait.signal});
+            if (!r.ok) throw new Error(r.status);
+            return this.key = (await r.json()).paste;
+          } finally { wait.over(); }
+        })();
         if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ "text/plain": got.then((k) => new Blob([k], { type: "text/plain" })) })]);
         else { await got; await navigator.clipboard.writeText(this.key); }
       } else await navigator.clipboard.writeText(this.key);
@@ -797,18 +818,48 @@ const shortcut = (id, ask) => ({
   },
   close() { steps(""); if (setup.from) setup.open(); look(); },
 });
-const press = shortcut("press", {}), car = shortcut("car", { car: true }), watch = shortcut("watch", { watch: true });
+const press = shortcut("press", {}), car = shortcut("car", { car: true }), watch = shortcut("watch", { watch: true }), share = shortcut("share", { share: true });
+const places = shortcut("place", { place: true });
+places.offer = (word) => {
+  if (word && word !== places.seen && IOS && !PAD) {
+    $("place-word").value = word;
+    $("place-word").dispatchEvent(new Event("change"));
+    places.open();
+  }
+  places.seen = word;
+};
+$("place-word").addEventListener("change", () => {
+  const word = $("place-word").value;
+  $("place-label").textContent = word;
+  $("place-try").href = "shortcuts://run-shortcut?name=Tell%20Jarvis%20where%20I%20am&input=text&text=" + encodeURIComponent(word);
+});
+async function checkedPlaces() {
+  if ($("place").hidden || document.hidden) return;
+  const wait = patience(LOOKING);
+  try {
+    const response = await call("/api/state", undefined, {signal: wait.signal});
+    if (!response.ok) throw new Error();
+    setup.got = (await response.json()).setup || {};
+    const words = setup.got.places || [];
+    $("place-result").textContent = words.length ? "Received so far: " + words.join(", ") + "." : "No words received yet.";
+  } catch { $("place-result").textContent = LOST; }
+  finally { wait.over(); }
+}
+document.addEventListener("visibilitychange", checkedPlaces);
+window.addEventListener("pageshow", checkedPlaces);
 car.offer = (may) => { $("press-car").hidden = !may; car.asked(may); };
 watch.offer = (may) => { $("press-watch").hidden = !may; watch.asked(may); };
 $("press-car").addEventListener("click", () => car.open());
 $("press-watch").addEventListener("click", () => watch.open());
-for (const [id, it] of [["press", press], ["car", car], ["watch", watch]]) {
+for (const [id, it] of [["press", press], ["car", car], ["watch", watch], ["share", share], ["place", places]]) {
   $(`${id}-copy`).addEventListener("click", () => it.copy());
   $(`${id}-done`).addEventListener("click", () => it.close());
 }
 
 /* ---------- what is set up on this one, and what is still missing ---------- */
-const SHORTCUTS = [["button", press, "One press", "Call me without opening this page"], ["car", car, "In the car", "“Hey Siri, talk to Jarvis”"], ["watch", watch, "On your watch", "“Hey Siri, ask Jarvis”"]];
+const SHORTCUTS = [["button", press, "One press", "Call me without opening this page"], ["car", car, "In the car", "“Hey Siri, talk to Jarvis”"], ["watch", watch, "On your watch", "“Hey Siri, ask Jarvis”"],
+  ["share", share, "Send to Jarvis", "Share files, pictures, text and links with me"],
+  ["place", places, "Places", "Reminders when you arrive or leave"]];
 const setup = {
   got: {}, from: false, asked: false,
   /* [what it is, its name, how it stands, whether it is done, what a tap does] */
@@ -820,7 +871,8 @@ const setup = {
       else if (may === "denied") rows.push(["alerts", "Alerts", `Switched off on this ${IT}. Allow them in Settings, under Notifications`, false]);
       else if (alerts.can()) rows.push(["alerts", "Alerts", may === "granted" ? "Done" : "Reminders reach you when you're out. Tap to turn on", may === "granted", may === "granted" ? null : () => turnOnAlerts()]);
     }
-    if (IOS && !PAD) for (const [id, it, name, does] of SHORTCUTS) {
+    if (IOS) for (const [id, it, name, does] of SHORTCUTS) {
+      if (PAD && id !== "share") continue;
       const at = this.got[id];
       if (at) rows.push([id, name, at === "ok" ? "Done" : at === "untried" ? "Key made, but never used. Try it once, or set it up again" : does, at === "ok", () => { this.from = true; it.open(); }]);
     }
@@ -865,8 +917,9 @@ function pairing(why) {
   if (seeing()) vision.close();
   if (typeof remote !== "undefined") remote.close();  // it comes after this
   outbox.forget();
+  if ($("lesson").open) lesson.close();
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;
-  $("talk").hidden = $("setup").hidden = $("press").hidden = $("car").hidden = $("watch").hidden = true; $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
+  HERE.forEach((id) => { $(id).hidden = true; }); $("pair").hidden = false; document.body.dataset.state = "pair"; document.body.classList.remove("steps");
   $("pair-what").textContent = `Connect this ${IT}`;
   $("pair-why").textContent = why || `Say “connect my ${IT}” to Jarvis on your computer. Then type the code he shows.`;
 }
@@ -917,7 +970,7 @@ canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); him.pai
 canvas.addEventListener("webglcontextrestored", () => { him.paint = Holo.mount(canvas); });
 function draw(ms) {
   requestAnimationFrame(draw);
-  if (document.hidden || ms - him.last < (still.matches ? 250 : 30) || !him.paint) return;
+  if (document.hidden || $("lesson").open || ms - him.last < (still.matches ? 250 : 30) || !him.paint) return;
   const dt = Math.min(0.06, (ms - him.last) / 1000), t = ms / 1000, st = now.state, ease = (a, b, k) => still.matches ? b : a + (b - a) * (1 - Math.exp(-dt * k));
   him.last = ms; him.born ||= ms;
   const spot = $("talk").hidden ? null : $("core").getBoundingClientRect(), size = spot ? spot.width / 2 : Math.min(innerWidth * 0.31, innerHeight * 0.17);

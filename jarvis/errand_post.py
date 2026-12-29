@@ -10,8 +10,49 @@ from pathlib import Path
 from .actions.pc import ActionError, NotSent
 from .last_moment import Leaving
 from .later import Marks
+from .messages import Messages
+from .second_look import Going
+from .whatsapp_files import PartlyGone, send_with
 
 APPS = {"email": "email", "whatsapp": "WhatsApp"}
+
+
+class _WithFiles(Messages):
+    """The usual way to message someone, with files that go along with the words."""
+    can_wait = False
+
+    def __init__(self, through: Messages, files: list[str]):
+        super().__init__(through.runner, through.contacts, _Carries(through.whatsapp, files), None, through.default)
+        self.through, self.files, self.names = through, files, " and ".join(Path(f).name for f in files)
+        self.asks_first, self.went = through.asks_first, through.went
+
+    def quoted(self, text: str) -> str:
+        return f"{self.through.quoted(text)} With {self.names}."
+
+    def _ask(self, question, run, about="", **more):
+        return super()._ask(question, run, about=f"{about}\nWith it go the files {self.names}, which a message action can't carry." if about else "", **more)
+
+    def _going(self, app, person, shown, text):
+        who = tuple(dict.fromkeys(n for n in (shown, person.name, person.whatsapp) if n))
+        return Going("WhatsApp", who, str(text), "", tuple(self.files), tuple(Path(f).name for f in self.files), asked=self.runner.heard)
+
+    def _did(self, who: str, app: str, gone: bool):
+        self.through.sent_to, self.through.sent_at = self.sent_to, self.sent_at  # for "did it arrive?"
+        self.through._did(who, app, gone)
+
+
+class _Carries:
+    def __init__(self, whatsapp, files):
+        self._whatsapp, self._files = whatsapp, files
+
+    def __getattr__(self, name):
+        return getattr(self._whatsapp, name)
+
+    def send(self, phone: str, text: str) -> str:
+        return send_with(self._whatsapp, phone, "", text, self._files)
+
+    def send_to(self, name: str, text: str) -> str:
+        return send_with(self._whatsapp, "", name, text, self._files)
 
 
 class Post:
@@ -53,7 +94,7 @@ class Post:
                     raise NotSent(str(e), again=False) from e
                 got = self.runner.outlook.send_kept(kept)
             else:
-                got = self.runner.messages.send_kept(who["to"], item["text"])
+                got = self.runner.messages.send_kept(who["to"], item["text"], files=item["files"]) if item["files"] else self.runner.messages.send_kept(who["to"], item["text"])
         except NotSent:
             self.marks.let_go(id)
             raise
@@ -70,7 +111,9 @@ class Post:
         """Put it to the user like anything else they have him write, so they can see it, change it or send it. then(whether it went) comes after. What to say."""
         r, who = self.runner, item["whom"]
         if who["kind"] == "whatsapp":
-            r.messages._check(r.messages.as_person(who["to"]), item["text"])
+            through = _WithFiles(r.messages, item["files"]) if item["files"] else r.messages
+            through._check(r.messages.as_person(who["to"]), item["text"])
+            r._paths.update((Path(f).name, f) for f in item["files"])
         else:
             body = r.signer.sign(item["text"], who["name"], request)
             if item.get("reply_to"):
@@ -92,15 +135,25 @@ class Post:
             raise ActionError("I couldn't get it ready.")
         p.plain = False  # it comes from the job, whatever the user is asking for just now (always_allow.py)
         p.leaving = p.leaving or (lambda: Leaving(who["name"], item["subject"] or item["text"], APPS[who["kind"]]))
-        run, refused = p.run, p.refused
+        refused = p.refused
 
-        def go():
-            said = run()
-            then(True)
-            return said
+        def sends(run):
+            def go():
+                try:
+                    said = run()
+                except ActionError as e:
+                    if isinstance(e.__cause__, PartlyGone):  # it isn't offered again
+                        then(True)
+                    raise
+                if r.pending is not None and r.pending is not p and r.pending.run:  # nothing has gone: WhatsApp has to be linked first, and then it goes
+                    r.pending.run, r.pending.refused = sends(r.pending.run), no
+                    return said
+                then(True)
+                return said
+            return go
 
         def no():
             then(False)
             return refused() if refused else None
-        p.run, p.refused = go, no
+        p.run, p.refused = sends(p.run), no
         return p.question

@@ -71,12 +71,14 @@ def full(folder: Path, monkeypatch):
     then, soon, secs = (now - timedelta(hours=3)).isoformat(), (now + timedelta(days=2)).isoformat(), now.timestamp() - 9000
     day = (now - timedelta(hours=5)).date().isoformat()
     kept = {
+        "last_place": {"word": "school", "at": secs, "marker": "zqlast_place"},
         "walk": {"at": 0, "serves": 2, "units": {}, "paused": False, "due": {}, "day": now.date().isoformat(),
                  "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
                           "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
                           "sources": [{"title": "Kitchen", "url": "https://example.com/oats"}]}},
         "partner": {"es": {"step": 3, "first": 3, "turns": 5, "seconds": 90, "at": then, "words": [{"word": "la cuenta", "means": "the zqspeaking_partner bill"}], "slips": [{"topic": "gender", "said": "el mesa", "right": "la mesa", "count": 1}]},
                     "fr": {"step": 2, "first": 2, "turns": 5, "seconds": 90, "at": then, "words": [], "slips": [{"topic": "zqspeaking_partner", "said": "le table", "right": "la table", "count": 1}]}},
+        "mind_maps": {"maps": [{"key": f"m{n}", "title": f"zqmind_maps {n}", "at": then, "named": True, "nodes": {"root": {"t": f"zqmind_maps {n}", "u": "", "s": "", "c": 0}, "a1": {"t": "Clamp", "u": "root", "s": "right", "c": 0}}} for n in (1, 2)]},
         "talks": [{"at": then, "kind": "speech", "topic": "zqpresenting", "minutes": 3, "seconds": 170, "words": 400, "umms": 6}, {"at": now.isoformat(), "kind": "talk", "topic": "zqpresenting two", "minutes": None, "seconds": 90, "words": 200, "umms": None}],
         "memory": {"facts": [{"text": "I play zqfacts on Sundays", "at": secs}, {"text": "My cat is called zqfacts Biscuit", "at": secs}], "waiting": []},
         "corrections": {"corrections": [{"id": "k1", "will": "I'll leave out zqcorrections.", "said": "stop showing me zqcorrections", "at": secs}, {"id": "k2", "will": "I'll say zqcorrections two.", "said": "always say zqcorrections two", "at": secs + 1}]},
@@ -105,6 +107,8 @@ def full(folder: Path, monkeypatch):
         "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
         "group_projects": {"kept": {"geo": {"name": "zqgroup_projects geo", "people": ["Omar"]}, "geo|a": {"list": "geo", "name": "zqgroup_projects a", "who": "Omar"}, "geo|b": {"list": "geo", "name": "zqgroup_projects b", "who": "me"}}},
+        "bills": {"kept": {f"000000000000{n}-aa": {"kind": "bill", "by": "me", "total": 4000, "coin": "JOD", "what": f"zqbills {n}", "day": then[:10], "heads": ["me", "Omar"], "own": {}} for n in (1, 2)}},
+        "run_out": {"kept": {f"zqrun_out {n}": {"name": f"zqrun_out {n}", "mine": True, "on": soon[:10], "month": False, "lead": None, "quiet": False} for n in "ab"}, "said": {}},
         "explain_later": {"items": [{"id": f"e{n}", "at": secs, "where": "", "text": f"zqexplain_later {n}", "asked": "", "picture": ""} for n in "ab"], "last": None},
         "bag": {"items": {"maths|zqbag": {"what": "zqbag", "subject": "maths", "weekday": None, "on": ""}, "art|zqbag two": {"what": "zqbag two", "subject": "art", "weekday": None, "on": ""}}},
         "missions": [{"id": f"mission-{n}", "name": f"zqmissions {n}", "request": "", "made": then, "state": "done", "trip": False, "start": "", "end": "", "limit": None, "currency": "", "home": None, "places": [], "timeline": [],
@@ -114,6 +118,7 @@ def full(folder: Path, monkeypatch):
         "busy_replies": {"people": [{"name": "zqbusy_replies", "id": "a@lid", "when": ["game"]}, {"name": "zqbusy_replies two", "id": "b@lid", "when": ["game"]}], "name": "Mohammed", "plain": False, "busy": None,
                          "sent": {}, "untold": []},
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
+        "the_rest": {"id": "abc", "op": "zqthe_rest", "done": [], "todo": []},
         "shown": [{"id": "s1", "name": "zqshown", "does": "x", "steps": ["one"], "made": then}],
         "own_monitor": {"name": "D1", "label": "zqown_monitor", "said": "the zqown_monitor one"},
         "held_place": {"boot": 1, "front": 7, "windows": [{"id": 7, "pid": 2, "exe": "word.exe", "title": "Essay", "name": "zqheld_place essay", "kind": "app", "key": "word.exe",
@@ -163,6 +168,8 @@ def full(folder: Path, monkeypatch):
     (w / ".jarvis_vaults.db").write_text("zqindex")
     (w / ".jarvis_documents.db").write_text("zqdocuments")
     (w / ".jarvis_documents_allowed").write_text("yes")
+    (folder / "voices").mkdir(exist_ok=True)
+    (folder / "voices" / ".signature.png").write_bytes(b"zqsignature")
     (w / ".jarvis_sources.json").write_text(json.dumps([dict(id=n, project="zqsources", quote="Field notes", title="Study", url="https://example.com", reference="Study", inline="") for n in "ab"]))
     (w / ".jarvis_guard_photos").mkdir()
     for c in "ab":
@@ -271,7 +278,7 @@ def anywhere(folder: Path, word: str) -> list[str]:
 
 
 WORD = {"people": "zqpeople"}
-SHOWN = {"speaking_partner": "answers", "guard": "someone"}  # what is in the rows of a kind that shows only how much there is
+SHOWN = {"last_place": "school", "mind_maps": "zqmind maps", "speaking_partner": "answers", "guard": "someone"}  # what is in the rows of a kind that shows only how much there is
 FILLED = [k.key for k in KINDS if k.key not in LEFT | {"computer"}]
 
 
@@ -505,3 +512,19 @@ def memory_fact(text):
     from jarvis.memory import Fact
 
     return Fact(text, 1_700_000_000.0)
+
+
+def test_last_place_needs_an_unlocked_local_display(web, his, monkeypatch):
+    _, call = web
+    b, _ = his
+    path = "/api/known?kind=last_place"
+    assert b"school" in call(path)[1]
+    monkeypatch.setattr(b.actions, "_locked", lambda: True)
+    status, body = call(path)
+    assert status == 403 and b"school" not in body
+    assert call("/api/known", {"kind": "last_place", "all": True})[0] == 403
+    monkeypatch.setattr(b.actions, "_locked", lambda: False)
+    monkeypatch.setattr(b, "remote", types.SimpleNamespace(at_it=lambda: True))
+    assert call(path)[0] == 403
+    monkeypatch.setattr(b, "remote", None)
+    assert b"school" in call(path)[1]

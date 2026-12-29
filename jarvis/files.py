@@ -186,8 +186,9 @@ class Index:
     """What files there are. Listed in the background and again when asked, nearest folders first, so a file
     that has just been downloaded is there even while the rest is still being listed."""
 
-    def __init__(self, folders, fresh_seconds: float = 20, limit: int = 300_000):
-        self.folders, self.fresh_seconds, self.limit = [Path(f) for f in folders], fresh_seconds, limit
+    def __init__(self, folders, fresh_seconds: float = 20, limit: int = 300_000, made: Path | None = None):
+        """made: where his own longer jobs leave what they made. A copy there of something that is elsewhere isn't listed."""
+        self.folders, self.fresh_seconds, self.limit, self.made = [Path(f) for f in folders] + ([Path(made)] if made else []), fresh_seconds, limit, made
         self._all: dict[str, File] = {}
         self._new: dict[str, File] = {}
         self._listed_at = 0.0
@@ -231,6 +232,10 @@ class Index:
                 if key not in seen:
                     seen.add(key)
                     queue.extend(self._list_one(folder, code, key in tops))
+            if self.made:
+                at = os.path.normcase(os.path.abspath(self.made)) + os.sep
+                theirs = {f.name.lower() for f in self._new.values() if not os.path.normcase(os.path.abspath(f.path)).startswith(at)}
+                self._new = {k: f for k, f in self._new.items() if f.name.lower() not in theirs or not os.path.normcase(os.path.abspath(f.path)).startswith(at)}
             self._all = self._new
             self._listed_at = time.time()
         finally:
@@ -610,6 +615,10 @@ class Files:
 
     def to_send(self, what: str, use, verb: str = "send") -> str | None:
         """The same for a file of any kind that is to go somewhere: use(file) sends it. verb: what that is called."""
+        from .given_files import shared_file
+
+        if shared_file.get() and re.fullmatch(r"(?:(?:this|that|the)(?: file| document| photo| pdf)?|it)", what.strip(), re.I):
+            return use(self.just_found())
         self.log, self._use, self._verb = {}, use, verb
         want = parse(what, self.now(), told=True)
         if want is None or want.kind == "folder":
@@ -628,6 +637,11 @@ class Files:
 
     def just_found(self) -> File | None:
         """The file just opened or talked about."""
+        from .given_files import shared_file
+
+        if shared := shared_file.get():
+            st = shared.stat()
+            return File(str(shared), st.st_mtime, _created(st))
         return self._last if (self.now() - self._last_at).total_seconds() < ANSWER_SECONDS else None
 
     def waiting(self) -> bool:
@@ -834,6 +848,6 @@ def make_files(cfg, pc) -> Files | None:
     s = cfg.raw.get("files") or {}
     if not s.get("enabled", True):
         return None
-    index = Index([*(cfg.path(str(f)) for f in s.get("folders") or []), *usual_folders()])
+    index = Index([*(cfg.path(str(f)) for f in s.get("folders") or []), *usual_folders()], made=cfg.path(cfg.codex.get("workspace", "./workspace")) / "errands")
     index.refresh()
     return Files(index, opener=pc._start, reveal=_show_in_folder, user=cfg.raw.get("user_name", "sir"))

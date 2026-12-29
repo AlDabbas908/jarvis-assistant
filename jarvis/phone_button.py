@@ -24,12 +24,18 @@ from .personality import normalize
 FILE = STATIC / "phone" / "jarvis.shortcut"  # signed by Apple's tool on a Mac, as an iPhone takes no other. It holds no key
 PATIENCE = 40.0        # seconds the phone is kept waiting, his voice included in the making of it
 SHOWN_FOR = 600.0      # seconds "set up my iPhone button" waits for the page to be opened
-OTHERS = ("car", "watch")  # shortcuts with a key of their own, next to the button's: phone_car.py and phone_watch.py
+OTHERS = ("car", "watch", "share", "place")  # shortcuts with a key of their own, next to the button's
 
 _IT = r"(?:(?:my|the|your|an?) )?(?:i ?phone(?:'s)? )?(?:action button|button(?: on my i ?phone)?|shortcut(?: on my i ?phone)?)"
 _ASKED = re.compile(rf"(?:please )?(?:(?:help me |let me |i want to |can you |how do i )?(?:set up|add|connect|make|get|use|put you on|install)) (?=.*(?:i ?phone|action button)){_IT}"
                     r"(?: (?:to (?:call|talk to|reach) you|for you))?(?: please)?|"
                     r"(?:let me |i want to |can i |how do i )(?:call|talk to|reach) you (?:with|from|by pressing|using) (?:(?:one press|one tap|the press of a button)(?: on my i ?phone)?|(?=.*(?:i ?phone|action button))" + _IT + ")")
+
+
+def supports(name: str, what: str) -> bool:
+    if what == "place":
+        return name == "iPhone"
+    return name in ("iPhone", "iPad") if what == "share" else name not in ("iPad", "tablet")
 
 
 def kind(p: dict) -> str:
@@ -77,7 +83,7 @@ class PhoneButton:
         phone, key = self.phone, secrets.token_urlsafe(32)
         with phone._lock:
             mine = next((p for p in phone.phones if p["key"] == mark and not p.get("button")), None)
-            if mine is None or mine["name"] in ("iPad", "tablet"):  # it has no button, car or watch, and stays in when a lost phone goes
+            if mine is None or not supports(mine["name"], what):
                 return None
             # In front: the phone used last is the last one
             phone.phones = [{"key": _print_of(key), "name": mine["name"], "since": phone.today(), "button": mark, **({what: True} if what in OTHERS else {})},

@@ -73,7 +73,11 @@ def _piece(ears, audio: np.ndarray) -> tuple[str, bool]:
 
 def listen(ears, data: bytes) -> tuple[str, bool, int]:
     """The words, whether to warn about the hearing, and how long it was. Called off the voice loop."""
-    audio = decode(data)
+    return listen_to(ears, decode(data))
+
+
+def listen_to(ears, audio: np.ndarray) -> tuple[str, bool, int]:
+    """The same speech models for a voice message or a shared memo, never the command recogniser."""
     lines, poor = [], False
     for piece in pieces(audio, CHUNK):
         if not piece.any():  # no words for Whisper to invent in digital silence

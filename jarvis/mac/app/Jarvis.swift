@@ -5,6 +5,259 @@
 // comes up over it, as it should, and the menu bar and the Dock are only hidden while it is in front.
 import Cocoa
 import WebKit
+import Carbon.HIToolbox
+
+// The panel can have the keyboard without making Jarvis the front application.
+final class QuickPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { delegateBox()?.drag = event }
+        super.sendEvent(event)
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command && event.keyCode == 9,
+           let web = contentView as? QuickWeb, web.take(.general) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+    private func delegateBox() -> QuickBox? { delegate as? QuickBox }
+}
+
+final class QuickWeb: WKWebView {
+    func paths(_ board: NSPasteboard) -> [String] {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return urls.prefix(16).map { $0.path }
+    }
+
+    func take(_ board: NSPasteboard) -> Bool {
+        let names = paths(board)
+        guard !names.isEmpty else { return false }
+        callAsyncJavaScript("attach(paths)", arguments: ["paths": names], in: nil, in: .page, completionHandler: nil)
+        return true
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        paths(sender.draggingPasteboard).isEmpty ? [] : .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { !paths(sender.draggingPasteboard).isEmpty }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { take(sender.draggingPasteboard) }
+}
+
+final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate {
+    let panel = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: 580, height: 158),
+                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    let web: QuickWeb
+    let page: URL
+    var key: EventHotKeyRef?
+    var handler: EventHandlerRef?
+    var shortcut = "", notice = ""
+    var allowed = false, ready = false, pinned = false, down = false, held = false
+    var opened = 0, press = 0
+    var height: CGFloat = 158
+    var drag: NSEvent?
+
+    init(_ url: URL) {
+        page = url.appendingPathComponent("quick/index.html")
+        let config = WKWebViewConfiguration()
+        if #available(macOS 12.3, *) { config.preferences.tabFocusesLinks = true }
+        web = QuickWeb(frame: .zero, configuration: config)
+        super.init()
+        web.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "quick")
+        panel.title = "Jarvis Quick Ask"
+        panel.delegate = self
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.sharingType = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.contentView = web
+        web.navigationDelegate = self
+        web.setValue(false, forKey: "drawsBackground")
+        web.registerForDraggedTypes([.fileURL])
+        web.load(URLRequest(url: page))
+
+        var kinds = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            guard let event = event else { return OSStatus(eventNotHandledErr) }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            DispatchQueue.main.async { delegate.quick?.keyChanged(pressed) }
+            return noErr
+        }, 2, &kinds, nil, &handler)
+    }
+
+    /// Registering one that macOS uses itself, such as Spotlight's, is not refused. It just never comes here.
+    func taken(_ code: UInt32, _ mods: UInt32) -> Bool {
+        var all: Unmanaged<CFArray>?
+        guard CopySymbolicHotKeys(&all) == noErr, let keys = all?.takeRetainedValue() as? [[String: Any]] else { return false }
+        return keys.contains {
+            $0[kHISymbolicHotKeyEnabled as String] as? Bool == true && ($0[kHISymbolicHotKeyCode as String] as? NSNumber)?.uint32Value == code
+                && ($0[kHISymbolicHotKeyModifiers as String] as? NSNumber)?.uint32Value == mods
+        }
+    }
+
+    func register(_ code: UInt32, _ mods: UInt32) -> Bool {
+        if taken(code, mods) { return false }
+        let id = EventHotKeyID(signature: 0x4a525653, id: 1)
+        return handler != nil && RegisterEventHotKey(code, mods, id, GetApplicationEventTarget(), 0, &key) == noErr
+    }
+
+    func dispose() {
+        suspend()
+        if let old = handler { RemoveEventHandler(old); handler = nil }
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "quick", contentWorld: .page)
+        web.stopLoading()
+    }
+
+    func suspend() {
+        allowed = false
+        if let old = key { UnregisterEventHotKey(old); key = nil }
+        shortcut = ""
+        if panel.isVisible || down { web.evaluateJavaScript("hide()") }
+        panel.orderOut(nil)
+        down = false
+    }
+
+    func update(_ scene: [String: Any]) {
+        allowed = true
+        guard ready else { return }
+        let name = scene["key"] as? String ?? "option j"
+        if name != shortcut {
+            if let old = key { UnregisterEventHotKey(old); key = nil }
+            shortcut = name
+            if !register((scene["code"] as? NSNumber)?.uint32Value ?? 38, (scene["mods"] as? NSNumber)?.uint32Value ?? 2048) {
+                let fallback = register(38, UInt32(controlKey | optionKey))
+                notice = "macOS refused " + name + (fallback ? ". Try Control Option J." : ". Open me from the top bar.")
+                open()
+            }
+        }
+        let number = scene["open"] as? Int ?? 0
+        if number != opened {
+            opened = number
+            if number > 0 { open(pin: scene["pin"] as? Bool == true, card: scene["card"] as? Int == number) }
+        }
+    }
+
+    func keyChanged(_ pressed: Bool) {
+        guard ready, allowed, down != pressed else { return }
+        down = pressed
+        if pressed {
+            press += 1
+            held = false
+            let n = press
+            open()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if self.down && self.press == n && self.allowed {
+                    self.held = true
+                    self.web.evaluateJavaScript("hold()")
+                }
+            }
+        } else if held { web.evaluateJavaScript("up()") }
+    }
+
+    func open(pin: Bool = false, card: Bool = false) {
+        guard allowed, ready else { return }
+        web.callAsyncJavaScript("down(pin,card,notice)", arguments: ["pin":pin, "card":card, "notice":notice],
+                                in: nil, in: .page, completionHandler: nil)
+        notice = ""
+    }
+
+    func place(reset: Bool = false) {
+        let area = (NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let w = min(area.width - 24, pinned ? 460 : 580)
+        let h = min(area.height * 0.78, pinned ? 470 : height)
+        var point = NSPoint(x: area.midX - w / 2, y: area.minY + area.height * 0.14)
+        if pinned {
+            point = panel.isVisible && !reset ? panel.frame.origin : NSPoint(x: area.maxX - w - 24, y: area.minY + 24)
+            if !panel.isVisible, let saved = UserDefaults.standard.string(forKey: "QuickPosition") {
+                point = NSPointFromString(saved)
+            }
+        }
+        point.x = min(max(area.minX, point.x), area.maxX - w)
+        point.y = min(max(area.minY, point.y), area.maxY - h)
+        panel.setFrame(NSRect(origin: point, size: NSSize(width: w, height: h)), display: true)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        web.evaluateJavaScript("keyChanged(true)")
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        web.evaluateJavaScript("keyChanged(false)")
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        if pinned && panel.isVisible { UserDefaults.standard.set(NSStringFromPoint(panel.frame.origin), forKey: "QuickPosition") }
+    }
+
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == page, message.webView === web,
+              let data = message.body as? [String: Any], let action = data["do"] as? String else { replyHandler(false, nil); return }
+        switch action {
+        case "ready":
+            ready = true
+            if let config = delegate.scene["quick"] as? [String: Any] { update(config) }
+        case "show", "resume":
+            guard allowed, action == "show" || panel.isVisible else { replyHandler(false, nil); return }
+            place()
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(web)
+        case "back":
+            // Order out first. Never press Command-C from a key panel. Ordering front alone doesn't take the keyboard.
+            panel.orderOut(nil)
+            DispatchQueue.main.async {
+                if self.allowed && data["hide"] as? Bool != true { self.panel.orderFrontRegardless() }
+                replyHandler(!self.panel.isKeyWindow, nil)
+            }
+            return
+        case "close": panel.orderOut(nil)
+        case "pin":
+            pinned = data["on"] as? Bool == true
+            place(reset: true)
+        case "move":
+            if pinned, let event = drag { panel.performDrag(with: event) }
+        case "nudge":
+            if pinned, let area = panel.screen?.visibleFrame {
+                var p = panel.frame.origin
+                switch data["direction"] as? String {
+                case "ArrowLeft": p.x -= 32
+                case "ArrowRight": p.x += 32
+                case "ArrowUp": p.y += 32
+                case "ArrowDown": p.y -= 32
+                default: break
+                }
+                p.x = min(max(area.minX, p.x), area.maxX - panel.frame.width)
+                p.y = min(max(area.minY, p.y), area.maxY - panel.frame.height)
+                panel.setFrameOrigin(p)
+            }
+        case "size":
+            height = max(102, CGFloat(data["height"] as? Int ?? 158))
+            if !pinned { place() }
+        default: replyHandler(false, nil); return
+        }
+        replyHandler(true, nil)
+    }
+
+    func webView(_ v: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.request.url == page && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
+    }
+
+    func reload() {
+        ready = false
+        suspend()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let box = self, !box.ready else { return }
+            box.web.load(URLRequest(url: box.page))
+        }
+    }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { reload() }
+    func webView(_ v: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { reload() }
+}
+
 
 final class Window: NSWindow {
     override var canBecomeKey: Bool { true }
@@ -12,7 +265,7 @@ final class Window: NSWindow {
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }  // over the menu bar too
 }
 
-final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuDelegate, URLSessionDataDelegate {
     let home = Bundle.main.object(forInfoDictionaryKey: "JarvisHome") as? String ?? NSHomeDirectory() + "/Jarvis"
     var window: Window!
     var web: WKWebView!
@@ -50,6 +303,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         web.setValue(false, forKey: "drawsBackground")  // no white before the page is there
         window.contentView = web
         come()
+        follow()
     }
 
     /// What Jarvis left for it to know: where his page is, whether to fill the screen, and whether to stay behind.
@@ -71,16 +325,26 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         coming += 1
         let asked = coming
         answers { here in
-            if here && quiet { if asked == self.coming { self.window.orderBack(nil); self.tuckAway(asked) } } else if asked == self.coming { self.show() }
-            if here { if !self.loaded { self.web.load(URLRequest(url: self.url)) } } else { self.start() }
+            if quiet {
+                if self.window.isVisible && !self.loaded { self.window.orderOut(nil) }
+                self.say()
+                return
+            }
+            if !here { self.start(); return }
+            if asked == self.coming {
+                self.show()
+                if !self.loaded { self.web.load(URLRequest(url: self.url)) }
+            }
         }
     }
 
     func show() {
+        NSApp.setActivationPolicy(.regular)
         if NSApp.isHidden { NSApp.unhide(nil) }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         if wanted == true { fill(true) }
+        bars()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -100,7 +364,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         open.arguments = ["-g", "-a", "Terminal", home + "/run_jarvis.command"]
         try? open.run()
-        if !loaded {
+        if window.isVisible && !loaded {
             web.loadHTMLString("<body style='background:#04060b;color:#b3a48c;font:20px -apple-system;display:grid;place-items:center;height:100vh;margin:0'>Starting Jarvis", baseURL: nil)
         }
         wait(120)
@@ -113,13 +377,221 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             self.answers { here in
                 if !here { return self.wait(tries - 1) }
                 self.starting = false
-                if !self.loaded { self.web.load(URLRequest(url: self.url)) }  // a page from before finds him again by itself
+                if (self.told()["at"] as? Double ?? 0) > self.heard { self.come(); return }
+                if !self.loaded && self.window.isVisible { self.web.load(URLRequest(url: self.url)) }
             }
         }
     }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { come(); return false }
-    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { item == nil }
+
+    // MARK: the top bar. The stream also watches for Jarvis going away.
+    var quick: QuickBox?
+    var item: NSStatusItem?
+    var scene: [String: Any] = [:]
+    var animation: Timer?
+    var phase: CGFloat = 0
+    var connection: URLSessionDataTask?
+    lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: .main)
+    var lines = Data()
+    var lost: Date?
+    var connected = false
+    var answer: Int?
+
+    func follow() {
+        guard connection == nil, !quitting else { return }
+        if let at = told()["url"] as? String, let there = URL(string: at), there.host == "127.0.0.1", there.scheme == "http" { url = there }
+        var ask = URLRequest(url: url.appendingPathComponent("api/bar"))
+        ask.timeoutInterval = 12
+        lines.removeAll()
+        connection = session.dataTask(with: ask)
+        connection?.resume()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard dataTask === connection, (dataTask.response as? HTTPURLResponse)?.statusCode == 200 else { return }
+        lines.append(data)
+        while let end = lines.firstIndex(of: 10) {
+            let line = lines.prefix(upTo: end)
+            lines.removeSubrange(...end)
+            guard !line.isEmpty, let next = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            if !connected { say() }
+            connected = true
+            lost = nil
+            updateBar(next)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard task === connection, !quitting else { return }
+        connected = false
+        connection = nil
+        if lost == nil { lost = Date() }
+        let back = scene["returning"] as? Bool == true
+        updateBar(["on": scene["on"] as? Bool ?? true, "returning": back, "state": back ? "Restarting" : "Connecting…"])
+        if !starting && !back, let since = lost, Date().timeIntervalSince(since) >= 20 { NSApp.terminate(nil); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.follow() }
+    }
+
+    func updateBar(_ next: [String: Any]) {
+        scene = next
+        if let config = next["quick"] as? [String: Any] {
+            if quick?.page != url.appendingPathComponent("quick/index.html") {
+                quick?.dispose()
+                quick = QuickBox(url)
+            }
+            quick?.update(config)
+        } else { quick?.suspend() }
+        animation?.invalidate()
+        animation = nil
+        if scene["menu"] as? Bool != true {
+            item?.menu?.cancelTracking()
+            item?.menu?.removeAllItems()
+        }
+        if scene["on"] as? Bool == false {
+            if let old = item { NSStatusBar.system.removeStatusItem(old); item = nil }
+            return
+        }
+        if item == nil {
+            let made = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            made.autosaveName = "Jarvis"
+            let menu = NSMenu()
+            menu.delegate = self
+            menu.autoenablesItems = false
+            made.menu = menu
+            item = made
+        }
+        item?.button?.setAccessibilityLabel("Jarvis, " + (scene["state"] as? String ?? ""))
+        drawRing()
+        if ["work", "voice"].contains(scene["ring"] as? String ?? ""), scene["still"] as? Bool != true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            animation = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] tick in
+                guard let me = self, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { tick.invalidate(); return }
+                me.phase = (me.phase + 30).truncatingRemainder(dividingBy: 360)
+                me.drawRing()
+            }
+        }
+    }
+
+    func drawRing() {
+        let ring = scene["ring"] as? String ?? "", angle = phase
+        let mic = scene["mic"] as? Bool == true, dot = scene["ask"] as? Bool == true
+        let image = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in
+            NSColor.black.set()
+            let circle = NSBezierPath()
+            let r: CGFloat = ring == "voice" ? 6 + 1.5 * sin(angle * .pi / 90) : 6.6
+            circle.appendArc(withCenter: NSPoint(x: 10, y: 10), radius: r, startAngle: angle, endAngle: angle + (ring == "work" ? 260 : 360))
+            circle.lineWidth = 1.8
+            circle.lineCapStyle = .round
+            if ring == "listen" { circle.fill() } else { circle.stroke() }
+            if mic {
+                let slash = NSBezierPath()
+                slash.move(to: NSPoint(x: 3, y: 17))
+                slash.line(to: NSPoint(x: 17, y: 3))
+                slash.lineWidth = 2
+                slash.stroke()
+            }
+            if dot { NSBezierPath(ovalIn: NSRect(x: 15, y: 15, width: 5, height: 5)).fill() }
+            return true
+        }
+        image.isTemplate = true
+        item?.button?.image = image
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func row(_ title: String, _ key: String = "", _ enabled: Bool = true) {
+            let button = menu.addItem(withTitle: title, action: #selector(pressed(_:)), keyEquivalent: "")
+            button.target = self
+            button.representedObject = key
+            button.isEnabled = enabled && !key.isEmpty
+        }
+        row(scene["state"] as? String ?? "Jarvis")
+        guard scene["menu"] as? Bool == true else { return }
+        menu.addItem(.separator())
+        row("Ask Jarvis", "ask")
+        row("Talk to him now", "talk", scene["talk"] as? Bool == true)
+        menu.addItem(.separator())
+        row(scene["next"] as? String ?? "Today")
+        row("Needs you (\(scene["needs"] as? Int ?? 0))", "needs")
+        let numbers = scene["numbers"] as? [Int] ?? []
+        for (number, words) in zip(numbers, scene["answers"] as? [String] ?? []) {
+            row(words, "reply")
+            menu.items.last?.tag = number
+        }
+        menu.addItem(.separator())
+        let can = scene["can"] as? [String: Bool] ?? [:]
+        row(scene["voice"] as? Bool == true ? "Unmute his voice" : "Mute his voice", "voice", can["voice"] == true)
+        row(scene["mic"] as? Bool == true ? "Unmute the microphone" : "Mute the microphone", "mic", can["mic"] == true)
+        row("Stop what he's doing", "stop")
+        menu.addItem(.separator())
+        row("Open Jarvis (full screen)", "open")
+        row("Settings", "settings")
+        row("Close his window but keep him here", "close", window.isVisible)
+        row("Shut Jarvis down", "goodbye")
+    }
+
+    func post(_ path: String, _ body: [String: Any], then: (() -> Void)? = nil) {
+        var request = URLRequest(url: url.appendingPathComponent("api/" + path))
+        request.httpMethod = "POST"
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 5
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            guard let data = data, let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any], result["ok"] as? Bool == true else { return }
+            DispatchQueue.main.async { then?() }
+        }.resume()
+    }
+
+    @objc func pressed(_ sender: NSMenuItem) {
+        guard scene["menu"] as? Bool == true, let key = sender.representedObject as? String else { return }
+        switch key {
+        case "talk": post("talk", ["on": true])
+        case "mic", "voice": post("mute", ["what": key, "on": scene[key] as? Bool != true])
+        case "stop", "goodbye": post("ask", ["text": key])
+        case "close": closeWindow()
+        case "settings", "needs", "reply":
+            post("stage", ["do": "focus", "panel": key.hasPrefix("reply") ? "log" : key]) {
+                self.answer = key == "reply" ? sender.tag : nil
+                self.openScreen()
+            }
+        case "ask":
+            if let box = quick, box.ready { box.open() }
+            else { openScreen() }
+        case "open": post("window", ["do": "open", "full": true])
+        default: break
+        }
+    }
+
+    func openScreen() {
+        guard scene["menu"] as? Bool == true else { return }
+        wanted = true
+        show()
+        if !loaded { web.load(URLRequest(url: url)) } else { jump() }
+    }
+
+    func jump() {
+        if let n = answer {
+            answer = nil
+            web.evaluateJavaScript("jumpToReply(\(n))")
+        }
+    }
+
+    @objc func closeWindow() {
+        if item == nil { NSApp.terminate(nil); return }
+        coming += 1
+        window.orderOut(nil)
+        bars()
+        NSApp.setActivationPolicy(.accessory)
+        loaded = false
+        web.loadHTMLString("", baseURL: nil)  // no hidden animation or open HUD connection
+        say()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if item == nil { return true }
+        closeWindow()
+        return false
+    }
 
     // MARK: filling the screen
 
@@ -170,19 +642,21 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     // MARK: Jarvis and the page
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == "127.0.0.1" else { return }
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1", origin.protocol == "http", origin.port == url.port else { return }
         switch message.body as? String {
         case "full": fill(true)
         case "leave": fill(false)
         case "minimise": away()
-        case "here": loaded = true; say()
+        case "here": loaded = true; say(); jump()
+        case "close": closeWindow()
         default: break
         }
     }
 
     /// Tell him how the window is.
     func say(_ leaving: Bool = false) {
-        guard loaded, !quitting || leaving else { return }  // its window still tells of itself while it quits
+        guard !quitting || leaving else { return }  // its window still tells of itself while it quits
         var post = URLRequest(url: url.appendingPathComponent("api/window"))
         post.httpMethod = "POST"
         post.httpBody = try? JSONSerialization.data(withJSONObject: ["app": !leaving, "full": full, "away": gone, "front": NSApp.isActive && window.isKeyWindow && !gone, "at": Date().timeIntervalSince1970])
@@ -203,7 +677,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     /// Only his page is shown here. Anything else that a click asks for goes to the user's own browser.
     func webView(_ v: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let to = action.request.url
-        if action.targetFrame?.isMainFrame == false || to?.host == "127.0.0.1" || to?.scheme == "about" { return decisionHandler(.allow) }
+        if action.targetFrame?.isMainFrame == false || (to?.host == "127.0.0.1" && to?.scheme == "http" && to?.port == url.port) || to?.scheme == "about" { return decisionHandler(.allow) }
         if action.navigationType == .linkActivated, let to = to, to.scheme == "https" { NSWorkspace.shared.open(to) }
         decisionHandler(.cancel)
     }
@@ -230,10 +704,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             top.submenu = under
             bar.addItem(top)
         }
-        menu("Jarvis", [("Hide Jarvis", #selector(NSApplication.hide(_:)), "h", .command), ("", nil, "", []), ("Close Jarvis's window", #selector(NSApplication.terminate(_:)), "q", .command)])
+        menu("Jarvis", [("Hide Jarvis", #selector(NSApplication.hide(_:)), "h", .command), ("", nil, "", []), ("Close Jarvis's window", #selector(closeWindow), "q", .command)])
         menu("Edit", [("Undo", Selector(("undo:")), "z", .command), ("Cut", #selector(NSText.cut(_:)), "x", .command), ("Copy", #selector(NSText.copy(_:)), "c", .command),
                       ("Paste", #selector(NSText.paste(_:)), "v", .command), ("Select All", #selector(NSText.selectAll(_:)), "a", .command)])
-        menu("Window", [("Full Screen", #selector(toggle), "f", [.command, .control]), ("Minimise", #selector(away), "m", .command), ("Close", #selector(NSWindow.performClose(_:)), "w", .command)])
+        menu("Window", [("Full Screen", #selector(toggle), "f", [.command, .control]), ("Minimise", #selector(away), "m", .command), ("Close", #selector(closeWindow), "w", .command)])
         NSApp.mainMenu = bar
     }
 }
@@ -241,5 +715,5 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
-app.setActivationPolicy(.regular)
+app.setActivationPolicy(.accessory)
 app.run()

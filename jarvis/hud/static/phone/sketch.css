@@ -21,6 +21,14 @@
 #pad-go button:first-child { background: var(--theme); color: #1a1204; font-weight: 600; } #pad-go button:first-child:disabled { opacity: 1; background: #57431f; color: #04060b; }
 @media (max-width: 520px) { #pad button { padding: 0 9px; } #pad-pens button { width: 38px; padding: 0; } #pad-go { gap: 8px; } #pad-go button { padding: 0 13px; font-size: 16px; } }
 
+/* their signature: one pen, a line to sign on, and one thing to do with it (sign_it.py) */
+#sign-go { display: none; position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 16px); justify-items: center; gap: 8px; text-align: center; color: var(--soft); padding: 0 16px; pointer-events: none; }
+#sign-go p { margin: 0; } #sign-note { min-height: 1.4em; color: var(--ink); }
+.signing #sign-go { display: grid; } .signing #pad-go, .signing #pad-pens { display: none; }
+.signing::before { content: ""; position: absolute; left: 10%; right: 10%; top: 58%; border-top: 1px solid var(--soft); }
+#pad #sign-keep { min-height: 52px; padding: 0 22px; background: var(--theme); color: #1a1204; font-weight: 600; } #pad #sign-keep:disabled { opacity: 1; background: #57431f; color: #04060b; }
+#pad-mine[hidden] { display: none; }
+
 #sketch-asks { display: none; flex-wrap: wrap; gap: 8px; } .sketching #sketch-asks { display: flex; } .sketching #shot-asks { display: none; }
 #sketch-asks button, .sketch-do button, .sketch-parts button { min-height: 44px; padding: 0 13px; font-size: 16px; border: 1px solid color-mix(in srgb, var(--theme) 45%, transparent); border-radius: 4px; }
 .sketching #shot-pics img { background: #fff; object-fit: contain; } .sketching #shot-pics svg { display: none; }

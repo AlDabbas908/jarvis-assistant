@@ -113,7 +113,7 @@ those same hours with no model call, and he says it too when you ask for the wea
 of the next days under it. Ask about tomorrow or about London and the curve is tomorrow's or London's. `?demo=weather` shows it.
 
 While Spotify plays, he moves to it: the bass swells him and every beat runs out through him. He holds back while he
-talks, listens or thinks, and stands still during a game. He hears Spotify only (Windows 10 2004 or later), and nothing is
+talks, listens or thinks, and stands still during a game. He hears Spotify only (Windows 10 2004 or later, or on request on macOS 14.2 or later), and nothing is
 recorded. Say "stop moving to the music", or set `hud.music: false`. `?demo=music` shows it.
 
 While music plays, a **Now Playing** panel shows the cover, the song, the artist, the album, how far in it is and, for Spotify, its sound as a moving waveform. It sits at the bottom left, and moves up beside the clock when he puts something on the screen. It leaves
@@ -121,7 +121,7 @@ half a minute after you pause. It covers Spotify, other music apps and music sit
 Say **"party mode"** or **"party mode on"** to put the panels aside and fill the window with light in the colours of the cover.
 "Go full screen" makes the window as large as the display allows. Say "party mode off" or "stop the party", click or press Escape to bring
 the panels back. In silence he keeps the last colours. A monochrome cover gets his own colour. Reduced motion leaves just slow colour changes.
-On a Mac he can't hear Spotify by itself, so he makes a gentle rhythm while the song plays. Only in party mode does he ask Music for its artwork
+On a Mac, party mode can use its own gentle rhythm until you ask for Spotify's beat. Only in party mode does he ask Music for its artwork
 or get a cover from Spotify's image server. Try `?demo=party` or `?demo=party-standing` without a player.
 
 Say **"House party protocol"** to light up every screen he is on: this window full screen in party mode, the other computer if the two are
@@ -130,7 +130,7 @@ colours and a party playlist of yours starts, or a party mix, unless something i
 or tap "End the party" on the phone, and it all goes back as it was. Nothing flashes, and with less movement the colours stand still. A song that was paused before
 the party can't be put back. Choose the music, or leave the lights out, under `house_party` in `config.yaml`. Try `?demo=house-party`.
 
-Say "hide now playing" and "show now playing", or set `hud.now_playing: false`. On a Mac the cover is only fetched for party mode, there is no waveform, and a progress bar only while the lyrics are up.
+Say "hide now playing" and "show now playing", or set `hud.now_playing: false`. On a Mac the cover is only fetched for party mode, the waveform needs the Spotify tap, and the progress bar shows only while the lyrics are up.
 `?demo=song` shows it.
 
 **"Follow the Madrid game"** keeps the football score, minute and scorers beside him until full time. If two matches fit, he asks which.
@@ -341,7 +341,7 @@ shows at the top of the HUD for as long as they are; click it to turn them off. 
 **In a game** they take turns with it on the graphics card, so they come in larger steps, and the game may lose some frames. They show over borderless games and
 most full screen ones. Over a game with an anti-cheat he leaves them out unless you say "show them anyway", as some of those report any window on top.
 
-It needs Windows 10 from 2020 or later. A Mac doesn't let him hear what it plays. A film that is protected against copying may come through silent.
+It needs Windows 10 from 2020 or later. Live subtitles are Windows only. A film that is protected against copying may come through silent.
 
 ## Turning a sketch into a diagram or a 3D model
 

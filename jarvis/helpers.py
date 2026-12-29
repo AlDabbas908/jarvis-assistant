@@ -9,6 +9,7 @@ import re
 import threading
 import uuid
 from datetime import datetime
+from pathlib import Path
 from statistics import median
 
 from .conversation import hidden
@@ -16,6 +17,7 @@ from .conversation import hidden
 QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "palace": "palaces", "reel": "reels", "deal": "deals", "setup": "new_pc", "scam": "scam_check"}
 LIVE = ("running", "waiting", "asking", "paused", "listening", "finishing", "cloud")
 LINGER = {"done": 3, "failed": 60}  # seconds for the return flight, or to see what went wrong
+OPENED = 900                         # and for a longer job that is over: to see how it went and open what it made
 
 
 def _time(value):
@@ -125,10 +127,24 @@ def _jobs(kind, owner):
     return [job] if job else []
 
 
+def _asks(owner, job):
+    """What a job has to know from the user before it can go on."""
+    q = owner._open_question(job)
+    return {"id": q["id"], "q": q["q"][:600]} if q else None
+
+
+def _came_of(owner, job):
+    """How it went and what it made, once it is over."""
+    if job["state"] not in LINGER:
+        return {"said": "", "files": [], "where": ""}
+    return {"said": hidden(str(job.get("say") or ""), "")[:900], "files": [Path(f).name for f in owner.results(job)][:8], "where": owner._in(job)}
+
+
 def _view(kind, owner, job, now):
     state = job["state"]
     ended = _time(job.get("ended"))
-    if state not in LIVE and (state not in LINGER or ended is None or not 0 <= now - ended < LINGER[state] or job.get("why") == "stopped"):
+    stays = OPENED if kind == "errand" else LINGER.get(state, 0)
+    if state not in LIVE and (state not in LINGER or ended is None or not 0 <= now - ended < stays or job.get("why") == "stopped"):
         return None
     since = _time(job.get("began")) if state != "waiting" else None
     if since is None:
@@ -169,7 +185,8 @@ def _view(kind, owner, job, now):
         job["_helper"] = uuid.uuid4().hex
     return {"id": job["_helper"], "kind": kind, "state": state, "title": _brief(title) or kind.capitalize(), "detail": detail,
             "mark": job.get("mark"), "since": since, "elapsed": elapsed, "duration": duration, "progress": progress, "steps": total, "listening": job["state"] == "listening",
-            "left": LINGER[state] - (now - ended) if state in LINGER else None}
+            **({"plan": [{"what": _brief(p["what"]), "state": p["state"]} for p in job["parts"]], "now": [{"at": n["at"], "what": hidden(n["what"], "")} for n in reversed((job.get("_now") or [])[-4:])] if state == "running" else [], "ask": _asks(owner, job), **_came_of(owner, job)} if kind == "errand" else {}),
+            "left": stays - (now - ended) if state in LINGER else None}
 
 
 class Helpers:
@@ -212,7 +229,31 @@ class Helpers:
                     row = _view(kind, owner, job, now)
                     if row:
                         rows.append(row)
-        return sorted(rows, key=lambda r: (r["state"] == "waiting", r["since"]))
+        return sorted(rows, key=lambda r: (r["state"] in LINGER, r["state"] == "waiting", r["since"]))
+
+    def answer(self, key, question, text):
+        """What the user typed under a job's question. False if it has been answered since, or the job is over."""
+        text, errands = text.strip(), getattr(self.brain, "errands", None)
+        if not self.visible or not text or not errands:
+            return False
+        with errands._lock:
+            job = next((j for j in errands.jobs if j.get("_helper") == key), None)
+            q = job and errands._open_question(job)
+            if not q or q["id"] != question:
+                return False
+            errands._answered(job, q, text)
+        self.changed()
+        return True
+
+    def open(self, key, n):
+        """The nth file that a finished job made, on this computer."""
+        errands = getattr(self.brain, "errands", None)
+        if not self.visible or not errands:
+            return False
+        with errands._lock:
+            job = next((j for j in errands.jobs if j.get("_helper") == key and j["state"] in LINGER), None)
+            files = errands.results(job)[:8] if job else []
+        return 0 <= n < len(files) and errands.open_file(files[n])
 
     def stop(self, key, confirmed=False, *, from_page=False):
         """Find the exact job again under its own lock. A queued job may already have started."""

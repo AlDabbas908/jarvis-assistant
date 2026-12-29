@@ -171,6 +171,10 @@ class Past:
                 print(f"(couldn't read {path.name}: {e})")
         return [s for s in found if s.text != FORGOTTEN]
 
+    def latest(self):
+        """Five recent exchanges, newest first, using only what was kept in the ordinary log."""
+        return [{"text": row.text, "reply": row.reply} for row in reversed(self._entries(None, None)[-5:])]
+
     def look_up(self, asked: Asked) -> tuple[list[Said], str]:
         """(the exchanges, what to say when there are none)."""
         if not self.log.enabled:

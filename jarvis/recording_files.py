@@ -19,16 +19,19 @@ def videos() -> Path:
     return Path(shell.SHGetKnownFolderPath(shell.FOLDERID_Videos, 0, None))
 
 
-def new_file(folder: Path) -> Path:
+def new_file(folder: Path, *, source: Path | None = None) -> Path:
     stem = f"Screen recording {datetime.now():%Y-%m-%d %H-%M-%S}"
     for n in range(100):
-        path = folder / (stem + (f" ({n})" if n else "") + ".mp4")
+        path = folder / (stem + (f" ({n})" if n else "") + (source.suffix if source else ".mp4"))
         try:
-            path.touch(exist_ok=False)
+            if source:
+                path.hardlink_to(source)  # completed native movie, never replace another file
+            else:
+                path.touch(exist_ok=False)
             return path
         except FileExistsError:
             pass
-    raise ActionError("I couldn't make a new file in Videos.")
+    raise ActionError("I couldn't make a new file in Movies." if source else "I couldn't make a new file in Videos.")
 
 
 def _stamp(path: Path) -> list[int]:
@@ -63,6 +66,13 @@ def _receipt():
 
 def recycle(path: Path):
     """Ask the Shell for the actual recycled item's ID. Refuse an operation that would bypass the bin."""
+    from .mac import IS_MAC
+
+    if IS_MAC:
+        from .mac.downloads import recycle as trash
+
+        trash(path)
+        return None  # Finder handles restoring it
     import pythoncom
     from win32com.shell import shell, shellcon
 
@@ -111,6 +121,26 @@ class Recording(clips.Clip):
     def called(self) -> str:
         return f"your {self.what}"
 
+    def protect(self, runner):
+        """Do not allow a standing approval or a parked question to release a movie."""
+        from .personality import normalize
+
+        p = runner.pending
+        original, until, approved = p.run, p.expires, False
+
+        def check(text):
+            nonlocal approved
+            approved = runner.pending is p and not p.parked and normalize(text) in ("yes", "yes please")
+
+        def go():
+            nonlocal approved
+            if not approved or p.parked or time.time() > until:
+                return "Please ask again and say yes to that recording."
+            approved = False
+            return original()
+
+        p.adjust, p.run, p.allow = check, go, ""
+
     def check(self):
         if not self.path.is_file():
             raise ActionError(f"That {self.what} isn't there any more.")
@@ -157,9 +187,11 @@ class Recordings:
         self.brain.deeds.finished("saved a screen recording", [path])
 
     def _here(self):
-        if self.brain.away_speaker is not None or self.brain.on_schedule:
+        b = self.brain
+        if (b.away_speaker is not None or b.on_schedule or b.perhaps_not_me or b.always_allow.standing_in
+                or b.actions and b.actions.last_moment.source == "computer"):
             raise ActionError("Ask me at this computer for that recording.")
-        if getattr(getattr(self.brain.stage, "lock", None), "up", False):
+        if getattr(getattr(b.stage, "lock", None), "up", False) or b.actions and b.actions._locked():
             raise ActionError("Unlock the computer first.")
         if not self.last:
             raise ActionError("I haven't saved a screen recording since I started.")
@@ -176,7 +208,11 @@ class Recordings:
             video = self._here()
             if not self.brain.actions:
                 return "I can't move files just now."
-            return self.brain.actions._ask("Shall I put your screen recording in the Recycle Bin?", lambda: self._delete(video), allow="delete")
+            from .mac import IS_MAC
+            where = "Trash" if IS_MAC else "the Recycle Bin"
+            question = self.brain.actions._ask(f"Shall I put your screen recording in {where}?", lambda: self._delete(video))
+            video.protect(self.brain.actions)
+            return question
         if (explicit and clips._SHOW.fullmatch(said)) or (not explicit and _SHOW.fullmatch(said)):
             video = self._here()
             if said.lower().startswith("where"):
@@ -197,11 +233,16 @@ class Recordings:
     def _delete(self, video):
         if self._here() is not video or self.preparing:
             return "I've left it alone. Ask me again when the recording is ready."
+        from .mac import IS_MAC
         try:
             item = recycle(video.path)
         except Exception:
-            return "I couldn't put that recording in the Recycle Bin."
+            return "I couldn't move that recording to Trash." if IS_MAC else "I couldn't put that recording in the Recycle Bin."
         self.last = None
+        if IS_MAC:
+            self.brain.deeds.did("moved your screen recording to Trash", why="restore it in Finder")
+            video.forget_copy()
+            return "It's in Trash. You can put it back in Finder."
         how = {"do": "restore_recording", "path": str(video.path), "seconds": video.seconds, "item": item} if item else None
         self.brain.deeds.did("put your screen recording in the Recycle Bin", how, why="Windows didn't tell me where it went in the Recycle Bin")
         video.forget_copy()

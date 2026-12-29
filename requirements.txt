@@ -29,3 +29,4 @@ livekit>=1.4; sys_platform == "darwin"   # its echo canceller, so he doesn't hea
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"               # windows, keys and the mouse on a Mac
 pyobjc-framework-ApplicationServices>=11; sys_platform == "darwin"  # other apps' windows on a Mac
 pyobjc-framework-EventKit>=11; sys_platform == "darwin"             # the calendar on a Mac
+catap==0.7.0; sys_platform == "darwin" and platform_release >= "23.2"  # Core Audio taps from macOS 14.2 (Darwin 23.2)

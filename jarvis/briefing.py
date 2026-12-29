@@ -189,6 +189,7 @@ class Briefing:
         self.trips = None     # a Trips (trips.py), set by Brain
         self.orders = None    # an Orders (orders.py), likewise
         self.trackers = None  # a Trackers (trackers.py), likewise
+        self.run_out = None   # a RunOut (run_out.py), likewise
         self.group_projects = None  # a GroupProjects (group_projects.py), likewise
         self.ias = None       # an IAs (ia.py), set by Brain
         self.whatsapp = None  # returns the chats with new messages (WhatsApp.unread), set by Brain
@@ -444,6 +445,22 @@ class Briefing:
                 got[name] = value
         return got, missing
 
+    def for_place(self, school=False) -> str:
+        """One short, read-only answer for Shortcuts. Nothing read here goes to the conversation."""
+        from .conversation import unkept
+
+        now = self.now()
+        focus = now.date()
+        names = ("due",) if school else ("calendar", "lessons", "weather")
+        got, _ = self.look(names, focus, wait=5)
+        if school:
+            words = self._school(got, now, focus).said or "I couldn't check what's due at school."
+        else:
+            day = self._day(got, now, focus).said
+            weather = self._outside(got, now, focus).said if "weather" in got else ""
+            words = f"It's {_clock(now)}. " + (" ".join(filter(None, (day, weather))) or "I couldn't check your day.")
+        return unkept(_short(words, 360 if school else 220))
+
     def mail(self, wait: float = 3.0) -> Section | None:
         """Only the emails worth a look. None if they can't be read just now."""
         now, self.problems = self.now(), {}
@@ -695,6 +712,8 @@ class Briefing:
         tracked = self.trackers.brief() if self.trackers and not corrections.quiet("briefing trackers") and "reminders" in self.include else ""
         if self.group_projects and not corrections.quiet("briefing group projects") and "reminders" in self.include:
             tracked = f"{tracked} {self.group_projects.brief()}".strip()
+        if self.run_out and not corrections.quiet("briefing run out") and "reminders" in self.include:
+            tracked = f"{tracked} {self.run_out.brief()}".strip()
         if tracked:
             orders = f"{orders} {tracked}".strip()
         if not found:

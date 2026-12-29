@@ -41,20 +41,22 @@ class MacLook:
         self._loop = None
         self._thread: threading.Thread | None = None
         self._asked: set[int] = set()
+        self.listing = False
+        from .desktop import MacDesktop
+
+        self.desktop = MacDesktop(None)
 
     # ---------- the hands ----------
     def start(self, put):
-        from .desktop import MacDesktop
-
         native.ax()  # says what to allow, if it isn't
-        self.desktop = MacDesktop(None)
         started, wrong = threading.Event(), []
         self._thread = threading.Thread(target=self._listen, args=(put, started, wrong), name="event tap", daemon=True)
         self._thread.start()
         if not started.wait(5) or wrong:
             raise ActionError(ask_to_allow("see your clicks and shortcuts", "Input Monitoring"))
         try:
-            osa('display notification "Say “Hey Jarvis, done” when you have finished." with title "Jarvis is watching what you do"')
+            finish = "do the rest" if self.listing else "done"
+            osa(f'display notification "Say “Hey Jarvis, {finish}” when you have finished." with title "Jarvis is watching what you do"')
         except ActionError:
             pass  # his display and his voice say so too
 
@@ -128,6 +130,22 @@ class MacLook:
         page = self.desktop.page(Window(front.id, front.title, front.exe))
         front.private, front.address = page is None, page.address if page else ""
         return front
+
+    def controls(self, window, kinds, limit):
+        """Walk by role and children only. Don't request AXValue from a text field."""
+        pid = next((w["pid"] for w in native.on_screen() if w["id"] == window), 0)
+        top = native.ax_windows(pid).get(window) if pid else None
+        waiting, seen, found = [top] if top is not None else [], 0, []
+        while waiting:
+            ref = waiting.pop()
+            seen += 1
+            if seen > 6000 or len(found) > limit:
+                return []
+            role, children = native.several(ref, ("AXRole", "AXChildren"))
+            if _KINDS.get(role) in kinds:
+                found.append(self._spot(ref))
+            waiting.extend(reversed(children or []))
+        return found
 
     def at(self, x: int, y: int) -> Spot:
         A = native.ax()

@@ -136,13 +136,13 @@ def mac_app(root: Path = ROOT) -> Path | None:
 def _build(root: Path, app: Path) -> bool:
     """Make the app with a window of its own. False if this Mac can't, with why printed."""
     if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:  # else asking for swiftc would have macOS offer to install it
-        print("Apple's command line tools aren't installed, so his app only starts him.")
+        print("Without Apple's command line tools I can't put a ring in the top bar. My app still starts me.")
         return False
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
     try:
-        done = subprocess.run(["xcrun", "swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos{LOWEST}", "-framework", "Cocoa", "-framework", "WebKit",
+        done = subprocess.run(["xcrun", "swiftc", "-O", "-target", f"{os.uname().machine}-apple-macos{LOWEST}", "-framework", "Cocoa", "-framework", "WebKit", "-framework", "Carbon",
                                str(root / SWIFT), "-o", str(contents / "MacOS/Jarvis")], capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
         print(f"His app couldn't be built: {e}")
@@ -163,7 +163,7 @@ def _dress(root: Path, app: Path, window: bool):
     info.update(CFBundleIconFile="Jarvis", CFBundleName="Jarvis", CFBundleDisplayName="Jarvis", CFBundleIdentifier=BUNDLE, JarvisHome=str(root), JarvisVersion=_version(root))
     if window:
         info.update(CFBundleExecutable="Jarvis", CFBundlePackageType="APPL", CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="1.0", CFBundleVersion="1", JarvisWindow=True,
-                    LSMinimumSystemVersion=LOWEST, NSHighResolutionCapable=True, NSPrincipalClass="NSApplication", LSApplicationCategoryType="public.app-category.utilities",
+                    LSUIElement=True, LSMinimumSystemVersion=LOWEST, NSHighResolutionCapable=True, NSPrincipalClass="NSApplication", LSApplicationCategoryType="public.app-category.utilities",
                     NSAppTransportSecurity={"NSAllowsLocalNetworking": True})  # his page is on this Mac, with no certificate
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], capture_output=True)  # by this Mac, for this Mac
@@ -216,17 +216,23 @@ def install(remove: bool = False, only_mine: bool = False, root: Path = ROOT) ->
     return []
 
 
-def refresh(folder: Path):
+def refresh(folder: Path, say=None):
     """As he starts: an icon from an earlier version becomes this one's. Tried once for each version of it. folder: where that is noted."""
     done, now = Path(folder) / ".jarvis_app_icon.json", ""
     try:
         now = hashlib.sha256(Path(__file__).read_bytes() + (ROOT / ICO).read_bytes() + (ROOT / SWIFT).read_bytes()).hexdigest()[:16]
-        if done.exists() and json.loads(done.read_text(encoding="utf-8")).get("version") == now:
+        last = json.loads(done.read_text(encoding="utf-8")) if done.exists() else {}
+        if last.get("version") == now:
             return
         done.parent.mkdir(parents=True, exist_ok=True)
-        done.write_text(json.dumps({"version": now}), encoding="utf-8")
+        last["version"] = now
+        done.write_text(json.dumps(last), encoding="utf-8")
         for line in install(only_mine=True):
             print(f"[icon] {line}")
+        if say and sys.platform == "darwin" and not mac_app() and not last.get("warned") and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode:
+            last["warned"] = True
+            done.write_text(json.dumps(last), encoding="utf-8")
+            say("I need Apple's command line tools for the top bar. You can still use my window and talk to me.")
     except Exception as e:  # never in the way of starting
         print(f"[icon] {e.__class__.__name__}: {e}")
 

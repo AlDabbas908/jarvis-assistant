@@ -106,8 +106,11 @@ _SKIP = {"taste", "new_pc", "diary", "dictation", "copied", "had_open", "ask_vid
          "leave",  # leaving.py keeps the places
          "research", "page_watch", "screen_watch", "shown",  # a question to look up
          "lesson",
+         "mind_map",  # ideas for a map, which mind_map.py keeps
          "trackers",  # trackers.py keeps those
          "group_projects",  # and group_projects.py these
+         "bills",  # and bills.py who owes whom
+         "run_out",  # run_out.py keeps the day, and nothing keeps the number
          "correction",  # corrections.py keeps those
          "school_bag", "agreed", "trouble"}  # school_bag.py keeps that
 

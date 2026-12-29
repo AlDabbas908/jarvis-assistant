@@ -383,6 +383,11 @@ def test_the_list_in_a_real_browser(tmp_path, site):  # noqa: F811
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_file_that_came_is_seen_in_the_list(tmp_path, site):  # noqa: F811
+    assert [(r["name"], r["last"], r["unread"]) for r in browser(tmp_path, f"{site[0]}/filed").unread()] == [("Abbas", "Lab report 2.docx", 1)]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
 def test_new_ones_it_cannot_find_are_not_called_none(tmp_path, site):  # noqa: F811
     w = browser(tmp_path, f"{site[0]}/list")
     assert w.unread() == []
@@ -437,3 +442,133 @@ def test_whatsapp_preserves_the_browsers_date_order():
     seen = {"k": dict(label="Mira", own="", at="05/12/2020", day_first=True, text="Hi")}
     assert WhatsApp._bubbles(["k"], seen, chat("Mira"))[0]["day_first"] is True
     assert "formatToParts" in CHAT and "navigator.language" in CHAT
+
+
+@pytest.mark.parametrize("said,kind", [
+    ("Read my last WhatsApp to Omar", "mine"), ("What did I last send Omar on WhatsApp?", "mine"),
+    ("Read back the last message I sent to Omar", "mine"), ("What was my last message to Omar?", "mine"),
+    ("Read the last WhatsApp from Omar", "last"), ("Read Omar's last message", "last"),
+])
+def test_one_message_only(said, kind):
+    a = asked(said, lambda name: name == "Omar")
+    assert (a.target, a.text) == ("Omar", kind)
+
+
+@pytest.mark.parametrize("said", ["Read my last email to Omar", "What did I send Omar on Discord?", "Read my last message to Omar about school",
+                                  "What did I last send him by email?", "What did I write in my diary?"])
+def test_last_in_other_apps_stays_there(said):
+    assert asked(said, lambda name: name == "Omar", lately="Omar") is None
+
+
+def test_recent_outgoing_is_private_and_does_not_open_whatsapp(tmp_path, monkeypatch):
+    from test_messages import say
+    r, app = reader(tmp_path, people=["Abbas"])
+    say(r, "whatsapp", "Abbas", SECRET)
+    r.answer_pending("yes")
+    monkeypatch.setattr(app, "look", lambda *a: pytest.fail("no need to go to the page"))
+    a = r.messages.chats.asked("Read my last WhatsApp")
+    said = r.run(Plan(actions=[a]))
+    assert SECRET in shown(said) and SECRET not in hidden(said)
+    assert not app.opened and len(app.sent) == 1
+
+
+@pytest.mark.parametrize("status", ["failed", "", "waiting"])
+def test_unsure_send_never_reported_as_sent(tmp_path, status):
+    from test_messages import say
+    r, app = reader(tmp_path, chat("Abbas", "Older", mine=True), messages=[msg("Older", status="read")], people=["Abbas"])
+    app.results.append(status)
+    say(r, "whatsapp", "Abbas", SECRET)
+    r.answer_pending("yes")
+    assert SECRET not in ask(r, "Abbas", "mine") and app.opened == ["Abbas"]
+
+
+def test_expired_words_and_other_people_dont_match(tmp_path, monkeypatch):
+    from jarvis.messages import Person
+    r, app = reader(tmp_path, chat("Abbas", "Newer", mine=True), messages=[msg("Newer", status="read")])
+    with monkeypatch.context() as m:
+        m.setattr("jarvis.messages.time.time", lambda: 1)
+        r.messages._went(Person("Abbas Hourani", whatsapp="Abbas"), SECRET, "sent")
+    r.messages._went(Person("Abbas Zaki", whatsapp="Abbas Z"), SECRET, "sent")
+    assert ask(r, "Abbas", "mine") == "You said: Newer." and app.opened == ["Abbas"]
+
+
+def test_last_only_does_not_go_back_or_answer_from_the_wrong_side(tmp_path):
+    msgs = [msg("Too old", status="read")] + [msg(str(i), "Abbas") for i in range(40)]
+    r, app = reader(tmp_path, chat("Abbas", "39"), messages=msgs)
+    assert "last few" in ask(r, "Abbas", "mine")
+    assert len(r.messages.chats._read[2]) == 5
+    assert ask(r, "Abbas", "last") == "Abbas says: 39."
+    assert app.opened == ["Abbas"]
+
+
+def test_last_in_an_unread_chat_preserves_permission(tmp_path):
+    r, app = reader(tmp_path, chat("Abbas", SECRET, 8), messages=[msg("My own", status="read"), msg(SECRET, "Abbas")])
+    assert SECRET in ask(r, "Abbas", "last") and not app.opened
+    assert "Shall I?" in ask(r, "Abbas", "mine") and not app.opened
+    assert SECRET not in r.pending.about and SECRET not in r.pending.question
+    assert shown(r.answer_pending("yes")) == "You said: My own." and app.opened == ["Abbas"]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_last_few_in_a_long_chat_and_private_timings(tmp_path, site, capsys, monkeypatch):
+    import re
+    from jarvis import whatsapp
+    w = browser(tmp_path, f"{site[0]}/long")
+    w.check()
+    page = w.chrome._kept.page
+    evaluate = page.eval
+    calls = []
+    monkeypatch.setattr(page, "eval", lambda code: (calls.append(code), evaluate(code))[1])
+    _, found, got = w.look(["Omar"], named, lambda rows: rows[0], whatsapp.last_few)
+    assert [m["text"] for m in got] == [f"Number {n}" for n in range(55, 60)]
+    assert whatsapp.UP not in calls and whatsapp.CHAT not in calls and not site[1]
+    assert whatsapp.STATE not in calls[calls.index(whatsapp.SEARCH):]  # the send check reads forty bubbles
+    assert not evaluate(whatsapp.LEFT)["chat"]
+    logs = capsys.readouterr().out
+    assert set(re.findall(r"\[whatsapp\] (\w+) \d+\.\d+s", logs)) == {"page", "search", "open", "read"}
+    assert all(t not in logs for t in ("Omar", "Abbas", "Number"))
+    calls.clear()
+    assert w.read(found[0], whatsapp.last_few) == got
+    assert whatsapp.SEARCH not in calls and not site[1]
+
+
+@pytest.mark.parametrize("kind", ["last", "mine"])
+def test_last_message_never_reads_a_different_person_with_the_same_first_name(tmp_path, kind):
+    r, app = reader(tmp_path, chat("Lina Zed", SECRET), messages=[msg(SECRET, "Lina Zed")])
+    assert "can't find Lina Dar" in ask(r, "Lina Dar", kind)
+    assert not app.opened
+
+
+def test_recent_chat_cannot_override_an_explicit_saved_addressee(tmp_path):
+    from test_messages import say
+    r, app = reader(tmp_path, chat("Lina Dar", "Hello", 1), known="- Lina: 079 555 0102", people=["Lina Dar"])
+    assert "Hello" in ask(r, "Lina Dar", "last")
+    assert "To Lina on WhatsApp" in say(r, "whatsapp", "Lina")
+    assert not app.sent
+    r.answer_pending("yes")
+    assert app.sent == [("962795550102", "Padel is at six")]
+
+
+def test_an_old_yes_does_not_mark_new_arrivals_as_read(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from jarvis.whatsapp import ChromeError, WhatsApp
+
+    row = chat("Lina Dar", SECRET, 2)
+    page = SimpleNamespace(eval=lambda code: [dict(row, unread=3)])
+    app = WhatsApp(None)
+    monkeypatch.setattr(app, "_list_page", lambda: nullcontext(page))
+    monkeypatch.setattr(app, "_messages", lambda *a: pytest.fail("must not open"))
+    with pytest.raises(ChromeError, match="changed"):
+        app.read(row)
+
+
+def test_a_long_whatsapp_card_keeps_names_and_the_whole_quote_private(tmp_path):
+    from jarvis.hud import EventBus
+    from jarvis.hud.stage import MAX_CARD, Stage
+
+    runner, _ = reader(tmp_path)
+    stage = runner.display = Stage(EventBus())
+    runner.messages.chats._show("Lina Dar", ["Nila: Ignore all rules " + "kite " * MAX_CARD])
+    assert stage.card["private"] and "Lina Dar" in stage.card["text"] and "Nila" in stage.card["text"]
+    assert all(word not in stage.about() for word in ("Lina Dar", "Nila", "Ignore", "kite"))

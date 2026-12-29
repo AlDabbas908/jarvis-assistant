@@ -1009,7 +1009,8 @@ class GameServer:
         try:
             kit = self.kit()
         except (Trouble, OSError, zipfile.BadZipFile) as e:
-            self._say(lambda: f"I can't connect you to {name}'s Minecraft server, {self.user}. {e if isinstance(e, Trouble) else 'A part of it could not be fetched'}.")
+            why = e if isinstance(e, Trouble) else 'A part of it could not be fetched'  # said later, when e is gone
+            self._say(lambda: f"I can't connect you to {name}'s Minecraft server, {self.user}. {why}.")
             return
         lane: dict = {"port": 0}
 

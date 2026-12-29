@@ -74,7 +74,10 @@ def _on_stage(name: str):
     def apply(s, v):
         stage = s.brain.stage
         if stage:
-            setattr(stage, name, v)
+            if name == "dance" and getattr(stage, "mac_music", None):
+                stage.mac_music.switch(v)
+            else:
+                setattr(stage, name, v)
             stage._changed()
     return apply
 
@@ -233,6 +236,26 @@ def _has(part: str):
     return there
 
 
+def _shortcut(s, value):
+    from .quick_ask import shortcut
+    key = shortcut(value)
+    if not key:
+        raise Refused("Use Option, Command or Control with a letter, number, Space or F key.")
+    return key["key"]
+
+
+def _bar(s, on):
+    if on and s.hud and not s.hud.window.by_app:
+        s.hud.window.quiet()
+
+
+def _start_in(s, where):
+    if where == "top_bar" and not s.value_of("hud.top_bar"):
+        raise Refused("Show my top bar icon first.")
+    if where == "top_bar" and s.hud:
+        s.hud.bus.publish("window", do="close")
+
+
 WINDOWS = lambda s: sys.platform == "win32"  # noqa: E731
 LEVELS = (("", "Whatever suits"), ("IB Diploma", "IB Diploma"), ("A levels", "A levels"), ("GCSE", "GCSE"), ("High school", "High school"), ("University", "University"))
 CORNERS = (("bottom-right", "Bottom right"), ("bottom-left", "Bottom left"), ("top-right", "Top right"), ("top-left", "Top left"))
@@ -336,6 +359,13 @@ PAGES = (
           there=lambda s: hasattr(getattr(s.brain.actions, "sound", None), "music_to_speaker")),
     ), r"sound|audio|microphone|mic|speakers?|headset|headphones?|(?:input|output)(?: device)?"),
     Page("screen", "Screen", "What is on it, and what comes up by itself.", (
+        S("quick.key", "Quick box shortcut", "Click the shortcut, then press the new combination.", "text", clean=_shortcut,
+          apply=AT_ONCE, there=lambda s: s.mac_menu),
+        S("quick.speak_typed", "Read out what I type too", "In the quick box. Held questions are answered aloud.", default=False,
+          apply=AT_ONCE, there=lambda s: s.mac_menu),
+        S("hud.top_bar", "Show the top bar icon", "On a Mac. Hiding it also brings back the window at startup.", apply=_bar, there=lambda s: s.mac_menu),
+        S("hud.start_in", "Start in", "Choosing the top bar also closes this window now.", "choice", (("screen", "My window"), ("top_bar", "Top bar")),
+          apply=_start_in, there=lambda s: s.mac_menu),
         S("hud.fullscreen", "Opens filling the screen", "", apply=WHEN_HE_OPENS, names=r"opening (?:in )?full ?screen"),
         S("hud.entrance", "Makes an entrance", "When he starts.", apply=WHEN_HE_OPENS, names=r"(?:your |the )?entrance"),
         S("hud.show_work", "Shows what he is doing", "His steps, and a live view while he uses your screen.", apply=_on_stage("show_work")),
@@ -437,6 +467,9 @@ _TIDY = re.compile(r"^(?:(?:please|can you|could you|would you|will you|ok|okay|
 class Settings:
     def __init__(self, cfg, brain, pages=PAGES):
         self.cfg, self.brain, self.pages, self.user = cfg, brain, list(pages), str(cfg.raw.get("user_name", "sir"))
+        from .hud.window import _mac_app
+        self.mac_menu = bool(_mac_app())
+        self.quick_open = lambda pin: self.hud and self.hud.quick.show(pin)
         self.stage = self.hud = None      # set once there is a screen
         self.speaker = self.wake = None   # and a voice, and ears
         self.changed = lambda: None       # the page is told
@@ -625,6 +658,28 @@ class Settings:
         t = normalize(re.sub(r"(?<=\d)\.(?=\d)", "_", text.replace("’", "'"))).replace("_", ".")
         while (less := _TIDY.sub("", t)) != t:
             t = less
+        change_key = re.fullmatch(r"change (?:the |your )?quick box shortcut to (.+)", t)
+        if change_key or t in ("open the quick box", "pin yourself in the corner", "read out what i type too", "stop reading out what i type"):
+            if not self.mac_menu:
+                return "The quick box needs Jarvis.app on a Mac with Apple's command line tools."
+            if change_key:
+                return self._say_changed(self.find("quick.key"), change_key[1])
+            if "type" in t:
+                return self._say_changed(self.find("quick.speak_typed"), t.startswith("read"))
+            if self.brain._from_elsewhere() or not self.quick_open(t.startswith("pin")):
+                return "I can't show my quick box just now."
+            return "Here I am."
+        if t in ("stay in the top bar", "open full screen when you start", "hide your top bar icon", "show your top bar icon"):
+            if not self.mac_menu:
+                return "That needs Jarvis.app on a Mac with Apple's command line tools."
+            if "icon" in t:
+                return self._say_changed(self.find("hud.top_bar"), t.startswith("show"))
+            stay = t.startswith("stay")
+            if not self.value_of("hud.top_bar" if stay else "hud.fullscreen"):
+                first = self.change("hud.top_bar" if stay else "hud.fullscreen", True)
+                if not first["ok"]:
+                    return first["why"]
+            return self._say_changed(self.find("hud.start_in"), "top_bar" if stay else "screen")
         if _RESTART.fullmatch(t):
             return self._restart()
         if self.stage and _CLOSE.fullmatch(t):

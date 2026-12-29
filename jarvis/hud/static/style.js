@@ -2,6 +2,13 @@
 /* "Name and style" in his settings: his name with some he hears well, his voices to listen to, and his colour. What each row holds
    comes from jarvis/settings.py and jarvis/style.py; the rows that need no more than a row are drawn by settings.js. */
 
+const TONES = {  // dim, body, bright
+  gold: [[255, 96, 14], [255, 164, 44], [255, 236, 190]], ice: [[16, 104, 196], [84, 190, 246], [226, 246, 255]],
+  violet: [[98, 58, 220], [170, 142, 255], [240, 234, 255]], rose: [[214, 44, 92], [255, 134, 160], [255, 232, 238]],
+  white: [[120, 132, 142], [206, 216, 222], [255, 255, 255]], work: [[255, 62, 8], [255, 138, 28], [255, 224, 160]], fail: [[190, 20, 20], [255, 84, 70], [255, 206, 196]],
+  friday: [[112, 34, 196], [240, 108, 186], [255, 234, 224]], edith: [[12, 120, 70], [92, 232, 150], [232, 255, 240]],
+};
+
 const Style = {
   wrong: "",     // why a voice couldn't be played
   playing: "",   // the one being played
@@ -52,6 +59,7 @@ const Style = {
   },
 };
 /* The character the user made up: the same voices and colours, which are its own. */
+if (typeof Settings !== "undefined") {
 Settings.pages.own = { html: (page) => page.rows.map((r) => (r.key === "own_character.voice" ? Style.voices(r) : r.key === "own_character.colour" ? Style.colours(r) : Settings.row(r))).join("") };
 Settings.pages.style = { html: (page) => Style.html(page) };
 
@@ -62,3 +70,4 @@ addEventListener("DOMContentLoaded", () => $("stage").addEventListener("click", 
   if (b.dataset.name) Settings.set("known_as", b.dataset.name);
   if (b.dataset.hear) Style.hear(b.dataset.hear);
 }));
+}

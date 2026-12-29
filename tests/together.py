@@ -37,7 +37,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     monkeypatch.setattr(Desktop, "windows", lambda self: [])  # what is open on the computer of whoever runs this is nobody's business
     monkeypatch.setattr(Desktop, "front", lambda self: 0)
     brain, _ = live_tasks.make(folder, "claude", ask=no_model)
+    brain.settings.quick_open = lambda pin: True
+    brain.settings.mac_menu = True  # Jarvis.app is available, without opening a window
     hands = brain.actions
+    # App triggers need a record or None, not the generic fake PC's spoken answer.
+    hands.pc._app = lambda name: live_tasks.find_app(name, live_tasks.APPS)
     (folder / "ia").mkdir()
     test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
     test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
@@ -100,11 +104,14 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     brain.use_aloud(reading)
     reading.show = brain.stage.reading
     from jarvis.needle import Needle
+    from jarvis.run_out_file import Reader
     from jarvis.trackers import Trackers
 
     brain.needle = Needle(names=lambda: ["Gym", "Late Night Drive"])  # off in config.yaml
     brain.trackers = brain.briefing.trackers = hands.trackers = Trackers(now=lambda: TUESDAY)  # off in config.yaml
     brain.group_projects.now = lambda: TUESDAY
+    brain.run_out.now = lambda: TUESDAY
+    brain.run_out.read = Reader(brain, "sir", lambda: TUESDAY, by_eye=lambda shot: "")  # brain.files came after it was made
     brain.group_projects.ask = lambda prompt, schema: '{"jobs": [{"do": "the research", "size": 2, "stage": 1}, {"do": "the slides", "size": 2, "stage": 2}]}'
     brain.gaming = GameMode()
     brain.game_tuner.pc = types.SimpleNamespace(here=True, game=lambda: None, in_front=lambda: False, installed=lambda: [])  # a Windows PC with no game on
@@ -144,6 +151,15 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_lessons
 
     brain.lessons = test_lessons.make(folder / "school", opener=opened.append)[0]
+    from jarvis import call_ears
+    from jarvis.actions.windows import Window
+
+    brain.lessons.timed = lambda audio: []
+    brain.lessons.runner = hands
+    def call_window(pc, app):
+        exe = {"zoom": "zoom.exe", "discord": "discord.exe", "browser": "chrome.exe"}.get(app, "ms-teams.exe")
+        return call_ears.Window(desk, Window(255, "Meeting", exe, pid=255), lambda pid: None)
+    monkeypatch.setattr(call_ears, "find", call_window)
     brain.lessons.stop = lambda: "Stopped."  # nothing is listened to here
     import test_between
 
@@ -207,9 +223,17 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
     import test_shown
 
     brain.use_shown(test_shown.make(folder / "shown.json")[0])
+    from jarvis.the_rest_files import folder as list_folder
+
+    batch = folder / "list"
+    batch.mkdir()
+    brain.shown.rest.snapshot = lambda watching=False: list_folder(batch)
     import test_phone
 
     brain.phone = test_phone.line(folder / "phone")
+    brain.phone.share.there = lambda: True  # stand in for the shortcut signed on a Mac
+    brain.join_places()
+    monkeypatch.setattr(brain.phone.places, "there", lambda: True)  # stand-in for the signed download
     brain.remote = brain._make_remote()
     brain.lay_table()
     from test_shared import Net
@@ -332,3 +356,30 @@ def owner(brain, text: str) -> str:
     if d and d.route == brain.actions_route and (brain.actions.messages and understand(text) or brain._reads_chats(text) or brain._about_windows(text)):
         return f"{d.reason}: {brain.answer(text, d).text}"
     return f"-> {d.route} ({d.reason})" if d else "-> router"
+
+
+def mac_media(folder, monkeypatch):
+    """The Mac's three local requests with all the usual competing features present."""
+    from jarvis import recording
+    from jarvis.mac import hearing
+    from jarvis.missed import Missed
+
+    brain, calls = everything(folder, monkeypatch)
+    brain.missed = Missed(mac=True)
+    brain.stage.dance = False
+    brain.stage.bus = EventBus()
+    brain.stage.bus.subscribe()
+    brain.stage.mac_music = hearing.Music(brain.stage, lambda: False, lambda: brain.away_speaker is not None, calls.opened.append)
+    brain.recordings = recording.Recorder(brain, mac=True, pin=lambda name: name)
+    return brain
+
+
+# Requests on either side of a WhatsApp read-back, with all the other features available.
+WHATSAPP_LAST = [
+    ("Read my last WhatsApp to Omar", "reading your WhatsApp"),
+    ("Read the last WhatsApp from Abbas", "reading your WhatsApp"),
+    ("What did I last send Omar on WhatsApp?", "reading your WhatsApp"),
+    ("Message Abbas on WhatsApp that I sent it", "a message"),
+    ("Read Omar's voice note", "reading your WhatsApp"),
+    ("Copy my last dictation", "dictations"),
+]

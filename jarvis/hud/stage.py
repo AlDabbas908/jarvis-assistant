@@ -83,7 +83,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
            "volume": "apps", "game": "apps", "spotify": "apps", "media": "apps", "screenshot": "screen", "show_desktop": "apps", "lock_pc": "apps", "other_computer": "apps", "keep_awake": "apps", "full_control": "screen",
            "power": "apps", "open_url": "web", "search_web": "web", "search_youtube": "web", "use_screen": "screen", "watch_screen": "screen", "shown_task": "screen",
            "calendar": "calendar", "calendar_find": "calendar", "calendar_free": "calendar", "calendar_add": "calendar", "calendar_change": "calendar",
-           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "busy_replies": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "group_project": "calendar", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "dream_world": "apps", "little_tool": "apps", "podcast": "apps", "memory_palace": "apps", "find_cheaper": "web", "globe": "web"}
+           "calendar_delete": "calendar", "reminder": "timers", "reminder_change": "timers", "own_job": "apps", "repeat": "timers", "one_job": "timers", "when_happens": "timers", "do_later": "timers", "send_later": "timers", "study": "timers", "briefing": "calendar", "message": "mail", "whatsapp_read": "mail", "whatsapp_file": "mail", "whatsapp_alerts": "mail", "get_answer": "mail", "busy_replies": "mail", "find_time": "calendar", "trip": "calendar", "mission": "calendar", "leave": "calendar", "orders": "mail", "track": "calendar", "group_project": "calendar", "split_bill": "mail", "read_aloud": "apps", "research": "web", "newspaper": "web", "use_skill": "apps", "make_file": "apps", "make_vault": "apps", "errand": "apps", "document": "apps", "use_plugin": "apps", "pictures": "web", "model_3d": "web", "design_3d": "apps", "physics_lab": "apps", "dream_world": "apps", "little_tool": "apps", "podcast": "apps", "memory_palace": "apps", "find_cheaper": "web", "globe": "web"}
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
@@ -146,6 +146,7 @@ def describe(a) -> str:
                                                              "shuffle": f"Shuffle {a.text}", "similar": "Play more like this", "mood": f"Find something for {a.text}"}.get(t, "Spotify"), "sound_output": f"Move the sound to {t}", "school": "Look at Toddle", "own_chrome": f"Open {t or 'it'} in my own Chrome",
         "take_correction": "Learn from your correction",
         "group_project": {"nudge": f"Write a reminder to {a.text or who}", "remind": "Write the reminders", "split": "Split the work", "update": "Write the plan for your group"}.get(t, "See to your group project"),
+        "split_bill": {"nudge": f"Write a reminder to {a.text or who}", "remind": "Write the reminders", "show": "Work out who owes whom"}.get(t, "Note who paid"),
         "track": f"See to {who or 'what I track for you'}",
         "briefing": "Look over the day", "orders": {"subscriptions": "Look at your subscriptions", "cost": "Look at your subscriptions", "look": "Look for parcels in your email"}.get(t, "Look at your parcels"), "trip": {"weather": "Check the weather for your trip", "cancel": "Drop the trip"}.get(t, "See to your trip"), "leave": f"Look at the traffic{f' to {who}' if who else ''}",
         "own_version": {"update": "Update myself", "back": "Go back a version", "new": "Look at what's new in me"}.get(t, "Check for an update"),
@@ -177,9 +178,10 @@ def describe(a) -> str:
         "find_time": {"news": "See what they answered", "stop": "Stop finding a time"}.get(t, f"Find a time for {a.text.removeprefix('to ')}"),
         "message": f"Message {who}" if who else "Send a message", "hand_in": f"Hand in {t}" if t else "Hand in your work",
         "whatsapp_alerts": "Stop WhatsApp heads-ups" if a.text == "off" else "See whose messages I tell you about" if a.text == "list" else f"Listen for {t or 'messages'} on WhatsApp",
+        "whatsapp_file": f"Send {t or 'a file'} to {who} on WhatsApp" if a.text == "send" else f"Save {t or 'the file'} from WhatsApp",
         "whatsapp_read": f"Look at your WhatsApp with {t}" if t else "Look at your WhatsApp",
         "send_later": {"cancel": "Cancel a message set for later", "change": "Change a message set for later", "now": "Send it now"}.get(t, "Look at what is waiting to go"),
-        "saved_check": f"Check that {t or 'it'} is saved", "use_screen": "Use the screen", "shown_task": {"done": "Write down what you showed me", "do": f"{a.text[:1].upper()}{a.text[1:]}", "share": f"Write down how to {a.text}, for a friend", "forget": f"Forget how to {a.text}"}.get(t, "Look at what you've shown me"), "reminder": "Set a reminder", "do_later": f"Later: {a.text}", "when_happens": {"list": "Look at what I'm waiting for", "cancel": "Stop waiting for that"}.get(t, "Wait for it to happen"), "one_job": "Look at what is set for later" if t == "list" else "See to a job for later", "reminder_change": "Look at your reminders" if t == "list" else f"{t.capitalize() or 'Change'} a reminder", "repeat": {"list": "Look at your repeating jobs", "add": "Set a repeating job"}.get(t, "See to a repeating job"), "study": f"{t.capitalize()} the study session",
+        "saved_check": f"Check that {t or 'it'} is saved", "use_screen": "Use the screen", "shown_task": {"rest": "Check the list and finish the remaining items", "done": "Write down what you showed me", "do": f"{a.text[:1].upper()}{a.text[1:]}", "share": f"Write down how to {a.text}, for a friend", "forget": f"Forget how to {a.text}"}.get(t, "Look at what you've shown me"), "reminder": "Set a reminder", "do_later": f"Later: {a.text}", "when_happens": {"list": "Look at what I'm waiting for", "cancel": "Stop waiting for that"}.get(t, "Wait for it to happen"), "one_job": "Look at what is set for later" if t == "list" else "See to a job for later", "reminder_change": "Look at your reminders" if t == "list" else f"{t.capitalize() or 'Change'} a reminder", "repeat": {"list": "Look at your repeating jobs", "add": "Set a repeating job"}.get(t, "See to a repeating job"), "study": f"{t.capitalize()} the study session",
         "other_computer": f"Ask your other computer to {a.text[:1].lower()}{a.text[1:]}",
         "display": "Arrange the display", "own_sound": f"{t.capitalize()} my {({'mic': 'microphone', 'both': 'voice and microphone'}).get(a.text, 'voice')}",
         "project_ask": "Look at your projects" if t in ("", "all", "list") else f"Look at the {t} project",
@@ -226,6 +228,7 @@ class Stage:
         self.colour = self.usual_colour = "gold"  # one of COLOURS, or "#rrggbb"
         self.form = "sphere"  # or "figure": he stands, with the hologram over his hand (figure.js)
         self.opened: dict | None = None  # taken apart (insides.py): the part he is telling about, and what he found in the user's notes ("look" while he looks)
+        self.mac_music = None  # a Spotify tap, only after a local request
         self.dance = True  # whether the hologram moves to the music (music_pulse.py)
         self.helpers = None  # background queues, independent of the current request and the open panels
         self.space = True  # the stars and dust behind him (deep.js); False: plain black
@@ -335,7 +338,7 @@ class Stage:
             if picture := getattr(self.bus, "showcase", None):
                 return picture
             return {"panels": list(self.open), "focus": self.focus if self.focus in self.open else None,
-                    "party": self.party, "house": self.house, "guard": self.guard, "party_mac": self.party and IS_MAC and self.dance, "song_hidden": not self.song,
+                    "party": self.party, "house": self.house, "guard": self.guard, "party_mac": self.party and IS_MAC and self.dance and not (self.mac_music and self.mac_music.live), "song_hidden": not self.song,
                     "colour": self.colour, "space": self.space, "form": self.form, "opened": self.opened, "faculty": self.faculty, "task": self.task, "card": self.card,
                     "view": self.view, "card_at": self._card_at(), "card_count": len(self.cards), "forecast": self.forecast,
                     "paper": self.paper["id"] if self.paper else None,
@@ -411,8 +414,10 @@ class Stage:
         with self._lock:
             if self.presenting and not self.shared:  # what comes while their screen is shared is there afterwards
                 return
+            if kind == "the_rest" and (remaining := more.pop("remaining", "")):
+                text += "\n\n" + remaining
             # Keep complete reviewed tab plans and private records, including their closing privacy marks.
-            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting", "sources") else text.strip()[:MAX_CARD]
+            text = text.strip() if kind in ("voice", "spending", "tabs", "handwriting", "sources", "the_rest", "call_notes") else text.strip()[:MAX_CARD]
             self.card = {"title": title.strip()[:80] or "For you", "text": shown(text), "kind": kind, **more}
             if hidden(text) != shown(text):  # words of other people's that no model is to be told
                 self.card["about"] = hidden(text)
@@ -734,7 +739,10 @@ class Stage:
             return "Here it is."
         m = re.fullmatch(rf"(don't |do not |stop |start )?{_MOVE} (?:with|to|along (?:with|to)) (?:the |my )?(?:music|beat|songs?|spotify)", t)
         if m:
-            self.dance = (m[1] or "start ") == "start "
+            on = (m[1] or "start ") == "start "
+            if self.mac_music:
+                return self.mac_music.switch(on)
+            self.dance = on
             if self.party:
                 self._changed()
             return "With pleasure." if self.dance else "Standing still."
@@ -895,6 +903,8 @@ class Stage:
             more = "" if getattr(self.own_window, "full", False) else " Say “go full screen” to fill the display."
             if IS_MAC and not self._told_party:
                 self._told_party = True
+                if self.mac_music:
+                    return "Party mode on." + ("" if self.mac_music.live else " Play Spotify and say “move to the music” to try its beat.") + more
                 return "Party mode on. I can't hear Spotify alone on this Mac, so I'll use my own rhythm with the cover colours." + more
             return "Party mode on." + more
 

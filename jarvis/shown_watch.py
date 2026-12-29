@@ -111,6 +111,9 @@ class Step:
     unread: str = ""        # the box whose text couldn't be read
     typed: str = ""
     picture: bytes = b""
+    control: str = ""  # exact accessible name for a list of clicks
+    control_window: int = 0
+    control_kind: str = ""
 
 
 @dataclass
@@ -171,7 +174,9 @@ class Recorder:
         if not spot.name and sum(bool(s.picture) for s in self.steps) < PICTURES and not spot.is_secret:
             picture = self.look.picture(x, y) or b""
         press = spot.name.strip() if spot.kind in BUTTONS and len(spot.name) <= 60 and RISKY.search(spot.name) else ""
-        step = self._add(f"{'clicked' if button == 'left' else 'right clicked'} {spot}", front, button=press, picture=picture)
+        step = self._add(f"{'clicked' if button == 'left' else 'right clicked'} {spot}", front, button=press, picture=picture,
+                         control=spot.name if not spot.is_secret and not spot.edit and spot.kind in ("button", "checkbox", "listitem", "radio") else "",
+                         control_window=front.id, control_kind=spot.kind)
         self._clicked = (x, y, self.clock(), step)
 
     def wheel(self, notches: int):

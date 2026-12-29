@@ -53,7 +53,7 @@ def test_only_the_five_examples_are_built(built):
 
 def test_first_evening_is_for_the_released_version():
     page = (SITE / "first-evening.html").read_text("utf-8")
-    for word in ("1.4.0", "Jarvis-Setup.exe", "macOS 13", "index.html#mac", "ChatGPT or Claude", "Tailscale",
+    for word in ("1.4.1", "Jarvis-Setup.exe", "macOS 13", "index.html#mac", "ChatGPT or Claude", "Tailscale",
                  "connect my phone", "ten minutes", "What can you do?", "Use the invitation I copied"):
         assert word in page
     assert "Paste it here" not in page and "<script" not in page

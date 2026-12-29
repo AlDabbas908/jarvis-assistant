@@ -15,12 +15,18 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
 
 
 @pytest.mark.parametrize("said, whose", [
+    ("Take notes on this call", "call_notes: Tell the others"), ("Take notes on this Zoom meeting", "call_notes"),
+    ("Open my call notes", "call_notes"), ("Take notes on this class", "lesson"), ("Join my Discord call", "discord_call"),
+    ("remind me to take notes on this call at 8 tonight", "reminder"),
+    ("Set up Send to Jarvis", "phone:"), ("Install Send to Jarvis on my iPad", "phone:"),
+    ("sign this PDF", "sign_it"), ("set up my signature", "sign_it"), ("sign in to Toddle", "quick_command school"), ("remind me to sign the consent form at 8 tonight", "reminder"),
     ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
     ("How much did I spend on subscriptions?", "spending"), ("How much do I spend on subscriptions?", "orders"),
     ("Show me my spending", "spending"), ("What was my biggest purchase?", "spending"), ("How much did I spend last month?", "spending"),
     ("Am I spending more than last month?", "spending"), ("Add up my receipts", "spending"), ("How much did I spend on games in November?", "spending"),
     ("What are you working on?", "helpers"), ("show me your helpers", "helpers"), ("stop the research one", "helpers"),
-    ("walk me through making pancakes", "walk"), ("walk me through changing a bike tyre", "walk"),
+    ("scan this letter", "paper_scan"), ("can you scan documents?", "paper_scan"), ("message Abbas on WhatsApp to scan this letter", "-> pc (a message"), ("remind me to scan my letter at 8 tonight", "reminder"),
+    ("print my paper", "paper"), ("walk me through making pancakes", "walk"), ("walk me through changing a bike tyre", "walk"),
     ("help me cook this step by step", "walk"), ("walk me through this recipe", "walk"),
     ("show me how to turn on dark mode", "-> show_how"), ("remind me to make pancakes at six", "reminder"),
     ("how long will it take?", "-> chat"), ("how's the research going?", "research"), ("how's the skill going?", "skill"),
@@ -89,6 +95,8 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("message Abbas on WhatsApp should I take this offer", "-> pc (a message"), ("remind me to ask the council at 8 tonight", "reminder"), ("should I bring an umbrella?", "instant_answer"), ("should I move the meeting to Friday?", "-> "),
     ("help me practise my physics presentation", "presenting"), ("listen to my speech about bees, it has to be 3 minutes", "presenting"), ("am I getting better at presenting?", "presenting"),
     ("remind me to practise my presentation at 8 tonight", "reminder"), ("message Abbas on WhatsApp help me practise my speech", "-> pc (a message"), ("make me a presentation about bees", "make_file"),
+    ("make a mind map while I talk about my physics IA", "mind_map"), ("which mind maps do I have?", "mind_map"), ("make a mind map of photosynthesis", "-> mind_map"), ("remind me to make a mind map at 8 tonight", "reminder"),
+    ("message Abbas on WhatsApp make a mind map while I talk", "-> pc (a message"), ("map out the route to Aqaba", "-> "),
     ("practise Spanish with me", "-> partner"), ("help me practise my French, I'm a beginner", "-> partner"), ("practise ordering food in German with me", "-> partner"), ("be my speaking partner", "partner"),
     ("how is my Spanish coming along?", "partner"), ("help me practise my Spanish presentation", "presenting"), ("remind me to practise Spanish at 8 tonight", "reminder"),
     ("message Abbas on WhatsApp practise Spanish with me", "-> pc (a message"), ("quiz me on Spanish", "-> quiz"),
@@ -164,6 +172,8 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("what's wrong with my PC?", "quick_command pc_health"), ("what's wrong with my essay?", "->"), ("is Claude Monet's house open?", "->"), ("message Abbas on WhatsApp are you online?", "-> pc (a message"), ("I need to bring my calculator for maths", "school_bag"), ("remind me to bring my calculator for maths at 8 tonight", "reminder"),
     ("remind me to pack my bag at 8 tonight", "reminder"), ("put my poster in my bag for tomorrow", "school_bag"), ("I need help for maths", "->"), ("message Abbas on WhatsApp what do I need for school tomorrow", "-> pc (a message"),
     ("remember that I need my calculator for maths", "school_bag"), ("what do I have at school tomorrow?", "->"), ("what's due tomorrow?", "->"),
+    ("my passport runs out on 14 March 2031", "run_out: Your passport"), ("when does my visa expire?", "run_out: You haven't told me"), ("the trip form is due back on Thursday", "run_out: Your trip form"), ("what expires this year?", "run_out"),
+    ("my game pass runs out tomorrow", "->"), ("how long is a passport valid?", "->"), ("remind me about my passport in 3 days", "->"),
     ("track my uni applications: UCL and Leeds", "trackers: I'm tracking"), ("track my parcels", "orders"), ("track my sleep", "->"), ("what are you tracking?", "page_watch"),
     ("remind me to track my uni applications at 8 tonight", "reminder"), ("message Abbas on WhatsApp how are my uni applications going", "-> pc (a message"), ("how are my IAs going?", "ia"),
     ("make me a grade calculator", "little_tool: I'm building"), ("build me a tool that splits a bill with a tip", "little_tool"), ("make me a spreadsheet to work out my grades", "make_file"), ("open the calculator", "quick_command open"),
@@ -661,3 +671,10 @@ def test_putting_the_computer_right_among_everything_else(tmp_path, monkeypatch)
                         ("why is my PC slow?", "quick_command pc_health"), ("fix my grammar", "-> "), ("turn it up", "quick_command volume"), ("mute my mic", ""), ("my essay is broken", "-> "), ("what time is it?", "")]:
         got = owner(brain, said)
         assert got.startswith(whose) and (whose or not got.startswith("fix_pc")), (said, got)
+
+
+def test_one_whatsapp_among_the_rest(tmp_path, monkeypatch):
+    from together import WHATSAPP_LAST
+    brain, _ = everything(tmp_path, monkeypatch)
+    for said, whose in WHATSAPP_LAST:
+        assert owner(brain, said).startswith(whose), said

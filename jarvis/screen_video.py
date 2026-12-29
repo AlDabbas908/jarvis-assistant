@@ -165,6 +165,8 @@ def playable(path: Path) -> bool:
 
     try:
         with av.open(str(path)) as f:
+            if path.suffix.lower() == ".mov" and f.streams.audio:
+                return False  # Mac screen captures must be silent, even if the native tool changed
             return bool(f.streams.video and any(p.size for p in f.demux(video=0)))
     except (OSError, av.FFmpegError, ValueError):
         return False

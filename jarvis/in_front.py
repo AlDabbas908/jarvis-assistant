@@ -19,12 +19,21 @@ class InFront:
         self.desktop, self.files, self.office = desktop, files, office
 
     def _window(self):
-        front = self.desktop.front()
+        from .quick_ask import current
+        if request := current.get():
+            front = request.front.window
+            if not front or request.files:
+                return None
+        else:
+            front = self.desktop.front()
         return next((w for w in self.desktop.windows() if w.id == front), None)
 
-    def look(self) -> tuple[str, object]:
+    def look(self, window=None) -> tuple[str, object]:
         """("page", its address), ("files", their paths) or ("", None) for what is in front."""
-        w = self._window()
+        from .quick_ask import current
+        if request := current.get():
+            return request.look()
+        w = window or self._window()
         if w is None:
             return "", None
         exe = w.exe.lower()

@@ -19,3 +19,11 @@ lock x86_64-pc-windows-msvc windows.txt ../requirements.txt "$extra/windows.in"
 lock x86_64-pc-windows-msvc windows-nvidia.txt ../requirements.txt "$extra/nvidia.in" --override "$extra/no-cpu.txt"
 lock aarch64-apple-darwin mac.txt ../requirements.txt
 lock x86_64-apple-darwin mac-intel.txt ../requirements.txt
+
+# catap hears the Mac's own sound and is only made for macOS 14.2 and later, so uv leaves it out above. Added by hand, with the
+# marker that has an older Mac pass over it. What it needs itself is in the lists already.
+grep '^catap==' ../requirements.txt | sed 's/;.*//' > "$extra/catap.in"
+MACOSX_DEPLOYMENT_TARGET=14.2 lock aarch64-apple-darwin "$extra/catap.txt" --no-deps --no-header "$extra/catap.in"
+for file in mac.txt mac-intel.txt; do
+  sed 's/^\(catap==[^ ]*\)/\1 ; platform_release >= "23.2"/' "$extra/catap.txt" >> "$file"
+done

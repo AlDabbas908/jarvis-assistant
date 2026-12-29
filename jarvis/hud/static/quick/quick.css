@@ -1,0 +1,47 @@
+:root { --theme:#ffa42c; --bg:#10141c; --soft:#bebbc0; font: 15px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color:#f5f2ed; }
+* { box-sizing:border-box }
+[hidden], :is(#chat,#chips):empty { display:none!important }
+body { margin:0; background:transparent }
+main { overflow:auto; display:flex; flex-direction:column; background:linear-gradient(118deg,#201e1b 0%,var(--bg) 48%,#111722); border:1px solid #a58146; border-radius:18px; padding:.6rem .85rem .85rem; gap:.5rem }
+header,form,#chips,#undo { display:flex; align-items:center; gap:.32rem }
+header { flex-wrap:wrap; cursor:move; user-select:none; font-size:.86rem }
+header b { font-size:1rem; letter-spacing:.015em }
+#status { color:var(--soft); margin-right:auto; padding-left:.45rem; font-size:.94em; max-width:18rem }
+#orb { --level:0; margin:0 .4rem 0 .2rem; width:1.55rem; height:1.55rem; border-radius:50%; color:var(--theme); border:1px solid; box-shadow:0 0 .8rem #f5a52442,inset 0 0 .45rem; display:grid; place-items:center }
+#orb i { background:currentColor; border-radius:50%; width:36%; height:36%; box-shadow:0 0 .5rem; transform:scale(calc(1 + var(--level) * 1.5)); transition:transform .1s }
+.busy #orb { animation:pulse 1.2s ease-in-out infinite alternate }
+@keyframes pulse { to { opacity:.55; transform:scale(.85) } }
+button,input { font:inherit; color:inherit; border:none; background:none }
+button { border-radius:.55rem; cursor:pointer; padding:.38rem .62rem; color:var(--soft) }
+button:hover,button[aria-pressed=true],button[aria-expanded=true],#confirm button,#stopSend,#show { color:var(--theme); background:#ffffff10 }
+:focus-visible { outline:2px solid var(--theme); outline-offset:-2px }
+#close { font-size:1.5rem; line-height:1; padding:.22rem .45rem }
+form { flex:none; border:1px solid #ffffff32; background:#05070b99; padding:.32rem; border-radius:.85rem }
+form:focus-within { border-color:var(--theme) }
+input { flex:1; min-width:0; font-size:1.14rem; outline:none!important }
+input::placeholder { color:#aaa9aa }
+svg { display:block; stroke:currentColor; stroke-width:1.7; fill:none; stroke-linecap:round; stroke-linejoin:round }
+#send { padding:.52rem; background:var(--theme); color:#151006; border-radius:.6rem }
+#chat,#recent,#confirm,#undo,#aside { overflow:auto; overflow-wrap:anywhere; max-height:17rem; padding:0 .35rem; scrollbar-width:thin }
+#chat { min-height:2rem }
+#recent { display:grid; gap:.2rem }
+#recent button { text-align:left }
+article { padding:.3rem 0 }
+article + article { border-top:1px solid #ffffff1a }
+article small,#aside { font-size:.9rem; color:var(--soft) }
+article p, article ul, article ol { margin:.32rem 0 }
+pre,#question,#leaving { white-space:pre-wrap; overflow-wrap:anywhere }
+#confirm,#undo { border-left:2px solid var(--theme); padding-left:.75rem; min-height:3rem }
+#confirm button { margin:.4rem .5rem 0 0 }
+#leaving { flex:1 }
+#chips { flex-wrap:wrap }
+#chips button { color:#edd8ac; border:1px solid #e9bc6945; padding:.2rem .6rem; font-size:.84rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100% }
+#chips button::before { content:"×"; margin-right:.55rem }
+.pinned #chat { flex:1; max-height:none }
+.pinned main { height:100vh }
+.pinned #confirm,.pinned #undo { flex-shrink:0; max-height:45vh }
+.pinned #chips { max-height:5rem; overflow:auto }
+.less * { animation:none!important; transition:none!important; transform:none!important }
+.more main { background:#000; border-color:white; --soft:white }
+@media (prefers-reduced-motion: reduce) { * { animation:none!important; transition:none!important; transform:none!important } }
+@media (prefers-contrast: more) { main { --soft:white; background:#000 } }

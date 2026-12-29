@@ -254,6 +254,7 @@ class Alerts:
 
     def look(self, rows: list[dict]):
         """The list of chats as it is now. What is new since the last time waits to be said."""
+        self._wake.clear()  # whoever asked for a look has it
         with self._lock:
             first, seen = self._seen is None, dict(self._seen or {})
             again = not self._live  # some may have come, and been read, since it was last watched
@@ -423,8 +424,10 @@ class Alerts:
                 pause, wait = wait, min(wait * 2, LONGEST_RETRY)
             with self._lock:
                 self._live, self.rows = False, None
-            if not self._done():
-                self._stop.wait(pause)
+            if pause == AFTER_OTHERS:
+                self._wake.clear()  # what was set while it was watched has been seen to
+            if not self._done() and self._wake.wait(pause):
+                wait = RETRY  # something new is to be waited for, so it is looked at now
 
     def _speak(self):
         """On a thread of its own, as it may have to wait for an answer that itself waits for Chrome."""

@@ -327,6 +327,9 @@ class OtherComputer:
         # Telling the user.
         self.wait_line = lambda: None          # says "one moment"
         self.announce = lambda text, card=None: None
+        self.text_source = lambda: "here"
+        self._text_id = ""
+        self.before_text = lambda leaving: True  # the undo window runs where the user answered
         self.hold = lambda: False              # not now: something else is being said or asked
         self.card: dict | None = None
         self.last: dict = {}                   # for the debug log
@@ -578,6 +581,9 @@ class OtherComputer:
         if to:
             id, spoken, at = self._asked_here
             return "" if to == id and spoken == self.spoken() and self.clock() - at < ASKING + 5 else "gone"
+        if (self._text_id and self._asked_here[0] == self._text_id and self.asked_here()
+                and self.clock() - self._asked_here[2] < ASKING + 5):
+            return "gone"  # an unrelated ask is never an answer to the Mac's question
         return self.busy()
 
     def _job(self, m: dict):
@@ -596,6 +602,7 @@ class OtherComputer:
         self._running.discard(m["id"])
         if done.get("asking"):
             self._asked_here = m["id"], self.spoken(), self.clock()
+            self._text_id = m["id"] if done.get("mac_question") else ""
         self._put("done", re=m["id"], **done)
 
     def _do_ask(self, m: dict) -> dict:
@@ -821,6 +828,19 @@ class OtherComputer:
         if self._missed and self._just_missed() and _AGAIN.fullmatch(normalize(_OPENERS.sub("", text.strip(), count=1)).replace("’", "'")):
             return self._go(self._missed[1])
         want = None if about_memory(t) else parse(text, self.shared.mac, bool(self.link))
+        if not self.shared.mac:
+            from .messages import mac_request, NO_MAC
+
+            request = mac_request(want.text if want and want.kind == "ask" else text)
+            if request:
+                self.last = {"other": "ask", "mac_texts": True}
+                if self.them != "your Mac":
+                    return NO_MAC
+                try:
+                    self.ready()
+                except (CantDo, NoSyncthing) as e:
+                    return f"{e} I can't reach Messages on your Mac. You can ask me to use WhatsApp instead."
+                return self._ask(Want("ask", request), apple=True)
         if want and want.kind == "ask" and re.search(rf"\bon (?!the ){_OWN_MAC if self.shared.mac else _OWN_PC}\b", want.text, re.I):
             self.last = {"other": "both"}
             return f"Part of that is for {self.them} and part for this computer, {self.user}, and I can't tell which is which. Ask me for one at a time."
@@ -946,7 +966,11 @@ class OtherComputer:
         said = str(done.get("said") or "").strip()
         return re.sub(r"\b(the|this|your|my) PC\b", r"\1 Windows PC", said, flags=re.I) if self.shared.mac else said
 
-    def _ask(self, want: Want, answers: str = "") -> str:
+    def _ask(self, want: Want, answers: str = "", *, apple=False) -> str:
+        origin = self.text_source()
+        if apple and not origin:
+            return "Please ask again with the computer unlocked."
+
         def telling(done: dict) -> str:
             said = self._its_words(done)
             if done.get("failed"):
@@ -965,7 +989,9 @@ class OtherComputer:
             elif a and a.text and a.target != "when":
                 self._off_there = self.clock() + OFF_FOR
             if done.get("asking"):
-                self._open = self.clock() + ASKING, done["re"], said
+                self._open = self.clock() + ASKING, done["re"], said, done.get("leaving")
+                if apple or done.get("mac_question") or done.get("leaving"):
+                    self._open += (origin,)
             said = f"On {self.them}: {said}" if said else f"Done on {self.them}, {self.user}."
             if done.get("private"):  # someone else's words: said and shown, and kept nowhere
                 from .conversation import unkept
@@ -1082,6 +1108,8 @@ class OtherComputer:
         if not self.asking():
             return False
         question, t = self._open[2], normalize(text)
+        if question.startswith("What should I text ") and question.endswith(" on Messages?"):
+            return not _NEW_REQUEST.match(t)
         choice = _OPEN_QUESTION.search(question) and len(t.split()) <= 12 and not _NEW_REQUEST.match(t)
         return bool(confirm_reply(text, asked=question) or choice or "send" in question.lower() and revises(text))
 
@@ -1091,12 +1119,31 @@ class OtherComputer:
             return None
         self.card, self.last = None, {"other": "answer"}
         id, answers = self._open[1], self.answers(text)
+        waiting = self._open
+        apple = len(waiting) > 4
+        def current():
+            return (self._open is waiting and self.asking() and
+                    (not apple or waiting[4] and self.text_source() == waiting[4]))
+
+        if not current():
+            self._open = None
+            return "Please ask again from the same device with the computer unlocked."
+        leaving = waiting[3] if len(waiting) > 3 else None
+        if leaving and self.confirms(text):
+            from .last_moment import Leaving
+
+            if not self.before_text(Leaving(leaving["who"], leaving["words"], "Messages")):
+                text = "no"  # cancel the pending question on the Mac too
+        if not current():  # the undo interval can outlive the question
+            if self._open is waiting:
+                self._open = None
+            return "Please ask again from the same device with the computer unlocked."
         self._open = None
         if not answers:
             return None
         try:
             self.ready()
-            return self._ask(Want("ask", text), answers=id)
+            return self._ask(Want("ask", text), answers=id, apple=apple)
         except (CantDo, NoSyncthing) as e:
             return str(e)
 

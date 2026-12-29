@@ -119,19 +119,25 @@ class HoldKey:
 class HoldToType:
     """What happens between pressing and letting go."""
 
-    def __init__(self, mic, hear, put, may=lambda: "", show=lambda on: None, say=lambda text: None, hush=lambda: None, log=None):
+    def __init__(self, mic, hear, put, may=lambda: "", show=lambda on: None, say=lambda text: None, hush=lambda: None, log=None, *, level=None, nothing=lambda: None):
         """hear(audio): speech to text. put(text): types it, and returns (what was typed, what to say if it couldn't be).
         may(): "" or why not now. show(on): on his screen. say(text): out loud. hush(): stops him talking."""
         self.mic, self.hear, self.put, self.may, self.show, self.say, self.hush, self.log = mic, hear, put, may, show, say, hush, log
+        self.level, self.nothing = level, nothing
         self.on = False
         self._frames: list[np.ndarray] = []
         self._writing = threading.Lock()  # one after the other, in the order they were said
+
+    def _collect(self, frame):
+        self._frames.append(frame)
+        if self.level:
+            self.level(min(1.0, float(np.abs(frame.astype(np.float32)).mean()) / 4000))
 
     def start(self) -> bool:
         if self.may():
             return False
         self._frames = list(self.mic.recent())  # they began to talk as they pressed it
-        self.on, self.mic.aside = True, self._frames.append
+        self.on, self.mic.aside = True, self._collect
         threading.Thread(target=self.hush, daemon=True).start()
         self.show(True)
         return True
@@ -153,16 +159,17 @@ class HoldToType:
         with self._writing:
             try:
                 if len(frames) * 0.08 < SHORTEST or not any(f.any() for f in frames):
-                    return
+                    return self.nothing()
                 text = self.hear(np.concatenate(frames).astype(np.float32) / 32768.0)
                 if not text:
-                    return
+                    return self.nothing()
                 typed, problem = self.put(text)
                 if self.log:
                     self.log.write("heard", text=text, note="held the key to type", typed=typed or None)
                 if problem:
                     self.say(problem)
             except Exception as e:
+                self.nothing()
                 print(f"[dictation] {e.__class__.__name__}: {e}")
                 if self.log:
                     self.log.error("hold_key", e)

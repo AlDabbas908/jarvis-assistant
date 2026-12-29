@@ -22,7 +22,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from . import tricks
+from . import the_rest, tricks
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
 from .actions.screen import Guide
@@ -121,6 +121,8 @@ class _Go:
     name: str
     watching: Watching
     notes: list = field(default_factory=list)
+    before: dict | None = None  # a list being demonstrated, never a saved trick
+    earlier: tuple = ()
 
 
 class Shown:
@@ -128,6 +130,7 @@ class Shown:
         """ask(prompt, output_schema=..., images=[...]) puts what was seen into steps. look() makes what sees the hands (shown_watch.make_look).
         longest, quiet: minutes he watches at most, and with nothing happening."""
         self.path, self.ask, self.look, self.user, self.longest, self.quiet, self.now, self.clock = path, ask, look, user, longest, quiet, now, clock
+        self.rest = None
         self.items: list[Task] = []
         self.card: dict | None = None
         self.changed = lambda **what: None      # told as he starts, sees another step and stops, for the display
@@ -150,7 +153,8 @@ class Shown:
 
     def shown_now(self) -> dict:
         go = self._go
-        return {"on": bool(go), "name": go.name if go else "", "steps": len(go.watching.recorder.steps) if go else 0}
+        return {"on": bool(go), "name": go.name if go else "", "listing": bool(go and go.before),
+                "steps": len(go.watching.recorder.steps) if go else 0}
 
     # ---------- what is kept ----------
     def _load(self):
@@ -187,6 +191,9 @@ class Shown:
         self.card = None
         t = said(text)
         with self._lock:
+            if self.rest and the_rest.WATCH.fullmatch(t):
+                self.drop()
+                return self.watch_list()
             if self._go:
                 return self._while_watching(t, text)
             name = starts(text)
@@ -194,21 +201,40 @@ class Shown:
                 return self._start(name)
             return self._about(t, text)
 
-    def _start(self, name: str) -> str:
+    def watch_list(self, before=None, steps=()):
+        with self._lock:
+            if self.on or not self.rest.local():
+                return "Show me at the computer first."
+            try:
+                snapshot = before or self.rest.snapshot(watching=True)
+            except ActionError as e:
+                return str(e)
+            except Exception:
+                snapshot = None
+            if not snapshot:
+                return "Put the folder, Excel table or list in front first. I'm not watching yet."
+            return self._start("", snapshot, steps, third=before is not None)
+
+    def _start(self, name: str, before=None, steps=(), *, third=False) -> str:
         if name and classify(name):
             return f"I already use \"{name}\" as a command, {self.user}. Say \"watch me\" and call it something else."
-        if len(self.items) >= MOST and not self.named(name):
+        if not before and len(self.items) >= MOST and not self.named(name):
             return f"You've shown me {MOST} things already, {self.user}. Tell me to forget one first."
         try:
             watching = Watching(self.look(), lambda steps: self.changed(**self.shown_now()), longest=self.longest * 60, quiet=self.quiet * 60, over=self._ran_out, held=lambda: self.busy())
+            if hasattr(watching.look, "listing"):
+                watching.look.listing = bool(before)
             watching.start()
         except ActionError as e:
             return str(e)
         except Exception as e:
             print(f"(watching couldn't start: {e.__class__.__name__}: {e})")
             return f"I can't see what you do just now, {self.user}, so I'm not watching."
-        self._go = _Go(name, watching)
+        self._go = _Go(name, watching, before=before, earlier=tuple(steps))
         self.changed(**self.shown_now())
+        if before:
+            how = "one more" if third else "two"
+            return f"I'm watching. Do {how}, then say “do the rest”. I leave out passwords."
         again = " This will replace how you showed me before." if name and self.named(name) else ""
         return f"I'm watching, {self.user}. Do it once, then say \"Hey Jarvis, done\". I leave out passwords.{again}"
 
@@ -222,6 +248,9 @@ class Shown:
             self.drop()
             return f"Very well, {self.user}. I've stopped watching and kept nothing."
         if _AGAIN.fullmatch(t) or starts(text) is not None:
+            if self._go.before and _AGAIN.fullmatch(t):
+                self.drop()
+                return self.watch_list()
             name = starts(text) or self._go.name
             self.drop()
             said_ = self._start(name)
@@ -324,6 +353,8 @@ class Shown:
 
     def job(self, text: str) -> Action | None:
         """What takes longer than an instant: writing down what he saw, or doing one of these."""
+        if self.rest and the_rest.REST.fullmatch(said(text)) and (not self.on or self._go.before):
+            return Action("shown_task", target="rest")
         if self.on:
             return Action("shown_task", target="done") if _DONE.fullmatch(said(text)) else None
         given = self.given(text)
@@ -336,6 +367,23 @@ class Shown:
     def act(self, a: Action, hands) -> tuple[str, str]:
         self.card = None
         do = a.target.strip().lower()
+        if do == "rest" and self.rest:
+            if not hands._plain or not the_rest.REST.fullmatch(said(hands.heard)) or not self.rest.local():
+                return "data", "Ask me at the computer."
+            with self._lock:
+                go = self._go
+                if go and not go.before:
+                    return "data", 'Say “done” first.'
+                self._go = None
+            if go:
+                seen = go.watching.stop()
+                self.changed(**self.shown_now())
+                if seen.trouble or seen.kept_out:
+                    return "data", "I couldn't follow the whole example. I've left the list alone."
+                answer = self.rest.propose(go.before, (*go.earlier, *seen.steps))
+            else:
+                answer = self.rest.propose()
+            return ("ask" if hands.pending else "data"), answer
         if do == "done":
             return "data", self.finish()
         if do in ("list", ""):
@@ -452,6 +500,8 @@ class Shown:
             return f"I'm not watching anything just now, {self.user}. Say \"watch me\" first."
         seen = go.watching.stop()
         self.changed(**self.shown_now())
+        if go.before:
+            return 'I stopped watching and kept nothing. Say “do the rest” after the two examples next time.'
         self.log(steps=len(seen.steps), kept_out=seen.kept_out, trouble=seen.trouble)
         steps = [s for s in seen.steps if not s.what.startswith("used a sign-in")]
         if not steps:
@@ -552,6 +602,8 @@ def make_shown(cfg, ask, actions) -> Shown | None:
     from .mac import IS_MAC
 
     def write(prompt: str, **kw) -> str:
+        if kw.get("output_schema") is the_rest.SCHEMA:
+            kw["personalize"] = False
         return ask(prompt, model=str(c.get("model", "gpt-6.2-sol")), effort=str(c.get("effort", "low")), sandbox="read-only", **kw)
     it = Shown(cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_shown.json", write if ask else None, lambda: make_look(actions.pc),
                user=str(cfg.raw.get("user_name", "sir")), longest=float(c.get("longest_minutes", 10)), quiet=float(c.get("quiet_minutes", 3)))

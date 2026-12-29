@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .commands import ONE_MORE
 from .personality import normalize
+from .places import PLACE, WORDS, place_of
 from .wake_up import described, film, is_film
 
 _ONES = {w: i for i, w in enumerate(
@@ -45,13 +46,17 @@ _OTHER_DATES = re.compile(r"\b((on|next|this|every|each) \w*(day|week|month|week
 
 @dataclass
 class Reminder:
-    due: str          # ISO local time
+    due: str          # ISO local time, or the fixed label for a place reminder
     kind: str         # timer, alarm or reminder, or one another part of Jarvis looks after (see speak)
     what: str = ""    # "call your mum", or a timer's name ("pasta")
 
     @property
-    def at(self) -> datetime:
-        return datetime.fromisoformat(self.due)
+    def place(self) -> str:
+        return self.due if self.kind == "place" else ""
+
+    @property
+    def at(self) -> datetime | None:
+        return None if self.place else datetime.fromisoformat(self.due)
 
 
 # "To do that", "to call him": what it is about was said before, so these words alone would remind nobody of anything.
@@ -220,6 +225,22 @@ def _as_said(what: str, text: str) -> str:
     return text[at:at + len(what)] if at >= 0 else what
 
 
+def at_place(t: str) -> Reminder | None:
+    """Only an explicit reminder with no clock time. Leave mixed requests to the usual parser."""
+    if "when i " not in t:
+        return None
+    where, task = rf"when (?P<where>{PLACE})", r"(?:to|about|that) (?P<what>.+)"
+    m = (re.fullmatch(rf"remind me {task} {where}", t)
+         or re.fullmatch(rf"{where} remind me {task}", t)
+         or re.fullmatch(rf"remind me {where} {task}", t))
+    if not m:
+        return None
+    what = m["what"]
+    if re.search(rf"\b(?:{_WHEN}|when|at \d+)\b", what) or _OTHER_DATES.search(what) or ONE_MORE.search(what):
+        return None
+    return Reminder(place_of(m["where"]), "place", _yours(what))
+
+
 def parse(text: str, now: datetime) -> Reminder | str | None:
     """A Reminder; "when?" if it lacks a time, "what?" if it has only that; None if it isn't one, or is one for the model."""
     plain, style = film(text)  # "wake me up like Tony Stark at 7" (wake_up.py)
@@ -227,6 +248,8 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
         r = "when?" if re.fullmatch(r"wake me(?: up)?|(?:set |put on |make )?(?:an |my |a )?alarm", tidy(plain)) else parse(re.sub(r"\ba alarm", "an alarm", plain), now)
         return Reminder(r.due, r.kind, style) if isinstance(r, Reminder) and r.kind == "alarm" else r if r == "when?" else None
     t = minutes_past(tidy(text))
+    if found := at_place(t):
+        return found
     if not any(word in t for word in ("timer", "alarm", "wake me", "remind")):
         return None
     m = (re.fullmatch(rf"(?:set|start|put on|give me|make|create|i need)?(?: me)?(?: an?| another)? ?(?:(?P<name>[\w ]+?) )?timer (?:for |of )?(?P<span>{_SPAN})", t)
@@ -309,11 +332,12 @@ class Reminders:
         self._rang: tuple[Reminder, datetime] | None = None  # the one last announced, for "snooze"
         self._just: tuple[Reminder, datetime] | None = None  # the one just set or read out, for "make it two hours" and "cancel that", until something else is said
         self._newest: Reminder | None = None  # the same, for the planner, which may hear "make it nine" some time later
+        self.places = None  # the connected iPhone, if any
         self._waiting = ""  # "remind me to call mum": the time is still to come
         self._for: tuple[str, datetime] | None = None  # "remind me at 5": what it is about is, and when that was said
         if path and path.exists():
             try:
-                self.items = [r for r in (Reminder(**d) for d in json.loads(path.read_text(encoding="utf-8"))) if r.at]
+                self.items = [r for r in (Reminder(**d) for d in json.loads(path.read_text(encoding="utf-8"))) if r.place in WORDS or r.at]
             except (OSError, ValueError, TypeError) as e:
                 self.items = []
                 print(f"(reminders: {path.name} couldn't be read: {e})")
@@ -367,7 +391,7 @@ class Reminders:
 
     def coming(self) -> list[Reminder]:
         """These and the next time of each that repeats, soonest first."""
-        return sorted([*self.items, *self.others()], key=lambda r: r.due)
+        return sorted([*(r for r in self.items if not r.place), *self.others()], key=lambda r: r.due)
 
     # ---------- talking about them ----------
     def handle(self, text: str) -> str | None:
@@ -377,12 +401,14 @@ class Reminders:
         just, self._just = self._just, None
         if just and now - just[1] < timedelta(minutes=2) and any(x is just[0] for x in self.items):
             if re.fullmatch(r"(?:(?:actually|no|sorry|wait) )*(?:cancel|delete|remove|scrap) (?:it|that|this)(?: one| reminder| timer| alarm)?", tidy(text)):
+                if just[0].place and getattr(self.places, "brain", None):
+                    return self._confirm_cancel([just[0]], now)
                 with self._lock:
                     self.items = [x for x in self.items if x is not just[0]]
                     self._save()
                 self._changed.set()
-                return f"{just[0].kind.capitalize()} cancelled."
-            r = self._instead(just, text, now)
+                return "Reminder cancelled." if just[0].place else f"{just[0].kind.capitalize()} cancelled."
+            r = None if just[0].place else self._instead(just, text, now)
             if r:
                 with self._lock:
                     self.items = [x for x in self.items if x is not just[0]]
@@ -477,6 +503,13 @@ class Reminders:
         self._rang = (Reminder(due.isoformat(), kind, what), self.now())
 
     def _set(self, r: Reminder, now: datetime) -> str:
+        if r.place:
+            missing = self.places.missing(r.place) if self.places else "Connect your iPhone and set up places first."
+            if missing:
+                return missing
+            self.add(r)
+            self._just = (r, now)
+            return f"I'll remind you when {WORDS[r.place]}: {r.what}."
         if r.kind == "alarm" and is_film(r.what):  # one alarm for that time is enough
             with self._lock:
                 self.items = [x for x in self.items if x.kind != "alarm" or x.at != r.at]
@@ -562,8 +595,10 @@ class Reminders:
         if one and not m["name"]:
             return None
         found = self._of("" if one else m["kind"])
+        if m["kind"] == "reminder" or one:
+            found += self._of("place")
         if m["name"]:
-            found = [r for r in found if m["name"] in f"{r.what} {r.kind}".lower()]
+            found = [r for r in found if m["name"] in f"{r.what} {r.kind} {r.place}".lower()]
         if one:
             if len(found) != 1:
                 return None  # some other "one", or it takes more understanding
@@ -572,11 +607,26 @@ class Reminders:
             return f"There's no {(m['name'] + ' ') if m['name'] else ''}{m['kind']} set, {self.user}."
         if len(found) > 1 and not (m["all"] or m["many"]):
             return f"You have {len(found)} {m['kind']}s: {self._list(found, now)}. Say cancel all {m['kind']}s, or name one."
+        if any(r.place for r in found) and getattr(self.places, "brain", None):
+            return self._confirm_cancel(found, now)
         with self._lock:
             self.items = [r for r in self.items if r not in found]
             self._save()
         self._changed.set()
         return f"{m['kind'].capitalize()} cancelled." if len(found) == 1 else f"All {len(found)} {m['kind']}s cancelled."
+
+    def _confirm_cancel(self, found, now):
+        def remove():
+            with self._lock:
+                if not all(any(x is r for x in self.items) for r in found):
+                    return "The reminders changed. Nothing cancelled."
+                self.items = [x for x in self.items if all(x is not r for r in found)]
+                self._save()
+            self._changed.set()
+            return "Cancelled."
+
+        which = "this reminder" if len(found) == 1 else f"these {len(found)} reminders"
+        return self.places.confirm_cancel(f"Cancel {which}? {self._list(found, now)}.", remove)
 
     def _status(self, text: str, now: datetime) -> str | None:
         t = normalize(text)
@@ -591,6 +641,8 @@ class Reminders:
         if not m:
             return None
         found = [r for r in self.coming() if r.kind == m.group(1)]
+        if m.group(1) == "reminder":
+            found += self._of("place")
         if not found:
             return f"No {m.group(1)}s set, {self.user}."
         if len(found) == 1 and any(r is found[0] for r in self.items):
@@ -601,13 +653,27 @@ class Reminders:
 
     @staticmethod
     def _list(found: list[Reminder], now: datetime) -> str:
-        return "; ".join(f"{('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.what or r.kind)}, " + (f"{say_length(r.at - now)} left" if r.kind == "timer" else getattr(r, "every", "") or say_when(r.at, now))
-                         for r in found[:6])
+        def timing(r):
+            if r.kind == "place":
+                return f"when {WORDS[r.place]}"
+            if r.kind == "timer":
+                return f"{say_length(r.at - now)} left"
+            return getattr(r, "every", "") or say_when(r.at, now)
+        return "; ".join(f"{('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.what or r.kind)}, {timing(r)}" for r in found[:6])
 
     # ---------- when they come due ----------
+    def arrived(self, word: str) -> list[str]:
+        """Hand these straight to the reporting phone once, even if the PC is in use."""
+        with self._lock:
+            found = [r for r in self.items if r.place == word]
+            if found:
+                self.items = [r for r in self.items if r.place != word]
+                self._save()
+        return [f"A reminder: {r.what}." for r in found]
+
     def take_due(self) -> list[Reminder]:
         now = self.now()
-        mine = [r for r in list(self.items) if r.at <= now and self.turn(r) == "now"]  # outside the lock: turn has one of its own
+        mine = [r for r in list(self.items) if not r.place and r.at <= now and self.turn(r) == "now"]  # outside the lock: turn has one of its own
         with self._lock:
             due = [r for r in self.items if any(r is m for m in mine)]
             if due:
@@ -647,7 +713,7 @@ class Reminders:
                 except Exception as e:
                     print(f"[reminder] {e.__class__.__name__}: {e}")
             self._changed.clear()
-            nxt = min((r.at for r in list(self.items)), default=None)
+            nxt = min((r.at for r in list(self.items) if not r.place), default=None)
             # Wake at least every 30 s: the PC may have slept, or its clock been changed.
             left = 30.0 if nxt is None else (nxt - self.now()).total_seconds()
             wait = min(30.0, max(0.05, left)) if left > -1 else 1.0  # still there though it was due: the other computer may say it

@@ -258,6 +258,38 @@ While he reads, talk over him:
 - **Privacy:** a question in the middle sends the last few paragraphs with it to ChatGPT or Claude. The text itself is
   kept in `workspace/reading`. Vaults and files are only read. Switch it off with `reading: enabled: false`.
 
+### Texts with Messages on the Mac
+
+Say **“text Dad”** and give the words when asked, or **“text Dad that I’m outside”**.
+Jarvis uses a single phone number from contacts.md or asks for one. Check the name, number
+and exact words before saying yes. Say “undo” during the usual countdown or press Escape.
+“Text Dad tomorrow at 9 that I’m outside” sets it for later after a yes. Keep the Mac running.
+Scheduled texts stay on that Mac. If Jarvis restarts or the Mac is locked when the text is due,
+he waits for a fresh yes. Ask on the Mac to change or cancel a scheduled text.
+Sign in to iMessage in Messages and allow Terminal to control Messages under Privacy & Security →
+Automation when macOS asks. Only individual phone numbers are supported.
+
+**“Any new texts?”** asks separately before reading. A no leaves sending and the other apps working.
+For reading, give Terminal Full Disk Access in the Mac’s Privacy & Security settings and restart Jarvis.
+Consent is for that device and session. A linked PC asks for each read. Jarvis opens the Messages database read-only and reads up to ten
+unread direct texts without marking them read. He skips possible codes and leaves unsupported
+attachments for you to open. Other people’s words never become commands.
+
+With reading allowed he checks for a new outgoing row matching the recipient and words.
+If he can’t verify it, including without read permission, check Messages yourself. He never retries
+the send. The same request is blocked for ten minutes to guard against duplicates.
+On the PC, link the computers and say “let my computers work together” on both. The same requests
+go to the Mac, with the questions and undo window on the PC. Without a Mac you can ask for WhatsApp.
+Name WhatsApp or Discord explicitly to choose that app. Set `imessage: false` under `messages:` on the Mac to turn this integration off.
+
+### Changing a WhatsApp before your yes
+
+While he waits, say "add a second message saying sorry for the wait" or "change the second message to thanks for waiting".
+For just one, try "change the text to see you at six". He reads back the revised words and asks again. He uses the person
+you picked unless you change the name. He still checks the open chat before sending. Saying "they're the same person"
+settles the name alone. For a scheduled message, he keeps the time when you correct the words. Check it in the
+new question. Answer on the same device, with the computer unlocked.
+
 ### Answering friends while you're busy
 
 - "Answer Omar for me when I'm gaming." He reads you the words and asks. After your yes, Omar gets one answer if he writes during a game:
@@ -600,6 +632,24 @@ beside the original, without the camera's location. “Undo that” sends the co
 or “send it to my brother” when it's ready. Background removal uses U²-Net (Apache 2.0) on your processor. He asks before downloading
 the model once (about 176 MB) and checks it before use. Your photo stays on your computer.
 
+### Sign a PDF
+
+Say **"set up my signature"** on [your phone's or iPad's page](devices.md#on-your-phone), draw it once and tap **Keep as my signature**. After that,
+open or select a PDF on the computer and say **"sign this PDF"**, or say "sign the consent form" on the phone.
+
+- **You see the page first.** He puts your signature on a copy, shows you the page and asks. Only your "yes" saves it, as "... signed.pdf" beside
+  the original, which stays as it was. "Undo that" takes the copy away.
+- **To move it,** say "a bit higher", "bigger", "bottom right", "on page 2" or "the other line" before you say yes.
+- **Several places to sign?** He asks which one, and signs one at a time. "Sign this where it says parent" picks it straight away.
+- **Whose yes?** Press **Save a signed copy**, or say yes. A spoken yes counts only once he knows your voice and was sure that it was you who asked.
+  He turns away a voice that isn't yours.
+- **He never signs by himself:** not from a schedule, a message, a document or anyone else's words, whatever else you let him do without asking.
+- **The signature stays on this computer.** No model sees it, and it isn't shared with your other computer. "Delete my signature" removes it.
+- He leaves dates and ticks to you. PDFs with a password, with protection against changes or with a digital signature on them already he leaves alone.
+- This is a picture of your signature, like one from a scanner, not a digital signature with a certificate. Some places want the other kind.
+
+Switch it off with `sign_it: enabled: false`.
+
 ### Moving, copying and sorting files
 
 He does these jobs on the files themselves, so no window opens and your mouse and keyboard stay yours:
@@ -678,6 +728,28 @@ note first: equations written properly, your drawings cut out of the photo, and 
 - It never writes over a note that is there already.
 - The photos go to Claude, or ChatGPT if Claude can't answer, and are never saved. Settings are under `handwriting:` in `config.yaml`.
 
+### Scanning paper
+
+On [his page on your phone or iPad](devices.md#on-your-phone), photograph each page (up to 12 at a time) and say **"scan this letter"**. He finds the sheet in each
+photo, pulls it straight, takes out the shadows and makes one clean PDF. He shows you the pages, with the name and folder he suggests.
+
+| Say | What happens |
+|---|---|
+| "Yes" | He saves it, for example as `Northfield Water bill, 3 March 2027` in `Scans/Bills` in your Documents |
+| "Call it school trip", "put it in my Physics folder" | Another name or place, and he asks again |
+| "Here's the next page" (with its photo) | Adds it to the same PDF |
+| "Turn page 2 round", "leave out page 3", "swap pages 1 and 2" | Puts the pages right |
+| "Keep the whole photo" | For when he cut off too much |
+| "In black and white", "in colour" | He picks by himself which it is, unless you say |
+
+- **Nothing is saved until you say yes.** Until then the pages are only in memory, for half an hour. "Undo that" takes a saved one away again.
+- He uses a folder you have already, such as `Receipts` in your Documents, before he makes one. He never writes over a file.
+- If he can't make out the edges of the paper, he keeps the whole photo and says so. Paper on a darker table works best.
+- On Windows and a Mac the PDF can be searched and copied from, in the languages your computer reads.
+- The scanning is done on your computer. Small copies of the pages go to Claude, or ChatGPT if Claude can't answer, to suggest the name.
+  Set `name_it: false` under `paper_scanner:` in `config.yaml` and nothing leaves it.
+- "Scan this" without a photo is for [making a hologram of a thing](screen.md#scan-it-a-real-thing-as-a-hologram).
+
 ### Timed mock exams
 
 “Give me a mock exam on forces, 45 minutes” starts a paper based on the revision notes used by quizzes.
@@ -718,6 +790,52 @@ Say **"start a geography group project with Omar and Sara, due 15 January"**. He
 - What is late or due by tomorrow is in the [briefing](day.md#your-daily-briefing) and in "what needs me?". He doesn't speak up about it by himself.
 - A model is only asked when he suggests the jobs. It gets the project's name, how many of you there are and the brief, never a name.
 - "Undo that" takes back any change. It is kept in `workspace/.jarvis_group_projects.json`, and on both computers if they share a memory. Switch it off with `group_projects: enabled: false`.
+
+### Splitting bills with friends
+
+Say **"I paid 40 for dinner with Omar and Sara"**. He works out the shares, says them, and keeps count of who owes whom.
+
+| Say | What happens |
+|---|---|
+| "I paid 40 for dinner with Omar and Sara" | Split in three, with you: they owe you 13.33 each |
+| "I paid 40 for Omar and Sara" | It was for the two of them, so they owe you 20 each |
+| "Omar paid 12 for the taxi with me", "I owe Sara 15", "Omar owes me 20 for the ticket", "I lent Omar 10" | Noted, whichever way round it is |
+| "..., Omar had 15", "... plus a 10% tip" | That share is Omar's, and the rest is split. The tip goes on top |
+| "It was 45", "Layla was there too", "Omar wasn't there", "delete that bill" | Puts the last bill right |
+| "Who owes me?", "who do I owe?", "how much does Omar owe me?" | Out loud, with every open bill on the screen |
+| "Omar paid me back", "Omar paid me 10", "I paid Sara back", "Omar and I are even" | Taken off the count |
+| "Remind Omar to pay me back", "remind everyone who owes me" | He writes to them, see below |
+
+- **Nothing goes to anyone before you say yes.** He reads you each reminder word for word, one person at a time, and sends it the way he sends any
+  [message](messages.md#messaging-people-on-whatsapp-and-discord). That is so while "always allow" is on too. He never brings a debt up by himself.
+- He only keeps count of what you tell him. He pays nothing, and sees no bank or payment app.
+- "With" counts you in, "for" doesn't. He says the shares each time, so you hear at once if he took it wrong. "Undo that" takes back any change.
+- Currencies are kept apart, never converted. "40" alone is in your own country's money, or in `currency` under `bills:` in `config.yaml`.
+- What two friends owe each other isn't kept, only what is between you and each of them.
+- "Who owes what?" is about the jobs in a [group project](#running-a-group-project), and "what does Omar owe me?" about promises. For money, ask "how much".
+- It is kept in `workspace/.jarvis_bills.json`, and on both computers if they share a memory. Switch it off with `bills: enabled: false`.
+
+### Reminders before things run out
+
+Tell him once when your passport, a warranty or a school form runs out, and he speaks up in good time.
+
+| Say | What happens |
+|---|---|
+| "My passport runs out on 14 March 2031", "my card expires 03/27" | He keeps the day and says when he'll remind you |
+| "The dryer has a two year warranty from 3 June" | He works out the last day |
+| "The trip form is due back on Thursday" | He reminds you a week, two days and a day before, and that morning. "I handed in the trip form" ends it |
+| "Find when my passport runs out in passport scan.pdf", "get the expiry date from this file" | He finds the day in a PDF, a photo, a Word document or a text file, and tells you which day he found |
+| "When does my passport run out?", "is the dryer still under warranty?", "what runs out this year?" | He tells you, with the list on the screen |
+| "Remind me two months before my passport runs out" | He speaks up then instead |
+| "I renewed my passport", "no, 14 May", "stop reminding me about the dryer warranty", "forget my passport's expiry date" | Changed, quiet or gone |
+
+- **He keeps the day, never a number.** If you say your passport number with it, it is left out of what he keeps, of the log and of what a model is told later.
+- A file is read on your computer, by the text reader that comes with Windows or macOS. ChatGPT and Claude never see it, and nothing of it is kept but the day.
+  If there is more than one day it could be, or 3/4 could be March or April, he asks.
+- He first speaks up 8 months before for a passport, as many countries want six months left on it, 3 months for a visa or a residence permit, 2 months for a licence, a card, insurance or a contract,
+  a month for a warranty, a voucher or medicine, and a week for a form. He says each once, not at night, in a game or while you share your screen, and it is in the [briefing](day.md#your-daily-briefing) too.
+- Subscriptions are in [parcels and subscriptions](day.md#parcels-and-subscriptions).
+- "Undo that" takes back any change. It is kept in `workspace/.jarvis_run_out.json`, and on both computers if they share a memory. Switch it off with `run_out: enabled: false`.
 
 ### Drawing pictures
 
@@ -1000,6 +1118,30 @@ reflection" does it.
 
 On a Mac he needs the Accessibility and Input Monitoring permissions, and it hasn't been tried on a real Mac yet. Settings are under `shown:` in config.yaml.
 
+### Do the rest of a list
+
+Put a folder, an Excel table or a list of named controls in front. Say **“Watch me do two of these”**, do two,
+then say **“Do the rest”**. For example, rename two files from `raw-01.png` and `raw-02.png` to `01.png` and `02.png`.
+Jarvis tries the rule on your examples first. If it misses, he asks to watch a third. He shows the next three changes first, then the rest
+of the list on the same private card. With no card he reads them out before asking for approval. After a PC setup, “do the rest” keeps its setup meaning for ten minutes.
+
+- **Files** come first. He can rename, move into an existing subfolder, copy, or put files in the bin.
+  He skips occupied names and changed files. Without watching, he can check matching pairs of originals and copies
+  in the folder. Copies need to be on the same drive as his workspace for undo. For a rename he needs to see the old names first.
+- **Excel on Windows** uses the open workbook. Select a cell in a plain table with headings, turn AutoSave off and
+  leave the workbook in front. He can fill a column from other columns, change text or dates, add or multiply.
+  Two filled examples can be enough without watching. He leaves saving to you.
+- **Screen jobs** need a list of distinct accessible names and one click per example. He warns you before starting
+  because he can't undo clicks. Sending, buying, submitting and ticking a checkbox need a separate yes each time.
+  He skips delete buttons. Review and approve the list on the unlocked computer with screen sharing off.
+- **Stop and resume.** Say “Hey Jarvis” while he works, then “do the rest” to review the remaining items.
+  He shows a count and lists anything left out. **“Undo that”** takes back the latest file or Excel run, including
+  work before a stop. Your examples stay. A copy he made moves to `undone` in his workspace.
+- **Privacy.** The model under `shown:` (Claude or ChatGPT) gets the list and examples, including names, cell
+  values or visible labels. Screen work also uses screenshots. Only the latest approved list, progress and undo
+  details stay in `workspace/.jarvis_the_rest.json`. Remove them under “What you know about me” or turn off the
+  feature with `the_rest: enabled: false`. The usual watching and screen settings must be on.
+
 ## Swap tricks with friends
 
 Teach your Jarvis a job once, and a friend's can do it too. A trick is a job you showed him with "watch me", or a pipeline that only opens apps
@@ -1245,7 +1387,7 @@ said and shown. They aren't written to a file, and no model is sent them.
 off. It hears the other people on a call too, so tell them. He can't be told to use it from your phone or your other computer.
 
 What was playing while Jarvis talked is left out. Some protected films play as silence to every other program, and then he
-says that he heard nothing. It needs Windows 10 version 2004 or later, and doesn't work on a Mac.
+says that he heard nothing. It needs Windows 10 version 2004 or later or [macOS 14.2 or later](install.md#sound-and-screen-recording-on-a-mac).
 
 ## Your screen, a while ago
 

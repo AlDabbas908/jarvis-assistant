@@ -26,7 +26,7 @@ import re
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -203,6 +203,7 @@ ANYWHERE = {"", "explorer", "searchhost", "searchapp", "searchui", "startmenuexp
 @dataclass
 class Guide:
     """For a job the user has shown him (shown.py): he keeps to what he was shown, and looks twice at what he presses."""
+    single = False  # the_rest_screen.OneClick verifies one exact control and finishes at that click
     programs: frozenset = frozenset()          # the ones it was shown in: "chrome". Empty: not known
     called_at: object = lambda x, y: ("", "")  # (name, kind) of what is at a point on the real screen
     looks: int = 0                             # how many it may need
@@ -444,7 +445,7 @@ class ScreenUser:
                 self._check()
                 if time.monotonic() > deadline:
                     break
-                self._last_answer()
+                self._last_answer(deadline)
                 shot = Path(tmp) / f"screen-{n}.png"
                 size, real = self._on.capture(shot, MAX_WIDTH)
                 pixels = greys(shot)
@@ -466,13 +467,15 @@ class ScreenUser:
                                      granted=granted, steps_left=max_steps - n, about=self.about, shown=guide is not None,
                                      how=self._on.how if self._aside else "", nowhere=nowhere, monitors=1 if self._aside else getattr(self._on, "monitors", 1))
                 try:
-                    reply = self._think(prompt, shot)
+                    reply = self._think(prompt, shot, deadline)
                     status, say, steps = parse_step(reply)
                     note = noted(reply)
                     n, muddled = n + 1, 0
                 except Exception as e:  # one answer that is lost or can't be read is no reason to leave a job half done
                     if isinstance(e, (Stopped, Nudged)):
                         raise
+                    if guide and guide.single:
+                        raise Stopped("I couldn't verify this list item. I've stopped.") from None
                     n, muddled = n + 1, muddled + 1
                     if muddled >= MUDDLED or getattr(e, "kind", "other") != "other":
                         raise
@@ -480,9 +483,10 @@ class ScreenUser:
                     self._sleep(self.settle)
                     continue
                 shot.unlink(missing_ok=True)
-                self.log({"screen": status, "say": say, "steps": [str(s) for s in steps], **({"note": note} if note else {})})
-                self.watch("think", say=say)
-                print(f"  [screen] {say or status}")
+                if not (guide and guide.single):
+                    self.log({"screen": status, "say": say, "steps": [str(s) for s in steps], **({"note": note} if note else {})})
+                    self.watch("think", say=say)
+                    print(f"  [screen] {say or status}")
                 if status == "stuck" and getattr(self._on, "refused", ""):
                     return Result("ask", f"I can't {self._on.refused} on my own monitor without your mouse and keyboard. Shall I borrow them to finish?", BORROW, history)
                 if note:
@@ -509,12 +513,21 @@ class ScreenUser:
                     asks = step.needs_yes and not step.fills_a_cell(self._on.front_program(), window)
                     if asks or commits:
                         label = (commits if guide or not asks else "") or step.label or f"{step.tool.replace('_', ' ')} {step.text}".strip()
-                        if not (granted and (label == granted if guide and guide.friend and commits else _same(label, granted))):  # a friend's trick doesn't get to do something close to it
+                        if not (granted and (label == granted if guide and (guide.friend or guide.single) and commits else _same(label, granted))):  # a friend's trick doesn't get to do something close to it
                             return Result("ask", f"I'm about to {_lower_first(label)}. Shall I go ahead?", label, history)
                         granted = ""  # a yes covers one step, once
-                    self.watch("move", step=step, size=size)
+                    if guide and guide.single:
+                        # Drawing the pointer can take time. Check the actual target and lock
+                        # once more afterwards, without publishing model-supplied screen text.
+                        self.watch("move", step=replace(step, label="List item"), size=size)
+                        if self._guided(guide, step, size, real) != commits:
+                            raise Strayed("The list item changed.")
+                    else:
+                        self.watch("move", step=step, size=size)
                     try:
                         history.append(self._do(step, size, real) or str(step))
+                        if guide and guide.single and step.tool == "click":
+                            return Result("clicked", "Done.")
                         acted, glances = True, 0
                     except ActionError as e:
                         history.append(f"{step}: not done. {e}")
@@ -699,13 +712,15 @@ class ScreenUser:
                 return
             time.sleep(min(0.05, left))
 
-    def _last_answer(self):
+    def _last_answer(self, deadline):
         """Wait for the model to be done with a question that is no longer wanted, before a new look: one at a time, and none with an old picture."""
         while self._asking and self._asking.is_alive():
             self._check()
+            if time.monotonic() >= deadline:
+                raise Stopped("The previous screen check took too long. I've stopped.")
             self._asking.join(0.05)
 
-    def _think(self, prompt: str, shot: Path) -> str:
+    def _think(self, prompt: str, shot: Path, deadline: float) -> str:
         """Ask the model, still watching for the user wanting to stop."""
         box: dict = {}
 
@@ -719,7 +734,11 @@ class ScreenUser:
         t.start()
         while t.is_alive():
             self._check()
+            if time.monotonic() >= deadline:
+                raise Stopped("The screen check took too long. I've stopped.")
             t.join(0.05)
+        if time.monotonic() >= deadline:
+            raise Stopped("The screen check took too long. I've stopped.")
         if "error" in box:
             raise box["error"]
         return box["reply"]

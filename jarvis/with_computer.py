@@ -49,18 +49,19 @@ def _place() -> Path:
 
 def _is_his(path: Path, root: Path) -> bool | None:
     """Whether the shortcut starts this copy of him; None where there is none, or only one of a copy that is gone."""
-    import os
-
-    from .app_icon import _link
+    from .app_icon import _link, _same
+    from .start import WITH_COMPUTER
 
     if not path.exists():
         return None
     try:
         link = _link(path)
-        if not os.path.isdir(link.GetWorkingDirectory()):
+        if link.GetArguments().split() != ["-m", "jarvis.start", WITH_COMPUTER]:
+            return False
+        cwd, target = link.GetWorkingDirectory(), Path(link.GetPath(0)[0])
+        if not cwd or not Path(cwd).is_dir() or not target.exists():
             return None
-        there = os.path.normcase(os.path.abspath(link.GetWorkingDirectory())) == os.path.normcase(os.path.abspath(root))
-        return there and "jarvis.start" in link.GetArguments()
+        return _same(Path(cwd), root) and _same(target, Path(sys.executable).with_name("pythonw.exe"))
     except Exception:  # not a shortcut, or a broken one
         return False
 

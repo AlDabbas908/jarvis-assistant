@@ -7,7 +7,7 @@ from .conversation import unkept
 from .personality import normalize
 
 _STATUS = re.compile(r"what (?:are you|are your helpers) (?:working on|doing in the background)(?: right now| now| at the moment)?|what's running in the background")
-_DISPLAY = re.compile(r"(show|hide)(?: me)? (?:(?:the|your|my) )?(?:helpers|background jobs)|hide them")
+_DISPLAY = re.compile(r"(show|hide)(?: me)? (?:(?:the|your|my) )?(?:helpers|background jobs|threads)|hide them")
 _KINDS = {"research": "research", "legion": "legion", "skill": "skill", "plugin": "plugin", "edit": "edit", "video": "edit", "photo": "edit",
           "lesson": "lesson", "lesson notes": "lesson", "page": "page", "storage": "storage", "preview": "preview", "vault": "vault", "design": "design", "tool": "tool", "deal": "deal"}
 _STOP = re.compile(rf"(?:stop|cancel) (?:the |that |this )?(?:({'|'.join(_KINDS)}) (?:one|helper)|(?:photo |video )?(edit))")

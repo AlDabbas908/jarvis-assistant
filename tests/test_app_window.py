@@ -349,7 +349,12 @@ def test_what_fills_a_macs_screen(monkeypatch, rect, covers):
     from jarvis.mac import floating, native
 
     monkeypatch.setattr(native, "on_screen", lambda: [{"rect": rect}])
-    monkeypatch.setattr(native, "screens", lambda: [{"full": (0, 0, 1440, 900)}])
+    monkeypatch.setattr(native, "screens", lambda: [{"full": (0, 0, 1440, 900), "work": (0, 25, 1440, 830)}])
+    monkeypatch.setattr(native, "full_screen", lambda: False)
+    assert floating.something_fills_the_screen() is covers
+    monkeypatch.setattr(native, "screens", lambda: [{"full": (0, 0, 1440, 900), "work": (0, 0, 1440, 900)}])  # the menu bar and the Dock hide themselves
+    assert not floating.something_fills_the_screen(), "only a window made as large as it goes"
+    monkeypatch.setattr(native, "full_screen", lambda: True)
     assert floating.something_fills_the_screen() is covers
 
 
@@ -371,3 +376,122 @@ def test_asked_to_show_himself_after_his_app_was_closed_he_opens_it_again(tmp_pa
     w.told({"app": True, "full": True})
     w.told({"app": False})
     assert w.move("front") and opened == [["open", "-a", str(Path("/Applications/Jarvis.app"))]]
+
+
+def test_start_in_top_bar_is_silent_and_never_opens_a_browser(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(own.subprocess, "run", lambda c, **k: ran.append(c) or types.SimpleNamespace(returncode=0))
+    h = Hud(types.SimpleNamespace(raw={"hud": {"start_in": "top_bar"}}), port=0)
+    h.window.app = lambda: Path("/A/Jarvis.app")
+    h.window.folder = tmp_path / "window"
+    try:
+        h.start()
+        assert ran == [["open", "-g", "-a", str(h.window.app())]]
+        assert json.loads((tmp_path / "app_window.json").read_text())["quiet"]
+        assert not h.claim_entrance() and not h.bus.entrance
+        h.window.app = lambda: None
+        assert not h.window.quiet() and len(ran) == 1
+    finally:
+        h.stop()
+
+
+def test_no_mac_windows_is_minimised(monkeypatch):
+    from jarvis.mac import floating
+    monkeypatch.setattr("jarvis.mac.screen.hud_windows", lambda: [])
+    assert floating.hud_minimised()
+
+
+def test_two_menu_streams_are_not_open_windows(monkeypatch):
+    import urllib.error
+    from jarvis.hud import bar
+
+    monkeypatch.setattr(bar, "locked", lambda: False)
+    h = Hud(types.SimpleNamespace(raw={}), port=0)
+    h.window.covered = lambda: False
+    h.window.app = lambda: None
+    guard = types.SimpleNamespace(guarding=False)
+    a = types.SimpleNamespace(pending=None, awaiting=lambda: bool(a.pending))
+    h.brain = types.SimpleNamespace(guard=guard, actions=a)
+    h.today = lambda: []
+    h.needs = lambda: {"items": [1, 2]}
+    h.bus.publish("mic", mode="wake")
+    h.bus.publish("heard", text="your chemistry quiz")
+    for i in range(4):
+        h.bus.publish("reply", text=f"Answer {i}")
+    def get(stream):
+        while line := stream.readline():
+            if line.strip():
+                return json.loads(line)
+        pytest.fail("the stream ended")
+    url = h.start(open_window=False) + "api/bar"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(url, headers={"Origin": "https://other.example"}))
+        assert e.value.code == 403
+        with urllib.request.urlopen(url, timeout=4) as one, urllib.request.urlopen(url, timeout=4) as two:
+            initial = get(one)
+            assert get(two) == initial and not h.bus.watched()
+            assert initial["state"] == "Listening for his name" and initial["needs"] == 2
+            assert initial["answers"] == ["Answer 3", "Answer 2", "Answer 1"]
+            h.bus.publish("state", state="thinking")
+            assert get(one)["state"] == "Working on: your chemistry quiz" and get(two)["ring"] == "work"
+            h.bus.mute("mic", True)
+            assert get(one)["mic"]
+            a.pending = types.SimpleNamespace(parked=False)
+            h.bus.publish("state", state="idle")
+            assert get(one)["ask"]
+            guard.guarding = True
+            h.bus.publish("state", state="listening")
+            private = get(one)
+            assert "menu" not in private and "Answer" not in str(private)
+            guard.guarding = False
+            h.bus.share = object()
+            assert "menu" not in h.bar.scene()
+            h.bus.share = None
+            h.window.covered = lambda: True
+            assert "answers" not in h.bar.scene()
+            h.bus.publish("state", state="offline")
+            assert get(one)["returning"]
+            h.bus.publish("state", state="offline", goodbye=True)
+            assert not get(one)["returning"]
+    finally:
+        h.stop()
+
+
+def test_no_tools_is_said_once(tmp_path, monkeypatch):
+    said = []
+    monkeypatch.setattr(app_icon, "sys", types.SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(app_icon, "install", lambda **k: [])
+    monkeypatch.setattr(app_icon, "mac_app", lambda: None)
+    monkeypatch.setattr(app_icon.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=1))
+    app_icon.refresh(tmp_path, said.append)
+    app_icon.refresh(tmp_path, said.append)
+    assert len(said) == 1 and "command line tools" in said[0]
+
+
+def test_drawing_the_dot_never_expires_a_draft():
+    from jarvis.hud.bar import waiting
+    draft = types.SimpleNamespace(parked=False, expires=time.time() - 10)
+    runner = types.SimpleNamespace(pending=draft, awaiting=lambda: pytest.fail("drawing could discard a draft"))
+    brain = types.SimpleNamespace(actions=runner)
+    assert waiting(brain) is None and runner.pending is draft
+    draft.expires += 60
+    assert waiting(brain) is draft
+    draft.parked = True
+    assert waiting(brain) is None
+
+
+def test_menu_answers_keep_their_place_when_another_arrives(monkeypatch):
+    from jarvis.hud import bar
+    monkeypatch.setattr(bar, "IS_MAC", True)
+    monkeypatch.setattr(bar, "locked", lambda: False)
+    h = Hud(types.SimpleNamespace(raw={}), port=0)
+    h.window.covered = lambda: False
+    h.bus.publish("reply", text="A line\nwith a break")
+    before = h.bar.scene()
+    h.bus.publish("reply", text="One more")
+    later = h.bar.scene()
+    assert later["answers"] == ["One more", "A line with a break"]
+    assert before["numbers"][0] == later["numbers"][1] == h.bus.log[0]["reply_number"] != later["numbers"][0]
+    monkeypatch.setattr(bar, "locked", lambda: True)
+    assert "answers" not in h.bar.scene()

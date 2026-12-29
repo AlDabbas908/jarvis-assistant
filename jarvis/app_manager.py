@@ -16,7 +16,7 @@ from .actions.runner import plain
 from .actions.yes_no import confirm_reply
 from . import app_running
 from .app_catalogue import ALIASES, App, Catalogue, norm
-from .app_running import OPEN, UNKNOWN
+from .app_running import OPEN, SHUT, UNKNOWN
 from .app_installer import DONE, FAILED, RESTART, STOPPED, THERE, Installer, Result, Update
 from .commands import ANOTHER_STEP
 from .mac import IS_MAC

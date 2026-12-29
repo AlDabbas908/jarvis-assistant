@@ -299,7 +299,9 @@ class Maker(Background):
                 return [], [], f"I haven't any research to work from, {self.user}."
             return [], [_as_text(last)], None
         if _THESE.fullmatch(src) or _SAID.fullmatch(src):
-            picked = [str(p) for p in self.selected()] if here else []
+            from .given_files import shared_file
+
+            picked = [str(shared)] if (shared := shared_file.get()) else [str(p) for p in self.selected()] if here else []
             if picked and not re.match(r"(?:what|your)\b", src, re.I):
                 return picked, [], None
             just = self.files.just_found() if self.files and not re.match(r"(?:what|your|these|those)\b", src, re.I) else None

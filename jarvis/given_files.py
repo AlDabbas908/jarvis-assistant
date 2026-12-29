@@ -3,9 +3,15 @@ from (vault_maker.py, maker.py)."""
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from pathlib import Path
 
 from .files import _PLACES, usual_folders, words_in
+
+# Only the phone turn that brought it (and its answer worker) may use this selection.
+shared_file: ContextVar[Path | None] = ContextVar("shared_file", default=None)
+
+shared_check = ContextVar("shared_check", default=None)  # the page and file must still be the ones that asked
 
 _THIS = re.compile(r"(?:(?:this|these|that|those|the) )?(?:(?:selected|highlighted|open) )?(?:files?|folders?|documents?|pdfs?|notes|slides?|presentations?|ones?)?(?: (?:here|(?:that )?i(?:'ve| have)? (?:selected|highlighted|got open)))?|what i(?:'ve| have) (?:selected|highlighted)", re.I)
 _FOLDER = re.compile(r"(?:(?:the |a )?folder (?:called|named) (?P<x>.+?)|(?:my |the )?(?P<y>.+?) folder)(?: (?:in|on|from|inside) (?:my |the )?(?P<at>[\w ]+?)(?: folder)?)?", re.I)
@@ -26,7 +32,15 @@ def find(src: str, here: bool, *, files, selected, user: str, now, kinds, again,
         gone = [p for p in paths if not p.exists()]
         return (paths, None) if not gone else ([], f"There's nothing at {gone[0]}, {user}.")
     if _THIS.fullmatch(said):
-        paths = [Path(p) for p in selected()] if here else []
+        from .quick_ask import current
+
+        if shared := shared_file.get():
+            return [shared], None
+        if request := current.get():
+            kind, found = request.look()
+            paths = [Path(p) for p in found] if here and kind == "files" else []
+        else:
+            paths = [Path(p) for p in selected()] if here else []
         return paths, None if paths else f"Select the files or their folder in its window first, {user}, then ask me again."
     place = re.fullmatch(rf"(?:my |the )?(?P<at>{'|'.join(_PLACES)})(?: folder)?", said, re.I)
     if place:

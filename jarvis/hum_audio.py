@@ -15,7 +15,7 @@ from .shush import hisses
 FORMATS = {".wav": "wav", ".mp3": "mp3", ".m4a": "mov", ".aac": "aac", ".ogg": "ogg", ".opus": "ogg", ".flac": "flac", ".aiff": "aiff"}
 
 
-def read_file(path):
+def read_file(path, limit=LIMIT):
     import av
 
     chunks, count = [], 0
@@ -25,11 +25,11 @@ def read_file(path):
             for piece in mono.resample(frame):
                 chunks.append(piece.to_ndarray().ravel())
                 count += piece.samples
-            if count >= RATE*LIMIT:
+            if count >= RATE*limit:
                 break
         else:
             chunks.extend(p.to_ndarray().ravel() for p in mono.resample(None))
-    return np.concatenate(chunks)[:RATE*LIMIT] if chunks else np.empty(0, np.float32)
+    return np.concatenate(chunks)[:RATE*limit] if chunks else np.empty(0, np.float32)
 
 
 class StopSound:

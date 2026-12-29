@@ -240,3 +240,32 @@ def test_display_updates_and_only_accepts_ids_from_its_own_page(research):
             assert not post(good)["ok"] and not research.jobs and hud.requests.empty()
     finally:
         hud.stop()
+
+
+def test_a_longer_job_shows_its_steps_and_what_it_is_doing(tmp_path):
+    from jarvis.errands import Errands
+
+    e = Errands(None, None, SimpleNamespace(), folder=tmp_path, path=tmp_path / "e.json", now=lambda: NOW)
+    e.jobs = [dict(state="running", title="Omar's citations", asked=ago(90), began=ago(60), questions=[], _now=[{"at": "11:58", "what": "Reading a"}, {"at": "11:59", "what": "Reading b"}],
+                   parts=[{"what": "Get the file", "state": "done"}, {"what": "Check each source", "state": "doing"}])]
+    row = Helpers(SimpleNamespace(errands=e)).snapshot()[0]
+    assert row["title"] == "Omar's citations" and row["plan"] == [{"what": "Get the file", "state": "done"}, {"what": "Check each source", "state": "doing"}]
+    assert [n["what"] for n in row["now"]] == ["Reading b", "Reading a"]
+    e.jobs[0]["state"] = "paused"
+    assert Helpers(SimpleNamespace(errands=e)).snapshot()[0]["now"] == []
+
+
+def test_a_finished_job_stays_with_what_it_made(tmp_path):
+    from jarvis.errands import Errands
+
+    opened = []
+    e = Errands(None, None, SimpleNamespace(), folder=tmp_path, path=tmp_path / "e.json", now=lambda: NOW, opener=opened.append)
+    (tmp_path / "report.docx").write_text("x")
+    e.jobs = [dict(state="done", title="Omar's citations", asked=ago(90), began=ago(80), ended=ago(60), questions=[], say="Two were wrong.", files=[str(tmp_path / "report.docx")], parts=[{"what": "Get the file", "state": "done"}])]
+    h = Helpers(SimpleNamespace(errands=e))
+    row = h.snapshot()[0]
+    assert (row["state"], row["said"], row["files"]) == ("done", "Two were wrong.", ["report.docx"]) and row["left"] > 100
+    assert h.open(row["id"], 0) and opened == [str(tmp_path / "report.docx")]
+    assert not h.open(row["id"], 1) and not h.open("0" * 32, 0) and not h.open(row["id"], -1)
+    e.jobs[0]["ended"] = ago(3600)
+    assert h.snapshot() == []

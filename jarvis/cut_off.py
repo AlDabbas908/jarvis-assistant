@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -25,6 +26,8 @@ LONG = 90                 # characters of a request that are said again
 LOOK_EVERY = 3
 # Not every message waits for a yes, and one asked for in the same breath may have gone too: none of these is offered again.
 _SENDS = re.compile(r"\b(?:send|sends|sending|reply|replies|forward|message|text|tell|ask|let|say|write|submit|hand|turn in|post|share|invite|buy|order|book|pay|call|delete|move)\b(?! (?:me|us)\b)", re.I)
+# "Tell me" can be answered again. "Buy me" and "send me" may already have taken effect.
+_MAY_HAVE_ACTED = re.compile(r"\b(?:buy|purchase|order|book|pay|send|forward|mail|e-?mail|message|text|post|share|invite|submit|delete|remove|move)\b", re.I)
 
 _ASKED = re.compile(r"(?:did you (?:just )?(?:crash|restart|die|stop working|shut down|go down|close)(?: just now| again| by yourself| on me)*|have you (?:just )?(?:crashed|restarted)(?: again)?|"
                     r"why did you (?:just )?(?:crash|restart|die|disappear|stop working|shut down|go down|close)(?: just now| again| by yourself| on me)*|"
@@ -44,7 +47,12 @@ class Doing:
             self._write()
         self.fell = self._read(fell_file)   # {"at", "code", "times", "stayed"}
         if fell_file:
-            fell_file.unlink(missing_ok=True)
+            try:
+                fell_file.unlink(missing_ok=True)
+            except PermissionError as e:
+                if getattr(e, "winerror", None) not in (5, 32):
+                    raise
+                # Windows can still have the note open. Losing the next start would be worse than saying it twice.
         if self.now() - float(self.fell.get("at") or 0) > TOO_OLD:
             self.fell = {}
         _all.append(self)
@@ -55,14 +63,29 @@ class Doing:
             d = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
             if not isinstance(d, dict):
                 return {}
-            if "code" in d or "stayed" in d:
+            if sys.platform == "win32" and path != self.path:
+                # Only the supervisor's numeric exit record belongs in the log.
+                if not (type(d.get("code")) is int and type(d.get("times")) is int and d["times"] > 0
+                        and type(d.get("stayed")) is bool and type(d.get("at")) in (int, float)
+                        and 0 <= self.now() - d["at"] < TOO_OLD):
+                    return {}
+                return {k: d[k] for k in ("at", "times", "code", "stayed")}
+            if sys.platform != "win32" and ("code" in d or "stayed" in d):
                 return d
             # He may have been cut off again before he could tell of the last time.
             d = d if d.get("now") or d.get("going") else d.get("before") or {}
+            if sys.platform == "win32":
+                was, going = d.get("now"), d.get("going", [])
+                if was is not None and not (isinstance(was, dict) and isinstance(was.get("text"), str)
+                                            and isinstance(was.get("source"), str) and type(was.get("sending")) is bool
+                                            and type(was.get("sends")) is bool):
+                    return {}
+                if not isinstance(going, list) or not all(isinstance(g, str) for g in going):
+                    return {}
             at = float(d.get("at") or 0)
             fresh = 0 <= self.now() - at < TOO_OLD
             return {k: d[k] for k in ("at", "now", "going") if d.get(k)} if fresh and (d.get("now") or d.get("going")) else {}
-        except (OSError, ValueError, TypeError, AttributeError) as e:
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError) as e:
             print(f"[cut off] {path.name} couldn't be read: {e.__class__.__name__}")
             return {}
 
@@ -121,6 +144,8 @@ class Doing:
     def again(self) -> str | None:
         """The request that "try again" may ask once more."""
         was = self.before.get("now") or {}
+        if sys.platform == "win32" and _MAY_HAVE_ACTED.search(was.get("text") or ""):
+            return None
         return was.get("text") or None if not was.get("sending") and not was.get("sends") and was.get("source") in ("voice", "typed") else None
 
     def tell(self, user: str = "sir") -> str:

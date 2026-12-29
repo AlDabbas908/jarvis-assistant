@@ -17,12 +17,14 @@ def hud_minimised() -> bool:
         windows = hud_windows()
     except ActionError:  # not allowed to look at other apps' windows
         return False
-    return bool(windows) and all(native.get(window, "AXMinimized") for window, _ in windows)
+    return all(native.get(window, "AXMinimized") for window, _ in windows)
 
 
 def something_fills_the_screen() -> bool:
     front = next(iter(native.on_screen()), None)
-    return bool(front and any(_covers(front["rect"], s["full"]) for s in native.screens()))
+    over = [s for s in native.screens() if front and _covers(front["rect"], s["full"])]
+    # Where the menu bar and the Dock hide themselves, an ordinary window made as large as it goes covers it all too.
+    return bool(over) and (any(s.get("work") != s["full"] for s in over) or native.full_screen())
 
 
 def _covers(window, screen) -> bool:

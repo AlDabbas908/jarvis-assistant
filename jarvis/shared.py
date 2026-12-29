@@ -313,9 +313,31 @@ class TrackerList(Part):
         self.it.take_in(changes)
 
 
+class RunOutDates(Part):
+    """When the user's passport, warranties and forms run out (run_out.py)."""
+    name = "run_out"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
 class TeamWork(Part):
     """Who does what in the user's group projects (group_projects.py)."""
     name = "group_projects"
+
+    def read(self):
+        return self.it.shareable()
+
+    def write(self, changes):
+        self.it.take_in(changes)
+
+
+class SharedBills(Part):
+    """Who owes whom between the user and their friends (bills.py). Each bill is a thing of its own, so what is noted on both computers adds up."""
+    name = "bills"
 
     def read(self):
         return self.it.shareable()

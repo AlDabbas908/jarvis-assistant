@@ -344,7 +344,10 @@ def send_clip(runner, clip: Clip, who: str, app: str, small, playing, *, confirm
         ask = f"Shall I put {clip.called} in your Discord chat with {who}? You'll press Enter to send it."
         if in_game:
             ask = "Discord has to come to the front for that, so you'd leave your game. " + (ask if confirm_discord else "Shall I?")
-        return runner._ask(ask, go, about=what)
+        question = runner._ask(ask, go, about=what)
+        if hasattr(clip, "protect"):
+            clip.protect(runner)
+        return question
     return go()
 
 
@@ -356,6 +359,12 @@ class _Sender(Messages):
         super().__init__(through.runner, through.contacts, through.whatsapp and _WhatsApp(through.whatsapp, small),
                          through.discord and _Discord(through.discord, small), through.default)
         self.through, self.clip = through, clip
+
+    def _ask(self, *args, **kwargs):
+        reply = super()._ask(*args, **kwargs)
+        if self.runner.pending.leaving and hasattr(self.clip, "protect"):
+            self.clip.protect(self.runner)
+        return reply
 
     def quoted(self, text: str) -> str:
         return f"{text}."

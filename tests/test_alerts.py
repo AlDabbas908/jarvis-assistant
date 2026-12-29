@@ -444,3 +444,29 @@ def test_a_full_disk_loses_nobody_already_watched_for(tmp_path, monkeypatch):
         c.save(Person("Omar Khalil", "962791234567"))
     assert Alerts(None, chat).people == a.people and MailAlerts(None, mail).people == m.people and HeadsUp(path=soon).said == h.said
     assert [p.name for p in Contacts(people).all()] == ["Sara Haddad"]
+
+
+def test_something_new_to_wait_for_is_looked_for_at_once_after_whatsapp_failed(tmp_path):
+    import threading
+
+    r, app, a = picker(tmp_path, chat("Omar", "Hi"))
+    want(r, "Omar")
+    looks, twice = [], threading.Event()
+
+    def watch(tell, stop):
+        looks.append(1)
+        if len(looks) == 2:
+            twice.set()
+        raise RuntimeError("offline")
+    app.watch = watch
+    t = threading.Thread(target=a._watch, daemon=True)
+    t.start()
+    try:
+        assert not twice.wait(0.4) and len(looks) == 1
+        a._wake.set()
+        assert twice.wait(5)
+    finally:
+        a._stop.set()
+        a._wake.set()
+        t.join(5)
+    assert not t.is_alive()

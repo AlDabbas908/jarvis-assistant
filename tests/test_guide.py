@@ -415,3 +415,10 @@ def test_over_http(jarvis):
         assert hud.stage.topic == "music" and "guide" in hud.stage.open
     finally:
         hud.stop()
+
+
+def test_a_web_page_watch_is_not_an_app_trigger(everything):
+    assert everything.actions.pc._app("Word")["Name"] == "Word"
+    assert everything.actions.pc._app("the door") is None
+    entry = understood(everything, "Tell me when this page says registration is open")
+    assert entry["local"] == "page_watch" and "page_watch" in shown_by(entry)

@@ -118,7 +118,9 @@ def _hosting(pid: int) -> bool:
 
 
 def own_window(w: dict) -> bool:
-    """The Terminal window with Jarvis in it."""
+    """Jarvis.app, its non-activating panel and the Terminal window with Jarvis in it."""
+    if w.get("app") == "Jarvis" or w.get("title") == "Jarvis Quick Ask":
+        return True
     return "jarvis" in (w["title"] or "jarvis").lower() and _hosting(w["pid"])
 
 
@@ -263,9 +265,13 @@ class MacPC(WindowsPC):
 
     # ---------- keyboard ----------
     def type_text(self, text: str):
+        from ..quick_ask import keys_back
+        keys_back()
         native.type_text(text)
 
     def press(self, combo: str):
+        from ..quick_ask import keys_back
+        keys_back()
         native.press(mac_keys(combo))
 
     def tap(self, key: str, times: int = 1):

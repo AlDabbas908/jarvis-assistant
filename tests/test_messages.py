@@ -29,6 +29,7 @@ class FakeWhatsApp:
     def __init__(self, *results, people=(), linked=True):
         self.results, self.sent, self.links, self.readied = list(results), [], 0, 0
         self.people, self.linked, self.searched = list(people), linked, []
+        self.has = []
         self.chats, self.messages, self.opened = [], [], []  # for reading: the list, what is in a chat, and those opened
 
     def find(self, queries, fits):
@@ -75,6 +76,23 @@ class FakeWhatsApp:
         if isinstance(got, Exception):
             raise got
         self.sent.append((phone, text))
+        return got
+
+    def send_file(self, phone, file):
+        return self.send(phone, Path(file))
+
+    def send_file_to(self, name, file):
+        return self.send_to(name, Path(file))
+
+    def files(self, row, words, folder):
+        """self.has: the names in the chat. One called broken doesn't come."""
+        self.opened.append(row["name"])
+        got = []
+        for name in (n for n in self.has if words.lower() in n.lower()):
+            folder.mkdir(parents=True, exist_ok=True)
+            if "broken" not in name:
+                (folder / name).write_text("inside")
+            got.append(({"id": name, "mine": False, "who": "Omar", "at": "5:41 PM", "file": name}, None if "broken" in name else folder / name))
         return got
 
     def link(self):
@@ -755,3 +773,79 @@ def test_an_ambiguous_saved_number_is_not_looked_up_as_a_name(tmp_path):
 
 def test_user_label_embedded_in_a_group_name_is_not_a_recipient():
     assert parse_person("Mira, Usuario, mira_demo, Group DM, 4 members") is None
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_full_then_first_name_on_one_complete_page(tmp_path, site, monkeypatch):
+    from jarvis.messages import named
+    w = browser(tmp_path, f"{site[0]}/news")
+    w.check()
+    called, search = [], w._search
+
+    def count(page, query):
+        called.append(query)
+        return search(page, query)
+
+    monkeypatch.setattr(w, "_search", count)
+    assert w.find(["Omar Nasser", "Omar"], named) == (1, ["Omar"])
+    assert called == ["Omar"]
+    assert w.find(["Abbas old", "Abbas"], named) == (0, ["Abbas old"])
+    assert called == ["Omar", "Abbas"] and not site[1]
+    w.chrome._kept.page.eval("document.querySelector('#pane-side').style.cssText='height:35px;overflow:auto'")
+    assert w.find(["Abbas old", "Abbas"], named) == (0, ["Abbas old"])
+    assert called[-2:] == ["Abbas", "Abbas old"] and not site[1]
+
+
+@pytest.mark.parametrize("people", [[], ["Lina Dar", "Lina Dar"]])
+def test_errand_needs_one_distinct_whatsapp_contact(tmp_path, people):
+    r = make(tmp_path, whatsapp=FakeWhatsApp(people=people))
+    with pytest.raises(ActionError, match="number"):
+        r.messages.whose("Lina Dar")
+    assert not r.messages.whatsapp.sent
+
+
+@pytest.mark.parametrize("old,focused", [("Nowhere", True), ("Now here", False)])
+def test_whatsapp_does_not_send_previous_wording_or_press_enter_elsewhere(old, focused):
+    from types import SimpleNamespace
+    from jarvis.whatsapp import WhatsApp
+    state = dict(box=old, flat="Nowhere", messages=[], focused=focused)
+    page = SimpleNamespace(eval=lambda code: state, call=lambda *a, **k: pytest.fail("no keys"))
+    with pytest.raises(ChromeError):
+        WhatsApp(None, sleep=lambda s: None)._enter(page, "Now here", state)
+
+
+@pytest.mark.parametrize("right,group", [(False, False), (True, True)])
+def test_whatsapp_rechecks_the_recipient_after_waiting(right, group):
+    from types import SimpleNamespace
+    from jarvis.whatsapp import OPEN, WhatsApp
+
+    state = dict(box="On my way", flat="Onmyway", focused=True, messages=[])
+    page = SimpleNamespace(eval=lambda code: dict(right=right, group=group) if code.startswith(OPEN) else state,
+                           call=lambda *a, **k: pytest.fail("no keys"))
+    with pytest.raises(ChromeError, match="chat changed"):
+        WhatsApp(None, sleep=lambda s: None)._enter(page, state["box"], state, "Lina Dar")
+
+
+@pytest.mark.parametrize("heading,numbers,group", [("+962 79 555 0124", [], False), ("Lina", ["962795550124"], False),
+                                                   ("Lina", [], True), ("", [], False)])
+def test_whatsapp_number_link_rejects_a_different_chat(heading, numbers, group):
+    from types import SimpleNamespace
+
+    page = SimpleNamespace(eval=lambda code: dict(heading=heading, numbers=numbers, group=group))
+    with pytest.raises(ChromeError, match="verify"):
+        WhatsApp._number_chat(page, "962795550123")
+
+
+def test_whatsapp_saved_number_still_checks_the_heading_after_waiting(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from jarvis.whatsapp import OPEN
+
+    seen = iter([dict(heading="Lina Dar", numbers=[], group=False), dict(right=False, group=False)])
+    state = dict(box="At the park", flat="Atthepark", focused=True, messages=[], linked=True, nobody=False)
+    page = SimpleNamespace(go=lambda url: None, eval=lambda code: next(seen) if code.startswith(OPEN) else state,
+                           call=lambda *a, **k: pytest.fail("no keys"))
+    app = WhatsApp(None, sleep=lambda s: None)
+    monkeypatch.setattr(app, "_page", lambda: nullcontext(page))
+    with pytest.raises(ChromeError, match="chat changed"):
+        app.send("962795550123", state["box"])

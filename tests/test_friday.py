@@ -143,6 +143,7 @@ def test_talk_of_the_day_that_woke_her_is_dropped():
     c = make("friday")
     assert c.overheard("Friday, we have a test") and c.overheard("Friday the shops are closed")
     assert c.overheard("Friday, I'm at my cousin's")
+    assert c.overheard("Friday, my passport expires") and not c.overheard("Friday, my passport expires on 14 March 2031")
     assert not any(c.overheard(t) for t in ("Friday, I'm sharing my screen", "Friday, I'm done sharing", "Friday, open Spotify", "Friday what's the time", "Hey Friday", "Jarvis, open Spotify", "Friday, switch to Jarvis"))
 
 

@@ -1,5 +1,5 @@
 """Makes the iPhone shortcuts that call Jarvis: with one press (jarvis/phone_button.py), through Siri in the car (jarvis/phone_car.py),
-and on an Apple Watch (jarvis/phone_watch.py).
+on an Apple Watch (jarvis/phone_watch.py), and from the share sheet (jarvis/phone_share.py).
 
 An iPhone only takes a shortcut that Apple's own tool has signed, which runs on a Mac:
 
@@ -11,6 +11,12 @@ An iPhone only takes a shortcut that Apple's own tool has signed, which runs on 
 
     python tools/make_shortcut.py watch Jarvis-watch-unsigned.shortcut
     shortcuts sign --mode anyone --input Jarvis-watch-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-watch.shortcut
+
+    python tools/make_shortcut.py share Jarvis-share-unsigned.shortcut
+    shortcuts sign --mode anyone --input Jarvis-share-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-share.shortcut
+
+    python tools/make_shortcut.py places Jarvis-places-unsigned.shortcut
+    shortcuts sign --mode anyone --input Jarvis-places-unsigned.shortcut --output jarvis/hud/static/phone/jarvis-places.shortcut
 
 It holds nothing private: the address and the key are asked for when it is added to the phone."""
 import plistlib
@@ -167,6 +173,63 @@ def build_watch() -> dict:
     return whole("Ask Jarvis", "Watch")
 
 
+def build_share() -> dict:
+    """A separate import and key. Upload the item itself as File, with only small, single-line headers."""
+    at, who = begin()
+    block("repeat.each", 1, 0, WFInput=only({"Type": "ExtensionInput"}))
+    item = kept("Repeat Item")
+    ask = do("ask", "Provided Input", WFAskActionPrompt="What shall I do with it?", WFInputType="Text")
+    keep("Item", item)
+    keep("Kind", do("getitemtype", "Type", WFInput=only(item)))
+    # A URL is the address as text. Don't ask Shortcuts to download it as a file.
+    for group, kind in enumerate(("URL", "Text", "Rich Text"), 2):
+        when_it_is(group, "Kind", kind)
+        keep("Item", do("gettext", "Text", WFTextActionText=text(item)))
+        end(group)
+    body = kept("Item")
+    name, ext = [do("properties.files", prop, WFInput=only(body), WFContentItemPropertyName=prop) for prop in ("Name", "File Extension")]
+
+    def encoded(part):
+        return text(do("base64encode", "Base64 Encoded", WFInput=only(part), WFEncodeMode="Encode", WFBase64LineBreakMode="None"))
+
+    headers = table(**who, **{"X-Jarvis-Name": encoded(name), "X-Jarvis-Extension": encoded(ext), "X-Jarvis-Ask": encoded(ask),
+                             "X-Jarvis-Kind": encoded(kept("Kind"))})
+    got = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/share"), WFHTTPMethod="POST", ShowHeaders=True,
+             WFHTTPHeaders=headers, WFHTTPBodyType="File", WFRequestVariable=only(body))
+    got = do("detect.dictionary", "Dictionary", WFInput=only(got))
+    do("showresult", Text=text(value("say", got)))
+    block("repeat.each", 1, 2)
+    out = whole("Send to Jarvis", "ActionExtension")
+    out["WFWorkflowHasShortcutInputVariables"] = True
+    out["WFWorkflowInputContentItemClasses"] = ["WFGenericFileContentItem", "WFURLContentItem", "WFStringContentItem",
+                                                 "WFRichTextContentItem", "WFImageContentItem", "WFAVAssetContentItem", "WFPDFContentItem"]
+    return out
+
+def build_places() -> dict:
+    """Run Shortcut takes a Text action as input. Only constants can reach the network."""
+    at, who = begin()
+    keep("Input", {"Type": "ExtensionInput"})
+    for group, word in enumerate(("home", "school", "left home", "car"), 1):
+        when_it_is(group, "Input", word)
+        keep("Place", do("gettext", "Text", WFTextActionText=word))
+        end(group)
+    when(5, kept("Place"), True)
+    got = do("downloadurl", "Contents of URL", WFURL=text(at, "/api/place"), WFHTTPMethod="POST", ShowHeaders=True,
+             WFHTTPHeaders=table(**who), WFHTTPBodyType="JSON", WFJSONValues=table(place=text(kept("Place"))))
+    got = do("detect.dictionary", "Dictionary", WFInput=only(got))
+    note = value("note", got)
+    when(6, note, True)
+    do("notification", WFNotificationActionBody=text(note), WFNotificationActionSound=False)
+    end(6)
+    said = value("say", got)
+    when(7, said, True)
+    do("speaktext", WFText=text(said), WFSpeakTextWait=True)
+    end(7)
+    end(5)
+    return {**whole("Tell Jarvis where I am"), "WFWorkflowInputContentItemClasses": ["WFStringContentItem"],
+            "WFWorkflowHasShortcutInputVariables": True}
+
+
 if __name__ == "__main__":
     with open(sys.argv[-1], "wb") as f:
-        plistlib.dump({"car": build_car, "watch": build_watch}.get(sys.argv[1], build)(), f, fmt=plistlib.FMT_BINARY)
+        plistlib.dump({"car": build_car, "watch": build_watch, "share": build_share, "places": build_places}.get(sys.argv[1], build)(), f, fmt=plistlib.FMT_BINARY)

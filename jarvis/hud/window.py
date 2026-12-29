@@ -74,6 +74,16 @@ class AppWindow:
             return True
         return self._start()
 
+    def raise_app(self):
+        return bool((app := self.app()) and subprocess.run(["open", "-a", str(app)], capture_output=True).returncode == 0)
+
+    def quiet(self):
+        """Leave his window entirely out of sight. Never fall back to a browser for a menu."""
+        if app := self.app():
+            self.tell_app(quiet=True)
+            return subprocess.run(["open", "-g", "-a", str(app)], capture_output=True).returncode == 0
+        return False
+
     def _start(self, quietly: bool = False) -> bool:
         for exe in self.browsers():
             try:
@@ -244,7 +254,7 @@ class AppWindow:
             app = self.app()
             if app:
                 self.tell_app()
-                return subprocess.run(["open", "-a", str(app)], capture_output=True).returncode == 0
+                return self.raise_app()
         elif what in ("front", "restore") and self.url and self.app() and not self.mine():  # his app has been closed
             return self.open(self.url)
         return hud_window(what)

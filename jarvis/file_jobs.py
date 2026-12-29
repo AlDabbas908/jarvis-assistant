@@ -329,6 +329,10 @@ class FileJobs:
 
     def _selected(self) -> list[str]:
         """What is selected in the folder in front."""
+        from .given_files import shared_file
+
+        if shared := shared_file.get():
+            return [str(shared)]
         try:
             w = self.in_front._window() if self.in_front else None
             return self.in_front._selected(w) if w is not None and w.exe.lower() in FOLDERS else []
@@ -377,7 +381,12 @@ class FileJobs:
             return str(e)
 
     def _these(self, what: str) -> list[Path]:
-        just = self.files.just_found() if self.files else None
+        from .given_files import shared_file
+        from .quick_ask import current
+
+        if shared := shared_file.get():
+            return self._of_kind([shared], what)
+        just = self.files.just_found() if self.files and not current.get() else None
         if just and not just.folder and _IT.fullmatch(what) and os.path.exists(just.path):
             return [Path(just.path)]
         kind, paths = self.in_front.look() if self.in_front else ("", None)

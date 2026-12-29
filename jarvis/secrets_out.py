@@ -29,6 +29,11 @@ _STRAIGHT_ON = re.compile(rf"(?P<keep>\b{_SECRET} )(?=[^\s]*\d)(?P<it>[^\s\"â€œâ
 _CODE_FIRST = re.compile(rf"\b(?P<it>(?:[A-Z]-)?\d(?:[ -]?\d){{3,7}})(?P<keep> is (?:your|the|my) (?:[\w-]+ ){{0,4}}?(?:code|pin|otp|{_SECRET})\b)", re.I)
 
 
+# The number of a passport or another document: "my passport number is ...", "passport no. ...".
+_PAPER = re.compile(r"(?P<keep>\b(?:passport|visa|residence permit|permit|iqama|(?:national |identity )?id(?: card)?|identity card|driv(?:ing|er'?s) licen[cs]e|licen[cs]e|document|policy)"
+                    r"(?:,? (?:(?:with |its |the )*(?:document )?(?:numbers?|no\b\.?|#)(?:'s| is)?:?))? ?)(?P<it>(?! ?\d{4}-\d\d?-\d\d?\b| ?\d\d?-\d\d?-\d{2,4}\b)(?=(?:[A-Z]{0,3}[ -]?\d){6})[A-Z]{0,3}[ -]?\d[\dA-Z]*(?:[ -]\d[\dA-Z]*)*)\b", re.I)
+
+
 def _luhn(digits: str) -> bool:
     total = 0
     for i, d in enumerate(reversed(digits)):
@@ -66,5 +71,6 @@ def without_secrets(text: str) -> str:
     text = _STRAIGHT_ON.sub(lambda m: f"{m['keep']}{GONE}", text)
     text = _CODE_FIRST.sub(lambda m: f"{GONE}{m['keep']}", text)
     text = _CODE.sub(lambda m: f"{m['keep']}{GONE}", text)
+    text = _PAPER.sub(lambda m: f"{m['keep']}{GONE}", text)
     text = _IBAN.sub(_an_iban, text)
     return _CARD.sub(_a_card, text)

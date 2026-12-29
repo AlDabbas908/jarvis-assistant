@@ -3,12 +3,6 @@
    runs in, he turns faster while he thinks, and he reaches towards whatever he is working on.
    Everything on the screen comes out of him and goes back into him. */
 
-const TONES = {  // dim, body, bright
-  gold: [[255, 96, 14], [255, 164, 44], [255, 236, 190]], ice: [[16, 104, 196], [84, 190, 246], [226, 246, 255]],
-  violet: [[98, 58, 220], [170, 142, 255], [240, 234, 255]], rose: [[214, 44, 92], [255, 134, 160], [255, 232, 238]],
-  white: [[120, 132, 142], [206, 216, 222], [255, 255, 255]], work: [[255, 62, 8], [255, 138, 28], [255, 224, 160]], fail: [[190, 20, 20], [255, 84, 70], [255, 206, 196]],
-  friday: [[112, 34, 196], [240, 108, 186], [255, 234, 224]], edith: [[12, 120, 70], [92, 232, 150], [232, 255, 240]],
-};
 /* A colour of the user's own, "#rrggbb": its three lights. */
 function tint(colour) {
   if (!/^#[0-9a-f]{6}$/.test(colour)) return;

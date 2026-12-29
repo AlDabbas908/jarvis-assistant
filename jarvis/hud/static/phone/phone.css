@@ -64,6 +64,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .steps-for ol { list-style: none; counter-reset: step; margin: 26px 0; padding: 0; display: grid; gap: 26px; }
 .steps-for li { counter-increment: step; position: relative; padding-left: 38px; display: grid; gap: 10px; justify-items: start; }
 .steps-for li::before { content: counter(step); position: absolute; left: 0; color: var(--theme); font-weight: 600; font-size: 22px; line-height: 1.2; }
+#place-word { min-width: 0; width: 100%; padding: 10px 6px; background: #101820; color: inherit; font: inherit; border: 1px solid var(--rule); border-radius: 4px; }
 .steps-for b { font-weight: 600; }
 .steps-for li button, .steps-for a { min-height: 48px; padding: 0 18px; display: grid; place-items: center; background: var(--theme); color: #1a1204; font-weight: 600; text-decoration: none; border-radius: 4px; }
 #setup-list { list-style: none; margin: 22px 0; padding: 0; }
@@ -260,3 +261,13 @@ body:not(.wide) #awake { display: none; }
 #outbox strong { display: block; font-size: 14px; color: var(--theme); }
 #type #outbox button { width: auto; padding: 0 10px; color: var(--theme); }
 #type #outbox button:last-child { color: var(--soft); }
+#lesson { width: min(92vw, 24rem); border: 1px solid var(--rule); border-radius: 20px; background: var(--bg); color: var(--ink); padding: 24px; text-align: center; }
+#lesson::backdrop { background: #04060be8; }
+#lesson h2 { margin: 0 0 16px; color: var(--theme); }
+#lesson input { width: 100%; border-bottom: 1px solid var(--rule); text-align: center; }
+#lesson p, #lesson label { font-size: 16px; margin: 16px 0; color: var(--soft); }
+#lesson-time { font-size: 36px; font-variant-numeric: tabular-nums; }
+#lesson button { border: 1px solid var(--rule); padding: 10px 13px; border-radius: 12px; margin: 3px; }
+#lesson button:disabled { opacity: .5; }
+#lesson #lesson-start { background: var(--theme); color: var(--bg); }
+#lesson-stop { color: var(--fail); }

@@ -64,9 +64,9 @@ def test_what_is_left_is_said_and_listed_until_each_has_been_used(tmp_path):
     try:
         assert p.handle("what's left to set up on my phone") == "No phone is connected yet, sir. Say connect my phone first."
         key = let_in(p)
-        assert state(p, key) == {"show": False, "button": "new", "car": "new", "watch": "new"}
+        assert state(p, key) == {"show": False, "button": "new", "car": "new", "watch": "new", "share": "new", "place": "new", "places": [], "forPlace": ""}
         said = p.handle("What’s still missing on my iPhone?")
-        assert said == "Still to do on your phone, sir: alerts, the one-press button, the car and your watch. Open me on it, and they're listed there."
+        assert said == "Still to do on your phone, sir: alerts, the one-press button, the car, your watch, Send to Jarvis and places. Open me on it, and they're listed there."
         assert state(p, key)["show"] is True
         _, body, _ = ask(p, "POST", "/api/button", {}, **key)
         pressed = {"Authorization": f"Bearer {json.loads(json.loads(body)['paste'])['key']}"}

@@ -269,6 +269,44 @@ def test_calling_off_the_second_leaves_the_first(tmp_path):
     assert wait(e)["state"] == "done"
 
 
+def test_one_that_is_changed_before_the_yes_takes_the_place_of_the_first(tmp_path):
+    c = Claude(table, ok(1, 2, 3))
+    e = errands(tmp_path, c)
+    e.act("start", "rackets")
+    assert e.runner.answer_pending("Yes, but he also wants the weight of each") is None and e.runner.changing
+    e.runner.redoing, e.runner.changing = True, None  # as the brain does before it plans again
+    said = e.act("start", "rackets, with the weight of each")[1]
+    assert len(e.jobs) == 1 and e.jobs[0]["request"].endswith("of each") and "before it" not in said
+    assert "Leave it with me" in e.runner.answer_pending("yes")
+    wait(e)
+    assert len(e.jobs) == 1 and len(e.runner.outlook.sent) == 1
+
+
+def test_a_change_to_something_else_leaves_a_job_that_waits(tmp_path):
+    e = errands(tmp_path, Claude(), RACKETS)
+    e.act("start", "rackets")
+    e.runner._ask("Close Word?", lambda: "")
+    e.runner.answer_pending("Yes, but not Excel")
+    e.runner.redoing = True
+    e.act("start", "shoes")
+    assert len(e.jobs) == 2
+
+
+def test_what_it_is_doing_is_told_as_it_goes_and_not_written_down(tmp_path):
+    seen = []
+
+    class Busy(Claude):
+        def work(self, prompt, *, on_message=None, **kw):
+            on_message({"message": {"content": [{"type": "tool_use", "id": "1", "name": "WebSearch", "input": {"query": "rackets"}}]}})
+            on_message({"message": {"content": "just words"}})
+            return super().work(prompt, on_message=on_message, **kw)
+    e = errands(tmp_path, Busy(all_done, ok(1, 2, 3)), {**RACKETS, "sends": []})
+    e.on_jobs = lambda: seen.append([n["what"] for n in e.jobs[0].get("_now") or []] if e.jobs else [])
+    e.act("start", "rackets")
+    wait(e)
+    assert ["Searching the web for rackets"] in seen and "Searching the web" not in e.path.read_text(encoding="utf-8")
+
+
 def test_a_part_added_while_it_is_checked_is_done_too(tmp_path):
     def adds(t, prompt):
         assert "Added" in e.add("and tell me which is lightest")
@@ -728,3 +766,351 @@ def test_without_the_users_own_words_nothing_goes_unasked(tmp_path):
     e.runner.answer_pending("no")
     wait(e)
     assert not e.runner.outlook.sent and e.jobs[0]["tray"]
+
+
+def test_a_question_can_be_answered_beside_its_light_long_after(tmp_path):
+    from jarvis.helpers import Helpers
+
+    c = Claude(asks, lambda t, p: (t("progress", part=1, state="done"), ANSWER)[1], ok(1, 2, 3))
+    e = quick(tmp_path, c)
+    wait(e, "asking")
+    h = Helpers(SimpleNamespace(errands=e))
+    row = h.snapshot()[0]
+    assert row["state"] == "asking" and row["ask"]["q"] == "Is 95 dinars too much?"
+    long = "Stop at 90.\n" + "He wrote a good deal. " * 200
+    assert not h.answer(row["id"], "another", long) and not h.answer("f" * 32, row["ask"]["id"], long) and not h.answer(row["id"], row["ask"]["id"], "  ")
+    h.visible = False
+    assert not h.answer(row["id"], row["ask"]["id"], long)
+    h.visible = True
+    assert h.answer(row["id"], row["ask"]["id"], long) and not h.answer(row["id"], row["ask"]["id"], "and again")
+    wait(e)
+    assert long.strip() in c.prompts[1]
+
+
+@pytest.mark.parametrize("said", ["hows the thread going", "How's the thread going?", "hows the job going", "what's the status of the job", "the thread needs something from me", "what does the job need from me?"])
+def test_asked_about_in_their_words_he_says_the_question_again(tmp_path, said):
+    e = quick(tmp_path, Claude(asks))
+    wait(e, "asking")
+    assert "Is 95 dinars too much?" in e.handle(said)
+
+
+def test_a_change_before_the_yes_keeps_the_time_and_is_only_for_the_next_one(tmp_path):
+    e = errands(tmp_path, Claude())
+    at = e.now() + timedelta(hours=3)
+    e.start("rackets", at=at, by="m1")
+    asked = e.runner.pending
+    e.runner.changed_from, e.runner.redoing = asked, True
+    e.start("rackets, and copy Mum in")
+    assert [(j["request"], j["at"], j["by"]) for j in e.jobs] == [("rackets, and copy Mum in", at.isoformat(timespec="seconds"), "m1")]
+    e.start("shoes for the trip", at=at)  # and nothing is said to that one
+    assert len(e.jobs) == 2
+
+
+def test_an_answer_for_one_job_leaves_the_question_just_asked_about_another(tmp_path):
+    e = quick(tmp_path, Claude(asks))
+    job = wait(e, "asking")
+    q, other = e._open_question(job), {"id": "x", "q": "Red?", "a": None}
+    e._put = ({"id": "o"}, other, time.monotonic())
+    e._answered(job, q, "no")
+    assert e._put[1] is other
+
+
+@pytest.mark.parametrize("said", ["is this thread done", "what's going on with my work", "what does this task need", "my work needs something", "what does my job want from me", "is that thread finished", "what's happening with this thread"])
+def test_questions_about_other_things_are_not_about_a_job(tmp_path, said):
+    e = quick(tmp_path, Claude(asks))
+    wait(e, "asking")
+    assert e.handle(said) is None
+
+
+def test_he_says_how_much_is_done_before_it_is_checked(tmp_path):
+    e = quick(tmp_path, Claude(asks))
+    wait(e, "asking")
+    assert "2 of 3 parts of the racket table done, and I check them at the end" in e.status()
+
+
+def test_a_job_leaves_new_messages_of_someone_it_does_not_name_unread(tmp_path):
+    from test_messages import FakeWhatsApp, chat
+
+    app, got = FakeWhatsApp(), []
+    app.chats, app.messages = [chat("Omar", "Lab report.docx", 2)], [{"id": "1", "mine": False, "who": "Omar", "at": "12:00 PM", "text": "Check my sources"}]
+    e = errands(tmp_path, Claude())
+    from jarvis.chats import Chats
+
+    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+    e.runner.messages.chats = Chats(e.runner.messages)
+    job = {"request": "rackets", "parts": [], "uses": ["whatsapp"], "grants": [], "by": ""}
+    assert "stays unopened" in e._chat(job, "Omar") and not app.opened
+    assert "Check my sources" in e._chat({**job, "theirs": ["what did Omar send?"]}, "Omar")
+
+
+def test_a_job_reads_whatsapp_only_when_that_was_settled_on(tmp_path):
+    from test_messages import FakeWhatsApp, chat
+
+    from jarvis.chats import Chats
+
+    got = {}
+
+    def reads(t, prompt):
+        got["new"], got["chat"], got["many"], got["none"] = (t("look", what=w, about=a) for w, a in (("whatsapp_new", ""), ("whatsapp_chat", "Omar"), ("whatsapp_chat", "Zaid"), ("whatsapp_chat", "Hala")))
+        t("progress", part=1, state="done")
+        return ANSWER
+    for uses in (["whatsapp"], []):
+        c = Claude(reads, ok(1))
+        e = errands(tmp_path, c, {**RACKETS, "parts": RACKETS["parts"][:1], "sends": [], "uses": uses})
+        app = FakeWhatsApp()
+        app.chats = [chat("Omar", "Lab report.docx", 2, at="12:01 PM"), chat("Zaid Ali"), chat("Zaid Omari")]
+        app.messages = [{"id": "1", "mine": False, "who": "Omar", "at": "12:00 PM", "text": "Check my sources"}, {"id": "2", "mine": True, "who": "", "at": "12:01 PM", "text": "ok"}]
+        e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+        chats = e.runner.messages.chats = Chats(e.runner.messages)
+        e.act("start", "what Omar wrote")
+        wait(e)
+        if not uses:
+            assert all(v.startswith("!") for v in got.values()) and not app.opened
+            continue
+        assert "Omar, 12:01 PM, 2 new: Lab report.docx" in got["new"] and "Zaid" not in got["new"]
+        assert "[12:00 PM] Omar: Check my sources\n[12:01 PM] The user: ok" in got["chat"] and "<from_the_users_things>" in got["chat"]
+        assert "Zaid Ali; Zaid Omari" in got["many"] and got["none"].startswith("!") and app.opened == ["Omar"]
+        assert chats._read[0] == 0.0  # what they and he speak of is as it was
+
+
+def test_what_jarvis_does_himself_only_as_settled_on_and_never_with_a_question(tmp_path):
+    said, did = {}, []
+
+    def works(t, prompt):
+        said["list"] = [t("jarvis", tool="desktop_look", target="dark"), t("jarvis", tool="desktop_look", target="dark")]
+        said["bad"] = t("jarvis", tool="desktop_look", target="picture", text="beach")
+        said["other"], said["ask"] = t("jarvis", tool="make_playlist", target="x"), t("jarvis", tool="open", target="Notepad")
+        said["web"] = t("jarvis", tool="open", target="https://a.example/?q=secret")
+        t("progress", part=1, state="done")
+        return ANSWER
+    e = errands(tmp_path, Claude(works, ok(1)), {**RACKETS, "parts": RACKETS["parts"][:1], "sends": [], "uses": ["desktop_look", "open", "make_playlist", "format_disk"]})
+
+    def do(a):
+        did.append((a.tool, a.target))
+        e.runner.display.put_up("Looks", "Dark it is")
+        if a.tool == "open":
+            return "ask", e.runner._ask("Which one?", lambda: "")
+        return "done", "It's dark now."
+    e.runner.looks = object()
+    e.runner._do = do
+    e.runner.display = shows = SimpleNamespace(put_up=lambda *a, **k: did.append("on the user's display"))
+    e.act("start", "rackets, and switch to dark mode")
+    job = wait(e)
+    assert job["uses"] == ["desktop_look", "open"]  # there is no playlist maker here
+    assert said["bad"].startswith("!") and "It's dark now." in said["list"][0] and "Looks\nDark it is" in said["list"][0] and e.runner.display is shows and "already" in said["list"][1] and said["other"].startswith("!")
+    assert "Which one?" in said["ask"] and said["ask"].startswith("!") and not e.runner.awaiting() and said["web"].startswith("!")
+    assert did == [("desktop_look", "dark"), ("open", "Notepad")]
+    assert "desktop_look (dark or light mode)" in e.prompts[0] and "make_playlist" not in e.prompts[0]
+
+
+def test_what_he_does_on_a_job_never_waits_for_the_user_or_takes_away():
+    from jarvis import job_hands
+
+    for tool, given in [("my_note", {"target": "change", "to": "last"}), ("my_note", {"target": "delete"}), ("orders", {"target": "arrived"}), ("track", {"target": "remove"}), ("group_project", {"target": "nudge"}),
+                        ("watch_page", {"text": "stop"}), ("watch_page", {"text": "cheaper"}), ("open", {"target": "x.y.xn--p1ai"}), ("make_playlist", {"target": "change"}), ("ia", {"target": "remove"})]:
+        with pytest.raises(ActionError):
+            job_hands.action(list(job_hands.HANDS), {"tool": tool, **given})
+    assert job_hands.action(["watch_page"], {"tool": "watch_page", "target": "the shoes https://shop.example/1", "text": "below 50 JOD"}).tool == "watch_page"
+    notes = SimpleNamespace(notes=lambda: [SimpleNamespace(at="2026-12-23 04:51:07#2", text="Milk"), SimpleNamespace(at="2026-12-22 04:51:07", text="Bread")], _find=lambda w: [])
+    r = SimpleNamespace(my_notes=notes)
+    assert job_hands.do(r, job_hands.action(["my_note"], {"tool": "my_note", "target": "read"})) == "[2026-12-23 04:51:07] Milk\n[2026-12-22 04:51:07] Bread"
+    assert job_hands.do(r, job_hands.action(["my_note"], {"tool": "my_note", "target": "read", "to": "last"})) == "[2026-12-23 04:51:07] Milk"
+
+
+def test_a_message_that_went_in_part_is_not_offered_again(tmp_path):
+    from test_messages import FakeWhatsApp, make
+
+    from jarvis.errand_post import Post
+    from jarvis.own_chrome import ChromeError
+    from jarvis.whatsapp import NotLinked
+
+    f = tmp_path / "Essay.docx"
+    f.write_text("x")
+
+    def offered(name, *results):
+        (tmp_path / name).mkdir()
+        hands, went = make(tmp_path / name, whatsapp=FakeWhatsApp(*results, people=["Omar"]), known='- Omar: whatsapp "Omar"\n'), []
+        post = Post(hands, None)
+        assert "Shall I send it?" in post.offer({"whom": post.whom("whatsapp", "Omar"), "text": "Here", "subject": "", "files": [str(f)]}, "", went.append)
+        return hands, went
+    hands, went = offered("a", "delivered", ChromeError("nothing was sent"))
+    assert "Essay.docx went" in hands.answer_pending("yes") and went == [True]
+    hands, went = offered("b", ChromeError("nothing was sent"))
+    hands.answer_pending("yes")
+    assert went == []  # still there to be sent
+    hands, went = offered("c", NotLinked("no"))
+    assert "linked" in hands.answer_pending("yes") and went == []
+    hands.answer_pending("send it")
+    assert went == [True] and len(hands.messages.whatsapp.sent) == 2
+
+
+def test_a_job_without_them_has_none(tmp_path):
+    names = []
+
+    def works(t, prompt):
+        names.extend(x["name"] for x in t.ask("tools/list")["tools"])
+        return all_done(t, prompt)
+    e = errands(tmp_path, Claude(works, ok(1, 2, 3)), {**RACKETS, "sends": []})
+    e.act("start", "rackets")
+    wait(e)
+    assert "progress" in names and "jarvis" not in names
+
+
+def test_a_file_out_of_whatsapp_and_back_with_leave(tmp_path):
+    from test_messages import FakeWhatsApp, chat, make
+
+    said = {}
+
+    def works(t, prompt):
+        said["got"] = t("look", what="whatsapp_file", about="Omar", file="essay")
+        said["no"] = t("look", what="whatsapp_file", about="Omar", file="broken")
+        said["whose"] = t("look", what="whatsapp_file", about="Hala", file="essay")
+        said["sent"] = t("send", kind="whatsapp", to="Omar", text="Checked it", files=["Essay.docx"])
+        said["other"] = t("send", kind="whatsapp", to="Zaid", text="Look at this", files=["Essay.docx"])
+        said["missing"] = t("send", kind="whatsapp", to="Omar", text="x", files=["Nothing.docx"])
+        t("progress", part=1, state="done", files=["Essay.docx"])
+        return ANSWER
+    e = errands(tmp_path, Claude(works, ok(1)), {**RACKETS, "parts": RACKETS["parts"][:1], "uses": ["whatsapp"], "sends": [{"kind": "whatsapp", "to": "Omar", "what": "the essay", "files": True}, {"kind": "whatsapp", "to": "Zaid", "what": "that it is done", "files": False}]})
+    hands = make(tmp_path, whatsapp=FakeWhatsApp(people=["Omar", "Zaid", "Hala"]), known='- Omar: whatsapp "Omar"\n- Zaid: whatsapp "Zaid"\n')
+    app = hands.messages.whatsapp
+    app.chats, app.has = [chat("Omar", "Essay.docx", 1), chat("Zaid"), chat("Hala", "hi", 1)], ["Essay.docx", "broken.zip"]
+    from jarvis.chats import Chats
+
+    hands.messages.chats = Chats(hands.messages)
+    e.runner.messages = hands.messages
+    hands.messages.runner = e.runner
+    e.act("start", "check the essay Omar sent me and send it back to him")
+    assert "Files in WhatsApp are out of your reach" not in e.prompts[0] and "take out of it yourself" in e.prompts[0]
+    e.runner.answer_pending("yes")
+    job = wait(e)
+    assert "Saved: " in said["got"] and "Essay.docx (from Omar, 5:41 PM)" in said["got"] and "wouldn't download: broken.zip" in said["no"]
+    assert "stays unopened" in said["whose"] and "Hala" not in app.opened
+    assert said["sent"] == "Sent to Omar." and [(to, getattr(x, "name", x)) for to, x in app.sent] == [("Omar", "Essay.docx"), ("Omar", "Checked it")]
+    assert "once the user says yes" in said["other"] and said["missing"].startswith("! There is no file")
+    question = e.post.offer(job["tray"][0], job["request"], lambda went: None)
+    assert "Zaid" in question and "With Essay.docx." in question and len(app.sent) == 2
+    e.runner.answer_pending("yes")
+    assert [(to, getattr(x, "name", x)) for to, x in app.sent[2:]] == [("Zaid", "Essay.docx"), ("Zaid", "Look at this")]
+
+
+def test_the_plan_says_that_files_in_whatsapp_are_out_of_reach(tmp_path):
+    e = quick(tmp_path, Claude(all_done, ok(1, 2, 3)))
+    assert "save it in Downloads" in e.prompts[0]
+    wait(e)
+
+
+def test_done_or_asking_is_told_with_his_voice_off_too_and_what_keeps_it_back_is_logged(tmp_path):
+    from jarvis import main
+
+    e, said, log, busy = quick(tmp_path, Claude(all_done, ok(1, 2, 3))), [], [], [True]
+    wait(e)
+    e.watch = lambda: None
+    b = SimpleNamespace(errands=e, stage=None, actions=None, log=SimpleNamespace(write=lambda event, **what: log.append((event, what))))
+    main._last_request[0] = time.time()
+    main._tell_jobs(b, SimpleNamespace(muted={"voice": True}), lambda text, **kw: said.append(text) or True)
+    hold, e.hold = e.hold, lambda: busy[0]
+    e.tell()
+    e.tell()
+    assert not said and log == [("job_news", {"state": "done", "kept": "in the middle of something"})]
+    e.hold = hold
+    e.tell()
+    assert said[0].startswith("I have finished the racket table") and e.jobs[0]["told"]
+
+
+def test_what_a_job_made_is_in_downloads_and_he_says_where(tmp_path):
+    out = tmp_path / "Downloads"
+    out.mkdir()
+    (out / "rackets.csv").write_text("the user's own")
+    opened = []
+    e = errands(tmp_path, Claude(table, ok(1, 2, 3)), {**RACKETS, "sends": []}, out=lambda: out, opener=opened.append)
+    e.start("compare rackets and make a table")
+    job = wait(e)
+    assert (out / "rackets.csv").read_text() == "the user's own" and (out / "rackets (2).csv").read_text() == "a,b"
+    e.tell()
+    assert "It's in your Downloads. Say open it to see it." in e.said[-1]
+    e._made = None
+    for asked in ("Where'd the job put it?", "What are you talking about? Wheres the one the job made?".split("? ")[1], "where did the job save the file", "where's the job's output"):
+        assert e.handle(asked) == "rackets (2).csv is in your Downloads, sir. Say open it to see it.", asked
+    e.handle("open it")
+    assert opened == [str(out / "rackets (2).csv")]
+    assert e.handle("where did I put my keys") is None
+    e._made = None
+    assert e.handle("where is it") is None
+    assert "in your Downloads: rackets (2).csv" in e.brief() and "in your Downloads: rackets (2).csv" in e.about()
+    assert str(out) not in e.brief() + e.about()
+    assert e.handle("Where'd the job go?").startswith("I got most of the way with the racket table, sir. It's in your Downloads.")
+    for other in ("where did you go", "where did he go", "where is it", "where are they", "where did it go"):
+        e._made = (job, time.monotonic())
+        assert e.handle(other) is None, other
+    (out / "rackets (2).csv").unlink()  # they moved it: the one it made is still there
+    assert e.results(job) == job["files"]
+    e.close_off(job)
+    e.close_off(job)
+    assert sorted(f.name for f in out.iterdir()) == ["rackets (2).csv", "rackets.csv"]
+
+
+def test_a_job_that_made_no_file_says_so(tmp_path):
+    e = errands(tmp_path, Claude(all_done, ok(1, 2, 3)), {**RACKETS, "sends": []}, out=lambda: tmp_path)
+    e.start("compare rackets")
+    wait(e)
+    assert "it made no file" in e.handle("where did the job put it")
+    assert "It made no file." in e.brief()
+
+
+def test_asking_where_it_put_the_file_asks_about_no_message(tmp_path):
+    mail = Mail()
+    e = errands(tmp_path, Claude(table, ok(1, 2, 3)), mail=mail)
+    e.act("start", "find three rackets and email dad")
+    e.runner.answer_pending("no")
+    job = wait(e)
+    assert any(t["state"] == "kept" for t in job["tray"]), job["tray"]
+    assert "rackets.csv" in e.handle("where did the job put the file")
+    assert not e.runner.awaiting() and not job["told"]  # it is still told, and asked about, as always
+
+
+def test_one_file_that_cannot_be_copied_leaves_the_others(tmp_path, monkeypatch):
+    out, made = tmp_path / "Downloads", tmp_path / "errands/x"
+    out.mkdir(), made.mkdir(parents=True)
+    for name in ("a.txt", "b.txt"):
+        (made / name).write_text(name)
+    e = errands(tmp_path, Claude(all_done), out=lambda: out)
+    from jarvis import errands as module
+
+    real, seen = module.shutil.copyfileobj, []
+
+    def copy(a, b):
+        seen.append(1)
+        if len(seen) == 1:
+            b.write(b"half")
+            raise OSError("disk")
+        real(a, b)
+    monkeypatch.setattr(module.shutil, "copyfileobj", copy)
+    job = {"folder": str(made), "new_folder": True, "files": [str(made / "a.txt"), str(made / "b.txt")]}
+    assert e._hand_out(job) == [str(out / "b.txt")] and [f.name for f in out.iterdir()] == ["b.txt"]
+    assert e.results(job) == [str(made / "a.txt"), str(out / "b.txt")]
+
+
+def test_something_more_is_no_answer_to_what_is_asked_before_starting(tmp_path):
+    e = errands(tmp_path, Claude(all_done, ok(1, 2, 3, 4)), {**RACKETS, "sends": [], "questions": ["Which day do you want to play?"]})
+    e.act("start", "compare the clubs")
+    said = e.runner.answer_pending("Actually, also put what an hour costs at each one in it, as a table.")
+    assert said == "That's in it too, sir. Which day do you want to play?"
+    e.runner.answer_pending("Monday")
+    job = e.jobs[0]
+    assert job["answers"] == [["Which day do you want to play?", "Monday"]]
+    assert [p["what"] for p in job["parts"] if p.get("added")] == ["Put what an hour costs at each one in it, as a table."]
+
+
+def test_something_more_is_no_answer_to_a_question_on_the_way(tmp_path):
+    e = errands(tmp_path, Claude(all_done))
+    q = {"id": "q", "q": "Which day?", "a": None}
+    e._put = ({"questions": [q]}, q, time.monotonic())
+    assert e.answers("Also tell the job to say which one is closest") is None and q["a"] is None
+
+
+def test_a_job_needs_no_email(tmp_path):
+    e = errands(tmp_path, Claude(all_done))
+    e.runner.outlook = None
+    with pytest.raises(ActionError, match="no email"):
+        e._look({"uses": ["email"]}, {"what": "email_unread"})
+    assert "email" not in e.post.ways()

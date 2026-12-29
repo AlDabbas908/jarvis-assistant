@@ -234,3 +234,24 @@ def test_only_a_page_hanging_up_is_quiet(server, error, capsys, caplog):
         assert not reported
     else:
         assert error.__name__ in reported and "while answering" in reported
+
+
+@pytest.mark.parametrize("args,same_folder,ours", [
+    (["-m", "jarvis"], True, True), (["-m", "jarvis"], False, False),
+    (["-m", "jarvis.start"], True, False), (["script.py", "jarvis-notes.txt"], True, False),
+])
+def test_windows_close_checks_the_reused_pid_belongs_to_this_copy(monkeypatch, tmp_path, args, same_folder, ours):
+    import psutil
+
+    other = tmp_path / "other"
+    other.mkdir()
+    supervisor.folder(tmp_path).mkdir(parents=True)
+    supervisor.pid_file(tmp_path).write_text("321")
+    process = types.SimpleNamespace(cmdline=lambda: ["python.exe", *args], cwd=lambda: str(tmp_path if same_folder else other))
+    monkeypatch.setattr(psutil, "Process", lambda pid: process)
+    monkeypatch.setattr(start, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(supervisor, "_alone", lambda root: False)
+    ended = []
+    start.close(types.SimpleNamespace(pid=123, wait=lambda: None), tmp_path, ended.append)
+    assert ended == ([123, 321] if ours else [123])
+    assert start.closed_file(tmp_path).exists() == ours

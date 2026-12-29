@@ -465,3 +465,13 @@ def test_a_name_with_its_accents_written_apart(tmp_path):
     for said in ("open my Müller essay", "open the café menu"):
         files.handle(said)
     assert [unicodedata.normalize("NFC", os.path.basename(p)) for p in opened] == ["Müller essay.docx", "Café menu.pdf"]
+
+
+def test_what_a_job_made_is_found_but_not_its_copy_of_what_is_already_there(tmp_path):
+    made, home = tmp_path / "errands", tmp_path / "Downloads"
+    (made / "2026-12-29 0058 Citations" / "original").mkdir(parents=True)
+    home.mkdir()
+    for f in (home / "Lab report (5).docx", made / "2026-12-29 0058 Citations" / "original" / "Lab report (5).docx", made / "2026-12-29 0058 Citations" / "Lab report (6).docx"):
+        f.write_text("x")
+    listed = [type(home)(f.path) for f in Index([home], made=made).files(fresh=True) if not f.folder]
+    assert sorted(f.name for f in listed) == ["Lab report (5).docx", "Lab report (6).docx"] and home / "Lab report (5).docx" in listed

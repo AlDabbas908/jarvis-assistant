@@ -605,6 +605,18 @@ def test_no_fallback_to_permanent_deletion_and_no_overwriting_on_undo(saved, mon
         saved.rec.files.undo({"path": str(path)})
 
 
+def test_a_remote_yes_cancels_the_local_recording_send(saved):
+    b = saved.brain
+    b.instant("send that recording to Omar on WhatsApp")
+    assert b.actions.awaiting()
+    b.away_speaker = object()
+    assert "this computer" in b.instant("yes").text
+    b.away_speaker = None
+    assert not b.actions.awaiting()
+    b.instant("yes")
+    assert not saved.wa.sent and saved.file.is_file()
+
+
 def test_only_local_users_can_choose_the_recording_and_send_it(saved):
     b = saved.brain
     b.instant("send that recording to Omar on WhatsApp")
@@ -761,3 +773,38 @@ def test_sizing_and_no_sound_without_asking():
     assert not recording.request("recording my screen")
     assert not recording.request("a screen recording")
     assert recording.request("record the screen without my voice") == recording.Request("screen", None, False)
+
+
+@pytest.mark.parametrize("request_text", ["delete that recording", "send that recording to Omar on WhatsApp",
+                                           "send that recording to Omar on Discord"])
+@pytest.mark.parametrize("cause", ["automatic", "locked", "linked", "stale"])
+def test_recording_approval_cannot_be_automatic_or_cross_devices(saved, monkeypatch, request_text, cause):
+    b = saved.brain
+    removed = []
+    monkeypatch.setattr(files, "recycle", removed.append)
+    assert "Shall I" in b.instant(request_text).text
+    p = b.actions.pending
+    assert not p.allow
+    if cause == "locked":
+        monkeypatch.setattr(b.actions, "_locked", lambda: True)
+    if cause == "linked":
+        b.actions.last_moment.source = "computer"
+    if cause == "stale":
+        p.parked = True
+    if cause == "automatic":
+        p.run()
+    else:
+        b.actions.answer_pending("yes")
+    assert not removed and not saved.wa.sent and not saved.discord.put
+
+
+def test_native_mac_movie_rejects_a_hidden_audio_track(world):
+    world.run("record my screen with my voice for a second")
+    path = world.rec.files.last.path
+    assert video.playable(path)
+    movie = path.with_suffix(".mov")
+    shutil.copyfile(path, movie)
+    assert not video.playable(movie)
+    world.run("record my screen for a second")
+    shutil.copyfile(world.rec.files.last.path, movie)
+    assert video.playable(movie)

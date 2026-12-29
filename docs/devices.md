@@ -148,6 +148,73 @@ Jarvis asks again on that card. Tap **Yes** to hand it over. The usual checks st
 different question later. The computer keeps random receipt IDs with the pairing so a lost reply or a second tab won't run the
 same request twice. If the computer crashes after recording the receipt, check the conversation before asking again.
 
+### Send to Jarvis from an iPhone or iPad
+
+This shortcut only appears once the signed download is installed on the computer. With Tailscale on and the device
+connected, say “Set up Send to Jarvis”. Open Jarvis on that device, choose **Send to Jarvis**, copy its key and paste
+it into the shortcut when you add it. If the shortcut is missing from Share, turn on **Show in Share Sheet** in its
+Details in Shortcuts.
+
+Tap **Share** in Files, Photos, Safari, Voice Memos or an app where you've selected text. Choose **Send to Jarvis**.
+For each item, leave “What shall I do with it?” blank to save it, or ask for something like “Make slides from this
+file”, “What does this say?”, “Is this link safe?” or “Transcribe this”. Answer any confirmation on your usual
+Jarvis page. If you lose a device, say “Disconnect my phone” or “Disconnect my iPad” to revoke its keys.
+
+Jarvis keeps a copy in **Downloads → From my phone**. Text and web addresses become text files. He leaves existing
+files alone and accepts common documents, photos, audio and videos. Programs, shortcuts and unknown file types
+are refused. He never launches a download on arrival. Disconnecting the device
+revokes access and leaves these copies in place. Set `phone.share_mb` in `config.yaml` to change the 100 MB limit
+per item or set it to 0 to turn sharing off. Voice transcription uses the computer's speech model and takes up to
+ten minutes of audio. A question about an item may send its contents to your signed-in ChatGPT or Claude. For
+a link, only ask about a page you're happy for that service to read.
+
+### Places on iPhone
+
+Places appears in phone setup only in a build with the signed **Tell Jarvis where I am** shortcut and `phone.places`
+turned on. The computer must be awake with Jarvis running, and Tailscale must connect the iPhone to it. The phone decides
+when you cross a boundary. It sends a fixed label to Jarvis over the private connection. The address and coordinates stay
+on your iPhone. The shortcut uses Apple's [Get Contents of URL](https://support.apple.com/guide/shortcuts/request-your-first-api-apd58d46713f/ios)
+to POST one JSON field. [Try it](https://support.apple.com/guide/shortcuts/run-a-shortcut-from-a-url-apd624386f42/ios)
+passes the selected text to the installed shortcut. The key stays out of that link.
+
+1. Say “Set up my places” and open Jarvis on your connected iPhone. Copy the places key, open the shortcut download,
+   paste the key when asked and add it once. A new key replaces the old one. “Disconnect my phone” revokes it.
+2. Make each automation yourself on that iPhone. Open **Shortcuts → Automation → +** and choose a trigger below.
+   Pick the location on the phone for Arrive or Leave. Choose **Run Immediately** or turn off **Ask Before Running**.
+   On versions that attach triggers to shortcuts, create a shortcut with the two actions below and use **Edit → Automation**.
+3. Add **Text** with just the matching label. Add **Run Shortcut**, select **Tell Jarvis where I am**, and use that
+   Text as its input. Save. Do this separately for each trigger you want.
+4. While unlocked, select that word on the Places page and tap **Try it**. Allow the connection and notifications.
+   Check that the page reports receiving the word. Enable **Allow Running When Locked** in the shortcut’s Privacy
+   settings where available. Test the actual trigger too, including with your screen locked. Test CarPlay while parked.
+
+| Trigger | Text | What to ask Jarvis |
+| --- | --- | --- |
+| Arrive at home | `home` | “Remind me to print this when I get home” |
+| Arrive at school | `school` | “When I get to school, tell me what's due” |
+| Leave home | `left home` | “When I leave home, remind me to take my bag” |
+| CarPlay connects | `car` | “Give me a short briefing when I get in the car” |
+
+Try each label before setting a reminder. Jarvis can tell which labels have reached him, but can't inspect your automations.
+If he hasn't received that word, he explains how to set it up. Ask again after setup. **Try it counts as an event** and
+can trigger a waiting reminder. The same word counts once per ten minutes. Only the last label and its time survive as
+an event record, under **What I know → Last place**. Jarvis keeps that file in your local user profile, outside
+his model workspace and shared memory. He uses the Jarvis/Places folder in Local AppData on Windows and
+Application Support on macOS. The phone key also remembers which labels work, without times.
+
+Reminders and school deadlines appear as [Shortcuts notifications](https://support.apple.com/guide/shortcuts/use-the-show-notification-action-apd2175adcab/ios).
+Check your notification previews if you share your lock screen. CarPlay stays quiet unless you asked for a briefing.
+The iPhone reads one short update from your day. To talk further, use “Hey Siri, talk to Jarvis” with the separate car
+shortcut. Say “whenever” for a briefing each time, and “cancel when I get in the car” to stop it. “List my reminders”
+and “cancel my home reminder” work for place reminders. Confirm cancellation on the same page or computer that asked. An explicit time such as “remind me at 6 when I get home”
+still sets a timed reminder.
+
+Apple lists [Arrive, Leave and CarPlay](https://support.apple.com/guide/shortcuts/travel-triggers-apd8ebfc4e8e/9.0/ios/26)
+among the [automations that can run without asking](https://support.apple.com/guide/shortcuts/enable-or-disable-a-personal-automation-apd602971e63/9.0/ios/26).
+Its [current guide](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios) also describes locked
+execution and individual action permissions. These settings don't guarantee that the private network, notifications or
+speech will work while locked. Check them on your iPhone.
+
 ## Asking about a photo from your phone
 
 On [his page on your phone](#on-your-phone), tap the camera, take a photo or pick some (up to 12), then tap him and ask, or type. The answer comes

@@ -276,3 +276,36 @@ def test_a_part_of_the_config_left_blank_does_not_stop_him(tmp_path, part):
     (tmp_path / "config.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
     cfg = load_config(tmp_path / "config.yaml")
     assert cfg.raw["user_name"] == "sir" and isinstance(cfg.voice, dict)
+
+
+def test_mac_top_bar_words(his):
+    s, bus = his.settings, his.settings.hud.bus
+    s.mac_menu = True
+    s.hud.window.by_app = True
+    q = bus.subscribe()
+    assert s.handle("Stay in the top bar").startswith("Done")
+    assert kept(his)["hud"]["start_in"] == "top_bar" and q.get(timeout=1)["do"] == "close"
+    assert s.handle("Hide your top bar icon") and not kept(his)["hud"]["top_bar"]
+    assert s.handle("Show your top bar icon") and kept(his)["hud"]["top_bar"]
+    assert s.change("hud.fullscreen", False)["ok"]
+    assert s.handle("Open full screen when you start") and kept(his)["hud"]["start_in"] == "screen"
+    assert kept(his)["hud"]["fullscreen"]
+    assert s.handle("Show the top bar in my spreadsheet") is None
+
+
+def test_quick_box_settings_and_words(his):
+    from jarvis.quick_ask import shortcut
+
+    s = his.settings
+    s.mac_menu = s.hud.quick.available = True
+    s.hud.window.covered = lambda: False
+    assert shortcut("Option J") == {"key": "option j", "code": 38, "mods": 2048}
+    assert not s.change("quick.key", "j")["ok"]
+    assert s.handle("change the quick box shortcut to Option Space").startswith("Done")
+    assert kept(his)["quick"]["key"] == "option space"
+    assert s.hud.quick.scene()["code"] == 49
+    assert s.handle("read out what I type too").startswith("Done")
+    assert kept(his)["quick"]["speak_typed"]
+    assert s.handle("open the quick box") and s.hud.quick.opened == 1
+    assert s.handle("pin yourself in the corner") and s.hud.quick.scene()["pin"]
+    assert s.handle("pin a photo in the corner") is None

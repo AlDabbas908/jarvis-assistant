@@ -23,8 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .. import corrections, known_as
+from .. import corrections, known_as, quick_ask
 from ..song_panel import picture_type
+from .bar import Bar
 from .easy import Easy
 from .floating import Floating
 from ..model_names import job
@@ -93,9 +94,10 @@ class EventBus:
                 self._behind.add(q)
         return q
 
-    def watched(self) -> bool:
+    def watched(self, event=None) -> bool:
         with self._lock:
-            return len(self._clients) > len(self._behind)
+            return any(q not in self._behind and (not event or event not in without)
+                       for q, without in self._clients.items())
 
     def wants(self, event: str) -> bool:
         """Whether anyone is there to be told of this kind of event."""
@@ -176,6 +178,10 @@ class EventBus:
 
     def publish(self, event: str, **data):
         picture = self.showcase
+        if (turn := quick_ask.current.get()) and "quick" not in data:
+            data["quick"] = turn.id
+        elif data.get("quick", "") is None:  # said meanwhile, and no answer to that box
+            del data["quick"]
         if event == "hands":
             self.camera = {"on": bool(data.get("on")), "live": bool(data.get("live")), "text": "Camera on" if data.get("live") else "Camera off"}
         if picture:
@@ -317,6 +323,8 @@ class Hud:
         self._entrance, self._claiming = 0.0, threading.Lock()  # until when his entrance can be played
         self.lock = LockScreen(self, str(h.get("lock_screen", "private")))
         self.wallpaper.lock = self.lock
+        self.bar = Bar(self)
+        self.quick = quick_ask.Quick(self)
         self.song = None  # a SongPanel (song_panel.py), when the panel is on
         self.pick = lambda route: route  # the route with the model that would answer it now
 
@@ -460,10 +468,12 @@ class Hud:
         return {"error": "No weather yet."}
 
     # --- server -------------------------------------------------------------
-    def start(self, open_window: bool = True, returning: bool = False):
+    def start(self, open_window: bool = True, returning: bool = False, quiet_app: bool = False):
         """returning: only away for an update, so the page is probably still open."""
         hud = self
-        if not returning and (self.cfg.raw.get("hud") or {}).get("entrance", True) and self.bus.character == "jarvis":  # it is Jarvis who is put together in it
+        h = self.cfg.raw.get("hud") or {}
+        in_bar = h.get("start_in") == "top_bar" and h.get("top_bar", True) and self.window.app()
+        if not quiet_app and not in_bar and not returning and (self.cfg.raw.get("hud") or {}).get("entrance", True) and self.bus.character == "jarvis":  # it is Jarvis who is put together in it
             self._entrance, self.bus.entrance = time.time() + ENTRANCE_SECONDS, True
 
         class Handler(BaseHTTPRequestHandler):
@@ -537,13 +547,20 @@ class Hud:
                 origin = self.headers.get("Origin")
                 return not origin or (origin.startswith("http://") and is_local(origin[7:], hud.port))
 
+            def _private_page(self):
+                guard = getattr(hud.brain, "guard", None)
+                remote = getattr(hud.brain, "remote", None)
+                runner = getattr(hud.brain, "actions", None)
+                return not (guard and guard.guarding or remote and remote.at_it()
+                            or runner and runner._locked())
+
             def do_GET(self):
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
                 path = self.path.split("?")[0]
                 if path.startswith("/api/") or path == "/paper":
                     self.show_number = hud.bus.show_number
-                    if hud.bus.showcase and path not in ("/api/info", "/api/status", "/api/lock", "/api/lists", "/api/weather"):
+                    if hud.bus.showcase and path not in ("/api/info", "/api/status", "/api/lock", "/api/bar", "/api/lists", "/api/weather"):
                         return self._send(404, b"")
                     guard = getattr(hud.brain, "guard", None)
                     if guard and guard.guarding and path in ("/paper", "/api/settings", "/api/stars", "/api/view.jpg", "/api/rewind-picture"):
@@ -557,6 +574,17 @@ class Hud:
                     return self._json(info)
                 if path == "/api/status":
                     return self._json(hud.status())
+                if path == "/api/quick":
+                    box = parse_qs(urlsplit(self.path).query).get("box", [""])[0]
+                    if not quick_ask.TOKEN.fullmatch(box) or hud.quick.blocked():
+                        return self._json({"ok": False}, 409)
+                    return self._quick(box)
+                if path == "/api/bar":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    return hud.bar.stream(self.wfile)
                 if path == "/api/lock":
                     return self._lock_screen()
                 if path == "/api/weather":
@@ -587,6 +615,10 @@ class Hud:
                     from ..media_preview import serve
 
                     return serve(self, hud)
+                if path == "/api/signing":  # the page with the user's signature on it, before they have said yes (sign_it.py)
+                    from ..sign_it import serve
+
+                    return serve(self, hud)
                 if path == "/api/guard-photo":  # who touched the computer (guard.py)
                     guard = getattr(hud.brain, "guard", None)
                     got = guard.photo(parse_qs(urlsplit(self.path).query).get("id", [""])[0]) if guard else b""
@@ -615,6 +647,8 @@ class Hud:
                     got = workshop.drawn(parse_qs(urlsplit(self.path).query).get("n", [""])[0]) if workshop else b""
                     return self._send(200 if got else 404, got, "application/json")
                 if path == "/api/known":  # what he keeps about the user (known.py), or the things of one kind
+                    if not self._private_page():
+                        return self._json({"ok": False}, 403)
                     known, kind = getattr(hud.brain, "known", None), parse_qs(urlsplit(self.path).query).get("kind", [""])[0]
                     told = (known.rows(kind) if kind else known.page()) if known else None
                     return self._json(told or {"ok": False}, 200 if told else 404)
@@ -630,13 +664,13 @@ class Hud:
             def do_POST(self):
                 # Read the body before any answer: closing with it unread makes Windows drop the
                 # connection, and the browser then sees an error instead of the 403.
-                most = 100_000 if self.path == "/api/gadget" else 10_000  # what is typed into a little tool is saved whole
+                most = {"/api/gadget": 100_000, "/api/helpers": 30_000}.get(self.path, 10_000)  # what is typed into a little tool is saved whole
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length", 0)), most))
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
+                if self.path not in ("/api/quick", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/always-allow", "/api/helpers", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -656,10 +690,24 @@ class Hud:
                 if remote and (self.path not in FROM_THE_REMOTE or self.path == "/api/talk" and sent.get("on") is not False) and remote.at_it():  # there it can only be silenced
                     remote.refused()
                     return self._json({"ok": False}, 409)
+                if self.path == "/api/quick":
+                    return self._json(*hud.quick.post(sent))
                 if self.path == "/api/remote":  # the page can only end it
                     return self._json({"ok": bool(remote and remote.end("his window"))})
                 if self.path == "/api/helpers":
                     key, confirmed = sent.get("id"), sent.get("confirmed", False)
+                    if "question" in sent:  # what is typed under a job's question
+                        words = [sent.get(k) for k in ("question", "text")]
+                        if set(sent) != {"id", "question", "text"} or not isinstance(key, str) or not all(isinstance(w, str) for w in words):
+                            return self._json({"ok": False}, 400)
+                        helpers = hud.stage.helpers
+                        ok = bool(helpers and not hud.stage.presenting and helpers.answer(key, *words))
+                        return self._json({"ok": ok, "jobs": hud.stage.work()})
+                    if "open" in sent:  # a file that a finished job made
+                        if set(sent) != {"id", "open"} or not isinstance(key, str) or type(sent["open"]) is not int:
+                            return self._json({"ok": False}, 400)
+                        helpers = hud.stage.helpers
+                        return self._json({"ok": bool(helpers and not hud.stage.presenting and helpers.open(key, sent["open"]))})
                     if set(sent) - {"id", "confirmed"} or not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) or type(confirmed) is not bool:
                         return self._json({"ok": False}, 400)
                     helpers = hud.stage.helpers
@@ -669,6 +717,8 @@ class Hud:
                     gadgets = getattr(hud.brain, "gadgets", None)
                     return self._json({"ok": bool(gadgets and gadgets.from_page(sent))})
                 if self.path == "/api/known":  # something deleted there, or the page opened or closed by hand
+                    if not self._private_page():
+                        return self._json({"ok": False}, 403)
                     known = getattr(hud.brain, "known", None)
                     if "do" in sent:
                         hud._known = (0.0, "")
@@ -775,7 +825,12 @@ class Hud:
                     palaces = hud.stage.palaces
                     return self._json({"ok": bool(palaces) and palaces.from_page(str(sent.get("key")), str(sent.get("spot")))})
                 if self.path == "/api/window":  # how his own window is, or a press of one of its buttons
-                    if sent.get("do") == "open":  # he was started a second time (supervisor.py)
+                    if sent.get("do") == "open":  # also when started a second time (supervisor.py)
+                        if sent.get("full") is True and hud.window.app():
+                            if hud.bar.blocked():
+                                return self._json({"ok": False})
+                            hud.window.tell_app(fill=True, fullscreen=True)
+                            return self._json({"ok": hud.window.raise_app()})
                         open_app_window(hud.url)
                         return self._json({"ok": True})
                     return self._json({"ok": hud.window.told(sent)})
@@ -800,6 +855,39 @@ class Hud:
                     return self._json({"ok": False}, 400)
                 hud.requests.put(known_as.heard(text))
                 self._json({"ok": True})
+
+            def _quick(self, box):
+                """No unfiltered page events, even on a connection made before the screen was shared."""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                q = hud.bus.subscribe(without=("music", "song", "match", "lyrics", "voice_level", "level"), behind=True)
+                def send(event):
+                    self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+                    self.wfile.flush()
+                try:
+                    if hud.quick.blocked():
+                        return
+                    send({"event": "ready", "easy": hud.easy.now(), "colour": hud.stage.colour,
+                          "pending": hud.quick.pending(box),
+                          "log": [e for row in hud.bus.log if row.get("quick") and (e := hud.quick.for_box(row, box))]})
+                    while True:
+                        try:
+                            msg = q.get(timeout=2)
+                        except queue.Empty:
+                            msg = {"event": "ping"}
+                        if msg["event"] == "again":
+                            return
+                        event = hud.quick.for_box(msg, box)
+                        if event or msg["event"] == "ping":
+                            if hud.quick.blocked():
+                                send({"event": "blocked"})
+                                return
+                            send(event or msg)
+                finally:
+                    hud.bus.unsubscribe(q)
+                    hud.quick.disconnected(box)
 
             def _lock_screen(self):
                 """For MacLock (see lock.py): a line of JSON whenever what it should draw changes, and short
@@ -877,7 +965,9 @@ class Hud:
         WINDOWS[url] = self.window
         if self.weather:
             threading.Thread(target=self.weather.latest, daemon=True).start()
-        if open_window and (returning or hud_there()):  # or his window is still open from before, with his wreck in it
+        if (in_bar or quiet_app) and (h.get("top_bar", True) or self.quick.available) and self.window.app():
+            self.window.quiet()
+        elif open_window and (returning or hud_there()):  # or his window is still open from before, with his wreck in it
             threading.Thread(target=self._open_unless_back, args=(url,), daemon=True).start()
         elif open_window:
             open_app_window(url)

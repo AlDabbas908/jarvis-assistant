@@ -137,7 +137,10 @@ class Supervisor:
                 self.returning = False  # he makes his entrance
                 continue
             if not job:  # told to close, he hasn't failed, however Python itself then ended: his window may go (start.py, run_jarvis.bat)
-                if self._marked() == "left":
+                # End task can leave 1 (like a Python error) or -1 as an unsigned DWORD.
+                # A real exception marks "crashed". Don't make the icon show a crash dialog for an intentional end.
+                mark = self._marked()
+                if mark == "left" or (sys.platform == "win32" and mark == "started" and code in (1, 0xFFFFFFFF)):
                     return 0
                 if not self._again(code):
                     return code
@@ -446,6 +449,7 @@ def _alone(root: Path) -> bool:
     """Whether no other of him runs from this folder. Two would both answer, and write over each other's lists. The mark goes with the
     program that holds it, however that ends."""
     global _held
+    locked = False
     try:
         folder(root).mkdir(parents=True, exist_ok=True)
         _held = open(folder(root) / "running", "ab")
@@ -454,12 +458,16 @@ def _alone(root: Path) -> bool:
 
             _held.seek(0)
             msvcrt.locking(_held.fileno(), msvcrt.LK_NBLCK, 1)
+            locked = True
         else:
             import fcntl
 
             fcntl.flock(_held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         pid_file(root).write_text(str(os.getpid()))
     except OSError as e:
+        if os.name == "nt":
+            # The PID is just a hint for the Close button. A stale or unwritable one cannot undo a lock.
+            return locked
         return e.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # anything else says nothing about another
     return True
 
@@ -505,6 +513,8 @@ def _open_already(root: Path) -> bool:
     """His icon was clicked while he is here, or on his way: show him, rather than start another. One that is closing is waited for."""
     if _alone(root):
         return False
+    if sys.platform == "win32" and os.environ.get(WITH_COMPUTER):
+        return True  # a delayed Startup shortcut isn't a click, even if his power button is up
     print("Jarvis is changing version. He comes back by himself, so give him a few minutes." if changing(root) else "Jarvis is open already, or on his way...")
     began = time.monotonic()
     while True:
@@ -526,7 +536,8 @@ def _open_already(root: Path) -> bool:
                 print(f"His window couldn't be opened: {e.__class__.__name__}: {e}")
             return True
         if time.monotonic() - began > START_SECONDS + (INSTALL_SECONDS if busy else 0):
-            return False
+            # A missing page doesn't release the Windows lock. The second icon has offered its Close button.
+            return os.name == "nt"
 
 
 def main(argv: list[str] | None = None) -> int:

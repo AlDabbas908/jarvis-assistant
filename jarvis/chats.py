@@ -25,7 +25,7 @@ from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pi
 from .own_chrome import ChromeError
 from .voice_messages import VoiceMessages, duration
 from .voice_requests import request as voice_request
-from .whatsapp import NotLinked
+from .whatsapp import NotLinked, last_few
 
 LATELY = 900      # seconds "did he read it?" is still about the last one sent
 TALK = 300        # and "did he say when?" about the chat last read
@@ -93,6 +93,16 @@ _ARRIVED = [re.compile(p, re.I) for p in (
     rf"(?:has|have|did) {_WHO} (?:read|seen|see|got|get|gotten|received?|opened?) {_IT}(?: yet)?{_ON}",
     rf"(?:did|has|was|is) {_IT}(?: to {_WHO})? (?:arrived?|go(?:ne)? through|been delivered|delivered|been read|read|get there|got there|sent|go)(?: yet| okay| to {_WHO.replace('?P<who>', '?P<who2>')})?{_ON}",
 )]
+_LAST_ONE = rf"(?:{_WA}(?: message| text)?|message|text)"
+_READ_ONE = r"(?:read(?: me| back| me back| out)?|show(?: me)?|what(?:'s| is| was))"
+_MINE = [re.compile(p, re.I) for p in (
+    rf"{_READ_ONE} (?:my (?:last|latest) {_LAST_ONE}|the (?:last|latest) {_LAST_ONE} i sent)(?: to {_WHO})?{_ON}",
+    rf"what (?:did i (?:last |just )?(?:send|write|text)|was the last thing i sent) (?:to )?{_WHO}{_ON}",
+)]
+_LAST = [re.compile(p, re.I) for p in (
+    rf"{_READ_ONE} (?:the )?(?:last|latest) {_LAST_ONE} from {_WHO}{_ON}",
+    rf"{_READ_ONE} {_WHO}'s (?:last|latest) {_LAST_ONE}{_ON}",
+)]
 _THEM = re.compile(r"(?:he|she|they|him|her|them)", re.I)
 _NOBODY = re.compile(r"(?:i|you|we|it|this|that|anyone|anybody|someone|everyone|who|the .*|my .*|your .*|claude|chatgpt|jarvis|toddle)", re.I)
 
@@ -135,11 +145,13 @@ def asked(text: str, known=lambda name: False, lately: str = "", reading: str = 
     words, said = "words" if exact != said else "", exact
     if any(rx.fullmatch(said) for rx in _NEW):
         return Action("whatsapp_read", text=words)
-    for kind, forms in (("", _CHAT), ("arrived", _ARRIVED)):
+    for kind, forms in (("mine", _MINE), ("last", _LAST), ("", _CHAT), ("arrived", _ARRIVED)):
         for m in filter(None, (rx.fullmatch(said) for rx in forms)):
             d = m.groupdict()
-            who, app = (d.get("who") or d.get("who2") or "").strip(), any(app_named(re.sub(r"^on ", "", d.get(k) or "", flags=re.I)) for k in ("app", "app2"))
+            who, app = (d.get("who") or d.get("who2") or "").strip(), any(app_named(re.sub(r"^on ", "", d.get(k) or "", flags=re.I)) == "whatsapp" for k in ("app", "app2"))
             app = app or "whatsapp" in said.lower().replace(" ", "").replace("'", "")
+            if kind in ("mine", "last") and re.search(r"\b(?:on|by|via|in|about|yesterday|today|before|after|and|email|discord)\b", who, re.I):
+                continue
             if not who or _THEM.fullmatch(who):
                 if not lately:
                     continue
@@ -366,16 +378,23 @@ class Chats:
         if kind.lower() in ("voice", "voice before", "voice both", "voice words", "voice again", "voice question"):
             return self.voices.act(a)
         self.voices.forget()
-        kind = kind.lower() if kind.lower() in ("arrived", "earlier", "words") else kind
+        kind = kind.lower() if kind.lower() in ("arrived", "earlier", "words", "mine", "last") else kind
         if kind and not who and not (kind == "words" and self._several()):
             who = self._lately()
-            if not who and kind in ("arrived", "earlier"):
+            if not who and kind in ("arrived", "earlier", "mine", "last"):
                 raise ActionError("Which message? Tell me who it was to." if kind == "arrived" else "Whose messages? Tell me the name.")
         return self._try(lambda: self._one(who, kind) if who else self._new(kind == "words"))
 
     def _show(self, title: str, lines: list[str]):
         if self.runner.display is not None:
-            self.runner.display.put_up(title, "\n".join(f"- {line}" for line in lines))
+            # Protect the heading and author as well as the message. Truncate before
+            # enclosing the whole card, so even the longest quote has a closing mark.
+            from .hud.stage import MAX_CARD
+
+            body = "\n".join(f"- {line}" for line in lines)
+            if title != "WhatsApp":
+                body = f"{title}\n\n{body}"
+            self.runner.display.put_up("WhatsApp", unkept(body[:MAX_CARD - 2]))
 
     def _on(self, name: str, group: bool = False):
         """The talk is about this chat now."""
@@ -431,15 +450,26 @@ class Chats:
 
     def _enough(self, kind: str, new: int = 0):
         """How far back to go in the chat, as whatsapp.py asks it. new: how many it has that are."""
-        told = self._told
-        if kind == "earlier" and told:
-            return lambda ids: len(ids) >= 200 or (told in ids and ids.index(told) >= 3 * EARLIER)
-        return lambda ids: len(ids) >= (min(max(25, new), ASK_BACK) if kind in ("", "arrived", "earlier", "words") else ASK_BACK)
+        if kind in ("mine", "last", "arrived"):
+            return last_few
+        if kind == "earlier":
+            # Opening a different chat resets _told, so check it only once that chat is open.
+            def earlier(ids):
+                told = self._told
+                if not told:
+                    return len(ids) >= 25
+                return len(ids) >= 200 or (told in ids and ids.index(told) >= 3 * EARLIER)
+            return earlier
+        return lambda ids: len(ids) >= (min(max(25, new), ASK_BACK) if kind in ("", "words") else ASK_BACK)
 
     @staticmethod
     def _free(r: dict, kind: str) -> bool:
         """Whether the chat has to be opened and can be, as nothing in it is new."""
-        return bool(r["at"]) and not r["unread"] and not (kind == "arrived" and not r["mine"])
+        return bool(r["at"]) and not r["unread"] and not (kind == "arrived" and not r["mine"]) and not Chats._preview(r, kind)
+
+    @staticmethod
+    def _preview(r: dict, kind: str) -> bool:
+        return kind == "last" and not r["mine"] and bool(r["last"])
 
     def _queries(self, who: str) -> list[str]:
         """What to search WhatsApp for."""
@@ -451,6 +481,9 @@ class Chats:
     def find(self, who: str, kind: str = "") -> tuple[list[dict], list[dict] | None]:
         """The chats `who` may mean, and if it is just one with nothing new in it, its messages."""
         queries = self._queries(who)
+        if kind in ("last", "mine"):
+            # A near match can be offered before sending. Reading it out would already disclose it.
+            queries = queries[:1]
 
         def those(found):
             exact = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or [r for r in found if _words(r["name"]) == _words(queries[0]) and _words(queries[0])]
@@ -463,13 +496,19 @@ class Chats:
                 return found[0]
             return None
         # `enough` is asked once the chat is open, when it is known whose it is.
-        _, found, messages = self.whatsapp.look(queries, named, opens, lambda ids: self._enough(kind)(ids))
+        _, found, messages = self.whatsapp.look(queries, named, opens, self._enough(kind))
         return those(found), messages
 
     def _one(self, who: str, kind: str) -> tuple[str, str]:
+        if kind == "mine" and (sent := self.messages.last_sent(who)):
+            self._on(self._queries(who)[0])
+            self._forget()
+            self._told = ""
+            self._show(who, [f"You: {_quote(sent)}"])
+            return "data", _dot(f"The last one I sent to {who} for you was: {_quote(sent, WHOLE)}")
         queries = self._queries(who)
         at, row, had = self._read
-        if kind not in ("", "arrived") and had and time.time() - at < FRESH and _fold(row["name"]) in (_fold(queries[0]), _fold(who)):
+        if kind not in ("", "arrived", "mine", "last") and had and time.time() - at < FRESH and _fold(row["name"]) in (_fold(queries[0]), _fold(who)):
             done = self._again(row, kind, had)
             if done:
                 return done
@@ -486,6 +525,7 @@ class Chats:
                 return None if i is None else lambda: self._try(lambda: self._chat(found[i], kind))[1]
             question = f"Which {who}: {_or(few)}?"
             self.runner._ask(question, None, about=f"Reading a WhatsApp chat to the user. You asked which: {', '.join(names)}.")
+            self.runner.bind_message()
             self.runner.pending.answer, self.runner.pending.needs = answer, True
             return "ask", question
         return self._chat(found[0], kind, messages)
@@ -509,6 +549,12 @@ class Chats:
         if kind == "arrived" and not r["mine"]:
             gist = self._summed([{**r, "group": False}])[0].get("gist")
             return "data", _dot(f"{r['who'] if r['group'] and r['who'] else name} has written since, so it got there: {unkept(gist) if gist else _quote(r['last'], LONGEST)}")
+        if self._preview(r, kind):
+            self._forget()
+            self._told = ""
+            self._show(name, [_line(r)])
+            speaker = r["who"] if r["group"] and r["who"] else name
+            return "data", _dot(f"{unkept(speaker)} says: {_quote(r['last'], WHOLE)}")
         if kind in ("", "words") and r["unread"] == 1 and r["last"]:  # the list has all of it
             self._show(name, [_line(r)])
             if self.alerts:
@@ -523,10 +569,14 @@ class Chats:
             return "data", _dot(f"{r['who'] if r['group'] and r['who'] else name} says: {_quote(r['last'], WHOLE)}")
         if r["unread"]:
             what = "tell you the rest" if not kind else "read you the rest" if kind == "words" else "go further back" if kind == "earlier" else "answer that"
-            question = (f"{_dot(_wrote(({**r, 'group': False} if kind == 'words' else self._summed([{**r, 'group': False}])[0])))} To {what} I'd have to open the chat, which shows "
+            preview = {**r, "group": False}
+            if kind not in ("words", "mine", "last"):
+                preview = self._summed([preview])[0]
+            question = (f"{_dot(_wrote(preview))} To {what} I'd have to open the chat, which shows "
                         f"{'them' if r['group'] else name} you've read it. Shall I?")
             self.runner._ask(hidden(question), lambda: self._try(lambda: self._tell(r, kind, self.whatsapp.read(r, self._enough(kind, r["unread"]))))[1],
                              about=f"Opening the WhatsApp chat with {name} to read it to the user.", allow="read")
+            self.runner.bind_message()
             return "ask", question
         return self._tell(r, kind, self.whatsapp.read(r, self._enough(kind)) if messages is None else messages)
 
@@ -537,6 +587,14 @@ class Chats:
         self._read = (time.time(), {**r, "unread": 0}, messages)
         if not messages:
             return "data", f"I can't see any messages in your chat with {name}."
+        if kind in ("mine", "last"):
+            last = next((m for m in reversed(messages) if m["mine"] == (kind == "mine")), None)
+            if not last:
+                return "data", f"I can't see one {'to' if kind == 'mine' else 'from'} {name} in the last few messages."
+            self._told, self._stretch = last["id"], [last]
+            self._show(name, [self._written(last)])
+            who = "You" if last["mine"] else unkept(last["who"] or name)
+            return "data", _dot(f"{who} said: {_quote(last['text'], WHOLE)}")
         if kind == "arrived":
             last = next((m for m in reversed(messages) if m["mine"]), None)
             return "data", _ARRIVAL.get(last["status"] if last else "", "I can't find your message in the chat with {}.").format(name)

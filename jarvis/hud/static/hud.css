@@ -634,6 +634,13 @@ body:not(.starry) .used, .filming .used, .waking .used { display: none; }
 body[data-game] *, body[data-game] *::before, body[data-game] *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
+/* a mind map (mindmap.js), which moves by itself. What has just come glows for a moment */
+.map-room { display: grid; }
+.board.mindmap .mark { opacity: 1; }
+.mindmap .shape path { fill: #14100a; } .mindmap path { stroke-linecap: round; stroke-linejoin: round; }
+.mindmap.live .fresh:not(.text) { animation: map-fresh 4s ease-out both; }
+@keyframes map-fresh { 0%, 40% { filter: drop-shadow(0 0 9px var(--ink-now)); } 100% { filter: drop-shadow(0 0 0 transparent); } }
+@media (prefers-reduced-motion: reduce) { .mindmap.live .fresh:not(.text) { animation: none; } }
 /* the whiteboard (board.js); phone.css has the same */
 .board { display: block; width: 100%; max-height: min(66vh, 1000px); overflow: visible; font-stretch: 88%; --under: #0c0907; }
 .board .mark { --ink-now: var(--ink); opacity: 0; }
@@ -656,6 +663,11 @@ body[data-game] *, body[data-game] *::before, body[data-game] *::after { animati
 .media-edit { display: grid; justify-items: center; gap: 12px; margin: 0; }
 .media-edit :is(img, video) { max-width: 100%; max-height: 48vh; object-fit: contain; border-radius: 4px; background: repeating-conic-gradient(#fff1 0 25%, #0001 0 50%) 0 / 18px 18px; }
 .media-edit figcaption { max-width: 100%; overflow-wrap: anywhere; }
+/* a page with their signature on it, before the yes (sign_it.py) */
+.signing { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px; align-items: start; margin: 0; }
+.signing img { display: block; max-width: 100%; max-height: 56vh; background: #fff; border-radius: 4px; }
+.signing div img { max-height: 24vh; margin-bottom: 14px; } .signing figcaption { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .signing { grid-template-columns: minmax(0, 1fr); } .signing > img { max-height: 40vh; } }
 .pics { --tall: 44vh; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .pic { position: relative; grid-column: span 2; min-width: 0; text-align: left; cursor: zoom-in; } .pic.large { cursor: zoom-out; }
 .pics:not(.one):is([data-n="2"], [data-n="4"]) .pic { grid-column: span 3; }

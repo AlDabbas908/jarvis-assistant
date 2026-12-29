@@ -28,6 +28,7 @@ from .personality import normalize
 from .reminders import _CLOCK, _DAY, _SPAN, _WHEN, _was, span, tidy, when
 from .schedule import RECURS, digits
 from .second_look import Going, own_words
+from .secrets_out import without_secrets
 
 LATE_OK = timedelta(minutes=15)      # how late one may still go by itself, when he was running but busy, or the internet was down
 TRY_AGAIN = timedelta(seconds=60)
@@ -42,7 +43,7 @@ REWRITING = timedelta(minutes=10)
 CLOSE = timedelta(minutes=2)         # so near its time, a change on the other computer may come too late
 FURTHEST = timedelta(days=366)
 MOST = 50
-APPS = {"whatsapp": "WhatsApp", "discord": "Discord", "email": "email"}
+APPS = {"imessage": "Messages", "whatsapp": "WhatsApp", "discord": "Discord", "email": "email"}
 
 
 # ---------- times ----------
@@ -262,10 +263,10 @@ class Marks:
         if self.folder is not None:
             (self.folder / id).unlink(missing_ok=True)
 
-    def tidy(self):
+    def tidy(self, keep=KEEP_MARKS):
         for f in self.folder.iterdir() if self.folder and self.folder.is_dir() else []:
             try:
-                if time.time() - f.stat().st_mtime > KEEP_MARKS:
+                if time.time() - f.stat().st_mtime > keep:
                     f.unlink()
             except OSError:
                 pass
@@ -308,6 +309,8 @@ class Later:
             for d in json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else []:
                 item = self._from(d)
                 item.at  # raises if it is no time
+                if item.app == "imessage":
+                    item.ask = True  # a restarted process can't vouch for a draft read from disk
                 self.items.append(item)
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             print(f"(messages for later: {self.path.name} couldn't be read: {e})")
@@ -393,13 +396,16 @@ class Later:
             for i in self.items:
                 if i.mine:
                     i.home = me
-            return {i.id: {k: getattr(i, k) for k in self.SHARED} for i in self.items}
+            return {i.id: {k: getattr(i, k) for k in self.SHARED} for i in self.items if i.app != "imessage"}
 
     def take_in(self, changes: dict[str, dict | None], me: str):
         """Changes made on the other computer: {id: the message, or None}."""
         with self._lock:
             for id, d in changes.items():
                 old, mark = self.get(id), self.marks.read(id)
+                if (old and old.app == "imessage" or d and d.get("app") == "imessage"
+                        or id in self._dropped and self._dropped[id].app == "imessage"):
+                    continue  # a synced file is never approval to edit or send an Apple text
                 if mark in ("sending", "sent"):  # nothing said there can bring it back. Its going from the list here tells the other one
                     if d and not old:
                         item = self._from({**d, "id": id})
@@ -518,6 +524,16 @@ class Later:
                 raise NotSent("Email is switched off in my settings.", again=False)
             return mail.send_kept(item.mail)
         through = self.runner.messages
+        if item.app == "imessage":
+            if not through or not through.imessage:
+                raise NotSent("I need Messages on your Mac.", again=False)
+            if self.runner._locked():
+                raise NotSent("The Mac is locked.", again=False)
+            try:
+                through._same_apple_contact(through.as_person(item.person))
+                return through.imessage.send(item.person["phone"], item.text, ready=lambda: not self.runner._locked())
+            except ActionError as exc:
+                raise NotSent(str(exc), again=False) from exc
         if through is None or through.whatsapp is None:
             raise NotSent("WhatsApp messages are switched off in my settings.", again=False)
         return through.send_kept(item.person, item.text)
@@ -554,7 +570,7 @@ class Later:
         if got == "waiting":
             return f"{what} is on its way, {self.user}, but hasn't left yet. It goes by itself once there's a connection, so don't send it again."
         if got == "failed":
-            return f"WhatsApp says it couldn't send your message to {item.who}, {self.user}. It's in your chat with them, marked as not sent."
+            return f"{APPS[item.app]} says it couldn't send your message to {item.who}, {self.user}. It's in your chat with them, marked as not sent."
         if not got:
             return f"I tried to send your {item.called}, {self.user}, but I can't tell whether it went. I won't try again, so please check {'Sent Items' if item.app == 'email' else APPS[item.app]}."
         return f"{what} has gone, {self.user}."
@@ -647,6 +663,8 @@ class Later:
         """It didn't go at its time: read it out and ask. Returns whether that is still to be done."""
         if item.asked >= ASKS or item.asked_at and now - datetime.fromisoformat(item.asked_at) < ASK_AGAIN:
             return False
+        if item.app == "imessage" and (self.runner._locked() or not self.runner.messages):
+            return True
         if self.reserved() or item.id in self._reporting:
             return True
         if self.tell and self.away() and self.reached() and item.id not in self._told:
@@ -662,11 +680,15 @@ class Later:
         lead = self._why(item, now)
         question = f"{lead} {self._read_out(item)} " + ("Shall I put it in the chat?" if item.app == "discord" else "Shall I send it now?")
         question = self.runner._ask(question, lambda: self.send_now(item.id), 
-                                    going=Going(item.app if item.app == "email" else "WhatsApp" if item.app == "whatsapp" else "Discord", (item.who,), own_words(item.text), item.subject, names=None if item.app == "email" else ()),
+                                    going=Going(APPS[item.app], (item.who,), own_words(item.text), item.subject, names=None if item.app == "email" else ()),
                                     about=self.about_one(item, now=True), sending=True,
-                         leaving=None if item.app == "discord" else lambda: Leaving(item.who, item.subject or item.text, "email" if item.app == "email" else "WhatsApp"))
+                         leaving=None if item.app == "discord" else lambda: Leaving(item.who, item.subject or item.text, APPS[item.app]))
         p = self.runner.pending
         p.keep, p.refused, p.later = (lambda at: self._move(item, at)), (lambda: self._refused(item.id)), item.id
+        if item.app == "imessage":
+            p.keep = lambda at: self._on("move", [item], at)
+            p.refused = lambda: "It hasn't gone. I'll leave it waiting."
+            self._protect([item])
         self.tell(question)
         if self.runner.pending is p:
             p.expires = time.time() + self.runner.confirm_seconds  # from when he has finished saying it
@@ -686,6 +708,12 @@ class Later:
     @staticmethod
     def _read_out(item: Item) -> str:
         words = " ".join(item.text.split())
+        if item.app == "imessage":
+            from .messages import spell_phone
+            number = spell_phone(item.person.get("phone", ""))
+            if without_secrets(words) != words:
+                return "I left out a private text."
+            return f'To {item.who} at {number} on Messages: "{words}".'
         if item.app == "email" and len(words.split()) > 60:
             words = " ".join(words.split()[:40]) + "..."
         return f"It's about {item.subject}. It says: \"{words}\"" if item.subject else f"It says: \"{words}\""
@@ -820,12 +848,31 @@ class Later:
             return [i for i in among if _fold(name) and _fold(name) in _fold(i.who)]
         return [i for i in among if set(want) <= set(_words(i.who)) | set(_words(str(i.person.get("name", ""))))]
 
-    def _on(self, verb: str, found: list[Item], new=None, every: bool = False) -> str | None:
+    def _protect(self, found):
+        snapshots = [asdict(i) for i in found]
+        self.runner.messages.protect_apple(lambda: all(
+            self.get(i.id) is i and asdict(i) == before and not self.marks.read(i.id)
+            for i, before in zip(found, snapshots)))
+
+    def _on(self, verb: str, found: list[Item], new=None, every: bool = False, *, approved=False) -> str | None:
         self.runner.moved_on()
         if verb == "when":
             return self._listed(found)
         if len(found) > 1 and not (every and verb == "cancel"):
             return self._which(verb, found, new)
+        if not approved and verb in ("cancel", "now", "move", "by") and any(i.app == "imessage" for i in found):
+            if not self.runner.messages or not self.runner.messages.apple_source():
+                return "Please ask again with the computer unlocked."
+            item = found[0]
+            if verb == "by":
+                length, earlier = new
+                new, verb = item.at - length if earlier else item.at + length, "move"
+            what = "cancel" if verb == "cancel" else "send now" if verb == "now" else f"reschedule for {say(new, self.now())}"
+            question = " ".join(self._read_out(i) for i in found) + f" Shall I {what}?"
+            leaving = (lambda: Leaving(item.who, item.text, "Messages")) if verb == "now" else None
+            self.runner._ask(question, lambda: self._on(verb, found, new, every, approved=True), leaving=leaving)
+            self._protect(found)
+            return question
         if verb == "cancel":
             return self._cancel(found)
         item = found[0]
@@ -858,7 +905,7 @@ class Later:
                 at = read_when(normalize(said), now)
                 n = next((k for k, i in enumerate(found) if at and i.at == at), None)
             both = verb == "cancel" and re.fullmatch(r"(?:both|all|all of them|both of them|every one)", normalize(said))
-            return (lambda: self._cancel(found)) if both else None if n is None else \
+            return (lambda: self._on("cancel", found, every=True)) if both else None if n is None else \
                 lambda: self._on(verb, [found[n]], new) or f"Say that once more with the name, {self.user}: change the email to {found[n].who} to say, and so on."
         question = f"Which one, {self.user}: {', '.join(names[:-1][:4])} or {names[-1]}?"
         self.runner._ask(question, None)
@@ -979,6 +1026,8 @@ class Later:
         if when_.strip() and not at:
             raise ActionError("I didn't catch when it should go instead, or that time has gone by.")
         if text.strip():
+            if at and len(found) == 1 and found[0].app == "imessage":
+                raise ActionError("Change the words and time of a Messages draft one at a time.")
             if at and len(found) == 1 and found[0].mine:
                 self._move(found[0], at)
             if len(found) == 1 and found[0].app == "email":

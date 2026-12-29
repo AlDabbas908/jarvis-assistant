@@ -6,6 +6,7 @@ Accessibility. Both are the user's to allow, so nothing here asks for them: it s
 """
 from __future__ import annotations
 
+import ctypes
 import functools
 import os
 import re
@@ -302,6 +303,25 @@ def quit_app(pid: int) -> bool:
 
     a = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     return bool(a and a.terminate())
+
+
+def full_screen() -> bool:
+    """Whether macOS's own full screen is showing, or the app in front has put the menu bar or the Dock away. Needs no permission.
+    True if macOS won't say, so that nothing comes up over a film."""
+    try:
+        import objc
+        from AppKit import NSApplication
+
+        if NSApplication.sharedApplication().currentSystemPresentationOptions():
+            return True
+        sky = ctypes.CDLL("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight")
+        sky.CGSCopyManagedDisplaySpaces.restype, sky.CGSCopyManagedDisplaySpaces.argtypes = ctypes.c_void_p, [ctypes.c_int]
+        got = sky.CGSCopyManagedDisplaySpaces(sky.CGSMainConnectionID())
+        spaces = objc.objc_object(c_void_p=got)
+        ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation").CFRelease(ctypes.c_void_p(got))  # spaces holds it now
+        return any(d["Current Space"]["type"] != 0 for d in spaces)  # an ordinary desktop is 0
+    except Exception:
+        return True
 
 
 def screens() -> list[dict]:

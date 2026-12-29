@@ -13,7 +13,7 @@ from . import clips, recording_files, screen_video, windows_capture
 from .actions.pc import ActionError, EXE_NAMES
 from .actions.runner import tidy
 from .hud.recording import Sign
-from .mac import IS_MAC
+from .mac import IS_MAC, film, hearing
 
 LIMIT = 600
 COUNTDOWN = 3
@@ -100,7 +100,11 @@ class Take:
 
 class Recorder:
     def __init__(self, brain, *, pin=None, desktop=None, sign=None, clock=time.monotonic, mac=IS_MAC):
-        self.brain, self.here, self.clock = brain, not mac, clock
+        self.enabled = (brain.cfg.raw.get("screen_recording") or {}).get("enabled", True)
+        self.mac = mac
+        self.brain, self.here, self.clock = brain, self.enabled and not mac, clock
+        if mac:
+            pin, desktop, sign = pin or self._mac_target, desktop or film.desktop, sign or film.Sign
         self.pin, self.desktop, self.sign = pin or windows_capture.pin, desktop or windows_capture.desktop, sign or Sign
         self.files = recording_files.Recordings(brain, lambda text: self.announce(text))
         self.changed, self.announce = lambda **data: None, lambda text: None
@@ -109,7 +113,51 @@ class Recorder:
         self.pending = None
         self.thread = None
         self.closing = False
+        self._checking = None
         self._shown = {"on": False}
+
+    def _local(self):
+        b = self.brain
+        return not (b.on_schedule or b.away_speaker is not None or b.perhaps_not_me
+                    or b.always_allow.standing_in or b.actions and (
+                        b.actions.last_moment.source == "computer" or b.actions._locked()))
+
+    def _mac_target(self, name):
+        """Authorize the native preflight before any system sound reaches the recorder.
+        A successful check never arms the screen. That needs a new request."""
+        display = film.pin(name)
+        if hearing.heard.is_set():
+            return display
+        runner = self.brain.actions
+        if not runner:
+            raise ActionError("Play a video and say catch what I miss to check system audio first.")
+        question = ("Before the first silent recording I need to check system audio. This can include calls. "
+                    "May I listen for up to three seconds without saving the sound?")
+        approved = False
+
+        def check(text):
+            nonlocal approved
+            approved = runner.pending is pending and self._local() and tidy(text).lower() in ("yes", "yes please")
+
+        def test():
+            nonlocal approved
+            if not approved or not self._local() or self.closing or self.take or time.time() > pending.expires:
+                return "I haven't checked the sound."
+            approved = False
+            self._safe()
+            film.Desk(display).check()
+            self._checking = threading.Event()
+            try:
+                self._tell({"on": True, "label": "Checking system audio", "checking": True})
+                return hearing.try_sound(self._checking) or "The sound check worked. Ask me again to start the silent recording."
+            finally:
+                self._checking = None
+                self._tell({"on": False})
+
+        runner._ask(question, test, themselves=True)
+        pending = runner.pending
+        pending.adjust = check
+        return None
 
     def listen_to(self, mic, speaking):
         self.mic, self.speaking, self._tapped = mic, speaking, False
@@ -148,29 +196,45 @@ class Recorder:
         away = self.brain.on_schedule or self.brain.away_speaker is not None
         lesson = self.brain.lessons and self.brain.lessons.on
         if _OTHER_AUDIO.fullmatch(t):
+            if self.mac and hearing.supported():
+                return film.ONLY
             return "I can only include the microphone. Say “record my screen with my voice”."
         if want:
             self.pending = None
-            if away or self.brain.perhaps_not_me:
+            if away or self.brain.perhaps_not_me or self.mac and not self._local():
                 return "Ask me by name at this computer to record the screen."
-            if not self.here:
+            if not self.enabled:
+                return "Screen recording is off in config.yaml."
+            if not (hearing.supported() if self.mac else self.here):
                 return "I can't record the screen on a Mac."
             if lesson:
                 return "Finish your lesson notes before starting a screen recording."
             if self.closing or take:
                 return "I'm already recording." if take and not take.stop.is_set() else "I'm still saving the last recording."
+            if self.mac and (want.target != "screen" or want.voice):
+                return film.ONLY
             if want.seconds == 0:
                 return "How many seconds or minutes should I record?"
             if want.voice and (not self.mic or self.mic.muted() or not getattr(self.mic, "_there", True)):
                 return "I need the microphone on to record your voice."
             self._safe()
             try:
-                self.pending = want, self.pin(want.target)
+                target = self.pin(want.target)
+                if self.mac:
+                    if target is None:
+                        return self.brain.actions.pending.question
+                    if why := hearing.try_sound():
+                        return why
+                    self.here = True
+                self.pending = want, target
+                self._requested_at = self.clock()
             except ActionError:
                 raise
             except Exception:
                 return "I couldn't find the screen or window to record."
             what = "the screen under your pointer" if want.target == "screen" else "that window"
+            if self.mac:
+                what = "the main screen"
             how = "with your microphone" if want.voice else "without sound"
             length = f" for {_duration(want.seconds)}" if want.seconds and want.seconds <= LIMIT else ""
             if want.seconds and want.seconds > LIMIT:
@@ -187,6 +251,8 @@ class Recorder:
         if take and (_PAUSE.fullmatch(t) or _RESUME.fullmatch(t)):
             if away:
                 return "Ask me at this computer to change the recording."
+            if self.mac:
+                return "I can't pause a Mac recording. Say “stop recording” to finish it."
             if take.stop.is_set():
                 return "I'm saving the recording."
             if take.count:
@@ -195,7 +261,7 @@ class Recorder:
             return "Recording paused." if take.paused else "Carrying on."
         if take and recording_files.mentions(said, fresh):
             return "Wait until I've saved the recording."
-        if fresh and t == "undo that" and self.brain.history.last().endswith(SAVED):
+        if fresh and t == "undo that" and self.brain.history.last().endswith(film.SAVED if self.mac else SAVED):
             return self.files.handle("delete that recording", True)
         return self.files.handle(said, fresh)
 
@@ -205,6 +271,8 @@ class Recorder:
         if not pending or self.closing or self.take or self.brain.away_speaker is not None or self.brain.on_schedule or self.brain.perhaps_not_me:
             return
         want, target = pending
+        if self.mac and (not self._local() or not 0 <= self.clock() - self._requested_at <= 30):
+            return
         if request(text) != want:
             return
         self.take = Take(want)
@@ -212,11 +280,14 @@ class Recorder:
         self.thread.start()
 
     def stop(self):
+        trial = self._checking
+        if trial:
+            trial.set()
         take = self.take
         if take:
             take.stop.set()
         pending, self.pending = self.pending, None
-        return bool(take or pending)
+        return bool(take or pending or trial)
 
     def close(self):
         self.closing = True
@@ -229,10 +300,10 @@ class Recorder:
         try:
             if take.stop.is_set():
                 raise ActionError("Recording cancelled.")
-            folder = recording_files.videos()
+            folder = Path.home() / "Movies" if self.mac else recording_files.videos()
             folder.mkdir(parents=True, exist_ok=True)
             if not screen_video.room(folder, 32 * 1024**2):
-                raise ActionError(DISK)
+                raise ActionError("There isn't enough space left in Movies." if self.mac else DISK)
             self._safe()
             with self.desktop(target) as desk:
                 self._permitted(take, desk)
@@ -294,7 +365,7 @@ class Recorder:
         safe = self._permitted(take, desk)
         if self.clock() >= take.check_space:
             if not screen_video.room(folder):
-                raise ActionError(DISK)
+                raise ActionError("There isn't enough space left in Movies." if self.mac else DISK)
             take.check_space = self.clock() + 1
         if take.want.voice and not getattr(self.mic, "_there", True):
             raise ActionError("I lost the microphone, so I stopped.")
@@ -312,6 +383,8 @@ class Recorder:
         if take.stop.is_set():
             return ""
         take.count = 0
+        if self.mac:
+            return film.capture(self, take, desk, sign, folder, LIMIT)
         if take.want.voice:
             take.voice = screen_video.Voice(self.speaking, self.clock)
             if not self._tapped:

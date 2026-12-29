@@ -36,10 +36,12 @@ function setState(state, extra = {}) {
   if (state === "speaking" && hud.muted.voice) label = "Answering";
   if (hud.away && !["offline", "booting"].includes(state)) [label, hint] = [`On your ${hud.away}`, hud.canCall ? `Say “Hey ${hud.name}” and I'm back` : "Type to me and I'm back"];
   if (inLesson() && hud.lesson.talk) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”`] : ["Your audience", `Say “Hey ${hud.name}, I'm done” at the end`];
+  else if (inLesson() && hud.lesson.map) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”`] : ["Mapping what you say", `Say “Hey ${hud.name}, I'm done” when you've finished`];
   else if (inLesson()) [label, hint] = hud.lesson.paused ? ["Paused", `Say “Hey ${hud.name}, carry on”, or “stop”`] : ["Taking notes", `Say “Hey ${hud.name}, stop” when the lesson is over`];
-  if (watchingYou()) [label, hint] = ["Watching you", `Say “Hey ${hud.name}, done” when you've finished`];
+  if (watchingYou()) [label, hint] = ["Watching you", `Say “Hey ${hud.name}, ${hud.watching.listing ? "do the rest" : "done"}” when you've finished`];
   if (interpreting()) [label, hint] = [hud.muted.mic ? "Paused" : "Interpreting", "Say “stop interpreting” when you're done"];
   if (hud.cut) [label, hint] = CUT();
+  if (hud.lesson.on && hud.lesson.notice) [label, hint] = [hud.lesson.paused ? "Call notes paused" : "Taking call notes", hud.lesson.notice];
   $("core-state").textContent = label;
   $("core-hint").textContent = hint;
   waiting();
@@ -110,7 +112,7 @@ function setGame(name) {
 function setRecording(r) {
   $("recording").hidden = !r.on;
   $("recording-time").textContent = r.label || "";
-  $("recording-sound").textContent = r.voice ? "Mic on" : "Without sound";
+  $("recording-sound").textContent = r.checking ? "Up to 3 seconds" : r.voice ? "Mic on" : "Without sound";
 }
 $("recording").addEventListener("click", () => {
   if (!DEMO) post("/api/stop-recording", {}).catch(() => linked(false));
@@ -119,16 +121,18 @@ $("recording").addEventListener("click", () => {
 /* He is listening to a lesson: that is on the page, and in its title, for as long as it lasts. */
 const inLesson = () => hud.lesson.on && ["standby", "idle", "listening"].includes(hud.state);
 function setLesson(l) {
-  hud.lesson = { on: !!l.on, paused: !!l.paused, subject: l.subject || "", since: Date.now() - (l.seconds || 0) * 1000, at: l.seconds || 0, talk: l.kind === "talk", target: l.target || 0 };
+  hud.lesson = { on: !!l.on, paused: !!l.paused, subject: l.subject || "", since: Date.now() - (l.seconds || 0) * 1000, at: l.seconds || 0, notice: l.notice, micOnly: l.mic_only, talk: l.kind === "talk", map: l.kind === "map", target: l.target || 0 };
   setState(hud.state); renderMic();
 }
 /* The user is showing him how something is done: the same goes for that. */
 const watchingYou = () => hud.watching.on && ["standby", "idle", "listening"].includes(hud.state);
-function setWatching(w) { hud.watching = { on: !!w.on, steps: w.steps || 0 }; setState(hud.state); renderMic(); }
+function setWatching(w) { hud.watching = { on: !!w.on, listing: !!w.listing, steps: w.steps || 0 }; setState(hud.state); renderMic(); }
 const watchingText = () => `Watching what you do${hud.watching.steps ? `, ${hud.watching.steps} step${hud.watching.steps === 1 ? "" : "s"} so far` : ""}`;
 function lessonText() {
   const l = hud.lesson, s = l.paused ? l.at : Math.floor((Date.now() - l.since) / 1000);
+  if (l.notice) return `Call notes${l.paused ? " paused" : l.micOnly ? " · microphone only" : ""}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   if (l.talk) return `${l.paused ? "Paused" : l.target && s > l.target ? "Over time" : "Your talk"}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}${l.target ? ` of ${Math.floor(l.target / 60)}:${String(l.target % 60).padStart(2, "0")}` : ""}`;
+  if (l.map) return `${l.paused ? "Paused" : "Your mind map"}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   return `${l.paused ? "Paused" : "Listening to your"}${l.paused ? "" : ` ${l.subject ? `${l.subject} ` : ""}lesson`}, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 const named = (who) => ({ friday: "Friday", ultron: "Ultron", edith: "Edith", own: core.own && core.own.name })[who] || hud.name, here = () => named(core.host);  // whoever is called by name now
@@ -164,13 +168,13 @@ function renderMic() {
   if (hud.lesson.on) text = lessonText();
   else if (hud.watching.on && m.mode !== "open") text = watchingText();
   if (hud.toFriend) text = hud.toFriend;
-  if (hud.muted.mic || hud.muted.voice) text = mutedText(text);
+  if (hud.muted.mic || hud.muted.voice) text = hud.lesson.notice ? `${text} · ${mutedText("")}` : mutedText(text);
   $("mic").dataset.mode = hud.lesson.on && !hud.lesson.paused && !hud.muted.mic ? "open" : micMode();
   const title = WALL ? Wall.title : hud.lesson.on ? `● ${text}` : "Jarvis";  // whatever he is called, and not while he watches: he knows his own window by its title, and leaves out what is done in it
   if (document.title !== title) document.title = title;
   if ($("mic-text").textContent !== text) $("mic-text").textContent = text;
   coreButton();
-  if (hud.state === "thinking" && !interpreting() && !hud.away && !hud.cut) { const text = thinkingText(); if ($("core-hint").textContent !== text) $("core-hint").textContent = text; }
+  if (hud.state === "thinking" && !hud.lesson.notice && !interpreting() && !hud.away && !hud.cut) { const text = thinkingText(); if ($("core-hint").textContent !== text) $("core-hint").textContent = text; }
   waiting();
   document.body.classList.toggle("speaking", talking());
   Film.duck(); Replay.duck();
@@ -195,7 +199,7 @@ function setMuted(m) {
     b.title = what === "voice" ? (on ? `Let ${hud.name} speak again` : `Silence ${hud.name}; answers stay on screen`)
       : on ? `Let ${hud.name} hear you again` : `Stop ${hud.name} hearing you; typing still works`;
   }
-  if (hud.state === "speaking") $("core-state").textContent = hud.muted.voice ? "Answering" : "Speaking";
+  if (hud.state === "speaking" && !hud.lesson.notice) $("core-state").textContent = hud.muted.voice ? "Answering" : "Speaking";
   renderMic();
 }
 /* The webcam, for hand gestures. Never hidden with the other buttons: that it is on has to be plain. */
@@ -351,7 +355,7 @@ const by = (m) => ({ instant: "on this computer", cache: "from memory" }[m] || m
 function addLog(e) {
   const kind = { heard: "you", reply: "him", error: "fault" }[e.event];
   if (!kind) return;
-  data.log.push({ kind, who: kind === "you" ? "You" : kind === "him" ? e.who || hud.name : "Fault", text: e.text || e.message || "",
+  data.log.push({ kind, number: e.reply_number, who: kind === "you" ? "You" : kind === "him" ? e.who || hud.name : "Fault", text: e.text || e.message || "",
     meta: kind === "him" ? Insides.named(e.model) : e.source === "typed" ? "typed" : e.source === "schedule" ? "your repeating job" : "" });
   data.log = data.log.slice(-60);
   drawPanel("log");
@@ -653,3 +657,16 @@ function start() {
   often(loadSystem, 3000); often(loadLists, 15000);
 }
 addEventListener("DOMContentLoaded", start);
+
+// Jarvis.app has opened the conversation on one of the last three answers.
+function jumpToReply(n, tries = 30) {
+  requestAnimationFrame(() => {
+    const row = document.querySelectorAll(".talk > div")[data.log.findIndex(e => e.number === n)];
+    if (!row && tries) return jumpToReply(n, tries - 1);
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+      row.scrollIntoView({block: "center"});
+    }
+  });
+}

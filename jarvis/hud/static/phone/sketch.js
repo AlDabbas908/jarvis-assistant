@@ -6,15 +6,45 @@ const pad = {
   /* A pen's colour on the page, and as he and the diagram get it, on white paper. */
   PENS: { plain: ["#f6ecdc", "#14161b", "White"], demand: ["#7cc4ff", "#1c62c4", "Blue"], supply: ["#ff7a66", "#c8321f", "Red"], good: ["#7fe0b0", "#1b7f4d", "Green"] },
   strokes: [], before: [], sent: null, ink: "plain", rubbing: false, on: null, pen: false, dpr: 1,
+  aside: null,  // the sketch that was on it, while they draw their signature (sign_it.py)
+  has: "",      // "kept" or "none": whether he has a signature. "" when he can't sign
 
   open() {
     if (ears.on) ears.stop(false);
     $("text").blur(); shot.put([]); player.stop(); this.pen = false;  // a finger may draw again
-   
     $("pad").hidden = false; document.body.classList.add("at-pad"); this.fit(); this.tools();
   },
-  close() { $("pad").hidden = true; document.body.classList.remove("at-pad"); this.on = null; $("pencil").focus({ preventScroll: true }); },
+  close() { this.signing(false); $("pad").hidden = true; document.body.classList.remove("at-pad"); this.on = null; $("pencil").focus({ preventScroll: true }); },
   up() { return !$("pad").hidden; },
+
+  /* ---------- their signature, kept on their computer ---------- */
+  offer(has) { this.has = has || ""; $("pad-mine").hidden = !this.has; },
+  signing(on) {
+    if (on === !!this.aside) return;
+    if (on) { this.aside = { strokes: this.strokes, before: this.before }; this.strokes = []; }
+    else { this.strokes = this.aside.strokes; this.aside = null; }  // the signature is gone from the page
+    this.before = []; this.on = null; this.rubbing = false; this.ink = "plain"; $("sign-note").textContent = "";
+    $("pad").classList.toggle("signing", on); $("pad").setAttribute("aria-label", on ? "Your signature" : "Sketch pad");
+    $("pad-hint").textContent = on ? "Sign here, as you do on paper" : "Draw it as roughly as you like";
+    $("sign-keep").textContent = this.has === "kept" ? "Replace my signature" : "Keep as my signature";
+    this.tools(); this.draw();
+  },
+  sign() { if (!this.up()) this.open(); this.signing(true); },
+  async keep() {
+    if (!this.strokes.length || !this.aside) return;
+    const b = this.bounds(), room = 4, k = Math.min(4, 1200 / (Math.max(b.w, b.h) + 2 * room)), c = document.createElement("canvas"), on = c.getContext("2d"), note = $("sign-note");
+    c.width = Math.ceil((b.w + 2 * room) * k); c.height = Math.ceil((b.h + 2 * room) * k);
+    on.setTransform(k, 0, 0, k, (room - b.x) * k, (room - b.y) * k);
+    for (const s of this.strokes) this.stroke(on, s, "#141a30");
+    $("sign-keep").disabled = true; note.textContent = "Keeping it";
+    try {
+      const r = await call("/api/signature", { picture: c.toDataURL("image/png").split(",")[1], replace: this.has === "kept" });
+      if (r.ok) { this.offer("kept"); this.close(); add({ who: "him", text: "Your signature is kept on your computer, and nowhere else. Say “sign” and the name of a PDF." }); day.show(false); return; }
+      if (r.status === 409) { this.has = "kept"; $("sign-keep").textContent = "Replace my signature"; note.textContent = "There is one already. Tap again to replace it."; }
+      else note.textContent = r.status === 400 ? "That's too small to use. Clear it and sign larger." : "Your computer couldn't keep it. Try again.";
+    } catch { note.textContent = "I can't reach your computer. Try again."; }
+    $("sign-keep").disabled = false;
+  },
 
   /* The page was turned, or the pad opened: what was drawn stays in sight. */
   fit() {
@@ -53,7 +83,8 @@ const pad = {
   tools() {
     const none = !this.strokes.length;
     $("pad-hint").hidden = !none; $("pad-undo").disabled = !this.before.length; $("pad-clear").disabled = none;
-    for (const b of $("pad-go").children) b.disabled = none;
+    for (const b of $("pad-go").children) b.disabled = none && b.id !== "pad-mine";
+    $("sign-keep").disabled = none;
     for (const b of $("pad-pens").children) b.setAttribute("aria-pressed", b.dataset.ink ? !this.rubbing && b.dataset.ink === this.ink : this.rubbing);
   },
 
@@ -277,7 +308,8 @@ document.body.insertAdjacentHTML("beforeend", `<section id="pad" role="dialog" a
     <div id="pad-pens" role="group" aria-label="Pens">${Object.entries(pad.PENS).map(([ink, [colour, , name]]) => `<button type="button" data-ink="${ink}" aria-label="${name} pen" style="--pen:${colour}"><i></i></button>`).join("")}<button type="button" aria-label="Rubber"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 19.5L3.8 14.8a1.5 1.5 0 0 1 0-2.1l8.4-8.4a1.5 1.5 0 0 1 2.1 0l5.4 5.4a1.5 1.5 0 0 1 0 2.1l-7.7 7.7zM8 8.5l7.5 7.5M8.5 19.5H20"/></svg></button></div>
     <div id="pad-edit"><button id="pad-undo" type="button">Undo</button><button id="pad-clear" type="button">Clear</button></div>
   </div>
-  <div id="pad-go"><button type="button" data-text="Make this a clean diagram">Clean diagram</button><button type="button" data-text="Make this a 3D model">3D model</button><button type="button" data-text="">Tell him what it is</button></div>
+  <div id="pad-go"><button type="button" data-text="Make this a clean diagram">Clean diagram</button><button type="button" data-text="Make this a 3D model">3D model</button><button type="button" data-text="">Tell him what it is</button><button id="pad-mine" type="button" hidden>My signature</button></div>
+  <div id="sign-go"><p id="sign-note" role="status"></p><button id="sign-keep" type="button">Keep as my signature</button><p>It stays on your computer. I ask you before every use.</p></div>
 </section>`);
 $("shot-asks").insertAdjacentHTML("afterend", '<div id="sketch-asks"><button type="button">Make this a clean diagram</button><button type="button">Make this a 3D model</button></div>');
 $("sketch-asks").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; wakeAudio(); if (ears.on) ears.stop(false); ask({ text: b.textContent }, "typed"); });
@@ -286,7 +318,8 @@ $("pad-close").addEventListener("click", () => pad.close());
 $("pad-undo").addEventListener("click", () => { if (!pad.before.length) return; pad.strokes = pad.before.pop(); pad.tools(); pad.later(); });
 $("pad-clear").addEventListener("click", () => { if (pad.strokes.length) pad.change([]); });
 $("pad-pens").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; pad.rubbing = !b.dataset.ink; if (b.dataset.ink) pad.ink = b.dataset.ink; pad.tools(); });
-$("pad-go").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pad.send(b.dataset.text); });
+$("pad-go").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) b.id === "pad-mine" ? pad.signing(true) : pad.send(b.dataset.text); });
+$("sign-keep").addEventListener("click", () => pad.keep());
 {
   const sheet = $("pad-sheet");
   sheet.addEventListener("pointerdown", (e) => pad.down(e)); sheet.addEventListener("pointermove", (e) => pad.move(e));

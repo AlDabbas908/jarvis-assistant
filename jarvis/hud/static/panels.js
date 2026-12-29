@@ -117,11 +117,17 @@ const PANEL = {
     if (c.kind === "board") {
       return { title: c.title, tool: `${turn}<button class="btn" data-say="draw it again">Again</button>`, key: c.key, html: Board.html(c), after: (body) => Board.at(body, c, c.at, !c.over) };
     }
+    if (c.kind === "mindmap") return { title: c.title, tool: turn, key: c.key, html: MindMap.html(c), after: (body) => MindMap.at(body, c) };
     if (c.kind === "media") {
       const url = "/api/edited?key=" + encodeURIComponent(c.preview);
       const image = c.video ? `<video controls muted playsinline preload="none" poster="${url}" src="${url}&amp;video=1" aria-label="Edited video"></video>`
         : `<img src="${url}" alt="Edited photo">`;
       return { title: c.title, side: c.text, tool: turn, key: c.key, html: `<figure class="media-edit">${image}<figcaption dir="auto">${esc(c.name)}</figcaption></figure>` };
+    }
+    if (c.kind === "signing") {
+      const url = "/api/signing?key=" + encodeURIComponent(c.preview);
+      return { title: c.title, tool: turn, key: c.key, html: `<figure class="signing"><img src="${url}" alt="The page with your signature on it"><div><img src="${url}&amp;near=1" alt="Your signature, close up"><figcaption dir="auto">${esc(c.name)}</figcaption>
+        <p>Nothing is saved yet. Say “a bit higher”, “bigger” or “on page 2” to move it.</p><button class="btn" data-say="save the signed copy">Save a signed copy</button> <button class="btn" data-say="no">Leave it</button></div></figure>` };
     }
     if (c.kind === "pictures") {
       return { title: c.title, tool: turn, key: c.key, html: Pics.html(c), after: (body) => Pics.at(body, c) };

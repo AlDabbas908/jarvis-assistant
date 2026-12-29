@@ -84,7 +84,7 @@ class Needs:
             if time.monotonic() - at < GOOD_FOR:
                 return found
             found, self._left_out = [], 0
-            for look in (self._waiting, self._schoolwork, self._tracked, self._team, self._people):
+            for look in (self._waiting, self._schoolwork, self._tracked, self._team, self._run_out, self._people):
                 try:
                     found += look()
                 except Exception as e:  # the others still stand
@@ -256,6 +256,19 @@ class Needs:
             when = "due tomorrow" if days == 1 else "due today" if not days else "was due yesterday" if days == -1 else f"was due {-days} days ago"
             out.append({"key": f"team {x['due']} {x['key']}", "kind": "work", "title": f"{x['name'][:1].upper()}{x['name'][1:]}", "note": f"{who}, {x['project']}", "when": when, "hot": False, "due": "",
                         "said": f"{x['name']}, {'yours' if who == 'You' else 'with nobody on it' if who == 'Nobody' else f'from {who}'}, {when}", "order": (2 if days <= 0 else 4, datetime(x["due"].year, x["due"].month, x["due"].day, 23, 59))})
+        return out
+
+    def _run_out(self) -> list[dict]:
+        """What runs out by tomorrow night: a form that is due back, a voucher, a warranty (run_out.py)."""
+        it, today = getattr(self.brain, "run_out", None), self.now().date()
+        out = []
+        found = corrections.without(it.due_by(today + timedelta(days=1)) if it else [], lambda x: x["name"])
+        self._left_out += found.left_out
+        for x in found:
+            when = f"{'due' if x['form'] else 'runs out'} {'today' if x['on'] == today else 'tomorrow'}"
+            name = f"{x['name'][:1].upper()}{x['name'][1:]}"
+            out.append({"key": f"run out {x['on']} {x['key']}", "kind": "work", "title": name, "note": "To hand in" if x["form"] else "", "when": when, "hot": False, "due": "",
+                        "said": f"{name} {'is ' if x['form'] else ''}{when}", "order": (2 if x["on"] == today else 4, datetime(x["on"].year, x["on"].month, x["on"].day, 23, 59))})
         return out
 
     # ---------- people ----------

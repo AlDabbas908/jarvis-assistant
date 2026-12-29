@@ -124,7 +124,7 @@ def _vision_classes():
     return objc.lookUpClass("VNRecognizeTextRequest"), objc.lookUpClass("VNImageRequestHandler")
 
 
-def _vision(data):
+def _vision(data, seen=None):
     import objc
     from Foundation import NSData, NSDictionary
     with objc.autorelease_pool():
@@ -135,6 +135,8 @@ def _vision(data):
         ok, error = handler.performRequests_error_([request], None)
         if not ok:
             raise ValueError("Vision unavailable")
+        if seen:
+            return seen([(item.boundingBox(), str(best[0].string())) for item in request.results() if (best := item.topCandidates_(1))])
         return title_first([(float(item.boundingBox().size.height), str(best[0].string())) for item in request.results() if (best := item.topCandidates_(1))])
 
 
@@ -157,16 +159,35 @@ $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($byte
 $image = Await ($decoder::CreateAsync($stream)) $decoder
 $pic = Await ($image.GetSoftwareBitmapAsync()) $bitmap
 $r = Await ($engine.RecognizeAsync($pic)) $result
+if ($env:JARVIS_WHERE) {
+  $r.Lines | ForEach-Object { $_.Words | ForEach-Object { $b = $_.BoundingRect; "$([int]$b.X)`t$([int]$b.Y)`t$([int]$b.Width)`t$([int]$b.Height)`t$($_.Text)" } }
+  exit
+}
 $r.Lines | ForEach-Object { $tall = 0; $_.Words | ForEach-Object { $tall = [Math]::Max($tall, $_.BoundingRect.Height) }; "$([int]$tall)`t$($_.Text)" }
 """
+
+
+def _windows(data, **more):
+    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _OCR], input=data, env={**os.environ, **more},
+                            capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+    return result.stdout.decode("utf-8", "replace")
+
+
+def where(data, width, height):
+    """The text in a picture of that many pixels and where it stands: (text, left, top, width, height), each a part of the picture from its top left
+    corner. Word by word on Windows, line by line on a Mac."""
+    if sys.platform == "darwin":
+        return _vision(data, lambda found: [(text, float(b.origin.x), 1 - float(b.origin.y) - float(b.size.height), float(b.size.width), float(b.size.height)) for b, text in found])
+    if sys.platform == "win32":
+        rows = (line.split("\t", 4) for line in _windows(data, JARVIS_WHERE="1").splitlines())
+        return [(r[4], int(r[0]) / width, int(r[1]) / height, int(r[2]) / width, int(r[3]) / height) for r in rows if len(r) == 5 and all(n.lstrip("-").isdigit() for n in r[:4])]
+    raise ValueError("No local text reader")
 
 
 def read(data):
     if sys.platform == "darwin":
         return _vision(data)
     if sys.platform == "win32":
-        result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _OCR], input=data,
-                                capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
-        lines = (line.partition("\t") for line in result.stdout.decode("utf-8", "replace").splitlines())
+        lines = (line.partition("\t") for line in _windows(data).splitlines())
         return title_first([(int(tall), text) for tall, tab, text in lines if tab and tall.isdigit()])
     raise ValueError("No local text reader")

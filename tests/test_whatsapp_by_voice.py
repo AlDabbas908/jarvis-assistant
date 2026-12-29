@@ -372,3 +372,121 @@ def test_with_no_offer_it_is_only_said():
     s = make_suggestions()
     s.after(ex("What time is it in Petra"))
     assert s.handle("I passed it on to the Jarvis project.") is None and not s.sent
+
+
+def test_phone_transcript_one_message_no_repeated_question(jarvis):
+    # The iPhone supplies the transcribed turns. A second plan would repeat the original request.
+    assert "Shall I send it?" in jarvis.say("Message Omar on WhatsApp that the poster is ready")
+    assert not jarvis.went()
+    settled = jarvis.say("They're the same person")
+    assert "can't find" not in settled and "Shall I send it?" in settled and not jarvis.went()
+    assert "delivered" in jarvis.say("and then send it").lower()
+    for _ in range(4):
+        jarvis.say("yes")
+    assert jarvis.went() == [ONE]
+    assert len(jarvis.actions.messages.whatsapp.searched) == 1
+
+
+def test_add_a_second_before_yes_then_change_the_words(jarvis):
+    assert ONE in jarvis.say("Message Omar on WhatsApp that the poster is ready")
+    both = jarvis.say("Add a second message saying sorry for the wait")
+    assert ONE in both and TWO in both and "Shall I send them?" in both
+    changed = jarvis.say("Change the second message to thanks for waiting")
+    assert ONE in changed and "Thanks for waiting" in changed and TWO not in changed
+    assert not jarvis.went() and len(jarvis.actions.messages.whatsapp.searched) == 1
+    jarvis.say("yes")
+    assert jarvis.went() == [ONE, "Thanks for waiting"]
+
+
+def test_replanning_a_change_keeps_only_the_same_recipient(tmp_path):
+    wa = FakeWhatsApp(people=["Omar Nasser", "Sara Fadel"])
+    r = make(tmp_path, whatsapp=wa)
+    r.run(Plan(actions=[msg(ONE)]))
+    assert r.answer_pending("yes but make it shorter") is None and r.changing
+    assert "Ready" in r.run(Plan(actions=[msg("Ready")]))
+    assert len(wa.searched) == 1 and not wa.sent
+    assert r.answer_pending("no, change it to Sara") is None
+    assert "Sara Fadel" in r.run(Plan(actions=[msg("Ready", to="Sara")]))
+    assert len(wa.searched) == 2 and not wa.sent
+    r.answer_pending("yes")
+    assert wa.sent == [("Sara Fadel", "Ready")]
+
+
+def test_choosing_a_person_survives_an_edit_but_not_cancellation(tmp_path):
+    wa = FakeWhatsApp(people=["Omar Nasser", "Omar Fadel"])
+    r = make(tmp_path, whatsapp=wa)
+    assert "Which Omar" in r.run(Plan(actions=[msg(ONE)]))
+    assert not r.answer_pending("yes") and not wa.sent
+    r.run(Plan(actions=[msg(ONE)]))
+    assert "Omar Fadel" in r.answer_pending("the second one")
+    assert "Omar Fadel" in r.answer_pending("change the text to see you soon")
+    assert not r.pending.allow and len(wa.searched) == 2
+    r.answer_pending("no")
+    assert "Which Omar" in r.run(Plan(actions=[msg(TWO)]))
+    assert len(wa.searched) == 3 and not wa.sent
+
+
+def test_before_the_yes_edits_keep_the_warning_and_the_stop(tmp_path):
+    r = guessed(tmp_path)
+    r.run(Plan(actions=[msg(ONE)]))
+    assert "can't find Omar Nasser" in r.answer_pending("add another message saying see you soon")
+    assert "can't find" not in r.answer_pending("they're the same person")
+    r.last_moment.hold = lambda leaving: "See you soon" not in leaving.words
+    assert "Nothing was sent" in r.answer_pending("yes")
+    assert not sent(r) and len(r.messages.whatsapp.searched) == 1
+
+
+@pytest.mark.parametrize("when", ["early", "locked", "during hold"])
+def test_only_a_current_unlocked_yes_can_send(tmp_path, when):
+    r = known(tmp_path)
+    both(r)
+    if when == "early":
+        r.message_turn = lambda: ("local", 0)
+    elif when == "locked":
+        r.pc.locked = lambda: True
+    else:
+        def hold(leaving):
+            r.pc.locked = lambda: True
+            return True
+        r.last_moment.hold = hold
+    assert "Nothing sent" in r.answer_pending("yes")
+    assert not sent(r) and not r.awaiting()
+
+
+@pytest.mark.parametrize("interruption", ["parked", "unlinked"])
+def test_edit_before_resuming_never_sends_old_words(tmp_path, interruption):
+    r = known(tmp_path)
+    r.run(Plan(actions=[msg(ONE)]))
+    if interruption == "parked":
+        r.answer_pending("what time is it?")
+        assert r.pending.parked
+    else:
+        r.messages.whatsapp.results.append(NotLinked("no"))
+        assert "scan" in r.answer_pending("yes")
+    question = r.answer_pending("Change the message to wait for me")
+    assert "Wait for me" in question and ONE not in question and not sent(r)
+    r.answer_pending("send it")
+    assert sent(r) == ["Wait for me"]
+
+
+def test_carry_on_after_an_edited_batch_only_has_the_unsent_correction(tmp_path):
+    r = known(tmp_path, "delivered", ChromeError("closed"))
+    both(r, Action("open", "Spotify"))
+    assert "Wait for me" in r.answer_pending("Change the second message to wait for me")
+    r.answer_pending("yes")
+    assert sent(r) == [ONE]
+    assert [a.text for a in r.undone() if a.tool == "message"] == ["Wait for me"]
+
+
+def test_a_yes_already_being_recorded_cannot_answer_a_new_draft(tmp_path, monkeypatch):
+    from test_voice_loop import talk
+
+    runner = known(tmp_path)
+
+    def new_question(*a, **kw):
+        both(runner)
+        return "yes"
+
+    said, _, brain = talk(monkeypatch, [new_question], one_breath=[True, True], actions=runner)
+    assert "Nothing sent" in " ".join(said)
+    assert not sent(runner) and not runner.awaiting() and runner.received_at is None

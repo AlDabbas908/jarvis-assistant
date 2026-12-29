@@ -1,6 +1,7 @@
 """Game clips: "clip that", what is kept, and getting one to a friend."""
 import json
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from test_messages import FakeWhatsApp
 
 from jarvis import clip_video
 from jarvis.actions.nvidia import NvidiaApp, NvidiaError
-from jarvis.actions.runner import Pending
+from jarvis.actions.runner import ActionRunner, Pending
 from jarvis.brain import Brain
 from jarvis.clips import Clips
 from jarvis.config import load_config
@@ -61,7 +62,10 @@ class Discord:
 
 
 class Runner:
+    bind_message = ActionRunner.bind_message
+
     def __init__(self):
+        self.message_turn = lambda: ("local", time.monotonic())
         self.pending, self.told, self.deeds, self.heard = None, [], types.SimpleNamespace(did=lambda what, **k: self.told.append(what)), ""
 
     def _ask(self, question, run, about="", sending=False, leaving=None, allow="", going=None):
@@ -218,6 +222,15 @@ def test_showing_it(pc):
     c = clipped(pc)
     assert c.handle("Show me the clip") == "Here's your Rocket League clip." and pc.opened == [str(c.last.path)]
     assert c.handle("where's the clip?").startswith("It's in your Rocket League folder")
+
+
+def test_clip_question_is_bound_to_this_computer(pc):
+    c = clipped(pc)
+    before = time.monotonic()
+    c.handle("send that clip to Omar on WhatsApp")
+    source, asked = pc.runner.pending.message_source
+    assert source == "local" and before <= asked <= time.monotonic()
+    assert not pc.runner.messages.whatsapp.sent
 
 
 def test_whatsapp_waits_for_a_yes(pc):

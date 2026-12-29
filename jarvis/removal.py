@@ -23,7 +23,7 @@ from . import release
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
 # What he keeps for them under names of his own, and what each is called in their Documents.
 KEPT_FOR_THEM = {f"workspace/.jarvis_{k}.json": f"{v}.json" for k, v in {
-    "memory": "what he knew about me", "corrections": "what I corrected him on", "taste": "how I like things written", "trackers": "what he tracked for me", "group_projects": "my group projects", "shown": "jobs I showed him", "repeats": "jobs he repeated",
+    "memory": "what he knew about me", "corrections": "what I corrected him on", "taste": "how I like things written", "trackers": "what he tracked for me", "group_projects": "my group projects", "run_out": "when my things run out", "bills": "who owes me what", "mind_maps": "my mind maps", "shown": "jobs I showed him", "repeats": "jobs he repeated",
     "reminders": "my reminders", "trips": "my trips", "designs": "what he designed for me", "setups": "my computers' apps and settings"}.items()}
 KEPT_FOR_THEM["workspace/versions"] = "Older file versions"
 # In the workspace, his own. Whatever else can be seen in there is something he made for them.

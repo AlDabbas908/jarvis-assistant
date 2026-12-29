@@ -317,6 +317,19 @@ handwriting:
   effort: medium
   prefer: claude
 
+# "Scan this letter": photograph each page on his page on your phone or iPad. He finds the sheet, pulls it straight, takes the shadows out and
+# makes one PDF, which you can search on Windows and a Mac. That is all done on this computer. Small copies of the pages go to Claude (ChatGPT
+# if Claude can't answer) to suggest a name and a folder; with name_it: false nothing goes anywhere, and it is named by the day.
+# He shows you the pages and saves only when you say yes.
+paper_scanner:
+  enabled: true
+  folder: ""              # where the folders for them are looked for and made ("Scans/Letters"). Empty = your Documents
+  name_it: true
+  claude: {model: sonnet, effort: low}
+  model: gpt-6.2-sol
+  effort: low
+  prefer: claude
+
 # Jarvis vision: tap the eye on his page on your phone or iPad and hold the camera still on something, and he puts names on what he
 # sees. Ask "which cable goes where?" and he shows you. While the camera is open he sends one picture each time something new is held
 # in view, to Claude (ChatGPT if Claude can't answer). He stops after 8 of those, or 90 seconds, until you touch the page or ask something.
@@ -452,6 +465,11 @@ backups:
 file_jobs:
   enabled: true
 
+# "Sign this PDF": the signature you drew once on your phone's or iPad's page, put on a copy beside the original. You see the page and say
+# yes first, every time. The drawing stays on this computer, and "delete my signature" is the end of it.
+sign_it:
+  enabled: true
+
 # Moving, copying, zipping and deleting files, making folders and organising a desktop, by voice, with no window and no mouse: "move
 # these to my Physics folder", "organise my desktop". He asks before anything goes in the Recycle Bin, and "undo that" puts it back.
 file_moves:
@@ -510,6 +528,8 @@ sharing:
 messages:
   enabled: true
   whatsapp: true
+  # Before your yes you can add a second message or change the text. He asks again with all the words.
+  # "Read my last WhatsApp to Mum" can use what he sent in the past ten minutes, otherwise he checks the last five.
   read: true              # "any new WhatsApps?", "what did Abbas say?", and new ones in your briefing. Only when you ask
   alerts: true            # "tell me when Abbas messages me". Nobody is watched until you pick them. While someone is, WhatsApp
                           # stays open in the background (about 650 MB of memory), except during games
@@ -741,6 +761,8 @@ phone:
   enabled: true
   alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
   remote: true            # false = no phone may ever work the mouse and keyboard
+  share_mb: 100           # per item from Send to Jarvis on iPhone or iPad, once signed. 0 turns sharing off
+  places: true            # allow the signed iPhone shortcut to report home, school, left home or car. Briefings need a separate request
   car_voice: true         # false = in the car, Siri reads his answers. For a car in which you don't hear him
 
 # Pipelines: tasks Jarvis has learned from you. Once the same kind of PC or Outlook task has worked
@@ -819,9 +841,15 @@ reels:
 
 # Missed lines: "what did he just say?" in a film, a video or a call, then "play it again" or "before that". Say "catch what I miss" first: it is off
 # until then, and again each time Jarvis starts. He keeps the last minute of what this PC plays, in memory only, and turns it into words here on
-# the PC. "Hearing this PC" shows on the HUD for as long as it is on; click it, or say "stop catching what I miss". Windows only.
+# the PC. "Hearing this PC" shows on the HUD for as long as it is on; click it, or say "stop catching what I miss".
+# macOS 14.2 or later needs System Audio Recording for Terminal. Play a video first so he can check for sound.
 missed_lines:
   enabled: true           # false = no such thing. true only means you can turn it on
+
+# "Record my screen for a minute" at the computer starts a countdown. Stop with the red sign or "stop recording".
+# On macOS 14.2 or later he checks for real playback first. Only the main display, silent, saved in Movies.
+screen_recording:
+  enabled: true           # allow explicit requests only. Does not start a recording
 
 # Rewind my screen: "show me what was on my screen 10 minutes ago", then "earlier", "a minute later" or "save that picture". Say "keep my screen"
 # first: it is off until then, and stays as you leave it. A picture every ten seconds, for an hour, in this PC's memory and nowhere else. None at all
@@ -910,6 +938,22 @@ presenting:
   effort: medium
   fast: true
   claude: {model: opus, effort: medium}
+  prefer: claude
+
+# A mind map that grows on his screen while you talk: "make a mind map while I talk about my physics IA", until "Hey Jarvis, I'm done". He
+# listens the way he does to a lesson, so it needs `lessons:` on. "Make a mind map of photosynthesis" has him fill one in. Your voice stays on
+# this computer and isn't kept. The words go to Claude or ChatGPT: a short call after a few sentences, only while you talk.
+mind_maps:
+  enabled: true
+  level: ""               # what the ones he fills in are pitched at, e.g. "IB Diploma". "" = whatever suits
+  folder: ""              # where "save it" puts the picture and the outline. "" = Jarvis notes/Mind maps, in your Documents
+  seconds_between: 4      # at least this long from one change on the map to the next
+  quiet_minutes: 4        # silent this long, and he takes it that you have finished
+  longest_minutes: 60
+  model: gpt-6.2-sol
+  effort: low
+  fast: true
+  claude: {model: sonnet, effort: low}
   prefer: claude
 
 # A speaking partner: "practise Spanish with me", "practise ordering food in French". He talks with you in that language, puts right one slip
@@ -1210,6 +1254,19 @@ trackers:
 group_projects:
   enabled: true
 
+# Splitting a bill: "I paid 40 for dinner with Omar and Sara", "Omar paid 12 for the taxi with me", "who owes me?", "Omar paid me back",
+# "remind Omar to pay me back". He only keeps count, and pays nothing. Each reminder is read out first and only goes after your yes, also
+# while "always allow" is on. No ChatGPT or Claude call for the usual ways of saying it.
+bills:
+  enabled: true
+  currency: ""            # what "40" alone is in, such as JOD, USD or EUR. Empty: your own country's, else the last one you used
+
+# What runs out: "my passport runs out on 14 March 2031", "the dryer has a two year warranty from 3 June", "the trip form is due back on
+# Thursday", "what runs out this year?". He speaks up in good time: months before for a passport, a week for a form. Only the day is kept, never
+# a number. "Find when my passport runs out in passport scan.pdf" reads the file on this computer. No ChatGPT or Claude call for any of it.
+run_out:
+  enabled: true
+
 # References: "cite this page", "now in APA", "use Harvard for my citations". Loads the page in your browser once more for its author and
 # date, and puts the reference on your clipboard. No ChatGPT or Claude call. What a page doesn't say is left out, never made up.
 citations:
@@ -1244,6 +1301,7 @@ my_notes:
 # The sound becomes words on this computer and is never saved. The words go to Claude or ChatGPT to be made into notes, and are then deleted.
 lessons:
   enabled: true
+  call_notes: true        # "take notes on this call", only when asked. Windows hears the foreground program too, Mac only the mic.
   folder: ""              # empty = "Jarvis notes/Lessons" in your Documents, which only you have. Any other folder works, but classmates read the shared vaults
   longest_minutes: 120    # he stops by himself after this long,
   quiet_minutes: 20       # or once nobody has said anything for this long
@@ -1264,6 +1322,11 @@ shown:
   effort: low
   claude: {model: sonnet, effort: low}
   prefer: claude
+
+# "Watch me do two of these" and "do the rest". Uses the watcher and model under shown: above.
+# Only the latest approved list stays here for resume and undo, in workspace/.jarvis_the_rest.json.
+the_rest:
+  enabled: true
 
 # Research: "look into the best padel rackets under 100 dinars and have it ready". Claude, or ChatGPT, searches the web for some
 # minutes while you carry on; he tells you when it's done (not during a game or the quiet hours above) and "open the report" shows
@@ -1311,6 +1374,7 @@ errands:
   enabled: true
   model: opus             # opus or sonnet
   effort: medium
+  copy_to_downloads: true # what a job makes is put in Downloads too, once it is finished
 
 # Mission mode: "plan my trip to Aqaba" fills his display with a map, a timeline, a budget and the jobs, and he works through them while you
 # watch. The work is one of the longer jobs above, so it needs those. He books and pays for nothing.
@@ -1492,6 +1556,10 @@ debug_log:
 
 # The on-screen HUD: opens in its own window and shows what Jarvis hears, which
 # model is answering, the weather and your PC's vitals. You can type requests there too.
+quick:                 # the Mac quick box
+  key: option j         # physical key, even with a different input language
+  speak_typed: false    # held questions are spoken either way
+
 hud:
   enabled: true
   port: 7777
@@ -1499,11 +1567,14 @@ hud:
   form: sphere            # or figure: he stands, with the hologram over his hand (Friday, Ultron and Edith have one too). "Stand up" changes it until he starts again
   show_work: true         # open panels by themselves while Jarvis works (his steps, a live view of the screen, drafts)
   home: true              # beside the core when nothing else is up: today's calendar, routines to click, plan usage
+  top_bar: true           # the ring in the Mac menu bar
+  start_in: screen        # screen or top_bar (on a Mac, with the ring on)
   fullscreen: true        # he opens filling the screen. Leave it with Esc, F11 or "leave full screen"; false = he opens in a window
   entrance: true          # he makes an entrance when he starts; it holds nothing up, and he hears you all the while
   stars: true             # your notes as stars round him while he answers from them; false = only when you say "show my notes as stars"
   space: true             # stars and drifting dust behind him, which move with his voice, music and thinking; false = plain black
-  music: true             # the hologram moves to the beat of what Spotify plays (it hears Spotify only, and keeps nothing)
+  # On macOS 14.2 or later the tap always starts off. Say "move to the music" while Spotify plays to try it.
+  music: true             # move to Spotify at startup on Windows. He keeps no sound
   now_playing: true       # a panel with the song, the artist, the cover and a waveform while music plays, and "show me the lyrics"; false = never
   lock_screen: private    # on a lock screen of your own that shows him (jarvis/hud/lock.py): private = cards and answers, but nothing about email,
                           # grades or passwords until you say "show it anyway"; everything; or status = only Jarvis himself

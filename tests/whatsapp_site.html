@@ -1,6 +1,6 @@
 <!doctype html><title>WhatsApp</title>
 <!-- A stand-in for WhatsApp Web: enough of its page for whatsapp.py. The number picks what happens,
-     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /stuck (a chat can't be closed), /news (chats with new messages), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled).
+     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled).
      Its rows, bubbles and ticks are drawn as on the real page on 2026-12-22. -->
 <body><div id="app">Loading</div>
 <script>
@@ -27,6 +27,7 @@ function chat(to, title, draft) {
   if (kind === "news") document.getElementById("chat").innerHTML = NEWS_CHAT;
   if (kind === "owed") document.getElementById("chat").innerHTML = `<div data-id="X${title}">${text_(title, "For " + title)}</div></div>`;
   if (kind === "long") longChat(document.getElementById("chat"));
+  if (kind === "files") filesChat(document.getElementById("chat"));
   if (kind === "voices") voiceChat(document.getElementById("chat"), title);
   document.querySelector("#main header span").innerHTML = title.replace("🎾", '<img alt="🎾">');
   const box = document.getElementById("box");
@@ -116,9 +117,31 @@ function voiceChat(box, title) {
   box.insertAdjacentHTML("beforeend", `<div data-id="reply">${text_("Omar", "OK")}
       <div data-testid="quoted-message"><span data-icon="ptt"></span></div></div></div>`);
 }
+// Guesses about files in a chat: one with a button to download it, one that is clicked itself, one that never comes, and photos.
+function filesChat(box) {
+  const give = (name, words) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([words])); a.download = name; document.body.append(a); a.click(); a.remove(); };
+  const doc = (id, who, name, button, comes = true) => {
+    box.insertAdjacentHTML("beforeend", `<div data-id="${id}"><div data-testid="msg-container"><span aria-label="${who}:"></span><div role="button" data-testid="document-thumb">DOCX</div>
+      <div data-testid="document-thumb-details">W<br>${name}<br>12 pages</div>${button ? '<button title="Download"><span data-icon="ic-download"></span></button>' : ""}5:41 PM</div></div>`);
+    box.lastElementChild.querySelector(button ? "button" : "[role=button]").addEventListener("click", e => comes && e.isTrusted && setTimeout(() => give("from-the-page", "inside " + name), 300));
+  };
+  const c = document.createElement("canvas"); c.width = 300; c.height = 200; c.getContext("2d").fillRect(0, 0, 90, 90);
+  const photo = (id, ready) => c.toBlob(b => {
+    const m = box.querySelector(`[data-id="${id}"]`), img = () => { const i = new Image(300); i.src = URL.createObjectURL(b); m.firstChild.append(i); };
+    if (ready) img(); else { m.firstChild.insertAdjacentHTML("beforeend", '<button><span data-icon="media-download"></span>120 kB</button>'); m.querySelector("button").onclick = () => setTimeout(img, 300); }
+  }, "image/png");
+  box.replaceChildren();
+  doc("d1", "Omar", "Chem IA.docx", true);
+  doc("d2", "Omar", "Physics notes.pdf", false);
+  doc("true_d3", "You", "My essay.docx", true);
+  box.insertAdjacentHTML("beforeend", `<div data-id="r1">${text_("Omar", "This one")}<div data-testid="quoted-message"><div data-testid="document-thumb"></div><button title="Download"></button></div></div></div>`);
+  doc("d4", "Omar", "Broken.zip", true, false);
+  for (const id of ["p1", "p2"]) box.insertAdjacentHTML("beforeend", `<div data-id="${id}"><div data-testid="msg-container image-thumb"><span aria-label="Omar:"></span><svg><title>ic-image</title></svg></div></div>`);
+  photo("p1", false); photo("p2", true);
+}
 function newsRow([name, at, last, unread, who, muted, mine]) {
   return `<div role="gridcell" aria-colindex="2"><div>${unread ? `<span>${unread} unread message${unread > 1 ? "s" : ""}</span>` : ""}<span title="${name}" dir="auto">${name}</span></div><div>${at}</div></div>
-    <div role="gridcell" aria-colindex="1">${mine ? tick("Delivered", "wds-ic-read") : ""}<span title="\u202a${last}\u202c">${who ? `<span>${who}</span>: ` : ""}<span>${last}</span></span>
+    <div role="gridcell" aria-colindex="1">${mine ? tick("Delivered", "wds-ic-read") : ""}<span ${/\.docx$/.test(last) ? "" : `title="\u202a${last}\u202c"`}>${who ? `<span>${who}</span>: ` : ""}<span>${last}</span></span>
     ${muted ? '<span aria-label="Muted chat"><svg><title>ic-notifications-off</title></svg></span>' : ""}${unread ? `<span aria-label="${unread} unread message${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</div>`;
 }
 const text_ = (who, said) => `<div data-testid="msg-container"><span aria-label="${who}:"></span><div data-pre-plain-text="[5:44 PM, 12/22/2026] ${who}: "><span class="selectable-text copyable-text"><span>${said}</span></span></div>`;
@@ -157,7 +180,9 @@ function list() {
     Contacts: [["Abbas Khalil"], ["Sam Twin"], ["Sam Twin"]],
     "Groups in common": [["Abbas padel"]], Messages: [["Abbas Hourani 🎾"], ["Omar Daoud"]],
   };
-  if (["news", "long", "arriving", "owed"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (kind === "filed") NEWS.splice(0, NEWS.length, ["Abbas", "5:44 PM", "Lab report 2.docx", 1]);
+  if (["news", "filed", "long", "arriving", "owed"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (kind === "files") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = [["Omar", "", ["Omar", "5:44 PM", "Photo", 0]]]; }
   if (kind === "voices") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = VOICES.map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   const field = kind !== "old" ? '<input type="text" role="textbox" aria-label="Search or start a new chat">' : '<div contenteditable="true" role="textbox" data-tab="3"></div>';
   app.innerHTML = `<style>#side{width:300px} [role=row]{height:40px} #main{position:absolute;left:320px;top:0}</style>

@@ -70,7 +70,7 @@ class LastMoment:
         """Whether there is any way for the user to stop it."""
         if self.source == "voice":
             return bool(self.listen or self.bus)
-        return self.source == "typed" and bool(self.bus)
+        return self.source in ("typed", "quick") and bool(self.bus)
 
     def hold(self, leaving: Leaving) -> bool:
         """Wait, and whether to send. False: it was stopped, and nothing may go."""

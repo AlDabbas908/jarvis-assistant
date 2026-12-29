@@ -25,6 +25,11 @@ class MacDesk:
 
     def selected(self) -> str:
         """The highlighted text, or "" if there is none. The clipboard is left as it was."""
+        from ..quick_ask import current, keys_back
+        keys_back()
+        if req := current.get():
+            if not req.front.window or req.files or self.front()[0] != req.front.window:
+                return ""
         with self.busy:
             return self._selected()
 

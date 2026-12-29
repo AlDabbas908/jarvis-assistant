@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Jarvis Quick Ask</title>
+<link rel="stylesheet" href="/easy.css">
+<link rel="stylesheet" href="quick.css">
+<script defer src="/markdown.js"></script>
+<script defer src="/style.js"></script>
+<script defer src="quick.js"></script>
+</head>
+<body>
+<main aria-label="Ask Jarvis">
+  <header>
+    <span id="orb" aria-hidden="true"><i></i></span>
+    <b>Jarvis</b><span id="status" role="status">Ready</span>
+    <button id="past" aria-expanded="false" aria-controls="recent" title="Recent conversations">Recent</button>
+    <button id="pin" aria-pressed="false" title="Keep on top">Pin</button>
+    <button id="full">Open in full</button>
+    <button id="close" aria-label="Close" title="Close (Esc)">×</button>
+  </header>
+  <section id="recent" aria-label="Last five conversations" hidden></section>
+  <section id="chat" aria-label="Conversation" role="log" tabindex="0"></section>
+  <aside id="aside" aria-live="polite" hidden></aside>
+  <section id="confirm" aria-label="Confirmation" hidden>
+    <div id="question" role="alert"></div>
+    <button id="yes">Yes</button><button id="no">No</button><button id="change">Change it</button>
+  </section>
+  <section id="undo" hidden><span id="leaving" role="alert"></span><button id="stopSend">Undo</button></section>
+  <section id="card" hidden>On my screen <button id="show">Show it</button></section>
+  <div id="chips" aria-label="Available context"></div>
+  <form>
+    <button id="camera" type="button" title="Select part of the screen or press Space for a window" aria-label="Attach a screenshot">
+      <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M3 6.5h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>
+    </button>
+    <input id="words" placeholder="Ask Jarvis…" aria-label="Ask Jarvis" autocomplete="off" autofocus maxlength="6000" dir="auto">
+    <button id="send" type="submit" title="Ask (Return)" aria-label="Ask">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 17V3m-6 6 6-6 6 6"/></svg>
+    </button>
+  </form>
+</main>
+</body>
+</html>

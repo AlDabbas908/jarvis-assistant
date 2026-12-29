@@ -250,8 +250,16 @@ class Car:
         if (r.said or r.sound) and self.phone.alerts.ready("phone"):
             self.phone.alerts.answered()
 
-    def _tell(self, mark: str, said: str, then: str, sound=(), rate: int = 0) -> dict:
+    def brief(self, first: str, reminders: list[str]) -> dict:
+        """A single spoken turn on connection. Never take dictation or answer a pending question with a place key."""
+        from .conversation import shown
+
+        return self._tell(None, shown(" ".join([first, *reminders])), "end")
+
+    def _tell(self, mark: str | None, said: str, then: str, sound=(), rate: int = 0) -> dict:
         out = {**({"say": said} if said else {}), "next": then}
+        if mark is None:  # only the car shortcut may fetch voice or continue the conversation
+            return out
         voices, speaker = self.phone.button._voices, self.phone.speaker
         voices.pop(mark, None)
         if not sound and said and self._own():  # words that never had his voice

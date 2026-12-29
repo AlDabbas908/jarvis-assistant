@@ -42,11 +42,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from . import phone_places
 from .holo_table import angle
 from .hud import STATIC, TYPES, PageServer
 from .personality import normalize
+from . import phone_share
 from .phone_alerts import PhoneAlerts
-from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind
+from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind, supports
 from .phone_outbox import Outbox
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
 from .phone_files import PhoneFiles
@@ -66,7 +68,7 @@ LOOK_AGAIN = 300                 # seconds between looks at whether Tailscale st
 NEAR = 20.0                      # seconds an open page waits for news before it asks again
 TURN_WAIT = 120.0  # maximum age of a request still waiting to start
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
-PAGES = {"/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/outbox.js": "phone/outbox.js", "/mic.js": "phone/mic.js",
+PAGES = {"/lesson.js": "phone/lesson.js", "/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/outbox.js": "phone/outbox.js", "/mic.js": "phone/mic.js",
          "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/scan.js": "phone/scan.js", "/scan.css": "phone/scan.css", "/remote.js": "phone/remote.js", "/remote.css": "phone/remote.css", "/party.js": "phone/party.js", "/party.css": "phone/party.css", "/solid.js": "solid.js",
          "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/track.js": "phone/track.js", "/vision.js": "phone/vision.js", "/vision.css": "phone/vision.css", "/friday.js": "friday.js", "/own.js": "own.js", "/saira.woff2": "saira.woff2"}
 GUARD = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
@@ -95,7 +97,7 @@ _STATUS = re.compile(rf"(?:is|are) (?:my |any |the )?{_PHONE}s? (?:connected|pai
                      rf"who can (?:reach|talk to) you from (?:a|their|my) {_PHONE}")
 _LEFT = re.compile(rf"(?:what(?:'s| is| else is)? (?:(?:still )?(?:left|missing)(?: to (?:set up|do))?|not set up(?: yet)?)|what (?:else )?(?:can|should|do) i (?:still )?(?:need to )?set up|finish setting up)"
                    rf"(?: (?:on|for|with))? (?:my |the )?{_PHONE}")
-_TO_DO = {"alerts": "alerts", "button": "the one-press button", "car": "the car", "watch": "your watch"}
+_TO_DO = {"alerts": "alerts", "button": "the one-press button", "car": "the car", "watch": "your watch", "share": "Send to Jarvis", "place": "places"}
 _OWN_PHONES = {"iOS", "android"}  # as Tailscale names a phone's system, an iPad's too
 
 
@@ -330,7 +332,7 @@ class Line(PageServer):
 
 
 class Phone:
-    def __init__(self, file: Path, user: str = "sir", name: str = "Jarvis", tailscale: Tailscale | None = None, clock=time.time, local: int = PORT):
+    def __init__(self, file: Path, user: str = "sir", name: str = "Jarvis", tailscale: Tailscale | None = None, clock=time.time, local: int = PORT, *, places_path=None):
         self.local = local                    # the port on this computer. 0: any that is free
         self.file, self.user, self.name, self.net, self.clock = file, user, name, tailscale or Tailscale(), clock
         self.stage = None
@@ -338,6 +340,8 @@ class Phone:
         self.speaker: PhoneSpeaker | None = None
         self.answer = None                    # answer(text or None, sound or None): does the request. Set by main
         self.between = lambda: []             # the languages of two people he interprets between on the phone (between.py). Set by main
+        self.lessons = None
+        self.can_start_lesson = lambda: True
         self.can_hear = False                 # speech recognition is there
         self.photos = None                    # a Photos (photo.py), if he takes them. Set by main
         self.vision = None                    # a Vision (vision.py), if he may look through its camera. Set by main
@@ -381,8 +385,11 @@ class Phone:
         self.alerts = PhoneAlerts(self)       # what he says by himself, sent there when they are out
         self.button = PhoneButton(self)       # one press on the iPhone, through Apple's Shortcuts
         self.car = Car(self)                  # "Hey Siri, talk to Jarvis", in CarPlay
+        self.share = phone_share.PhoneShare(self)
+        self.places = phone_places.Places(self, places_path)
         self.watch = Watch(self)              # "Hey Siri, ask Jarvis", on an Apple Watch
         self.files = PhoneFiles(self)
+        self.signing = None  # keeps the signature drawn on the page (sign_it.py), set by the brain
         self.outbox = Outbox(self)
         self._load()
 
@@ -400,10 +407,8 @@ class Phone:
             print(f"(phone: {self.file.name} couldn't be read, so no phone is let in: {e})")
 
     def _save(self):
-        self.file.parent.mkdir(parents=True, exist_ok=True)
-        new = self.file.with_suffix(".new")
-        new.write_text(json.dumps({"host": self.host, "login": self.login, "port": self.port, "phones": self.phones, "alerts": self.alerts.kept()}), encoding="utf-8")
-        os.replace(new, self.file)
+        phone_places.save_private(self.file, {"host": self.host, "login": self.login, "port": self.port,
+                                             "phones": self.phones, "alerts": self.alerts.kept()})
 
     # ---------- asked ----------
     def handle(self, text: str, confirm=None) -> str | None:
@@ -425,7 +430,9 @@ class Phone:
             return self.status("" if re.match(r"which|what|who|(?:is|are) any", t) else meant(t))
         if _LEFT.fullmatch(t):
             return self.left(meant(t) or "phone")
-        return self.button.handle(text) or self.car.handle(text) or self.watch.handle(text)
+        if re.fullmatch(r"set up (?:my |iphone )?places", t):
+            return self.places.steps()
+        return self.button.handle(text) or self.car.handle(text) or self.watch.handle(text) or self.share.handle(text)
 
     # ---------- what is still to set up ----------
     def unseen(self, what: str) -> str:
@@ -443,11 +450,15 @@ class Phone:
             name = next((p.get("name") for p in self.phones if p["key"] == mark), None)
             keys = [p for p in self.phones if p.get("button") and p.get("name") == name]
         out = {"show": self.clock() - self._list_asked < SHOWN_FOR}
-        if name in PADS:
-            return out
-        for what, it in (("button", self.button), ("car", self.car), ("watch", self.watch)):
+        for what in ("button", "car", "watch", "share", "place"):
+            if not supports(name, what):
+                continue
+            it = self.places if what == "place" else getattr(self, what)
             if it.there():
-                mine = [p for p in keys if kind(p) == what]
+                mine = [p for p in keys if kind(p) == what and (what not in ("place", "share") or p["button"] == mark)]
+                if what == "place":
+                    out["forPlace"] = self.places.shown()
+                    out["places"] = sorted({w for p in mine for w in p.get("places", [])})
                 out[what] = "new" if not mine else "ok" if any(p.get("tried") for p in mine) else "untried"
         return out
 
@@ -466,7 +477,7 @@ class Phone:
             return f"No {what} is connected yet, {self.user}. Say connect my {what} first."
         found = self.setup(mine[-1]["key"])
         todo = [] if any(p.get("push") for p in mine) or ("pad" if what in PADS else "phone") in self.alerts.off else ["alerts"]
-        todo += [k for k in ("button", "car", "watch") if found.get(k) in ("new", "untried")]
+        todo += [k for k in _TO_DO if found.get(k) in ("new", "untried")]
         unseen = self.unseen(what)
         if not todo:
             return f"Everything is set up on your {what}, {self.user}. {unseen}".strip()
@@ -640,7 +651,7 @@ class Phone:
 
     def _to_show(self, card: dict | None) -> dict | None:
         """What a phone is given of something on the display."""
-        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
+        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing") or card.get("key") in ("phone", "remote"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
@@ -651,17 +662,19 @@ class Phone:
         """Until when what happened on this computer was a phone's doing."""
         return self.clock() if self._turn.locked() else self.used_at
 
-    def knows(self, key: str, button: bool = False) -> bool:
-        """button: whether it is the key of a phone's button, which is good for nothing else, and the page's isn't for that."""
+    def knows(self, key: str, button: bool = False, *, place: bool = False) -> bool:
+        """Page, interactive shortcuts and places have disjoint keys."""
         mark = _print_of(key)
         with self._lock:
-            return any([hmac.compare_digest(p["key"], mark) and bool(p.get("button")) == button for p in self.phones])
+            return any([hmac.compare_digest(p["key"], mark) and bool(p.get("button")) == (button or place)
+                        and bool(p.get("place")) == place for p in self.phones])
 
     def from_user(self, headers) -> bool:
         """Whether Tailscale says this comes from the user's own account, over the private network, to our own page."""
         host = f"{self.host}:{self.port}"
         origin = headers.get("Origin")
-        return bool(self.host and self.login and headers.get("Host", "").lower() == host
+        return bool(self.host and self.login and len(headers.get_all("Host", [])) == 1
+                    and len(headers.get_all("Origin", [])) <= 1 and headers.get("Host", "").lower() == host
                     and headers.get_all("Tailscale-User-Login", []) and [x.strip().lower() for x in headers.get_all("Tailscale-User-Login", [])] == [self.login]
                     and headers.get("Tailscale-Funnel-Request") is None and (origin is None or origin.lower() == f"https://{host}"))
 
@@ -700,7 +713,7 @@ class Phone:
         elif now is not None and event == "state":
             now.put({"state": data.get("state", ""), **({"stop": True} if data.get("stop") else {})})  # stop: a tap would end it
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = ""):
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = "", shared: tuple[Path, bool] | None = None):
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
         page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
         table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
@@ -742,8 +755,10 @@ class Phone:
                 if self.scan:
                     self.scan.tell = out.put if page else None
                 self._solid = (before or {}).get("key"), {k: (before or {}).get(k) for k in ("apart", "part", "order")}
+                self.speaker.message_turn = (self._page(mark), came)
                 self.speaker.page_mark = mark if page else ""
-                self.speaker.new_turn(wanted, ahead, driving, plays, two, wrist)
+                self.speaker.page = page
+                self.speaker.new_turn(wanted and not (self.lessons and self.lessons.quiet()), ahead, driving, plays, two, wrist)
                 self.speaker.send, self._now = out.put, out
                 self.speaker.gone = hung_up.is_set()
                 try:
@@ -770,6 +785,18 @@ class Phone:
                         self.photos.marks = []
                     if self.table:
                         self.table.begin(table, out.put)
+                    if shared is not None:
+                        from .given_files import shared_check, shared_file
+
+                        owner = self._page(mark)
+                        def still_here(brain):
+                            return bool(owner and getattr(brain.away_speaker, "page_mark", "") == owner
+                                        and not (brain.on_schedule or brain.perhaps_not_me or brain.always_allow.standing_in
+                                                 or brain.actions._locked()) and allowed())
+
+                        shared_check.set(still_here)
+                        shared_file.set(shared[0])  # local to this one turn's thread
+                        phone_share.as_link.set(shared[1])
                     self.answer(text, None if sound is None else np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768)
                     if plays and self.episodes and (its_own := self.episodes.go_on()):
                         out.put({"episode": its_own})
@@ -896,6 +923,8 @@ class Phone:
                 self.wfile.write(body)
 
             def _key(self) -> str:
+                if len(self.headers.get_all("Authorization", [])) != 1:
+                    return ""
                 kind, _, key = self.headers.get("Authorization", "").partition(" ")
                 return key.strip() if kind == "Bearer" else ""
 
@@ -965,12 +994,14 @@ class Phone:
                         self._head(200, "audio/mp4", os.fstat(f.fileno()).st_size)
                         return shutil.copyfileobj(f, self.wfile, 1 << 16)
                 if at.path == "/api/voice":
-                    sound = phone.button.voice(_print_of(self._key())) if phone.knows(self._key(), button=True) else None
+                    sound = phone.button.voice(_print_of(self._key())) if phone.knows(self._key(), button=True) and not phone.share.is_key(_print_of(self._key())) else None
                     if sound is None:
                         return self._json({"error": "nothing to hear"}, 404)
                     self._head(200, "audio/wav", len(sound))
                     return self.wfile.write(sound)
-                it, its_file = {"/Jarvis.shortcut": (phone.button, SHORTCUT), CAR_NAME: (phone.car, CAR_SHORTCUT), WATCH_NAME: (phone.watch, WATCH_SHORTCUT)}.get(at.path, (None, None))
+                it, its_file = {"/Jarvis.shortcut": (phone.button, SHORTCUT), CAR_NAME: (phone.car, CAR_SHORTCUT), WATCH_NAME: (phone.watch, WATCH_SHORTCUT),
+                                phone_share.NAME: (phone.share, phone_share.FILE),
+                                phone_places.NAME: (phone.places, phone_places.FILE)}.get(at.path, (None, None))
                 if it and it.there():
                     body = its_file.read_bytes()
                     self._head(200, "application/octet-stream", len(body))
@@ -995,6 +1026,13 @@ class Phone:
                     length = int(self.headers.get("Content-Length", ""))
                 except ValueError:
                     length = -1
+                if urlsplit(self.path).path == "/api/share":
+                    self.close_connection = True  # a refusal can leave an unread body
+                    code, say = phone.share.receive(self._key(), self.headers, self.rfile, length)
+                    if isinstance(say, str):
+                        return self._json({"say": say}, code)
+                    self._head(code, "application/json", None)
+                    return self._pass_on(say)
                 most = MOST_PHOTO if (phone.photos or phone.sketches or phone.scan) and urlsplit(self.path).path in ("/api/say", "/api/look", *(("/api/scan",) if phone.scan else ())) and phone.from_user(self.headers) and self._known() else MOST_SOUND
                 if not 0 <= length <= most:
                     self.close_connection = True
@@ -1014,9 +1052,15 @@ class Phone:
                 if path == "/api/pair":
                     key = phone.let_in(str(sent.get("code", ""))[:40], device(self.headers.get("User-Agent", ""), sent.get("device")))
                     return self._json({"key": key} if key else {"error": "wrong code"}, 200 if key else 401)
+                if path == "/api/place":
+                    key = self._key()
+                    if not phone.knows(key, place=True):
+                        return self._json({"error": "not connected"}, 401)
+                    answer, status = phone.places.receive(_print_of(key), sent)
+                    return self._json(answer, status)
                 if path == "/api/press":
                     key = self._key()
-                    if not phone.knows(key, button=True):  # the shortcut says it out loud
+                    if not phone.knows(key, button=True) or phone.share.is_key(_print_of(key)):  # the shortcut says it out loud
                         return self._json({"error": "not connected", "say": "This button is no longer connected. Open Jarvis on your phone to set it up again.", "next": "end"}, 401)
                     phone.in_use(key)
                     phone.tried(_print_of(key))
@@ -1031,8 +1075,19 @@ class Phone:
                     return self._json(phone.button.press(text, mark, allowed))
                 if not self._known():
                     return self._json({"error": "not connected"}, 401)
+                if path == "/api/lesson":
+                    if not phone.lessons or sent.get("do") == "start" and not phone.can_start_lesson():
+                        return self._json({"error": "Lesson notes aren't available right now."}, 409)
+                    if sound:
+                        try:
+                            sent = dict(do="piece", id=self.headers.get("X-Lesson"), n=int(self.headers.get("X-Piece", "")),
+                                        at=int(self.headers.get("X-Start", "")))
+                        except ValueError:
+                            return self._json({"error": "Invalid piece."}, 400)
+                    got = phone.lessons.phone(_print_of(self._key()), sent, body if sound else None)
+                    return self._json(got, 409 if got.get("error") else 200)
                 if path == "/api/button":
-                    it = phone.car if sent.get("car") else phone.watch if sent.get("watch") else phone.button
+                    it = phone.share if sent.get("share") else phone.places if sent.get("place") else phone.car if sent.get("car") else phone.watch if sent.get("watch") else phone.button
                     paste = it.new_key(_print_of(self._key())) if it.there() else None
                     return self._json({"paste": paste} if paste else {"error": "not there"}, 200 if paste else 404)
                 if path == "/api/away":  # the page was put away, or the screen switched off
@@ -1069,6 +1124,8 @@ class Phone:
                         phone.in_use(self._key())
                     got = phone.remote.ask(_print_of(self._key()), sent)
                     return self._json(got, 400 if got.get("error") else 200)
+                if path == "/api/signature":  # drawn on the page, for this computer to keep (sign_it.py)
+                    return self._sign(sent)
                 if path == "/api/stop":
                     phone.hush(_print_of(self._key()))
                     return self._json({"ok": True})
@@ -1124,6 +1181,18 @@ class Phone:
                 finally:
                     lines.close()
 
+            def _sign(self, sent: dict):
+                if phone.signing is None:
+                    return self._json({"error": "not there"}, 404)
+                try:
+                    kept = phone.signing.keep(base64.b64decode(str(sent.get("picture", "")), validate=True), replace=sent.get("replace") is True)
+                except ValueError:
+                    return self._json({"error": "not understood"}, 400)
+                except OSError:
+                    return self._json({"error": "not kept"}, 500)
+                phone.in_use(self._key())
+                return self._json({"ok": True} if kept else {"error": "there is one"}, 200 if kept else 409)
+
             def _look(self, sent: dict):
                 """What the page's camera sees, held still, or that it was opened or shut."""
                 it = phone.vision
@@ -1176,8 +1245,8 @@ class Phone:
     def picture(self, after: int = 0, mark: str = "") -> dict:
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
-        return {"name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
-                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark)}
+        return {"lesson": self.lessons.phone_state(mark) if self.lessons else {}, "name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
+                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark), "signs": self.signing and ("kept" if self.signing.have() else "none")}
 
     def busy_with_one(self) -> bool:
         """Whether the place in an episode is not the page's to say: it is just being asked about."""
@@ -1218,7 +1287,10 @@ def make_phone(cfg, tailscale: Tailscale | None = None) -> Phone | None:
     p = cfg.raw.get("phone") or {}
     if not p.get("enabled", True):
         return None
-    phone = Phone(cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_phone.json", cfg.raw.get("user_name", "sir"),
-                  cfg.raw.get("assistant_name", "Jarvis"), tailscale)
+    workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
+    phone = Phone(workspace / ".jarvis_phone.json", cfg.raw.get("user_name", "sir"),
+                  cfg.raw.get("assistant_name", "Jarvis"), tailscale, places_path=phone_places.local_record(workspace))
+    phone.share.limit = max(0, int(p.get("share_mb", phone_share.DEFAULT_MB))) * 1_000_000
+    phone.places.enabled = bool(p.get("places", True))
     phone.alerts.words = bool(p.get("alert_text", True))
     return phone

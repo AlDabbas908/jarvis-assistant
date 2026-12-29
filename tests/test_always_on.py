@@ -421,3 +421,123 @@ def test_noted_while_he_answers_and_gone_after(tmp_path, monkeypatch):
     jmain.respond(brain, types.SimpleNamespace(say=lambda *a, **k: None), "what's due tomorrow", source="typed")
     assert seen[0]["text"] == "what's due tomorrow" and not brain.doing.path.exists()
     assert going_on(brain) == []
+
+
+@pytest.mark.parametrize("code", [1, 0xFFFFFFFF])
+def test_windows_end_task_closes_the_launcher_without_an_error(tmp_path, monkeypatch, code):
+    # Windows reports a DWORD. The Python crash that also exits with 1 has marked itself "crashed".
+    monkeypatch.setattr(supervisor, "sys", types.SimpleNamespace(platform="win32", executable=sys.executable))
+    him = Him(tmp_path, monkeypatch, [code, 0], mark="started")
+    assert him.s.run() == 0 and len(him.envs) == 1 and not him.fell
+    failed = Him(tmp_path, monkeypatch, [1, 0], mark="crashed")
+    assert failed.s.run() == 0 and len(failed.envs) == 2 and failed.fell["code"] == 1
+
+
+@pytest.mark.parametrize("args,target,expected", [
+    ("-m jarvis.start --with-computer", "pythonw.exe", True),
+    ("-m jarvis.start --with-computer", "other.exe", False),
+    ("-m jarvis.start --with-computer", "gone.exe", None),
+    ("-m jarvis.startled --with-computer", "pythonw.exe", False),
+    ("-m jarvis.start", "pythonw.exe", False),
+])
+def test_windows_startup_only_claims_its_own_shortcut(tmp_path, monkeypatch, args, target, expected):
+    from jarvis import app_icon
+
+    root = tmp_path / "Zoé Lúne"
+    root.mkdir()
+    for name in ("pythonw.exe", "other.exe", "Jarvis.lnk"):
+        (root / name).touch()
+    monkeypatch.setattr(with_computer, "sys", types.SimpleNamespace(executable=str(root / "python.exe")))
+    link = types.SimpleNamespace(GetWorkingDirectory=lambda: str(root), GetArguments=lambda: args,
+                                 GetPath=lambda flags: (str(root / target), None))
+    monkeypatch.setattr(app_icon, "_link", lambda path: link)
+    assert with_computer._is_his(root / "Jarvis.lnk", root) is expected
+
+
+@pytest.mark.parametrize("failure", ["busy", "unknown", "stale pid", None])
+def test_windows_single_instance_depends_on_the_byte_lock(tmp_path, monkeypatch, failure):
+    import errno
+
+    def lock(fd, mode, size):
+        assert mode == 2 and size == 1
+        if failure in ("busy", "unknown"):
+            raise OSError(errno.EACCES if failure == "busy" else errno.ENOLCK, "no lock")
+
+    stale = supervisor.pid_file(tmp_path)
+    stale.parent.mkdir(parents=True)
+    stale.write_text("123")
+    (stale.parent / "running").touch()
+    if failure == "stale pid":
+        def denied(text):
+            raise PermissionError(errno.EACCES, "pid file in use")
+        monkeypatch.setattr(supervisor, "pid_file", lambda root: types.SimpleNamespace(write_text=denied))
+    monkeypatch.setattr(supervisor, "os", types.SimpleNamespace(name="nt", getpid=lambda: 456))
+    monkeypatch.setitem(sys.modules, "msvcrt", types.SimpleNamespace(locking=lock, LK_NBLCK=2))
+    monkeypatch.setattr(supervisor, "_held", None)
+    try:
+        assert supervisor._alone(tmp_path) == (failure in ("stale pid", None))
+        assert stale.read_text() == ("456" if failure is None else "123")
+    finally:
+        supervisor._held.close()
+
+
+def test_a_second_windows_icon_never_starts_without_the_lock(tmp_path, monkeypatch):
+    monkeypatch.setattr(supervisor, "os", types.SimpleNamespace(name="nt"))
+    monkeypatch.setattr(supervisor, "_alone", lambda root: False)
+    monkeypatch.setattr(supervisor, "_page", lambda root: ("", None))
+    clock = iter([0, supervisor.START_SECONDS + 1])
+    monkeypatch.setattr(supervisor, "time", types.SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None))
+    assert supervisor._open_already(tmp_path)
+
+
+@pytest.mark.parametrize("info", [{"state": "standby"}, {"off": True, "state": "offline"}])
+def test_windows_login_does_not_show_or_power_on_an_existing_instance(tmp_path, monkeypatch, info):
+    requests = []
+    monkeypatch.setenv(supervisor.WITH_COMPUTER, "1")
+    monkeypatch.setattr(supervisor, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(supervisor, "_alone", lambda root: False)
+    monkeypatch.setattr(supervisor, "_page", lambda root: ("here/", info))
+    monkeypatch.setattr(supervisor, "_ask", lambda url, *args: requests.append(url))
+    monkeypatch.setattr(supervisor.time, "sleep", lambda seconds: None)
+    assert supervisor._open_already(tmp_path) and not requests
+
+
+def test_a_windows_sharing_violation_on_the_crash_note_cannot_stop_recovery(tmp_path, monkeypatch):
+    path = tmp_path / "fell.json"
+    doing(tmp_path).begin("what time is it", "typed")
+    unlink = type(path).unlink
+
+    def in_use(self, **kw):
+        if self == path:
+            error = PermissionError("a scanner still has the file open")
+            error.winerror = 32
+            raise error
+        return unlink(self, **kw)
+
+    monkeypatch.setattr(type(path), "unlink", in_use)
+    back = doing(tmp_path, fell={})
+    assert "I'm back" in back.tell() and back.again() == "what time is it"
+
+
+@pytest.mark.parametrize("file,damaged", [
+    ("fell.json", {"at": "bad", "code": 5}), ("fell.json", {"at": 1000, "times": [], "code": "bad"}),
+    ("fell.json", {"at": 1000, "times": "unknown", "code": 5}),
+    ("doing.json", {"at": 1000, "now": "bad"}), ("doing.json", {"at": 1000, "going": 5}),
+    ("doing.json", {"at": 1000, "now": {"source": "typed", "text": ["bad"]}}),
+])
+def test_damaged_windows_recovery_notes_are_neither_announced_nor_retried(tmp_path, monkeypatch, file, damaged):
+    monkeypatch.setattr(sys, "platform", "win32")
+    (tmp_path / file).write_text(json.dumps(damaged))
+    back = doing(tmp_path)
+    assert not back.tell() and back.again() is None
+
+
+@pytest.mark.parametrize("request_text", ["buy me a bookcase", "order us lunch", "send me the file", "email Zuri about class",
+                                           "purchase a lamp", "submit my essay", "delete the folder"])
+def test_windows_recovery_never_offers_to_repeat_a_possible_side_effect(tmp_path, monkeypatch, request_text):
+    monkeypatch.setattr(sys, "platform", "win32")
+    doing(tmp_path).begin(request_text, "typed")
+    back = doing(tmp_path, 1010, fell={})
+    assert back.again() is None and "try again" not in back.tell()
+    doing(tmp_path).begin("tell me about the sea", "typed")
+    assert doing(tmp_path).again() == "tell me about the sea"

@@ -5,7 +5,7 @@ const Helpers = (() => {
   const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", reel: "Highlight reel", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", legion: "Legion", design: "Design", tool: "Tool", watch: "Watching" };
   const states = { running: "Running", waiting: "Waiting", paused: "Paused", asking: "Needs you", failed: "Failed", done: "Done" };
   const nodes = new Map(), limit = 6, more = "more", called = (job) => job.mark ? "Mark " + job.mark : kinds[job.kind];
-  let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null;
+  let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null, named = 0;
 
   // A small copy made once per colour. Sample the same discs and glyphs as holo.js, at the size of a button.
   function miniature() {
@@ -39,6 +39,7 @@ const Helpers = (() => {
     return node;
   }
 
+  const home = (job) => job.state === "done" && job.kind !== "errand";  // a longer job stays a while, for what it made
   function set(rows) {
     const now = performance.now();
     jobs = rows.map((j) => ({ ...j, received: now, expires: j.left == null ? Infinity : now + 1000 * j.left }));
@@ -61,22 +62,37 @@ const Helpers = (() => {
       if (fresh && job.mark && job.elapsed < 4 && (state === "running" || state === "waiting") && !calm()) n.launch = performance.now() + 170 * (job.mark - 1);  // not again when the page is loaded afresh
       if (n.job?.state !== state && selected === id) confirming = false;
       n.job = job; n.slot = i;
-      n.b.dataset.state = n.line.dataset.state = state || "more";
+      n.b.dataset.state = n.line.dataset.state = state === "done" && !home(job) ? "ready" : state || "more";
       n.b.classList.toggle("untimed", state === "running" && job.progress == null);
       n.b.setAttribute("aria-label", id === more ? title : called(job) + ", " + title + ", " + states[state]);
-      n.b.querySelector("span").textContent = id === more ? "" : called(job) || "";
-      n.b.querySelector("b").textContent = id === more ? "+" + (jobs.length - limit) : state === "asking" ? "?" : state === "failed" ? "×" : "";
-      n.b.disabled = state === "done";
-      if (state === "done" && n.done == null) n.done = performance.now();
+      n.b.classList.toggle("hearing", !!job.listening);
+      name(n);
+      n.b.querySelector("b").textContent = id === more ? "+" + (jobs.length - limit) : state === "asking" ? "?" : state === "failed" ? "×" : state === "done" && !home(job) ? "✓" : "";
+      n.b.disabled = home(job);
+      if (home(job) && n.done == null) n.done = performance.now();
     });
     drawPanel();
+  }
+
+  /* Its name, and under it how it goes, in a few words. */
+  function label(job) {
+    if (job.id === more) return "";
+    if (job.mark) return called(job);
+    const minutes = Math.floor((job.elapsed + (performance.now() - job.received) / 1000) / 60);
+    const how = job.listening ? "Listening" + (minutes ? ", " + minutes + " min" : "") : job.state !== "running" ? states[job.state] : job.steps && job.kind === "errand" ? "Step " + (job.detail.match(/Step (\d+ of \d+)/)?.[1] || job.steps + " of " + job.steps) : job.detail;
+    return esc(job.title) + "<small>" + esc(how) + "</small>";
+  }
+
+  function name(n) {
+    const words = label(n.job);
+    if (n.words !== words) n.b.querySelector("span").innerHTML = n.words = words;
   }
 
   function anchor() { return nodes.get(selected) || nodes.get(more); }
   function open(key) {
     selected = key; confirming = sending = false;
     drawPanel(); position();
-    panel.querySelector("button").focus({ preventScroll: true });
+    (panel.querySelector("textarea") || panel.querySelector("button")).focus({ preventScroll: true });
   }
   function close() {
     const b = anchor()?.b;
@@ -90,9 +106,9 @@ const Helpers = (() => {
     for (const n of nodes.values()) n.b.setAttribute("aria-expanded", String(!!selected && n === anchor()));
     if (!selected) return;
     const job = chosen(), list = selected === more, head = list ? "Helpers" : called(job) + " · " + states[job.state];
-    const key = [selected, job?.state, confirming, job?.listening, list && jobs.slice(limit).map((j) => j.id + j.state).join()].join();
+    const key = [selected, job?.state, confirming, job?.listening, job?.ask?.id, job?.files?.join("/"), list && jobs.slice(limit).map((j) => j.id + j.state).join()].join();
     if (panel.key !== key) {
-      const focus = panel.contains(document.activeElement);
+      const focus = panel.contains(document.activeElement), was = panel.querySelector("textarea"), typing = was && was === document.activeElement;
       panel.key = key; panel.hidden = false;
       panel.innerHTML = '<header><span></span><button type="button" aria-label="Close job details">×</button></header><h2 id="helper-title"></h2>';
       panel.querySelector("header span").textContent = head;
@@ -105,7 +121,9 @@ const Helpers = (() => {
           b.append(state); b.onclick = () => open(item.id); panel.append(b);
         }
       } else {
-        panel.insertAdjacentHTML("beforeend", '<time></time><p class="detail"></p><small></small><p role="alert" hidden></p>');
+        panel.insertAdjacentHTML("beforeend", '<time></time><p class="detail"></p><small></small><div class="going"></div><p role="alert" hidden></p>');
+        if (job.said || job.files?.length) came(job);
+        if (job.ask) question(job, was);
         if (job.state !== "done" && job.state !== "failed") {
           const f = document.createElement("footer");
           if (confirming) {
@@ -122,7 +140,7 @@ const Helpers = (() => {
           panel.append(f);
         }
       }
-      if (focus) (panel.querySelector("footer button") || panel.querySelector("button")).focus({ preventScroll: true });
+      if (focus) (typing && panel.querySelector("textarea") || !typing && panel.querySelector("footer button") || panel.querySelector("button")).focus({ preventScroll: true });
     }
     $("helper-title").textContent = list ? "More jobs" : job.title;
     if (!list) {
@@ -130,7 +148,65 @@ const Helpers = (() => {
       panel.querySelector("time").textContent = (job.state === "waiting" ? "Queued " : "Started ") + date + since.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       panel.querySelector(".detail").textContent = job.detail;
       panel.querySelector("small").textContent = job.state === "running" && !job.steps ? (job.duration ? "Ring estimated from past jobs" : "No time estimate yet") : "";
+      const going = panel.querySelector(".going"), words = steps(job);
+      if (going.words !== words) going.innerHTML = going.words = words;
     }
+  }
+  /* How it went, and what it made. */
+  function came(job) {
+    const at = panel.querySelector(".going");
+    if (job.said) { const p = document.createElement("p"); p.className = "said"; p.dir = "auto"; p.textContent = job.said; at.before(p); }
+    if (!job.files.length) return;
+    const all = document.createElement("div");
+    all.className = "made"; all.innerHTML = "<h3></h3>";
+    all.firstChild.textContent = (job.files.length > 1 ? "Files" : "File") + (job.where ? ", " + job.where : "");
+    job.files.forEach((name, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "choice"; b.dir = "auto"; b.textContent = "Open " + name;
+      b.onclick = async () => {
+        const error = panel.querySelector('[role="alert"]');
+        let ok = DEMO;
+        error.hidden = true;
+        try { if (!DEMO) ok = (await (await post("/api/helpers", { id: job.id, open: i })).json()).ok; } catch { ok = false; }
+        if (!ok && b.isConnected) { error.hidden = false; error.textContent = "I couldn't open that file. It may have been moved or deleted."; }
+      };
+      all.append(b);
+    });
+    at.before(all);
+  }
+  /* What it has to know, and room for the answer. */
+  function question(job, was) {
+    const form = document.createElement("form");
+    form.className = "asks"; form.dataset.ask = job.ask.id;
+    form.innerHTML = '<label for="helper-answer" dir="auto"></label><textarea id="helper-answer" rows="3" maxlength="6000" dir="auto" placeholder="Your answer"></textarea><button>Send answer</button>';
+    form.firstChild.textContent = job.ask.q;
+    form.onsubmit = (e) => { e.preventDefault(); answer(job, form); };
+    form.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+    panel.querySelector(".going").before(form);
+    if (was?.form.dataset.ask === job.ask.id) form.querySelector("textarea").value = was.value;  // the job went on meanwhile
+  }
+  async function answer(job, form) {
+    const text = form.querySelector("textarea").value.trim(), b = form.querySelector("button"), error = panel.querySelector('[role="alert"]');
+    if (!text || b.disabled) return;
+    b.disabled = true; error.hidden = true;
+    let ok = DEMO;
+    try {
+      if (DEMO) set(jobs.map((j) => j.id === job.id ? { ...j, ask: null, state: "waiting", detail: "Waiting for a turn" } : j));
+      else {
+        const result = await (await post("/api/helpers", { id: job.id, question: job.ask.id, text })).json();
+        ok = result.ok;
+        if (ok && result.jobs) set(result.jobs);
+      }
+    } catch { ok = false; }
+    if (ok || !form.isConnected) return;
+    b.disabled = false; error.hidden = false; error.textContent = "That didn't reach the job. Your words are still here: try again.";
+  }
+  /* What it is doing this moment, and its steps. */
+  function steps(job) {
+    if (!job.plan) return "";
+    const said = { todo: "To do", doing: "At it now", done: "Done", stuck: "Couldn't be done", waiting: "Waiting", skipped: "Skipped" };
+    return (job.now.length ? '<h3>Just now</h3><ol class="lately">' + job.now.map((n) => "<li><time>" + esc(n.at) + '</time><span dir="auto">' + esc(n.what) + "</span></li>").join("") + "</ol>" : "") +
+      '<h3>Steps</h3><ol class="parts">' + job.plan.map((p) => '<li class="' + esc(p.state) + '">' + svg(STEP_ICON[p.state === "stuck" ? "failed" : p.state] || STEP_ICON.todo) + '<span dir="auto">' + esc(p.what) + '<i class="unseen">. ' + (said[p.state] || "") + "</i></span></li>").join("") + "</ol>";
   }
   function position() {
     const n = anchor();
@@ -193,6 +269,7 @@ const Helpers = (() => {
       jobs = jobs.filter((j) => now < j.expires); update();
       if (!jobs.length) return;
     }
+    if (now - named > 15000) { named = now; nodes.forEach(name); }  // the minutes go on without news
     box.hidden = !!(WALL || party.on || core.fell || core.change || core.held || core.enter || waking() || filming() || hud.stage.paper);  // his wallpaper is only him, and a film or the sunrise has the whole window
     if (box.hidden) return;
     const { x, y, r } = core, handX = x + (held?.[0] || 0) * r, handY = y + (held?.[1] || 0) * r;
@@ -200,12 +277,12 @@ const Helpers = (() => {
     if (colour !== theme) { colour = theme; light = miniature(); }
     const count = nodes.size, side = Math.min(self.clientWidth / 2, sky.up ? Math.max(1.36 * r, Math.min(340, innerWidth * .2)) + 14 : Infinity);
     const d = Math.min(66, Math.max(44, .34 * r)), wide = Math.min(side - d / 2 - 5, r * 1.68);
-    const compact = side < 220 || r * 1.9 < (Math.ceil(count / 2) - 1) * (d + 24);
-    box.classList.toggle("compact", compact); box.style.setProperty("--diameter", d + "px");
+    const compact = side < 165 || r * 1.9 < (Math.ceil(count / 2) - 1) * (d + 42);
+    box.classList.toggle("compact", compact); box.style.setProperty("--diameter", d + "px"); box.style.setProperty("--name", Math.round(Math.max(96, Math.min(172, 2 * (side - wide) - 8))) + "px");
     for (const n of nodes.values()) {
       const { job, slot, b, line } = n, right = slot % 2 === 0, rows = Math.floor((count + Number(right)) / 2);
       const u = rows === 1 ? -.35 : (Math.floor(slot / 2) / (rows - 1) - .5) * 2;
-      const h = rows === 2 ? .69 * r : Math.max(.94 * r, (rows - 1) * (d + 4) / 2);
+      const h = rows === 2 ? .69 * r : Math.max(.94 * r, (rows - 1) * (d + (compact ? 4 : 42)) / 2);
       const tx = x + (right ? 1 : -1) * (wide - Math.min(.27 * r, wide * .16) * u * u), ty = y + u * h;
       const ease = n.x == null || calm() ? 1 : 1 - Math.exp(-dt * 16);
       n.x = ease === 1 ? tx : n.x + (tx - n.x) * ease; n.y = ease === 1 ? ty : n.y + (ty - n.y) * ease; n.r = d / 2;
@@ -217,8 +294,8 @@ const Helpers = (() => {
       n.arc.toggleAttribute("hidden", !fraction);
       if (fraction) n.arc.setAttribute("stroke-dashoffset", (100 - fraction * 100).toFixed(2));
 
-      if (n.launch && job.state !== "done") { launch(n, now, handX, handY, r); continue; }
-      const age = (now - n.done) / 1000, done = job.state === "done", fly = done && !calm() ? ramp(age, .3, 1.6) : 0;
+      if (n.launch && !home(job)) { launch(n, now, handX, handY, r); continue; }
+      const age = (now - n.done) / 1000, done = home(job), fly = done && !calm() ? ramp(age, .3, 1.6) : 0;
       if (done) {
         b.style.opacity = line.style.opacity = String(1 - ramp(age, .8, 1.55));
         if (!calm() && !n.glow) { n.glow = document.createElement("i"); n.glow.className = "return"; box.append(n.glow); }

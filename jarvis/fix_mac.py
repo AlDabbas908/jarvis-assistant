@@ -8,6 +8,7 @@ import signal
 import subprocess
 import time
 from datetime import datetime
+from pathlib import Path
 
 from .actions.pc import ActionError
 from .fix_windows import clock_off

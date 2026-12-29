@@ -233,6 +233,9 @@ def no_real_recordings(monkeypatch, tmp_path_factory):
     def blocked(*args, **kw):
         raise ActionError("Screen recording is blocked in tests.")
 
+    monkeypatch.setitem(sys.modules, "catap", None)
+    monkeypatch.setattr("jarvis.mac.film.Sign.__init__", blocked)
+    monkeypatch.setattr("jarvis.mac.film.desktop", blocked)
     monkeypatch.setattr(windows_capture, "pin", lambda target: target)
     monkeypatch.setattr(windows_capture, "desktop", blocked)
     monkeypatch.setattr(windows_capture, "_user", blocked)

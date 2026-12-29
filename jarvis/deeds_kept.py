@@ -643,6 +643,23 @@ class TrackerList(Kept):
         brain.trackers.take_in(copy.deepcopy(how["was"]))
 
 
+class RunOutDates(Keyed):
+    """The days things run out (run_out.py)."""
+    name = "run_out"
+
+    def read(self, brain):
+        it = getattr(brain, "run_out", None)
+        return it.shareable() if it else None
+
+    def words(self, key, was, now):
+        from .run_out import describe
+
+        return describe(was, now)
+
+    def write(self, brain, key, value):
+        brain.run_out.take_in({key: value})
+
+
 class TeamWork(Kept):
     """The user's group projects (group_projects.py). Splitting the work changes every job, and that is one deed."""
     name = "group_projects"
@@ -673,6 +690,30 @@ class TeamWork(Kept):
             if v and "nudged" in v and have.get(k) and have[k]["who"] == v["who"]:
                 v["nudged"] = have[k]["nudged"]  # that reminder did go
         brain.group_projects.take_in(was)
+
+
+class SharedBills(Kept):
+    """Bills split with friends, and what was paid back (bills.py)."""
+    name = "bills"
+
+    def read(self, brain):
+        it = getattr(brain, "bills", None)
+        return it.shareable() if it else None
+
+    def told(self, before, after, now):
+        from .bills import describe
+
+        keys = [k for k in dict.fromkeys([*before, *after]) if before.get(k) != after.get(k)]
+        if keys:
+            was, is_ = ({k: kept.get(k) for k in keys} for kept in (before, after))
+            what, back = describe(was, is_)
+            yield what, {"was": was, "now": is_}, back
+
+    def undo(self, brain, how):
+        have = self.read(brain) or {}
+        if any(have.get(k) != v for k, v in how["now"].items()):
+            raise ActionError(CHANGED)
+        brain.bills.take_in(copy.deepcopy(how["was"]))
 
 
 class TaughtSkills(Keyed):
@@ -1095,7 +1136,7 @@ KEPT = [
     ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), RevisionPlan(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
-    PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TeamWork(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), ToolApps(), OwnCharacter(),
+    PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TeamWork(), RunOutDates(), SharedBills(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), ToolApps(), OwnCharacter(),
     Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
     Jobs("scam_job", lambda b: getattr(b, "scam_check", None), lambda k: f"started looking up what others say about {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
@@ -1497,6 +1538,7 @@ HOW = {
     "calendar_delete": lambda b, h: _outlook(b).undo_delete(h["was"]),
     "calendar_change": lambda b, h: _outlook(b).undo_change(h["was"], h["now"]),
     "email_restore": lambda b, h: _outlook(b).undo_delete_email(h),
+    "the_rest": lambda b, h: b.shown.rest.undo(h["id"]),
     "draft": _draft, "open": _open, "windows": _windows, "mode_off": _mode_off, "files": _files, "renamed": _renamed, "moved": _moved, "made": _made, "look": _look, "volume": _volume, "sound": _sound, "lights": _lights,
     "spotify_volume": _spotify_volume, "own_sound": _own_sound, "ctrl_z": _ctrl_z, "desktop": _desktop, "screenshot": _screenshot,
     "word_edit": lambda b, h: b.word_edit.undo(h),
@@ -1513,7 +1555,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "run_out", "bills", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

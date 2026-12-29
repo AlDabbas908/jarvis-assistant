@@ -204,8 +204,9 @@ def _asks(rest: str, comma: bool) -> bool:
     if re.match(_TO_HER, rest, re.I) or re.match(r"(?:is|was|has) ", rest, re.I) and rest.rstrip().endswith("?"):
         return True
     from .repairs import area_of
+    from .run_out import tells
 
-    if area_of(rest):  # "Friday, my printer won't work"
+    if area_of(rest) or tells(rest):  # "Friday, my printer won't work", "Friday, my passport runs out on 14 March": that is the day
         return True
     other = re.search(rf"\b(?:{_WEEKDAY}|friday|today|tonight|tomorrow)\b", rest, re.I) and not re.match(r"(?:not|or|and|to|until|till)\b", rest, re.I)
     return bool(other) or not re.match(_THE_DAY, rest, re.I)  # "Friday, I have a test tomorrow": that is the day, so this is her

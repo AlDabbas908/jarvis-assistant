@@ -74,6 +74,7 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 - [Your school bag](school.md#your-school-bag)
 - [Your IAs](school.md#your-ias)
 - [Practising a presentation](school.md#practising-a-presentation)
+- [Mind maps](school.md#mind-maps)
 - [Presenting with PowerPoint](school.md#presenting-with-powerpoint)
 - [Practising a language](school.md#practising-a-language)
 - [Marking a past paper](school.md#marking-a-past-paper)
@@ -186,3 +187,10 @@ For reporting a problem, changing Jarvis, and whoever looks after this repositor
 - [Debug log](project.md#debug-log)
 - [Tests](project.md#tests)
 - [Making a release](project.md#making-a-release)
+
+## [More](more.md)
+
+What has no page of its own yet.
+
+- [Lesson notes from an iPhone or iPad](more.md#lesson-notes-from-an-iphone-or-ipad)
+- [Notes from a call](more.md#notes-from-a-call)

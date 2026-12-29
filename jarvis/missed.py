@@ -6,7 +6,7 @@ hears whoever is on a call too, and the display says so for as long as it is on.
 user asks. Then it is turned into words on this PC. The words are said and shown, and kept neither in the conversation (so no
 model is sent them) nor in the log.
 
-It needs Windows 10 2004 or later (music_pulse.py has how the sound is got at). A Mac doesn't hand its sound over like that.
+It needs Windows 10 2004 or later (music_pulse.py has how the sound is got at). On macOS 14.2 and later see mac/hearing.py.
 """
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ import subprocess
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 
 import numpy as np
 
 from .clips import _LAST, _seconds
 from .conversation import unkept
-from .mac import IS_MAC
+from .mac import IS_MAC, hearing
 from .music_pulse import RATE, spotify_sound
 from .personality import normalize
 
@@ -33,6 +34,7 @@ TAIL = 0.4                  # seconds his own voice can still be heard after he 
 CALLED = 25                 # seconds in which "Hey Jarvis" is still when he was asked
 SURE = 60                   # and for "shall I?"
 SILENT = 1e-3               # nothing louder than this is no sound
+HEAR_WAIT = 15              # maximum wait for one Mac speech recognition pass
 HEARS = 16000               # what speech recognition takes
 
 # ---------- what is said to him ----------
@@ -94,8 +96,16 @@ class Minute:
     def _push(self, block: np.ndarray):
         self._blocks.append(block)
         self._held += len(block)
-        while self._held > self.most:
-            old, extra = self._blocks[0], self._held - self.most
+        self._trim(self.most)
+
+    def expire(self, before: float):
+        """A stalled tap or sleeping computer mustn't extend the minute."""
+        with self._lock:
+            self._trim(max(0, int((self._end - before) * self.rate)))
+
+    def _trim(self, keep: int):
+        while self._held > keep:
+            old, extra = self._blocks[0], self._held - keep
             if len(old) <= extra:
                 self._blocks.popleft()
                 self._held -= len(old)
@@ -159,14 +169,15 @@ class Heard(str):
     """The line as it was played, for his voice to play instead of saying it (StreamingSpeaker._made)."""
     pause = 0.0
 
-    def __new__(cls, text: str, sound: np.ndarray):
+    def __new__(cls, text: str, sound: np.ndarray | Callable[[], np.ndarray]):
         self = super().__new__(cls, text or "...")
         self._sound = sound
         return self
 
     def sound(self, rate: int) -> np.ndarray:
-        top = float(np.abs(self._sound).max(initial=0))
-        return resampled(self._sound, RATE, rate) * min(8.0, 0.7 / max(top, SILENT))
+        data = self._sound() if callable(self._sound) else self._sound
+        top = float(np.abs(data).max(initial=0))
+        return resampled(data, RATE, rate) * min(8.0, 0.7 / max(top, SILENT))
 
 
 # ---------- the line ----------
@@ -206,7 +217,7 @@ class Missed:
         """listen() opens the PC's sound. talking(): he is, so that isn't kept. woken(): when he was called, or 0 if this wasn't said after his name.
         muted(): his voice is off. box(text=, heard=, seconds=) shows the line over the film."""
         self.user, self.mac, self.clock, self.retry = user, mac, clock, retry
-        self._sound, self.talking, self.woken, self.muted, self.box = listen or pc_sound, talking, woken, muted, box
+        self._sound, self.talking, self.woken, self.muted, self.box = listen or (hearing.Sound if mac else pc_sound), talking, woken, muted, box
         self.hear = None                    # speech recognition with times, set by the voice loop
         self.changed = lambda **what: None  # for the display
         self.tell = lambda text: None       # to say something by himself
@@ -217,13 +228,16 @@ class Missed:
         self.asked = ""                     # the last request about this, set by the brain
         self._play: Heard | None = None
         self._sure = 0.0
+        self.visible = lambda: True
+        self._trying = self._verified = False
+        self._recognizing = threading.Lock()
         self._stop = threading.Event()
         self._lock = threading.Lock()
 
     @property
     def here(self) -> bool:
         """Whether this computer can do it, for the guide."""
-        return not self.mac
+        return not self.mac or self._verified
 
     # ---------- by voice ----------
     def handle(self, text: str, fresh: bool = False, away: bool = False, theirs: bool = False) -> str | None:
@@ -243,7 +257,7 @@ class Missed:
         want, begin = self._wanted(t, fresh, theirs)
         if not want:
             return None
-        if self.mac:
+        if self.mac and not hearing.supported():
             return f"I can't do that on a Mac, {self.user}: it doesn't let me hear what it plays. On your Windows PC I can."
         if want == "off":
             return self.stop()
@@ -254,6 +268,8 @@ class Missed:
         if want == "on":
             return self.start()
         if not self.on:
+            if self.mac:
+                return f"I haven't been listening to this Mac, {self.user}. Play the video and say “catch what I miss” first."
             self._sure = self.clock() + SURE
             return f"I haven't been listening to this PC, {self.user}, so I missed it too. Shall I keep the last minute of its sound from now on?"
         return self._find(want, begin)
@@ -277,6 +293,9 @@ class Missed:
         return "", 0
 
     def _find(self, want: str, seconds: float) -> str:
+        session = self._stop
+        if self.mac and not self.visible():
+            return self.stop()
         now = self.clock()
         self.sweep()
         if want in ("again", "play") and not seconds and self.told:
@@ -294,17 +313,29 @@ class Missed:
         try:
             line = self._last_seconds(end, seconds) if seconds else self._line(end)
         except Exception as e:
-            print(f"[missed] {e.__class__.__name__}: {e}")
+            print(f"[missed] {e.__class__.__name__}")
             return f"I heard it, {self.user}, but I couldn't make it out."
         if line is None:
             if want == "before":
                 return f"That's as far back as I've kept, {self.user}."
             quiet = np.abs(self.minute.take(end - KEEP, end)).max(initial=0) < SILENT
+            if quiet and self.mac:
+                return hearing.QUIET
             return f"Nothing has been playing that I could hear, {self.user}." if quiet else f"I listened back, {self.user}, but nobody said anything I could make out."
         start, stop, text = line
-        self.told = (start, stop, Heard(text, self.minute.take(start - 0.25, stop + 0.35)), now)
-        when = f"the last {round(seconds)} seconds" if seconds else _ago(now - start)
-        self.card = {"title": "What you missed", "text": unkept(f"“{text}”"), "kind": "missed", "when": when, "key": "missed"}
+        with self._lock:
+            if not self.on or self.mac and (session.is_set() or session is not self._stop or not self.visible() or self.clock() - start >= KEEP):
+                return f"I've stopped listening or that line is gone, {self.user}."
+            first = max(start - 0.25, self.minute.begins())
+            # The speaker remembers recent sentences for echo detection. On Mac it must never own a second copy of the audio.
+            def take():
+                if session.is_set() or self.mac and (not self.visible() or self.clock() - first >= KEEP):
+                    return np.empty(0, np.float32)
+                return self.minute.take(first, stop + 0.35)
+            piece = Heard(unkept(text), take) if self.mac else Heard(text, take())
+            self.told = (start, stop, piece, first if self.mac else now)
+            when = f"the last {round(seconds)} seconds" if seconds else _ago(now - start)
+            self.card = {"title": "What you missed", "text": unkept(f"“{text}”"), "kind": "missed", "when": when, "key": "missed"}
         self.box(text=f"“{text}”", heard=when, seconds=min(25.0, 5 + len(text.split()) / 2.5))
         if want == "play":
             return self._again()
@@ -314,7 +345,8 @@ class Missed:
         if self.muted():
             return f"My voice is muted, {self.user}, so you wouldn't hear it. The words are on your display."
         self._play = self.told[2]
-        self.told = (*self.told[:3], self.clock())
+        if not self.mac:
+            self.told = (*self.told[:3], self.clock())
         return f"Here it is, {self.user}."
 
     def _said(self, begin: float, end: float) -> list[tuple[float, float, str]]:
@@ -323,8 +355,34 @@ class Missed:
         if top < SILENT:
             return []
         begin = max(begin, self.minute.begins())
-        pieces = self.hear(np.clip(resampled(sound, RATE, HEARS) * min(20.0, max(1.0, 0.5 / top)), -1, 1))
+        samples = np.clip(resampled(sound, RATE, HEARS) * min(20.0, max(1.0, 0.5 / top)), -1, 1)
+        pieces = self._transcribe(samples) if self.mac else self.hear(samples)
         return [(begin + a, min(end, begin + b), text) for a, b, text in sentences(pieces)]
+
+    def _transcribe(self, samples):
+        """Never queue more private audio behind a stalled recognizer."""
+        if not self._recognizing.acquire(blocking=False):
+            raise TimeoutError()
+        done, stop, result = threading.Event(), self._stop, []
+        def work():
+            try:
+                if not stop.is_set():
+                    result.append(list(self.hear(samples)))
+            except Exception:
+                pass  # decoder errors may include someone else's words
+            finally:
+                samples.fill(0)
+                self._recognizing.release()
+                done.set()
+
+        threading.Thread(target=work, name="missed line", daemon=True).start()
+        deadline = time.monotonic() + HEAR_WAIT
+        while not done.wait(0.05):
+            if stop.is_set() or time.monotonic() >= deadline:
+                raise TimeoutError()
+        if stop.is_set() or not result:
+            raise OSError()
+        return result[0]
 
     def _line(self, end: float) -> tuple[float, float, str] | None:
         for back in LOOKS:
@@ -349,22 +407,37 @@ class Missed:
 
     def sweep(self):
         """The line that was told goes after a minute too."""
-        if self.told and self.clock() - self.told[3] > KEEP:
-            self.told = None
+        now = self.clock()
+        if self.mac:
+            self.minute.expire(now - KEEP)
+        if self.told and now - self.told[3] > KEEP:
+            self.told = self._play = self.card = None
 
     # ---------- on and off ----------
     def start(self) -> str:
         with self._lock:
-            already, self.on = self.on, True
-            if not already:
-                self._stop, opened = threading.Event(), threading.Event()
-                threading.Thread(target=self._listen, args=(self._stop, opened), name="missed", daemon=True).start()
-        if already:
-            return f"I already am, {self.user}. Ask me what he just said whenever you miss something."
-        opened.wait(6)
-        if not self.on:
+            if self.on:
+                return f"I already am, {self.user}. Ask me what he just said whenever you miss something."
+            if self.mac and not self.visible():
+                return "Open my display first so I can show when I'm listening."
+            if self._trying:
+                return "I'm still checking the sound."
+            self._trying = True
+            self._failure = hearing.QUIET
+            self._stop, opened = threading.Event(), threading.Event()
+            stop = self._stop
+            threading.Thread(target=self._listen, args=(stop, opened), name="missed", daemon=True).start()
+        if not opened.wait(6):
+            with self._lock:
+                if stop is self._stop and self._trying:
+                    stop.set()
+                    self._trying = False
+        if stop.is_set() or not self.on:
+            if self.mac:
+                return self._failure
             return f"I can't hear what this PC plays, {self.user}. It needs Windows 10 from 2020 or later."
-        self._show()
+        if not self.mac:
+            self._show()
         return (f"I'm keeping the last minute of what this PC plays, {self.user}, in memory only. Ask what he just said when you miss something. "
                 "If you're on a call, do tell them.")
 
@@ -378,9 +451,9 @@ class Missed:
 
     def close(self):
         with self._lock:
-            self.on = False
+            self.on = self._trying = False
             self._stop.set()
-            self.told = self._play = None
+            self.told = self._play = self.card = None
             self.minute.clear()
         self._show()
 
@@ -394,11 +467,31 @@ class Missed:
         failed, talked = 0, -math.inf
         while not stop.is_set():
             try:
-                with self._sound() as sound:
+                source = (hearing.Sound(permitted=lambda: not stop.is_set() and self.visible())
+                          if self._sound is hearing.Sound else self._sound())
+                with source as sound:
+                    if self.mac and not self.visible():
+                        raise OSError("Display unavailable")
+                    with self._lock:
+                        if stop.is_set():
+                            opened.set()
+                            return
+                        self.on, self._trying, self._verified = True, False, True
+                    if self.mac:
+                        self._show()
                     opened.set()
-                    since = time.monotonic()
+                    since = last_block = time.monotonic()
                     while not stop.wait(0.05):
+                        if self.mac and not self.visible():
+                            self.close()
+                            return
                         block, now = sound.read(), time.monotonic()
+                        if self.mac and now - last_block > hearing.TRY_SECONDS:
+                            raise OSError(hearing.MISSING)  # slept or lost even a non-empty callback
+                        if self.mac and not len(block):
+                            self.sweep()
+                            continue
+                        last_block = now
                         if self.talking():
                             talked = now
                         if now - talked < TAIL:
@@ -410,6 +503,17 @@ class Missed:
                             self.sweep()
                         failed = 0 if now - since > 30 else failed
             except Exception as e:  # an older Windows, or its sound service starting again
+                if self.mac:
+                    if not stop.is_set():
+                        working = opened.is_set()
+                        self._failure = hearing.QUIET if isinstance(e, PermissionError) else hearing.MISSING
+                        self.close()
+                        opened.set()
+                        if working:
+                            self.tell(hearing.MISSING)
+                    else:
+                        opened.set()  # Stop interrupted the initial audio check
+                    return
                 failed += 1
                 print(f"[missed] can't hear this PC ({e.__class__.__name__}: {e}).")
                 if failed < 3:

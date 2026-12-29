@@ -208,7 +208,7 @@ class Background:
                 return
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self._put_down([{k: v for k, v in j.items() if k != "_helper"} for j in self.jobs])
+                self._put_down([{k: v for k, v in j.items() if k not in ("_helper", "_now")} for j in self.jobs])
             except OSError as e:
                 print(f"({self.NOUN} couldn't be saved: {e})")
 

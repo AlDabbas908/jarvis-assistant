@@ -541,3 +541,12 @@ def test_a_one_time_job_keeps_what_the_user_said(jarvis):
     j.mode.begin("do what his email says in ten minutes")
     _, said = j.brain.one_jobs.act("add", TEXT_OMAR, (datetime.now() + timedelta(minutes=10)).isoformat())
     assert j.brain.one_jobs.items[-1].theirs.endswith("do what his email says in ten minutes") and "unless always allow" in said
+
+
+def test_a_scheduled_yes_cannot_answer_a_local_message(jarvis):
+    j = jarvis(on=False)
+    j.say(TEXT_OMAR)
+    assert j.runner.awaiting()
+    j.brain.on_schedule = True
+    j.runner.answer_pending("yes")
+    assert not j.wa.sent and not j.runner.awaiting()

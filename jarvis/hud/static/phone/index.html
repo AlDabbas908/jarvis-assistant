@@ -117,6 +117,32 @@
   <button id="car-done" type="button">Back to Jarvis</button>
 </main>
 
+<main id="place" class="steps-for" hidden>
+  <h1>Places</h1>
+  <p>Only the words below reach me. Your iPhone keeps the location.</p>
+  <ol>
+    <li><p>Copy your places key once for all four automations. A new key replaces the old one.</p>
+      <button id="place-copy" type="button">Copy the key</button><p id="place-copied" class="copied" role="status"></p></li>
+    <li><p>Open the download, paste the key and add <b>Tell Jarvis where I am</b>.</p>
+      <a href="/Tell%20Jarvis%20where%20I%20am.shortcut" target="_blank" rel="noopener">Get the shortcut</a></li>
+    <li><p>In <b>Shortcuts → Automation → +</b>, choose a trigger. For Arrive or Leave, choose the location on your phone. Pick Run Immediately or turn off Ask Before Running. If triggers attach to shortcuts, create a shortcut with the two actions below and choose Edit → Automation.</p>
+      <label for="place-word">Trigger and word</label>
+      <select id="place-word">
+        <option value="home">Arrive at home → home</option>
+        <option value="school">Arrive at school → school</option>
+        <option value="left home">Leave home → left home</option>
+        <option value="car">CarPlay connects → car</option>
+      </select></li>
+    <li><p>Add a <b>Text</b> action containing just <b id="place-label">home</b>. Add <b>Run Shortcut</b>, choose Tell Jarvis where I am and pass that Text as its input. Save. Repeat for each trigger you want.</p></li>
+    <li><p>With Tailscale on, try each word unlocked first. Allow the connection and notifications. In the shortcut’s Privacy settings, enable Allow Running When Locked if available.</p>
+      <p>This counts as an event and can use a reminder. Repeats within ten minutes count once.</p>
+      <a id="place-try" href="shortcuts://run-shortcut?name=Tell%20Jarvis%20where%20I%20am&amp;input=text&amp;text=home">Try it</a>
+      <p id="place-result" role="status"></p></li>
+  </ol>
+  <p class="note">Ask me for a short briefing when you get in the car if you want one. Test it while parked.</p>
+  <button id="place-done" type="button">Back to Jarvis</button>
+</main>
+
 <main id="watch" class="steps-for" hidden>
   <h1>Talk to me on your watch</h1>
   <ol>
@@ -128,6 +154,18 @@
   </ol>
   <p class="note">Your watch reaches me through your iPhone. Keep it near, with Tailscale on. Without it, the watch can't get to me.</p>
   <button id="watch-done" type="button">Back to Jarvis</button>
+</main>
+
+<main id="share" class="steps-for" hidden>
+  <h1>Send to Jarvis</h1>
+  <ol>
+    <li><p>Copy the key. It only works for this shortcut.</p><button id="share-copy" type="button">Copy the key</button><p id="share-copied" class="copied" role="status"></p></li>
+    <li><p>Open the download, paste the key when asked and add the shortcut.</p><a href="/Send%20to%20Jarvis.shortcut" target="_blank" rel="noopener">Get the shortcut</a></li>
+    <li><p>In Files or Photos, tap Share and choose <b>Send to Jarvis</b>. If it's missing, open its Details in Shortcuts and turn on Show in Share Sheet.</p></li>
+    <li><p>Tell me what to do, or leave it blank to save a copy in Downloads, in “From my phone”.</p></li>
+  </ol>
+  <p class="note">If I ask for confirmation, come back to my page to answer.</p>
+  <button id="share-done" type="button">Back to Jarvis</button>
 </main>
 
 <main id="pair" hidden>
@@ -145,7 +183,18 @@
 <script src="/own.js"></script>
 <script src="/holo.js"></script>
 <script src="/outbox.js"></script>
+<dialog id="lesson" aria-labelledby="lesson-title">
+  <h2 id="lesson-title">Lesson notes</h2>
+  <label>Subject <input id="lesson-subject" maxlength="40" placeholder="Optional"></label>
+  <p id="lesson-notice"></p>
+  <div id="lesson-time"></div>
+  <p id="lesson-news" role="status"></p>
+  <button id="lesson-start">Start</button><button id="lesson-back">Cancel</button>
+  <button id="lesson-retry" hidden>Retry upload</button>
+  <button id="lesson-mark">Mark</button><button id="lesson-pause">Pause</button><button id="lesson-stop">Stop</button>
+</dialog>
 <script src="/phone.js"></script>
+<script src="/lesson.js"></script>
 <script src="/party.js"></script>
 <script src="/track.js"></script>
 <script src="/vision.js"></script>

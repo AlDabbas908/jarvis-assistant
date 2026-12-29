@@ -187,6 +187,20 @@ class WindowsLook:
         front.private, front.address = page is None, page.address if page else ""
         return front
 
+    def controls(self, window, kinds, limit):
+        """Named controls for a list. Never read edit fields or their values."""
+        u, m = self._uia, self._mod
+        top = u.ElementFromHandle(window)
+        want = None
+        for code, kind in _TYPES.items():
+            if kind in kinds:
+                one = u.CreatePropertyCondition(m.UIA_ControlTypePropertyId, code)
+                want = one if want is None else u.CreateOrCondition(want, one)
+        found = top.FindAll(m.TreeScope_Descendants, want)
+        if found.Length > limit:
+            return []
+        return [self._spot(found.GetElement(i)) for i in range(found.Length)]
+
     def at(self, x: int, y: int) -> Spot:
         import comtypes
 

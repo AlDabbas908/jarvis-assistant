@@ -705,3 +705,15 @@ def test_send_it_at_six_said_in_the_seconds_after_a_yes(desk):
     assert "Nothing was sent" in said[0]
     assert "6" in desk.runner.answer_pending("Actually, send it at 6")
     assert not desk.sent and len(desk.later.items) == 1
+
+
+def test_corrected_scheduled_whatsapp_keeps_time_and_needs_a_fresh_yes(tmp_path):
+    desk = Desk(tmp_path, known="- Lina Dar: 079 555 0123\n")
+    assert "at 6 PM" in desk.tell("Message Lina Dar on WhatsApp at six that we are leaving")
+    question = desk.tell("Change the text to wait for me")
+    assert "Wait for me" in question and "at 6 PM" in question and "Lina Dar" in question
+    assert "leaving" not in question and not desk.later.items and not desk.runner.pending.allow
+    desk.tell("yes")
+    assert [(i.at.hour, i.text) for i in desk.later.items] == [(18, "Wait for me")]
+    desk.go(hours=3, seconds=30)
+    assert desk.sent == [("962795550123", "Wait for me")]

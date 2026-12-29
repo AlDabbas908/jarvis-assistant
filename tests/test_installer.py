@@ -140,7 +140,8 @@ def test_installing_and_removing_on_a_mac(mac):
     done = mac.remove("keep remove")
     assert "Jarvis is gone" in done.stdout, done.stdout + done.stderr
     assert not mac.jarvis.exists() and (mac.home / "Documents/From Jarvis/vaults/Biology/Cells.md").read_text() == "# Cells"
-    assert {p.name for p in mac.home.iterdir()} == {"Documents", "uv.log"}  # nothing else is left of him
+    assert {p.name for p in mac.home.iterdir()} - {"Applications"} == {"Documents", "uv.log"}  # nothing else is left of him
+    assert not list(mac.home.glob("Applications/*"))  # the folder itself is there where his app could be built
 
 
 def test_a_moved_folder_is_not_deleted_with_what_is_theirs_in_it(mac):

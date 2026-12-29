@@ -139,6 +139,10 @@ class Selection:
         return self.job if self.job and self.job.request == said else None
 
     def _remember(self, job: Job):
+        from .quick_ask import current
+        if req := current.get():
+            req.private = True
+            return  # a quick selection belongs to this request alone
         self._last, self._last_at = job, self.clock()
 
     def _aloud(self, text: str) -> str:
@@ -149,13 +153,18 @@ class Selection:
 
     # ---------- for the model ----------
     def recent(self) -> bool:
+        from .quick_ask import current
+        if req := current.get():
+            return bool(req.private and self.job)
         return self._last is not None and self.clock() - self._last_at < REMEMBER_SECONDS
 
     def about(self, display: bool = False) -> str:
         """For the prompt: the text being asked about, while it's recent. display: there is a HUD."""
         if not self.recent():
             return ""
-        job, text = self._last, self._last.text
+        from .quick_ask import current
+        job = self.job if current.get() else self._last
+        text = job.text
         cut = f"\n(cut here: only the first {MAX_READ} characters are shown)" if len(text) > MAX_READ else ""
         how = "copied" if job.copied else f"highlighted in the window \"{job.title}\"" if job.title else "highlighted"
         foreign = ("Your voice can only read out English. If they want it in Arabic or another language not written in Latin "
