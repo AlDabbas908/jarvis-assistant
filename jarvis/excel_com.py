@@ -166,6 +166,86 @@ class Copy:
                 _write(area, rows)
 
 
+@dataclass(frozen=True)
+class Destination:
+    book: tuple
+    top: int
+    left: int
+    height: int
+    width: int
+    reverse: bool
+
+    @property
+    def address(self):
+        from .making.sheet import _letters
+        return f"{_letters(self.left - 1)}{self.top}:{_letters(self.left + self.width - 2)}{self.top + self.height - 1}"
+
+
+@dataclass(frozen=True)
+class Placed:
+    """What a new table would be written over. It has no formulas or total row to understand yet."""
+    book: tuple
+    sheet: str
+    top: int
+    left: int
+    rows: tuple
+    totals: tuple = ()
+
+    def bounds(self, op, plan):
+        return self.top, self.left, len(self.rows), len(self.rows[0])
+
+
+class PictureCopy(Copy):
+    """Only blank, plain cells. On undo, check values, formulas, merges, fills and formats too."""
+
+    def state(self, sheet, area):
+        if (sheet.ListObjects.Count or sheet.PivotTables().Count or area.Hyperlinks.Count
+                or area.EntireRow.Hidden is not False or area.EntireColumn.Hidden is not False or area.HasFormula is not False):
+            raise ActionError("Choose visible plain cells without formulas, tables or links.")
+        styles = []
+        for cell in area.Cells:
+            styles.append((cell.NumberFormat, cell.Interior.ColorIndex, cell.Interior.Color,
+                           cell.MergeArea.Address if cell.MergeCells else ""))
+        return _matrix(area), styles
+
+    @staticmethod
+    def empty(area):
+        if area.MergeCells is not False or area.HasFormula is not False or any(v is not None for row in _matrix(area) for v in row):
+            raise ActionError("There's something where that would go. Select an empty area in Excel.")
+
+    def check(self, sheet):
+        _check(sheet)
+        area = self.area(sheet)
+        self.empty(area)
+        self.before = self.state(sheet, area)
+        if any(index != -4142 or fmt != "General" for fmt, index, _, _ in self.before[1]):
+            raise ActionError("Select blank cells with General format and no fill in Excel.")
+
+    def apply(self, sheet):
+        area = self.area(sheet)
+        _write(area, self.table.rows)  # escape every string, even an apparent formula
+        if area.HasFormula is not False or _matrix(area) != self.table.rows:
+            raise ActionError("Excel converted one of the readings.")
+        for i, row in enumerate(self.plan):
+            for j, (fmt, check, span) in enumerate(row):
+                if span:
+                    target = _range(sheet, self.table.top + i, self.table.left + j, 1, span)
+                    if span > 1:
+                        target.Merge()
+                    target.NumberFormat = fmt
+                    if check:
+                        target.Interior.Color = 0x84EBFF
+        self.after = self.state(sheet, area)
+
+    def restore(self, sheet):
+        area = self.area(sheet)
+        if area.MergeCells is not False:
+            area.UnMerge()
+        area.ClearContents()
+        area.NumberFormat = "General"
+        area.Interior.ColorIndex = -4142  # xlColorIndexNone
+
+
 class Excel:
     def __init__(self, pc):
         self.pc = pc
@@ -245,34 +325,73 @@ class Excel:
             if self.tables(app, book, many) != tables:
                 raise ActionError(CHANGED)
             copies = [Copy(t, op, p) for t, p in zip(tables, plans)]
+            return self._apply(book, copies)
+
+    def _destination(self, app, book, table):
+        sheet = book.ActiveSheet
+        _check(sheet)
+        top, left = int(app.ActiveCell.Row), int(app.ActiveCell.Column)
+        h, w = len(table.rows), len(table.rows[0])
+        if top + h - 1 > 1048576 or left + w - 1 > 16384 or h * w > 5000:
+            raise ActionError("That won't fit there. Try a new workbook instead.")
+        reverse = bool(sheet.DisplayRightToLeft) != table.rtl
+        return Destination(self.key(app, book), top, left, h, w, reverse)
+
+    def preview_picture(self, table):
+        with self.session() as (app, book):
+            dest = self._destination(app, book, table)
+            PictureCopy.empty(_range(book.ActiveSheet, dest.top, dest.left, dest.height, dest.width))
+            return dest
+
+    def put_picture(self, table, destination):
+        with self.session(True) as (app, book):
+            if self._destination(app, book, table) != destination:
+                raise ActionError(CHANGED)
+            rows, formats = [], []
+            for row in table.rows:
+                parts = [c for c in row if c.span]
+                if destination.reverse:
+                    parts.reverse()
+                values, styles = [], []
+                for cell in parts:
+                    values.append(cell.value)
+                    styles.append((cell.format, cell.check, cell.span))
+                    values.extend([None] * (cell.span - 1))
+                    styles.extend([("", False, 0)] * (cell.span - 1))
+                rows.append(tuple(values))
+                formats.append(styles)
+            data = Placed(destination.book, book.ActiveSheet.Name, destination.top, destination.left, tuple(rows))
+            return self._apply(book, [PictureCopy(data, "picture", tuple(formats))])
+
+    def _apply(self, book, copies):
+        for c in copies:
+            c.check(book.Worksheets(c.table.sheet))
+        started = []
+        try:
             for c in copies:
-                c.check(book.Worksheets(c.table.sheet))
-            started = []
-            try:
-                for c in copies:
-                    started.append(c)
-                    c.apply(book.Worksheets(c.table.sheet))
-                for c in copies:
-                    c.verify(book.Worksheets(c.table.sheet))
-            except Exception as e:
-                incomplete = False
-                for c in reversed(started):
-                    try:
-                        c.restore(book.Worksheets(c.table.sheet))
-                    except Exception:
-                        incomplete = True
-                for c in started:
-                    try:
-                        c.verify(book.Worksheets(c.table.sheet), original=True)
-                    except Exception:
-                        incomplete = True
-                if incomplete:
-                    raise ActionError("Excel couldn't restore every sheet. Check the workbook before saving.") from e
-                why = str(e) if isinstance(e, ActionError) else "Excel couldn't do that."
-                raise ActionError(why + " I put the table back.") from e
-            ticket = uuid.uuid4().hex
-            self.copies[ticket] = copies
-            return ticket
+                started.append(c)
+                c.apply(book.Worksheets(c.table.sheet))
+            for c in copies:
+                c.verify(book.Worksheets(c.table.sheet))
+        except Exception as e:
+            incomplete = False
+            for c in reversed(started):
+                try:
+                    c.restore(book.Worksheets(c.table.sheet))
+                except Exception:
+                    incomplete = True
+            for c in started:
+                try:
+                    c.verify(book.Worksheets(c.table.sheet), original=True)
+                except Exception:
+                    incomplete = True
+            if incomplete:
+                raise ActionError("Excel couldn't restore every sheet. Check the workbook before saving.") from e
+            why = str(e) if isinstance(e, ActionError) else "Excel couldn't do that."
+            raise ActionError(why + " I put the table back.") from e
+        ticket = uuid.uuid4().hex
+        self.copies[ticket] = copies
+        return ticket
 
     def undo(self, ticket):
         copies = self.copies[ticket]

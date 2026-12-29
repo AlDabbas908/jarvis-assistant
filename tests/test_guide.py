@@ -47,6 +47,12 @@ def test_every_action_is_in_the_guide():
     assert {f"tool:{t}" for t in TOOLS} - NAMES - set(NOT_SHOWN) == set()
 
 
+def test_no_setting_section_is_silently_replaced():
+    tree = yaml.compose((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    sections = [key.value for key, _ in tree.value]
+    assert len(sections) == len(set(sections))
+
+
 def test_every_part_of_the_config_is_in_the_guide():
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     parts = {k for k, v in cfg.items() if isinstance(v, dict) and "enabled" in v} | {"guide"}
@@ -117,6 +123,10 @@ def _two_corrections(b):
 FIRST = {
     **{said: together.after_a_sum for said in ("Are you sure?", "Is that really right?", "Check that again")},
     **{said: together.pdf_in_front for said in ("Underline inflation on page 1", "Add a note here saying check the figures", "Highlight every mention of inflation in this PDF")},
+    **{said: together.selected_pdf for f in FEATURES if f.key == "pdf_pages" for said in f.say},
+    "Do it when the internet is back": together.without_internet,
+    "What are you keeping for later?": lambda b: together.without_internet(b, kept=True),
+    "Forget that one": lambda b: together.without_internet(b, kept=True),
     "Make my grade calculator an app": lambda b: with_a_tool(b),
     "Send my grade calculator to a friend": lambda b: with_a_tool(b),
     **{said: lambda b: b.instant("Open my command centre") for said in ("Move the music to the top left", "Make the weather bigger", "Swap my day and the messages", "Close the command centre")},
@@ -194,7 +204,7 @@ def test_with_everything_on_all_of_it_is_shown(everything):
     everything.stage = everything.stage or object()
     from jarvis.mac import IS_MAC
 
-    assert [f.key for f in everything.guide.features()] == [f.key for f in FEATURES if not (IS_MAC and f.key in ("clip", "recording"))]  # clips need the NVIDIA app, recording Windows
+    assert [f.key for f in everything.guide.features()] == [f.key for f in FEATURES if not (IS_MAC and f.key == "clip")]  # clips need the NVIDIA app
 
 
 # ---------- asking ----------
@@ -428,3 +438,8 @@ def test_a_web_page_watch_is_not_an_app_trigger(everything):
     assert everything.actions.pc._app("the door") is None
     entry = understood(everything, "Tell me when this page says registration is open")
     assert entry["local"] == "page_watch" and "page_watch" in shown_by(entry)
+
+
+def test_earlier_guide_comparison_still_goes_to_the_planner(everything):
+    entry = understood(everything, "While I eat, compare three padel rackets under 100 dinars and put them in a table")
+    assert entry["route"] == "pc" and not entry.get("local") and not entry.get("steps")

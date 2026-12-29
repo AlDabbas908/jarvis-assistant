@@ -32,6 +32,11 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("Send Dad this picture on WhatsApp", "whatsapp_file whatsapp_file: Which picture"),
     ("Message Mum on WhatsApp that I sent this photo to Dad", "a message"),
     ("What's Omar's number?", "mac_contacts"), ("what's Sara's email?", "mac_contacts"), ("when is Dad's birthday?", "mac_contacts"),
+    ("Set this out properly", "essay"), ("Put in a contents page", "essay"), ("give it page numbers", "essay"),
+    ("Set out my physics IA", "essay"), ("cite this page", "cite"), ("How many words is this?", "word_count"),
+    ("Fix the keyboard", "wrong_keyboard"), ("I typed that in the wrong language", "wrong_keyboard"),
+    ("fix my keyboard", "fix_pc"), ("my keyboard won't work", "fix_pc"),
+    ("remind me to fix the keyboard at 8 tonight", "reminder"), ("message Mum on WhatsApp fix the keyboard", "-> pc (a message"),
     ("Where did my money go this month?", "spending"), ("How much have I spent at Example Store?", "spending"),
     ("How much did I spend on subscriptions?", "spending"), ("How much do I spend on subscriptions?", "orders"),
     ("Show me my spending", "spending"), ("What was my biggest purchase?", "spending"), ("How much did I spend last month?", "spending"),
@@ -178,7 +183,9 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("I'm sharing my screen", "screen_share: "), ("screen share mode", "screen_share: "), ("share my clip with Omar", "clip: "), ("record my screen while I'm sharing it", "->"), ("share your memory with my other computer", "sharing"),
     ("clip that", "clip"), ("send that clip to Omar on Discord", "clip"), ("break down my last clip", "replay"), ("what did I do wrong in that clip", "replay"), ("make my highlight reel", "reel"), ("turn this week's clips into a montage", "reel"), ("send my highlight reel to Omar", "reel"), ("cancel my Netflix subscription", "orders"), ("I live near Rainbow Street", "leave"),
     ("record my screen for a minute", "recording"), ("record this window", "recording"), ("record Chrome", "recording"),
-    ("record my screen with my voice", "recording"), ("stop recording", "recording"), ("how long have you been recording?", "recording"),
+    ("record my screen with my voice", "recording"), ("record this window with my voice", "recording"),
+    ("record just this part of the screen", "recording"), ("record my screen with Mac audio", "recording"),
+    ("stop recording", "recording"), ("how long have you been recording?", "recording"),
     ("record this lesson", "lesson"), ("record the last minute", "clip"), ("stop recording games", "clip"),
     ("show me what was on my screen 10 minutes ago", "rewind: I haven't"), ("keep my screen", "rewind: I'll keep"), ("keep my screen on", "quick_command keep_awake"), ("remind me in 10 minutes what was on my screen", "reminder"),
     ("show me my screen 10 minutes ago", "rewind"), ("what was that number I saw earlier?", "rewind"), ("search my screen rewind for meadow", "rewind"),
@@ -945,3 +952,39 @@ def test_names_said_or_written_another_way():
     assert kept.best("email", "Omar", people) == 0
     kept.mean("Omar", "Omar Haddad")
     assert kept.best("email", "Omar", [*people, ["x@example.test", "Omar Haddad"]]) is None  # two fit: he asks
+
+
+@pytest.mark.parametrize("request_text", ["What still works?", "What are you keeping for later?", "Set this out properly"])
+def test_a_different_request_cannot_leave_an_old_yes_live(tmp_path, monkeypatch, request_text):
+    b, _ = everything(tmp_path, monkeypatch)
+    sent = []
+    b.actions._ask("Shall I send it?", lambda: sent.append(True), sending=True)
+    waiting = b.actions.pending
+    assert owner(b, request_text).startswith(("offline_later:", "essay:"))
+    assert b.actions.pending is not waiting or waiting.parked
+    b.instant("yes")
+    assert not sent
+
+
+def test_reconnection_waits_for_a_pdf_choice_and_ignores_its_yes(tmp_path, monkeypatch):
+    from test_file_jobs import say
+    from together import selected_pdf, without_internet
+
+    b, _ = everything(tmp_path, monkeypatch)
+    selected_pdf(b)
+    without_internet(b, kept=True)
+    later = b.offline_later
+    done = []
+    later.do = done.append
+    assert "just page 3" in say(b, "Take page 3 out of this PDF")
+    waiting = b.actions.pending
+    b.services.offline_since = 0
+    later.step()
+    assert not done and b.actions.pending is waiting and waiting
+    assert "just page 3" in say(b, "yes")
+    assert not b.file_jobs.made
+    later.step()
+    assert not done and b.actions.awaiting()
+    say(b, "no")
+    later.step()
+    assert done == ["Explain why the moon has phases"] and not b.file_jobs.made

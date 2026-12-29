@@ -18,9 +18,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import pdf_page_jobs
 from .actions.pc import ActionError
 from .actions.runner import Action, plain, tidy
 from .commands import ANOTHER_STEP
+from .conversation import unkept
 from .files import CALLED, OPENABLE, PAPERS, PROGRAMS, SAID, TYPES, File, Want, parse, words_in
 from .file_work import NO_WINDOW, SMALLER, TO_PDF, VIDEOS
 from .in_front import FOLDERS
@@ -90,6 +92,8 @@ def understand(text: str) -> tuple[Action, bool] | None:
     said, opens = re.subn(_OPEN, "", said, flags=re.I)
     if len(said.split()) > 40 or ANOTHER_STEP.search(said) and not re.match(r"(?:put|add) ", said, re.I):
         return None
+    if not opens and (pages := pdf_page_jobs.understand(said)):
+        return pages
     got = _parse(said)
     if not got:
         return None
@@ -267,6 +271,8 @@ class FileJobs:
         self._made_at = datetime.min
         self._videos = threading.Lock()
         self.edits = MediaJobs(self)
+        self.pdf_pages = True
+        self.pdf_group = ""  # a PDF made after a question still answers to “open it”
 
     # ---------- asked ----------
     def understand(self, text: str) -> Action | None:
@@ -277,6 +283,16 @@ class FileJobs:
         if not got:
             return None
         a, sure = got
+        if a.text.startswith("pages "):
+            if not self.pdf_pages:
+                return None
+            if sure:
+                return a
+            try:
+                pdf_page_jobs.source(self, a.target)
+                return a
+            except ActionError:
+                return None
         if sure or self._selected():
             return a
         return None  # "make this smaller", with no files selected, may be about anything
@@ -289,7 +305,8 @@ class FileJobs:
         if not self.made or (self.now() - self._made_at).total_seconds() > OPEN_IT or not _OPEN_MADE.fullmatch(tidy(plain(text))):
             return None
         made, self.made = self.made, []
-        return self._show(made)
+        said = self._show(made)
+        return unkept(said) if self.pdf_group else said
 
     def _show(self, made: list[Path]) -> str:
         path = made[0]
@@ -463,6 +480,7 @@ class FileJobs:
     def _made(self, paths: list[Path], what: str, job: _Job, said: str, alone: bool = False, edit=None, group="") -> str:
         """Write it down, and say so."""
         self.made, self._made_at = paths, self.now()
+        self.pdf_group = self.deeds.group if self.deeds and job.how.startswith("pages ") else ""
         if self.files:
             self.files.index.refresh()
             self.files.found(_file(paths[0]))
@@ -667,7 +685,8 @@ def run_work(job: dict, wait: float, *, watch=None) -> dict:
     except (ValueError, IndexError):
         if job["job"] == "pdf":
             return {"error": "I couldn't read that PDF. It may be damaged"}
-        print(f"(file job failed: {p.stderr.decode('utf-8', 'replace')[-600:]})")
+        if job["job"] != "pages":  # PDF diagnostics may include private contents
+            print(f"(file job failed: {p.stderr.decode('utf-8', 'replace')[-600:]})")
         return {"error": "Something in that file stopped me"}
 
 
@@ -678,6 +697,7 @@ def make_file_jobs(cfg, pc, files, saved=None) -> FileJobs | None:
     from .in_front import make_in_front
 
     jobs = FileJobs(files, lambda: make_in_front(pc, files), getattr(pc, "_start", None), cfg.raw.get("user_name", "sir"))
+    jobs.pdf_pages = s.get("pdf_pages", True)
     jobs.edits.model = Path(cfg.path(cfg.voice.get("voices_dir", "./voices"))) / "u2net.onnx"
     if saved:
         jobs.unsaved = saved.changed_in_office

@@ -30,6 +30,20 @@ def panel(rect):
     return p
 
 
+def presenter_area(program):
+    """Never assume the main display is private. No fallback with mirroring or unknown window titles."""
+    from . import native
+
+    screens = native.screens()
+    if len(screens) < 2 or len({s["full"] for s in screens}) != len(screens):
+        return None
+    titles = {"powerpoint presenter view", "presenter view", "presenter display", "keynote presenter display"}
+    windows = [w for w in native.on_screen() if w["app"] == program]
+    matches = [s for s in screens if any(w["rect"] == s["full"] and w["title"].casefold() in titles for w in windows)]
+    if len(matches) == 1:
+        return matches[0]["work"]
+
+
 def main():
     import AppKit as K
     import objc
@@ -83,7 +97,7 @@ def main():
         all_ = native.screens()
         return next((s["work"] for s in all_ if s["full"][0] <= x < s["full"][2] and s["full"][1] <= y < s["full"][3]), all_[0]["work"])
 
-    def point(box, text):
+    def point(box, text, area=None):
         if box:
             m, w, h = 16, box[2] - box[0], box[3] - box[1]
             ring.points = outline(w, h, m)
@@ -97,21 +111,41 @@ def main():
         note.setStringValue_(text)
         size = note.cell().cellSizeForBounds_(K.NSMakeRect(0, 0, 420, 1000))
         w, h = round(size.width) + 26, round(size.height) + 16
-        at = screen(box) if box else screen((0, 0, 2, 2))
+        at = area or screen(box or (0, 0, 2, 2))
         x, y = beside(box, (w, h), at, 14) if box else ((at[0] + at[2] - w) // 2, at[1] + 40)
         note.setFrame_(K.NSMakeRect(13, 8, w - 24, h - 16))
         words.setFrame_display_(flipped(x, y, w, h), True)
         words.orderFrontRegardless()
 
+    # Keep a clock on screen only while the presenter window can still be identified.
+    # A delayed Apple event or a screen swap mustn't leave a stale panel on the projector.
+    clock_update = 0
+
+    def expire(update):
+        if update == clock_update:
+            words.orderOut_(None)
+
     told: queue.Queue = queue.Queue()
 
     def deal():
+        nonlocal clock_update
         with objc.autorelease_pool():
             while not told.empty():
                 m = told.get()
                 if m is None:
                     return app.terminate_(None)
-                if "circle" in m:
+                clock_update += 1
+                if "presenter" in m:
+                    try:
+                        area = presenter_area(m["presenter"])
+                        if area:
+                            point(None, m["text"], area)
+                            AppHelper.callLater(.75, expire, clock_update)
+                        else:
+                            words.orderOut_(None)
+                    except Exception:
+                        words.orderOut_(None)
+                elif "circle" in m:
                     point(m["circle"], m.get("text") or "")
                 elif m.get("uncircle"):
                     circle.orderOut_(None)

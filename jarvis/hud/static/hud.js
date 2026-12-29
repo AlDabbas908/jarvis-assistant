@@ -112,7 +112,7 @@ function setGame(name) {
 function setRecording(r) {
   $("recording").hidden = !r.on;
   $("recording-time").textContent = r.label || "";
-  $("recording-sound").textContent = r.checking ? "Up to 3 seconds" : r.voice ? "Mic on" : "Without sound";
+  $("recording-sound").textContent = r.checking ? "Up to 3 seconds" : r.system ? (r.voice ? "Mic + Mac" : "Mac sound") : (r.voice ? "Mic on" : "Without sound");
 }
 $("recording").addEventListener("click", () => {
   if (!DEMO) post("/api/stop-recording", {}).catch(() => linked(false));

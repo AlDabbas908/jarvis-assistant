@@ -385,12 +385,14 @@ class WordFile:
 
 
 def copy_with(z: zipfile.ZipFile, to: Path, parts: dict[str, bytes]) -> Path:
-    """Replace just these parts of an Office file, leaving pictures, relationships and styles alone."""
+    """Replace or add just these parts of an Office file, copying everything else unchanged."""
     with open(to, "xb") as f:
         try:
             with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as out:
                 for info in z.infolist():
                     out.writestr(info, parts[info.filename] if info.filename in parts else z.read(info), info.compress_type)
+                for name in parts.keys() - set(z.namelist()):
+                    out.writestr(name, parts[name])
         except BaseException:
             f.close()
             to.unlink(missing_ok=True)

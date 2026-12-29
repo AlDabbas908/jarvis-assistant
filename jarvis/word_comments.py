@@ -286,9 +286,6 @@ class Package:
     def write(self, to):
         parts = {n: xml.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True) for n, root in self.parts.items()}
         wordfile.copy_with(self.z, to, parts)
-        if _EXTENDED in parts and _EXTENDED not in self.z.namelist():
-            with zipfile.ZipFile(to, "a", zipfile.ZIP_DEFLATED) as out:
-                out.writestr(_EXTENDED, parts[_EXTENDED])
 
 
 class File:

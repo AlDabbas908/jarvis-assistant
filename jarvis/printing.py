@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_NOT_PAPER = re.compile(r"\bpdf\b|\bxps\b|onenote|\bfax\b|document writer|snagit|image writer|send to|anydesk|remote desktop", re.I)
+_NOT_PAPER = re.compile(r"\bpdf\b|pdfcreator|pdfwriter|cups-pdf|\bxps\b|one ?note|\bfax\b|virtual printer|document writer|snagit|image writer|send to|anydesk|remote desktop", re.I)
 _NOT_A_PORT = re.compile(r"PORTPROMPT:|nul:?|FILE:|SHRFAX:|XPSPort:|.*\.pdf", re.I)
 
 
@@ -20,9 +20,13 @@ class NoPrinter(Exception):
         self.off = off
 
 
+def paper(p: dict) -> bool:
+    return not _NOT_PAPER.search(f"{p['name']} {p.get('driver', '')}".replace("_", " ")) and not _NOT_A_PORT.fullmatch(p.get("port", ""))
+
+
 def pick(printers: list[dict]) -> str:
     """The one to use of [{"name", "port", "driver", "default", "off"}]: the user's usual one if it is real, or another that is."""
-    real = [p for p in printers if not _NOT_PAPER.search(f"{p['name']} {p.get('driver', '')}") and not _NOT_A_PORT.fullmatch(p.get("port", ""))]
+    real = [p for p in printers if paper(p)]
     real.sort(key=lambda p: not p.get("default"))
     ready = next((p for p in real if not p.get("off")), None)
     if ready is None:
@@ -62,7 +66,8 @@ def _windows() -> list[dict]:
     found = win32print.EnumPrinters(win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS, None, 2)
     offline, away = 0x400, 0x80 | 0x1000  # PRINTER_ATTRIBUTE_WORK_OFFLINE; PRINTER_STATUS_OFFLINE and _NOT_AVAILABLE
     return [{"name": p["pPrinterName"], "port": p["pPortName"] or "", "driver": p["pDriverName"] or "", "default": p["pPrinterName"] == usual,
-             "off": bool(p["Attributes"] & offline or p["Status"] & away)} for p in found]
+             "off": bool(p["Attributes"] & offline or p["Status"] & away), "shared": bool(p["Attributes"] & (8 | 16)),
+             "status": p["Status"]} for p in found]
 
 
 def _on_windows(path: Path, name: str):
@@ -70,7 +75,6 @@ def _on_windows(path: Path, name: str):
     import pypdfium2
     import win32con
     import win32ui
-    from PIL import ImageWin
 
     pdf, dc = pypdfium2.PdfDocument(str(path)), win32ui.CreateDC()
     try:
@@ -80,14 +84,22 @@ def _on_windows(path: Path, name: str):
         dots = min(300, dc.GetDeviceCaps(win32con.LOGPIXELSX))
         dc.StartDoc(path.stem)
         for page in pdf:
-            picture = page.render(scale=dots / 72).to_pil().convert("RGB")
-            k = min(wide / picture.width, high / picture.height)  # the whole sheet, whatever paper is in it
-            w, h = round(picture.width * k), round(picture.height * k)
-            x, y = (wide - w) // 2 - left, (high - h) // 2 - top
             dc.StartPage()
-            ImageWin.Dib(picture).draw(dc.GetHandleOutput(), (x, y, x + w, y + h))
+            draw(page, dc.GetHandleOutput(), dots, -left, -top, wide, high)
             dc.EndPage()
         dc.EndDoc()
     finally:
         dc.DeleteDC()
         pdf.close()
+
+
+def draw(page, hdc, dots, x, y, wide, high, mono=False):
+    """Fit the whole page in its part of a sheet, even for an unusually large source PDF."""
+    from PIL import ImageWin
+
+    scale = min(dots / 72, 4800 / max(page.get_size()))
+    picture = page.render(scale=scale).to_pil().convert("L" if mono else "RGB")
+    k = min(wide / picture.width, high / picture.height)
+    w, h = round(picture.width * k), round(picture.height * k)
+    x, y = x + (wide - w) // 2, y + (high - h) // 2
+    ImageWin.Dib(picture).draw(hdc, (x, y, x + w, y + h))

@@ -1,10 +1,11 @@
-"""Is the internet there at all? Only asked once something that needs it has failed or gone quiet, and for a second or two.
+"""Is the internet there at all? A quick connection check, and a stricter one for recovery.py.
 
 Claude Code and Codex both keep trying by themselves when they can't get through: Claude Code for some minutes, Codex for
 ever, without a word to say so. So whoever waits for them asks here (Patience in codex_backend.py).
 """
 from __future__ import annotations
 
+import http.client
 import queue
 import socket
 import threading
@@ -40,3 +41,25 @@ def reachable(seconds: float = 2.0) -> bool:
         return any(answers.get(timeout=seconds) for _ in places)
     except queue.Empty:
         return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None  # don't visit a hotel's sign-in page
+
+
+def verified(seconds: float = 3.0) -> bool:
+    """A known page, whole, including behind a proxy. No cookies, search, model or user data. Either independent check is enough.
+    Microsoft's has no certificate of its own name, so it is asked for without: a hotel's sign-in page still isn't those words."""
+    if not reachable():
+        return False
+    opener = urllib.request.build_opener(_NoRedirect())
+    for url, status, expected in (("https://connectivitycheck.gstatic.com/generate_204", 204, b""),
+                                  ("http://www.msftconnecttest.com/connecttest.txt", 200, b"Microsoft Connect Test")):
+        try:
+            with opener.open(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=seconds) as r:
+                if r.status == status and r.geturl() == url and r.read(len(expected) + 1) == expected:
+                    return True
+        except (OSError, ValueError, http.client.HTTPException):
+            pass
+    return False

@@ -548,3 +548,65 @@ def _chart(w, s: _Sheet, ws, c, many: int):
     chart.set_chartarea({"border": {"color": f"#{c.line}"}})
     chart.set_size({"width": 560, "height": max(300, min(560, 90 + 26 * len(s.rows))) if kind == "bar" else 330})
     ws.insert_chart(s.head_row, many + 1, chart, {"description": plain(s.chart.get("title")), "object_position": 2})
+
+
+def from_picture(table, output, *, csv=False):
+    """Write only literal cells, at their original offsets. No extra title or computed rows."""
+    if csv:
+        return _csv(table, output)
+    import xlsxwriter
+
+    colours = look("ocean")
+    with xlsxwriter.Workbook(output, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False}) as book:
+        ws = book.add_worksheet("Table")
+        if table.rtl:
+            ws.right_to_left()
+        ws.hide_gridlines(2)
+        ws.set_default_row(21)
+        styles = {}
+        heads = 1 + int(any(c.span > 1 for c in table.rows[0]))
+        ws.freeze_panes(heads, 0)
+        for j, column in enumerate(zip(*table.rows)):
+            widest = max((len(str(c.value or "")) for c in column if c.span == 1), default=0)
+            ws.set_column(j, j, min(60, max(17, widest + 6)))
+        for i, row in enumerate(table.rows):
+            for j, cell in enumerate(row):
+                if not cell.span:
+                    continue
+                key = cell.format, i < heads, cell.check, i % 2
+                if key not in styles:
+                    fmt, head, check, odd = key
+                    bg = "FFEB84" if check else colours.deep if head else colours.soft if odd else "FFFFFF"
+                    styles[key] = book.add_format({
+                        "font_name": BODY, "font_size": 11, "bold": head, "valign": "vcenter",
+                        "font_color": "#FFFFFF" if head and not check else "#" + colours.ink,
+                        "bg_color": "#" + bg, "num_format": fmt, "align": "center" if head else "general",
+                    })
+                how = styles[key]
+                if cell.span > 1:
+                    ws.merge_range(i, j, i, j + cell.span - 1, "", how)
+                _write(ws, i, j, cell.value, how)
+
+
+def _csv(table, output):
+    import csv
+    from datetime import timedelta
+    from io import StringIO
+    from .formulas import EPOCH
+
+    def field(c):
+        v = c.value
+        if c.kind == "date":
+            return (EPOCH + timedelta(days=v)).isoformat()
+        if isinstance(v, str):
+            # CSV quoting alone doesn't stop Excel interpreting a field as a formula.
+            first = v.lstrip(" \r\t\n\ufeff\u200b")
+            if first.startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠")) or re.fullmatch(r"0\d+|\d{12,}", first):
+                return "'" + v
+        if c.kind == "percent":
+            return f"{v * 100:.{c.places}f}%"
+        return v
+
+    data = StringIO(newline="")
+    csv.writer(data, quoting=csv.QUOTE_ALL).writerows([field(c) for c in row] for row in table.rows)
+    output.write(data.getvalue().encode("utf-8-sig"))

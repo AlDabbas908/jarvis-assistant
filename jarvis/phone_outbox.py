@@ -19,12 +19,16 @@ _QUESTION = re.compile(r"(?:what time is it|what day is it|what(?:'s| is) (?:the
 _ACTION = re.compile(r"\b(?:send|share|submit|hand in|post|upload|forward|reply|email|e-mail|message|text|whatsapp|buy|purchase|pay|order|checkout|check out|book|bid|delete|remove|empty|throw|trash|erase|wipe|clear|cancel|unsubscribe|transfer|publish|install|run|approve|confirm|click|sign|change|move|close|shut|restart|and then)\b", re.I)
 
 
-def question(text, age):
+def action(text):
     from .repeats import sends
 
+    return bool(_ACTION.search(text) or sends(text))
+
+
+def question(text, age):
     if age >= OLD or age < -60:
         return "This was waiting on your phone. Still ask Jarvis?"
-    if not _QUESTION.fullmatch(text) or _ACTION.search(text) or sends(text):
+    if not _QUESTION.fullmatch(text) or action(text):
         return "Hand this request to Jarvis now?"
     return ""
 

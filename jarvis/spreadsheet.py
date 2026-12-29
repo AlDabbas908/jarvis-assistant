@@ -309,6 +309,17 @@ class Spreadsheet:
         except (formulas.Wrong, KeyError, IndexError, TypeError, ValueError, RecursionError, ArithmeticError):
             return UNSURE
 
+    def put(self, question, deed, change):
+        """A yes here, then a change that can be undone. Only the undo ticket goes in the session's deeds."""
+        def go():
+            if not self.here():
+                return "Ask me at the computer to change the sheet."
+            ticket = change()
+            self.brain.deeds.did(deed, {"do": "spreadsheet", "id": ticket}, kept=False)
+            return "Done in Excel. I haven't saved it. Say “undo that” to put it back."
+
+        return self.confirm(question, go)
+
     def undo(self, ticket):
         if not self.here():
             raise ActionError("Ask me at the computer to undo the Excel change.")

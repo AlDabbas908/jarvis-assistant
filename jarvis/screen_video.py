@@ -79,7 +79,8 @@ class Movie:
     def _start(self, width, height, gpu):
         import av
 
-        options = {"movflags": "frag_keyframe+empty_moov+default_base_moof", "frag_duration": "500000", "flush_packets": "1"}
+        # Write the header with the first fragment so AAC priming doesn't stretch the first picture by 64 ms.
+        options = {"movflags": "frag_keyframe+delay_moov+default_base_moof", "frag_duration": "500000", "flush_packets": "1"}
         self.out = av.open(str(self.path), "w", format="mp4", options=options)
         codec, settings = ("h264_nvenc", {"preset": "p4", "tune": "ll"}) if gpu else ("libx264", {"preset": "veryfast", "tune": "zerolatency"})
         self.video = self.out.add_stream(codec, rate=FPS, options=settings)

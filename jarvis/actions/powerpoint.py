@@ -7,7 +7,7 @@ from .front_text import FrontText
 from .pc import ActionError
 
 FRONT = "Bring the PowerPoint presentation to the front first."
-RUNNING, BLACK, DONE = 1, 3, 5  # PpSlideShowState
+RUNNING, BLACK, WHITE, DONE = 1, 3, 4, 5  # PpSlideShowState
 
 
 @dataclass(frozen=True)
@@ -58,13 +58,18 @@ class PowerPoint:
         if self.window != self.app.HWND or self.app.SlideShowWindows.Count or win32gui.GetForegroundWindow() != self.window:
             raise ActionError(FRONT)
 
-    def begin(self):
+    def begin(self, start=None):
         self._check()  # they may have changed windows while private things were being put away
         if not self.slides or self.app.ActivePresentation.FullName != self.deck.FullName:
             raise ActionError(FRONT)
+        n = self.app.ActiveWindow.View.Slide.SlideIndex if start == "current" else self.slides[0].number
+        if start and not any(s.number == n for s in self.slides):
+            raise ActionError("Choose a visible slide first.")
         self.show = self.deck.SlideShowSettings.Run()
         self.hwnd = self.show.HWND
         self.view = self.show.View
+        if start:
+            self.go(n)
 
     def where(self):
         import win32gui
@@ -88,6 +93,13 @@ class PowerPoint:
     def black(self, black):
         self.view.State = BLACK if black else RUNNING
 
+    def white(self, white):
+        self.view.State = WHITE if white else RUNNING
+
+    def step(self):
+        self.view.State = RUNNING
+        self.view.Next()
+
     def end(self):
         self.view.Exit()
 
@@ -106,7 +118,10 @@ class PowerPoint:
             return
         # With just one screen only a deliberately requested clock can appear over the slides.
         area = (other or audience)["Work"]
-        lines = time_left + " left", ("Next   " + title if title else "Last slide") if other else ""
+        clock = time_left + " left"
+        if other and asked and getattr(self, "elapsed", ""):
+            clock = f"{self.elapsed} elapsed    {clock}"
+        lines = clock, ("Next   " + title if title else "Last slide") if other else ""
         if self.strip is None:
             self.screen = Screen(own_process=False)
             self.strip = self.screen.pane()

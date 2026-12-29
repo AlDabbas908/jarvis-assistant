@@ -265,6 +265,7 @@ def test_mac_mute_game_and_lesson(world):
     r = world.rec
     r.here = False
     assert "Mac" in r.handle("record this window")
+    assert not r.pending and not world.targets
     r.here = True
     world.mic.off = True
     assert "microphone on" in r.handle("record my screen with my voice")
@@ -818,3 +819,27 @@ def test_a_yes_from_before_the_question_cannot_recycle_a_movie(saved, monkeypatc
     b.actions.received_at = 0
     b.actions.answer_pending("yes")
     assert not taken
+
+
+@pytest.mark.parametrize("how", ["computer", "overheard"])
+def test_a_pause_is_only_ended_by_the_user_here(tmp_path, monkeypatch, how):
+    brain, _ = everything(tmp_path, monkeypatch)
+    monkeypatch.setattr(files, "videos", lambda: tmp_path / "videos")
+    world, said = World(brain, tmp_path / "videos"), []
+
+    def decide():
+        if not said and world.now >= 4.2:
+            said.append(world.rec.handle("pause"))
+        elif len(said) == 1 and world.now >= 5.2:
+            if how == "computer":
+                brain.actions.last_moment.source = "computer"
+            else:
+                brain.perhaps_not_me = True
+            said.append(world.rec.handle("keep going"))
+            brain.perhaps_not_me, brain.actions.last_moment.source = False, "voice"
+        elif len(said) == 2 and world.now >= 6.2:
+            said.append(world.rec.handle("stop recording"))
+
+    world.on_wait = decide
+    world.run("record my screen with my voice")
+    assert said[0] == "Recording paused." and "at this computer" in said[1]

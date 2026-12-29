@@ -3,14 +3,21 @@ does it.
 
 ## New in this version
 
-- **WhatsApp opens the right person:** groups with someone's name in them no longer make him ask which chat you mean, or give up.
-- **Files on WhatsApp go through:** "Send this file to Mum on WhatsApp" works on today's WhatsApp page. In 1.5.0 the file never got there.
-- **He can take documents out of a chat again:** "Get the last file Mum sent me on WhatsApp".
+- **Set out an essay:** "Set this out properly" gives a Word essay its headings, contents page and page numbers, without changing a word of it.
+- **Tables from pictures:** "Put this table in Excel", from a photo, a PDF or your screen. He marks the cells he isn't sure of.
+- **Print by voice:** "Print this twice, double-sided". He tells you the printer and the sheets first.
+- **Split a PDF:** "Split this PDF every 10 pages", "just pages 4 to 7", or put a password on a copy.
+- **Clean up a recording:** "Take the noise out of this" or "cut out the silences". You get a copy, and the original stays as it is.
+- **Wrong keyboard:** typed Arabic with the English keyboard, or the other way round? Highlight it and say "fix the keyboard".
+- **When the internet is gone:** ask "what still works?", or say "do it when the internet is back" and he keeps your request until then.
+- **On a Mac, present with him:** "Present with me" now runs PowerPoint and Keynote slides there too.
+- **On a Mac, record your screen:** "Record this window with my voice", with pause, stop and a sign that he is recording.
+- **On a Mac, find photos in Photos:** "Find the beach in my Photos app", once you allow it.
 
-+ **Not sure yet:** a voice recording sent on WhatsApp may still not go through, and neither may a file to someone who is only a number to you. He tells you if it didn't go.
-+ **From 1.5.0, if you missed it:** more than 30 new things, such as "check my Gmail", "are you sure?", "check the references in my essay" and the quick box on Windows with Alt J.
++ **From 1.5.1, if you missed it:** WhatsApp opens the right person, and files and documents go through on it again. Voice recordings may still not.
 
-This was tried on the real WhatsApp page in Chrome on Windows. Tell him "report a problem" if something goes wrong.
+Printing, Word and Excel, and everything for the Mac here passed their tests but haven't been tried on many real computers yet. Tell him
+"report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

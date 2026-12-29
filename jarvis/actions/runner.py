@@ -403,6 +403,7 @@ class Pending:
     answer: object = None  # for a question that isn't yes or no: takes the reply, returns what to run or None
     needs: bool = False    # only such a reply will do ("Which Abbas?"), so a plain yes answers nothing
     group: str = ""        # the request it came from (deeds.py)
+    offline: object = None  # original send and finished WhatsApp, for a live yes without internet
     keep: object = None    # for a message: takes a time, and has it sent then instead (later.py)
     refused: object = None  # called when the answer is no; it may give what to say to that
     adjust: object = None   # a local revision, such as "only the pictures", needs a fresh question
@@ -513,7 +514,7 @@ def quick_actions(text: str) -> list[Action] | None:
                        count=(_percent(m.group(2)) if m.group(2) else 30 if "a lot" in t else 10))]
     if re.fullmatch(r"(louder|make it louder)", t):
         return [Action("volume", "up", count=10)]
-    if re.fullmatch(r"(quieter|softer|make it quieter|(?:(?:it|that)(?:'s| is) )?(?:a bit |way |much )?too loud)", t):
+    if re.fullmatch(r"(quieter|softer|turn the noise down|make it quieter|(?:(?:it|that)(?:'s| is) )?(?:a bit |way |much )?too loud)", t):
         return [Action("volume", "down", count=10)]
     m = re.fullmatch(r"(?:(?:set|turn|put|change|raise|lower|bring) )?(?:the |my )?(?:volume|sound)(?: up| down)?(?: to| at)? (?:like |about |around )?"
                      r"((?!percent)\w+(?:[ -](?!percent)\w+)?)(?: ?%| percent)?", t)
@@ -1120,7 +1121,7 @@ class ActionRunner:
         self.deeds.carry_on(p.group)
         was, self._plain = self._plain, p.plain
         try:
-            said = p.run()
+            said = waiting.agreed(p) if not unasked and (waiting := getattr(self, "offline_later", None)) and waiting.accepts(p) else p.run()
             failed = bool(self._screen_left and p.rest)
         except ActionError as e:
             self.trace.append({"error": str(e)})
@@ -2823,6 +2824,10 @@ class ActionRunner:
         if t == "file_job":
             if self.file_jobs is None:
                 raise ActionError("Working on your files is switched off in my settings.")
+            if a.text.startswith("pages "):
+                from .. import pdf_page_jobs
+
+                return pdf_page_jobs.act(self, a)
             return "data", self.file_jobs.act(a.target, a.text, a.to, a.subject == "open")
         if t == "file_move":
             if self.file_moves is None:

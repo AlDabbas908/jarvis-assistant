@@ -76,6 +76,7 @@ def full(folder: Path, monkeypatch):
         "shortcuts": {str(n): f"zqshortcuts {n}" for n in (1, 2)},
         "reusable_texts": {key(n): dict(name=n, parts=[dict(text="Hello", bold=False, link="")]) for n in ("zqreusable_texts", "Second text")},
         "pacing": {"goals": {"Claude": {"until": soon[:10]}}, "costs": {"Claude/zqpacing/weekly_all": [3.5]}},
+        "essay": {"font": "zqessay", "spacing": 2, "header": True},
         "walk": {"at": 0, "serves": 2, "units": {}, "paused": False, "due": {}, "day": now.date().isoformat(),
                  "plan": {"unsafe": "", "title": "zqwalk", "minutes": 4, "serves": 2, "needed": [{"name": "oats", "amount": 50, "unit": "g", "tool": False}],
                           "steps": [{"number": 1, "say": "Toast {1}.", "show": "", "warning": "", "minutes": 0, "timer": "", "picture": "", "heat": ""}],
@@ -169,6 +170,9 @@ def full(folder: Path, monkeypatch):
     for name, text in kept["taught_skills"]["taught"].items():
         (folder / "home" / ".claude" / "skills" / name).mkdir(parents=True)
         (folder / "home" / ".claude" / "skills" / name / "SKILL.md").write_text(text, encoding="utf-8")
+    from jarvis.offline_later import Request
+    offline = [Request(n * 32, f"Explain zqoffline_later {n}", secs) for n in "ab"]
+    kept["offline"] = [{**vars(i), "stamp": i.stamp()} for i in offline]
     for name, d in kept.items():
         (w / f".jarvis_{name}.json").write_text(json.dumps(d), encoding="utf-8")
     (w / "pipelines.json").write_text(json.dumps({"pipelines": [{"name": f"zqroutines {n}", "kind": "open", "steps": [{"tool": "open", "target": "Word"}], "triggers": [f"zqroutines {n}"]} for n in "ab"]}))

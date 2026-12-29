@@ -1131,6 +1131,9 @@ class WebMail(BrowserMail):
         def right():
             w = page.eval(FOLLOW_UP if d.get("follow_up") else WRITING)
             mine = w["body"] is not None and _flat(w["body"]).startswith(_flat(d["body"]))
+            if d.get("offline"):
+                mine = w["body"] is not None and w["body"].replace("\r\n", "\n").strip() == d["body"].replace("\r\n", "\n").strip()
+                return mine and goes_to(w["people"], d["people"]) and (d["reply"] or w["subject"] == d["subject"]) and w["send"]
             about = d["reply"] or _flat(w["subject"]) == _flat(d["subject"])
             if d.get("follow_up"):
                 mine = w["body"] is not None and w["body"].strip().replace("\r\n", "\n") == d["body"].strip()
@@ -1329,6 +1332,14 @@ class OnTheWeb:
 
     def keep_for_later(self) -> dict:
         return self._mail().keep_for_later()
+
+    def keep_offline(self) -> dict:
+        kept = self.keep_for_later()  # MacCalendar also inherits the classic Outlook method
+        if kept.get("everyone"):
+            raise NotSent("Please check the recipients before replying to everyone.", again=False)
+        if row := kept.get("reply"):
+            kept["reply"] = {k: row[k] for k in ("id", "who", "subject")}
+        return {**kept, "offline": True}
 
     def send_kept(self, kept: dict) -> str:
         if self.mail is None:

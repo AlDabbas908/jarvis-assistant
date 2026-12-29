@@ -436,14 +436,22 @@ class Later:
     # ---------- setting one ----------
     def add_message(self, app: str, person, text: str, at: datetime) -> str:
         """After the user's yes. person: a messages.Person."""
-        return self._add(Item(uuid.uuid4().hex[:12], app, person.name if person.phone or app == "discord" else person.whatsapp or person.name, str(text), "", "", person=dict(vars(person))), at)
+        return self._add(self.message(app, person, text), at)
+
+    @staticmethod
+    def message(app: str, person, text: str) -> Item:
+        return Item(uuid.uuid4().hex[:12], app, person.name if person.phone or app == "discord" else person.whatsapp or person.name, str(text), "", "", person=dict(vars(person)))
 
     def add_email(self, at: datetime) -> str:
         """The email that is waiting for "send it", after a yes."""
         self._check(at)
-        mail = self.runner.outlook.keep_for_later()
+        return self._add(self.email(), at)
+
+    def email(self, offline=False) -> Item:
+        outlook = self.runner.outlook
+        mail = outlook.keep_offline() if offline and hasattr(outlook, "keep_offline") else outlook.keep_for_later()
         self.runner.left_by_hand()
-        return self._add(Item(uuid.uuid4().hex[:12], "email", mail["to"], mail["body"], "", "", subject=mail["subject"], mail=mail), at)
+        return Item(uuid.uuid4().hex[:12], "email", mail["to"], mail["body"], "", "", subject=mail["subject"], mail=mail)
 
     def _check(self, at: datetime):
         now = self.now()
@@ -559,6 +567,10 @@ class Later:
             self.items = [i for i in self.items if i.id != item.id]
             self._gone[item.id] = item
             self._touch()
+        return self.report(item, got, by_itself)
+
+    def report(self, item: Item, got: str, by_itself: bool) -> str:
+        """Note the result and hold the receipt while nobody is here to hear it."""
         if got in ("read", "delivered", "sent", "waiting"):
             self.runner.deeds.did(f"sent {item.who} {'an email' if item.app == 'email' else f'a message on {APPS[item.app]}'} you had set for later",
                                   why="it has gone, though I can write another to put it right", alone=by_itself)

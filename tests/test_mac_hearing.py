@@ -178,6 +178,9 @@ def test_together_on_mac(tap, tmp_path, monkeypatch, said, whose):
     tap.list_audio_processes = lambda: []
     try:
         assert owner(brain, said).startswith(whose)
+        if brain.recordings.here:
+            feature = next(f for f in brain.guide.features() if f.key == "recording")
+            assert feature.say == ("Record my screen for a minute", "Stop recording")
     finally:
         brain.missed.close()
         brain.stage.mac_music.switch(False)
@@ -207,13 +210,15 @@ def test_native_recording(tap, tmp_path, monkeypatch, end):
     import signal
     from pathlib import Path
     from jarvis import recording
-    from jarvis.mac import film
+    from jarvis.mac import silent_film as film
     from test_recording import World
     from together import everything
 
     brain, _ = everything(tmp_path, monkeypatch)
     world = World(brain, tmp_path / "Movies")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    brain.cfg.raw["screen_recording"]["mac_silent_only"] = True
+    monkeypatch.setattr(recording.recording_files, "movies", lambda: world.folder)
     r = brain.recordings = world.rec = recording.Recorder(brain, mac=True, pin=lambda name: name, desktop=world.desktop,
                                                          sign=world.button, clock=lambda: world.now)
     r.announce = world.announce
@@ -265,7 +270,7 @@ def test_native_recording(tap, tmp_path, monkeypatch, end):
 
 def test_locked_private_or_unknown_focus(monkeypatch):
     from jarvis.actions.pc import ActionError
-    from jarvis.mac import film, native
+    from jarvis.mac import silent_film as film, native
 
     monkeypatch.setattr(native, "may_see", lambda: False)
     with pytest.raises(ActionError, match="Terminal"):
@@ -340,12 +345,13 @@ def test_no_tap_or_recording_when_disabled(tap, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("answer", ["yes", "no", "locked", "away", "automatic", "expired"])
 def test_native_audio_trial_requires_local_permission_and_never_starts_film(tap, tmp_path, monkeypatch, answer):
-    from jarvis.mac import film
+    from jarvis.mac import silent_film as film
     from jarvis.recording import Recorder
     from together import everything
 
     brain, _ = everything(tmp_path, monkeypatch)
     runner = brain.actions
+    brain.cfg.raw["screen_recording"]["mac_silent_only"] = True
     r = brain.recordings = Recorder(brain, mac=True)
     states = []
     r.changed = lambda **data: states.append(data)
@@ -481,7 +487,7 @@ def test_stopping_during_silent_start_releases_the_tap(tap, monkeypatch):
 
 def test_incomplete_recording_indicator_response_fails_closed(monkeypatch):
     from jarvis.actions.pc import ActionError
-    from jarvis.mac import film
+    from jarvis.mac import silent_film as film
 
     sign = object.__new__(film.Sign)
     sign.child = SimpleNamespace(poll=lambda: None, stdout=SimpleNamespace(fileno=lambda: 10))
@@ -495,7 +501,7 @@ def test_incomplete_recording_indicator_response_fails_closed(monkeypatch):
 def test_film_process_cleanup_always_has_a_deadline():
     import subprocess
     from jarvis.actions.pc import ActionError
-    from jarvis.mac import film
+    from jarvis.mac import silent_film as film
 
     waits = []
     def stuck(timeout):

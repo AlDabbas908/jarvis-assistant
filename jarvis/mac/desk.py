@@ -23,6 +23,12 @@ class MacDesk:
         w = next(iter(native.on_screen()), None)
         return (w["id"], w["title"], native.exe_of(w["app"])) if w else (0, "", "")
 
+    @staticmethod
+    def keyboard_field(front):
+        from ..keyboard_field import mac_field
+
+        return mac_field(front)
+
     def selected(self) -> str:
         """The highlighted text, or "" if there is none. The clipboard is left as it was."""
         from ..quick_ask import current, keys_back
@@ -64,8 +70,8 @@ class MacDesk:
         finally:
             self._restore(before)
 
-    def paste(self, text: str):
-        self._paste([{native.TEXT: text.encode("utf-8")}])
+    def paste(self, text: str, *, check=None):
+        self._paste([{native.TEXT: text.encode("utf-8")}], check=check)
 
     def paste_text(self, text: str, html: str, window: tuple):
         """A temporary rich copy. Recheck the target after touching the clipboard, just before Paste."""
@@ -81,13 +87,15 @@ class MacDesk:
     def paste_files(self, files: list[str]):
         self._paste(self._as_files(files), PASTE_WAIT * 2)
 
-    def _paste(self, items: list[dict], wait: float = PASTE_WAIT, window=None):
+    def _paste(self, items: list[dict], wait: float = PASTE_WAIT, window=None, *, check=None):
         native.ax()
         before = native.clip_save(MAX_SAVED)
         try:
             native.clip_write([{**item, native.PASSING: b""} for item in items])
             if window is not None and self.front() != window:
                 raise ActionError("The window changed before I could paste.")
+            if check:
+                check()  # verify the field and the clipboard at the last possible moment
             self.pc.press("cmd+v")
             time.sleep(wait)
         finally:

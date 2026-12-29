@@ -135,7 +135,8 @@ def test_request_speaker_and_reminder_are_independent(hud, monkeypatch):
     b.tongues = NS(quickly=lambda text: text, foreign=lambda text: False)
     b.command = lambda text: None
     b.always_allow = NS(typed_at=0)
-    def pretend(brain, voice, text, bus, source):
+    def pretend(brain, voice, text, bus, source, received):
+        assert 0 < received <= time.monotonic()
         assert source == "quick"
         voice.say(text)
         speaker.say("Reminder")
@@ -228,7 +229,8 @@ def test_quick_page_in_chromium(hud, tmp_path, monkeypatch):
     moment.bus, moment.seconds = hud.bus, 7
     for n in range(6):
         log.write("exchange", text=f"Question {n}", reply=f"Answer {n}", source="typed")
-    def pretend(brain, speaker, text, bus, source):
+    def pretend(brain, speaker, text, bus, source, received):
+        assert 0 < received <= time.monotonic()
         bus.publish("heard", text=text, source=source)
         if text == "Draft":
             said = brain.actions._ask("Send that?", lambda: None, detail="To Ren, 079 555 0192", sending=True)

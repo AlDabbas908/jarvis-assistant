@@ -14,24 +14,28 @@ from . import clips, recording_files, screen_video, windows_capture
 from .actions.pc import ActionError, EXE_NAMES
 from .actions.runner import tidy
 from .hud.recording import Sign
-from .mac import IS_MAC, film, hearing
+from .mac import IS_MAC, film, film_sign, hearing, silent_film
 
 LIMIT = 600
+MAC_LIMIT = 2 * 60 * 60
 COUNTDOWN = 3
 FOCUS_GRACE = 2.0  # seconds without a reliable password check
 DISK = "There isn't enough space left in Videos."
 GAME = "I can't put a recording sign over that game."
 SAVED = "I saved your screen recording in Videos."
-_SCREEN = r"(?:(?:my|this|the|your|current) )?(?:screen|desktop|display)"
-_WINDOW = r"(?:(?:this|the|my|current|active|front) )?(?:(?:active|current|front) )?window"
+_SCREEN = r"(?:(?:my|this|the|your|current) )?(?:(?:whole|entire) )?(?:screen|desktop|display)"
+_WINDOW = r"(?:(?:this|the|my|current|active|front|a) )?(?:(?:active|current|front|frontmost) )?window"
 _APPS = {**EXE_NAMES, "vs code": "code", **{name: name for name in "chrome firefox discord excel notepad brave opera spotify".split()}}
-_TARGET = rf"(?P<target>{_SCREEN}|{_WINDOW}|(?:the )?(?:{'|'.join(_APPS)})(?: window)?)"
-_VOICE = r"with (?:my (?:voice|mic(?:rophone)?)|(?:the )?mic(?:rophone)?)"
-_SOUND = rf"(?:{_VOICE}|without (?:sound|audio|my voice)|with no (?:sound|audio)|silently)"
+_AREA = rf"(?:just )?(?:(?:this|a|the|an) )?(?:part|area|section|portion|region) of {_SCREEN}"
+_TARGET = rf"(?P<target>{_SCREEN}|{_WINDOW}|{_AREA}|(?:the )?(?:{'|'.join(_APPS)})(?: window)?)"
+_VOICE = r"(?:my (?:voice|mic(?:rophone)?)|(?:the )?mic(?:rophone)?)"
+_SYSTEM = r"(?:(?:my |the )?(?:system|computer|desktop|game|mac)(?:'s)? (?:own )?)?(?:sound|audio)"
+_BOTH = rf"(?:{_VOICE} and {_SYSTEM}|{_SYSTEM} and {_VOICE})"
+_SILENT = r"(?:without (?:sound|audio|my voice)|with no (?:sound|audio)|silently)"
+_SOUND = rf"(?:with (?:{_BOTH}|{_VOICE}|{_SYSTEM})(?: {_SILENT})?|{_SILENT})"
 _START = re.compile(rf"(?:(?:record|(?:start|begin) recording) {_TARGET}|screen record|(?:start|begin) (?:a )?screen recording)"
                     rf"(?:,? (?P<before>{_SOUND}))?(?:,? for (?:the next )?(?P<length>[\w -]{{1,45}}?))?(?:,? (?P<after>{_SOUND}))?")
 _LENGTH = re.compile(r"(?:(?P<n>\d{1,5}|[a-z -]+?) ?)?(?P<unit>s|sec(?:ond)?s?|m|min(?:ute)?s?|hours?)")
-_OTHER_AUDIO = re.compile(rf"(?:record|start recording) {_TARGET}(?: for [\w -]{{1,35}})? with (?:the )?(?:(?:system|computer|desktop|game) )?(?:sound|audio)")
 _STOP = re.compile(r"(?:stop|finish|end|quit) (?:the |my |this )?(?:screen |window )?recording(?: (?:my |the )?(?:screen|window))?")
 _PAUSE = re.compile(r"pause(?: (?:the |my )?(?:screen |window )?recording)?")
 _RESUME = re.compile(r"(?:carry on|resume|continue|keep going)(?: (?:with )?(?:the |my )?(?:screen |window )?recording)?")
@@ -44,6 +48,7 @@ class Request:
     target: str
     seconds: int | None
     voice: bool
+    system: bool = False
 
 
 def _seconds(length: str) -> int:
@@ -58,22 +63,28 @@ def _seconds(length: str) -> int:
 
 
 def request(text: str) -> Request | None:
-    m = _START.fullmatch(tidy(text).lower())
+    m = _START.fullmatch(tidy(text.replace("’", "'")).lower())
     if not m:
         return None
     name = m["target"] or "screen"
     if re.fullmatch(_SCREEN, name):
         target = "screen"
+    elif re.fullmatch(_AREA, name):
+        target = "area"
     elif re.fullmatch(_WINDOW, name):
         target = "window"
     else:
         target = _APPS[name.removeprefix("the ").removesuffix(" window")]
     sound = [s for s in (m["before"], m["after"]) if s]
-    voice = bool(sound) and all(re.fullmatch(_VOICE, s) for s in sound)
-    return Request(target, _seconds(m["length"]) if m["length"] else None, voice)
+    silent = any(re.search(_SILENT, s) for s in sound)
+    voice = not silent and any(re.search(_VOICE, s) for s in sound)
+    system = not silent and any(re.search(_SYSTEM, s) for s in sound)
+    return Request(target, _seconds(m["length"]) if m["length"] else None, voice, system)
 
 
 def _duration(seconds: int) -> str:
+    if seconds >= 3600 and seconds % 3600 == 0:
+        return "an hour" if seconds == 3600 else f"{seconds // 3600} hours"
     minutes, rest = divmod(seconds, 60)
     if minutes:
         return ("a minute" if minutes == 1 else f"{minutes} minutes") + (f" and {_duration(rest)}" if rest else "")
@@ -96,16 +107,20 @@ class Take:
     def shown(self):
         minutes, seconds = divmod(int(self.seconds), 60)
         label = f"REC in {self.count}" if self.count else f"{'Paused' if self.paused else 'REC'} {minutes:02}:{seconds:02}"
-        return dict(on=True, label=label, paused=self.paused, countdown=self.count, voice=self.want.voice, seconds=int(self.seconds))
+        return dict(on=True, label=label, paused=self.paused, countdown=self.count, voice=self.want.voice, system=self.want.system, seconds=int(self.seconds))
 
 
 class Recorder:
     def __init__(self, brain, *, pin=None, desktop=None, sign=None, clock=time.monotonic, mac=IS_MAC):
-        self.enabled = (brain.cfg.raw.get("screen_recording") or {}).get("enabled", True)
-        self.mac = mac
-        self.brain, self.here, self.clock = brain, self.enabled and not mac, clock
-        if mac:
-            pin, desktop, sign = pin or self._mac_target, desktop or film.desktop, sign or film.Sign
+        self.brain, self.mac, self.clock = brain, mac, clock
+        settings = brain.cfg.raw.get("screen_recording") or {}
+        self.enabled = settings.get("enabled", True)
+        self.silent_only = mac and settings.get("mac_silent_only", False)
+        self.here = self.enabled and not self.silent_only
+        if self.silent_only:
+            pin, desktop, sign = pin or self._mac_target, desktop or silent_film.desktop, sign or silent_film.Sign
+        elif mac:
+            pin, desktop, sign = pin or film.pin, desktop or film.desktop, sign or film_sign.Sign
         self.pin, self.desktop, self.sign = pin or windows_capture.pin, desktop or windows_capture.desktop, sign or Sign
         self.files = recording_files.Recordings(brain, lambda text: self.announce(text))
         self.changed, self.announce = lambda **data: None, lambda text: None
@@ -117,16 +132,10 @@ class Recorder:
         self._checking = None
         self._shown = {"on": False}
 
-    def _local(self):
-        b = self.brain
-        return not (b.on_schedule or b.away_speaker is not None or b.perhaps_not_me
-                    or b.always_allow.standing_in or b.actions and (
-                        b.actions.last_moment.source == "computer" or b.actions._locked()))
-
     def _mac_target(self, name):
         """Authorize the native preflight before any system sound reaches the recorder.
         A successful check never arms the screen. That needs a new request."""
-        display = film.pin(name)
+        display = silent_film.pin(name)
         if hearing.heard.is_set():
             return display
         runner = self.brain.actions
@@ -146,7 +155,7 @@ class Recorder:
                 return "I haven't checked the sound."
             approved = False
             self._safe()
-            film.Desk(display).check()
+            silent_film.Desk(display).check()
             self._checking = threading.Event()
             try:
                 self._tell({"on": True, "label": "Checking system audio", "checking": True})
@@ -166,7 +175,7 @@ class Recorder:
 
     def _tap(self, samples):
         take = self.take
-        if take and take.voice and not take.paused and not take.stop.is_set():
+        if take and take.want.voice and take.voice and not take.paused and not take.stop.is_set():
             take.voice.tap(samples)
 
     def shown(self):
@@ -184,6 +193,16 @@ class Recorder:
         if self.brain.gaming and self.brain.gaming.off_limits():
             raise ActionError(GAME)
 
+    def _local(self):
+        b = self.brain
+        return recording_files.local(b) and not (b.actions and b.actions._locked())
+
+    def _microphone(self):
+        if not self.mic or not getattr(self.mic, "_there", True):
+            return "I need the microphone on to record your voice."
+        if self.mic.muted() or self.mac and getattr(self.mic, "silent_for", lambda: 0)() > 5:
+            return "Your microphone is muted. I need the microphone on to record your voice."
+
     def handle(self, text: str, fresh: bool = False):
         try:
             return self._handle(tidy(after_preface(text).replace("’", "'")), fresh)
@@ -197,49 +216,57 @@ class Recorder:
         want, take = request(t), self.take
         away = self.brain.on_schedule or self.brain.away_speaker is not None
         lesson = self.brain.lessons and self.brain.lessons.on
-        if _OTHER_AUDIO.fullmatch(t):
-            if self.mac and hearing.supported():
-                return film.ONLY
-            return "I can only include the microphone. Say “record my screen with my voice”."
         if want:
             self.pending = None
-            if away or self.brain.perhaps_not_me or self.mac and not self._local():
+            if not self._local():
                 return "Ask me by name at this computer to record the screen."
-            if not self.enabled:
-                return "Screen recording is off in config.yaml."
-            if not (hearing.supported() if self.mac else self.here):
-                return "I can't record the screen on a Mac."
+            if not self.enabled or not (self.here or self.silent_only):
+                return "Screen recording is off in config.yaml for Windows and Mac."
+            if self.silent_only:
+                if not hearing.supported():
+                    return "I can't record the screen on a Mac."
+                if want.target != "screen" or want.voice or want.system:
+                    return silent_film.ONLY
+            if want.target == "area" and not self.mac:
+                return "I can record a selected area on a Mac. Here, ask for a screen or window."
+            if want.system and not self.mac:
+                return "I can only include the microphone. Say “record my screen with my voice”."
+            if want.system and not film.modern():
+                return film.NO_SOUND
             if lesson:
                 return "Finish your lesson notes before starting a screen recording."
             if self.closing or take:
                 return "I'm already recording." if take and not take.stop.is_set() else "I'm still saving the last recording."
-            if self.mac and (want.target != "screen" or want.voice):
-                return film.ONLY
             if want.seconds == 0:
-                return "How many seconds or minutes should I record?"
-            if want.voice and (not self.mic or self.mic.muted() or not getattr(self.mic, "_there", True)):
-                return "I need the microphone on to record your voice."
+                return "Give the recording length in seconds, minutes or hours."
+            if want.voice and (why := self._microphone()):
+                return why
             self._safe()
             try:
                 target = self.pin(want.target)
-                if self.mac:
+                if self.silent_only:
                     if target is None:
                         return self.brain.actions.pending.question
                     if why := hearing.try_sound():
                         return why
                     self.here = True
-                self.pending = want, target
                 self._requested_at = self.clock()
+                self.pending = want, target, self._requested_at
             except ActionError:
                 raise
             except Exception:
                 return "I couldn't find the screen or window to record."
             what = "the screen under your pointer" if want.target == "screen" else "that window"
-            if self.mac:
+            if self.silent_only:
                 what = "the main screen"
             how = "with your microphone" if want.voice else "without sound"
             length = f" for {_duration(want.seconds)}" if want.seconds and want.seconds <= LIMIT else ""
-            if want.seconds and want.seconds > LIMIT:
+            if self.mac and not self.silent_only:
+                what = {"screen": "the main screen", "area": "the area you drag on the main screen"}.get(want.target, "that window")
+                how = "microphone on" if want.voice else "microphone off"
+                how += ", with Mac sound, which can include calls" if want.system else ", without Mac sound"
+                length = f" for {_duration(want.seconds)}" if want.seconds else " for up to two hours"
+            elif want.seconds and want.seconds > LIMIT:
                 length = " for ten minutes at most"
             return f"I'll record {what}{length}, {how}. Say “stop recording” or click the red sign."
         if not lesson and _STOP.fullmatch(t):
@@ -251,10 +278,10 @@ class Recorder:
                 return "I'm counting down."
             return f"{'Paused at' if take.paused else 'Recording for'} {_duration(int(take.seconds))}."
         if take and (_PAUSE.fullmatch(t) or _RESUME.fullmatch(t)):
-            if away:
+            if away or not self._local():
                 return "Ask me at this computer to change the recording."
-            if self.mac:
-                return "I can't pause a Mac recording. Say “stop recording” to finish it."
+            if self.silent_only:
+                return "I can't pause this silent recording. Say “stop recording” to finish it."
             if take.stop.is_set():
                 return "I'm saving the recording."
             if take.count:
@@ -270,12 +297,10 @@ class Recorder:
     def begin(self, text: str):
         """After the spoken answer. Only this exchange's original words can start the countdown."""
         pending, self.pending = self.pending, None
-        if not pending or self.closing or self.take or self.brain.away_speaker is not None or self.brain.on_schedule or self.brain.perhaps_not_me:
+        if not pending or self.closing or self.take or not self.here or not self._local():
             return
-        want, target = pending
-        if self.mac and (not self._local() or not 0 <= self.clock() - self._requested_at <= 30):
-            return
-        if request(text) != want:
+        want, target, at = pending
+        if request(text) != want or not 0 <= self.clock() - at <= 30:
             return
         self.take = Take(want)
         self.thread = threading.Thread(target=self._run, args=(self.take, target), name="screen recording", daemon=True)
@@ -302,7 +327,7 @@ class Recorder:
         try:
             if take.stop.is_set():
                 raise ActionError("Recording cancelled.")
-            folder = Path.home() / "Movies" if self.mac else recording_files.videos()
+            folder = recording_files.movies() if self.mac else recording_files.videos()
             folder.mkdir(parents=True, exist_ok=True)
             if not screen_video.room(folder, 32 * 1024**2):
                 raise ActionError("There isn't enough space left in Movies." if self.mac else DISK)
@@ -310,6 +335,11 @@ class Recorder:
             with self.desktop(target) as desk:
                 self._permitted(take, desk)
                 with closing(self.sign(take.stop.set)) as sign:
+                    if self.mac and not self.silent_only:
+                        desk.sign_pid = getattr(getattr(sign, "child", None), "pid", None)
+                        if take.want.target == "area":
+                            points = sign.select(desk.target.full, take.stop, desk.check)
+                            desk.crop = film.rectangle(points, desk.target.full)
                     why = self._record(take, desk, sign, folder)
         except ActionError as e:
             why = str(e)
@@ -324,7 +354,8 @@ class Recorder:
         try:
             said = self._saved(take, why)
         except Exception:
-            said = "I couldn't finish saving the recording. Check Videos for the part I kept."
+            where = "Movies" if self.mac else "Videos"
+            said = f"I couldn't finish saving the recording. Check {where} for the part I kept."
         self.take = None
         if not self.closing:
             self.announce(said)
@@ -347,13 +378,15 @@ class Recorder:
         if not indexed and not screen_video.playable(movie.path):
             return "I couldn't save a playable recording."
         self.files.saved(movie.path, round(movie.ticks / screen_video.FPS))
-        return (why + " " if why else "") + SAVED
+        return (why + " " if why else "") + (film.SAVED if self.mac else SAVED)
 
     def _permitted(self, take, desk):
         asked = self.clock()
         if desk.check():
             take.unknown_since = None
             return True
+        if self.mac:
+            raise ActionError(windows_capture.PRIVATE)
         if take.unknown_since is None:
             take.unknown_since = asked
             if take.movie:
@@ -369,6 +402,8 @@ class Recorder:
             if not screen_video.room(folder):
                 raise ActionError("There isn't enough space left in Movies." if self.mac else DISK)
             take.check_space = self.clock() + 1
+        if self.mac and take.want.voice and (why := self._microphone()):
+            raise ActionError(why)
         if take.want.voice and not getattr(self.mic, "_there", True):
             raise ActionError("I lost the microphone, so I stopped.")
         state = take.shown()
@@ -385,17 +420,22 @@ class Recorder:
         if take.stop.is_set():
             return ""
         take.count = 0
-        if self.mac:
-            return film.capture(self, take, desk, sign, folder, LIMIT)
-        if take.want.voice:
-            take.voice = screen_video.Voice(self.speaking, self.clock)
-            if not self._tapped:
-                self.mic.add_tap(self._tap)
-                self._tapped = True
+        if self.silent_only:
+            return silent_film.capture(self, take, desk, sign, folder, LIMIT)
+        if take.want.system and take.want.voice:
+            from .mac.film_stream import Mix
+            take.voice = Mix(self.speaking, self.clock)
+        elif take.want.voice or take.want.system:
+            take.voice = screen_video.Voice(self.speaking if take.want.voice else lambda: False, self.clock)
+        if take.want.voice and not self._tapped:
+            self.mic.add_tap(self._tap)
+            self._tapped = True
         take.movie = screen_video.Movie(recording_files.new_file(folder), take.voice)
-        deadline = self.clock() + LIMIT
+        deadline = self.clock() + (max(MAC_LIMIT, take.want.seconds or 0) if self.mac else LIMIT)
         while not take.stop.is_set():
             if self.clock() >= deadline:
+                if self.mac:
+                    return "I stopped at the two-hour limit." if not take.want.seconds or take.want.seconds <= MAC_LIMIT else ""
                 return "I stopped at the ten-minute limit."
             if take.want.seconds and take.seconds >= take.want.seconds:
                 break
@@ -420,12 +460,23 @@ class Recorder:
             if take.stop.is_set() or take.paused or self.clock() >= deadline:
                 break
             if safe and source is None:
-                source = live.enter_context(closing(desk.open()))
+                if self.mac:
+                    def pulse():
+                        self._check(take, desk, sign, movie.path.parent)
+                        if take.stop.is_set() or take.paused or self.clock() >= deadline:
+                            raise ActionError("Recording stopped.")
+                    sound = getattr(take.voice, "system", take.voice) if take.want.system else None
+                    source = live.enter_context(closing(desk.open(sound, check=pulse)))
+                else:
+                    source = live.enter_context(closing(desk.open()))
                 first_by = self.clock() + 3
             elif not safe and source is not None:
                 live.close()  # discard the frame pool too, so no queued private picture can slip through on recovery
                 source = None
             frame = source.read() if safe else None
+            if self.mac and safe:
+                # Don't commit a picture acquired during a lock, a secure prompt or a lost sign.
+                self._check(take, desk, sign, movie.path.parent)
             if since is None:
                 if frame is None:
                     if safe and self.clock() > first_by:

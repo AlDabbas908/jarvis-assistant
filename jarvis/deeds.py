@@ -428,7 +428,7 @@ class Deeds:
 
     def undo(self, group: list[Deed], confirmed=False) -> str:
         """Take back these, the last first. Says what was, and what couldn't be."""
-        if not confirmed and any(d.how and d.how["do"] == "pdf_marks" for d in group):
+        if not confirmed and any(d.how and (d.how.get("do") == "pdf_marks" or d.how.get("cleanup")) for d in group):
             return self._ask(group, "I")
         done, said, trouble, ask, own = [], [], [], None, False
         for d in reversed(group):

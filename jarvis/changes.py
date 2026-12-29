@@ -49,6 +49,8 @@ ALWAYS = ("tests/test_guide.py", "tests/test_together.py")
 _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURITY|LICENSE|NOTICE|CODEOWNERS)(?:\.\w+)?$|(?:requirements[\w.-]*\.txt|release\.json|project_links\.yaml|\.git\w+)$|[^/]+\.(?:bat|command|sh|ps1|toml|cfg|ini)$|"
                       r"jarvis/(?:ask_group|group_question|chat_files|in_front|whatsapp|whatsapp_files|whatsapp_audio|voice_send|voice_requests|voice_note|"
                       r"unsubscribe_history|unsubscribe_review|unsubscribe_rules|copy_picture|picture_reader|video_captions|went_wrong|recheck|spreadsheet|excel_com)\.py$|jarvis/lab_results/|"
+                      r"jarvis/(?:essay|essay_word|pdf_page_jobs|table_from_picture|keyboard_field|wrong_keyboard|clean_recording|print_jobs|print_queue|printing|offline_later|recording|recording_files|hud/recording|screen_video|windows_capture|mac/hearing)\.py$|"
+                      r"jarvis/mac/(?:film|film_stream|film_frameworks|film_sign|silent_film|photos|presentations)\.py$|"
                       r"jarvis/(?:app_menus|mac/(?:menus|contacts)|mac_contacts|gmail_page|gmail_web|mailboxes|double_photos|photo_bin|reusable_texts|pdf_jobs|hud/quick_(?:capture|webview|windows))\.py$|"
                       r"jarvis/hud/static/phone/(?:phone|outbox)\.js$|"
                       r"jarvis/(?:another_way|right_name|what_heard|chase_emails|mail_thread|recording_notes|teacher_comments)\.py$|jarvis/references/|"

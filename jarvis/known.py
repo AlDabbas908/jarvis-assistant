@@ -720,6 +720,8 @@ def _local_place(b):
 
 K = Kind
 KINDS = (
+    K("essay", "asked", "School layout rules", "The font, size, spacing, margins and whether to include your name in the header.", "essay", (".jarvis_essay.json",),
+      lambda e: [_row("layout", e.rules.describe())] if e.rules else [], wipe=lambda e: e.forget()),
     K("facts", "you", "What I've picked up about you", "Lasting things you mentioned while talking to me, in your own words.", "", (".jarvis_memory.json",),
       _fact_rows, _drop_facts_or_waiting, _wipe_facts, part="facts", unit="thing"),
     K("corrections", "you", "What you've corrected", "“Stop showing me that.” What I do differently since, and what you said.", "corrections", (".jarvis_corrections.json",),
@@ -787,13 +789,17 @@ KINDS = (
       _diary_rows, _drop_diary, lambda d: d.wipe(), part="diary", unit="day"),
     K("study", "did", "Study sessions", "What you studied and for how long.", "focus", (".jarvis_study.json",),
       lambda f: [_row(_id(e["start"]), f"{e['subject'] or 'Studying'}, {_hours(e['seconds'])}", _day(e["start"])) for e in reversed(f.log)], _drop_study, unit="session"),
-    K("deeds", "did", "What I did for you", "For “undo that” and “what did you do today?”, for two weeks. Excel undo copies stay in memory until undo or restart.", "deeds", (".jarvis_deeds.json",),
+    K("deeds", "did", "What I did for you",
+      "For “undo that” and “what did you do today?”, for two weeks. For PDF copies and recording edits I keep paths and file details, "
+      "never passwords or sound. For a keyboard fix I record only that I did it. The keyboard check and Excel undo copies stay in memory until undo or restart. "
+      "Exported tables stay in the folder for finished files.", "deeds", (".jarvis_deeds.json",),
       lambda d: [_row(_id(i.at, i.did), i.did[:1].upper() + i.did[1:], _time(i.at)) for i in reversed(d.items)], _drop_deeds, _wipe_deeds, unit="thing",
-      note="Nothing is undone. I forget the action and can no longer take it back. Screen recordings stay in Movies on a Mac or Videos on Windows."),
+      note="Nothing is undone. I only forget that I did it, so I can't take it back any more. "
+           "Screen recordings, including any sound you asked for, stay in Movies on Mac or Videos on Windows."),
     K("double_photos", "asked", "Photo review", "Local photo fingerprints, small colour samples, dates, GPS positions, focus scores and paths for undo.", "double_photos", (".jarvis_photo_review",),
       wipe=lambda f: f.forget(), ask="Forget photo comparisons and their undo records?", note="This stops the scan and leaves your photos and the bin alone."),
-    K("photo_finder", "asked", "Your photo index", "Dates, approximate locations, city and file fingerprints and searchable numbers from Pictures and any screenshots you allowed. Only here.", "photo_finder", (".jarvis_photos",),
-      wipe=lambda f: f.forget(), ask="Delete the photo index and its model?", note="Stops the search and forgets your permission. All your original photos stay where they are."),
+    K("photo_finder", "asked", "Your photo index", "Dates, approximate locations, city and file fingerprints and searchable numbers from Pictures, approved screenshots and Mac Photos. Includes Photos fingerprints and your permission choice. Only here.", "photo_finder", (".jarvis_photos",),
+      wipe=lambda f: f.forget(), ask="Delete the photo index and its model?", note="Stops the search and forgets my permissions. macOS keeps its own Photos setting. Your originals and Desktop copies stay where they are."),
     K("screenshots", "asked", "Your screenshot index", "Names, dates and searchable text from the screenshots I read on this computer, never a password or code.", "screenshots", (".jarvis_screenshots.sqlite3",),
       lambda s: s.rows(), lambda s, ids: s.forget(ids), lambda s: s.forget(), unit="screenshot", note="Deleting an entry also forgets its old name and undo, and I don't read that picture again. Deleting all of them ends the search. The pictures stay in their folders."),
     K("versions", "asked", "Older file versions", "The files and folders I watch and the size of each history. Identical copies share space on this computer.", "versions", ("versions",),
@@ -826,6 +832,8 @@ KINDS = (
       note="Those still to come won't be done."),
     K("reactions", "asked", "When something happens", "What I'm waiting for, and what I do then.", "reactions", (".jarvis_reactions.json",),
       _reaction_rows, lambda r, ids: r.forget(set(ids)), unit="thing", note="I stop waiting for these."),
+    K("offline_later", "asked", "Waiting for the internet", "The words and time of requests you kept here, including finished messages and their destinations.", "offline_later", (".jarvis_offline.json",),
+      lambda x: [_row(key, words, _time(when)) for key, words, when in x.rows()], lambda x, ids: x.forget(ids), unit="request", note="These won't run when the internet returns."),
     K("later", "asked", "Messages waiting to go", "Set to be sent at a later time.", "later", (".jarvis_later.json",),
       lambda x: [_row(i.id, f"{i.called[:1].upper()}{i.called[1:]}: {i.text}", _time(i.due)) for i in x.items], _drop_later, part="later", unit="message", note="These won't be sent."),
     K("trackers", "asked", "What I track for you", "Lists such as your applications, with their dates and steps.", "trackers", (".jarvis_trackers.json",),
@@ -983,6 +991,7 @@ PLAIN = {
     # Both quick boxes keep shortcuts and typed speech in settings.yaml. Neither keeps a separate chat history.
     # Windows uses window/Quick for WebView2's browser data. Pinning and attachments live in memory only.
     "app_window.json": "how Jarvis.app should open, including a quiet start in the top bar and a local access key valid for this run. The pinned quick box position is in Mac preferences",
+    ".jarvis_offline_sent": "random receipts to prevent a second attempt after a crash",
     ".jarvis_app_icon.json": "where his icon was put", ".jarvis_carried.json": "that earlier settings were kept", ".jarvis_briefed": "the day of the last good morning", ".jarvis_captions.json": "a setting", ".jarvis_centre.json": "which panels are where on the command centre", ".jarvis_changes.json": "changes to himself", ".jarvis_fixes.json": "fixes he made in his own code", ".jarvis_faults.json": "which errors came up in his code, and where in it",
     ".jarvis_chess.json": "the game on the board", ".jarvis_citations.json": "which style", ".jarvis_clips.json": "a setting", ".jarvis_gestures.json": "a setting",
     ".jarvis_doing.json": "what he is doing at this moment, until it is done", ".jarvis_morning.json": "which sign-ins worked, and when", ".jarvis_self_test.json": "which of his own features worked, by name",
@@ -1018,6 +1027,7 @@ LEAVES = (
          ("claude.ai", "code.claude.com"), _has("services.claude")),
     Goes("Mailing lists", "A one-click request to the signed HTTPS address or an unsubscribe email from the account that received it.", "Only for the lists you approve.", (),
          lambda b: bool(_at(b, "inbox"))),
+    Goes("Your printer", "The pages and settings you chose. The print queue can keep a copy. Microsoft Print to PDF saves a file in Downloads.", "When you ask to print a document.", on=_has("print_jobs")),
     Goes("Gmail in my Chrome", "Your searches and, after your yes, the email you heard read back.", "When you ask. I also check for unread mail for your briefing and alerts once set up.", ("mail.google.com",), _has("actions.mailboxes")),
     Goes("WhatsApp, Discord, Apple Messages and Outlook", "Messages, emails and files you send, including your approved WhatsApp voice recordings, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "outlook.live.com", "discord.com"),
          lambda b: bool(_at(b, "actions.messages") or _at(b, "actions.outlook"))),
@@ -1049,6 +1059,7 @@ LEAVES = (
     Goes("Spotify", "Songs you ask for and playlists you want made. The app sends them, as when you press play.", "When you ask.", ("open.spotify.com", "www.spotify.com"), _has("actions")),
     Goes("GitHub", "Nothing about you when I look for a new version. A problem you report goes on a public page with the part of our conversation around it, private things taken out, after I've shown it to you and you've said yes.", "When you ask, and once a day at most to remind you of a new version. You can turn that off in my settings.",
          ("api.github.com", "github.com", "codeload.github.com"), lambda b: bool(_at(b, "actions.updates") or _at(b, "reports"))),
+    Goes("Google and Microsoft", "A connection check with no request text. They see your internet address.", "Once a minute while online and more often during recovery or while requests are waiting.", ("connectivitycheck.gstatic.com", "www.msftconnecttest.com"), _has("offline_later")),
     Goes("Cloudflare and Microsoft", "A test file, to see how fast your internet is.", "When you ask how your internet is, or to put the internet or the clock right.", ("speed.cloudflare.com", "www.msftconnecttest.com"), lambda b: bool(_at(b, "actions.health") or _at(b, "actions.repairs"))),
     Goes("NASA", "Nothing about you. I fetch the space station's path.", "When you ask about it, once a day at most.", ("nasa-public-data.s3.amazonaws.com",), _has("heavens")),
     Goes("adsb.lol, or adsb.fi when it doesn't answer", "A rounded-off point up to some 40 kilometres from you, to learn which planes are round there, and the flight numbers of those planes, to learn where they're going.",

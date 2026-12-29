@@ -173,8 +173,9 @@ Or double-click his icon or `run_jarvis.bat` (on a Mac `run_jarvis.command`), an
   (`voice.input_mode`), or have his screen switched off, he keeps a window of his own for it.
 
 The first voice run downloads the Whisper speech model (about 500 MB for `small.en`), the
-"Hey Jarvis" wake word and the Kokoro voice (about 90 MB on a CPU, 310 MB with a GPU). After that it all works offline except the
-ChatGPT calls. Say "goodbye" or press Ctrl+C to stop.
+"Hey Jarvis" wake word and the Kokoro voice (about 90 MB on a CPU, 310 MB with a GPU). After that, Jarvis can hear
+and speak locally. ChatGPT, Claude and online services need a connection. Ask [“What still works?”](jobs.md#when-the-internet-goes-away)
+to hear what you can do offline. Say "goodbye" or press Ctrl+C to stop.
 
 ## On a Mac
 
@@ -197,8 +198,11 @@ What is different there:
 
 ### Sound and screen recording on a Mac
 
-These features need macOS 14.2 or later on Intel or Apple silicon. They start off each time. The first check needs
-real playback. Before a silent recording, if sound has not been checked this session, Jarvis asks to listen
+For the usual screen, window and area recorder, see [Screen recordings on a Mac](computer.md#screen-recordings-on-a-mac).
+It records silently unless you ask for sound. To use the main-display MOV recorder instead, set
+`screen_recording.mac_silent_only` to `true` and restart. The following audio features and this MOV recorder
+need macOS 14.2 or later on Intel or Apple silicon. They start off each time. The first check needs
+real playback. Before a MOV recording, if sound has not been checked this session, Jarvis asks to listen
 for up to three seconds. This can include calls. The check saves nothing. Ask again to start recording. Under **System Settings → Privacy & Security → Screen & System Audio Recording**,
 allow system audio for **Terminal**, quit Terminal and restart Jarvis. If you run him from another terminal, allow that app.
 Silence can mean missing permission, a paused player or protected content. Try an ordinary local video. Jarvis plays no test tone.
@@ -208,13 +212,13 @@ Silence can mean missing permission, a paused player or protected content. Try a
   clears it. The system mix can include people on a call. Tell them first. Jarvis leaves his own process out.
 - Open the display, play Spotify and say **“Move to the music”**. This listens to Spotify alone and keeps no recording.
   **“Stop moving to the music”** releases the tap.
-- Allow Screen Recording and Accessibility for Terminal too. Say **“Record my screen for a minute”** at the Mac.
+- For the MOV recorder, allow Screen Recording and Accessibility for Terminal too. Say **“Record my screen for a minute”** at the Mac.
   After the countdown, macOS records the main display silently to a MOV in Movies. Click the red sign or say **“Stop recording”**.
-  Ten minutes at most. Window capture, microphone audio and pause are Windows features. Keep private details off screen.
+  Ten minutes at most. Switch back to the usual recorder for window capture, microphone audio and pause. Keep private details off screen.
   Losing the safety checks cancels the Mac take. Recover a binned recording in Finder.
 
 The audio checks use [catap](https://pypi.org/project/catap/) and need verification on a real Mac. A successful check
-lasts only for this run. The recorder uses Apple's `screencapture -v` and keeps no audio track. To disable requests
+lasts only for this run. The MOV recorder uses Apple's `screencapture -v` and keeps no audio track. To disable requests
 altogether, set `missed_lines.enabled` or `screen_recording.enabled` to `false` in `config.yaml` and restart.
 
 The Mac code is in `jarvis/mac`. `python tests/live_mac.py` tries it on a real Mac without changing anything.

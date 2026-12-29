@@ -1,4 +1,4 @@
-"""The photo worker reads only local pictures. It returns at most nine small JPEGs."""
+"""Rank Pictures and read-only PhotoKit results locally. Only an explicit yes enables iCloud."""
 from __future__ import annotations
 
 from contextlib import closing
@@ -15,11 +15,12 @@ import sys
 import time
 
 from . import downloads_fs as fs, photo_model, screenshot_reader, version_fs
-from .pictures import prepare, SMALLEST
+from .mac import photos
+from .pictures import prepare, SMALLEST, WIDEST
 
 DATABASE = "photos.sqlite3"
 INDEX = ".jarvis_photos"
-SAVED = ("approved", "screens-approved", DATABASE, DATABASE + "-journal", DATABASE + "-wal", DATABASE + "-shm",
+SAVED = ("approved", "screens-approved", photos.MARKER, DATABASE, DATABASE + "-journal", DATABASE + "-wal", DATABASE + "-shm",
          *photo_model.FILES, *(n + ".part" for n in photo_model.FILES))
 TYPES = {".jpeg", ".jpg", ".webp", ".png", ".tif", ".tiff", ".bmp"}
 SCREEN = re.compile(r"screen[ _-]?(?:shot|cap|record)|snip(?:ping)?(?:[ _-]|$)|bildschirmfoto|schermopname|capture d.écran", re.I)
@@ -28,6 +29,8 @@ LIMIT = 9
 
 
 def check_folder(folder):
+    if in_library(folder):
+        raise version_fs.Unsafe
     version_fs.local(folder)
     fs.directory(folder, trash=True)  # a hidden directory, but never a link
     for name in SAVED:
@@ -38,7 +41,13 @@ def check_folder(folder):
             fs.stamp(path)
 
 
+def in_library(path):
+    return any(part.lower().endswith((".photoslibrary", ".photolibrary", ".migratedphotolibrary")) for part in path.parts)
+
+
 def candidates(root, wait, shots=False):
+    if in_library(root):
+        raise version_fs.Unsafe
     version_fs.local(root)
     fs.directory(root)
     captures = set(screenshot_reader.folders()) if shots or sys.platform != "darwin" else set()
@@ -49,10 +58,12 @@ def candidates(root, wait, shots=False):
     while todo:
         wait()
         parent, captured, recurse = todo.pop()
-        if not shots and (parent in captures or SCREEN.search(parent.name)):
+        if in_library(parent) or not shots and (parent in captures or SCREEN.search(parent.name)):
             continue
         try:
             version_fs.local(parent)
+            if not recurse:
+                version_fs.parents(parent)
             fs.directory(parent)
             with os.scandir(parent) as entries:
                 for item in entries:
@@ -61,7 +72,7 @@ def candidates(root, wait, shots=False):
                     named = captured or bool(SCREEN.search(item.name))
                     try:
                         if item.is_dir(follow_symlinks=False):
-                            if recurse and not item.name.lower().endswith((".photoslibrary", ".photolibrary")):
+                            if recurse and not in_library(path):
                                 fs.directory(path)
                                 todo.append((path, named or sys.platform != "darwin" and path in captures, True))
                         elif path.suffix.casefold() in TYPES:
@@ -108,8 +119,18 @@ class Filters:
     place: tuple[str, float, float] | None = None
     shots: bool = False
     before: tuple[float, str] | None = None
+    source: str = "folders"
+    fetch: frozenset[str] = frozenset()
+
+    @property
+    def marker(self):
+        if self.source == "library":
+            return photos.MARKER
+        return "screens-approved" if self.shots else "approved"
 
     def includes(self, day, location):
+        if day is None and (self.period or self.month):
+            return False
         if self.period and not self.period[0] <= day < self.period[1]:
             return False
         if self.month and day.month != self.month:
@@ -160,6 +181,13 @@ class Page(list):
     """Only the thumbnails and the cursor travel back to the local display."""
     before = None
     unsure = False
+    source = "folders"
+    cloud = frozenset()
+    fetched = False
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.assets = []
 
 
 class Ranking:
@@ -183,7 +211,7 @@ class Ranking:
 
     def consider(self, key, day, location, vector, item):
         if self.query is None:
-            score = day.toordinal()
+            score = day.toordinal() if day else 1
         else:
             score = float(self.query @ vector)
             if not -1.0001 <= score <= 1.0001:
@@ -223,6 +251,7 @@ class Ranking:
             try:
                 if pic := preview(item):
                     page.append(pic)
+                    page.assets.append(item if isinstance(item, photos.Asset) else None)
                     last = score, key
                     page.unsure |= score < .36 or score < cutoff + .01
             except OSError:
@@ -265,11 +294,98 @@ def folders(db, root, ranking, model, wait):
     db.commit()
 
 
-def search(db, root, subject, period, model, wait):
+def library_rows(db, library, ranking, model, wait, cloud):
+    """Stream PhotoKit's snapshot. Only a completed pass can evict missing assets."""
+    import numpy as np
+    from PIL import Image
+
+    scope = ranking.scope
+    db.execute("CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, vector BLOB)")
+    db.execute("CREATE TEMP TABLE visible (id TEXT PRIMARY KEY)")
+    for i, (asset, item) in enumerate(library.items(wait)):
+        if i % 32 == 0:
+            db.commit()
+        key = asset.key
+        db.execute("INSERT INTO visible VALUES (?)", (key,))
+        hit = scope.includes(asset.day, asset.location)
+        row = db.execute("SELECT vector FROM library WHERE id=?", (key,)).fetchone()
+        if row:
+            vector = np.frombuffer(row[0], dtype="<f4")
+        else:
+            try:
+                # A yes applies once, only to this snapshot of matching dates and places.
+                fetch = hit and key in scope.fetch
+                if fetch:
+                    item = library.current(asset)
+                raw = library.jpeg(item, 512, network=fetch)
+                with Image.open(io.BytesIO(raw)) as image:
+                    vector = model.vector(image=image)
+            except photos.InCloud:
+                if hit:
+                    cloud.add(key)
+                continue
+            except (OSError, ValueError):
+                continue
+            db.execute("INSERT INTO library VALUES (?,?)", (key, vector.tobytes()))
+        ranking.consider(key, asset.day, asset.location, vector, asset)
+    wait()
+    db.execute("DELETE FROM library WHERE id NOT IN (SELECT id FROM visible)")
+    db.execute("DROP TABLE temp.visible")
+    db.commit()
+
+
+def search(db, root, subject, period, model, wait, library=None):
     db.execute("PRAGMA secure_delete=ON")
-    ranking = Ranking(model, subject, filters(period))
-    folders(db, root, ranking, model, wait)
-    return ranking.page(lambda item: prepare(screenshot_reader.pixels(*item)), wait)
+    scope = filters(period)
+    ranking = Ranking(model, subject, scope)
+    cloud = set()
+    source = scope.source if library else "folders"
+    if scope.source != "library":
+        try:
+            folders(db, root, ranking, model, wait)
+        except FileNotFoundError:
+            if not library:
+                raise
+            source = "library"
+    if library:
+        library_rows(db, library, ranking, model, wait, cloud)
+
+    def preview(item):
+        if isinstance(item, photos.Asset):
+            try:
+                # Re-fetch by ID. It may have disappeared or become hidden during the scan.
+                current = library.current(item)
+                return prepare(library.jpeg(current, WIDEST, network=item.key in scope.fetch))
+            except photos.InCloud:
+                cloud.add(item.key)
+                return None
+        return prepare(screenshot_reader.pixels(*item))
+
+    page = ranking.page(preview, wait)
+    page.cloud = frozenset(cloud)
+    page.fetched = bool(scope.fetch)
+    page.source = source
+    return page
+
+
+def authorized(folder, scope):
+    """Only an explicit app request can trigger the system prompt. The OS remembers a refusal."""
+    if scope.source == "folders":
+        return None
+    marker = folder / photos.MARKER
+    state = marker.read_text("ascii")
+    if state not in (photo_model.REVISION, "denied"):
+        raise PermissionError
+    library = photos.Library()
+    if not library.allowed(prompt=scope.source == "library" and state != "denied"):
+        if scope.source == "library":
+            if state != "denied":
+                marker.write_text("denied", encoding="ascii")
+            raise PermissionError
+        return None
+    if state == "denied":
+        marker.write_text(photo_model.REVISION, encoding="ascii")
+    return library
 
 
 def worker(pipe, paused, root, folder, subject, period, download):
@@ -284,14 +400,23 @@ def worker(pipe, paused, root, folder, subject, period, download):
         psutil.Process().nice(psutil.IDLE_PRIORITY_CLASS if sys.platform == "win32" else 15)
         wait()
         check_folder(folder)
+        try:
+            library = authorized(folder, filters(period))
+        except PermissionError:
+            pipe.send((photos.DENIED, []))
+            return
+        except Exception:
+            pipe.send((photos.UNAVAILABLE, []))
+            return
         model = photo_model.Model(folder, download, wait)
         wait()
         with closing(sqlite3.connect(folder / DATABASE)) as db:
-            result = search(db, root, subject, period, model, wait)
+            result = search(db, root, subject, period, model, wait, library)
         pipe.send(("", result))
     except ImportError:
         pipe.send(("I need ONNX Runtime, tokenizers and the picture tools installed on this computer.", []))
     except Exception:
-        pipe.send(("I couldn't search your photos. Check the Pictures folder and the local model download.", []))
+        error = photos.UNAVAILABLE if filters(period).source == "library" else "I couldn't search your photos. Check the Pictures folder and the local model download."
+        pipe.send((error, []))
     finally:
         pipe.close()

@@ -727,6 +727,10 @@ class Messages:
 
             return lambda: instead(j)[1]
         answer.who = who
+        if p.offline and p.offline[1] is before:
+            # This is still the same readback. Choosing another person replaces run.
+            send, _, message = p.offline
+            p.offline = send, answer, message
         p.answer = answer
         return asked
 
@@ -1429,6 +1433,8 @@ class Messages:
                 self._or_other(asked, who, "whatsapp", people, index, text, tentative=tentative)
         if self.can_wait and self.runner.later and not recipient:
             p.keep = lambda at: self._keep_for(person, text, at)
+            if not (many or twice or again or near):
+                p.offline = go, p.answer, self.runner.later.message("whatsapp", person, text)
         self.protect_bill(person, text)
         return asked
 

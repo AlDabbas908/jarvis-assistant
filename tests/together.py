@@ -52,6 +52,35 @@ class MessageMic:
         return self.status
 
 
+class Printer:
+    """Only an in-memory queue, including when the tests run on a PC with real printers."""
+    def __init__(self):
+        self.devices = [{"name": "Home Ink", "default": True}]
+        self.sent, self.jobs, self.cancelled = [], {}, []
+        self.after = lambda: None
+
+    def printers(self):
+        return [dict(p) for p in self.devices]
+
+    def check(self, p, request):
+        return []
+
+    def submit(self, p, request, path, title, options):
+        from jarvis.print_queue import Receipt
+
+        self.sent.append((p["name"], request, path.read_bytes()))
+        self.jobs[Receipt(p["name"], len(self.sent), title)] = ""
+        self.after()
+        return len(self.sent)
+
+    def job(self, receipt, cancel=False):
+        if cancel and receipt in self.jobs:
+            self.cancelled.append(receipt)
+            del self.jobs[receipt]
+            return "cancelled"
+        return self.jobs.get(receipt)
+
+
 def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, only="claude", mac_rewind=None, windows_box=False):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
@@ -74,6 +103,16 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     reset = datetime.now().timestamp() + 2 * 86400
     if brain.services.claude:
         brain.services.claude.read_usage = lambda: [Meter("weekly_all", 40, reset)]
+
+    # Even a readiness check must never inspect a real open presentation.
+    from jarvis.actions.pc import ActionError
+
+    def no_deck(*args):
+        raise ActionError("No presentation is open.")
+
+    brain.live_show.connect = no_deck
+    if brain.live_show.open_decks:
+        brain.live_show.open_decks = no_deck
     hands = brain.actions
     # App triggers need a record or None, not the generic fake PC's spoken answer.
     hands.pc._app = lambda name: live_tasks.find_app(name, live_tasks.APPS)
@@ -98,6 +137,12 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     brain.double_photos.pictures = lambda: folder / "review-album"  # never the computer's real photo collection
     brain.double_photos.pictures().mkdir(exist_ok=True)
+
+    from keyboard_desk import Desk
+    from jarvis.wrong_keyboard import Keyboard
+
+    brain.wrong_keyboard = Keyboard(brain, Desk())
+    monkeypatch.setattr("jarvis.online.verified", lambda: True)
     (folder / "ia").mkdir()
     test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
     test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
@@ -109,6 +154,20 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
         brain.lab_results.folder = folder / "Lab results"
     brain.files = hands.files = ias.files
     brain.files.stage = brain.stage
+
+    def word_window():
+        from jarvis.saved import Open
+        from docx import Document
+
+        path = folder / "Tides.docx"
+        if not path.exists():
+            d = Document()
+            d.add_heading("Observations", 1)
+            d.add_paragraph("The sea rose two centimetres.")
+            d.save(path)
+        return [Open("Word", path.name, str(path), False, True)]
+
+    hands.saved.office = types.SimpleNamespace(open_now=word_window, silent=[])
     brain.stage.stars = lambda: {"vaults": [{"name": "Physics", "stars": [[1, 0, 0, 3]], "links": []}]}
     (folder / "ws").mkdir()
     ws, desk, _ = test_workspaces.make(folder / "ws")
@@ -434,6 +493,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     test_planes.grounded(brain.planes)
     import test_file_jobs
 
+    # A recording comparison must never reach a real speaker, even after a yes.
+    comparisons = []
+    monkeypatch.setattr("jarvis.hum_audio.play_file", lambda path, stopped: comparisons.append(path.name))
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
     from jarvis.recording_notes import Recordings
 
@@ -459,15 +521,44 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     bar.press = press
     brain.app_menus = AppMenus(brain, no_model, lambda here: bar)
+    brain.print_jobs.queue = Printer()
+    brain.print_jobs.front = brain.file_jobs.in_front.look
+    brain.print_jobs.read = lambda: None
     brain.on_watch = hands.on_watch = test_on_watch.Watch(folder)
     import test_file_moves
 
     test_file_moves.stand_in(brain, folder / "moves")
+    if brain.picture_tables:
+        brain.picture_tables.folder = folder / "Made for you"
+        brain.picture_tables.picture = lambda data: []  # no native text reader in these tests
     brain.pages = hands.pages = test_page_watch.watching(folder / "pages.json", opener=opened.append)
     # Never consult a live Excel window. Tests can put a made-up table in front.
     brain.spreadsheet.excel.front = lambda: False
     brain.big_jobs.attach()  # the stand-ins also wait for a yes when pacing a plan
-    return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls, menus=bar)
+    return brain, types.SimpleNamespace(opened=opened, desk=desk, calls=hands.pc.calls, menus=bar, comparisons=comparisons)
+
+
+def mac_recorder(brain, **stand_ins):
+    """Exercise the same local words on a Mac. No native lookup, UI or capture even if begin() runs."""
+    from jarvis.recording import Recorder
+
+    def blocked(*args):
+        raise AssertionError("No real recording in a routing test")
+
+    defaults = dict(pin=lambda name: name, desktop=blocked, sign=blocked)
+    brain.recordings = Recorder(brain, mac=True, **(defaults | stand_ins))
+    return brain.recordings
+
+
+def without_internet(brain, kept=False):
+    """One real offer, with no model, network or timed send involved."""
+    now = brain.offline_later.now()
+    brain.services.offline_since = now
+    brain.services.check_connection = lambda: False
+    brain.offline_later.failed("Explain why the moon has phases", now, True)
+    if kept:
+        brain.instant("Do it when the internet is back")
+        brain.instant("What are you keeping for later?")
 
 
 # A bill can be followed by a request about a promise, a group job or spending.
@@ -520,6 +611,7 @@ def _mac_media(brain, opened):
     brain.stage.bus = EventBus()
     brain.stage.bus.subscribe()
     brain.stage.mac_music = hearing.Music(brain.stage, lambda: False, lambda: brain.away_speaker is not None, opened.append)
+    brain.cfg.raw["screen_recording"]["mac_silent_only"] = True
     brain.recordings = recording.Recorder(brain, mac=True, pin=lambda name: name)
     return brain
 
@@ -766,4 +858,33 @@ OTHER_REQUESTS = (
     "check my Gmail", "paste my absence email", "find duplicate photos", "rewind my screen",
     "highlight the total in this PDF", "review my Word document", "make my usage last until Sunday",
     "open the quick box", "look up Nila Vale in Contacts", "show the File menu",
+    "set this out properly", "turn page 2", "put this table in Excel", "fix the keyboard",
+    "take the noise out of this", "print this twice", "present with me", "record this window with my voice",
+    "find the beach in my Photos app", "do it when the internet is back",
 )
+
+
+def selected_pdf(brain, count=12):
+    """A PDF in the folder in front, instead of the two photos. Only the test worker can touch it."""
+    import test_file_jobs
+
+    jobs = brain.file_jobs
+    path = test_file_jobs.pdf(Path(jobs.in_front.folder()) / "Booklet.pdf", count)
+    test_file_jobs.pick(brain, path, folder=path.parent)
+    jobs.work = test_file_jobs.in_process
+    return path
+
+
+def library_requests(brain):
+    """When a Mac is standing in, and before the library has been allowed."""
+    for words, expected in (
+        ("find the beach in my Photos app", "photo_finder: Download"),
+        ("search my Photos app for the science project", "photo_finder: Download"),
+        ("my pictures of the beach", "photo_finder: Download"),
+        ("show me pictures of Petra", "-> pc (something to show"),
+        ("find the screenshot with the bus times", "screenshots:"),
+    ):
+        got = owner(brain, words)
+        assert got.startswith(expected), (words, got)
+        if brain.actions.awaiting():
+            owner(brain, "no")

@@ -27,6 +27,35 @@ Ask for a finished file and go and do something else. He says when it's ready an
 
 Most take under a minute, and three to six with a look at the web. Settings are under `making:` in `config.yaml`.
 
+## When the internet goes away
+
+Jarvis mentions an outage once. Ask **“What still works?”** for what you can do on this computer. Timers, reminders,
+music files, opening apps, finding files and taking notes can all work here. Dictation needs the local speech model and a
+working microphone. Your other computer and a phone on your home Wi-Fi may still be reachable. If just one site or one
+assistant is down, the usual fallback still applies.
+
+When a request fails because the connection is down, Jarvis offers to keep it. Say **“Do it when the internet is back.”**
+He saves your words and the time on this computer. Only requests you make here by voice or typing can join this list.
+You can also leave it and say “try again” yourself.
+
+He works through the list in order, even after a restart. Questions and answers wait for a good moment here.
+A finished message with a current yes can go while you're away. **“What are you keeping for later?”** reads the list.
+**“Forget that one”** picks the last one he mentioned, or say **“Forget the first one.”** He asks before taking it off.
+You can also delete entries under **Waiting for the internet** on the “What do you know about me?” page.
+
+- Jarvis checks the connection once a minute and every five seconds while waiting. He needs three good checks in a row.
+  He checks for the exact answer Google's or Microsoft's check page gives. A sign-in page doesn't count. The check includes
+  none of your words.
+- Saving a request gives no permission to send, buy, delete or submit. Jarvis reads it back and asks. A yes to a finished
+  WhatsApp or email read back while offline covers only that message and recipient, for up to an hour. He asks again
+  if the time has passed or the words are out of date. A changed draft stays unsent. Check attachments, copies to
+  other people and drafts he couldn't read in full yourself. **“Send it at 6”** still sets a time.
+- If a question has lost its point, like yesterday's “Will it rain tonight?”, he tells you and leaves it out. If he was
+  cut off during an attempt, check what happened before asking again. He won't risk doing it twice.
+
+Use `offline_later.enabled` in `config.yaml` to turn this off. Requests stay in `workspace/.jarvis_offline.json` on the
+computer where you asked. Keep Jarvis running there to hear the answers and any questions.
+
 ## A whole job while you're away
 
 | Say | What happens |

@@ -11,6 +11,7 @@ yes; "show me the email" opens it. With `show=True` (`actions: show_drafts:`) ea
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import shutil
@@ -1451,7 +1452,19 @@ class Outlook:
         """The email that is waiting for "send it", which stays in Drafts until then: who it is to, what it says, and where it is."""
         return self._call(self._put_by)
 
-    def _put_by(self) -> dict:
+    def keep_offline(self) -> dict:
+        return self._call(self._put_by, True)
+
+    @staticmethod
+    def _exact(mail) -> dict:
+        """An offline yes applies only to these addresses and this exact draft. Don't copy the quoted thread."""
+        recipients = [mail.Recipients.Item(i).Address for i in range(1, mail.Recipients.Count + 1)]
+        if not all(recipients) or getattr(mail, "CC", "") or getattr(mail, "BCC", "") or mail.Attachments.Count:
+            raise NotSent("Please check this draft yourself before sending.", again=False)
+        body = (mail.Body or "") + ("\0" + mail.HTMLBody if mail.BodyFormat == 2 else "")
+        return {"addresses": recipients, "body_hash": hashlib.sha256(body.encode()).hexdigest()}
+
+    def _put_by(self, offline=False) -> dict:
         mail = self._still_open() if self._draft is self._shown else self._draft
         if mail is None:
             raise ActionError("That email is no longer there, so nothing is set.")
@@ -1459,10 +1472,15 @@ class Outlook:
         if bad or not mail.Recipients.Count:
             raise ActionError(f"I can't find {' or '.join(bad)}, so nothing is set. What is their address?" if bad else "That email needs someone to send it to first.")
         mail.Save()
+        exact = self._exact(mail) if offline else None
         body = self._own_words(mail.Body or "")
         self._see_changes(mail if mail is self._shown else None)
         self._out = None
         kept = {"kept": [mail.EntryID, mail.Parent.StoreID], "to": mail.To or "", "subject": mail.Subject or "", "all": mail.Body or "", "body": body, "reply_of": list(self._reply_of)}
+        if offline:
+            kept.pop("all")
+            kept.pop("reply_of")
+            kept["exact"] = exact
         self.discard_draft()
         self._shown = self._kept = None
         self._files = []
@@ -1524,6 +1542,11 @@ class Outlook:
 
     def _as_agreed(self, kept: dict):
         mail = self._kept_mail(kept)
+        if "exact" in kept:
+            if (self._resolve(mail) or self._exact(mail) != kept["exact"]
+                    or (mail.To, mail.Subject or "") != (kept["to"], kept["subject"])):
+                raise NotSent("The draft changed. Please check it before sending.", again=False)
+            return mail
         flat = lambda s: " ".join((s or "").split())
         if any(flat(a) != flat(b) for a, b in ((mail.To, kept["to"]), (mail.Subject, kept["subject"]), (mail.Body, kept["all"]))):
             raise NotSent("It has been changed in your Drafts since, so it's yours to look at and send from there.", again=False)

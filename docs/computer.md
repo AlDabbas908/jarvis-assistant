@@ -202,6 +202,28 @@ Say “new line” or “new paragraph” while dictating.
   He refuses likely passwords, card numbers, keys and sign-in codes. The words are data and stay out of the planner. No model sign-in is needed.
   Under `reusable_texts` in `config.yaml`, `enabled` switches this feature on or off and `date_format` defaults to the computer's date style.
 
+### Typed with the wrong keyboard
+
+Highlight the text and say **“Fix the keyboard”** or **“I typed that in the wrong language.”** For example, `اثممخ`
+becomes `hello` and `lvpfh` becomes `مرحبا`. With nothing selected, leave the cursor just after the mistake. He works
+back from the last word over consecutive mistakes on that line. He doesn't monitor your keystrokes. Select the exact
+passage for anything longer, including several paragraphs.
+
+He checks English and Arabic words against fixed key tables on this computer, with no model or internet. He keeps
+recognised words, links, email addresses and numbers. The lists are small, so for an unfamiliar name or a word that
+makes sense both ways he can show both readings and ask. The same Arabic letters can come from different keys.
+For example, `لا` could be `b` or `gh`. In his own typing box he can offer once to read a clear mistake back.
+He never runs the recovered words as a command. Translation, Arabic dictation and your keyboard settings stay as they were.
+
+The app must expose an editable selection or cursor through Windows UI Automation or Mac Accessibility. He checks
+the window, box and text again before one plain-text paste, restores the clipboard and never presses Enter. Formatting
+inside the selection can be lost. He leaves terminals, password boxes and password managers alone. Say **“undo that”**
+within five minutes with the same box still in front and untouched, or use the app's own Undo.
+
+Under `wrong_keyboard` in `config.yaml`, `layout: auto` uses Arabic 101 on Windows (including Jordan and Saudi Arabia)
+and tries Arabic and Arabic PC on a Mac. To choose explicitly, use `windows`, `jordan`, `saudi`, `mac` or `mac_pc`.
+Set `enabled: false` there to switch it off. Turning off `selection` also disables it.
+
 ### What you copied earlier
 
 He remembers what you copy until the end of the day, so you can have something back by what it was:
@@ -308,6 +330,31 @@ Highlight words on a web page and say **“Save this quote for my TOK essay”**
 **“Show my sources for TOK”** puts them on a private card. Say **“drop the last one”** to remove the newest quote in that collection, or click where you want the text in Word, Google Docs or a text editor and say **“put them in my essay”**. He asks before removing anything or pasting. Each quotation gets its citation where available and repeated references are listed once at the end. He leaves highlighted text in the essay alone.
 
 Use a regular browser window whose page and privacy status Jarvis can check. Mail, chats and private windows stay out. The collection stays in the local workspace and is listed under **Essay sources** in “What do you know about me?”. No model writes the reference or sees the quote.
+
+### Setting out a Word essay
+
+> “Set this out properly.” “Set out my physics IA.” “Put in a contents page.” “Give it page numbers.”
+
+Save the latest changes in Word first. Jarvis works on a local `.docx` open in Word or a file you name. By default he puts
+a **new copy beside the original**, with “set out” in its name. For the open document in Word for Windows, say
+**“Set this out properly in place.”** Keep it in front with Track Changes off. One Undo or “put it back” reverses the layout.
+On a Mac he can make the copy. Ask at the unlocked computer.
+
+A full set-out uses Calibri 12, 1½ line spacing and one-inch margins. Jarvis looks at existing styles, size, bold and
+numbering. He lists uncertain lines on a private card and asks once before treating them as headings. Say no to cancel.
+He uses Word heading styles and a contents field, page numbers, hanging indents for references and numbered captions for
+uncaptioned figures and tables. He leaves out the contents page if there are no headings. Ask for just the contents or
+page numbers to leave the rest of the layout alone. If Word hasn't filled in the page numbers in the contents, choose
+**Update Table** in Word.
+
+Say **“Set this out properly, Times 12, double spaced, name in the header”** or **“My school’s rules are Arial 11,
+single spaced, 2.5 cm margins.”** These choices carry over. See or remove them under **School layout rules** in
+“What do you know about me?”. The name comes from `user_real_name` in `config.yaml`. If it's empty, he asks for
+a name for this document only.
+
+Jarvis checks the original text, including numbers, quotations, notes and tracked text, before keeping the result.
+A failed check discards the temporary copy or undoes the live edit. He leaves equations, tables, pictures, revisions and
+comments in place. Formatting runs locally without a model call. Turn it off under `essay` in `config.yaml`.
 
 ### Reading things aloud
 
@@ -751,6 +798,50 @@ one understood all 40 and showed 203 correct and 41 wrong pictures.
 Both exports pair text and images in ONNX Runtime. Jarvis uses TinyCLIP for its smaller download. The comparison is by size and
 licence only. No weights are bundled. Jarvis verifies the two downloaded files against fixed sizes and SHA-256 digests.
 
+### Search the Photos app on a Mac
+
+Say **"Find the beach in my Photos app"** or **"Search my Photos app for the science project"**. Jarvis asks
+before he builds the local index. macOS asks for Photos access the first time he needs it. He uses PhotoKit
+through the PyObjC already on the Mac. The system permission allows reading and writing, but Jarvis only
+requests images and metadata. He never opens the library package or its database. Windows searches Pictures
+and explains that the app search needs a Mac.
+
+- **If you said no**, Jarvis remembers. To allow it later, go to **System Settings → Privacy & Security → Photos**,
+  enable Terminal (or the app macOS named), restart Jarvis and ask again. A limited grant covers only the
+  pictures you shared. To stop using the app in Jarvis, set `pictures.apple_photos` to `false` in config.yaml.
+- A plain **"Find my pictures of the beach"** searches Pictures and, once allowed, Photos together. The answer
+  names the source. Hidden and Recently Deleted items stay out. Live Photos contribute one still. The app
+  search leaves out screenshots. Use the separate visual search in your screenshot folders for those.
+- Jarvis first requests images with network access off. When PhotoKit reports cloud-only pictures, he counts
+  the ones in the date and place range he couldn't check. They might not match. Only a yes lets him fetch
+  those pictures for that search. The full-size still can separately need a download even if a preview is local.
+- Pick **"the second one"**, then say **"Open it in Photos"** or **"Copy that one to my Desktop"**. The first
+  may need permission under **Privacy & Security → Automation** to tell Photos which item to show. The second
+  creates a new numbered file with the current still, including its embedded metadata. No existing file is
+  replaced. JPEG, PNG, HEIC, HEIF, TIFF, AVIF and GIF copies are supported. The Mac's usual Desktop syncing applies.
+- **"Stop the photo search"** interrupts a scan. A later search resumes from the saved batches. The Photos
+  fingerprints and vectors share **What you know about me → Your photo index** with folder results. Confirm
+  **Delete** there to clear both, the model, Jarvis's permission choices and private cards. Your originals,
+  Desktop copies and macOS's own permission setting stay in place.
+
+**Checks on a real Mac**
+
+1. Use a test library containing visible stills, a Live Photo, a hidden and a recently deleted item, a
+   location-tagged photo and some iCloud-only pictures. With Photos access undecided, try a folder search.
+   Only the explicit app request should trigger the macOS Photos dialog.
+2. Deny access and repeat the request. Check the way back and that no further dialog appears. Allow access
+   in Settings, restart and repeat. Check limited access if available.
+3. Check the sources, ranking, date and place filters, "more" and "only from May" in both searches. Confirm
+   one still per Live Photo, no hidden or deleted results, and no private card on a paired phone or while sharing.
+4. Decline the iCloud question and check that no images download. Repeat and accept. Check counts and
+   try a picture with a local preview and a cloud-only original.
+5. Select a result and test both actions, including a Desktop name collision. Hide or remove a test item
+   in Photos between searching and selecting it. Jarvis should decline to open or copy it.
+6. Say **"Stop the photo search"** midway through a large scan. Repeat the search and check that only the
+   missing work resumes. On a laptop unplug the charger, then reconnect it to test pause and resume.
+7. Confirm deletion of **Your photo index**. Check that the library, ordinary pictures and Desktop copies
+   remain intact and the next search asks again. Revoking Photos access in System Settings is separate.
+
 ### Sorting and finding screenshots
 
 Say **“Find the screenshot with the bus times”** or **“do I have a screenshot of the Wi-Fi password?”** The first time, he asks whether he may read the writing in your screenshots. This computer's own text reader does it, old ones and new ones, where they are: nothing is renamed, moved or sent. He starts with the newest and tells you when he has found it. **“Stop reading my screenshots”** ends that and deletes what he had read.
@@ -907,6 +998,49 @@ Exact searches stay local. For “highlight the paragraph about elasticity” or
 to your signed-in ChatGPT or Claude with tools off. He checks each quote on the given page and tells you about any misses.
 For scans he tries Windows OCR, macOS Vision or an installed Tesseract reader. It can miss words or mark a whole line.
 He leaves locked PDFs alone. A copy with marks loses a digital signature. Switch this off with `pdf_marks.enabled`.
+
+### Taking a PDF apart
+
+Select one PDF in its folder or open it on your computer. Jarvis works locally and saves a new file beside the original for
+each part. Existing files keep their names and contents. He tells you what he saved, the page count and the size.
+
+| Say | What you get |
+|---|---|
+| “Take page 3 out of this PDF” | He asks which you mean. Say “keep” for just page 3 or “leave out” for everything except page 3. |
+| “Give me page 3” or “leave out page 3” | A copy with the pages you asked for. |
+| “Just pages 4 to 7”, “the last page” or “odd pages” | One PDF with those pages. He counts from 1 at the front, even when printed page numbers differ. |
+| “Split this every 10 pages” | A PDF for each group, including the shorter last part. |
+| “Turn page 2” | A quarter turn clockwise. “Turn page 2 left” and “turn page 2 upside down” work too. |
+| “Put page 5 first” | Page 5 followed by the others in their original order. |
+| “Put a password on it” | A copy protected with AES-256. Type the new password twice in the private box on the computer. |
+| “Take the password off” | An unlocked copy, only with the current password you type. Use that copy for further edits. |
+
+**Keep the password somewhere safe.** Jarvis can't recover it. Never say it or put it in a message. Say “yes” to open
+the masked password box on the unlocked computer. The password stays inside the local file worker. No account or network
+connection is needed for the edit.
+
+A new copy loses a digital signature. Jarvis warns you before making it. Bookmarks, links and editable form fields
+are carried over where the PDF library supports them. Check important forms before using a copy. “Undo that” moves the
+new copies out of the way. Switch these jobs off with `pdf_pages: false` under `file_jobs` in `config.yaml`.
+
+### Cleaning a recording
+
+Select a sound or video file in its folder, or open it and ask “Take the noise out of this” or “Make my voice louder in this recording”.
+You can also say “Remove the hum from seminar.wav”, “Clean up my newest recording” or “Cut out the silences”. For a long recording,
+watch the progress on the helpers display or say “stop the edit”. The original stays where it is. Each attempt makes a separate copy
+beside it, such as `seminar (less noise).wav`. Only a finished copy gets its name.
+
+Jarvis measures hiss, 50 or 60 Hz hum, levels and clipped peaks. He starts gently to avoid a watery voice. He offers up to ten seconds
+from a noisy stretch of the original, then the copy, on this computer. Say “yes” to listen. If you missed the offer, say “compare the
+recording”. Try “more”, “less”, “leave the breaths in” or “only the first minute” straight afterwards. He goes back to the original each
+time. “Only the first minute” keeps the rest of the recording.
+
+- He saves mono or stereo audio as WAV. If one side is empty he puts the good side on both. He copies the compressed picture into
+  MP4 or MKV and changes only the sound. Silence cuts are for audio files because cutting the soundtrack alone would lose sync.
+- He can't restore clipped peaks or isolate one person from music or another speaker. Raising the level can raise those sounds too.
+- This works on saved files. “Turn the noise down” lowers the volume. Microphone settings, Discord calls, transcripts and captions
+  are separate. The filters run locally through PyAV with no extra model or download. To switch this off, set `enabled` to `false`
+  under `clean_recording` in `config.yaml`.
 
 ### Moving, copying and sorting files
 
@@ -1256,6 +1390,60 @@ Show hidden rows and clear filters before moving rows. He leaves comments and ha
 add a column, total or filter to a structured Excel table. He checks totals after recalculation and rolls back an
 unexpected change. Removing duplicates can change a formula total, and filtering can change a SUBTOTAL. A typed total
 stays as written. Turn off `actions.spreadsheet` in config.yaml to disable these requests.
+
+## Put a table from a picture in Excel
+
+Select a photo or PDF in its folder, show the table on screen, or include a still photo with your request on your paired phone.
+Say “Put this table in Excel” or “Make this table a spreadsheet”. To read the screen even with a file selected, say
+“Put the table on my screen in Excel”. Jarvis makes a new Table.xlsx in Documents → Made for you (or your `making.folder`).
+“Save this table as CSV” makes a separate file. Existing files stay untouched.
+
+Jarvis reads selectable PDF text and drawn lines directly. For scans and pictures he uses the computer's Windows or Mac
+text reader. No picture or cell goes to a model. Keep the language of the picture installed on the computer.
+He straightens tilted photos, uses the positions of the words when there are no borders, and reads Arabic tables
+from right to left. For one table across pages, select the pages in order. Repeating the column headings helps.
+If he finds two tables, say “the first one” or “the second one” when he asks.
+
+Yellow cells need checking. Unreadable cells stay blank. Jarvis checks printed totals against the readings and gives
+the cell addresses of any that don't add up. He keeps long identifiers and phone numbers as text. An ambiguous
+date or decimal stays as written unless the rest of the table settles it. Review the result against the original,
+especially for faint lines, handwriting or strong perspective. CSV cannot keep colours, merged headings or Excel
+cell types. Text that could run as a formula gets a protective apostrophe in CSV.
+
+For an open workbook say “Put this table in Excel at the active cell”. Bring Windows desktop Excel to the front
+when asked. Select the first cell on a writable sheet with AutoSave off. Jarvis tells you the range and waits
+for your yes. He only fills visible blank cells with General format and no fill, up to 5,000 cells. He leaves
+saving to you. Say “undo that” on the same sheet before making other edits. The undo copy lasts for this session.
+
+Switch this off under `table_from_picture` in `config.yaml`. The file reader accepts up to 20 pages per PDF and
+50 MB per file. Ask for lab readings, bank statements and bills as usual.
+
+## Printing files and web pages
+
+> “Print this.” “Print this twice, double-sided.” “Print pages 2 to 5 in black and white.” “Print my chemistry IA.”
+
+Open a saved file, select it in Explorer or Finder, or name it. If several files match, say their number when Jarvis asks.
+“Print this web page” makes a clean PDF from the text the browser can read, without visiting the site again. Save a PDF
+yourself if you need the original page layout, pictures or a page he can't read in full.
+
+- Ask for “three copies”, “double-sided, short edge” (long edge by default), “landscape”, “two to a sheet” or “on Study Laser”.
+  Jarvis checks the printer's reported status and settings first. He stops if he can't verify a requested option or page range.
+  Copies start on separate sheets. “Print this twice, double-sided” uses six sheets for a five-page file.
+- He tells you the printer, sheets and copies. Over ten sheets, an unfamiliar printer or something that looks private on
+  a possibly shared printer requires a yes. Under `printing` in `config.yaml`, list exact names in `home` for your own
+  printers and `shared` for shared ones. He treats even the default as possibly shared unless you list it at home.
+  The privacy check uses names and readable text. It can miss sensitive material, especially in scans or photos.
+- Ask at the unlocked computer. He uses a snapshot of the saved file, checks it again before submission and never retries
+  a missing receipt. To prevent repeats, he blocks the same content and settings for two minutes, even if you change
+  printers. After a missing receipt, check the queue before asking again. A receipt confirms acceptance. He checks briefly for
+  problems like running out of paper. Say **“cancel that”** right away or **“cancel my print job”** to stop only his last
+  job if it's still in the queue. He can't take back sheets that already came out.
+- PDFs and pictures use the built-in file converters. For Word, Excel or PowerPoint you need the corresponding app
+  (on Mac, Pages, Numbers or Keynote can also export a PDF). Text files and web pages use Chrome or Edge.
+  Windows draws the PDF into one print job. Mac uses the system print queue. Virtual printers are never picked automatically.
+  Name Microsoft Print to PDF on Windows to save a new PDF in Downloads. Interactive destinations like Fax and OneNote
+  need their own app. Jarvis keeps the duplicate check and last job ID in memory only. Your system's queue may keep jobs.
+- “Print my paper” still prints [your newspaper](day.md#your-newspaper). “My printer won't work” starts troubleshooting.
 
 ## The same thing for less
 
@@ -1615,6 +1803,31 @@ under `replays:` in config.yaml, or select the file: he asks before he sends pic
 
 What he put in is kept in `workspace/.jarvis_mods.json`, and the copies of your saves (the first and the four newest of each game) in `workspace/mods`. `mods: enabled: false` in `config.yaml` turns it off.
 
+### Screen recordings on a Mac
+
+Say "record this window with my voice", "record just this part of the screen" or "record my screen for a minute".
+Bring the window to the front first. Jarvis sticks to that window even if you cover it. For an area, drag on the main
+screen or press Esc to cancel. A whole-screen take uses the main screen. He says what he'll record, then counts down.
+The red sign shows the time and sound choice. Click Stop or say "stop recording". You can also say "pause", "carry on"
+and "how long have you been recording?" The limit is two hours including pauses unless you ask for longer.
+
+Recordings start silent. Ask for "with my voice" to use the microphone Jarvis already listens to. On macOS 13 or later,
+try "record my screen with Mac sound" or "record this window with my voice and Mac sound". Mac sound can include other
+apps and calls. Get everyone's permission first. Protected content may be blank or silent. A muted microphone or missing
+permission stops a requested voice take. In System Settings under Privacy & Security, check Accessibility, Screen Recording
+(or Screen & System Audio Recording) and Microphone for Terminal. Restart Terminal after changes. Jarvis.app needs none of
+these for recording. Python loads Apple’s recording frameworks through the existing PyObjC installation.
+
+Keep private information out of view. Jarvis leaves out his own windows and Notification Center where macOS allows it,
+and stops on recognised password prompts, a lost Stop sign, lock, sleep or low disk space. He can't recognise every
+password page or third-party banner. Only ask at this Mac. Disable starts with `screen_recording.enabled` in `config.yaml`.
+
+The MP4 goes to Movies. Say "show me" after saving or "cut the first ten seconds" for an edited copy. He asks before
+sharing or moving the recording to Trash. If Jarvis crashes, look in Movies for the last complete fragments of the
+recording. A crash before the first fragment is written may leave nothing playable.
+
+"What song is this?" works any time, for Spotify, YouTube in a browser and most other players on the PC.
+
 ## Making a game run smoother
 
 Say **"make this game run smoother"** while you play, somewhere busy. Jarvis watches 20 seconds of it, says how many frames a second it
@@ -1675,8 +1888,6 @@ red sign. Ten minutes is the limit, including pauses. A covered window keeps rec
 locking the PC or focusing a recognised password field stops it. Only ask at the PC, and keep private details out of
 view. The MP4 goes to Videos. Try "show me", "send that to Omar on WhatsApp" or "delete that recording". He asks
 before sharing or recycling it. On Discord you press Enter. "Undo that" restores it from the Recycle Bin.
-
-"What song is this?" works any time, for Spotify, YouTube in a browser and most other players on the PC.
 
 ## A line you missed
 

@@ -93,6 +93,8 @@ def test_tracked_copy_round_trip_and_undo(tmp_path):
     with ZipFile(copy) as a, ZipFile(src) as b:
         assert all(a.read(n) == b.read(n) for n in b.namelist() if n != "word/document.xml")
     file.change(Change(1, "New.", resolve=True))
+    with ZipFile(copy) as reviewed:
+        assert reviewed.namelist().count(_EXTENDED) == 1
     assert File(copy).comments[1].resolved
     assert len(Document(copy).comments) == 2
     file.undo(1)

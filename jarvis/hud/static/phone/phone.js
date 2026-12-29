@@ -100,6 +100,22 @@ async function ask(body, by, two = false, question = now.question || "") {  // t
 }
 
 /* What was said while this page was away or shut. */
+let timeShown;
+$("talk-time").addEventListener("click", async () => {
+  const button = $("talk-time"), wait = patience(LOOKING);
+  try {
+    const got = await call("/api/state?clock=1", undefined, { signal: wait.signal });
+    if (!got.ok) throw new Error(got.status);
+    const t = await got.json();
+    if (!t.elapsed) { button.hidden = true; return; }
+    button.textContent = `${t.elapsed} elapsed · ${t.left} left`;
+  } catch { button.textContent = "Clock unavailable"; }
+  finally {
+    wait.over(); clearTimeout(timeShown);
+    timeShown = setTimeout(() => { button.textContent = "Presentation time"; }, 4000);
+  }
+});
+
 async function look() {
   if (document.hidden || !kept.key || $("talk").hidden) return;
   const wait = patience(LOOKING);
@@ -115,12 +131,13 @@ async function look() {
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
+    $("talk-time").hidden = !s.presenting;
     now.seen = s.n; now.hears = s.hears; $("camera").hidden = !s.photos; $("pencil").hidden = !s.sketches; pad.offer(s.signs); vision.offer(s.sees); scan.offer(s.scans); $("remote-go").hidden = !s.remote; now.voice = s.voice; now.alerts = s.alerts || ""; alerts.offer(); press.asked(s.button); car.offer(s.car); watch.offer(s.watch); setup.offer(s.setup); places.offer(s.setup?.forPlace);
     document.body.dataset.character = s.character; him.own = s.own || null;
     if (him.own) { him.its = Own.tint(him.own.colour); document.body.style.setProperty("--made", `rgb(${him.its[1]})`); }
     if (now.state === "lost") show("ready");
     awake.offer();
-    if (!s.busy) outbox.next();
+    if (!s.busy && !s.presenting) outbox.next();
   } catch { if (now.state === "ready") show("lost"); } finally { wait.over(); }
 }
 setInterval(() => { if (["ready", "lost"].includes(now.state)) look(); }, 8000);

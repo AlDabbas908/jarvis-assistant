@@ -36,6 +36,11 @@ _ASKED = re.compile(r"(?:did you (?:just )?(?:crash|restart|die|stop working|shu
 _all: list[Doing] = []
 
 
+def may_send(text: str) -> bool:
+    """Even a partly completed request like this mustn't be repeated blindly."""
+    return bool(_SENDS.search(text))
+
+
 class Doing:
     def __init__(self, path: Path | None, fell_file: Path | None = None, now=time.time):
         """path: None keeps nothing. fell_file: where the supervisor says that he stopped by himself."""
@@ -110,7 +115,7 @@ class Doing:
     def begin(self, text: str, source: str, *, private: bool = False, sending: bool = False):
         """He starts on a request. private: its words aren't kept. sending: it may be the yes that sends something."""
         with self._lock:
-            self._now = {"text": "" if private else without_secrets(text)[:400], "source": source, "sending": sending, "sends": bool(_SENDS.search(text))}
+            self._now = {"text": "" if private else without_secrets(text)[:400], "source": source, "sending": sending, "sends": may_send(text)}
             self._write()
 
     def end(self):

@@ -2,8 +2,8 @@
 
 It runs as a program of its own, so that a damaged file can't take Jarvis down with it, and because the PDF library
 mustn't be used from two threads at once:
-    python -m jarvis.file_work   with {"job": "join", "shrink" or "edit", ...} on its input, and the outcome as JSON on its output
-It only ever writes the new file it is told to. What it was given is only read.
+    python -m jarvis.file_work   with {"job": "join", "shrink", "pages" or "edit", ...} on its input, and the outcome as JSON on its output
+It only writes new files. What it was given is only read.
 """
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from pathlib import Path
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
 WORD = {".doc", ".docx", ".docm", ".odt", ".rtf"}
+SHEETS = {".xls", ".xlsx", ".xlsm", ".xlsb", ".ods"}
 SLIDES = {".ppt", ".pptx", ".pptm", ".ppsx", ".odp"}
 VIDEOS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".wmv"}
 ZIPPED = {".docx", ".docm", ".pptx", ".pptm", ".ppsx", ".xlsx", ".xlsm"}  # these are zip files with the pictures inside
@@ -323,7 +324,7 @@ def office_pdf(src: Path, dst: Path, slides: bool):
     else:
         raise CantDo("I can only turn Word documents into PDFs on Windows or a Mac")
     if not dst.is_file():
-        raise CantDo(f"{'PowerPoint' if slides else 'Word'} didn't make a PDF of {src.name}")
+        raise CantDo(f"I couldn't make a PDF of {src.name}. It may be protected")
 
 
 def _windows_office(src: Path, dst: Path, slides: bool):
@@ -332,18 +333,21 @@ def _windows_office(src: Path, dst: Path, slides: bool):
     import pythoncom
     import pywintypes
     import win32com.client
+    import win32process
 
-    name = "PowerPoint" if slides else "Word"
-    exe = "powerpnt.exe" if slides else "winword.exe"
+    excel = src.suffix.lower() in SHEETS
+    name = "Excel" if excel else "PowerPoint" if slides else "Word"
+    exe = "excel.exe" if excel else "powerpnt.exe" if slides else "winword.exe"
     running = lambda: {p.pid for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == exe}
     before, late = running(), threading.Event()
+    own = None
 
     def give_up():
         """It is asking something nobody can see. Only the one started here is ended."""
         late.set()
-        for pid in running() - before:
+        if own is not None:  # another process that appeared meanwhile may be the user's
             try:
-                psutil.Process(pid).kill()
+                own.kill()
             except psutil.Error:
                 pass
     pythoncom.CoInitialize()
@@ -353,8 +357,21 @@ def _windows_office(src: Path, dst: Path, slides: bool):
     watch.start()
     try:
         app = win32com.client.DispatchEx(f"{name}.Application")
+        try:
+            _, pid = win32process.GetWindowThreadProcessId(app.HWND)
+            if pid in running() - before:
+                own = psutil.Process(pid)
+        except (pywintypes.error, pywintypes.com_error, AttributeError, psutil.Error):
+            pass  # in doubt, never close a process by its name
         app.AutomationSecurity = 3  # its macros don't run
-        if slides:
+        if excel:
+            app.DisplayAlerts = app.EnableEvents = False
+            doc = app.Workbooks.Open(str(src), UpdateLinks=0, ReadOnly=True, Password="x", IgnoreReadOnlyRecommended=True, AddToMru=False)
+            try:
+                doc.ExportAsFixedFormat(0, str(dst))
+            finally:
+                doc.Close(False)
+        elif slides:
             app.DisplayAlerts = 1
             doc = app.Presentations.Open(f"{src}::x::", True, False, False)  # a made-up password, so that a file with one fails instead of asking
             try:
@@ -387,15 +404,25 @@ def _mac_office(src: Path, dst: Path, slides: bool):
     from .mac import osa
 
     theirs, own = ("Microsoft PowerPoint", "Keynote") if slides else ("Microsoft Word", "Pages")
+    excel = src.suffix.lower() in SHEETS
+    if excel:
+        theirs, own = "Microsoft Excel", "Numbers"
     have = next((a for a in (theirs, own) if any(Path(p, f"{a}.app").exists() for p in ("/Applications", str(Path.home() / "Applications")))), None)
     if not have:
         raise CantDo(f"I need {theirs} or {own} on this Mac to turn {src.name} into a PDF")
     if have == own:
-        do = "set d to open (POSIX file (item 1 of argv))\nexport d to (POSIX file (item 2 of argv)) as PDF\nclose d saving no"
+        opened = "set d to open (POSIX file (item 1 of argv))"
+        export = "export d to (POSIX file (item 2 of argv)) as PDF"
+    elif excel:
+        opened = "set d to open workbook workbook file name (item 1 of argv) update links 0 read only true"
+        export = "save workbook as d filename (item 2 of argv) file format PDF file format"
     elif slides:
-        do = "open (POSIX file (item 1 of argv))\nset d to active presentation\nsave d in (POSIX file (item 2 of argv)) as save as PDF\nclose d saving no"
+        opened = "open (POSIX file (item 1 of argv))\nset d to active presentation"
+        export = "save d in (POSIX file (item 2 of argv)) as save as PDF"
     else:
-        do = "open (POSIX file (item 1 of argv))\nset d to active document\nsave as d file name (item 2 of argv) file format format PDF\nclose d saving no"
+        opened = "open (POSIX file (item 1 of argv))\nset d to active document"
+        export = "save as d file name (item 2 of argv) file format format PDF"
+    do = f"{opened}\ntry\n{export}\non error msg number n\nclose d saving no\nerror msg number n\nend try\nclose d saving no"
     try:
         with tempfile.TemporaryDirectory() as folder:  # a copy, so the one the user may have open isn't the one closed
             copy = Path(folder) / f"jarvis {time.time_ns()}{src.suffix}"
@@ -421,11 +448,20 @@ def edit(asked, dst, progress):
     from .media_edits import MOVIES, check_size, checked, ending
 
     paths = [Path(p) for p in asked["files"]]
-    ops = checked(asked["edits"])
-    if ending(paths, ops) != dst.suffix.lower():
-        raise CantDo("That file ending doesn't match the edit")
-    check_size(paths)
     try:
+        if asked.get("job") in ("clean", "compare"):
+            from . import clean_recording, clean_sound
+
+            if asked["job"] == "compare":
+                return clean_sound.preview(paths, asked["times"], dst)
+            options = asked["cleanup"]
+            if len(paths) != 1 or clean_recording.check(paths[0], options) != dst.suffix:
+                raise CantDo("I need one sound or video file.")
+            return clean_sound.clean(paths[0], dst, options, progress)
+        ops = checked(asked["edits"])
+        if ending(paths, ops) != dst.suffix.lower():
+            raise CantDo("That file ending doesn't match the edit")
+        check_size(paths)
         from . import media_photo
 
         progress("Reading the original")
@@ -444,27 +480,16 @@ def edit(asked, dst, progress):
         raise CantDo("I couldn't read or save that file. It may be damaged or have the wrong file ending") from e
 
 
-def main():
-    asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    if asked["job"] == "pdf":
-        from .pdf_work import work
-
-        sys.stdout.buffer.write(json.dumps(work(asked)).encode())
-        return
-    dst = Path(asked["to"])
-    part, last = None, 0.0
-
-    def progress(detail, fraction=None):
-        nonlocal last
-        if asked.get("watch") and (fraction is None or time.monotonic() - last >= .25):
-            last = time.monotonic()
-            sys.stdout.buffer.write(json.dumps({"progress": fraction, "detail": detail}).encode() + b"\n")
-            sys.stdout.flush()
-
+def _single(asked, progress):
+    dst, part = Path(asked["to"]), None
     try:
         with tempfile.NamedTemporaryFile(dir=dst.parent, prefix=".jarvis-", suffix=dst.suffix, delete=False) as f:
             part = Path(f.name)
-        if asked["job"] == "edit":
+        if asked["job"] == "for_print":
+            from .print_pages import for_print
+
+            done = for_print(Path(asked["files"][0]), part, asked["first"], asked["last"])
+        elif asked["job"] in ("edit", "clean", "compare"):
             done = edit(asked, part, progress)
         elif asked["job"] == "join":
             done = join([Path(p) for p in asked["files"]], part)
@@ -474,17 +499,43 @@ def main():
                 done["same"] = True
         if not done.get("same"):
             publish(part, dst)
+        return done
+    finally:
+        if part:
+            part.unlink(missing_ok=True)
+
+
+def main():
+    asked = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    if asked["job"] == "pdf":
+        from .pdf_work import work
+
+        sys.stdout.buffer.write(json.dumps(work(asked)).encode())
+        return
+    last = 0.0
+
+    def progress(detail, fraction=None):
+        nonlocal last
+        if asked.get("watch") and (fraction is None or time.monotonic() - last >= .25):
+            last = time.monotonic()
+            sys.stdout.buffer.write(json.dumps({"progress": fraction, "detail": detail}).encode() + b"\n")
+            sys.stdout.flush()
+
+    try:
+        if asked["job"] == "pages":
+            from .pdf_pages import make
+
+            done = make(Path(asked["files"][0]), asked["change"], asked.get("agreed", False))
+        else:
+            done = _single(asked, progress)
     except CantDo as e:
         done = {"error": str(e)}
     except PermissionError:
-        done = {"error": f"I'm not allowed to save anything in {dst.parent.name}"}
+        done = {"error": f"I'm not allowed to save anything in {Path(asked['to']).parent.name}"}
     except OSError as e:
         done = {"error": "The disk is full" if e.errno == 28 else f"I couldn't read or save the file: {e.strerror or e}"}
     except MemoryError:
         done = {"error": "It's too big for me to work on"}
-    finally:
-        if part:
-            part.unlink(missing_ok=True)
     sys.stdout.flush()  # what was printed on the way comes first: the outcome is the last line
     sys.stdout.buffer.write(b"\n" + json.dumps(done).encode("utf-8"))
 

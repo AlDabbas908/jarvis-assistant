@@ -10,7 +10,7 @@ _STATUS = re.compile(r"what (?:are you|are your helpers) (?:working on|doing in 
 _DISPLAY = re.compile(r"(show|hide)(?: me)? (?:(?:the|your|my) )?(?:helpers|background jobs|threads)|hide them")
 _KINDS = {"research": "research", "legion": "legion", "skill": "skill", "plugin": "plugin", "edit": "edit", "video": "edit", "photo": "edit",
           "lesson": "lesson", "lesson notes": "lesson", "page": "page", "storage": "storage", "preview": "preview", "vault": "vault", "design": "design", "tool": "tool", "deal": "deal"}
-_STOP = re.compile(rf"(?:stop|cancel) (?:the |that |this )?(?:({'|'.join(_KINDS)}) (?:one|helper)|(?:photo |video )?(edit))")
+_STOP = re.compile(rf"(?:stop|cancel) (?:the |that |this )?(?:({'|'.join(_KINDS)}) (?:one|helper)|(?:photo |video |recording |audio )?(edit))")
 _TIME = re.compile(r"how (?:long(?:er)? (?:will|should) (?:it|that|this) take|much longer(?: will (?:it|that) take)?)")
 
 

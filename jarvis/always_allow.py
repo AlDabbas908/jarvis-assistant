@@ -297,6 +297,8 @@ class AlwaysAllow:
         """Whether this one thing may be done unasked, now. detail: what would happen, whole: to whom, and every word of a message.
         words: the user's own request, never a model's version of it. May take a few seconds, as a model is asked."""
         words = [words] if isinstance(words, str) else list(words)
+        if self.brain.on_schedule and self.brain.actions.last_moment.source == "offline":
+            return False
         if not self.on or kind not in KINDS or not detail.strip() or not any(w.strip() for w in words) or self.ask is None:
             return False
         step = json.dumps(f"[{kind}] {detail}", ensure_ascii=False)
@@ -320,6 +322,8 @@ class AlwaysAllow:
     def _may(self, p) -> bool:
         """Whether the question `p` is to be answered for the user."""
         source = self.brain.actions.last_moment.source
+        if source == "offline" or p.sending and getattr(getattr(self.brain, "services", None), "offline_since", 0):
+            return False  # offline work always needs the user's own yes
         if not self.on or p.allow not in KINDS or getattr(p, "themselves", False) or not self.request or self.redoing or source == "computer" or self.brain.perhaps_not_me:
             return False  # the other computer has a user of its own to ask, and what may have been said to someone else is no order
         if p.plain and self.exact and p.allow != "screen":

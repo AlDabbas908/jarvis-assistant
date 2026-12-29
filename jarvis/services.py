@@ -191,6 +191,8 @@ class Services:
         self.answered = ""  # which one gave the last answer
         self.trouble: dict[str, tuple[str, float]] = {}  # service -> (what is wrong with it, since when), until it answers again
         self.offline_since = 0.0  # when the internet was found to be gone, 0 while it is there
+        self.watching = False  # while Recovery verifies a return, one quick connection can't clear an outage
+        self.check_connection = lambda: online.reachable()
         self.on_offline = lambda: None  # called when that is found out
         self.rules = lambda: ""  # what the user has corrected, for the front of each prompt (corrections.py). Set by Brain
         self.taste = lambda: ""  # how the user likes things written (taste.py), for the prompts of the routes in `writes`. Set by Brain
@@ -350,12 +352,13 @@ class Services:
 
     def still_offline(self) -> bool:
         """Whether there is no internet, looked at again if there was none before. False costs nothing."""
-        if self.offline_since and online.reachable():
+        if self.offline_since and not self.watching and self.check_connection():
             self.offline_since = 0.0
         return bool(self.offline_since)
 
     def _worked(self, service: str):
-        self.offline_since = 0.0
+        if not self.watching:
+            self.offline_since = 0.0
         self.trouble.pop(service, None)
         self._resting.pop((service, ""), None)
 

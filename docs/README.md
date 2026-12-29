@@ -75,7 +75,7 @@ Quizzes, lesson notes, answers from your own notes, and coursework.
 - [Your IAs](school.md#your-ias)
 - [Practising a presentation](school.md#practising-a-presentation)
 - [Mind maps](school.md#mind-maps)
-- [Presenting with PowerPoint](school.md#presenting-with-powerpoint)
+- [Presenting with PowerPoint or Keynote](school.md#presenting-with-powerpoint-or-keynote)
 - [Practising a language](school.md#practising-a-language)
 - [Marking a past paper](school.md#marking-a-past-paper)
 - [Planning your exam season](school.md#planning-your-exam-season)
@@ -86,6 +86,8 @@ What he can do on your computer, and how to teach him more.
 
 - [Doing things on your PC and in Outlook](computer.md#doing-things-on-your-pc-and-in-outlook)
 - [Talk to a spreadsheet](computer.md#talk-to-a-spreadsheet)
+- [Put a table from a picture in Excel](computer.md#put-a-table-from-a-picture-in-excel)
+- [Printing files and web pages](computer.md#printing-files-and-web-pages)
 - [The same thing for less](computer.md#the-same-thing-for-less)
 - [Setting up your PC](computer.md#setting-up-your-pc)
 - [New playlists](computer.md#new-playlists)
@@ -161,6 +163,7 @@ Talking to him when you're out, and one Jarvis on two computers.
 Whole jobs he works through by himself, some of them while you are away.
 
 - [Work he does for you](jobs.md#work-he-does-for-you)
+- [When the internet goes away](jobs.md#when-the-internet-goes-away)
 - [A whole job while you're away](jobs.md#a-whole-job-while-youre-away)
 - [The Iron Legion](jobs.md#the-iron-legion)
 - [Mission mode](jobs.md#mission-mode)

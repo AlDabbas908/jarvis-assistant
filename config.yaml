@@ -289,6 +289,11 @@ word_edit:
 selection:
   enabled: true
 
+# "Fix the keyboard" swaps English and Arabic keys locally. Needs selection above.
+wrong_keyboard:
+  enabled: true
+  layout: auto            # Windows Arabic 101 (jordan, saudi). On a Mac try both, or choose mac or mac_pc.
+
 # "Finish this": the rest of a message, a form, slides or a Word document you left half done. He looks at what is in front when you ask, and
 # it goes to Claude or ChatGPT with what is around it. He only adds, never sends or submits, and slides and documents are finished in a copy.
 finish_this:
@@ -501,10 +506,18 @@ backups:
   remind_days: 7
   limit_gb: 10            # in all, with the older copies
 
+# "Print this twice, double-sided". Use exact printer names. Private documents need a yes on any printer
+# outside home, including the usual one. A printer listed as shared still needs that check at home.
+printing:
+  enabled: true
+  home: []
+  shared: []
+
 # Jobs on your files, by voice: select some in their folder and say "turn these into one PDF", "make this small enough to email" or
 # "rename these to Petra trip". What he makes is a new file beside yours. "Undo that" gives renamed files their old names back.
 file_jobs:
   enabled: true
+  pdf_pages: true        # split, extract, reorder, rotate and password-protect new copies locally
 
 # "Sign this PDF": the signature you drew once on your phone's or iPad's page, put on a copy beside the original. You see the page and say
 # yes first, every time. "Delete my signature" removes the saved drawing after confirmation. Existing signed PDFs keep their ink.
@@ -525,6 +538,11 @@ video_captions:
 
 # "Highlight inflation in this PDF". Marks go in a copy. Only a request by meaning needs a model to read the pages.
 pdf_marks:
+  enabled: true
+
+# Clean a copy of a saved recording with the local FFmpeg filters. Needs file_jobs.
+# "Take the noise out of this", "make my voice louder in this recording", "cut out the silences".
+clean_recording:
   enabled: true
 
 # Moving, copying, zipping and deleting files, making folders and organising a desktop, by voice, with no window and no mouse: "move
@@ -703,6 +721,7 @@ pictures:
   enabled: true
   model: sonnet           # finds the videos
   local_search: true      # "Find my pictures of the science project". Asks before indexing Pictures.
+  apple_photos: true      # Mac only. "Find the beach in my Photos app" asks first. iCloud needs another yes.
   visual_screenshots: true  # "Screenshots of the red car". Separate permission, independent of reading text.
 
 # Questions about the video in front of you: "where does he explain torque?" goes to that moment, "sum this video up", "does she mention
@@ -939,10 +958,12 @@ reels:
 missed_lines:
   enabled: true           # false = no such thing. true only means you can turn it on
 
-# "Record my screen for a minute" at the computer starts a countdown. Stop with the red sign or "stop recording".
-# On macOS 14.2 or later he checks for real playback first. Only the main display, silent, saved in Movies.
+# "Record this window with my voice", "record just this part of the screen" (Mac), "stop recording".
+# Silent unless asked for the microphone or Mac sound (macOS 13+). The red Stop sign must stay visible.
+# Movies on Mac (two hours unless you specify longer), Videos on Windows (up to ten minutes).
 screen_recording:
   enabled: true           # allow explicit requests only. Does not start a recording
+  mac_silent_only: false  # true uses the main-display MOV recorder with a separate audio check on macOS 14.2+
 
 # "Keep my screen" starts rewind. "Show me my screen ten minutes ago", "what was that number I saw earlier?"
 # and "search my screen rewind for meadow" work locally. Say "stop keeping my screen" to clear it and stop.
@@ -1025,6 +1046,12 @@ debate:
   verdict:                # who judges your arguments at the end
     effort: medium
     claude: {model: opus, effort: medium}
+
+# Live slides in PowerPoint (Windows or Mac) or Keynote (Mac). "Get ready to present" checks access before the talk.
+# Requires actions and screen_share. Only local slide commands are heard. No transcript or slide index is saved.
+live_show:
+  enabled: true
+  minutes: 5              # "present with me for ten minutes" overrides this once
 
 # Practising a talk: "help me practise my physics presentation, it has to be 5 minutes". He listens in silence until "Hey Jarvis, I'm done", then
 # says how long it was, how fast and how many umms, what to change, and asks what a teacher would ask. He listens the way he does to a lesson,
@@ -1186,6 +1213,12 @@ one_jobs:
 # message must be about ("when Omar says he's coming"), Claude or ChatGPT is shown it to tell. He still asks before sending. Uses one_jobs:, so
 # it is off when that is. "What are you waiting for?", "cancel that". Kept in the workspace folder.
 reactions:
+  enabled: true
+
+# "What still works?", "do it when the internet is back", "what are you keeping for later?" and "forget that one".
+# Kept on this computer only. Checks connectivity once a minute and waits for three good checks after an outage.
+# A yes to a finished message lasts at most an hour. Timed sends still use send_later below.
+offline_later:
   enabled: true
 
 # Messages that go later: "message Omar on WhatsApp tomorrow at 9 that ...", or "send it at 6" once one is read back. He reads
@@ -1374,6 +1407,11 @@ bills:
 run_out:
   enabled: true
 
+# "Set this out properly" makes a copy of a saved Word document. School rules override Calibri 12, 1.5 spacing and one-inch margins.
+# A requested header name comes only from user_real_name above.
+essay:
+  enabled: true
+
 # References: "cite this page", "now in APA", "use Harvard for my citations". Loads the page in your browser once more for its author and
 # date, and puts the reference on your clipboard. No ChatGPT or Claude call. What a page doesn't say is left out, never made up.
 citations:
@@ -1464,6 +1502,10 @@ legion:
   per_day: 4              # after this many trips he asks before sending them again. He also asks once 75% of the plan is used
   head: {claude: {model: opus, effort: low}, model: gpt-6.2-sol, effort: low, prefer: claude}  # splits the job, and joins what they bring back
 
+# "Put this table in Excel" from selected pictures or PDFs, a phone photo or the screen. Local only.
+# New files go in making.folder below. The open workbook option needs Windows desktop Excel.
+table_from_picture:
+  enabled: true
 # Finished files: "make me slides about the water cycle", "compare three tumble dryers and write it up", "go through these invoices and
 # put them in a spreadsheet", "turn my biology notes folder into a study guide". A Word document, slides or a spreadsheet, made in the
 # background. He looks up what he needs, reads what you give him, reads his work over, and tells you what to check. Then "open it",

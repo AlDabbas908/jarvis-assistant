@@ -9,7 +9,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import media_words, u2net
+from . import clean_recording, media_words, u2net
+from .conversation import unkept
 from .actions.pc import ActionError
 from .file_work import CantDo, publish
 from .mac import IS_MAC
@@ -60,6 +61,7 @@ class MediaJobs:
         self.owner, self.now = owner, owner.now
         self.model = Path("voices") / u2net.NAME
         self.preview = None
+        self.cleanup = clean_recording.Cleanup(self)
         self.jobs = []
         self.on_jobs = lambda: None
         self._lock = threading.RLock()
@@ -127,6 +129,17 @@ class MediaJobs:
         except OSError as e:
             raise ActionError("I couldn't read that file in its folder.") from e
 
+    def cut_recording(self, video, words):
+        """Only the recent take, regardless of what's now selected in Finder."""
+        try:
+            ops = checked(words)
+            if set(ops) != {"cut"}:
+                raise ActionError("Give me the length to cut from the start.")
+            video.check()
+            return self._prepare([video.path], words, ops, self.brain.actions)
+        except CantDo as e:
+            raise ActionError(str(e)) from e
+
     def requested(self, group):
         """An error or refusal mustn't make 'send it' refer to an older result."""
         return bool(self.jobs and self.jobs[0]["group"] == group and self.jobs[0]["state"] in ("running", "done"))
@@ -151,9 +164,11 @@ class MediaJobs:
     def _start(self, paths, stamps, words, ops, ext, download=False):
         if not self.owner._videos.acquire(blocking=False):
             raise ActionError("I'm still working on another file. Let me finish it first.")
-        video = ext == ".mp4"
+        video = ext == ".mp4" and "cleanup" not in ops
         job = {"state": "running", "began": self.now(), "title": "Editing a video" if video else "Taking a still" if "still" in ops else "Editing a photo",
                "detail": "Checking the files", "group": getattr(self.owner.deeds, "group", ""), "background": video or download}
+        if "cleanup" in ops:
+            job["title"] = "Cleaning a recording"
         with self._lock:
             self.jobs = [job]
             self._thread = threading.Thread(target=self._work, args=(job, paths, stamps, words, ops, ext, download), name="media edit", daemon=True)
@@ -168,8 +183,12 @@ class MediaJobs:
             self._thread.join(QUICK)
             with self._lock:
                 if "said" in job:
+                    if item := job.get("comparison"):
+                        return self.cleanup.offer(job["said"], item, background=False)
                     return job["said"]
                 job["background"] = True
+        if "cleanup" in ops:
+            return "I'm cleaning the recording. I'll tell you when the copy is ready."
         return "I'm editing the video. I'll tell you when it's ready." if video else "I'm working on the picture. I'll tell you when it's ready."
 
     def _progress(self, detail, fraction=None):
@@ -228,6 +247,9 @@ class MediaJobs:
 
         source = paths[0]
         label = "joined" if "join" in ops else "still" if "still" in ops else "edited"
+        cleanup = ops.get("cleanup")
+        if cleanup:
+            label = clean_recording.LABELS[cleanup[0]]
         said = "I couldn't finish that edit."
         try:
             if download:
@@ -241,9 +263,13 @@ class MediaJobs:
             with tempfile.TemporaryDirectory(dir=source.parent, prefix=".jarvis-") as folder:
                 # Even after a forced stop, the parent can remove everything the child was writing.
                 part = Path(folder) / ("copy" + ext)
-                done = self.owner._run("edit", paths, part, VIDEO_WAIT if source.suffix.lower() in MOVIES else WAIT,
-                                       watch=self, edits=words, model=str(self.model.absolute()) if "background" in ops else "")
-                said = _line(ops, done, ext)
+                if cleanup:
+                    done = self.owner._run("clean", paths, part, WAIT, watch=self, cleanup=cleanup)
+                    said = clean_recording.summary(cleanup, done)
+                else:
+                    done = self.owner._run("edit", paths, part, VIDEO_WAIT if source.suffix.lower() in MOVIES else WAIT,
+                                           watch=self, edits=words, model=str(self.model.absolute()) if "background" in ops else "")
+                    said = _line(ops, done, ext)
                 if not all(_same(p, s) for p, s in zip(paths, stamps)):
                     raise CantDo("The original changed while I was editing, so I've left it alone.")
                 stamp = _stamp(part)
@@ -253,10 +279,18 @@ class MediaJobs:
                     publish(part, dst)
                     job["state"] = "done"
             how = {"do": "edit_media", "path": str(dst), "stamp": stamp, "before": str(source), "was": stamps[0]}
-            self.owner._made([dst], f"edited a {'video' if ext == '.mp4' else 'photo'}", _Job("edit"), said, edit=how, group=job["group"])
-            self._remember(dst, stamp, done)
+            if cleanup:
+                how["cleanup"] = True
+                self.owner._made([dst], "cleaned a recording", _Job("edit"), said, edit=how, group=job["group"])
+                self._remember(None, None)
+                job["comparison"] = self.cleanup.last = clean_recording.Copy(source, dst, stamps[0], stamp, cleanup, (done["before"], done["after"]))
+            else:
+                self.owner._made([dst], f"edited a {'video' if ext == '.mp4' else 'photo'}", _Job("edit"), said, edit=how, group=job["group"])
+                self._remember(dst, stamp, done)
         except (ActionError, CantDo) as e:
             said = str(e).rstrip(".") + "."
+            if cleanup:
+                said = unkept(said)
             if said == u2net.FAILED:
                 self._bad_model = True
         except Exception:
@@ -272,9 +306,12 @@ class MediaJobs:
             self.owner._videos.release()
             self.on_jobs()
         if tell:
-            self.owner.announce(said)
+            if item := job.get("comparison"):
+                self.cleanup.offer(said, item, background=True)
+            else:
+                self.owner.announce(said)
             history = getattr(self.brain, "history", None)
-            if job["state"] == "done" and history and history[-1][1] == said:
+            if job["state"] == "done" and history and history[-1][1].startswith(said):
                 self.brain._after_files = history[-1]
 
     def _remember(self, path, stamp, done=None):
@@ -315,6 +352,7 @@ class MediaJobs:
         return self._process.kill if self._process else None
 
     def close(self):
+        self.cleanup.stop.set()
         with self._lock:
             stop = self.stop_job(self.jobs[0]) if self.jobs and self.jobs[0]["state"] == "running" else None
         if stop:
@@ -350,7 +388,7 @@ def undo_edit(brain, how):
                     previous = before
                     brain.deeds.carry_on(deed.group)
                     break
-        jobs.edits._remember(previous, how["was"])
+        jobs.edits._remember(None if how.get("cleanup") else previous, how["was"])
         if jobs.files:
             jobs.files.index.refresh()
     return f"I put the edited copy in {bin_name}."

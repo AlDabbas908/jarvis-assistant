@@ -85,6 +85,12 @@ class Desk:
         return window, title.value, program
 
     # ---------- highlighted text ----------
+    @staticmethod
+    def keyboard_field(front):
+        from ..keyboard_field import windows_field
+
+        return windows_field(front)
+
     def selected(self) -> str:
         """The highlighted text, or "" if there is none. The clipboard is left as it was."""
         from ..quick_ask import current, keys_back
@@ -126,9 +132,9 @@ class Desk:
         finally:
             self._restore(before)
 
-    def paste(self, text: str):
+    def paste(self, text: str, *, check=None):
         """Type over the highlighted text by pasting. The clipboard is left as it was."""
-        self._paste({CF_UNICODETEXT: self._as_text(text)})
+        self._paste({CF_UNICODETEXT: self._as_text(text)}, check=check)
 
     def paste_text(self, text: str, html: str, window: tuple):
         """A temporary rich copy. Recheck the target after touching the clipboard, just before Paste."""
@@ -144,12 +150,14 @@ class Desk:
     def paste_files(self, files: list[str]):
         self._paste({CF_HDROP: self._as_files(files)}, PASTE_WAIT * 2)
 
-    def _paste(self, data: dict[int, bytes], wait: float = PASTE_WAIT, window=None):
+    def _paste(self, data: dict[int, bytes], wait: float = PASTE_WAIT, window=None, *, check=None):
         before = self._save()
         try:
             self._write(data, passing=True)
             if window is not None and self.front() != window:
                 raise ActionError("The window changed before I could paste.")
+            if check:
+                check()  # verify the field and the clipboard at the last possible moment
             self.pc.press("ctrl+v")
             time.sleep(wait)
         finally:

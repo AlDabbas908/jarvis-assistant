@@ -349,6 +349,7 @@ class Phone:
         self.scan = None                      # a Scanner (scan.py), for films of real things. Set by main
         self.sketches = None                  # a Sketches (sketch.py), for what they draw on the page. Set by main
         self.episodes = None                  # a Podcasts (podcast.py): what the page can play by itself. Set by main
+        self.live_show = None                 # read-only presentation clock, set by Brain
         self.guard = None                     # a Guard (guard.py), for the photo of who touched the computer. Set by Brain
         self.needs = None                     # a Needs (needs.py): their day, for the cards on the page. Set by main
         self.remote = None                    # a Remote (phone_remote.py): this computer's mouse and keyboard, from the page. Set by Brain
@@ -786,7 +787,7 @@ class Phone:
                 self.speaker.send, self._now = out.put, out
                 self.speaker.gone = hung_up.is_set()
                 try:
-                    if not allowed():  # disconnected while it waited for its turn
+                    if not allowed() or self.live_show and self.live_show.on:  # disconnected or presenting while it waited
                         return
                     if playing and self.episodes:
                         self.episodes.heard(*playing, on=True)
@@ -971,6 +972,8 @@ class Phone:
                     except ValueError:
                         after = 0
                     mark = _print_of(self._key())
+                    if parse_qs(at.query).get("clock") == ["1"]:
+                        return self._json((phone.live_show.timing() if phone.live_show else None) or {})
                     phone.seen[mark] = phone.clock()  # the page reached us, even before its first long poll
                     return self._json({**phone.picture(after, mark), "button": phone.button.shown(mark), "car": phone.car.shown(mark), "watch": phone.watch.shown(mark), "setup": phone.setup(mark)})
                 if at.path == "/api/near":
@@ -1327,7 +1330,8 @@ class Phone:
     def picture(self, after: int = 0, mark: str = "") -> dict:
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
-        return {"lesson": self.lessons.phone_state(mark) if self.lessons else {}, "name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
+        return {"presenting": bool(self.live_show and self.live_show.on),
+                "lesson": self.lessons.phone_state(mark) if self.lessons else {}, "name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
                 "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark), "signs": self.signing and ("kept" if self.signing.have() else "none")}
 
     def busy_with_one(self) -> bool:

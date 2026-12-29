@@ -45,6 +45,10 @@ class Overlay:
         if self.can_point:
             self._send({"circle": [round(v) for v in box] if box else None, "text": text[:160]}, pointing=True)
 
+    def presenter(self, program: str, clock: str):
+        """On Mac, only on a positively identified presenter display."""
+        self._send({"presenter": program, "text": clock}, pointing=True)
+
     def unpoint(self):
         if self._proc:
             self._send({"uncircle": True}, pointing=True)

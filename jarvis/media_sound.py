@@ -15,14 +15,19 @@ TICK = Fraction(1, RATE)
 
 def _tempo(speed, layout):
     """One fixed pitch-preserving filter. Its sole parameter is a checked number."""
+    return graph_for([("atempo", dict(tempo=speed))], layout)
+
+
+def graph_for(steps, layout, rate=RATE):
+    """Filter in planar floats and return to the input rate, even after loudnorm."""
     graph = av.filter.Graph()
-    source = graph.add_abuffer(sample_rate=RATE, format="fltp", layout=layout, time_base=TICK)
-    tempo = graph.add("atempo", tempo=str(speed))
-    pcm = graph.add("aformat", sample_fmts="fltp", channel_layouts=layout, sample_rates=str(RATE))
-    sink = graph.add("abuffersink")
-    source.link_to(tempo)
-    tempo.link_to(pcm)
-    pcm.link_to(sink)
+    graph.threads = 2
+    previous = graph.add_abuffer(sample_rate=rate, format="fltp", layout=layout, time_base=Fraction(1, rate))
+    for name, options in steps + [("aformat", dict(sample_fmts="fltp", channel_layouts=layout, sample_rates=rate)),
+                                   ("abuffersink", {})]:
+        step = graph.add(name, **{k: str(v) for k, v in options.items()})
+        previous.link_to(step)
+        previous = step
     graph.configure()
     return graph
 

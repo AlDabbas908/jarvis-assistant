@@ -839,3 +839,22 @@ def test_self_fixes_leave_private_readers_and_confirmations_alone(module):
                                   "hud/quick_webview.py", "hud/static/phone/phone.js", "hud/static/phone/outbox.js"])
 def test_own_changes_cannot_rewrite_these_approval_or_delivery_paths(file):
     assert kept_from_him("jarvis/" + file)
+
+
+@pytest.mark.parametrize("module", [
+    "essay", "essay_word", "pdf_page_jobs", "table_from_picture", "keyboard_field", "wrong_keyboard",
+    "clean_recording", "print_jobs", "print_queue", "printing", "offline_later", "recording", "recording_files",
+    "mac/film", "mac/film_stream", "mac/film_frameworks", "mac/film_sign", "mac/silent_film", "mac/photos", "mac/presentations",
+])
+def test_joined_permissions_and_delivery_stay_out_of_own_changes(module):
+    path = f"jarvis/{module}.py"
+    assert kept_from_him(path)
+    assert fix_rules.out_of_bounds(path, kept_from_him)
+
+
+@pytest.mark.parametrize("module", [
+    "essay_layout", "pdf_pages", "table_reader", "table_layout", "table_values",
+    "keyboard_layout", "print_pages", "clean_sound", "recording_levels",
+])
+def test_joined_private_file_readers_and_processors_stay_out_of_self_fixes(module):
+    assert fix_rules.out_of_bounds(f"jarvis/{module}.py", kept_from_him)

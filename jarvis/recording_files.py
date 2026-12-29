@@ -1,4 +1,4 @@
-"""A recording is kept in Videos. Only its own file, unchanged since it was saved, can be shared or binned."""
+"""A recording is kept in Videos or Movies. Only its own file, unchanged since it was saved, can be shared or binned."""
 from __future__ import annotations
 
 import re
@@ -10,6 +10,8 @@ from pathlib import Path
 
 from . import clips, clip_video
 from .actions.pc import ActionError
+from .conversation import unkept
+from .mac import IS_MAC
 from .messages import app_named
 
 
@@ -17,6 +19,15 @@ def videos() -> Path:
     from win32com.shell import shell
 
     return Path(shell.SHGetKnownFolderPath(shell.FOLDERID_Videos, 0, None))
+
+
+def movies() -> Path:
+    return Path.home() / "Movies"
+
+
+def local(brain):
+    return not (brain.on_schedule or brain.away_speaker is not None or brain.perhaps_not_me or brain.always_allow.standing_in
+                or brain.actions and brain.actions.last_moment.source not in ("", "voice", "typed"))
 
 
 def new_file(folder: Path, *, source: Path | None = None) -> Path:
@@ -27,11 +38,11 @@ def new_file(folder: Path, *, source: Path | None = None) -> Path:
             if source:
                 path.hardlink_to(source)  # completed native movie, never replace another file
             else:
-                path.touch(exist_ok=False)
+                path.touch(mode=0o600, exist_ok=False)
             return path
         except FileExistsError:
             pass
-    raise ActionError("I couldn't make a new file in Movies." if source else "I couldn't make a new file in Videos.")
+    raise ActionError("I couldn't make a new file for that recording.")
 
 
 def _stamp(path: Path) -> list[int]:
@@ -66,8 +77,6 @@ def _receipt():
 
 def recycle(path: Path):
     """Ask the Shell for the actual recycled item's ID. Refuse an operation that would bypass the bin."""
-    from .mac import IS_MAC
-
     if IS_MAC:
         from .mac.downloads import recycle as trash
 
@@ -162,6 +171,7 @@ class Recording(clips.Clip):
 
 
 _WHICH = re.compile(r"\b(?:my|the|that|this)(?: last| latest)? (?:screen |window )?recording\b", re.I)
+_CUT = re.compile(r"(?:cut|cut off|trim off) (?:the )?first [\w .-]+? ?(?:seconds?|minutes?|secs?|mins?|s)(?: off)?", re.I)
 _DELETE = re.compile(r"(?:delete|remove|bin|throw away|trash) the clip", re.I)
 _SHOW = re.compile(r"show me|(?:show me|play|open|let me see) (?:it|that|this)", re.I)
 
@@ -170,7 +180,7 @@ def mentions(said, fresh):
     if _WHICH.search(said):
         return True
     if fresh:
-        return bool(_SHOW.fullmatch(said) or any((m := rx.fullmatch(said)) and m["what"].lower() in ("this", "that", "it") for rx in clips._TO))
+        return bool(_SHOW.fullmatch(said) or _CUT.fullmatch(said) or any((m := rx.fullmatch(said)) and m["what"].lower() in ("this", "that", "it") for rx in clips._TO))
     return False
 
 
@@ -188,11 +198,9 @@ class Recordings:
         self.brain.deeds.finished("saved a screen recording", [path])
 
     def _here(self):
-        b = self.brain
-        if (b.away_speaker is not None or b.on_schedule or b.perhaps_not_me or b.always_allow.standing_in
-                or b.actions and b.actions.last_moment.source == "computer"):
+        if not local(self.brain):
             raise ActionError("Ask me at this computer for that recording.")
-        if getattr(getattr(b.stage, "lock", None), "up", False) or b.actions and b.actions._locked():
+        if getattr(getattr(self.brain.stage, "lock", None), "up", False) or self.brain.actions and self.brain.actions._locked():
             raise ActionError("Unlock the computer first.")
         if not self.last:
             raise ActionError("I haven't saved a screen recording since I started.")
@@ -203,21 +211,30 @@ class Recordings:
         explicit = bool(_WHICH.search(said))
         if not explicit and not (fresh and self.last and time.time() - self.last.at < clips.LATELY):
             return None
+        if not explicit and _CUT.fullmatch(said):
+            from . import media_words
+
+            edit = media_words.understand(said)
+            if edit:
+                video = self._here()
+                if not self.brain.file_jobs:
+                    return "Video editing is off in config.yaml."
+                return self.brain.file_jobs.edits.cut_recording(video, edit[0].text)
         if explicit:
             said = _WHICH.sub("the clip", said)
         if explicit and _DELETE.fullmatch(said):
             video = self._here()
             if not self.brain.actions:
                 return "I can't move files just now."
-            from .mac import IS_MAC
             where = "Trash" if IS_MAC else "the Recycle Bin"
             question = self.brain.actions._ask(f"Shall I put your screen recording in {where}?", lambda: self._delete(video))
+            self.brain.actions.bind_message()  # an earlier answer cannot authorize moving this file to Trash
             video.protect(self.brain.actions)
             return question
         if (explicit and clips._SHOW.fullmatch(said)) or (not explicit and _SHOW.fullmatch(said)):
             video = self._here()
             if said.lower().startswith("where"):
-                return f"Your screen recording is in {video.path.parent.name}, called {video.path.stem}."
+                return f"Your screen recording is in {unkept(video.path.parent.name)}, called {unkept(video.path.stem)}."
             if not self.brain.actions:
                 return "I can't open files just now."
             self.brain.actions.pc._start(str(video.path))
@@ -228,13 +245,12 @@ class Recordings:
             if m and (explicit or m["what"].lower() in ("this", "that", "it")):
                 return self._send(self._here(), m["who"].strip(), app_named(m["app"] or ""))
         if explicit and clips._BARE.fullmatch(said):
-            return "Who should I send your screen recording to?"
+            return "Tell me who to send your screen recording to."
         return None
 
     def _delete(self, video):
         if self._here() is not video or self.preparing:
             return "I've left it alone. Ask me again when the recording is ready."
-        from .mac import IS_MAC
         try:
             item = recycle(video.path)
         except Exception:

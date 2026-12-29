@@ -307,22 +307,47 @@ until "Hey Jarvis, I'm done".
 - If you forget to tell him, he stops after four minutes of silence.
 - `mind_maps:` in `config.yaml` has the settings. It uses the ears he has for lessons, so `lessons:` has to be on too.
 
-## Presenting with PowerPoint
+## Presenting with PowerPoint or Keynote
 
-With your deck in front in PowerPoint for Windows, say **"present with me"**. He starts the show with a five-minute
-clock. **"Present with me for ten minutes"** sets your own limit. His display and screen-sharing protection must be
-available. He puts away private windows, stays silent and holds alerts. If you were already sharing, you still are
-after the show. Ask what you missed afterwards.
+Open a deck in **PowerPoint on Windows or Mac**, or **Keynote on Mac**. On Windows bring PowerPoint to the front.
+On a Mac say **“get ready to present”** while you have time to allow Automation. Jarvis checks the open apps and
+their slides without starting a show. He needs his display, computer control and screen-sharing protection.
+Turn on Do Not Disturb yourself on a Mac.
 
-During the show you can leave his name out. Say **"next slide"**, **"go back"**, **"go to the one about friction"**
-or **"black screen"**. Repeat "black screen" to bring it back. A topic needs a unique title or body match.
-The other monitor shows the time left and next title. With one screen, **"how long have I got?"** briefly shows
-only the clock. Reaching zero never ends your talk.
+Say **“present with me”** for a five-minute clock, or **“present with me for ten minutes”**. You can also say
+**“start the show from the current slide”** or **“present with me from the first slide”**. With several presentations
+open on a Mac, he asks which one. Say its number before the talk. He checks that the same document is still open.
+The Mac starts at the first visible slide by default. The clock reaching zero never ends your talk.
 
-He waits for you to move the slides unless you say **"move on when I'm ready"**. Say the last written point on the slide
-(at least two words) and pause. Any key or mouse input switches that off, as does "stop moving on".
-**"End the show"** or Esc finishes. He uses local speech recognition, keeps no recording or transcript of the talk,
-and ignores other requests from the room, even ones beginning with his name.
+| During the show | What happens |
+|---|---|
+| “Jarvis, next” | One step, including a build. A bare “next” from the room does nothing. |
+| “Next slide”, “go back”, “go back two” | Move by whole slides, skipping hidden slides. |
+| “Go to slide twenty-three”, “slide 200” | Go to that number if it’s visible. |
+| “Go to the slide about elasticity” | Search the titles first, then the words on the slides. If more than one matches, nothing moves. |
+| “Black screen”, “white screen” | Blank the show. Repeat the colour or say “back to the slides” to return. On Mac keep the presenting app in front for these shortcuts. |
+| “How long have I been talking?”, “how long have I got?” | Show the clock silently. On a paired phone, tap **Presentation time** to see elapsed and remaining time. |
+| “End the show” or Esc | Finish and put back the windows Jarvis hid. If you were already sharing, you still are. |
+
+On Mac, the clock appears only when Jarvis can identify a separate presenter display. If the screens are mirrored,
+there’s just one, or the window has an unfamiliar name, use the phone. On Windows the other monitor shows the time
+left and the next title. With one Windows monitor the clock appears only on request.
+
+Jarvis stays silent and holds alerts. He recognises just these short commands locally. No conversation model hears
+the room. He keeps no recording, transcript or slide index. The words in the open file are only searched in memory.
+He waits for you to move the slides unless you say **“move on when I'm ready”**. Say the last written point on the
+slide (at least two words) and pause. A key press, a click or **“stop moving on”** switches that off. Set the default
+clock or turn the feature off under `live_show` in `config.yaml`. Practising a talk has separate settings.
+
+### Trying it on a Mac before a talk
+
+1. Open a short test deck in each app. Include a build, a skipped slide, a word only in the body and two slides with the same title. Select a middle slide. Connect an extended display and enable presenter view in the app.
+2. Say “get ready to present”. Allow the presenting apps and System Events under Automation. Check Accessibility and the microphone in System Settings, Privacy & Security. If access is denied, check that Jarvis reports it before the show. Repeat after granting access.
+3. Start from the current slide, pick the numbered deck and verify the right file and slide on the audience screen. Repeat from the first slide with the other app. Check that no permission prompt interrupts either show.
+4. Try the commands above, including a build followed by a whole slide, back two, a numbered jump and both colours. Check that the body word works, a repeated title and a bare “next” do nothing, and unrelated speech never gets an answer.
+5. In a longer test deck, try “go to slide two hundred” and “go back two”. Check that the right slides appear without a new permission prompt.
+6. Ask for time, swap displays, then try mirroring. Check that the audience never sees the clock. Tap **Presentation time** on a paired iPhone. It should show both times for four seconds, without moving a slide or speaking. Check for silence even when a timer expires.
+7. End by voice, then try Esc and quitting the app in separate runs. Check that sharing returns to its earlier state and that the talk and slide text are absent from history and logs.
 
 ## Practising a language
 
