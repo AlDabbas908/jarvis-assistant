@@ -241,8 +241,8 @@ class Check(Background):
             if job and job["state"] in ("waiting", "running"):
                 if action == "stop":
                     self.pause.set()
-                    if self._stop:
-                        stop, self._stop = self._stop, None
+                    if stop := self._stops.get(id(job)):
+                        self._stops[id(job)] = None
                         threading.Thread(target=stop, daemon=True).start()
                     return 'Stopping after the current lookup. Say “resume the reference check” to carry on.'
                 if action == "resume":
