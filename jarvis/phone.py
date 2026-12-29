@@ -758,6 +758,7 @@ class Phone:
                 self._solid = (before or {}).get("key"), {k: (before or {}).get(k) for k in ("apart", "part", "order")}
                 self.speaker.message_turn = (self._page(mark), came)
                 self.speaker.page_mark = mark if page else ""
+                self.speaker.requested_at = came  # a queued answer may predate the question
                 self.speaker.page = page
                 self.speaker.new_turn(wanted and not (self.lessons and self.lessons.quiet()), ahead, driving, plays, two, wrist)
                 self.speaker.send, self._now = out.put, out

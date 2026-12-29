@@ -31,7 +31,7 @@ from .chats import _dot, _quote
 from .codex_backend import CodexError
 from .conversation import hidden, unkept
 from .last_moment import Leaving
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person
 from .reminders import _CLOCK, _SPAN, span, tidy
 from .second_look import Going
 
@@ -616,12 +616,13 @@ class Gather:
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
 
         def answer(said: str):
-            i = pick(said, names)
+            i = pick_person(said, names)
             if i is None:
                 return None
             self.messages.is_whom(who, people, i)
             return chosen(i, near)
-        self.runner._ask(question, None, about=f"Finding a time for {g.what}. You asked which: {', '.join(names)}.")
+        self.runner._ask(question, None, about=f"Finding a time for {g.what}. You asked which person.")
+        self.runner.pending.private_names = True
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return f"{near}{question}"
 

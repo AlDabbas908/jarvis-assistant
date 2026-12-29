@@ -25,7 +25,7 @@ from .busy_replies import automatic
 from .chats import LONGEST, _day, _dot, _quote
 from .codex_backend import CodexError
 from .conversation import hidden, unkept
-from .messages import _NTH, _SAYING, _or, _words, _worded, named, pick
+from .messages import _NTH, _SAYING, _or, _words, _worded, named, pick, pick_person
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
 
@@ -547,18 +547,19 @@ class Replies:
             return self._suggest(self._chat(r, messages), how)
         if len(found) == 1:
             return go(found[0], messages)
-        names = [r["name"] for r in found]
+        names = [r["name"] + (" (group)" if r["group"] else "") for r in found]
         i = self.chats.which_chat(who, found)
         if i is not None:
             return go(found[i])
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
 
         def answer(said: str):
-            i = pick(said, names)
+            i = pick_person(said, names)
             if i is not None:
                 self.chats.is_chat(who, found, i)
             return None if i is None else lambda: self.chats._try(lambda: go(found[i]))[1]
-        self.runner._ask(question, None, about=f"What to say back to someone. You asked which: {', '.join(names)}.")
+        self.runner._ask(question, None, about=f"What to say back to someone. You asked which person.")
+        self.runner.pending.private_names = True
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return "ask", question
 

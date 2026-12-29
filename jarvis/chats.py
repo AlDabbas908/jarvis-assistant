@@ -21,7 +21,7 @@ from .actions.runner import Action, normalize, plain
 from .aloud_text import no_emoji
 from .codex_backend import CodexError
 from .conversation import hidden, unkept
-from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pick
+from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pick_person
 from .own_chrome import ChromeError
 from .voice_messages import VoiceMessages, duration
 from .voice_requests import request as voice_request
@@ -474,7 +474,7 @@ class Chats:
     def _queries(self, who: str) -> list[str]:
         """What to search WhatsApp for."""
         known = self.messages.contacts.find(who)
-        person = known[0] if len(known) == 1 else None
+        person = known[0] if len(known) == 1 and not self.messages.right.has("whatsapp", who) else None
         name = _spoken(person.name if person else who) or [who]
         return [person.whatsapp] if person and person.whatsapp else [" ".join(name)] + ([name[0]] if len(name) > 1 else [])
 
@@ -487,6 +487,8 @@ class Chats:
 
         def those(found):
             exact = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or [r for r in found if _words(r["name"]) == _words(queries[0]) and _words(queries[0])]
+            if any(r["group"] for r in found) and not all(r["group"] for r in found):
+                return found
             return exact or [r for r in found if r["at"]] or found  # with something in the chat before those without
 
         def opens(found):
@@ -501,12 +503,12 @@ class Chats:
 
     def which_chat(self, who: str, found: list[dict]) -> int | None:
         """The one of these chats that `who` has meant before (right_name.py). None to ask, also when it is one of the others who has just written."""
-        i = self.messages.whom(who, [self.messages.someone(r["name"]) for r in found])
-        return None if i is None or found[i]["group"] or not found[i]["unread"] and any(r["unread"] for r in found) else i
+        i = self.messages.whom(who, [self.messages.someone(r["name"], r["id"]) for r in found])
+        return None if i is None or found[i]["group"] or any(r["unread"] for j, r in enumerate(found) if j != i) else i
 
     def is_chat(self, who: str, found: list[dict], i: int):
         """They have just said which. That tells whom they mean when writing too, unless they said so for that already."""
-        people = [self.messages.someone(r["name"]) for r in found]
+        people = [self.messages.someone(r["name"], r["id"]) for r in found]
         if not found[i]["group"] and self.messages.whom(who, people) is None:
             self.messages.is_whom(who, people, i)
 
@@ -528,20 +530,21 @@ class Chats:
         if not found:
             raise ActionError(f"I can't find {who} in your WhatsApp.")
         if len(found) > 1:
-            names = [r["name"] for r in found]
+            names = [r["name"] + (" (group)" if r["group"] else "") for r in found]
             i = self.which_chat(who, found)
             if i is not None:
                 return self._chat(found[i], kind)
             few = names if len(names) <= 4 else [*names[:3], "someone else"]
 
             def answer(said: str):
-                i = pick(said, names)
+                i = pick_person(said, names)
                 if i is not None:
                     self.is_chat(who, found, i)
                 return None if i is None else lambda: self._try(lambda: self._chat(found[i], kind))[1]
             question = f"Which {who}: {_or(few)}?"
-            self.runner._ask(question, None, about=f"Reading a WhatsApp chat to the user. You asked which: {', '.join(names)}.")
+            self.runner._ask(question, None, about=f"Reading a WhatsApp chat to the user. You asked which person.")
             self.runner.bind_message()
+            self.runner.pending.private_names = True
             self.runner.pending.answer, self.runner.pending.needs = answer, True
             return "ask", question
         return self._chat(found[0], kind, messages)

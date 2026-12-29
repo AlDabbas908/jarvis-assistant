@@ -34,7 +34,7 @@ from .conversation import hidden, unkept
 from .gather import _object, _same
 from .last_moment import Leaving
 from .later import say
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person
 from .own_chrome import ChromeError
 from .second_look import Going
 
@@ -373,13 +373,14 @@ class Answers:
         question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
 
         def answer(said: str):
-            i = pick(said, names)
+            i = pick_person(said, names)
 
             def chosen() -> str:
                 self.messages.is_whom(who, people, i)
                 return self._try(lambda: go(i))[1]
             return None if i is None else chosen
-        self.runner._ask(question, None, about=f"Asking someone something on WhatsApp. You asked which: {', '.join(names)}.")
+        self.runner._ask(question, None, about=f"Asking someone something on WhatsApp. You asked which person.")
+        self.runner.pending.private_names = True
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return question
 

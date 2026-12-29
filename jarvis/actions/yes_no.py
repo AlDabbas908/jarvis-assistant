@@ -129,6 +129,10 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "", lightly: st
     sending: the question was about sending an email, where "close it" is not a yes.
     asked: the question, as "yes, cancel it" is a yes to "Cancel padel?" and a no to most others.
     lightly: whether "you do it" is a yes as well: "any", "yes" with a yes in front ("okay, fix it"), or "" for never (see Pending.lightly)."""
+    # English confirmation must not discard a second language, a direction
+    # override or the markers around somebody else's words.
+    if sending and re.search(r"[^\x00-\x7f\W]|[\u202a-\u202e\u2066-\u2069\ue000-\ue003]", text):
+        return None
     said = _words(text)
     if HANDING_IN in asked:
         said = _as_send(said)

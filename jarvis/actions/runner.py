@@ -33,7 +33,7 @@ from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
 from ..conversation import about_others, earlier_lines, from_email
 from ..taste import NoTaste
-from ..right_name import RightNames, named_instead, other_said, the_other
+from ..right_name import RightNames, check_names, named_instead, other_said, the_other
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
 from ..last_moment import LastMoment, Leaving
 from ..mac import IS_MAC
@@ -300,7 +300,7 @@ ANOTHER_EMAIL = re.compile(r"\b(?:make|add|do|write|send|draft|compose) (?:me |u
 
 def _put_in(to: str, name: str, address: str) -> str:
     """`to`, with one name in it given as an address, or the other way round."""
-    return ", ".join(address if p.strip().lower() == name.lower() else p.strip() for p in re.split(r"[;,]| and ", to or "") if p.strip())
+    return ", ".join(address if (the_other(p) or p.strip()).lower() == name.lower() else p.strip() for p in re.split(r"[;,]| and ", to or "") if p.strip())
 
 
 def _as_text(to: str, subject: str, body: str) -> str:
@@ -422,6 +422,7 @@ class Pending:
     cut: bool = False       # and they cut him short, so they may not have heard it
     lightly: str = ""       # whether leaving it to him ("can you just do it?") is a yes too: "any", or "yes" with a yes in front. Only for what they asked for and can easily undo
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
+    retry: bool = False     # another route needs the user's own answer here, also after choosing a name
 
 
 def _what(p: Pending) -> tuple:
@@ -1098,6 +1099,8 @@ class ActionRunner:
 
     def _agreed(self, p: Pending, text: str, unasked: bool = False) -> str:
         """Do what `p` asked about. text: the words that said yes to it."""
+        if self.pending is not p:  # another yes was first, or something else is asked by now
+            return "That question no longer waits for an answer."
         if self._message_blocked(p, unasked):  # it may have locked during the last seconds to stop the send
             return self._refuse_message(p)
         if p.shared_check and (unasked or self.pending is not p or p.parked or time.time() > p.expires
@@ -1279,7 +1282,7 @@ class ActionRunner:
             return text
         from ..messages import _words
 
-        named = _words(m["who"])
+        named = _words(m["who"]) if m["who"].isascii() else []
         short = f"{m['send']}{m['more']}"
         fits = named and any(set(named) <= set(_words(name)) for name in whom)
         return short if fits and confirm_reply(short, sending=True) == "yes" else text
@@ -1562,7 +1565,7 @@ class ActionRunner:
             self.trace.append({"note": f"couldn't read the open email: {e}"})
             return
         if now:
-            self.last_draft = _as_text(now["to"], now["subject"], now["body"])
+            self.last_draft = _as_text(self.right_names.mail_to(now["to"]), now["subject"], now["body"])
             self.taste.left_as("email", now["body"])
 
     def _wrote(self, email: str):
@@ -2289,79 +2292,108 @@ class ActionRunner:
         if found and found[0] == "app" and not look(b.target, plan.windows, OPENS_WITHIN):
             raise ActionError(f"{b.target} hasn't come to the front, so I haven't {'typed anything' if a.tool == 'type_text' else 'pressed any keys'}.")
 
-    def _draft_to(self, ol, a: Action, body: str, again: bool, show: list, at) -> tuple:
-        """Write an email to `a.to`. (what the mail program says, whom a name was taken for: (the name, the people, which of them) or None),
-        or, where he has to ask which Omar it is, (None, the question)."""
-        picked = None
+    def _draft_to(self, ol, a: Action, body: str, again: bool, show: list, at, picked: tuple) -> tuple:
+        """Resolve each recipient independently. Keep "other" until that name has been settled."""
         names = [p.strip() for p in re.split(r"[;,]| and ", a.to or "") if p.strip()]
         others = {the_other(n).lower() for n in names} - {""}
-        if others:
-            names = [the_other(n) or n for n in names]
-            a.to = ", ".join(names)
-        said = ol.draft(a.to, a.subject, body, again, *show)
+
+        def draft(again):
+            to = ", ".join(the_other(n) or n.strip() for n in re.split(r"[;,]| and ", a.to) if n.strip()) if others else a.to
+            return ol.draft(to, a.subject, body, again, *show)
+
+        said = draft(again)
         for _ in names:
-            which, there = getattr(ol, "which", None), None
+            which = getattr(ol, "which", None)
             if which is None:
-                break
+                # A program that now resolves a short name on its own may have
+                # found a different address. Bind the draft to the checked one.
+                name = next((n for n in names if n.lower() not in others and self.right_names.has("email", n)
+                             and not any(p[0].lower() == n.lower() for p in picked)), None)
+                if not name:
+                    break
+                try:
+                    which = WhichOne(name, [ol.whose(name)])
+                except WhichOne as choices:
+                    which = choices
+                except (ActionError, AttributeError):
+                    ol.discard_draft()
+                    raise ActionError(f"I couldn't check the address for {name}. Tell me the full address.")
             ol.which = None
+            check_names(n for pair in which.people for n in pair)
+            if any(not re.fullmatch(r"[^@,;:<>\s]+@[^@,;:<>\s]+", address) for address, _ in which.people):
+                ol.discard_draft()
+                raise ActionError("I couldn't verify a single address for each person. Tell me the email address.")
             ids = [[address, name] for address, name in which.people]
             i = self.right_names.best("email", which.name, ids)
+            choices = list(range(len(ids)))
+            if len(ids) == 1 and i is None:
+                ol.discard_draft()
+                raise ActionError(f"The address I have for {which.name} no longer matches. Tell me the full address.")
             if which.name.lower() in others:
-                left = [n for n in range(len(ids)) if n != i]
-                there = left if i is not None else None
-                i = left[0] if there and len(left) == 1 else None
+                others.remove(which.name.lower())
                 if i is not None:
-                    self.right_names.learn("email", which.name, [[address] for address, _ in which.people], i, which.people[i][1])
+                    choices.remove(i)
+                i = choices[0] if len(choices) == 1 else None
+                if i is not None:
+                    self.right_names.learn("email", which.name, ids, i, which.people[i][1])
             if i is None:
-                return None, self._which_address(which, a, there or list(range(len(ids))), at)
-            picked = (which.name, which.people, i)
+                return None, self._which_address(which, a, choices, at, picked)
+            picked += ((which.name, which.people, i),)
             a.to = _put_in(a.to, which.name, which.people[i][0])
-            said = ol.draft(a.to, a.subject, body, True, *show)
-        if others and not picked:  # just one of that name turned up, who may well be the one it isn't for
+            said = draft(True)
+        if others:
             ol.discard_draft()
-            name = next(n for n in names if n.lower() in others)
+            name = next(the_other(n) for n in names if the_other(n).lower() in others)
             raise ActionError(f"I only find one {name} to email, so I don't know who the other one is. Tell me the full name or the address.")
         return said, picked
 
-    def _which_address(self, which, a: Action, some: list[int], at) -> str:
+    def _which_address(self, which, a: Action, some: list[int], at, picked: tuple) -> str:
         people = [which.people[i] for i in some]
         names = [f"{name}, at {address}" for address, name in people]
 
         def answer(said: str):
-            from ..messages import pick
+            from ..messages import pick_person
 
-            i = pick(said, names)
-            return None if i is None else lambda: self._send_instead(a, which.name, which.people, some[i], at)
-        question = self._ask(f"Which {which.name} do you mean: {'; or '.join(names[:4])}?", None, about=_as_text(a.to, a.subject, a.text) + "\n(You asked which of them it is for.)")
+            i = pick_person(said, names)
+            return None if i is None else lambda: self._send_instead(a, which.name, which.people, some[i], at, picked)
+        question = self._ask(f"Which {which.name} do you mean: {'; or '.join(names[:4])}?", None, about=_as_text(self.right_names.mail_to(a.to), a.subject, a.text) + "\n(You asked which of them it is for.)")
         self.bind_message()
         self.pending.answer, self.pending.needs = answer, True
+        self.pending.private_names = True
         return question
 
-    def _send_instead(self, a: Action, name: str, people: list, i: int, at, was: str = "") -> str:
+    def _send_instead(self, a: Action, name: str, people: list, i: int, at, picked: tuple, was: str = "") -> str:
         """The same email, to people[i], whom `name` means from now on. It is read back and asked about again."""
-        self.right_names.learn("email", name, [[address] for address, _ in people], i, people[i][1])  # anyone can write under his name
+        self.right_names.learn("email", name, [[address, who] for address, who in people], i, people[i][1])
         self.redoing = False
         again = replace(a, to=_put_in(a.to, was or name, people[i][0]), target=" ".join(x for x in ("open", f"{at:%Y-%m-%dT%H:%M}" if at else "") if x))
-        kind, said = self._do(again)
-        if kind == "ask" and self.pending and self.pending.sending:
-            self.bind_message()
-            self.pending.allow = ""
-            self.pending.answer = lambda words: self._to_the_other(words, (name, people, i), again, at)
-        return said
+        return self._do(again, picked + ((name, people, i),))[1]
 
     def _to_the_other(self, said: str, picked: tuple, a: Action, at):
-        """ "No, the other Omar", to an email that is for one of two."""
-        name, people, now = picked
+        """A correction must identify just one recipient, leaving everyone else alone."""
         other = other_said(said)
-        if other is not None and (not other or other.lower() == name.lower()):
-            left = [i for i in range(len(people)) if i != now]
-            if len(left) > 1:
-                which = WhichOne(name, people)
-                return lambda: self._which_address(which, replace(a, to=_put_in(a.to, people[now][0], name)), left, at)
-            i = left[0]
-        else:
-            i = named_instead(said, [who for _, who in people], now)
-        return None if i is None else lambda: self._send_instead(a, name, people, i, at, was=people[now][0])
+        matches = []
+        for name, people, now in picked:
+            if other is None:
+                i = named_instead(said, [who for _, who in people], now)
+                if i is None:
+                    continue
+                left = [i]
+            elif not other or other.lower() == name.lower():
+                left = [i for i in range(len(people)) if i != now]
+            else:
+                continue
+            matches.append((name, people, now, left))
+        if len(matches) != 1:
+            return None
+        name, people, now, left = matches[0]
+        rest = tuple(p for p in picked if p[0] != name)
+        was = people[now][0]
+        if not left:
+            return lambda: "I can't find another address for that name. Tell me the full address."
+        if len(left) > 1:
+            return lambda: self._which_address(WhichOne(name, people), replace(a, to=_put_in(a.to, was, name)), left, at, rest)
+        return lambda: self._send_instead(a, name, people, left[0], at, rest, was)
 
     def _signed(self, a: Action, again: bool) -> str:
         """The email as it will be sent. again: it's a new version of the one just written."""
@@ -2412,14 +2444,14 @@ class ActionRunner:
         """Music is about to play: move the sound to the speaker first, unless they said where. What to say about it."""
         return (self.sound.for_music() if self.sound and not self._placed else None) or ""
 
-    def _do(self, a: Action) -> tuple[str, str]:
+    def _do(self, a: Action, picked: tuple = ()) -> tuple[str, str]:
         """Returns (kind, message): kind is done, data (to read out) or ask (needs a yes)."""
         was = noted.before(self, a)
-        kind, said = self._carry_out(a)
+        kind, said = self._carry_out(a, picked)
         noted.write_down(self, a, kind, said, was)
         return kind, said
 
-    def _carry_out(self, a: Action) -> tuple[str, str]:
+    def _carry_out(self, a: Action, picked: tuple = ()) -> tuple[str, str]:
         pc, ol = self.pc, self.outlook
         t = a.tool
         if t.startswith("email_") and t != "email_alerts":  # whom to watch for is no email to reply to
@@ -3013,17 +3045,19 @@ class ActionRunner:
             files = self._files_for(a)
             body = self._signed(a, again)
             gone = again and self.draft_sent()
-            said, picked = self._draft_to(ol, a, body, again, show, at)
+            said, picked = self._draft_to(ol, a, body, again, show, at, picked)
             if said is None:
                 return "ask", picked
             msg = self._with_files(said, files)
-            self._wrote(_as_text(a.to, a.subject, body))
-            self.taste.wrote("email", a.to, body, self.heard if again else "")
+            spoken_to = self.right_names.mail_to(a.to)
+            self._wrote(_as_text(spoken_to, a.subject, body))
+            self.taste.wrote("email", spoken_to, body, self.heard if again else "")
             asked = self._maybe_send(f"The first one has already gone, so this is a new email. {msg}" if gone else msg, at, show=bool(show))
             if picked and self.pending and asked[0] == "ask":
                 self.bind_message()
-                self.pending.allow = ""  # the recipient depended on an earlier choice
+                self.pending.private_names = True
                 self.pending.answer = lambda said: self._to_the_other(said, picked, a, at)
+                self.pending.allow = ""  # the recipient depended on an earlier choice
             return asked
         if t == "email_reply":
             at = self._when(a.subject)

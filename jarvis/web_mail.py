@@ -104,11 +104,12 @@ OPENED = "(() => {" + _JS + r"""
   return {subject: subject ? subject.title || subject.textContent.trim() : '', from: m.from, at: m.at, text: text.trim(), files};
 })()"""
 # The email being written: who it is to, its subject, its text, and whether it could go.
-WRITING = r"""(() => {
+_EDITOR = r"""((follow, checked, id) => {
   const shown = e => e.getClientRects().length > 0;
   const body = [...document.querySelectorAll('[role=textbox][contenteditable=true]')].find(e => shown(e) && /message body/i.test(e.getAttribute('aria-label') || ''));
   const subject = [...document.querySelectorAll('input')].find(e => shown(e) && /subject/i.test(e.getAttribute('aria-label') || e.placeholder || ''));
-  const send = [...document.querySelectorAll('button')].find(e => shown(e) && /^send$/i.test((e.getAttribute('aria-label') || e.title || e.textContent).trim().replace(/\s*\(.*\)$/, '')));
+  const buttons = [...document.querySelectorAll('button')].filter(e => shown(e) && /^send$/i.test((e.getAttribute('aria-label') || e.title || e.textContent).trim().replace(/\s*\(.*\)$/, '')));
+  const send = buttons[0];
   // The boxes with the people have only the buttons To, Cc and Bcc beside them to go by. The email being answered names people too,
   // so only what is in the same part of the page as the text being written counts.
   const to = [];
@@ -120,9 +121,25 @@ WRITING = r"""(() => {
   }
   // Each person in those boxes is a piece of its own that can't be typed in: a name, or an address if Outlook knows no name.
   const people = to.flatMap(e => [...e.querySelectorAll('[contenteditable=true] [contenteditable=false]')]).filter(e => shown(e) && !e.parentElement.closest('[contenteditable=false]'))
-    .map(e => [e.getAttribute('aria-label') || '', e.innerText || '']);
-  return {body: body ? body.innerText : null, people, to: to.map(e => e.innerText + ' ' + [...e.querySelectorAll('[title], [aria-label]')].map(x => (x.title || '') + ' ' + (x.getAttribute('aria-label') || '')).join(' ')).join(' '),
-    subject: subject ? subject.value : null, send: !!send && !send.disabled}; })()"""
+    .map(e => [e.getAttribute('aria-label') || '', e.innerText || '', ...(follow ? [e.title] : [])]);
+  const writing = {body: body ? body.innerText : null, people, to: to.map(e => e.innerText + ' ' + [...e.querySelectorAll('[title], [aria-label]')].map(x => (x.title || '') + ' ' + (x.getAttribute('aria-label') || '')).join(' ')).join(' '),
+    subject: subject ? subject.value : null, send: !!send && !send.disabled};
+  if (!checked) return writing;
+  // Compare and click in one browser turn. Never search the page again for another Send button.
+  if (!body || buttons.length !== 1 || !writing.send || send.closest('[role=document]') ||
+      Object.keys(writing).some(k => JSON.stringify(writing[k]) !== JSON.stringify(checked[k]))) return false;
+  const rows = [...document.querySelectorAll('[role=option][data-convid]')].filter(shown);
+  if (rows.filter(r => r.dataset.convid === id).length !== 1 ||
+      rows.some(r => r.getAttribute('aria-selected') === 'true' && r.dataset.convid !== id)) return false;
+  let editor = body;
+  while (editor && !editor.contains(send)) editor = editor.parentElement;
+  if (!editor || editor.querySelector('[role=document], [role=option], [id$="_ATTACHMENTS"]') ||
+      body.querySelector('a, img, iframe, [hidden], [contenteditable=false]')) return false;
+  send.click();
+  return true;
+})"""
+WRITING = _EDITOR + "()"
+FOLLOW_UP = _EDITOR + "(true)"
 INTO_BODY = r"""(() => { const b = [...document.querySelectorAll('[role=textbox][contenteditable=true]')].find(e => e.getClientRects().length && /message body/i.test(e.getAttribute('aria-label') || ''));
   if (!b) return false; b.focus(); const r = document.createRange(); r.selectNodeContents(b); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()"""
 # Select the entire new reply, including any automatic signature. Only the words read back should go.
@@ -585,16 +602,20 @@ class WebMail:
             if tab is None:
                 raise ActionError(LOST)
             if tab:
-                self._settled(page, lambda now: now != lists[0])
-                if page.eval(INBOX_TAB) != tab:
+                # _settled can time out with the old rows still visible under the new tab.
+                changed = lambda rows: rows != lists[0][:len(rows)] if rows else bool(lists[0])
+                other = self._settled(page, changed)
+                if page.eval(INBOX_TAB) != tab or not changed(other["rows"]):
                     raise ActionError(LOST)
                 lists.append(self._watch_rows(page, enough))
         rows = [r for group in lists for r in group]
 
         def response(s):
             original = next((r for r in originals if r["id"] == s.conversation), None)
-            if not original or self._sent_row(original) != s:
-                return "another" if original and _at(original) > s.at else "unknown"
+            if not original or not (current := self._sent_row(original)) or current.address.lower() != s.address.lower():
+                return "unknown"
+            if current != s:
+                return "another" if current.at > s.at else "unknown"
             covered = all(len(group) < FAR or all(_at(r) < s.at for r in group[-3:]) for group in lists)
             result = "waiting" if covered else "unknown"
             for r in rows:
@@ -603,7 +624,8 @@ class WebMail:
                 if r["address"].lower() != s.address.lower():
                     result = "unknown"
                 elif automatic(r["subject"], r["start"]):
-                    result = "automatic"
+                    if result == "waiting":
+                        result = "automatic"
                 else:
                     return "reply"
             return result
@@ -619,11 +641,12 @@ class WebMail:
             d = {"people": [(sent.address, sent.who)], "subject": sent.reply_subject, "body": body,
                  "reply": row, "everyone": False, "follow_up": True}
             try:
-                self._write(page, d)
+                checked = self._write(page, d)
             except ActionError as e:
                 raise NotSent(LOST) from e
             sending = self._last = Sending(sent.who, sent.reply_subject, follow_up=sent)
-            if not self._press(page, r"^send(?: \(.*\))?$"):
+            # _press retries on a lost response. The first click may already have sent it.
+            if not page.eval(f"{_EDITOR}(true, {json.dumps(checked)}, {json.dumps(sent.conversation)})"):
                 raise NotSent(LOST)
             self._until(lambda: page.eval(WRITING)["body"] is None, self.send_seconds)
             return self._look(page, sending)
@@ -982,7 +1005,8 @@ class WebMail:
         self._mine = not d["reply"]  # whether what is being written on the page is his, so that he may throw it away
         if d["reply"]:
             here = lambda rows: next((r for r in rows if r["id"] == d["reply"]["id"]), None)
-            row = here(page.eval(STATE)["rows"])
+            visible = page.eval(STATE)["rows"]
+            row = here(visible)
             if d.get("follow_up") and row and self._sent_row(row) != self._sent_row(d["reply"]):
                 raise ActionError(LOST)
             if not row and not d.get("follow_up"):
@@ -1009,15 +1033,24 @@ class WebMail:
                 raise ActionError(or_offline(LOST))
 
         def right():
-            w = page.eval(WRITING)
+            w = page.eval(FOLLOW_UP if d.get("follow_up") else WRITING)
             mine = w["body"] is not None and _flat(w["body"]).startswith(_flat(d["body"]))
             about = d["reply"] or _flat(w["subject"]) == _flat(d["subject"])
             if d.get("follow_up"):
                 mine = w["body"] is not None and w["body"].strip().replace("\r\n", "\n") == d["body"].strip()
-                about = w["subject"] is None or w["subject"].casefold() == d["subject"].casefold()
-            return goes_to(w["people"], d["people"], more=d["everyone"]) and mine and about and w["send"]
-        if not self._until(right, 12):
+                about = w["subject"] == d["subject"]
+                # A name-only chip is ambiguous when two addresses share that name.
+                lines = [line for chip in w["people"] for field in chip for line in field.splitlines() if "@" in line]
+                if any(re.search(r"[\ue000-\uf8ff]", line) for line in lines):
+                    return None
+                if not lines and any(_flat(r["who"]).casefold() == _flat(row["who"]).casefold()
+                                     and r["address"].lower() != row["address"].lower() for r in visible):
+                    return None
+            if goes_to(w["people"], d["people"], more=d["everyone"]) and mine and about and w["send"]:
+                return w
+        if not (checked := self._until(right, 12)):
             raise ActionError("The email in Outlook didn't come out as I wrote it, so I haven't sent it.")
+        return checked
 
     def _throw_away(self, page):
         """Outlook keeps a draft from the moment a reply is opened. One of his left there would look half-written by the user."""
@@ -1037,7 +1070,8 @@ class WebMail:
             self._go(page, "sent")
             rows = page.eval(STATE)["rows"]
             if any(bare(r["subject"]) == bare(s.subject) and _at(r) >= s.at.replace(second=0, microsecond=0) - timedelta(minutes=1)
-                   and (not s.follow_up or r["id"] == s.follow_up.conversation and _at(r) > s.follow_up.at)
+                   and (not s.follow_up or r["id"] == s.follow_up.conversation and _at(r) > s.follow_up.at
+                        and r["address"].strip().lower() == s.follow_up.address.lower())
                    for r in rows if r["at"]):
                 s.state = "sent"
                 break

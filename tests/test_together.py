@@ -703,3 +703,23 @@ def test_a_request_during_a_word_review(tmp_path, monkeypatch, said, whose):
     assert owner(brain, said).startswith(whose + ":")
     assert bool(brain.teacher_comments.asking()) == (whose == "teacher_comments")
     assert not brain.teacher_comments.history  # no tracked change on a request alone
+
+
+@pytest.mark.parametrize("said, whose", [
+    ("That didn't work, try another way", "-> pc (another way)"),
+    ("Explain it another way", "->"),
+    ("Is there another way to school?", "->"),
+    ("Remind me to try another way at 8 tonight", "reminder"),
+    ("Message Zilo on WhatsApp that didn't work, try another way", "a message"),
+    ("Read this page to me", "reading"),
+    ("Undo that", "deeds"),
+])
+def test_which_words_belong_to_another_way(tmp_path, monkeypatch, said, whose):
+    from together import after_failed_open
+
+    brain, did = everything(tmp_path, monkeypatch)
+    got = after_failed_open(brain, said)
+    assert got.startswith(whose)
+    if "another way" not in whose:
+        assert "(another way)" not in got
+    assert not [c for c in did.calls if c[0] == "whatsapp"]

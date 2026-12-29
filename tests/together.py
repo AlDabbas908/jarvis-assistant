@@ -28,7 +28,7 @@ from jarvis.update_reminders import UpdateReminders
 from jarvis.weather import WeatherService
 
 
-def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
+def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, only="claude"):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
         raise AssertionError("no model is needed")
@@ -36,7 +36,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",)):
 
     monkeypatch.setattr(Desktop, "windows", lambda self: [])  # what is open on the computer of whoever runs this is nobody's business
     monkeypatch.setattr(Desktop, "front", lambda self: 0)
-    brain, _ = live_tasks.make(folder, "claude", ask=no_model)
+    brain, _ = live_tasks.make(folder, only, ask=no_model)
     brain.settings.quick_open = lambda pin: True
     brain.settings.mac_menu = True  # Jarvis.app is available, without opening a window
     hands = brain.actions
@@ -455,3 +455,30 @@ DURING_WORD_REVIEW = [
     ("Write my own sentence", "teacher_comments"),
     ("Add our figures from May", "teacher_comments"),
 ]
+
+
+def two_omars(brain):
+    """A private address book on the all-features PC, independent of its sample school notes."""
+    import test_messages
+
+    messages = brain.actions.messages
+    messages.contacts.notes = None
+    messages.contacts.path.write_text("- Omar Haddad: 079 555 0101\n- Omar Khalil: 079 555 0202\n", encoding="utf-8")
+    messages.whatsapp = test_messages.FakeWhatsApp()
+    return messages.whatsapp.sent
+
+
+def after_failed_open(brain, text):
+    """Who takes the next words with a live 'try another way' request?"""
+    brain.ways.note("Open Quillpad", [{"tool": "open", "target": "Quillpad", "error": "No such app."}])
+    return owner(brain, text)
+
+
+def follow_up_mailbox(brain, body):
+    """Only this in-memory outbox can receive a confirmed follow-up."""
+    import json
+
+    sent = []
+    brain.chase_emails.draft = lambda prompt, schema: json.dumps(dict(draft=body, need=""))
+    brain.actions.outlook.follow_up = lambda mail, text: sent.append((mail, text)) or "sent"
+    return sent

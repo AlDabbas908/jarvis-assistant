@@ -260,7 +260,7 @@ def _handed_in(hands, a, said, was):
 def _draft(hands, a, said, was):
     if getattr(hands, "_new_draft", True):
         hands.deeds.let_go("draft", "it's in your Drafts, and I only keep hold of the last one I wrote")
-    who = a.to.strip() if a.tool == "email_draft" else ""
+    who = hands.right_names.mail_to(a.to.strip()) if a.tool == "email_draft" else ""
     about = f" about {_short(a.subject.strip(), 60)}" if a.subject.strip() else ""
     hands.deeds.did(f"wrote {'an email' if a.tool == 'email_draft' else 'a reply to an email'}{f' to {who}' if who else ''}{about}, which hasn't been sent",
                     {"do": "draft"}, back="I've thrown that email away.", tag="draft", kept=False)
@@ -272,7 +272,7 @@ def sent(hands, last_before):
         s = hands.outlook.last_sent()
         if s is None or s is last_before:
             return
-        to, about = f" to {s.to}" if s.to else "", f" about {_short(s.subject, 60)}" if s.subject else ""
+        to, about = f" to {hands.right_names.mail_to(s.to)}" if s.to else "", f" about {_short(s.subject, 60)}" if s.subject else ""
         hands.deeds.supersede("draft")
         hands.deeds.did(f"sent an email{to}{about}" if s.state == "sent" else f"told Outlook to send an email{to}{about}, though I haven't seen it leave yet",
                         why="a sent email can't be called back. I can write another to put it right" if s.state == "sent" else

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from .actions.outlook import _TITLE
 from .actions.pc import NotSent
+from .actions.yes_no import confirm_reply
 from .codex_backend import CodexError
 from .conversation import shown, unkept
 from .headsup import _clock
@@ -24,15 +26,20 @@ from .last_moment import Leaving
 from .later import read_when, say
 from .mail_thread import Sent
 from .messages import named, pick
+from .page_lines import flat
 from .reminders import _NUM, _number, tidy
 from .replies import DRAFT
-from .second_look import Going
+from .second_look import Concern, Going
 from .signing import sign
 
 MOST = 10
+_FILE_LOCK = threading.RLock()  # the supervisor excludes other processes, this covers overlapping instances
 OFFLINE = "I couldn't check that email in Outlook."
 UNSAVED = "I couldn't save that change on this computer."
 GONE = "I'm no longer watching that email."
+PRIVATE = "I'll leave your email private for now."
+SEND = "Shall I send that email follow-up?"
+STOP = "Stop watching that email for a reply?"
 _THEM = r"(?:he|she|they|him|her|them|anyone|someone|that one)"
 _MAIL = r"(?:e ?mail|mail)"
 _WHO = r"(?P<who>[\w.' -]{1,55}?)"
@@ -45,6 +52,14 @@ _LIST = re.compile(rf"who (?:still )?(?:hasn'?t|has not) (?:replied|answered)(?:
                    rf"(?:which|what) {_MAIL}s? (?:are you watching|am i waiting (?:on|for replies to))")
 _FOLLOW = re.compile(rf"(?:(?:draft|write|prepare|send)(?: me)? (?:a |an |the |that )?(?:{_MAIL} follow ?up|follow ?up {_MAIL})(?: to (.+))?|follow up on (?:that|the|this) {_MAIL})")
 _STOP = re.compile(rf"stop (?:watching|waiting) for (?:(?:a |the )?(?:{_MAIL} )?reply(?: from (.+))?|(?:that|this) {_MAIL}|that one)")
+
+
+def _literal(text):
+    """A control character, markup or a shortened link can change what the user hears."""
+    from .brain import clean_for_speech
+
+    return (not re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\ue000-\uf8ff]", text)
+            and flat(text) == clean_for_speech(text) == " ".join(text.split()))
 
 
 def deadline(words: str, now: datetime) -> datetime | None:
@@ -76,17 +91,29 @@ class ChaseEmails:
         self.interval, self.night = timedelta(minutes=max(5, minutes)), tuple(map(_clock, night))
         self.quiet = lambda: False
         self.say = None
-        self._lock, self._stop = threading.RLock(), threading.Event()
+        self._lock, self._stop = _FILE_LOCK, threading.Event()
         self._next = datetime.min
         self._last = ""
+        self.read_back_at = 0.0
         self.items = []
+        self._saved = None
         if path.exists():
             try:
-                for row in json.loads(path.read_text(encoding="utf-8")):
+                self._saved = path.read_bytes()
+                rows = json.loads(self._saved)
+                if not isinstance(rows, list) or len(rows) > MOST:
+                    raise ValueError
+                for row in rows:
                     w = Watch(**{**row, "mail": Sent(**row["mail"])})
-                    if w.mail.conversation and w.mail.address and w.at > w.mail.at:
-                        self.items.append(w)
+                    if (not all(isinstance(x, str) for x in (w.id, *vars(w.mail).values()))
+                            or not all(isinstance(x, bool) for x in (w.notify, w.told, w.away, w.offline))
+                            or not (w.id and w.mail.conversation and w.mail.address)
+                            or w.at.tzinfo or w.mail.at.tzinfo or w.at <= w.mail.at
+                            or any(i.id == w.id or self._same(i, w.mail) for i in self.items)):
+                        raise ValueError
+                    self.items.append(w)
             except (OSError, TypeError, KeyError, ValueError):
+                self.items.clear()
                 print("(couldn't read the email watches)")
 
     @property
@@ -96,13 +123,20 @@ class ChaseEmails:
     def _save(self, items):
         """Commit a change while holding _lock. On a failed write the in-memory list stays as it was."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if (self.path.read_bytes() if self.path.exists() else None) != self._saved:
+            raise OSError("The saved watches changed. Restart to check them again.")
         new = self.path.with_suffix(".new")
-        with new.open("w", encoding="utf-8") as f:
-            json.dump([asdict(w) for w in items], f, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        new.replace(self.path)
-        self.items = items
+        data = json.dumps([asdict(w) for w in items], ensure_ascii=False).encode("utf-8")
+        try:
+            with new.open("wb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            new.replace(self.path)
+        except OSError:
+            new.unlink(missing_ok=True)
+            raise
+        self.items, self._saved = items, data
 
     def drop(self, ids):
         with self._lock:
@@ -152,14 +186,18 @@ class ChaseEmails:
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return asked
 
-    def _choose(self, choices, go):
-        if len(choices) == 1:
+    def _choose(self, choices, go, *, more=False):
+        if self._covered():
+            return PRIVATE
+        if len(choices) == 1 and not more:
             return go(choices[0])
-        labels = [f"{m.label}, {m.address}" for m in choices[:5]]
+        labels = [f"{m.label}, {flat(m.address)}" for m in choices[:5]]
 
         def answer(words):
             if len(choices) > len(labels) and tidy(words) in ("next", "next ones", "more"):
-                return lambda: self._choose(choices[len(labels):], go)
+                return lambda: self._choose(choices[len(labels):], go, more=True)
+            if confirm_reply(words, sending=True) in ("yes", "no") or tidy(words) in ("cancel", "next", "next ones", "more"):
+                return None
             number = re.fullmatch(r"(?:number )?([1-5])", tidy(words))
             i = int(number[1]) - 1 if number else pick(words, labels)
             if i is not None and i < len(labels):
@@ -168,7 +206,14 @@ class ChaseEmails:
         more = " Say “next” to hear more." if len(choices) > len(labels) else ""
         return unkept(names) + "." + more + " " + self._question("Which email do you mean?", answer)
 
+    def _covered(self):
+        brain = self.runner.brain
+        return (getattr(getattr(brain, "screen_share", None), "on", False)
+                or getattr(getattr(brain, "show_off", None), "covered", False))
+
     def _find(self, who, due, notify, recent):
+        if self._covered():
+            return PRIVATE
         try:
             sent = self.outlook.sent_mail()
         except Exception:
@@ -201,11 +246,19 @@ class ChaseEmails:
                 return "I couldn't match that to a recent sent email. " + self._question("What name is on it?", answer)
         return self._choose(found, lambda m: self._start(m, due, notify))
 
+    @staticmethod
+    def _same(w, mail):
+        return w.mail.conversation == mail.conversation and w.mail.address.lower() == mail.address.lower()
+
     def _start(self, mail, due, notify):
+        if mail.at.tzinfo or mail.at >= due or not (mail.conversation and mail.address):
+            return "I can't verify that sent email and deadline. I haven't started a watch."
         watch = Watch(uuid.uuid4().hex, mail, due.isoformat(), notify)
         with self._lock:
-            same = next((w for w in self.items if w.mail.conversation == mail.conversation and w.mail.address == mail.address), None)
+            same = next((w for w in self.items if self._same(w, mail)), None)
             if same:
+                if same.mail != mail:
+                    return "I'm watching another email in that conversation. I haven't started a new watch."
                 self._last = same.id
                 if notify and not same.notify:
                     try:
@@ -228,18 +281,57 @@ class ChaseEmails:
         if who:
             items = [w for w in items if named(w.mail.who, who)]
         elif self._last:
-            items = [w for w in items if w.id == self._last] or items
+            items = [w for w in items if w.id == self._last]
         if not items:
             return "I haven't got a matching email watch."
         return self._choose([w.mail for w in items], lambda m: go(next(w for w in items if w.mail == m)))
 
+    def _confirm(self, question, action, **kwargs):
+        """An answer belongs to this read-back, on the channel where it was heard."""
+        runner = self.runner
+        source = runner.last_moment.source
+        page = getattr(getattr(runner.brain, "away_speaker", None), "page_mark", None)
+        start, clock = self.now(), time.monotonic()
+        self.read_back_at = clock
+        agreed = False
+
+        def heard(words):
+            nonlocal agreed
+            agreed = (confirm_reply(words, pending.sending, question) == "yes"
+                      and not re.search(r"\b(?:message|text|whats ?app|discord)\b", tidy(words)))
+
+        def valid():
+            brain = runner.brain
+            speaker = getattr(brain, "away_speaker", None)
+            return not (pending.parked or self._stop.is_set() or self._covered()
+                    or source not in ("", "voice", "typed", "phone", "computer") or runner.last_moment.source != source
+                    or page != getattr(speaker, "page_mark", None) or getattr(speaker, "gone", False)
+                    or getattr(speaker, "requested_at", time.monotonic()) < self.read_back_at
+                    or brain and (brain.on_schedule or brain.perhaps_not_me)
+                    or source == "typed" and brain and brain.always_allow._not_from()
+                    or not 0 <= (self.now() - start).total_seconds() <= runner.confirm_seconds
+                    or time.monotonic() - clock > runner.confirm_seconds)
+
+        def confirmed():
+            nonlocal agreed
+            with self._lock:
+                accepted, agreed = agreed, False
+            if not accepted or not valid():
+                return "I couldn't confirm that answer. Nothing changed or sent."
+            return action(valid)
+
+        asked = runner._ask(question, confirmed, **kwargs)
+        pending = runner.pending
+        pending.adjust = heard
+        return asked
+
     def _stop_one(self, w):
-        def stop():
+        def stop(valid):
             try:
                 return "I've stopped watching that email." if self.drop({w.id}) else GONE
             except OSError:
                 return UNSAVED
-        return unkept(w.mail.label) + ". " + self.runner._ask("Stop watching that email for a reply?", stop, themselves=True)
+        return unkept(w.mail.label) + ". " + self._confirm(STOP, stop, themselves=True)
 
     # ---------- reading, never sending ----------
     def _read(self, items):
@@ -253,15 +345,19 @@ class ChaseEmails:
 
     def _quiet(self):
         t, (a, b) = self.now().time(), self.night
-        return (a <= t or t < b if a > b else a <= t < b) or self.quiet() or self._stop.is_set()
+        return (a <= t or t < b if a > b else a <= t < b) or self.quiet() or self._stop.is_set() or self._covered()
 
     def listing(self):
+        if self._covered():
+            return PRIVATE
         if not self.items:
             return "I'm not waiting for any email replies."
         return self._update(self.items, asked=True)
 
     def _update(self, items, asked=False):
         answers = self._read(items)
+        if self._covered():
+            return PRIVATE if asked else None
         now = self.now()
         if not asked:
             # Including after sleep, or after a game or screen share, check once more just before speaking.
@@ -292,7 +388,7 @@ class ChaseEmails:
                 elif answer not in ("waiting", "automatic"):
                     if asked or (w.at <= now and not w.offline and not w.told):
                         line = f"I couldn't check for a reply to {label}. I'll try again later."
-                        new = replace(new, offline=True)
+                        new = replace(new, offline=w.at <= now)
                     else:
                         new = w
                 elif asked or (not w.told and w.at <= now):
@@ -328,7 +424,7 @@ class ChaseEmails:
         now, items = self.now(), self.items
         if not items or self._quiet():
             return
-        if now < self._next and not any(w.at <= now and not (w.told or w.offline) for w in items):
+        if now < self._next <= now + self.interval and not any(w.at <= now and not (w.told or w.offline) for w in items):
             return
         self._next = now + self.interval
         self._update(items)
@@ -347,7 +443,7 @@ class ChaseEmails:
 
     # ---------- the separate, one-use permission to send ----------
     def _check(self, w):
-        if self._stop.is_set() or not any(i.id == w.id for i in self.items):
+        if self._stop.is_set() or not any(i.id == w.id and i.mail == w.mail for i in self.items):
             return GONE
         answer, = self._read([w])
         if answer in ("waiting", "automatic"):
@@ -372,27 +468,41 @@ class ChaseEmails:
         try:
             words = json.loads(self.draft(self.runner.taste.about() + prompt, DRAFT))
             if not words["need"] and isinstance(words["draft"], str) and 0 < len(words["draft"].strip()) <= 350:
-                body = shown(words["draft"]).strip()
+                if _literal(words["draft"]):
+                    body = words["draft"].strip()
         except (ValueError, TypeError, KeyError, OSError, CodexError):
             pass
         signer = self.runner.signer
         body = sign(body, (signer.notes and signer.notes.signature()) or signer.real_name)
         m = w.mail
+        if (not re.fullmatch(r"[^\s<>;,@]+@[^\s<>;,@]+", m.address)
+                or any("\n" in x or not _literal(x) for x in (m.who, m.address, m.reply_subject))
+                or " ".join(shown(m.subject).split()) != " ".join(re.sub(r"[\ue000-\ue003]", " ", m.subject).split())
+                or not _literal(body)):
+            return "I can't read this follow-up back exactly. Nothing sent."
         readback = f"To {m.who} at {m.address}, subject {m.reply_subject}. It says “{body}”"
-        question = "Shall I send that email follow-up?"
-        asked = self.runner._ask(question, lambda: self._send(w, body), about="A follow-up in the original email conversation.",
+        if self._covered():
+            return PRIVATE
+        question = SEND
+        asked = self._confirm(question, lambda valid: self._send(w, body, valid), about="A follow-up in the original email conversation.",
                                  sending=True, leaving=lambda: Leaving(app="email"),
                                  going=Going("email", (m.who, m.address), body, m.reply_subject))
         self.runner.bind_message()
-        self.runner.pending.question = question  # even a second-look warning can include words from the email
+        pending = self.runner.pending
+        pending.question = question
+        if pending.concerns:  # _pointed_out forwards warnings to the planner on "yes, but..."
+            pending.concerns = [Concern("A private warning about the follow-up.", ("follow-up", w.id))]
         return unkept(f"{readback} {asked.removesuffix(question)}".rstrip()) + " " + question
 
-    def _send(self, w, body):
+    def _send(self, w, body, valid):
         if why := self._check(w):
             return why + " Nothing sent."
         try:
-            if not self.drop({w.id}):  # durable before Send, including across duplicate confirmations
-                return GONE + " Nothing sent."
+            with self._lock:  # the mailbox check can outlive a stop, shutdown or replacement
+                if not valid():
+                    return "I couldn't confirm that answer. Nothing sent."
+                if not any(i.id == w.id and i.mail == w.mail for i in self.items) or not self.drop({w.id}):
+                    return GONE + " Nothing sent."
         except OSError:
             return UNSAVED + " Nothing sent."
         try:

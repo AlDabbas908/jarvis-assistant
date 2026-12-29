@@ -3997,18 +3997,57 @@ class Brain:
         return Reply(text=said, spoken=spoken, decision=Decision("instant", "what I have done"), model="instant", card=self.deeds.card,
                      details={"local": "deeds", "steps": list(getattr(self.actions, "trace", []))})
 
+    def _ways_here(self) -> bool:
+        """A vague follow-up belongs to the user at this computer, in private."""
+        return not (self._from_elsewhere() or self.perhaps_not_me or self.always_allow.standing_in
+                    or self.screen_share and self.screen_share.on or getattr(self.stage, "party", False)
+                    or getattr(getattr(self.stage, "bus", None), "showcase", None)
+                    or self.actions and self.actions._locked())
+
     def _another_way(self, text: str) -> bool:
         """Whether this is "try it another way", about something he has just done or failed at here (another_way.py)."""
-        return bool(self.ways and self.actions and self.ways.ours(text) and not (self.dictation and self.dictation.on or self.noting() or self.quizzing())
+        from .another_way import wants
+
+        return bool(self.ways and self.actions and wants(text) and not (self.dictation and self.dictation.on or self.noting() or self.quizzing())
                     and not (self.actions.awaiting() and not self.actions.pending.parked))
 
     def _about_another_way(self, text: str) -> Reply | None:
         """Why he won't try it another way. If he will, that takes a plan (_act)."""
-        said = self.ways.refusal() if self._another_way(text) else ""
+        if not self._another_way(text) or not self.ways.ours(text):
+            return None
+        said = self.ways.refusal() if self._ways_here() else "I can only try again at this computer in private."
         if not said:
             return None
         self.actions.trace = []
         return self._did(text, said, "another way", "another_way")
+
+    def retry_quick(self, text: str, reply: Reply):
+        """A known app can fail to open even when the first attempt needed no planner."""
+        if not self.ways.by_himself or self.actions.awaiting() or self.actions_route not in self.cfg.routes or not self._ways_here():
+            return
+        self.ways.note(text, reply.details["steps"])
+        if not self.ways.by_himself_now():
+            return
+        decision = Decision(self.actions_route, "another way")
+        reply.text = self._by_another_road(reply.text, decision, self.cfg.routes[self.actions_route], [])
+        reply.spoken = clean_for_speech(reply.text)
+        reply.details["steps"] = list(self.actions.trace)
+        if self.history and self.history[-1][0] == text:
+            self.history.pop()
+            self.history.append((text, reply.spoken))
+
+    def _retry_prompt(self, way) -> str:
+        # No conversation, mailbox, notes, unfinished steps or saved routines.
+        from .actions import planner_prompt
+
+        request = way.request
+        if self.ways.gone:
+            from .another_way import HARMLESS
+
+            request = " and ".join(t.what for t in self.ways.tried if t.why and t.tool in HARMLESS)
+        prompt = planner_prompt(request, user=self.actions.user, name=known_as.name(),
+                                messages=bool(self.actions.messages), screen="use_screen" in way.allowed)
+        return f"{prompt}\n\n{way.prompt}"
 
     def _by_another_road(self, said: str, decision: Decision, route, log: list) -> str:
         """What he was asked for has just failed: one more go by himself, for what does no harm twice. said: how it failed."""
@@ -4016,16 +4055,19 @@ class Brain:
 
         way, began = self.ways.again(himself=True), len(self.actions.trace)
         try:
-            got, _ = self._ask_for_plan(f"{self._plan_prompt(way.request)}\n\n{way.prompt}", decision, route, way.request)
+            got, _ = self._ask_for_plan(self._retry_prompt(way), decision, route, way.request)
         except WentOn:
             raise
-        except Exception as e:  # how it failed is still to be told
-            print(f"(no other way: {e.__class__.__name__}: {e})")
+        except Exception:  # how it failed is still to be told
+            self.ways.tried_again([])
+            return f"{said} I'm not sure of another way."
+        if not self._ways_here() or self.ways.refusal() or self.ways.request != way.request:
+            self.ways.forget(self.actions.trace)
             return said
-        log.append({"another_way": got.text})
-        plan = parse_plan(got.text)
-        plan.actions, plan.later = way.left(plan.actions, self.ways.tried)[0], ""
+        plan = way.one(parse_plan(got.text), self.ways.tried, self.actions.pc)
+        log.append({"another_way": [a.tool for a in plan.actions]})
         if not plan.actions:
+            self.ways.tried_again([])
             return said
         then = self.actions.run(plan)
         self.ways.tried_again(self.actions.trace[began:])
@@ -4744,7 +4786,7 @@ class Brain:
             self.actions.revise(text)
             if self._changing():
                 return None  # "yes, but shorter": the planner redoes it (see route)
-            if self.pipelines:
+            if self.pipelines and not self._another_way(text):
                 reply = self._pipeline(text)
                 if reply:
                     return reply
@@ -4941,6 +4983,8 @@ class Brain:
 
     def _message_turn(self):
         """A queued phone yes cannot answer a question asked after it arrived."""
+        if getattr(self.away_speaker, "computer", False):  # what is asked there names the question it answers (other_computer.py)
+            return "linked", time.monotonic()
         if self.away_speaker:
             return getattr(self.away_speaker, "message_turn", ("", 0))
         if self.perhaps_not_me:
@@ -4949,10 +4993,29 @@ class Brain:
             return "linked", time.monotonic()
         return ("schedule" if self.on_schedule else "local"), time.monotonic()
 
+    def _private_choice(self, said, previous=None):
+        """Show the choice, but never put contact labels in history or in a trace of the question."""
+        if not any(getattr(p, "private_names", False) for p in (previous, getattr(self.actions, "pending", None))):
+            return said
+        for step in self.actions.trace:
+            for key in ("confirmed", "declined", "changing", "stopped", "error"):
+                if key in step:
+                    step[key] = "a recipient choice"
+        return unkept(said) if said else said
+
     def _answer_pending(self, text: str) -> str | None:
         """What comes of `text` as an answer to the question that waits, or None if it isn't one."""
         self.actions.trace, self.actions.heard = [], text
-        said = self.actions.answer_pending(text)
+        retry = getattr(self.actions.pending, "retry", False)
+        if retry and not self._ways_here():
+            self.actions.moved_on()
+            return "I can't take an answer to that from here."
+        previous = getattr(self.actions, "pending", None)
+        said = self._private_choice(self.actions.answer_pending(text), previous)
+        if retry and self.actions.pending:
+            self.actions.pending.retry, self.actions.pending.allow = True, ""
+        elif retry and any("confirmed" in s for s in self.actions.trace) and any("error" in s for s in self.actions.trace):
+            said = "I'm not sure whether that went through. Please check before doing anything more."
         if self.pipelines:
             self.pipelines.settle(self.actions.trace, text, self.actions.pending.question if self.actions.awaiting() else None)
         return said
@@ -7831,13 +7894,22 @@ class Brain:
         from .actions import Plan, parse_plan
         from .actions.runner import ANOTHER_EMAIL
 
-        known = self._nothing_to_plan(text) if self.actions.changing is None else None
+        # A routing decision can outlive the request. Never let an expired retry
+        # fall through to a fresh, unrestricted plan, even after a restart.
+        way = None
+        if decision.reason == "another way" or self._another_way(text):
+            refusal = self.ways.refusal() if self._another_way(text) and self._ways_here() else "I'm not sure what went through. Please check first."
+            if refusal:
+                self.actions.trace = []
+                return self._did(text, refusal, "another way", "another_way")
+            way = self.ways.again()
+        known = self._nothing_to_plan(text) if not way and self.actions.changing is None else None
         if known:  # nothing to plan
             self.actions.rewording = ""
             self.settle()
             self._asked_at = 0.0
             self.actions.trace = []
-            said = self.actions.run(Plan(actions=[known], plain=True))
+            said = self._private_choice(self.actions.run(Plan(actions=[known], plain=True)))
             spoken = clean_for_speech(said)
             self.history.append((text, spoken))
             self._keep_steps(text)
@@ -7860,12 +7932,9 @@ class Brain:
         alone = self.actions.changing is None and not self._still_asking() and not self._resumes(text)
         lesson = self.pipelines.teaching(text) if self.pipelines and self.actions.changing is None else None
         request = lesson[1] if lesson else text  # teaching: plan what it should do, but don't do it
-        way = self.ways.again() if decision.reason == "another way" and self._another_way(text) else None
         if way:
             request = self.actions.heard = way.request
-        prompt = self._plan_prompt(request, bool(lesson))
-        if way:
-            prompt = f"{prompt}\n\n{way.prompt}"
+        prompt = self._retry_prompt(way) if way else self._plan_prompt(request, bool(lesson))
         self.actions.redoing = self.actions.changing is not None and not ANOTHER_EMAIL.search(text)
         self.actions.rewording = text if self.actions.redoing else ""
         if not self.actions.redoing:
@@ -7876,7 +7945,15 @@ class Brain:
         if self.actions.messages and self.actions.messages.whatsapp and re.search(r"\bwhat'?s ?app", text, re.I):
             self.actions.messages.whatsapp.get_ready()
         waited = time.monotonic()
-        got, ahead = self._ask_for_plan(prompt, decision, route, request)
+        try:
+            got, ahead = self._ask_for_plan(prompt, decision, route, request)
+        except CodexError:
+            if not way:
+                raise
+            self.actions.trace = []
+            self.ways.tried_again([])
+            said = "I couldn't reach the planner. I haven't tried another action."
+            return self._did(text, f"{said} {self.ways.refusal()}".strip(), "another way", "another_way")
         self.settle()
         waited = round(time.monotonic() - waited, 3)
         self.services.answered = got.route.service
@@ -7885,8 +7962,9 @@ class Brain:
         self.actions.trace = []
         plan, more = parse_plan(raw), []
         if way:
-            plan.actions, plan.later = way.left(plan.actions, self.ways.tried)[0], ""
-            plan.say = plan.say or ("" if plan.actions else f"I don't know another way to do that, {self.actions.user}.")
+            if not self._ways_here() or self.ways.refusal() or self.ways.request != way.request:
+                return self._did(text, "I'm not sure that request is still current. I left it alone.", "another way", "another_way")
+            plan = way.one(plan, self.ways.tried, self.actions.pc)
         denied = ""
         if not lesson and not way and not plan.actions:
             again = abilities.second_look(self.guide, text, plan.say or "I'm not sure how to do that.", re.findall(r"^- (\w+): ", prompt, re.M))
@@ -7916,16 +7994,21 @@ class Brain:
                 said = self.actions.run(plan)
             finally:
                 self.actions.briefs_aloud = False
-            said = self.actions.once_more(text) or said
+            said = self._private_choice(self.actions.once_more(text) or said)
             if way:
                 self.ways.tried_again(self.actions.trace)
-                if plan.missed and not self.actions.awaiting():
-                    said = f"{said} {self.ways.refusal()}".strip()
-            elif self.ways and not plan.later and not self.actions.awaiting():
+                if self.actions.awaiting():
+                    self.actions.pending.retry, self.actions.pending.allow = True, ""
+                else:
+                    warning = self.ways.refusal()
+                    if self.ways.gone and not warning:
+                        warning = "I'm not sure what else went through. Please check. I left that part alone."
+                    said = f"{said} {warning}".strip()
+            elif self.ways and not plan.later and not self.actions.awaiting() and self._ways_here():
                 self.ways.note(text, self.actions.trace)
                 if self.ways.by_himself_now():
                     said = self._by_another_road(said, decision, route, more)
-            if self.pipelines and not plan.later:  # one that turns on what it finds isn't the same twice
+            if self.pipelines and not plan.later and not way:  # an alternative to one step must not replace the whole routine
                 # Only a question asked by this task, not an email still waiting from before.
                 asked = any(s.get("result") == "ask" for s in self.actions.trace)
                 waiting = asked and self.actions.awaiting()
@@ -7951,4 +8034,4 @@ class Brain:
         if not lesson and any(a.tool == "edit_media" for a in plan.actions) and self.file_jobs and self.file_jobs.edits.requested(self.deeds.group):
             self._after_files = self.history[-1]
         return Reply(text=said, spoken=spoken, decision=decision, model=got.route.model,
-                     details={**({"local": "another_way"} if way else {}), **_who(got), "plan": raw, "plan_s": waited, **({"plans_after": more} if more else {}), **({"planned_ahead": True} if ahead else {}), **({"denied_first": denied} if denied else {}), "steps": list(getattr(self.actions, "trace", []))}, board=self._planned_walk(said, plan))
+                     details={**({"local": "another_way"} if way else {"plan": raw}), **_who(got), "plan_s": waited, **({"plans_after": more} if more else {}), **({"planned_ahead": True} if ahead else {}), **({"denied_first": denied} if denied else {}), "steps": list(getattr(self.actions, "trace", []))}, board=self._planned_walk(said, plan))

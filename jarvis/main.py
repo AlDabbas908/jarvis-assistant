@@ -332,6 +332,10 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
         if source == "quick" and (req := quick_ask.current.get()) and not brain.settings.hud.quick.accepts(req):
             bus.publish("error", message="That question has gone.")
             return {}
+        # A yes may have been queued behind the very request that raised the question.
+        pending = getattr(brain.actions, "pending", None)
+        if getattr(pending, "retry", False) and asked_at < pending.asked and brain.confirms(text):
+            return dict(source=source, local="another_way", route="instant", model="instant", reply="")
         if performance and not (own or phone or overheard):
             performance.back(brain.stage)
         log = brain.log
@@ -399,7 +403,7 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
                 to = a.last_draft.split("\n", 1)[0] if a and a.drafted_at >= (asked_at if phone else _last_request[0]) else ""
                 names.note(misheard or text, entry.get("reply", ""), spoken=source == "voice" or bool(misheard), to=to)
             if getattr(brain, "ways", None):
-                if private_search or (heard_words and heard_words.asking()):
+                if private_search or heard_words and heard_words.asking() or not brain._ways_here():
                     brain.ways.forget()
                 else:
                     brain.ways.note(text, entry.get("steps"))
@@ -741,6 +745,14 @@ def _show_notice(performance, speaker, bus):
 
 def _give(brain: Brain, quick, text: str, started, speaker, bus, entry: dict, clock, stage, first: str | None = None, filled: bool = False):
     """Say an answer that needed no model, or that a model only had to find the words for (Brain.in_known_words)."""
+    watches = getattr(brain, "chase_emails", None)
+    if watches:
+        from .chase_emails import SEND, STOP
+
+        pending = brain.actions.pending
+        reading = pending and pending.question in (SEND, STOP) and pending.question in quick.text
+        if reading:
+            watches.read_back_at = float("inf")  # an exception or cut-off leaves this question disarmed
     print(f"  -> {quick.decision.reason}")
     if going := getattr(brain.rounds, "now", None):
         going.doing()  # it is done, and he only waits to speak until they have finished
@@ -769,6 +781,9 @@ def _give(brain: Brain, quick, text: str, started, speaker, bus, entry: dict, cl
     if first:
         speaker.say(first)
     _deliver(quick, quick.decision.route, started, speaker, bus, entry, clock, stage, filled)
+    if watches and reading and brain.actions.pending is pending and not (entry.get("kept_back") or getattr(speaker, "last_interrupted", False)
+                                                                       or getattr(speaker, "gone", False)):
+        watches.read_back_at = time.monotonic()
 
 
 def _in_known_words(brain: Brain, text: str, reply, entry: dict):
@@ -837,6 +852,8 @@ def _respond(brain: Brain, speaker, text: str, bus, entry: dict, clock, first: s
         entry.update(local="live_show", route="instant", model="instant", reply="")
         return
     if quick:
+        if quick.details.get("local") == "quick_command" and getattr(brain, "ways", None) and any(s.get("error") for s in quick.details.get("steps", ())):
+            brain.retry_quick(text, quick)
         return _give(brain, quick, text, started, speaker, bus, entry, clock, stage, first)
 
     full = text  # what "try again" sends, "ask Claude" and all
@@ -2628,6 +2645,17 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
             voice = None
             if told_apart:
                 voice = told_apart()
+                if brain.actions and brain.actions.awaiting() and getattr(voice, "mine", None) is not True:
+                    from .actions.yes_no import confirm_reply
+                    from .chase_emails import SEND, STOP
+
+                    pending = brain.actions.pending
+                    if (pending.question in (SEND, STOP) and whose.checking
+                            and confirm_reply(brain.cast.clean(text), pending.sending, pending.question) == "yes"):
+                        log.write("heard", note="couldn't verify the voice for an email watch")
+                        speaker.say("I couldn't verify your voice. Please repeat your answer in a longer sentence.")
+                        ask_again = True
+                        continue
                 if voice.like is not None:
                     heard["voice"] = round(voice.like, 2)
                 if meant is not None:

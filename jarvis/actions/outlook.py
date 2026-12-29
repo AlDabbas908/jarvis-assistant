@@ -523,7 +523,7 @@ class Outlook:
     def _sent_to(mail) -> list[Sent]:
         # _talk's fallback to a subject isn't enough evidence here.
         thread = getattr(mail, "ConversationID", "")
-        if not thread or thread == getattr(mail, "ConversationTopic", None):
+        if not mail.Sent or not mail.EntryID or not thread or thread == getattr(mail, "ConversationTopic", None):
             return []
         people = []
         for i in range(1, mail.Recipients.Count + 1):
@@ -552,7 +552,9 @@ class Outlook:
 
     def _response(self, sent: Sent) -> str:
         """Use Outlook's conversation, including read or filed replies. Don't infer silence from a truncated inbox."""
-        thread = self._original(sent).GetConversation()
+        original = self._original(sent)
+        thread = original.GetConversation()
+        message_id = self._prop(original, "http://schemas.microsoft.com/mapi/proptag/0x1035001F")
         if thread is None:
             return "unknown"
         remaining = list(thread.GetRootItems())
@@ -567,18 +569,27 @@ class Outlook:
                 continue
             if item.Parent.EntryID == self._folder(SENT).EntryID:
                 if item.SentOn.replace(tzinfo=None) >= sent.at:
-                    return "another"  # the user has already written again
+                    result = "another"  # still have to find the original
                 continue
             if item.ReceivedTime.replace(tzinfo=None) < sent.at:
                 continue
             sender = _address(item.Sender) if item.SenderEmailType == "EX" else item.SenderEmailAddress
+            parent = self._prop(item, "http://schemas.microsoft.com/mapi/proptag/0x1042001F")
             if sender.lower() != sent.address.lower():
+                # A name alone cannot authenticate a second address, or prove silence.
+                if (item.SenderName.casefold() == sent.who.casefold() or message_id and parent == message_id) and result not in ("reply", "another"):
+                    result = "unknown"
+                continue
+            if parent and message_id and parent != message_id:
+                if result not in ("reply", "another"):
+                    result = "unknown"
                 continue
             headers = self._prop(item, "http://schemas.microsoft.com/mapi/proptag/0x007D001F") or ""
             if automatic(item.Subject or "", item.Body or "", headers) or "OOF" in item.MessageClass.upper():
-                result = "automatic"
-            else:
-                return "reply"
+                if result == "waiting":
+                    result = "automatic"
+            elif result != "another":
+                result = "reply"
         return result if sent.entry in seen else "unknown"
 
     def mail_responses(self, sent: list[Sent]) -> list[str]:
@@ -603,11 +614,16 @@ class Outlook:
                 mail.Recipients.Remove(1)
             mail.Recipients.Add(sent.address)
             mail.Subject, mail.BodyFormat, mail.Body = sent.reply_subject, 1, body
-            if (self._resolve(mail) or mail.Recipients.Count != 1 or mail.Attachments.Count
+            if self._resolve(mail):
+                raise NotSent("I couldn't verify the recipient.")
+            sending = self._prepare(mail)
+            # Preparing can block on Outlook. Check the thread and the actual reply after it.
+            if (self._response(sent) not in ("waiting", "automatic")
+                    or getattr(mail, "ConversationID", sent.conversation) != sent.conversation
+                    or mail.Recipients.Count != 1 or mail.Attachments.Count
                     or _address(mail.Recipients.Item(1).AddressEntry).lower() != sent.address.lower()
                     or mail.Subject != sent.reply_subject or mail.Body.replace("\r\n", "\n").strip() != body.strip()):
                 raise NotSent("I couldn't verify the follow-up.")
-            sending = self._prepare(mail)
             sending.follow_up = sent
             self._acting()
             self._last = sending
@@ -1528,7 +1544,15 @@ class Outlook:
         s.state = "unknown"
         for place in ("sent", "outbox"):
             try:
-                if place in s.before and self._ids(s, place) - s.before[place]:
+                if place in s.before and (new := self._ids(s, place) - s.before[place]):
+                    if s.follow_up and place == "sent":
+                        if len(new) != 1:
+                            continue
+                        mail = self._by_id(new.pop())
+                        if (not mail.Sent or getattr(mail, "ConversationID", s.follow_up.conversation) != s.follow_up.conversation
+                                or mail.Recipients.Count != 1
+                                or _address(mail.Recipients.Item(1).AddressEntry).lower() != s.follow_up.address.lower()):
+                            continue
                     s.state = place
                     break
             except Exception:

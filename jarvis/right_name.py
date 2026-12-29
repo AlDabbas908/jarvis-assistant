@@ -12,7 +12,10 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections import Counter
 from pathlib import Path
+
+from .conversation import shown
 
 _ANYONE = ("one", "guy", "person", "contact", "man", "girl", "boy", "woman")
 MOST = 200  # names kept, the ones chosen last
@@ -20,8 +23,16 @@ MOST = 200  # names kept, the ones chosen last
 _FIRST = r"(?:(?:no|nope|nah|sorry|wait|oh|actually|not (?:him|her|them|that one|that (?P<not>[\w'-]+))|i (?:meant?|said)|make (?:it|that)|(?:send|write) (?:it |that )?(?:to|for)|it's|its|it is|to|for|and|but)\b[\s,.!-]*)*"
 _OTHER = re.compile(rf"{_FIRST}(?:to )?the other (?P<who>one|guy|person|contact|[\w'-]+(?: (?!(?:please|instead|sir|jarvis)\b)[\w'-]+)?)(?: (?:please|instead|sir|jarvis))*", re.I)
 _LEAD = re.compile(rf"(?P<lead>{_FIRST})(?P<who>.+?)(?: (?:please|instead|sir|jarvis))*", re.I)
-_MEANS = re.compile(r"(?:(?:from now on|remember(?: that)?)[, ]+)?(?:when(?:ever)? i (?:say|tell you)|by) (?P<who>[\w'-]+)(?: on (?:whats ?app|discord))?,? i(?: always)? mean (?P<name>[\w'-]+(?: [\w'-]+){1,3})(?: from now on)?", re.I)
+_MEANS = re.compile(r"(?:(?:from now on|remember(?: that)?)[, ]+)?(?:when(?:ever)? i (?:say|tell you)|by) (?P<who>[\w'-]+)(?: on (?P<way>whats ?app|discord))?,? i(?: always)? mean (?P<name>[\w'-]+(?: [\w'-]+){1,3})(?: from now on)?", re.I)
 _FORGET = re.compile(r"forget (?:which|who|whom) (?P<who>[\w'-]+) (?:i mean(?:t)?|is|it is)", re.I)
+
+
+def check_names(names):
+    """A contact cannot start another line in contacts.md, reverse the display or close an unkept span."""
+    from .actions.pc import ActionError
+
+    if any(re.search(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ue000-\ue003]", n) for n in names):
+        raise ActionError("I can't safely read one of those names. Check the contact or give me the number or address.")
 
 
 def _plain(text: str) -> str:
@@ -49,13 +60,18 @@ def taught(text: str) -> tuple[str, str] | None:
     return (m["who"], m["name"]) if m and _key(m["who"]) in _key(m["name"]).split() else None
 
 
+def taught_way(text: str) -> str:
+    m = _MEANS.fullmatch(_plain(text))
+    return m["way"].lower().replace(" ", "") if m and m["way"] else ""
+
+
 def named_instead(text: str, names: list[str], now: int) -> int | None:
     """Which of `names` "no, Omar Khalil" or "I meant Khalil" gives in place of the one at `now`, or None. Nothing else may be said."""
-    from .messages import _words
-
+    if shown(text) != text:
+        return None
     m = _LEAD.fullmatch(_plain(text))
-    said = set(_words(m["who"])) if m else set()
-    fits = [i for i, n in enumerate(names) if said and said <= set(_words(n))]
+    said = set(_key(m["who"]).split()) if m else set()
+    fits = [i for i, n in enumerate(names) if said and said <= set(_key(n).split())]
     return fits[0] if len(fits) == 1 and fits[0] != now else None
 
 
@@ -73,10 +89,37 @@ class RightNames:
         self.kept: dict[str, dict] = {}  # "whatsapp omar" -> {"way", "said", "name", "ids", "among"}
         try:
             saved = json.loads(path.read_text(encoding="utf-8")) if path else {}
-            self.kept = {str(k): v for k, v in saved.items() if isinstance(v, dict) and all(isinstance(v.get(x), t) for x, t in
-                         (("way", str), ("said", str), ("name", str), ("ids", list), ("among", list)))} if isinstance(saved, dict) else {}
+            for key, v in saved.items() if isinstance(saved, dict) else ():
+                if not isinstance(v, dict) or not all(isinstance(v.get(x), str) for x in ("way", "said", "name")):
+                    continue
+                if v["way"] not in ("whatsapp", "discord", "email") or key != f"{v['way']} {_key(v['said'])}":
+                    continue
+                ids, among = v.get("ids"), v.get("among")
+                if isinstance(ids, list) and all(isinstance(x, str) for x in ids) and isinstance(among, list) and (
+                    among == ["*"] or all(isinstance(p, list) and all(isinstance(x, str) for x in p) for p in among)
+                ):
+                    self.kept[key] = v
         except (OSError, ValueError):
             pass
+
+    def spoken(self, way: str, name: str) -> str:
+        """Use the user's own short name in the diary, never the chosen display name."""
+        with self._lock:
+            return next((v["said"] for v in self.kept.values() if v["way"] == way and v["name"] == name), name)
+
+    def mail_to(self, to: str) -> str:
+        """A draft or diary entry may reach a model. Keep resolved addresses in the mail program."""
+        with self._lock:
+            for v in self.kept.values():
+                if v["way"] == "email" and v["among"] != ["*"]:
+                    for part in v["ids"]:
+                        if part:
+                            to = re.sub(rf"(?<![\w@.-]){re.escape(part)}(?![\w@.-])", lambda _: v["said"], to, flags=re.I)
+        return to
+
+    def has(self, way: str, who: str) -> bool:
+        with self._lock:
+            return f"{way} {_key(who)}" in self.kept
 
     def best(self, way: str, who: str, people: list[list[str]]) -> int | None:
         """Which of these is meant by `who`, if the user has said so when he could choose from all of them."""
@@ -84,21 +127,29 @@ class RightNames:
             k = self.kept.get(f"{way} {_key(who)}")
             if not k:
                 return None
-            ids = [{_key(x) for x in p if x} for p in people]
-            fits = [i for i, p in enumerate(ids) if p & set(k["ids"])]
-            return fits[0] if len(fits) == 1 and (k["among"] == ["*"] or all(p & set(k["among"]) for p in ids)) else None
+            if k["among"] == ["*"]:  # explicitly taught by full name
+                fits = [i for i, p in enumerate(people) if p and k["ids"] == [_key(p[-1 if way == "email" else 0])]]
+                if len(fits) == 1:
+                    self.learn(way, who, people, fits[0], k["name"])
+            else:
+                # Keep each name together with its destination. A matching display name alone
+                # must never carry a choice to a new number, username or email address.
+                if not Counter(map(tuple, people)) <= Counter(map(tuple, k["among"])):
+                    return None
+                fits = [i for i, p in enumerate(people) if p == k["ids"]]
+            return fits[0] if len(fits) == 1 else None
 
     def learn(self, way: str, who: str, people: list[list[str]], i: int, name: str):
         with self._lock:
-            key, old = f"{way} {_key(who)}", self.kept.pop(f"{way} {_key(who)}", None)
-            among = {_key(x) for p in people for x in p if x} | set(old["among"] if old else ())
-            self.kept[key] = {"way": way, "said": who, "name": name, "ids": sorted({_key(x) for x in people[i] if x}), "among": sorted(among - {"*"})}
+            key = f"{way} {_key(who)}"
+            self.kept.pop(key, None)
+            self.kept[key] = {"way": way, "said": who, "name": name, "ids": people[i][:], "among": [p[:] for p in people]}
             self._save()
 
-    def mean(self, who: str, name: str):
-        """ "When I say Omar, I mean Omar Haddad": whoever else there is, and however it is sent."""
+    def mean(self, who: str, name: str, app: str = ""):
+        """ "When I say Omar, I mean Omar Haddad": all ways unless they specified one."""
         with self._lock:
-            for way in ("whatsapp", "discord", "email"):
+            for way in (app,) if app else ("whatsapp", "discord", "email"):
                 self.kept.pop(f"{way} {_key(who)}", None)
                 self.kept[f"{way} {_key(who)}"] = {"way": way, "said": who, "name": name, "ids": [_key(name)], "among": ["*"]}
             self._save()

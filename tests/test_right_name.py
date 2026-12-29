@@ -55,7 +55,7 @@ def test_asking_for_the_other_one_from_the_start(tmp_path):
     assert say(r, "whatsapp", "the other Omar", "Hi").startswith("To Omar Khalil")
 
 
-@pytest.mark.parametrize("known,people,why", [("- Omar Haddad: 0791234567\n", [], "I only know one Omar"), ("", [], "I don't know any Omar")])
+@pytest.mark.parametrize("known,people,why", [("- Omar Haddad: 0791234567\n", [], "I only know of one Omar"), ("", [], "I don't know of any Omar")])
 def test_the_other_one_is_never_the_only_one_he_knows(tmp_path, known, people, why):
     r = make(tmp_path, known=known, whatsapp=FakeWhatsApp(people=people))
     assert why in say(r, "whatsapp", "the other Omar", "Hi")
@@ -64,7 +64,7 @@ def test_the_other_one_is_never_the_only_one_he_knows(tmp_path, known, people, w
 
 def test_an_email_address_he_has_never_seen_is_not_taken_for_the_remembered_one():
     r = RightNames()
-    r.learn("email", "Omar", [["omar@one.com"], ["omar@two.com"]], 0, "Omar Haddad")
+    r.learn("email", "Omar", [["omar@one.com", "Omar Haddad"], ["omar@two.com", "Omar Khalil"]], 0, "Omar Haddad")
     assert r.best("email", "Omar", [["omar@one.com", "Omar Haddad"], ["omar@two.com", "Omar Khalil"]]) == 0
     assert r.best("email", "Omar", [["omar@else.com", "Omar Haddad"], ["omar@two.com", "Omar Khalil"]]) is None
 

@@ -113,7 +113,7 @@ _LEFT = _STATUS + VOICE + _LEFT
 LIST = "(() => {" + _LEFT + "return rows(true).sort((a, b) => a.row.getBoundingClientRect().top - b.row.getBoundingClientRect().top).map(about); })()"
 LEFT = "(() => {" + _LEFT + r"""
   return {box: !!search, query: search ? (search.value ?? search.innerText).trim() : '', focused: !!search && (search === document.activeElement || search.contains(document.activeElement)),
-          names: rows().map(r => r.name), all: rows(true).map(r => r.id + r.name).join('\n'), dialog: !!document.querySelector('[role="dialog"]'), chat: !!document.querySelector('#main')}; })()"""
+          names: rows().map(r => r.name), ids: rows().map(r => r.id), all: rows(true).map(r => r.id + r.name).join('\n'), dialog: !!document.querySelector('[role="dialog"]'), chat: !!document.querySelector('#main')}; })()"""
 # Only use a broad search in place of a narrower one if the entire result list is on screen.
 COMPLETE = r"""(() => {
   const pane = document.querySelector('#pane-side'), grid = pane && pane.querySelector('[role="grid"]');
@@ -237,6 +237,14 @@ def _timed(part: str):
         yield
     finally:
         print(f"[whatsapp] {part} {time.monotonic() - start:.3f}s")
+
+
+class ChatName(str):
+    """A search result can carry a chat ID without putting it in the spoken name."""
+    def __new__(cls, name: str, chat_id: str = ""):
+        result = super().__new__(cls, name)
+        result.chat_id = chat_id
+        return result
 
 
 class WhatsApp:
@@ -526,18 +534,23 @@ class WhatsApp:
             before = self._ready(page, text)
             return self._enter(page, text, before, self._number_chat(page, phone))
 
+    def _select(self, page, name, still):
+        chat = ""
+        if still:
+            now = [r for r in page.eval(LIST) if r["name"] == name and not r["group"]]
+            if len(now) != 1 or not now[0]["id"] or not still(now[0]):
+                raise NotThere(f"{name}'s chat isn't as it was, so nothing was sent.")
+            chat = now[0]["id"]
+        self._click(page, name, chat)
+
     def send_to(self, name: str, text: str, still=None) -> str:
         """The same, to someone `find` found, by exactly the name WhatsApp shows. still(row): for one that goes with nobody there, whether it is still to go,
         asked with their chat as the list shows it (see `unread`) just before it is opened. Such a one leaves a window the user has open alone."""
         with self._list_page(spare=still is not None) as page:
             self._search(page, name)
-            chat = ""
-            if still:
-                now = [r for r in page.eval(LIST) if r["name"] == name and not r["group"]]
-                if len(now) != 1 or not now[0]["id"] or not still(now[0]):
-                    raise NotThere(f"{name}'s chat isn't as it was, so nothing was sent.")
-                chat = now[0]["id"]
-            self._open(page, name, chat)
+            with _timed("open"):
+                self._select(page, name, still)
+                self._opened(page, name)
             now = page.eval(STATE)
             if now["flat"] and _draft(now["box"]) != _draft(text):
                 raise ChromeError(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
@@ -555,11 +568,13 @@ class WhatsApp:
             before = self._ready(page, "")
             return self._drop_in(page, file, before, self._number_chat(page, phone))
 
-    def send_file_to(self, name: str, file) -> str:
+    def send_file_to(self, name: str, file, still=None) -> str:
         """The same, to someone `find` found, by exactly the name WhatsApp shows."""
         with self._list_page() as page:
             self._search(page, name)
-            self._open(page, name)
+            with _timed("open"):
+                self._select(page, name, still)
+                self._opened(page, name)
             before = page.eval(STATE)
             if before["flat"]:
                 raise ChromeError(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
@@ -739,7 +754,8 @@ class WhatsApp:
                 names, same = None, 0
                 continue
             same = same + 1 if (now["names"], now["all"]) == (names, every) else 0
-            names, every = now["names"], now["all"]
+            names = [ChatName(name, key) for name, key in zip(now["names"], now["ids"], strict=True)]
+            every = now["all"]
             if same >= (4 if names else 10):  # contacts come in after chats, and later still when there are none yet
                 return names
         if names is None:
