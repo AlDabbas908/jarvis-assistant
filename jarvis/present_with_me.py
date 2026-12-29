@@ -166,8 +166,10 @@ class LiveShow:
         b = self.brain
         if not self.enabled:
             return "Live presentations are off in config.yaml."
-        if getattr(self, "worker", None) and self.worker.is_alive():
-            return "The presentation is still busy."
+        if worker := getattr(self, "worker", None):
+            worker.join(1)  # it answers just before it has ended
+            if worker.is_alive():
+                return "The presentation is still busy."
         if not b.screen_share or not b.at_unlocked_computer():
             return "I need control of this computer and screen sharing available here."
         if (b.lessons and b.lessons.on or b.between and b.between.on or b.recordings.take or b.voice_recording.state in ("asked", "reading")

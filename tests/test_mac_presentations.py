@@ -173,6 +173,9 @@ def test_no_program_or_permission_or_running_show(talk):
     assert "isn't running" in b.instant("present with me").text
     assert not talk.share.on and not b.live_show.on
     office.apps.clear()
+    # The last attempt has answered, but its thread may take a moment longer to end.
+    b.live_show.worker = threading.Timer(0.2, lambda: None)
+    b.live_show.worker.start()
     assert "Open a presentation" in b.instant("present with me").text
     assert not b.live_show.on
 
