@@ -154,7 +154,7 @@ def test_in_the_page(hud, tmp_path, monkeypatch):
     hud.brain.settings.hud = hud
     asked = []
 
-    def pretend(brain, speaker, text, bus, source):
+    def pretend(brain, speaker, text, bus, source, **_):
         asked.append((text, quick.current.get().front.given, quick.current.get().speak))
         bus.publish("heard", text=text, source=source)
         bus.publish("reply", text="Done")

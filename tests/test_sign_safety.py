@@ -638,7 +638,7 @@ def test_waiting_save_cannot_be_applied_to_a_different_preview(paired):
 def test_phone_tells_you_when_the_answer_after_yes_was_lost():
     from test_phone_patience import PAGE, node
 
-    js = PAGE[PAGE.index("async function ask("):PAGE.index("async function look(")]
+    js = PAGE[PAGE.index("async function ask("):PAGE.index("/* What was said while this page was away")]
     got = node(js + """
 const now = {asked: 0}, day = {show() {}}, document = {body: {dataset: {}}};
 const episode = {ask() {}, release() {}}, sketch = {asks() {}}, shot = {take: () => []};
