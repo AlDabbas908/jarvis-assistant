@@ -256,7 +256,8 @@ def test_a_failure_keeps_the_words_to_try_again(tmp_path):
 def test_nothing_is_written_from_almost_nothing(tmp_path):
     it, mic, model = make(tmp_path, hear=lambda a: "Good morning.")
     assert lesson(it, mic)["why"] == "little" and not model.prompts
-    assert "hardly heard anything" in it.status() and not list((tmp_path / "words").iterdir())
+    assert "hardly heard anything" in it.status()
+    until(lambda: not list((tmp_path / "words").iterdir()))  # deleted just after it says so
 
 
 def test_two_on_one_day_and_an_existing_folder(tmp_path):

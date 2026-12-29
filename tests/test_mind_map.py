@@ -219,6 +219,7 @@ def test_it_grows_while_they_talk(tmp_path):
     assert brain.lessons.on and brain.lessons.shown()["kind"] == "map" and it.on
     talk(mic)
     until(lambda: len(it.map.nodes) == 4)
+    until(lambda: len(brain.stage.card["scene"]["marks"]) > 2)  # drawn just after the map has grown
     assert brain.stage.card["live"] and "Vary the length" in [k.get("s") for k in brain.stage.card["scene"]["marks"]]
     talk(mic, pause=0)
     said = brain.lessons.heard("I'm done")
