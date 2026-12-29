@@ -29,4 +29,4 @@ livekit>=1.4; sys_platform == "darwin"   # its echo canceller, so he doesn't hea
 pyobjc-framework-Quartz>=11; sys_platform == "darwin"               # windows, keys and the mouse on a Mac
 pyobjc-framework-ApplicationServices>=11; sys_platform == "darwin"  # other apps' windows on a Mac
 pyobjc-framework-EventKit>=11; sys_platform == "darwin"             # the calendar on a Mac
-catap==0.7.0; sys_platform == "darwin" and platform_release >= "23.2"  # Core Audio taps from macOS 14.2 (Darwin 23.2)
+catap==0.7.0; sys_platform == "darwin" and platform_release not in "21.0.0 21.0.1 21.1.0 21.2.0 21.3.0 21.4.0 21.5.0 21.6.0 22.0.0 22.1.0 22.2.0 22.3.0 22.4.0 22.5.0 22.6.0 23.0.0 23.1.0"  # Core Audio taps, from macOS 14.2. The older ones by name: pip stops at a >= with Windows Server's "2025Server"

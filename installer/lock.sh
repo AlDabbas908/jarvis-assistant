@@ -23,7 +23,8 @@ lock x86_64-apple-darwin mac-intel.txt ../requirements.txt
 # catap hears the Mac's own sound and is only made for macOS 14.2 and later, so uv leaves it out above. Added by hand, with the
 # marker that has an older Mac pass over it. What it needs itself is in the lists already.
 grep '^catap==' ../requirements.txt | sed 's/;.*//' > "$extra/catap.in"
+older="$(grep '^catap==' ../requirements.txt | grep -o 'platform_release not in "[^"]*"')"
 MACOSX_DEPLOYMENT_TARGET=14.2 lock aarch64-apple-darwin "$extra/catap.txt" --no-deps --no-header "$extra/catap.in"
 for file in mac.txt mac-intel.txt; do
-  sed 's/^\(catap==[^ ]*\)/\1 ; platform_release >= "23.2"/' "$extra/catap.txt" >> "$file"
+  sed "s/^\\(catap==[^ ]*\\)/\\1 ; $older/" "$extra/catap.txt" >> "$file"
 done

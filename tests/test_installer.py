@@ -218,3 +218,14 @@ def test_a_release_goes_into_the_owners_own_draft(tmp_path, there, does, fails):
     asked = (tmp_path / "asked").read_text().splitlines()
     assert [a.split()[1] for a in asked] == does and bool(done.returncode) == fails
     assert all("--draft" in a for a in asked if a.split()[1] in ("edit", "create"))
+
+
+@pytest.mark.parametrize("system, release, wanted", [("win32", "11", False), ("win32", "2025Server", False), ("linux", "6.8.0-1021-azure", False),
+                                                      ("darwin", "22.6.0", False), ("darwin", "23.1.0", False), ("darwin", "23.2.0", True), ("darwin", "27.3.0", True)])
+def test_a_condition_on_a_package_can_be_read_on_every_computer(system, release, wanted):
+    """pip stopped at a >= on platform_release with Windows Server's "2025Server"."""
+    from pip._vendor.packaging.markers import Marker
+
+    lines = [y for x in (ROOT / "requirements.txt").read_text().splitlines() if ";" in (y := x.split("  #")[0])]
+    got = {x.split("==")[0]: Marker(x.split(";", 1)[1].strip()).evaluate({"sys_platform": system, "platform_release": release, "platform_machine": "arm64"}) for x in lines}
+    assert got["catap"] is wanted
