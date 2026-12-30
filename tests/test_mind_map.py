@@ -232,6 +232,23 @@ def test_it_grows_while_they_talk(tmp_path):
     assert not (tmp_path / "words").exists() or not list((tmp_path / "words").iterdir())
 
 
+def test_it_is_not_drawn_while_it_is_being_changed(tmp_path):
+    import threading
+
+    brain, *_ = jarvis(tmp_path, BEAM)
+    it = brain.mind_maps
+    say(brain, "Make a mind map while I talk about my physics IA")
+    drawn = threading.Event()
+    other = threading.Thread(target=lambda: (it._show(), drawn.set()), daemon=True)
+    with it._lock:
+        other.start()
+        assert not drawn.wait(0.3)
+        it.map.nodes["n9"] = {"t": "Parallax", "u": "0"} | {k: v for k, v in it.map.nodes.get("n1", {}).items() if k in "sc"}
+        del it.map.nodes["n9"]
+    assert drawn.wait(10)
+    it.drop()
+
+
 def test_words_wait_when_the_model_is_not_reached(tmp_path, monkeypatch):
     from jarvis import mind_map
 

@@ -662,7 +662,10 @@ class MindMaps:
 
     # ---------- on his display ----------
     def _as_card(self, m: Map | None = None) -> dict:
-        m = m or self.map
+        with self._lock:  # it may be growing on another thread
+            return self._drawn(m or self.map)
+
+    def _drawn(self, m: Map) -> dict:
         scene = layout(m)
         listening = m is self.map and self.on
         return {"title": m.title, "text": m.outline() or "Nothing on it yet.", "kind": "mindmap", "key": m.key, "scene": scene, "steps": [[*m.nodes]], "at": 1, "over": True, "private": True,
