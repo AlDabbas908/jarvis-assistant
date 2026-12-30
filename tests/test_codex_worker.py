@@ -94,7 +94,10 @@ def test_it_is_stopped_behind_a_launcher_too(codex, tmp_path, monkeypatch, how):
     assert e.value.kind == "unfit" and codex.unfit == BROKE_OUT
     pid = int((tmp_path / "pid").read_text())
     for _ in range(100):
-        if not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+        try:
+            if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+                return
+        except psutil.NoSuchProcess:  # also when it ends between the two looks
             return
         time.sleep(0.05)
     raise AssertionError("it works on")
