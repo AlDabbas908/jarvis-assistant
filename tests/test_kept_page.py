@@ -50,6 +50,24 @@ def test_no_chat_is_left_open(opened):
     assert len(w.unread()) == 4  # the whole list again, not what was searched for
 
 
+def test_a_click_that_is_lost_is_made_again(opened, monkeypatch):
+    """The list can move just as he clicks, and then nothing opens."""
+    from jarvis.own_chrome import Page
+
+    w, call, clicks = opened(), Page.call, []
+
+    def lossy(self, method, *args, **kw):
+        if method == "Input.dispatchMouseEvent" and kw.get("type") in ("mousePressed", "mouseReleased"):
+            clicks.append(kw["type"])
+            if len(clicks) <= 2:
+                return {}
+        return call(self, method, *args, **kw)
+
+    monkeypatch.setattr(Page, "call", lossy)
+    assert w.send_to("Abbas Khalil", "On my way") == "delivered"
+    assert len(clicks) >= 4 and [(n, t.strip()) for n, t in opened.sent] == [("Abbas Khalil", "On my way")]
+
+
 def test_a_chat_that_does_not_close_is_left_by_loading_again(opened):
     w = opened("stuck")
     assert w.send_to("Abbas Khalil", "On my way") == "delivered"

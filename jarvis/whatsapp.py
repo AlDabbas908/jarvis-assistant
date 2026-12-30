@@ -640,7 +640,7 @@ class WhatsApp:
             self._search(page, name)
             with _timed("open"):
                 self._select(page, name, still, direct)
-                self._opened(page, name)
+                self._opened(page, name, again=lambda: self._select(page, name, still, direct))
             now = self._box_free(page, name, text)
             mine = not now["flat"]  # the box was empty, so what is in it from here on is his own
             try:
@@ -706,7 +706,7 @@ class WhatsApp:
             self._search(page, name)
             with _timed("open"):
                 self._select(page, name, still)
-                self._opened(page, name)
+                self._opened(page, name, again=lambda: self._select(page, name, still))
             before = self._box_free(page, name)
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
@@ -783,7 +783,7 @@ class WhatsApp:
     @_timed("open")
     def _open(self, page, name: str, chat: str = "", group: bool = False, reading: bool = False):
         self._click(page, name, chat, reading)
-        self._opened(page, name, group)
+        self._opened(page, name, group, again=lambda: self._click(page, name, chat, reading))
 
     def _click(self, page, name: str, id: str = "", reading: bool = False):
         was = None
@@ -923,8 +923,15 @@ class WhatsApp:
             raise self._odd(page, "WhatsApp's search didn't work, so nothing was sent.")
         return names
 
-    def _opened(self, page, name: str, group: bool = False):
-        for _ in range(40):
+    def _opened(self, page, name: str, group: bool = False, again=None):
+        """Returns once the chat they meant is the one that is open. again: chooses it once more, with every check it had the first
+        time, as a click just when the list moves under it opens nothing."""
+        for n in range(40):
+            if n == 12 and again:
+                try:
+                    again()
+                except NotThere:
+                    pass  # the list has gone on, perhaps to that very chat: below it is only looked for
             self.sleep(0.25)
             now = page.eval(f"{OPEN}({json.dumps(name)})")
             if now["right"] and now["box"]:
