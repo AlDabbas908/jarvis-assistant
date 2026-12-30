@@ -9,6 +9,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from .request_words import after_preface
 from .actions.pc import ActionError
 from .aloud_text import sentences
@@ -116,6 +118,8 @@ def _file(ask, path):
         raise ActionError("Open or select a PDF, a photo, a Word document or a text file.")
     with tempfile.TemporaryDirectory(prefix="jarvis-terms-") as folder:
         source = sources.read([path], Path(folder))[0]
+        if source.why in file_io.MESSAGES:
+            raise ActionError(file_io.MESSAGES[source.why])
         if source.why:
             raise ActionError(f"I couldn't read that file because {sources.WHY.get(source.why, 'it would not open')}.")
         missed = ["part of the file (" + source.cut + ")"] if source.cut else []
@@ -200,8 +204,8 @@ def _review(ask, quotes, missed, images=False, scope=""):
                 if len(found.get(topic, [])) >= 2 or any(other is q for _, other in found.get(topic, [])):
                     continue
                 found.setdefault(topic, []).append((_meaning(item.get("meaning"), q.text), q))
-        except Exception:
-            return _failure("I couldn't check the terms with the reader.") + ([],)
+        except Exception as e:
+            return _failure("I couldn't check the terms.", e) + ([],)
     else:
         missed.append("the terms")
     rows = []
@@ -231,8 +235,8 @@ def _review(ask, quotes, missed, images=False, scope=""):
     return said, card, used
 
 
-def _failure(why):
-    said = f"{DISCLAIMER} I couldn't read it all. {why}"
+def _failure(why, error=None):
+    said = failures.ReaderFailure(f"{DISCLAIMER} I couldn't read it all. {why}", error)
     return said, {"title": "What you're agreeing to", "text": said, "private": True}
 
 
@@ -253,7 +257,7 @@ def in_front(page, files, screen, question):
                 return _failure("I won't read a private page. Select the agreement file instead.")
             got = page.read()
             if bare(page._fresh_address()) != url or not page._look()[1]:
-                return _failure("The page changed while I was reading it.")
+                return _failure("The page changed. Open it again.")
             if got and any(x.shown for x in got[1]):
                 title, lines, more = got
                 quotes, shown, cut = _page(lines)
@@ -281,6 +285,6 @@ def in_front(page, files, screen, question):
             return _review(page.ask, quotes, missed + ["anything off screen"], True, "I could only see the screen.")[:2]
     except ActionError as e:
         return _failure(str(e))
-    except Exception:
-        return _failure("I couldn't get the words from that window or file.")
+    except Exception as e:
+        return _failure("I couldn't get the words from that window or file.", e)
     return _failure("Open the agreement or select its file and ask again.")

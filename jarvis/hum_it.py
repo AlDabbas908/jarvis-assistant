@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import hum_audio, hum_band, hum_melody
+from . import file_io, hum_audio, hum_band, hum_melody
 from .given_files import find
 
 _START = re.compile(r"(?:i (?:want|would like) to|let me|can i) hum (?:something|a (?:tune|melody|song))|turn my (?:hum|humming|hummed melody) into a (?:song|track)")
@@ -246,9 +246,9 @@ class HumTracks:
                 track.update(wav=name, changed=time.time())
                 index = Path(tmp)/"score.json"
                 index.write_text(json.dumps(track), encoding="utf-8")
-                staged.replace(folder/name)
+                file_io.publish(staged, folder/name)
                 try:
-                    index.replace(folder/"score.json")
+                    file_io.copy(index, folder/"score.json", replace=True)
                 except OSError:
                     (folder/name).unlink()
                     raise
@@ -268,7 +268,7 @@ class HumTracks:
             message, card = "", None
             try:
                 if data is None:
-                    audio = take.collect() if take else hum_audio.read_file(source)
+                    audio = take.collect() if take else hum_audio.read_file(file_io.ready(source))
                     if audio is None:
                         raise ValueError("I couldn't hear a clear tune, sir.")
                     score = hum_melody.score(audio)
@@ -278,7 +278,7 @@ class HumTracks:
                     track = data
                 message, card = self._save(key or uuid.uuid4().hex, track, generation)
             except Exception as e:
-                message = str(e) if str(e) in ("I couldn't hear a clear tune, sir.", "The microphone is off or in use, sir.", "The microphone is off, sir.") else "I couldn't read or save that track, sir."
+                message = str(e) if str(e) in ("I couldn't hear a clear tune, sir.", "The microphone is off or in use, sir.", "The microphone is off, sir.") else file_io.message(e, "I couldn't read or save that track, sir.")
             finally:
                 with self.lock:
                     self.take, self.working = None, False

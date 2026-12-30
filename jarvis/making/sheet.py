@@ -10,7 +10,8 @@ import re
 from datetime import date
 from pathlib import Path
 
-from .common import BODY, HEAD, clean, day, look, number, plain, right_to_left, width
+from .. import file_io
+from .common import BODY, HEAD, clean, day, look, number, plain, right_to_left, starts_rtl, width
 from .formulas import Wrong, excel, parse, serial, value
 
 KINDS = ("text", "number", "money", "percent", "date", "choice")
@@ -84,8 +85,8 @@ class _Sheet:
             v = number(said)
             if v is not None:
                 if kind == "percent":
-                    return v if isinstance(said, str) and "%" in said or abs(v) <= 1 and not column.get("hundreds") else v / 100
-                return v * 100 if isinstance(said, str) and said.strip().endswith("%") else v
+                    return v if isinstance(said, str) and ("%" in said or "٪" in said) or abs(v) <= 1 and not column.get("hundreds") else v / 100
+                return v * 100 if isinstance(said, str) and said.strip().endswith(("%", "٪")) else v
         elif kind == "date" and (d := day(said)) and d.year > 1900:
             return serial(d)
         return plain(said) if isinstance(said, str) else said
@@ -294,24 +295,26 @@ def build(made: dict, to: Path, *, colours: str = "", today: date | None = None)
     import xlsxwriter
 
     book, c = _Book(made, today), look(colours)
-    rtl = right_to_left(" ".join([str(made.get("title"))] + [x["name"] for s in book.sheets for x in s.columns]))
-    w = xlsxwriter.Workbook(str(to), {"strings_to_formulas": False, "strings_to_urls": False, "strings_to_numbers": False, "nan_inf_to_errors": True})
-    w.set_properties({"title": clean(made.get("title") or "")[:250], "author": ""})
-    w.set_calc_mode("auto")
-    kept = {}
+    with file_io.staged(to, replace=True) as part:
+        w = xlsxwriter.Workbook(str(part), {"strings_to_formulas": False, "strings_to_urls": False, "strings_to_numbers": False, "nan_inf_to_errors": True})
+        w.set_properties({"title": clean(made.get("title") or "")[:250], "author": ""})
+        w.set_calc_mode("auto")
+        kept = {}
 
-    def style(**how):
-        key = tuple(sorted(how.items()))
-        if key not in kept:
-            kept[key] = w.add_format({"font_name": BODY, "font_size": 11, "font_color": f"#{c.ink}", "valign": "vcenter", **how})
-        return kept[key]
+        def style(**how):
+            key = tuple(sorted(how.items()))
+            if key not in kept:
+                kept[key] = w.add_format({"font_name": BODY, "font_size": 11, "font_color": f"#{c.ink}", "valign": "vcenter", **how})
+            return kept[key]
 
-    pages = [(s, w.add_worksheet(s.name)) for s in book.sheets]
-    for n, (s, ws) in enumerate(pages):
-        _draw(w, s, ws, c, style, plain(made.get("title")) if n == 0 or len(pages) == 1 else s.name, rtl)
-    if not pages:
-        w.add_worksheet("Sheet 1")
-    w.close()
+        pages = [(s, w.add_worksheet(s.name)) for s in book.sheets]
+        for n, (s, ws) in enumerate(pages):
+            title = plain(made.get("title")) if n == 0 else s.name
+            rtl = right_to_left(" ".join([title, s.name, *(x["name"] for x in s.columns)]))
+            _draw(w, s, ws, c, style, title, rtl)
+        if not pages:
+            w.add_worksheet("Sheet 1")
+        w.close()
     return {"sheets": len(pages), "rows": sum(len(s.rows) for s in book.sheets), "problems": book.problems}
 
 
@@ -333,12 +336,19 @@ def _write(ws, row, col, v, how, formula: str = ""):
 
 def _draw(w, s: _Sheet, ws, c, style, title: str, rtl: bool):
     many, start = len(s.columns), "right" if rtl else "left"
+
+    def direction(text):
+        if not isinstance(text, str) or not text:
+            return {}
+        if starts_rtl(text):
+            return {"reading_order": 2, "align": "right"}
+        return {"reading_order": 1, "align": "left"} if rtl else {}
     if rtl:
         ws.right_to_left()
     ws.hide_gridlines(2)
     ws.set_default_row(18)
     ws.set_row(0, 30)
-    ws.write_string(0, 0, title or s.name, style(font_name=HEAD, font_size=18, font_color=f"#{c.deep}"))
+    ws.write_string(0, 0, title or s.name, style(font_name=HEAD, font_size=18, font_color=f"#{c.deep}", **direction(title or s.name)))
     heading = style(bold=True, font_color=f"#{c.accent}")
     line = {"bottom": 1, "bottom_color": f"#{c.line}"}
     typed = {"font_color": f"#{c.accent}", "bg_color": f"#{c.soft}"}
@@ -407,14 +417,14 @@ def _draw(w, s: _Sheet, ws, c, style, title: str, rtl: bool):
     right = [x["kind"] in ("number", "money", "percent", "date") for x in s.columns]
     air = [{"indent": 1} if n and right[n - 1] and not right[n] else {} for n in range(many)]  # words right after a figure
     for n, x in enumerate(s.columns):
-        ws.write_string(s.head_row, n, x["head"], style(**air[n], bold=True, font_color="#FFFFFF", bg_color=f"#{c.deep}", text_wrap=True, align="right" if right[n] else start))
+        ws.write_string(s.head_row, n, x["head"], style(**air[n], bold=True, font_color="#FFFFFF", bg_color=f"#{c.deep}", text_wrap=True, **({"align": "right" if right[n] else start} | direction(x["head"]))))
     wrap = [x["kind"] == "text" and any(isinstance(v, str) and _rows(v, widths[n] - 2) > 1 for v in x["values"]) for n, x in enumerate(s.columns)]
     money = {}
     for x in s.columns:
         money.setdefault((x["kind"], x["unit"]), []).extend(x["values"])
     shapes = [_shape(x["kind"], x["unit"], money[(x["kind"], x["unit"])] if x["kind"] == "money" else x["values"]) for x in s.columns]  # one money, one way to write it
     mine = bool(s.empty or (formulas and s.inputs))  # is it for typing in, or for reading?
-    hows = [style(num_format=shapes[n], align="right" if right[n] else start, text_wrap=wrap[n], valign="top" if any(wrap) else "vcenter", **line, **air[n],
+    hows = [dict(num_format=shapes[n], align="right" if right[n] else start, text_wrap=wrap[n], valign="top" if any(wrap) else "vcenter", **line, **air[n],
                   **({"font_color": f"#{c.accent}"} if mine and n not in formulas and right[n] else {})) for n in range(many)]
     keys = [n for n in s.typing()]
     for r in range(len(s.rows) + s.empty):
@@ -438,7 +448,7 @@ def _draw(w, s: _Sheet, ws, c, style, title: str, rtl: bool):
                     v = None
             elif r < len(s.rows):
                 v = s.typed(s.rows[r][n], x)
-            _write(ws, row, n, v, hows[n], formula)
+            _write(ws, row, n, v, style(**(hows[n] | direction(v))), formula)
             if wrap[n] and isinstance(v, str):
                 lines_ = max(lines_, _rows(v, widths[n] - 2))
         if lines_ > 1:
@@ -573,12 +583,13 @@ def from_picture(table, output, *, csv=False):
             for j, cell in enumerate(row):
                 if not cell.span:
                     continue
-                key = cell.format, i < heads, cell.check, i % 2
+                order = 2 if isinstance(cell.value, str) and starts_rtl(cell.value) else 0
+                key = cell.format, i < heads, cell.check, i % 2, order
                 if key not in styles:
-                    fmt, head, check, odd = key
+                    fmt, head, check, odd, order = key
                     bg = "FFEB84" if check else colours.deep if head else colours.soft if odd else "FFFFFF"
                     styles[key] = book.add_format({
-                        "font_name": BODY, "font_size": 11, "bold": head, "valign": "vcenter",
+                        "font_name": BODY, "font_size": 11, "bold": head, "valign": "vcenter", "reading_order": order,
                         "font_color": "#FFFFFF" if head and not check else "#" + colours.ink,
                         "bg_color": "#" + bg, "num_format": fmt, "align": "center" if head else "general",
                     })

@@ -28,7 +28,7 @@ LEVELS = ("private", "everything", "status")
 CAPTION_SECONDS = 12.0   # how long his last words stay under him
 HEARD_SECONDS = 30.0
 STICKY_SECONDS = 60.0   # "and what did she say?" just after an email is about the email
-PRIVATE_TOOLS = ("email_", "whatsapp_", "message", "inbox_", "get_answer", "busy_replies", "send_later", "person_brief", "orders", "use_plugin")
+PRIVATE_TOOLS = ("email_", "whatsapp_", "message", "inbox_", "get_answer", "busy_replies", "hands_free", "send_later", "person_brief", "orders", "use_plugin")
 PRIVATE_WORDS = re.compile(r"\b(e ?-?mails?|gmail|whats ?app|inbox|unread|grades?|report cards?|passwords?|passcodes?|pin (?:code|number))\b", re.I)
 # In the name or the steps of a job, which stay up all the while, more is left out than in an answer.
 # A list of words can't know everything private, so what a model or someone else wrote (notes, what happened) isn't shown at all.
@@ -215,6 +215,8 @@ class LockScreen:
     def _heard(self, event: str, data: dict):
         with self._lock:
             now = time.time()
+            if event == "known" and data.get("do") == "forget":
+                self.words.update(heard="", said="", heard_at=0, said_at=0)
             if event == "heard":
                 self.words.update(heard=data.get("text", ""), heard_at=now, said="", said_at=0.0)
             elif event in ("partial", "reply", "error"):
@@ -261,7 +263,7 @@ class LockScreen:
         if time.time() - self._work_at > 0.5:
             self._work_at = time.time()
             try:
-                self._work = self.stage.work()
+                self._work = [j for j in self.stage.work() if j.get("kind") != "hands"]
             except Exception as e:  # one odd job mustn't end what the lock screen shows
                 print(f"[lock] couldn't read his jobs: {e!r}")
         work = [] if self.bus.showcase or self.level == "status" else self._work
@@ -273,7 +275,8 @@ class LockScreen:
                 print(f"[lock] couldn't read the song: {e!r}")
         with self._lock:
             if self.bus.showcase:
-                return {**self.hud.status(), "wake": known_as.name(), "jobs": [], "more": 0, "note": "", "song": "", "panels": [], "heard": "", "said": "", "glance": "", "vaults": {"mode": "hide", "open": "", "turn": 0}}
+                status = self.hud.status()
+                return {**status, "off_record": self.bus.off_record and not (self.bus.showcase.get("show") or {}).get("guest"), "wake": status.get("name", "Jarvis"), "jobs": [], "more": 0, "note": "", "song": "", "panels": [], "heard": "", "said": "", "glance": "", "vaults": {"mode": "hide", "open": "", "turn": 0}}
             now, bus, stage, quiet, w = time.time(), self.bus, self.stage, self.level == "status", self._weather
             open_all = self.level == "everything" or self.revealed
             heard, said = self.words["heard"], self.words["said"]
@@ -282,11 +285,11 @@ class LockScreen:
                 heard = ""
             if quiet or kept or not (bus.voice or now - self.words["said_at"] < CAPTION_SECONDS):
                 said = ""
-            timers = [r for r in list(getattr(getattr(self.hud.brain, "reminders", None), "items", [])) if r.kind == "timer"]
-            due = min((datetime.fromisoformat(r.due).timestamp() for r in timers), default=0)
+            timers = [r for r in list(getattr(getattr(self.hud.brain, "reminders", None), "items", [])) if r.kind == "timer" and not getattr(r, "private", False)]
+            due = min((r.at.timestamp() for r in timers), default=0)
             jobs = [self._job(j, open_all) for j in work]
             return {
-                **self.hud.status(), "name": self._called(), "wake": known_as.name(), "jobs": jobs[:JOBS], "more": max(0, len(jobs) - JOBS), "note": self._note(jobs),
+                **self.hud.status(), "off_record": self.bus.off_record, "name": self._called(), "wake": known_as.name(), "jobs": jobs[:JOBS], "more": max(0, len(jobs) - JOBS), "note": self._note(jobs),
                 "song": " · ".join(filter(None, (song.get("title"), song.get("artist"))))[:90] if song.get("playing") else "",
                 "goodbye": self.gone, "colour": {"friday": "friday", "ultron": "ice", "edith": "#5ce896", "own": (bus.own or {}).get("colour")}.get(bus.character) or stage.colour, "faculty": stage.faculty, "thinking": self.thinking,
                 "until": bus.mic.get("until") or 0, "timer": due if now < due <= now + 3600 else 0,
@@ -344,12 +347,12 @@ class LockScreen:
         stage = self.stage
         if name == "card" and stage.card:
             c, text = stage.card, stage.card["text"]
-            if c["kind"] in ("voice", "spending", "went_wrong", "black_out"):  # even with "show everything"
+            if c["kind"] in ("voice", "spending", "went_wrong", "black_out", "what_colour"):  # even with "show everything"
                 return None
             if not open_all:
                 if c["kind"] == "briefing":
                     text = _PRIVATE_PART.sub("", text).strip() or "Nothing else on."
-                elif c.get("thread") and not self._private_job(c["title"]):
+                elif c.get("thread") and not c["thread"].get("person") and not self._private_job(c["title"]):
                     return self._thread(c, False)
                 elif c["kind"] == "project" and c.get("project"):
                     return self._project(c, False)
@@ -374,7 +377,7 @@ class LockScreen:
             reminders = getattr(self.hud.brain, "reminders", None)
             items = reminders.coming()[:8] if reminders else []
             return {"kind": "timers", "title": "Reminders", "side": "", "rows": [
-                [(r.what[:1].upper() + r.what[1:] if r.kind != "alarm" else "") or r.kind.capitalize(), datetime.fromisoformat(r.due).timestamp()] for r in items]}
+                [(r.what[:1].upper() + r.what[1:] if r.kind != "alarm" else "") or r.kind.capitalize(), r.at.timestamp()] for r in items]}
         if name == "task" and stage.task:
             t = stage.task
             if t.get("private") and not open_all:
@@ -416,7 +419,7 @@ class LockScreen:
         waiting, question = len(t["waiting"]), t["question"]
         text = []
         if log:
-            text += ["### What happened", *(f"- **{r['at']}** {'You: ' if r['yours'] else ''}{r['what']}" for r in log)]
+            text += ["### What happened", *(f"- **{r['at']}** {'You: ' if r['yours'] else f"{r['by']}: " if r.get('by') else ''}{r['what']}" for r in log)]
         if files:
             text += ["### Files" if len(files) > 1 else "### File", *(f"- {f}" for f in files[:6])]
         elif made := len(t["files"]):

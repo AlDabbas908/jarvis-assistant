@@ -23,7 +23,9 @@ import tempfile
 import unicodedata
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from . import file_io
 from .errand_door import NAME, may
+from .model_answers import OddAnswer, WrongShape, shaped
 from .secrets_out import without_secrets
 
 PAGE = 30_000            # letters of a file at a time
@@ -77,27 +79,6 @@ def named_in_full(text: str, home: Path) -> list[Path]:
                 out.append(at)
             break
     return out[:20]
-
-
-def _shaped(given, takes: dict, what: str = "That"):
-    """Raise unless it is just what the tool takes. Codex passes on whatever the model wrote, so a list may come as something else that slips past a check."""
-    kind = takes.get("type", "object" if "properties" in takes else None)
-    right = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": (int, float)}.get(kind)
-    if right and (not isinstance(given, right) or isinstance(given, bool) and kind != "boolean"):
-        raise No(f"{what} has to be {'an' if kind[0] in 'aio' else 'a'} {kind}.")
-    if "enum" in takes and given not in takes["enum"]:
-        raise No(f"{what} has to be one of {', '.join(map(str, takes['enum']))}.")
-    if kind == "object":
-        props = takes.get("properties") or {}
-        if missing := [k for k in takes.get("required") or [] if k not in given]:
-            raise No(f"{missing[0]} is missing.")
-        if strange := [k for k in given if k not in props] if takes.get("additionalProperties") is False else []:
-            raise No(f"There is no {str(strange[0])[:60]} in this tool.")
-        for k, v in given.items():
-            _shaped(v, props.get(k) or {}, k)
-    elif kind == "array":
-        for v in given:
-            _shaped(v, takes.get("items") or {}, f"Each of {what}")
 
 
 def _same(url: str) -> str:
@@ -177,12 +158,12 @@ class Hands:
         if why:
             return why
         try:
-            _shaped(given, self.tools[name][1])
+            shaped(given, self.tools[name][1])
             if name == "jarvis" and not links_in(str(given.get("target") or "")) <= self.known:
                 return "That address wasn't in what the user said, nor in anything a search found, so it isn't used."
             if name in self.theirs:
                 self._with_real_files(given)
-        except No as e:
+        except (No, WrongShape, OddAnswer) as e:
             return str(e)
         return ""
 
@@ -192,7 +173,7 @@ class Hands:
 
         if "files" not in given:
             return given
-        _shaped(given["files"], {"type": "array", "items": {"type": "string"}}, "files")
+        shaped(given["files"], {"type": "array", "items": {"type": "string"}}, "files")
         files = [self.within(f) for f in given["files"] if f.strip()]
         for f in files:
             if not f.is_relative_to(self.folder) and f.suffix.lower() not in KINDS | WRITES:
@@ -355,7 +336,7 @@ class Hands:
         to = self.folder / name
         if to.is_symlink() or to.exists() and (not to.is_file() or to.resolve().parent != self.folder):
             raise No("Choose another name.")
-        to.write_text(text, encoding="utf-8")
+        file_io.write(to, text, replace=True)
         return f"Written: {to}"
 
     # ---------- the user's own skills ----------
@@ -364,14 +345,26 @@ class Hands:
 
         return {at.name: at for n, at in folders(self.home).items() if ":" not in n}
 
-    @staticmethod
-    def _skills(there: dict[str, Path]) -> dict[str, tuple[Path, str]]:
+    def _skill_file(self, path: Path) -> bool:
+        # Check the original spelling each time, including a directory replaced after discovery.
+        from .downloads_fs import protected
+
+        current = self.home
+        for part in path.relative_to(self.home).parts:
+            current /= part
+            if protected(part, current.lstat()) in ("Links or junctions", "Only in the cloud"):
+                return False
+        return current.is_file()
+
+    def _skills(self, there: dict[str, Path]) -> dict[str, tuple[Path, str]]:
         """name -> (its folder, what it is for). Only to be read: how its author wants something done."""
         out = {}
         for name, at in list(there.items())[:60]:
             try:
+                if not at or not self._skill_file(at / "SKILL.md"):
+                    continue
                 about = re.search(r"^description:\s*(.+)$", (at / "SKILL.md").read_text(encoding="utf-8", errors="replace")[:4000], re.M)
-            except OSError:
+            except (OSError, ValueError):
                 continue
             out[name] = (at, (about[1].strip(" \"'") if about else "")[:160])
         return out
@@ -381,11 +374,15 @@ class Hands:
         if not at:
             raise No("There is no such skill.")
         name = str(a.get("file") or "SKILL.md")
-        base = at[0].resolve()
+        base = at[0]
         if PureWindowsPath(name).anchor or PurePosixPath(name).anchor or ".." in PureWindowsPath(name).parts:
             raise No("Only its own .md and .txt files can be read here.")
-        file = (base / name).resolve()
-        if not file.is_relative_to(base) or not file.is_file() or file.suffix.lower() not in (".md", ".txt") or any(p.startswith(".") for p in file.relative_to(base).parts):
+        file = base / name
+        try:
+            allowed = self._skill_file(file)
+        except (OSError, ValueError):
+            allowed = False
+        if not allowed or file.suffix.lower() not in (".md", ".txt") or any(p.startswith(".") for p in file.relative_to(base).parts):
             raise No("Only its own .md and .txt files can be read here.")
         there = sorted(str(p.relative_to(base)).replace("\\", "/") for p in base.rglob("*.md") if p != file)[:40]
         return f"<skill>\n{file.read_text(encoding='utf-8', errors='replace')[:60_000]}\n</skill>\nIts scripts can't be run here: do by hand what they would do, or leave it out and say so." + (f"\nIts other files: {', '.join(there)}" if there else "")

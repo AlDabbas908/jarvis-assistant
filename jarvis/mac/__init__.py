@@ -38,9 +38,9 @@ def osa(script: str, *args: str, timeout: float = 15, own_handler: bool = False,
     except subprocess.TimeoutExpired as e:
         if private:  # TimeoutExpired includes argv, which can contain an entire email.
             raise ActionError("Mail didn't answer in time. Check whether macOS is asking for permission.") from None
-        raise ActionError("macOS didn't answer. It may be waiting for you to allow something.") from e
+        raise ActionError("macOS didn't answer in time. Check for a permission request.") from e
     except OSError as e:
-        raise ActionError("I can only do that on a Mac.") from e
+        raise ActionError("I couldn't ask macOS. Try opening the app yourself.") from e
     if p.returncode == 0:
         return p.stdout.rstrip("\n")
     wrong = p.stderr.strip()
@@ -48,19 +48,17 @@ def osa(script: str, *args: str, timeout: float = 15, own_handler: bool = False,
         if "-1743" in wrong:
             raise ActionError(f"macOS denied access to Mail. Open System Settings, Privacy and Security, Automation, "
                               f"then allow {TERMINAL} to control Mail and try again.")
-        raise ActionError("Mail didn't answer. It may be offline or still loading.")
+        raise ActionError("Mail didn't answer. Open Mail and check whether it's offline.")
     if input_text is not None:
         if "-1743" in wrong:
             raise ActionError(ask_to_allow("control that app", "Automation"))
-        raise ActionError("macOS wouldn't do that.")
+        raise ActionError("macOS wouldn't do that. Check the app for a question.")
     if "-1743" in wrong:
         app = re.search(r"Not authorized to send Apple events to (.+?)\.", wrong)
         raise ActionError(ask_to_allow(f"control {app[1] if app else 'that app'}", "Automation"))
     if "-25211" in wrong or "-1719" in wrong or "assistive" in wrong:
         raise ActionError(ask_to_allow("use the keyboard and other apps' windows", "Accessibility"))
-    if input_text is None:  # errors can repeat private cell contents
-        print(f"[mac] {wrong}")
-    raise ActionError("macOS wouldn't do that.")
+    raise ActionError("macOS wouldn't do that. Check the app for a question.")
 
 
 # ---------- words ----------

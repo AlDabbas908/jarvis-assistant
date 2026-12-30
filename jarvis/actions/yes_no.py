@@ -144,6 +144,11 @@ def _means_it(said: str, asked: str) -> bool:
                 and all(w in _ANSWER_WORDS or w in named or w in undoes for w in t))
 
 
+def unrelated_yes(text: str) -> bool:
+    """An instruction to send, close or power off cannot approve an unrelated change."""
+    return confirm_reply(text) == "yes" and bool(re.search(r"\b(send|ship|sent|fire|close|shut)\b", _words(text)))
+
+
 def confirm_reply(text: str, sending: bool = False, asked: str = "", lightly: str = "") -> str | None:
     """How a reply answers "Shall I ...?": "yes", "no", "change" (yes/no plus a change), or None.
     sending: the question was about sending an email, where "close it" is not a yes.
@@ -153,8 +158,10 @@ def confirm_reply(text: str, sending: bool = False, asked: str = "", lightly: st
         return None
     # English confirmation must not discard a second language, a direction
     # override or the markers around somebody else's words.
-    if sending and re.search(r"[^\x00-\x7f\W]|[\u202a-\u202e\u2066-\u2069\ue000-\ue003]", text):
-        return None
+    if re.search(r"[^\x00-\x7f\W]|[\u202a-\u202e\u2066-\u2069\ue000-\ue003]", text):
+        # A qualified yes may be an edit to a file selection. Keep the
+        # correction path open without allowing the English prefix to act.
+        return "change" if not sending and YES.match(_words(text)) else None
     said = _words(text)
     if HANDING_IN in asked:
         said = _as_send(said)

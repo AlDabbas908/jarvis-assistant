@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import downloads_fs
+from . import downloads_fs, file_io
 from .actions.pc import ActionError
 from .move_list import document, fingerprint, ordinary, page
 from .other_computer import ARRIVE, MOST_BYTES, MOST_FILES, MOST_WAIT, CantDo, _free
@@ -63,6 +63,10 @@ class Transfer:
         self.receipts = {}
         self.expected = None
 
+    def _check_guest(self):
+        if self.other.visiting():
+            raise CantDo("Guest mode is on. End the visit first.")
+
     def returning(self, message):
         """A pull travels out as 'bring' and comes back as an ordinary transfer, even while we're waiting for it."""
         return bool(self.expected and message.get("back") is True and message.get("op") == "open"
@@ -71,6 +75,7 @@ class Transfer:
 
     def send(self, work, items, trip, telling, link, *, back=False, retry=False):
         other = self.other
+        self._check_guest()
         blobs, files = [], {}
         try:
             for item in check(items):
@@ -84,6 +89,7 @@ class Transfer:
                     raise CantDo("A file changed before I could send it. Ask me for a fresh list.")
                 files[version] = dict(blob=token, sha=sha)
             other.ready()
+            self._check_guest()
             if other.move._link() != link:
                 raise CantDo("The computer link changed. Nothing moved.")
             return other._send("move", telling, blobs, quietly=back, op="open", trip=trip, items=items, files=files, back=back, retry=retry)
@@ -94,6 +100,7 @@ class Transfer:
                 tmp.unlink(missing_ok=True)
 
     def receive(self, m):
+        self._check_guest()
         other, items, trip = self.other, m["items"], m["trip"]
         if not _ID.fullmatch(trip) or (m["back"] and not self.returning(m)):
             raise CantDo("That isn't the move I asked for.")
@@ -143,13 +150,18 @@ class Transfer:
                 if other._copy(there, part, checked_size=item["size"]) != f["sha"]:
                     raise CantDo("A copy was damaged on the way.")
                 dest = _free(receipt.folder, item["name"])
-                os.link(part, dest)
+                file_io.sync(part)
+                if not other._only_them() or receipt.folder.is_symlink():
+                    raise CantDo("I couldn't verify that transfer.")
+                self._check_guest()
+                file_io.claim(part, dest)
             finally:
                 part.unlink(missing_ok=True)
             receipt.saved[version] = (dest, ordinary(dest))
 
     def _open(self, m, receipt, roots):
         other, items = self.other, m["items"]
+        self._check_guest()
         pages = [d for d in items if "url" in d]
         docs = [d for d in items if "name" in d]
         active = next((d for d in items if d["front"]), None)
@@ -164,6 +176,7 @@ class Transfer:
                 continue
             if m["id"] not in other._there or other._stop.is_set() or m["from"] != other._them or not other._only_them():
                 raise CantDo("The link changed during the move.")
+            self._check_guest()
             if "url" in d:
                 other.open_page(d["url"])
             else:
@@ -173,10 +186,12 @@ class Transfer:
                     path, stamp = receipt.saved[key]
                     if not self.eyes.allowed(path) or downloads_fs.stamp(path) != stamp:
                         raise CantDo("A copy changed here. I've left it alone.")
+                self._check_guest()
                 other.open_file(str(path))
             receipt.opened.add(key)
             if d is active and d.get("place") and self.eyes.place:
                 for _ in range(6):  # the application may still be opening the document
+                    self._check_guest()
                     if self.eyes.place.go_to(str(path), d["place"]):
                         break
                     time.sleep(.2)
@@ -194,6 +209,7 @@ class Transfer:
             return focus, False
         try:
             for _ in range(5):
+                self._check_guest()
                 fresh = [t for t in browser.scan()[0] if t.identity not in before]
                 if len(fresh) >= len(pages):
                     break
@@ -204,6 +220,7 @@ class Transfer:
                 # Windows only gives the address of a selected tab. Check the expected slot first.
                 if i < len(fresh):
                     fresh.insert(0, fresh.pop(i))
+                self._check_guest()
                 focus = any(browser.focus(t, active["url"]) for t in fresh if not t.url or t.url == active["url"])
             return focus, signin
         except (ActionError, OSError, RuntimeError, ValueError):

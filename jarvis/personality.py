@@ -271,7 +271,7 @@ def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
     if re.fullmatch(r"(who are you|what are you|what's your name|what is your name|introduce yourself)", t):
         return pick(WHO_ARE_YOU, **fmt)
     if re.fullmatch(r"(tell me a joke|say something funny|make me laugh|tell me something funny|another joke)", t):
-        return joke(**fmt)
+        return joke(**fmt) if user else random.choice(JOKES).format(**fmt)  # a visitor gets no custom character lines
     return None
 
 

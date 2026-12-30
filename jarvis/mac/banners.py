@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from .. import known_as
+from .. import clock, known_as
 from ..conversation import hidden, shown
 from ..secrets_out import without_secrets
 from . import IS_MAC, osa
@@ -162,7 +162,7 @@ class Banners:
         """The reminder these words are about. One that repeats has none that could be put off."""
         reminders = getattr(self.brain, "reminders", None)
         r, at = getattr(reminders, "_rang", None) or (None, None)
-        return r if r and r.kind == kind and reminders.now() - at < timedelta(seconds=30) and r.what.removeprefix("about ") in shown(text) else None
+        return r if r and r.kind == kind and clock.elapsed(reminders.now(), at) < timedelta(seconds=30) and r.what.removeprefix("about ") in shown(text) else None
 
     def answered(self, entry: dict, source: str, whole: str = ""):
         """An answer has been given. entry: its line for the log, which has what may be kept of it."""
@@ -214,7 +214,7 @@ class Banners:
         turn = data.get("quick")
         if event in ("quick_done", "error") and turn and self.hud.quick.turns.get(turn) == self.box and turn not in self._answered:
             self._answered = {turn}  # a command, or something that went wrong: nothing here says what it was about
-            self._question() if self._asking() else self.add("answer", "Your answer", "That didn't work. Press Show to see why." if event == "error" else "Done.", answer=self._number)
+            self._question() if self._asking() else self.add("answer", "Your answer", "I couldn't finish. Press Show for the reason." if event == "error" else "Done.", answer=self._number)
 
     # ---------- his app ----------
     def scene(self) -> dict:
@@ -249,6 +249,8 @@ class Banners:
                 threading.Thread(target=self._plain, args=(b,), daemon=True).start()
 
     def _plain(self, b: Banner):
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return
         try:
             self.plain(b.title, b.body.replace("Press Show", "Open me"))
         except Exception as e:  # never in the way of what it is about
@@ -257,6 +259,8 @@ class Banners:
     def post(self, sent: dict) -> tuple[dict, int]:
         """From the app: what macOS says, what it has put up, and what the user pressed there."""
         do, no = sent.get("do"), ({"ok": False}, 409)
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return no
         if do == "may":
             if sent.get("is") not in ("asking", "yes", "no", "never", "lost"):
                 return no

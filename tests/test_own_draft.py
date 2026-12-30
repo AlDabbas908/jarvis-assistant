@@ -138,3 +138,38 @@ def test_only_what_is_his_is_taken_out(box, text, his):
 @pytest.mark.parametrize("text, shown_as", [("Mon \u2022 Tue at six", "Mon \u2022 Tue at six"), ("a\n- b \u2022 c", "a\n\u2022 b \u2022 c"), ("*Hi*\n1. one\n2. two", "Hi\none\ntwo"), ("- one\n1. two", "one\n1. two")])
 def test_a_sent_list_is_found_however_the_chat_draws_it(text, shown_as):
     assert any(s in _no_bullets(shown_as) for s in _begins(text))
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_what_he_left_there_himself_is_cleared_without_a_question(tmp_path, site):  # noqa: F811
+    drafts = tmp_path / "drafts.json"
+    w = browser(tmp_path, f"{site[0]}/draft", drafts=drafts)
+    w._writing("Somebody Else", "half a thought")  # written for another is no leave to clear it here
+    w._writing(NAME, "half a thou")  # nor is a part
+    with pytest.raises(HalfWritten):
+        w.send_to(NAME, "See you at six")
+    w._writing(NAME, "- half a thought")
+    assert "thought" not in drafts.read_text()
+    assert w.send_to(NAME, "See you at six") == "delivered" and [t.strip() for _, t in site[1]] == ["See you at six"]
+    assert len(w._drafts()) == 2  # neither the old nor the new one
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_what_enter_did_not_send_is_said_and_taken_out(tmp_path, site):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/lists", drafts=tmp_path / "drafts.json", gone_seconds=0.5)
+    key = w._key
+    w._key = lambda page, k, *a, **more: None if k == "Enter" else key(page, k, *a, **more)
+    with pytest.raises(ChromeError, match="nothing was sent"):
+        w.send_to(NAME, LIST)
+    assert not site[1] and not w._drafts()
+
+
+def test_a_broken_note_of_drafts_stops_nothing(tmp_path):
+    from jarvis.whatsapp import WhatsApp
+    f = tmp_path / "drafts.json"
+    for bad in ("", "[]", "no json", '{"a": "b"}'):
+        f.write_text(bad)
+        w = WhatsApp(None, drafts=f)
+        w._writing(NAME, "hi")
+        assert len(w._drafts()) == 1
+    assert WhatsApp(None)._drafts() == {}

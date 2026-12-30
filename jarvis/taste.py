@@ -26,6 +26,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import failures
 from .corrections import _ADDRESS, _NTH, _ORDER, _RESTORE, _SKIPS, _THAT, _plain
 from .personality import normalize
 from .secrets_out import without_secrets
@@ -238,7 +239,8 @@ class Tastes:
             self.files = [{"path": str(f["path"]), "text": str(f["text"]), "stamp": list(f["stamp"]), "at": float(f["at"])} for f in d.get("files", [])]
             self.paused, self._calls = bool(d.get("paused")), [str(d["calls"][0]), int(d["calls"][1])]
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError, OverflowError) as e:
-            print(f"Couldn't read {self.path.name} ({e.__class__.__name__}); starting afresh.")
+            why = failures.caught(e) if isinstance(e, OSError) else "The saved preferences are incomplete. Check your settings."
+            print(f"I couldn't read your preferences. {why}")
             self.items, self.waiting, self.files = [], [], []
             try:
                 aside = self.path.with_name(self.path.name + ".bad")
@@ -258,7 +260,7 @@ class Tastes:
             tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
         except (OSError, ValueError) as e:
-            print(f"Couldn't save {self.path.name}: {e}")
+            print(f"I couldn't save your preferences. {failures.caught(e)}")
 
     @property
     def learning(self) -> bool:

@@ -14,6 +14,8 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
+from . import slow_internet
+
 BOARD = "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates="
 LIMIT = 6 * 1024 * 1024
 
@@ -173,8 +175,7 @@ def read(data, day: date) -> list[Match]:
 
 def _fetch(day: date):
     request = urllib.request.Request(BOARD + day.strftime("%Y%m%d"), headers={"User-Agent": "jarvis-voice", "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=5) as response:
-        raw = response.read(LIMIT + 1)
+    raw = slow_internet.fetch(request, 5, LIMIT + 1)
     if len(raw) > LIMIT:
         raise ValueError("scoreboard too big")
     return json.loads(raw)

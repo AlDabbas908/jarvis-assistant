@@ -250,8 +250,18 @@ class Microphone:
             yield np.zeros(FRAME, dtype=np.int16)  # silence, so nothing that waits on a frame gets stuck
 
     def flush(self):
-        while not self._q.empty():
-            self._q.get_nowait()
+        try:
+            while not self._q.empty():
+                self._q.get_nowait()
+        except queue.Empty:  # the listening thread took the last frame
+            pass
+
+    def forget_recent(self):
+        """Discard the short lead-in as well as frames nobody has taken yet."""
+        with self.lock:
+            self._recent.clear()
+            with self._q.mutex:
+                self._q.queue.clear()
 
     def waiting(self) -> bool:
         """Whether there is audio nobody has taken yet."""
@@ -275,9 +285,15 @@ class Microphone:
             return 100.0
         return min(NOISE_CAP, float(np.percentile(levels, 20)))
 
+    def forget_recent(self):
+        """Don't prepend a visitor's last words to the owner's first recording."""
+        with self.lock:
+            self._recent.clear()
+            self.flush()
+
     def recent(self) -> list[np.ndarray]:
         """The last ~0.3 s of audio, including what flush() threw away."""
-        return list(self._recent)[-4:]
+        return [] if self.live_show and self.live_show.is_set() else list(self._recent)[-4:]
 
     def since(self, frame: np.ndarray, lead: int = 3) -> list[np.ndarray]:
         """Everything from `frame` on, and a little before it, if that is still kept. What is recorded next carries on from there."""
@@ -310,7 +326,8 @@ def _still_talking(levels: list[float], threshold: float) -> bool:
 
 def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds: float = 20,
                      start_timeout: float = 6, prefix: list[np.ndarray] | None = None,
-                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0, discard=None, cut_off=None, longest: float = 0) -> np.ndarray | None:
+                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0, discard=None, cut_off=None, longest: float = 0,
+                     prepare=None) -> np.ndarray | None:
     """Record from now until the speaker pauses. Returns float32 audio, or None if nobody spoke.
 
     prefix: audio already heard (the start of a barge-in). Recording then carries straight
@@ -336,6 +353,7 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
     That and muting the microphone end it at once, and what was said so far is thrown away.
 
     longest: someone who is still talking after max_seconds isn't cut off in the middle, but heard out, for this many seconds at most.
+    prepare: convert the int16 sound to float32 with the gain used for a talk, if needed.
     """
     if ends:
         ends.begin()
@@ -383,7 +401,8 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
             pause = slack + (min(silence_seconds, 0.4) if keep and len(audio) > max_seconds * frames_per_sec / 2 else silence_seconds)
         if quiet > pause * frames_per_sec or len(audio) > max_seconds * frames_per_sec and not (len(audio) < longest * frames_per_sec and _still_talking(levels, threshold)):
             break
-    return np.concatenate(audio).astype(np.float32) / 32768.0
+    sound = np.concatenate(audio)
+    return prepare(sound) if prepare else sound.astype(np.float32) / 32768.0
 
 
 def carried_on(mic: Microphone, seconds: float = 0.8) -> list[np.ndarray] | None:

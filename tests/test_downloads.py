@@ -813,3 +813,24 @@ def test_whats_in_downloads_lists_instead_of_moving(brain, folder):
     brain.files.index = Index([folder])
     assert "travel" in say(brain, "What's in my Downloads?")
     assert not brain.actions.awaiting() and (folder / "travel.pdf").is_file()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_forgetting_one_tidy_up_survives_restart(brain, folder, expired):
+    from datetime import timedelta
+    from jarvis import known
+    from jarvis.downloads_log import journal, outstanding
+
+    for name in ("Notes.pdf", "تقرير.pdf"):
+        put(folder, name)
+        say(brain, "tidy my downloads")
+        say(brain, "yes")
+    first, second = [d for d in brain.deeds.items if d.tag]
+    if expired:
+        now = brain.deeds.now() + timedelta(hours=25)
+        brain.deeds.now = lambda: now
+        restart(brain)
+    known._drop_deeds(brain.deeds, {known._id(first.at, first.did)})
+    restart(brain)
+    assert [ticket for ticket, *_ in outstanding(journal(brain.deeds), "")] == [second.tag]
+    assert [d.tag for d in brain.deeds.items if d.tag] == [second.tag]

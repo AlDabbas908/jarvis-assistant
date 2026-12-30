@@ -22,6 +22,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from . import mod_files as mf
 from . import mod_games as mg
 from . import my_games
@@ -433,7 +435,7 @@ class Mods:
                 came.append(Answer(str(e)))
             except Exception as e:
                 print(f"[mods] {e.__class__.__name__}: {e}")
-                came.append(Answer(f"Something went wrong with that mod, {self.user}, so I've stopped there."))
+                came.append(Answer(f"I stopped at that mod. {failures.caught(e)}"))
             finally:
                 if adding:  # even if tidying a previous install kept this one from starting
                     self.busy = ""
@@ -903,7 +905,8 @@ class Mods:
                 # another mod has the same file, so what lay there before comes back when that one goes
                 to = self.folder / "old" / heir[0]["id"] / f["was"]
                 to.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(kept, to)
+                with file_io.staged(to) as part:
+                    shutil.copy2(kept, part)
                 heir[1]["was"] = f["was"]
         if record["profile"]:
             mg.drop_profile(root, record["profile"])

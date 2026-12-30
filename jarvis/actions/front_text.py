@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from .. import file_io
 from ..aloud_text import Node, page_parts
 from .pc import ActionError
 from .screen import OFF_LIMITS
@@ -44,20 +45,21 @@ def file_text(path: str, copy: str | None = None) -> Found:
     if ext not in (".pdf", ".docx", ".pptx", ".md", ".txt"):
         raise ActionError(f"I can't read {ext.lstrip('.') or 'that kind of'} files directly. Open it, and ask me to read it from there.")
     try:
-        parts = read(p)[1]
+        parts = read(file_io.ready(p))[1]
     except ImportError:
         raise ActionError("I can't open PDFs yet: the pypdfium2 package is missing on this PC.") from None
-    except PermissionError:
-        raise ActionError(f"Another program is holding on to {p.stem}. Close it there and ask again.") from None
-    except FileNotFoundError:
-        raise ActionError(f"{p.stem} isn't there any more.") from None
+    except OSError as e:
+        raise ActionError(file_io.message(e)) from None
     except Exception as e:  # damaged, or a password on it
         raise ActionError(f"I couldn't open {p.stem}. It may be damaged or have a password.") from e
     kind = {".pdf": "pdf", ".md": "note", ".txt": "text", ".pptx": "slides"}.get(ext, "document")
     if kind == "pdf" and sum(len(t) for _, t in parts) < 25 * len(parts):  # pictures of pages
         if not copy:
             raise ActionError(f"{name_of(p.stem)} is a scan, just pictures of its pages, so there's no text in it for me to read.")
-        parts, kind = read(Path(copy))[1], "text"
+        try:
+            parts, kind = read(file_io.ready(copy))[1], "text"
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from None
     return Found(name_of(p.stem), kind, os.path.normcase(str(p)), parts)
 
 

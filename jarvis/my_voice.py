@@ -31,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import unreadable
 from .personality import normalize
 
 MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx"
@@ -148,6 +149,21 @@ class Heard:
 NOBODY = Heard()
 
 
+def saved_voice(d: dict):
+    """Read the complete profile before accepting any of its permissions."""
+    def expiry(value):
+        if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+            raise ValueError
+        return value  # only null means forever
+
+    prints = [_unpack(p) for p in d.get("prints", [])]
+    likes = [float(x) for x in d.get("likes", [])]
+    also = [{"print": _unpack(a["print"]), "until": expiry(a["until"])} for a in d.get("also", [])]
+    first = [(_unpack(p), float(s)) for p, s in d.get("first", [])]
+    until = expiry(d.get("anyone_until", 0))
+    return prints, likes, also, first, math.inf if until is None else float(until)
+
+
 class MyVoice:
     def __init__(self, path: Path | None, load=None, user: str = "sir", name: str = "", now=time.time):
         """load: gives the function from sound to voiceprint. It is called on another thread, by start().
@@ -171,14 +187,9 @@ class MyVoice:
     def _read(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else {}
-            self.prints = [_unpack(p) for p in d.get("prints", [])]
-            self.likes = [float(x) for x in d.get("likes", [])]
-            self.also = [{"print": _unpack(a["print"]), "until": a["until"]} for a in d.get("also", [])]
-            self.first = [(_unpack(p), float(s)) for p, s in d.get("first", [])]
-            until = d.get("anyone_until", 0)
-            self.anyone_until = math.inf if until is None else float(until)
-        except Exception as e:  # learnt again soon enough
-            print(f"[voice] couldn't read what you sound like ({e.__class__.__name__}: {e}). I'll learn it again.")
+            self.prints, self.likes, self.also, self.first, self.anyone_until = saved_voice(d)
+        except Exception:
+            unreadable.keep(self.path)
             self.prints, self.likes, self.also, self.first = [], [], [], []
 
     def _save(self):

@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import clip_video
+from . import failures
+from . import clip_video, file_io
 from .actions.pc import ActionError
 from .actions.runner import tidy
 from .background import Background
@@ -412,13 +413,12 @@ class Reels(Background):
                     old.unlink()
                 except OSError:
                     pass  # still being sent
-            part = to.with_suffix(".part.mp4")
             try:
-                self.video.shrink_quietly(path, part, self.send_mb)
-                part.replace(to)
+                to.parent.mkdir(parents=True, exist_ok=True)
+                with file_io.staged(to) as part:
+                    self.video.shrink_quietly(file_io.ready(path), part, self.send_mb)
             except (ValueError, OSError) as e:
-                print(f"[reel] no small copy: {e}")
-                raise ActionError(f"I couldn't make your highlight reel small enough to send. The reel itself is fine, in your {path.parent.name} folder.") from e
+                raise ActionError(file_io.message(e, f"I couldn't make your highlight reel small enough to send. The reel itself is fine, in your {path.parent.name} folder.")) from e
             return to
 
     # ---------- the work ----------
@@ -444,16 +444,12 @@ class Reels(Background):
         self._go_on(job, 1)
         self.folder.mkdir(parents=True, exist_ok=True)
         out = self._free(self.folder / f"{re.sub(r'[^\w ,-]+', '', job['title'])} {self.now():%Y-%m-%d}.mp4")
-        part = out.with_suffix(".part.mp4")
         with tempfile.TemporaryDirectory(prefix="jarvis-reel-") as told:
             sheet = Path(told) / "job.json"
             sheet.write_text(json.dumps({"moments": there, "target": job["long"], "music": job["music"], "game": job["game"]}), encoding="utf-8")
-            try:
+            with file_io.staged(out) as part:
                 made = self.work(["make", str(sheet), str(part)])
                 self._go_on(job, 1)
-                part.replace(out)
-            finally:
-                part.unlink(missing_ok=True)
         with self._lock:
             job.update(state="done", ended=self.now().isoformat(timespec="seconds"), file=str(out), seconds=made["seconds"], shots=made["shots"])
             self._save()
@@ -506,12 +502,14 @@ class Reels(Background):
                 self._save()
                 return
             print(f"[reel] {e.__class__.__name__}: {e}")
-            why = "nothing" if isinstance(e, _Nothing) else getattr(e, "kind", "") or ("full" if getattr(e, "errno", 0) == 28 or "No space left" in str(e) else "song" if "that song" in str(e) else "other")
+            why = "nothing" if isinstance(e, _Nothing) else file_io.reason(e) or getattr(e, "kind", "") or ("full" if getattr(e, "errno", 0) == 28 or "No space left" in str(e) else "song" if "that song" in str(e) else failures.kind(e))
             job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=why)
             self._save()
 
     def _why(self, job: dict) -> str:
-        why = {"nothing": "nothing in those clips stood out enough", "timeout": "it took too long", "full": "the disk is full", "song": "I can't find a steady beat in that song, or it's too short"}.get(job.get("why"), "something went wrong with the video")
+        if job.get("why") in file_io.MESSAGES:
+            return file_io.MESSAGES[job["why"]]
+        why = {"nothing": "nothing in those clips stood out enough", "timeout": "it took too long", "full": "the disk is full", "song": "I can't find a steady beat in that song, or it's too short"}.get(job.get("why"), failures.reason(job.get("why")))
         return f"I couldn't make your highlight reel, {self.user}: {why}. Your clips are as they were."
 
     def _subject(self, job: dict) -> str:

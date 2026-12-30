@@ -8,11 +8,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .. import given_files
+from .. import file_io, given_files
 from ..actions.yes_no import confirm_reply
 from ..conversation import unkept
 from ..handwriting import ASK_SECONDS, KEEP_SECONDS
-from . import display, readings, workbook
+from . import display, readings
 from .maths import fmt, shown, unusual
 
 PHOTO = "transcribing lab readings"
@@ -235,13 +235,15 @@ class Results:
             self.card = display.report(t, result, png, "Check the unusual reading. Still included.")
             return f"Row {self.odd} is far off the line. " + self._ask("Leave it in?", lambda: self._review(True))
         try:
+            from . import workbook
+
             path = workbook.save(self._place(), t, result, png)
             self.path = path
             note = f"Saved {path.name} in {path.parent.name}."
         except ValueError as exc:
             note = str(exc)
-        except OSError:
-            note = "I couldn't save the Excel file. The results are still here."
+        except OSError as e:
+            note = file_io.message(e)
         self.card = display.report(t, result, png, note)
         fit = f"Gradient {shown(result.line.m, result.uncertainty)}, intercept {fmt(result.line.c)}, R squared {fmt(result.r2) if result.r2 is not None else 'undefined'}. " if result.line else ""
         methods = " ".join(f"{c.name} uses {display.rule(c)}." for c in t.columns if c.raw)

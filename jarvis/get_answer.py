@@ -28,13 +28,14 @@ from .actions.pc import ActionError, NotSent
 from .actions.runner import Action, confirm_reply, plain, quick_actions, revises
 from .actions.yes_no import half_heard
 from .chats import _sayable
+from . import model_answers
 from .codex_backend import CodexError
 from .commands import ANOTHER_STEP
 from .conversation import fit, hidden, unkept, whole
 from .gather import _object, _same
 from .last_moment import Leaving
 from .later import say
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person, same_contact
 from .own_chrome import ChromeError
 from .second_look import Going
 
@@ -228,7 +229,7 @@ class Question:
             return False
         if self.id and row["id"]:
             return self.id == row["id"]
-        return _fold(row["name"]) == _fold(self.whatsapp) if self.whatsapp else named(row["name"], self.name)
+        return _fold(row["name"]) == _fold(self.whatsapp) if self.whatsapp else same_contact(row["name"], self.name)
 
     def lines(self) -> list[str]:
         if self.talk:
@@ -380,6 +381,7 @@ class Answers:
                 return self._try(lambda: go(i))[1]
             return None if i is None else chosen
         self.runner._ask(question, None, about=f"Asking someone something on WhatsApp. You asked which person.")
+        self.runner.bind_message()
         self.runner.pending.private_names = True
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return question
@@ -387,8 +389,7 @@ class Answers:
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
             got = self.ask(prompt, schema)
-            got = json.loads(got[got.index("{"):got.rindex("}") + 1])
-            return got if isinstance(got, dict) else None
+            return model_answers.read(got, schema)
         except (CodexError, ActionError, ValueError, TypeError) as e:
             print(f"[answers] no answer: {e.__class__.__name__}")
             return None
@@ -435,6 +436,7 @@ class Answers:
         plan = "; ".join(f"at {s.at}: {s.text}" for s in chases)
         question = self.runner._ask(question, lambda: self._first(q), sending=True, going=Going("WhatsApp", tuple(dict.fromkeys((q.shown, q.name))), "\n".join(s.text for s in q.sends), asked=request if len(q.sends) == 1 else ""), leaving=lambda: Leaving(q.shown, q.sends[0].text, "WhatsApp"),
                          about=f"A WhatsApp question to {q.shown}, not sent yet, that you then wait for an answer to: {q.sends[0].text}" + (f" (follow-ups if there is none: {plan})" if plan else ""))
+        self.runner.bind_message()
         waiting = self.runner.pending
         waiting.answer = lambda heard: self._changed(q, request, waiting, heard)
         return before + question

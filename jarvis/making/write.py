@@ -24,6 +24,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from .. import file_io, model_answers
 from ..codex_backend import CodexError
 from . import document, form, sheet, slides
 from .common import LINK, LOOKS, clean, day, number, plain
@@ -158,10 +159,6 @@ class Stopped(Exception):
     """The user called it off."""
 
 
-def _json(raw) -> dict:
-    return raw if isinstance(raw, dict) else json.loads(re.search(r"\{.*\}", raw or "", re.S).group(0))
-
-
 class Writer:
     """What makes a file. ask(prompt, output_schema=..., images=[...]) is a model without tools; look_up(prompt, schema, on_start) -> (answer, sources) is
     one that searches the web and nothing else, or None; picture(words) -> (JPEG, whose it is) or None finds a photo anyone may use, or None;
@@ -233,11 +230,12 @@ class _Job:
             if self.stop.on:
                 raise Stopped
             try:
-                got = _json(_unless(self.stop, lambda: self.m.ask_(prompt, output_schema=schema, **({"images": list(images)} if images else {}))))
+                raw = _unless(self.stop, lambda: self.m.ask_(prompt, output_schema=schema, **({"images": list(images)} if images else {})))
+                got = raw if isinstance(raw, dict) else model_answers.decode(raw)
                 if set(schema["required"]) <= set(got):
                     if self.stop.on:
                         raise Stopped
-                    return got
+                    return model_answers.checked(got, schema)
                 raise ValueError("something is missing from it")
             except CodexError as e:
                 if last or e.kind != "timeout":
@@ -276,6 +274,8 @@ class _Job:
         got += [Source(Path(re.sub(r'[/\\]', ' ', n)), [("", t)]) for n, t in texts]
         good, bad = [s for s in got if not s.why], [s for s in got if s.why]
         if got and not good:
+            if bad[0].why in file_io.MESSAGES:
+                raise file_io.Problem(bad[0].why)
             raise CodexError(f"{bad[0].name} can't be read: {WHY.get(bad[0].why, WHY['damaged'])}.", "unreadable")
         self.missing += [f"I couldn't read {s.name}: {WHY.get(s.why, WHY['damaged'])}." for s in bad[:8]] + ([f"I couldn't read {len(bad) - 8} more files."] if len(bad) > 8 else [])
         self.missing += [f"In {s.name}, {s.cut}." for s in good if s.cut][:5] + ([f"I left out {len(others)} files of a kind I can't read, such as {others[0]}."] if others else [])
@@ -649,7 +649,7 @@ THE ANSWERS:
         title = f"{path.stem.removesuffix(', filled in')}, filled in"
         self.m.folder.mkdir(parents=True, exist_ok=True)
         to = free(self.m.folder, title, path.suffix.lower())
-        shutil.copyfile(part, to)
+        file_io.copy(part, to)
         if [x for x in got["answers"] if str(x["answer"]).strip() and any(b.n == x["blank"] and _for_them(f, b) for b in f.blanks)] and not any(re.search(r"\b(?:sign|agree|tick|consent)", plain(m), re.I) for m in got["missing"]):
             got["missing"].append("Sign it, and tick what it asks you to agree to. I leave that to you.")
         drafted = [b for b in got["answers"] if "draft" in plain(b["why"]).lower() and answers.get(b["blank"])]
@@ -685,7 +685,7 @@ THE ANSWERS:
             self.missing += [f"A formula didn't work, so check it: {p.split(': ', 1)[0]}." for p in built["problems"][:3]]
             say = _with_answers(say, made, self.m.now().date())
         to = free(self.m.folder, title, ext)
-        shutil.copyfile(part, to)
+        file_io.copy(part, to)
         missing = list(dict.fromkeys(plain(x) for x in [*self.missing, *(re.sub(r"(?:\s*\[\d+\])+", "", x) for x in made.get("missing") or [])] if plain(x)))
         return {"files": [str(to)], "say": say, "missing": missing[:12], "kind": kind, "title": title, "made": {"kind": kind, "request": self.request, "made": _bare(made), "basis": _small(basis)}}
 

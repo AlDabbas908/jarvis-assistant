@@ -25,7 +25,7 @@ def quiet_brain(ask, tmp_path=None):
 
 @pytest.mark.parametrize("kind,words", [
     ("timeout", "took too long"), ("limit", "usage limit"), ("login", "signed out"),
-    ("model", "doesn't seem to include"), ("other", "couldn't reach ChatGPT"),
+    ("model", "doesn't seem to include"), ("other", "I got no answer from ChatGPT. I don't know why. I'll wait. Try again in a minute."),
 ])
 def test_each_failure_is_said_plainly(kind, words):
     sp = Speaker()

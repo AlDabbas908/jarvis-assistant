@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import unreadable
 from .actions.pc import ActionError
 from .aloud_text import Line, english, lines_of, pronounce, seconds
 from .commands import ANOTHER_STEP
@@ -150,9 +151,17 @@ class Aloud:
         try:
             kept = json.loads((self.folder / "places.json").read_text(encoding="utf-8"))
             self.pace = min(FASTEST, max(SLOWEST, float(kept.get("pace", 1.0))))
-            self._index = {str(k): v for k, v in kept.get("books", {}).items() if isinstance(v, dict) and "title" in v and "key" in v}
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass  # nothing kept yet, or a damaged file: start afresh
+            books = kept.get("books", {})
+            for key, book in books.items():
+                if not re.fullmatch("[0-9a-f]{16}", key) or not isinstance(book, dict) or "title" not in book or "key" not in book:
+                    raise ValueError
+                float(book.get("when", 0))
+                int(book.get("at", 0))
+            self._index = books
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+            unreadable.keep(self.folder / "places.json", move=True)
 
     def save(self, text: bool = False):
         """Keep the place, and with text=True what is being read as well."""
@@ -177,7 +186,10 @@ class Aloud:
             k = self._index[id]
             lines = [Line(str(t), int(p), str(where), bool(h), *more) for t, p, where, h, *more in json.loads((self.folder / f"{id}.json").read_text(encoding="utf-8"))]
             return Book(k["title"], k["key"], str(k.get("kind", "text")), lines, min(int(k.get("at", 0)), len(lines)), float(k.get("when", 0)), bool(k.get("done")))
-        except (OSError, ValueError, TypeError, KeyError):
+        except (FileNotFoundError, KeyError):
+            return None
+        except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+            unreadable.keep(self.folder / f"{id}.json", move=True)
             return None
 
     def _last(self, words: str = "") -> Book | None:
@@ -720,16 +732,15 @@ class Narrator:
                 if held:
                     time.sleep(0.05)
                     continue
-                over = False
                 try:
                     over = self._stretch(cut)
                     stopped = getattr(self.speaker, "last_interrupted", False) and not self._held
+                    if stopped:
+                        return
+                    if over:
+                        self._finish()  # the closing line still has the floor
                 finally:
                     self._quiet.set()
-                if stopped:
-                    return
-                if over:
-                    self._finish()
         finally:
             self._mine.release()
 

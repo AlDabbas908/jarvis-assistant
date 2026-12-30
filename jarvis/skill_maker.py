@@ -20,6 +20,7 @@ from pathlib import Path
 
 import yaml
 
+from . import file_io
 from .codex_backend import CodexError
 from .skills import _NO, _YES, _tidy, _words, spoken
 
@@ -237,9 +238,7 @@ class SkillMaker:
             self.taught.pop(folder, None)
         else:
             at.parent.mkdir(parents=True, exist_ok=True)
-            part = at.with_name("SKILL.md.part")
-            part.write_text(text, encoding="utf-8")
-            part.replace(at)
+            file_io.write(at, text, replace=True)
             self.taught[folder] = text
         self._save()
         self.skills.look_again(folder, text is not None)

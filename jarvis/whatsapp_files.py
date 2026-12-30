@@ -23,7 +23,9 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import file_io
 from .file_work import CantDo, publish
+from . import arabic_names
 from .own_chrome import ChromeError, PageError
 from .whatsapp_audio import VOICE
 
@@ -224,10 +226,12 @@ def fetch(page, message: dict, folder: Path) -> Path | None:
                         part = Path(tmp) / "document"
                         shutil.move(came, part)
                         publish(part, path)
-        if path is None:
-            print(f"[whatsapp] a file couldn't be taken. Its message: {page.eval(_code(_MADE_OF, message['id']))}")
         return path
-    except (PageError, OSError, ValueError, CantDo) as e:
+    except OSError as e:
+        if kind := file_io.reason(e):
+            raise file_io.Problem(kind) from None
+        return None
+    except (PageError, ValueError, CantDo) as e:
         print(f"[whatsapp] a file couldn't be taken: {e.__class__.__name__}")
         return None
 
@@ -247,10 +251,10 @@ def choose(messages: list[dict], words: str) -> tuple[list[dict], bool]:
     """(the messages whose files are meant, oldest first; whether to stop looking further back). words: of the file's name, photo, all, or nothing for the
     newest. What the others sent comes before what the user did."""
     photos, every = is_photo(words), is_all(words)
-    want = [] if photos else [w for w in re.findall(r"\w+", words.lower()) if w not in _NO_NAME]
+    want = [] if photos else [w for w in re.findall(r"\w+", arabic_names.key(words)) if w not in _NO_NAME]
     there = [m for m in messages if (m.get("photo") if photos else m.get("file"))]
     if want:
-        there = [m for m in there if all(w in m["file"].lower() for w in want)]
+        there = [m for m in there if all(w in arabic_names.key(m["file"]) for w in want)]
     if every and not want:
         recent = {m["id"] for m in messages[-JUST_NOW:]}
         found = [m for m in there if m["id"] in recent and not m["mine"]][-MOST:]

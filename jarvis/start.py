@@ -278,4 +278,4 @@ if __name__ == "__main__":
     except Exception as e:  # nothing else would show it
         import ctypes
 
-        ctypes.windll.user32.MessageBoxW(None, f"Jarvis couldn't be started. {e.__class__.__name__}: {e}", "Jarvis", 0x10030)
+        ctypes.windll.user32.MessageBoxW(None, "Jarvis couldn't start. I don't know why. I'll wait. Try opening Jarvis again.", "Jarvis", 0x10030)

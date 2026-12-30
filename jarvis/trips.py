@@ -18,10 +18,12 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from .actions.runner import plain
 from .commands import ANOTHER_STEP
 from .headsup import _clock
 from .personality import _suffix, _weather_line
+from . import clock
 from .reminders import _ONES, Reminder, tidy
 
 REMIND_AT = "19:00"
@@ -58,15 +60,6 @@ def _count(said: str) -> int:
     return 1 if said in ("a", "an") else 2 if said == "a couple of" else int(said) if said.isdigit() else _ONES[said]
 
 
-def _month_day(year: int, month: int, day: int, floor: date) -> date | None:
-    """That day in the first year (or, with no month said, month) that isn't before `floor`."""
-    try:
-        at = date(year, month, day)
-        return at if at >= floor else date(year + 1, month, day)
-    except ValueError:
-        return None
-
-
 def _day(said: str, today: date, after: date | None = None) -> date | None:
     """The day meant by "next friday", "the 5th of january". after: it ends something that starts then."""
     floor = after or today
@@ -81,18 +74,8 @@ def _day(said: str, today: date, after: date | None = None) -> date | None:
         return today + timedelta(days=_count(m[1]) * (7 if m[2] == "week" else 1))
     month = re.search(_MO, said)
     number = re.search(r"\d{1,2}", said)
-    if month and number:
-        return _month_day(floor.year, _MONTHS.index(month[0]) + 1, int(number[0]), floor)
-    if number:  # "the 5th", or "friday the 5th"
-        for ahead in range(13):
-            y, mo = divmod(floor.month - 1 + ahead, 12)
-            try:
-                at = date(floor.year + y, mo + 1, int(number[0]))
-            except ValueError:
-                continue
-            if at >= floor:
-                return at
-        return None
+    if number:  # "the 5th", "friday the 5th" or "29 February"
+        return clock.next_date(floor, int(number[0]), _MONTHS.index(month[0]) + 1 if month else None)
     weekday = re.search(_WD, said)
     if not weekday:
         return None
@@ -257,12 +240,8 @@ class Trips:
         try:
             self.trips = [t for t in json.loads(self.path.read_text(encoding="utf-8")) if t["id"] and t["place"] and t["items"] is not None] \
                 if self.path and self.path.exists() else []
-        except (OSError, ValueError, TypeError, KeyError) as e:
-            print(f"(trips: starting afresh, {self.path.name} couldn't be read: {e})")
-            try:  # the user's own, so it is put aside, not written over
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True, ending=".unreadable")
             self.trips = []
 
     def _save(self):
@@ -289,7 +268,8 @@ class Trips:
                 new.append(Reminder(at.isoformat(), "trip", what))
             elif at and what in waiting:
                 new.append(waiting[what])
-        self.reminders.replace("trip", new)
+        if [r for r in self.reminders.items if r.kind == "trip"] != new:
+            self.reminders.replace("trip", new)
 
     def _reminder_at(self, t: dict) -> datetime | None:
         return datetime.combine(_date(t["start"]) - timedelta(days=1), self.remind_at) if t["start"] else None

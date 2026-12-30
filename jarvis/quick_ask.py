@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
+from . import failures, file_io
 from . import known_as
 from .conversation import shown, unkept
 from .mac import IS_MAC, ask_to_allow
@@ -57,7 +58,7 @@ def keys_back():
     gates = [req.keyboard] if req and req.keyboard else list(_panels)
     if any(not gate.wait(timeout=1) for gate in gates) or req and req.host and not req.host.keyboard_free():
         from .actions.pc import ActionError
-        raise ActionError("I left the keyboard alone while the quick box had it.")
+        raise ActionError("I left the keyboard alone while the quick box had it. Close the box first.")
 
 
 def shortcut(words):
@@ -77,10 +78,10 @@ def file_mark(name):
 
     path = Path(name)
     if DIRECTION.search(path.name):
-        raise ValueError("Rename the file without hidden direction marks first.")
+        raise BoxProblem("Rename the file without hidden direction marks first.")
     st = path.lstat()
     if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or path.resolve() != path:
-        raise ValueError("Drop the original file, without links.")
+        raise BoxProblem("Drop the original file, without links.")
     return stamp(st)
 
 
@@ -101,6 +102,14 @@ class Front:
     at: float = field(default_factory=time.monotonic)
     marks: dict = field(default_factory=dict)
     given: str = ""  # text handed over with a right-click (Services on a Mac), which is what "this" means
+
+
+class BoxProblem(ValueError):
+    """Only our own fixed words may go back to the box."""
+
+
+class AttachmentError(BoxProblem):
+    """Only our own fixed words may go back to the box."""
 
 
 class Given:
@@ -173,12 +182,12 @@ def capture():
     from .photo import smaller
     from .mac import native
     if not native.may_see():
-        raise ValueError(ask_to_allow("see the screen", "Screen Recording"))
+        raise BoxProblem(ask_to_allow("see the screen", "Screen Recording"))
     with tempfile.TemporaryDirectory(prefix="jarvis-quick-") as folder:
         picture = Path(folder) / "part.png"
         subprocess.run(["/usr/sbin/screencapture", "-i", "-x", str(picture)], timeout=120, capture_output=True)
         if not picture.is_file():
-            raise ValueError("Nothing selected.")
+            raise BoxProblem("Nothing selected. Drag across the area you want.")
         return smaller(picture.read_bytes())
 
 
@@ -256,16 +265,26 @@ class Request:
 
         kind, paths = self.look()
         if kind != "files" or not paths:
-            raise ValueError
+            raise AttachmentError("The selection changed. Drop the files again.")
         papers = []
         for name in paths:
             path = Path(name)
             mark = stamp(path)
-            if not mark or sensitive_text(path):
-                raise ValueError
+            if not mark:
+                raise AttachmentError("The file isn't there now. Select it again.")
+            if sensitive_text(path):
+                raise AttachmentError("That file may contain passwords. Choose a different file.")
             source = sources.one(path, None)
-            if source.why or not source.text or stamp(path) != mark or not unchanged(self.marks):
-                raise ValueError
+            if stamp(path) != mark or not unchanged(self.marks):
+                raise AttachmentError("A file changed. Select it again.")
+            if source.why in file_io.MESSAGES:
+                raise AttachmentError(file_io.MESSAGES[source.why])
+            if source.why or not source.text:
+                raise AttachmentError({
+                    "kind": "I can't read that kind of file. Drop a PDF or text file.",
+                    "big": "That file is too big. Drop a shorter copy.",
+                    "damaged": "I couldn't read the file. Check it opens in its own app.",
+                }.get(source.why, "I found no text. Drop a copy with selectable text."))
             papers.append(without_secrets(source.text[:48000 // len(paths)]))
         return papers
 
@@ -275,7 +294,7 @@ class Request:
         from .photo import Photos, about_photo
 
         if self.names_front(text):
-            said = unkept(self.front.chip or "I can't see a window to describe.")
+            said = unkept(self.front.chip or "I can't see a window to describe. Bring it to the front.")
             return Reply(text=said, spoken=said, decision=Decision("instant", "the window in front"),
                          model="instant", details={"local": "windows"})
         route = brain.photos.route if self.photo and brain.photos else brain.cfg.routes["chat"]
@@ -299,10 +318,16 @@ class Request:
             if not isinstance(answer, str) or not answer.strip():
                 raise ValueError
             model = got.route.model
-        except (OSError, ValueError, TypeError, KeyError):
-            answer, model = "I couldn't read that attachment safely.", "instant"
+        except AttachmentError as e:
+            answer, model = str(e), "instant"
+        except OSError as e:
+            answer, model = failures.caught(e), "instant"
+        except (ValueError, TypeError, KeyError):
+            answer, model = "I didn't get a usable answer. Try one question at a time.", "instant"
         finally:
             photos.forget()
+        if model == "instant":
+            answer = failures.note_line(brain, answer)
         said = unkept(answer)
         brain.history.append((text, said))
         return Reply(text=said, spoken=unkept(clean_for_speech(answer)), decision=decision, model=model, details={"local": kind})
@@ -467,13 +492,13 @@ class Quick:
         selection = getattr(self.hud.brain, "selection", None)
         if req.selection and selection and selection.job is req.selection:
             selection.job = None
-        req.front, req.files, req.photo, req.selection = Front(), (), b"", None
+        req.text, req.front, req.files, req.photo, req.selection = "", Front(), (), b"", None
         req.question, req.question_text, req.marks = None, (), {}
 
     def failed(self, req, why):
         """Nothing more comes for this one, so the box can have the keyboard back unless they have typed elsewhere since."""
         self._finished(req)
-        self.hud.bus.publish("error", quick=req.id, message=why, focus=req.still_here())
+        self.hud.bus.publish("error", quick=req.id, message=failures.note_line(self.hud.brain, why), focus=req.still_here())
 
     def done(self, req):
         from .hud.bar import waiting
@@ -511,7 +536,7 @@ class Quick:
         req.asked_at = time.monotonic()
         req.text = known_as.heard(words.strip())
         if req.files and re.search(r"\b(?:open|launch|execute|run)\b", req.text, re.I):
-            self.failed(req, "I won't open or run a dropped file.")
+            self.failed(req, "I won't open or run a dropped file. Ask me to read it instead.")
         elif req.text and self.accepts(req):
             with self._lock:
                 self.active.add(req.id)
@@ -519,21 +544,22 @@ class Quick:
                     self.priority.add(req.id)
             self.hud.requests.put(req)
         else:
-            self.failed(req, "That question has gone.")
+            self.failed(req, "That question has gone. Ask me afresh.")
         return "", ""
 
     def post(self, data):
         try:
             return self._post(data)
-        except ValueError as e:
-            return {"ok": False, "why": str(e)}, 400
-        except (OSError, subprocess.SubprocessError):
-            return {"ok": False, "why": "I couldn't get that on this computer."}, 409
+        except (ValueError, OSError, subprocess.SubprocessError) as e:
+            why = str(e) if isinstance(e, BoxProblem) else failures.caught(e)
+            if self.allowed_box(data.get("box")) and not self.blocked():
+                why = failures.note_line(self.hud.brain, why)
+            return {"ok": False, "why": why}, 400 if isinstance(e, ValueError) else 409
 
     def _post(self, data):
         box, action = data.get("box"), data.get("do", "ask")
         if not self.allowed_box(box):
-            raise ValueError("Unknown box.")
+            raise BoxProblem("That box isn't connected. Open a new one.")
         if self.blocked():
             return {"ok": False}, 409
         self.expire()
@@ -587,11 +613,11 @@ class Quick:
                 self.refused.add(box)
             text, title = data.get("text"), data.get("from", "")
             if not isinstance(text, str) or not text.strip() or not isinstance(title, str):
-                raise ValueError("There was no text in that.")
+                raise BoxProblem("There was no text in that. Highlight the words again.")
             if not title.strip():  # it might have been a password manager
-                raise ValueError("I couldn't tell which app that came from, so I left it alone.")
+                raise BoxProblem("I couldn't tell which app that came from, so I left it alone. Select it again.")
             if off_limits(title):
-                raise ValueError(f"I leave what is in {title[:40]} alone.")
+                raise BoxProblem("I leave private apps alone. Choose text from another app.")
             with self._lock:
                 self.refused.discard(box)
                 self.contexts[box] = Front(title=title[:80], chip="Highlighted text", given=text[:MOST_GIVEN])
@@ -620,67 +646,68 @@ class Quick:
                     else:
                         hold.cancel()
                 if action == "close":
+                    self.connections.pop(box, None)
                     self._key(box, False)
                     self._forget(box)
                 return ok, 200
             paths = data.get("files", [])
             if not isinstance(paths, list) or len(paths) > 16 or any(not isinstance(p, str) or "\x00" in p or not Path(p).is_absolute() for p in paths):
-                raise ValueError("Drop up to 16 local files.")
+                raise BoxProblem("I need local files. Drop up to 16 at a time.")
             if action == "attach":
                 # Snapshot each new drop immediately. Adding another must not refresh earlier ones.
                 marks = {name: file_mark(name) for name in paths}
                 before = self.drops.get(box, (0, {}))[1]
                 names = before.keys() | marks.keys()
                 if len({unicodedata.normalize("NFKC", Path(n).name).casefold() for n in names}) != len(names):
-                    raise ValueError("Two files have the same name. Drop one at a time.")
+                    raise BoxProblem("Two files have the same name. Drop one at a time.")
                 if len(names) > 16:
-                    raise ValueError("Drop up to 16 local files.")
-                self.drops[box] = (time.monotonic(), {**before, **marks})
+                    raise BoxProblem("I need local files. Drop up to 16 at a time.")
+                self.drops[box] = (time.monotonic(), {**marks, **before})
                 return ok, 200
             ident, words = data.get("id"), data.get("text", "")
             if not isinstance(ident, str) or not TOKEN.fullmatch(ident) or ident in self.turns:
-                raise ValueError("Use a fresh request number.")
+                raise BoxProblem("That request is no longer current. Open the box again.")
             if action not in ("ask", "hold") or not isinstance(words, str) or action == "ask" and not words.strip():
-                raise ValueError("Type a question.")
+                raise BoxProblem("The box is empty. Type a question.")
             if box in self.refused and "answer" not in data and words.strip().lower() not in ("stop", "cancel", "undo", "no"):
                 # "Explain this" would copy the same words after all, or look at the screen they are on. There are too many ways to them to stop one by one.
-                raise ValueError("I left that text alone, so I'm not looking at anything for this box. Close it and open it again to ask me something.")
+                raise BoxProblem("I left that text alone, so I'm not looking at anything for this box. Close it and open it again to ask me something.")
             if len(words) > 20_000 or re.search(r"[\x00\ud800-\udfff]", words):
-                raise ValueError("Use up to 20,000 characters of plain text.")
+                raise BoxProblem("Use up to 20,000 characters of plain text.")
             # Reserve one place for Stop/Undo. Never evict an unanswered request to fit a burst.
             priority = words.strip().lower() in ("stop", "undo", "cancel", "no")
             if len(self.active) - bool(self.priority) >= 64 and (not priority or self.priority):
                 return {"ok": False, "why": "Too many questions waiting. Try again shortly."}, 429
             previous, question, wording, marks = self.questions.get(box, (None, None, (), {}))
             if question and action == "hold":
-                raise ValueError("Use the buttons or type your answer. I can't tell who spoke.")
+                raise BoxProblem("Use the buttons or type your answer. I can't tell who spoke.")
             if "answer" in data and (not question or previous != data["answer"]):
-                raise ValueError("That question has gone.")
+                raise BoxProblem("That question has gone. Ask me afresh.")
             if question and "answer" not in data and words.strip().lower() not in ("stop", "cancel", "undo", "no"):
-                raise ValueError("That question has gone.")
+                raise BoxProblem("That question has gone. Ask me afresh.")
             front = self.contexts.pop(box, None)
             if data.get("use") is not True:
                 front = Front()
             elif not front or time.monotonic() - front.at > 300:
-                raise ValueError("Select that window again.")
+                raise BoxProblem("I no longer have that window. Select it again.")
             dropped = self.drops.pop(box, (0, {}))[1]
             if any(name not in dropped for name in paths) or question and paths:
-                raise ValueError("Drop those files again.")
+                raise BoxProblem("I no longer have that selection. Drop those files again.")
             if not question:
                 marks = {name: dropped[name] for name in paths} if paths else front.marks
             if not unchanged(marks):
-                raise ValueError("A file changed. Select it again.")
+                raise BoxProblem("A file changed. Select it again.")
             at, img = self.pictures.pop(box, (0, b""))
             self._forget(box)
             if data.get("photo") is True and (not img or time.monotonic() - at > 300):
-                raise ValueError("Select that part of the screen again.")
+                raise BoxProblem("I no longer have that picture. Select that part of the screen again.")
             req = Request(ident, box, words, action == "hold" or bool(self.config().get("speak_typed")) or bool(front.given) and words == READ_IT, front, tuple(paths),
                           img if data.get("photo") is True else b"", question, self.keyboard, question_text=wording, check_answer=self.accepts, marks=marks,
                           run=self.run, curtain=self.hud.bus.show_number,
                           host=self.host, target=self.host.target if self.host else 0)
             if not self.accepts(req):
                 self.questions.pop(box, None)
-                raise ValueError("Answer the current question where I asked it, or cancel it first.")
+                raise BoxProblem("A question is still open. Answer it where I asked it, or cancel it first.")
             if question or action == "hold":
                 req.connection = self.connections.setdefault(box, object())
             self.questions.pop(box, None)  # claim this answer before another press can queue it
@@ -689,16 +716,16 @@ class Quick:
                 del self.turns[next(k for k in self.turns if k not in self.active)]
             if action == "hold":
                 if self.hud.bus.muted["mic"]:
-                    raise ValueError("The microphone is muted.")
+                    raise BoxProblem("The microphone is muted. Type your request.")
                 if not self.make_hold or self.held:
-                    raise ValueError("The microphone isn't available.")
+                    raise BoxProblem("The microphone isn't available. Type your request.")
                 def nothing():
                     if not self.blocked():
-                        self.failed(req, "I didn't catch that.")
+                        self.failed(req, "I didn't catch that. Type it here.")
                 hold = self.make_hold(lambda words: self._ask(req, words), nothing)
                 why = hold.may()
                 if why or not hold.start():
-                    raise ValueError("I can't listen now. " + why)
+                    raise BoxProblem("I can't listen now. " + (why or "Type your request."))
                 self.hold, self.held = hold, req
                 threading.Thread(target=self._watch, args=(req,), daemon=True).start()
             else:

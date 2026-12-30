@@ -34,8 +34,8 @@ FIND = re.compile(
     r"(?:(?:that )?i (?:took|saved) )?(?P<link>of|with|showing|for|from|in|taken in|taken at|taken|at) (?P<what>.+)")
 ONE = re.compile(r"(?:(?:find|show|get|pull up)(?: me)? )?(?:the|that) one with (.+)")
 IN_MINE = re.compile(r"(?:find|look for|search for)(?: me)? (.+?) in my (photos|pictures|screenshots)")
-APP = re.compile(r"(?:(?:find|show|look for|search for)(?: me)? (.+) in (?:my |the )?photos app|"
-                 r"(?:search|look in|search in) (?:my |the )?photos app for (.+))")
+APP = re.compile(r"(?:(?:find|show|look for|search for)(?: me)? (.+) in (?:my |the )?(?:photos app|apple photos)|"
+                 r"(?:search|look in|search in) (?:my |the )?(?:photos app|apple photos) for (.+))")
 OPEN = {"open it in photos", "open that one in photos", "show it in photos", "open it in the photos app"}
 COPY = {"copy that one to my desktop", "copy it to my desktop", "copy this one to my desktop"}
 STOP = {"stop searching my photos", "stop the photo search", "stop looking for photos"}

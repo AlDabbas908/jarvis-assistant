@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import time
 
-from .music import _bring_forward, _in_front, _window
+from .music import _bring_forward, _in_front, _window, _windows
 from .pc import IS_WINDOWS, ActionError
 
 _SET = """
@@ -20,8 +20,7 @@ foreach ($try in 1..10) {{
   $slider = $window.FindAll('Descendants', $sliders) | Where-Object {{ $_.Current.Name -eq 'Change volume' }} | Select-Object -First 1
   if ($slider -and $slider.Current.IsEnabled) {{
     $range = $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern)
-    $range.SetValue([Math]::Max([double]0, [Math]::Min([double]1, [double]({level}))))
-    Start-Sleep -Milliseconds 400
+    {change}
     [int][Math]::Round(100 * $range.Current.Value); exit
   }}
   Start-Sleep -Milliseconds 300
@@ -55,6 +54,14 @@ def asked(text: str):
     return Action("volume", "set", text="spotify", count=level) if level is not None else None
 
 
+def current(pc) -> int | None:
+    """Read only. Don't launch the app, bring it forward or use a key as a fallback."""
+    if IS_WINDOWS and (windows := _windows()):
+        now = pc._powershell(_SET.format(window=int(windows[0][0]), change=""), 25).strip()
+        if now.isdigit() and int(now) <= 100:
+            return int(now)
+
+
 def change(pc, how: str, amount: int) -> int | None:
     """up or down by `amount` percent, or set to it. Returns the volume it is at now, or None if that can't be seen."""
     if not IS_WINDOWS:
@@ -64,7 +71,8 @@ def change(pc, how: str, amount: int) -> int | None:
     amount = max(0, min(100, int(amount or (0 if how == "set" else 10)))) / 100
     level = {"set": f"{amount}", "up": f"($range.Current.Value + {amount})", "down": f"($range.Current.Value - {amount})"}[how]
     window = _window(pc)
-    now = pc._powershell(_SET.format(window=int(window), level=level), 25).strip()
+    write = f"$range.SetValue([Math]::Max([double]0, [Math]::Min([double]1, [double]({level}))))\n    Start-Sleep -Milliseconds 400"
+    now = pc._powershell(_SET.format(window=int(window), change=write), 25).strip()
     return int(now) if now.isdigit() else _by_keys(pc, window, how, round(amount * 10))
 
 

@@ -14,7 +14,8 @@ from . import gmail_page
 from .actions.outlook import Sending, _clean_body, _when
 from .actions.pc import ActionError, WhichOne
 from .conversation import shown, unkept
-from .own_chrome import ChromeError, PageError
+from . import slow_internet
+from .own_chrome import ChromeError, PageError, visit
 from .web_mail import BrowserMail, KEPT, LOAD_SECONDS, SEND_SECONDS, _at, fits, newest
 
 SITE = "https://mail.google.com"
@@ -76,6 +77,7 @@ class Gmail(BrowserMail):
         self.selected = None
         self._unread = self._read = self._last = None
         self._sending = threading.Lock()
+        self.uncertain = lambda check: UNSURE
         self.draft = None
         self._asked = False
         self._choice = None
@@ -126,7 +128,7 @@ class Gmail(BrowserMail):
     def _visit(self, page, index, fragment="#inbox", owner=None):
         # Start with a new document. A hash change alone can briefly show the old list under the new URL.
         page.call("Page.navigate", url="about:blank")
-        page.go(f"{self.site}/mail/u/{index}/{fragment}")
+        visit(page, f"{self.site}/mail/u/{index}/{fragment}")
         return Account(**self._wait(page, "account", owner))
 
     @contextmanager
@@ -134,7 +136,7 @@ class Gmail(BrowserMail):
         if patient and self._blocked:
             raise ActionError(self._blocked)
         try:
-            with self.chrome.page(patient=patient, spare=True) as page:
+            with slow_internet.application(), self.chrome.page(patient=patient, spare=True) as page:
                 page.call("Browser.setDownloadBehavior", behavior="deny")
                 if chosen:
                     owner = self._visit(page, chosen.index, owner=chosen)
@@ -262,6 +264,7 @@ class Gmail(BrowserMail):
         return unkept(f"{owner.label}. " + (" ".join(lines) or "I found no matching emails."))
 
     def read(self, query="", chosen=None):
+        self.forget_read()
         with self._page(chosen) as (page, owner):
             rows, route = self._find(page, owner, query)
             if not rows:
@@ -346,8 +349,9 @@ class Gmail(BrowserMail):
             if row["id"] in before and (not before[row["id"]] or not row["last"] or row["last"] == before[row["id"]]):
                 continue
             m = self._open(page, draft.owner, row, route)
-            return (m["from"] == draft.owner.account and m["id"] != draft.message and m["text"] == draft.body
-                    and (not m["to"] or set(m["to"]) == {draft.to}) and (not row["last"] or m["id"] == row["last"]))
+            if (m["from"] == draft.owner.account and m["id"] != draft.message and m["text"] == draft.body
+                    and (not m["to"] or set(m["to"]) == {draft.to}) and (not row["last"] or m["id"] == row["last"])):
+                return True
         return False
 
     def send(self, draft):
@@ -357,6 +361,22 @@ class Gmail(BrowserMail):
                 raise ActionError("That Gmail draft isn't waiting for a yes any more.")
             self.draft = None
             attempted = False
+
+            def uncertain():
+                last = self._last
+
+                def check():
+                    if self._last is last:
+                        try:
+                            with self._page(draft.owner, ask=False) as (page, owner):
+                                if self._sent(page, draft, before, last.at):
+                                    last.state = "sent"
+                                    return "I found that email in Sent."
+                        except (ActionError, _Out, ChromeError, PageError, OSError):
+                            pass
+                    return "I still can't confirm it went, so please check Sent in Gmail."
+                return self.uncertain(check)
+
             try:
                 with self._page(draft.owner, ask=False) as (page, owner):
                     before = {r["id"]: r["last"] for r in self._rows(page, owner, self._route(folder="sent"))}
@@ -364,11 +384,11 @@ class Gmail(BrowserMail):
                     self._last = Sending(draft.to, draft.subject)
                     attempted = True
                     if not self._eval(page, "send", owner, **args):
-                        return UNSURE
+                        return uncertain()
                     self._unread = self._read = None
                     until = time.monotonic() + self.send_seconds
                     if not self._until(lambda: self._eval(page, "closed", owner), self.send_seconds):
-                        return UNSURE
+                        return uncertain()
                     while time.monotonic() < until:
                         self.sleep(max(0.3, self.settle * 3))
                         if self._sent(page, draft, before, self._last.at):
@@ -379,7 +399,7 @@ class Gmail(BrowserMail):
                     if isinstance(e, ActionError):
                         raise
                     raise ActionError("I couldn't verify the Gmail draft. I haven't pressed Send.") from None
-            return self.status()
+            return self.status() if self._last.state == "sent" else uncertain()
 
     def status(self):
         if not self._last:

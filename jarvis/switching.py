@@ -8,6 +8,7 @@ first word to its last, so talk about them ("Ultron is my favourite film") is no
 from __future__ import annotations
 
 import re
+from functools import cache
 
 from . import edith as edith_, friday, ultron
 
@@ -112,7 +113,13 @@ _HER_ALL_THE_SAME = [re.compile(p) for p in (
     r"(?:bring|call|get|tag|sub) (?:in|back|out|up) tt", r"(?:be|become|play) tt now",
 )]
 _THE_VOICE = re.compile(rf"\btt (?:{_VOICE}|mode|mood)\b")
-_CLEAR = [re.compile(p) for p in CLEAR]
+
+
+@cache
+def _clear():
+    """Compiled only once someone has actually named a voice."""
+    return tuple(map(re.compile, CLEAR))
+
 
 # Whoever is there (cc) is to go, which brings Jarvis back.
 _GO = (r"(?:go away|go home|go(?: back)? to (?:sleep|bed|hell|your (?:room|cage|box))|go back(?: to where you came from| to your cage| in your box)?|go(?: now)?|leave(?: us| me)?(?: alone| now)?|get (?:out|lost|off)(?: of (?:here|there|my (?:pc|computer|system)))?|begone|be gone|"
@@ -313,7 +320,7 @@ def _matches(s: str, who: str, near: bool, here: str, yes: bool = False, everyda
         return True  # "Hah, Ultron": nothing else is called that
     if s == "tt" and who in SOMEBODY:
         return None if yes or everyday or here == who else who == "own"
-    if not any(p.fullmatch(s) for p in _CLEAR):
+    if not any(p.fullmatch(s) for p in _clear()):
         return None
     if who == "jarvis" and (_ONLY_CALLS.fullmatch(s) or here == "jarvis" and not re.match(r"(?:switch|swap|change|bring|go back|hand|turn|get|give me|i want)\b.*\b(?:back|to|into)\b", s)):
         return None

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import online
+from . import online, slow_internet
 
 IS_WINDOWS = sys.platform == "win32"
 KEEP_SECONDS = 180  # how long a page asked to be kept stays open for the next request, which then needn't load it again
@@ -130,8 +130,9 @@ class OwnChrome:
             with self._count:
                 self._asking += 1
         try:
-            if not self._lock.acquire(timeout=-1 if patient else BUSY_SECONDS):
-                raise ChromeError("My own Chrome has been busy with something else for minutes, so I haven't done that. Try again in a moment.")
+            wait = 12 if slow_internet.foreground() else BUSY_SECONDS
+            if not self._lock.acquire(timeout=slow_internet.remaining(min(wait, BUSY_SECONDS))):
+                raise ChromeError("My own Chrome is busy with something else, so I haven't done that. Try again when it's free.")
         finally:
             if not patient:
                 with self._count:
@@ -265,7 +266,7 @@ class OwnChrome:
         try:
             import websocket
         except ImportError:
-            raise ChromeError("I'm missing a part I need for that. Run pip install -r requirements.txt, then restart me.") from None
+            raise ChromeError("I'm missing a part I need for that. Run my setup again.") from None
         with self._turn(patient):
             if (patient or spare) and self._open_now():
                 raise WindowOpen(OPEN_ALREADY)
@@ -281,7 +282,7 @@ class OwnChrome:
                 fine = True
             except (websocket.WebSocketException, OSError) as e:
                 print(f"[chrome] {e.__class__.__name__}: {e}")
-                raise ChromeError("My own Chrome stopped working just now.") from e
+                raise ChromeError("My own Chrome stopped working just now. Open Chrome to check it's working.") from e
             finally:
                 if fine and keep and page.keep:
                     self._kept = _Kept(keep, p, page, time.time() + KEEP_SECONDS)
@@ -351,7 +352,7 @@ class OwnChrome:
             except (OSError, ValueError, IndexError):
                 pass
             time.sleep(0.1)
-        raise ChromeError("My own Chrome didn't start.")
+        raise ChromeError("My own Chrome didn't start. Check that Chrome opens on its own.")
 
 
 class PageError(Exception):
@@ -370,6 +371,22 @@ class _Kept:
     process: subprocess.Popen
     page: Page
     until: float
+
+
+class _Disconnected(ChromeError):
+    """A failed navigation, before anything on the page was touched."""
+
+
+def visit(page, url):
+    """Only for loading a list or inbox. No clicks, sign-ins, drafts or sends are replayed."""
+    for again in (False, True):
+        try:
+            return page.go(url)
+        except (_Disconnected, OSError) as e:
+            if not isinstance(e, _Disconnected) and not slow_internet.transient(e):
+                raise
+            if again or not slow_internet.remaining(1):
+                raise ChromeError(slow_internet.FAILED) from None
 
 
 class Page:
@@ -393,9 +410,25 @@ class Page:
             return False
 
     def call(self, method: str, **params) -> dict:
+        # Some callers already set a shorter limit for this tab.
+        previous = self.ws.gettimeout()
+        try:
+            return self._call(method, params, slow_internet.remaining(previous or 30))
+        finally:
+            self.ws.settimeout(previous)
+
+    def _call(self, method, params, timeout):
+        if not timeout:
+            raise ChromeError(slow_internet.FAILED)
+        end = time.monotonic() + timeout
+        self.ws.settimeout(timeout)
         self._n += 1
         self.ws.send(json.dumps({"id": self._n, "method": method, "params": params}))
         while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ChromeError(slow_internet.FAILED)
+            self.ws.settimeout(left)
             m = json.loads(self.ws.recv())
             if m.get("method") == "Page.fileChooserOpened":
                 self.chooser = m["params"]
@@ -406,11 +439,21 @@ class Page:
 
     def go(self, url: str):
         got = self.call("Page.navigate", url=url)
-        if got.get("errorText"):
-            raise ChromeError(or_offline("I can't reach that site just now, though the internet is on. Try again in a few minutes."))
+        if error := got.get("errorText"):
+            if re.search(r"ERR_(?:CONNECTION_(?:RESET|CLOSED|TIMED_OUT)|TIMED_OUT|EMPTY_RESPONSE|NETWORK_CHANGED|NAME_NOT_RESOLVED)", error):
+                raise _Disconnected(slow_internet.FAILED)
+            if url.startswith("file:"):
+                raise ChromeError("The browser couldn't open the local copy. Check that local files can open in Chrome.")
+            if "ERR_BLOCKED" in error:
+                raise ChromeError("The browser blocked that page. Check the site's permissions.")
+            if "ERR_CERT" in error:
+                raise ChromeError("I couldn't verify the site. Check the address before continuing.")
+            raise ChromeError(or_offline("I can't reach that site just now. Check the address."))
         for _ in range(100):
             try:
                 if self.eval("location.href !== 'about:blank' && document.readyState !== 'loading'"):
+                    if url.startswith(("https://", "http://")) and self.eval(r"/(?:wi-?fi|hotspot|captive portal|network login)/i.test(document.title) && !!document.querySelector('form')"):
+                        raise ChromeError(slow_internet.SIGN_IN)
                     return
             except PageError:
                 pass

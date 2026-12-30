@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from . import failures
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import Action, tidy
 from .pipelines import CONTEXT, MOMENT, Pipelines, _and, own_words, replayable, slots_in, step_dict
@@ -194,7 +196,8 @@ def save(text: str, name: str, folder: Path, ending: str = ENDING) -> Path:
     for n in range(1, 100):
         at = folder / f"{base}{f' {n}' if n > 1 else ''}{ending}"
         if not at.exists() or at.read_text(encoding="utf-8", errors="replace") == text:
-            at.write_text(text, encoding="utf-8")
+            if not at.exists():
+                file_io.write(at, text)
             return at
     raise NotThis("there are too many files by that name already")
 
@@ -351,7 +354,7 @@ class PipelineFiles:
         except NotThis as e:
             return f"I can't put {p.name} in a file, {self.user}: {e}.", None, None
         except OSError as e:
-            return f"I couldn't save it, {self.user}. {e.__class__.__name__}.", None, None
+            return f"I couldn't save it, {self.user}. {failures.caught(e)}", None, None
         if any(s.get("target") != t.get("target") for s, t in zip(p.steps, d["steps"])):
             said += " I've cut a web address short, as the end of it was yours."
         return said, card, None

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .request_words import after_preface
 from . import corrections
+from . import clock as timing
 from .headsup import _clock
 from .trackers import _and, _cap, _clean, _rx, _stems
 from .trips import _COUNT, _DAY, _MO, _MONTHS, _count, _day
@@ -256,7 +257,7 @@ def _called(it: dict) -> str:
 
 
 class RunOut:
-    def __init__(self, file: Path | None = None, user: str = "sir", *, night=("23:00", "07:00"), now=datetime.now, clock=time.time):
+    def __init__(self, file: Path | None = None, user: str = "sir", *, night=("23:00", "07:00"), now=timing.now, clock=time.time):
         """file: where they are kept; None: not at all."""
         self.file, self.user, self.now, self.clock = file, user, now, clock
         self.night = tuple(_clock(t) for t in night)
@@ -470,11 +471,16 @@ class RunOut:
         self._recent = (key, self.clock())
         self._save()
 
+    def _spoken_date(self, said: str, today: date):
+        if said.lower() == "tomorrow":
+            return timing.tomorrow(self.now()), False
+        return the_day(said, today)
+
     def _date(self, name: str, mine: bool, said: str, lead: int | None = None, past: bool = False) -> str | None:
         """Keep the date as it was said, or ask which it is."""
         today = self.now().date()
         try:
-            got = the_day(said, today)
+            got = self._spoken_date(said, today)
         except Unsure as e:
             return self._which(name, mine, list(e.args), lead)
         if not got:
@@ -515,7 +521,7 @@ class RunOut:
         start = today
         if m["from"]:
             try:
-                got = the_day(m["from"], today)
+                got = self._spoken_date(m["from"], today)
             except Unsure as e:
                 return self._which(*name, [later(d, months) for d in e.args])
             if not got:
@@ -577,7 +583,10 @@ class RunOut:
     def _on(self, d: date, month: bool = False) -> str:
         if month:
             return f"at the end of {d.strftime('%B')} {d.year}"
-        days = (d - self.now().date()).days
+        now = self.now()
+        days = (d - now.date()).days
+        if now.hour < timing.SMALL_HOURS and days in (0, 1):
+            return "on " + timing.named(d)
         return {0: "today", 1: "tomorrow", -1: "yesterday"}.get(days) or (f"on {d.strftime('%A')}" if 1 < days < 7 else f"on {d.day} {d.strftime('%B')}{f' {d.year}' if d.year != self.now().year or abs(days) > 150 else ''}")
 
     def _line(self, key: str) -> str:
@@ -613,7 +622,7 @@ class RunOut:
         asked = self.now().date()
         if said := m.groupdict().get("day"):
             try:
-                got = the_day(said, asked)
+                got = self._spoken_date(said, asked)
             except Unsure as e:
                 got = (max(e.args), False)
             if not got:
@@ -638,7 +647,9 @@ class RunOut:
             last = the_day(w, today)[0]
             first = max(today, last.replace(day=1) if "month" in w else last.replace(month=1, day=1))
         elif w in ("today", "tomorrow"):
-            first = last = today + timedelta(days=w == "tomorrow")
+            first = last = timing.tomorrow(self.now()) if w == "tomorrow" else today
+            if w == "tomorrow" and last == today:
+                w = "on " + timing.named(last)
         elif w.startswith("in the next") and "week" in w:
             last = today + timedelta(weeks=3 if w.endswith("weeks") else 1)
         elif w.startswith("in the next") and "month" in w:

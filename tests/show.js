@@ -2,23 +2,23 @@
 /* Run the actual HUD event handlers and silent demo with a stand-in page, clock and canvas. No browser or sound. */
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), assert = require("node:assert/strict");
 const read = (file) => fs.readFileSync(path.join(__dirname, "../jarvis/hud/static", file), "utf8");
-const source = ["markdown", "board", "panels", "home", "sky", "hud", "demo", "show"].map((s) => read(s + ".js")).join("\n");
+const source = ["markdown", "board", "panels", "home", "sky", "hud", "lyrics", "demo", "guest", "show"].map((s) => read(s + ".js")).join("\n");
 const secret = "Secret-Papaya";
 function page(demo) {
   let now = 0;
-  const keys = [], requests = [], bodies = [], timers = [], noop = () => {};
+  const keys = [], requests = [], headers = [], bodies = [], timers = [], noop = () => {};
   const elements = {}, ctx = new Proxy({}, { get: () => noop });
   for (const [, id] of read("index.html").matchAll(/ id="([^"]+)"/g)) {
     elements[id] = { hidden: true, textContent: "", value: "", style: {}, dataset: {}, title: "",
       clicks: [], addEventListener(name, fn) { if (name === "click") this.clicks.push(fn); }, setAttribute: noop, removeAttribute: noop, toggleAttribute: noop, replaceChildren: noop, getContext: () => ctx,
       classList: { toggle: noop, remove: noop, contains: () => false }, closest: () => null, querySelector: () => ({ addEventListener: noop, replaceChildren: noop }), getBoundingClientRect: () => ({}) };
   }
-  const document = { body: elements.scene, getElementById: (id) => elements[id], querySelector: () => null, querySelectorAll: () => [] };
+  const document = { fonts: { ready: Promise.resolve() }, body: elements.scene, getElementById: (id) => elements[id], querySelector: () => null, querySelectorAll: () => [] };
   const room = vm.createContext({ document, URLSearchParams, location: { search: demo ? "?demo=show" : "" }, innerHeight: 900, innerWidth: 1440, devicePixelRatio: 1,
     getComputedStyle: () => ({ getPropertyValue: () => "#ccc" }), place: () => ({ left: 520, top: 240, width: 400 }),
     addEventListener(name, fn) { if (name === "keydown") keys.push(fn); },
     performance: { now: () => now }, clearInterval: noop, clearTimeout: noop, setTimeout(fn, ms) { if (ms > 1000) timers.push(() => { now += ms; fn(); }); },
-    fetch(url, sent) { requests.push(url); bodies.push(sent && sent.body); return Promise.reject(Error(url)); },
+    fetch(url, sent) { requests.push(url); headers.push(sent?.headers); bodies.push(sent && sent.body); return Promise.reject(Error(url)); },
     core: { beats: [] }, RING: [], still: { matches: true }, calm: () => true, Film: { duck: noop }, Replay: { duck: noop }, reel: {}, filming: () => false,
     Easy: { told: noop, wear: noop, typed: noop, suggest: noop, byKeys: () => false, keep: (box, draw) => draw() }, Insides: { told: noop }, solid: { globe: () => false },
     interpreting: () => false, setBetween: noop, setPaper: noop, renderLyrics: noop, wakeEvent: noop, Helpers: { set: noop }, Centre: { only: (s) => s, lay: noop, tick: noop, has: () => false }, Settings: { shown: noop, load: noop }, party: { on: false, sync: noop, cover: noop, caption: noop }, House: { told: noop }, Fireworks: { told: noop, begin: noop }, Guard: { told: noop }, whole: noop, revive: noop, character(who) { room.who = who; } });
@@ -32,7 +32,7 @@ function page(demo) {
     assert.ok(!run("JSON.stringify([hud,data,sky.map,asked])").includes(secret));
     assert.equal(requests.length, 0);
   }
-  return { run, clean, elements, timers, keys, requests, bodies, time: () => now, who: () => room.who };
+  return { run, clean, elements, timers, keys, requests, headers, bodies, time: () => now, who: () => room.who };
 }
 
 async function test() {
@@ -61,6 +61,31 @@ async function test() {
   assert.equal(run("hud.stage.show.cue"), "end");
   assert.equal(elements.answer.textContent, "");
   demo.clean();
+
+  const visitor = page(false);
+  visitor.elements["guest-pin"].parentElement = { hidden: true };
+  visitor.elements["guest-pin"].focus = () => {};
+  visitor.run('const Known = { up: true, close(told) { this.up = !told; } }; lyr.drawn = "Secret-Papaya"; lyr.lines = [[0, "Secret-Papaya"]]');
+  visitor.elements.again.dataset.next = visitor.elements["said-text"].textContent = secret;
+  visitor.elements["song-title"].title = visitor.elements["guest-pin"].value = secret;
+  visitor.run('demoStage({show:{cue:"sharing",line:"Guest answer",guest:{pin:true,proof:true,page:"first"}}})');
+  assert.equal(visitor.run("Known.up || !!lyr.drawn || !!lyr.lines.length"), false);
+  visitor.clean();
+  assert.equal(visitor.elements.guest.hidden, false);
+  assert.equal(visitor.elements.sharing.hidden, true);
+  assert.equal(visitor.elements.answer.textContent, "Guest answer");
+  visitor.elements["guest-pin"].value = "4859";
+  await visitor.run('guestCheck("try")');
+  assert.equal(visitor.elements["guest-pin"].value, "");
+  assert.equal(visitor.requests.pop(), "/api/guest");
+  assert.equal(visitor.headers.pop()["X-Jarvis-Visit"], "first");
+  visitor.elements["guest-pin"].value = secret;
+  visitor.run('demoStage({show:{cue:"sharing",line:"New visit",guest:{pin:true,proof:true,page:"second"}}})');
+  visitor.clean();
+  assert.deepEqual(JSON.parse(visitor.bodies.pop()), { do: "try", pin: "4859" });
+  visitor.run('demoStage({show:{cue:"sharing",line:"Sharing",still:[]}})');
+  assert.equal(visitor.elements.guest.hidden, true);
+  assert.equal(visitor.elements.sharing.hidden, false);
 
   const cut = page(true), stopped = cut.run("runDemo()");
   cut.keys.forEach((fn) => fn({ key: "Escape" }));

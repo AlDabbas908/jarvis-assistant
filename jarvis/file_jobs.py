@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import threading
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import pdf_page_jobs
+from . import clock, file_io, pdf_page_jobs
 from .actions.pc import ActionError
 from .actions.runner import Action, plain, tidy
 from .commands import ANOTHER_STEP
@@ -27,6 +28,7 @@ from .files import CALLED, OPENABLE, PAPERS, PROGRAMS, SAID, TYPES, File, Want, 
 from .file_work import NO_WINDOW, SMALLER, TO_PDF, VIDEOS
 from .in_front import FOLDERS
 from .mac import IS_MAC
+from .request_words import PDF, after_preface, pattern
 from .media_jobs import MediaJobs
 from .other_computer import _free, safe_name
 
@@ -51,29 +53,37 @@ _CALLED = r"(?:,? (?:and )?(?:call(?:ed)?|name(?:d)?|save(?:d)? as|titled)(?: (?
 _ORDER = r"(?:,? (?:in (?:date order|order of (?:date|when they were (?:made|taken|saved)))|(?:sorted |ordered )?by date|(?:with the )?oldest first|in the order (?:i took them|they were taken)))?"
 _ONE = r"(?:one|a single|1|one single|one big|a big)"
 
-_JOIN = [re.compile(p, re.I) for p in (
+# The expanded file grammars are large. Only compile them on a possible file request.
+_FILE_VERB = re.compile(r"(?:join|merge|combine|put|stick|stitch|glue|turn|make|convert|change|get|save|create|build|give|export|shrink|compress|squash|squeeze|bring|cut|keep|reduce|lower|"
+                        r"rename|re-name|re name|call|name|number|add|remove|take|drop|delete|replace|swap) ", re.I)
+_JOIN = (
     rf"(?:join|merge|combine|put|stick|stitch|glue|turn|make|convert|change|get|save) {_ANY}(?: together| up| all)? (?:in|into|to|as|in to) {_ONE} (?:pdf|file|document|p\.d\.f)(?: file| document)?(?P<order>{_ORDER}){_CALLED}",
     rf"(?:join|merge|combine|stitch) {_ANY}(?: together| up)?(?: (?:in|into|to|as) an? (?:pdf|file|document)(?: file| document)?)?(?P<order>{_ORDER}){_CALLED}",
-    rf"(?:make|create|build|give me) {_ONE} pdf (?:out of|from|of|with) {_ANY}(?P<order>{_ORDER}){_CALLED}")]
-_PDF = [re.compile(p, re.I) for p in (
-    rf"(?:turn|convert|change|make|save|export|put) {_ANY} (?:(?:in|into|to|as|in to) )?(?P<many>an? |separate |their own |individual )?(?:pdfs?|p\.d\.f\.?)(?: files?| documents?)?(?P<each> each)?(?P<order>{_ORDER}){_CALLED}",
-    rf"(?:make|create|give me) (?P<many>an? )pdf (?:out of|from|of|with|version of) {_ANY}(?P<order>{_ORDER}){_CALLED}")]
+    rf"(?:make|create|build|give me) {_ONE} pdf (?:out of|from|of|with) {_ANY}(?P<order>{_ORDER}){_CALLED}")
+_PDF = (
+    rf"(?:turn|convert|change|make|save|export|put) {_ANY} (?:(?:in|into|to|as|in to) )?(?P<many>an? |separate |their own |individual )?(?:{PDF}s?|p\.d\.f\.?)(?: files?| documents?)?(?P<each> each)?(?P<order>{_ORDER}){_CALLED}",
+    rf"(?:make|create|give me) (?P<many>an? )pdf (?:out of|from|of|with|version of) {_ANY}(?P<order>{_ORDER}){_CALLED}")
+_WORD = r"(?:an? )?(?:editable )?(?:(?:microsoft )?word(?: (?:doc(?:ument)?|file|copy|version))?|\.?docx)"
+_TO_WORD = (
+    rf"(?:turn|convert|change|make|save|export|put) (?P<src>.+?) (?:into|in to|as|to) {_WORD}",
+    rf"make (?P<src>.+?) (?=an? ){_WORD}",
+    rf"(?:make|create|give me) {_WORD} (?:of|from|out of) (?P<src>.+)")
 _SIZE = r"(?P<size>\d+(?:\.\d+)?|one|two|three|four|five|ten|twenty) ?(?P<unit>k|kb|kilobytes?|m|mb|mbs|meg|megs|megabytes?|g|gb|gigabytes?)"
 _FOR = r"(?: (?:so (?:that )?)?(?:to|enough to|enough for|for|(?:so )?i can|it can|that i can|it fits in|to fit in|to go in)(?: be)?(?: (?:e-?mail(?:ed)?(?: (?:it|them))?|send(?: (?:it|them))?(?: (?:by|on|over|in) )?|sent(?: (?:by|on|over|in))?|share(?: (?:it|them))? on|an?|on))*(?: (?P<where>e-?mail|discord|whatsapp|whats ?app))?)"
 _TO = rf"(?: (?:down )?(?:to |under |below |less than |smaller than |at most |no more than |to under |to less than |to below )+(?:about |around )?{_SIZE})"
-_SHRINK = [re.compile(p, re.I) for p in (
+_SHRINK = (
     rf"(?P<verb>shrink|compress|squash|squeeze) {_ANY}(?: down)?(?:{_TO}|{_FOR})?",
     rf"(?:make|get) {_ANY} (?:(?:a (?:lot|bit|little) |much )?(?P<small>smaller|lighter)|(?P<fit>small enough|light enough))(?:{_TO}|{_FOR})?",
     rf"(?:make|get|bring|cut|keep) {_ANY}{_TO}",
-    rf"(?:reduce|cut|bring down|lower) (?:the )?(?:file )?size of {_ANY}(?:{_TO}|{_FOR})?")]
+    rf"(?:reduce|cut|bring down|lower) (?:the )?(?:file )?size of {_ANY}(?:{_TO}|{_FOR})?")
 _NAMES = rf"(?:the (?:file ?)?names? of {_SRC}|(?P<src2>{_THESE})(?:'s|s')? (?:file ?)?names?|(?:the |all the |every )(?:file ?)names?|{_SRC.replace('?P<src>', '?P<src3>')})"
-_RENAME = re.compile(rf"(?:rename|re-name|re name) {_ANY} (?:to|as|into) (?P<name>.+)", re.I)
-_CALL = re.compile(rf"(?:call|name) (?P<src>(?:all )?(?:of )?(?:these|this|those|that) (?:{_N} )?{_KIND}{_PICKED}) (?P<name>.+)", re.I)
-_BY_DATE = re.compile(rf"(?:rename|name) {_ANY} (?:by|after|with|to) (?:the |their |its )?(?:dates?|days?|when (?:they were|it was) (?:taken|made))(?: (?:they were |it was )?(?:taken|made))?", re.I)
-_NUMBER = re.compile(rf"(?:number {_SRC}(?: in order)?|(?:rename|name) {_SRC.replace('?P<src>', '?P<src4>')} (?:with|by) numbers?)", re.I)
-_ADD = re.compile(rf"(?:add|put|stick) (?P<words>.+?) (?:to|at|on|in) (?:the )?(?P<end>start|front|beginning|end|back) of {_NAMES}", re.I)
-_DROP = re.compile(rf"(?:remove|take|drop|cut|delete|get rid of) (?:the (?:word|words|part) )?(?P<words>.+?) (?:from|out of|off) {_NAMES}", re.I)
-_SWAP = re.compile(rf"(?:replace|swap|change) (?P<words>.+?) (?:with|for|to) (?P<new>.+?) in {_NAMES}", re.I)
+_RENAME = rf"(?:rename|re-name|re name) {_ANY} (?:to|as|into) (?P<name>.+)"
+_CALL = rf"(?:call|name) (?P<src>(?:all )?(?:of )?(?:these|this|those|that) (?:{_N} )?{_KIND}{_PICKED}) (?P<name>.+)"
+_BY_DATE = rf"(?:rename|name) {_ANY} (?:by|after|with|to) (?:the |their |its )?(?:dates?|days?|when (?:they were|it was) (?:taken|made))(?: (?:they were |it was )?(?:taken|made))?"
+_NUMBER = rf"(?:number {_SRC}(?: in order)?|(?:rename|name) {_SRC.replace('?P<src>', '?P<src4>')} (?:with|by) numbers?)"
+_ADD = rf"(?:add|put|stick) (?P<words>.+?) (?:to|at|on|in) (?:the )?(?P<end>start|front|beginning|end|back) of {_NAMES}"
+_DROP = rf"(?:remove|take|drop|cut|delete|get rid of) (?:the (?:word|words|part) )?(?P<words>.+?) (?:from|out of|off) {_NAMES}"
+_SWAP = rf"(?:replace|swap|change) (?P<words>.+?) (?:with|for|to) (?P<new>.+?) in {_NAMES}"
 _OPEN = r",? and (?:then )?(?:open|show(?: me)?|pull up) (?:it|them|that|the (?:pdf|file|result))(?: up)?(?: (?:for|to) me)?$"
 _OPEN_MADE = re.compile(r"(?:open|show(?: me)?|pull up|let me see|let's see)(?: up)? (?:it|that|them|the (?:new )?(?:pdf|file|document|photo|picture|video|copy))(?: up)?", re.I)
 _NOT_FILES = re.compile(r"\b(?:text|paragraphs?|sentences?|words?|volume|brightness|font|e-?mails?|messages?|timers?|alarms?|reminders?|playlists?|songs?|calendar|events?|meetings?|windows?|tabs?|screens?|"
@@ -88,7 +98,7 @@ _NUMBERS = {w: i for i, w in enumerate("one two three four five six seven eight 
 
 def understand(text: str) -> tuple[Action, bool] | None:
     """(what to do, whether it is plainly about files) for a request like the ones above, else None."""
-    said = re.sub(r"^(?:(?:can|could|would) you |i want to |i need to |let's )+", "", tidy(plain(text)), flags=re.I)
+    said = re.sub(r"^(?:(?:can|could|would) you |i want to |i need to |let's )+", "", tidy(plain(after_preface(text))), flags=re.I)
     said, opens = re.subn(_OPEN, "", said, flags=re.I)
     if len(said.split()) > 40 or ANOTHER_STEP.search(said) and not re.match(r"(?:put|add) ", said, re.I):
         return None
@@ -110,18 +120,27 @@ def understand(text: str) -> tuple[Action, bool] | None:
 
 def _parse(said: str) -> tuple[str, str, str] | None:
     """(which files, what to do in the words `act` takes, the name or words for it)"""
+    if not _FILE_VERB.match(said):
+        return None
+    for p in _TO_WORD:
+        if m := pattern(p, re.I).fullmatch(said):
+            src = re.sub(rf"\b(?:{PDF}|p\.d\.f\.?)\b\.?", "PDF", m["src"], flags=re.I)
+            if re.search(r"\bPDF\b", src) or re.fullmatch(r"(?:turn|convert) (?:it|this|that) .+", said, re.I):
+                if re.fullmatch(rf"(?:(?:the|this|that|my) )?(?:(?:open|selected|current) )?PDF(?: file| document)?{_PICKED}", src, re.I):
+                    src = "this PDF"
+                return src, "word", ""
     for p in _JOIN:
-        m = p.fullmatch(said)
+        m = pattern(p, re.I).fullmatch(said)
         if m:
             return m["src"], f"join{' by date' if m['order'] else ''}", _name(m["name"])
     for p in _PDF:
-        m = p.fullmatch(said)
+        m = pattern(p, re.I).fullmatch(said)
         if m:
             many = re.fullmatch(r"an? ", m["many"] or "", re.I) and not m.groupdict().get("each") and not re.match(r"each|every one", m["src"], re.I)
             one = many and re.search(r"\b(?:these|those|them|all|both|photos|pictures|images|files|documents|scans|screenshots|pages)\b", m["src"], re.I)
             return m["src"], f"{'join' if one else 'pdf'}{' by date' if one and m['order'] else ''}", _name(m["name"])
     for p in _SHRINK:
-        m = p.fullmatch(said)
+        m = pattern(p, re.I).fullmatch(said)
         if m:
             g = m.groupdict()
             if g.get("size"):
@@ -132,21 +151,21 @@ def _parse(said: str) -> tuple[str, str, str] | None:
             if where or g.get("fit") or re.search(r"\b(?:e-?mail|send)\b", said[m.end("src"):], re.I):
                 return m["src"], f"shrink to {PLACES[where or 'email']} MB", ""
             return m["src"], "shrink", ""
-    m = _BY_DATE.fullmatch(said)
+    m = pattern(_BY_DATE, re.I).fullmatch(said)
     if m:
         return m["src"], "by date", ""
-    m = _NUMBER.fullmatch(said)
+    m = pattern(_NUMBER, re.I).fullmatch(said)
     if m:
         return m["src"] or m["src4"], "number", ""
     for p, how in ((_ADD, ""), (_DROP, "drop"), (_SWAP, "swap")):
-        m = p.fullmatch(said)
+        m = pattern(p, re.I).fullmatch(said)
         if m:
             what = re.sub(" file$", "", m["src"] or m["src2"] or m["src3"] or "these", flags=re.I)
             if m["src3"] and not re.search(r"\bnames?\b", said, re.I):
                 return None  # "remove the red eye from this photo"
             words = _bare(m["words"])
             return what, how or ("end" if m["end"].lower() in ("end", "back") else "start"), f"{words} -> {_bare(m['new'])}" if how == "swap" else words
-    m = _RENAME.fullmatch(said) or _CALL.fullmatch(said)
+    m = pattern(_RENAME, re.I).fullmatch(said) or pattern(_CALL, re.I).fullmatch(said)
     return (m["src"], "name", _name(m["name"])) if m else None
 
 
@@ -229,25 +248,33 @@ def move(moves: list[tuple[Path, Path]]):
     done: list[tuple[Path, Path]] = []
     try:
         between = []
-        for i, (a, b) in enumerate(moves):  # by way of names nobody has, as one may be waiting for another's
-            t = a.with_name(f".jarvis {os.getpid()} {i}{a.suffix}")
-            os.rename(a, t)
+        token = secrets.token_hex(6)
+        for i, (a, b) in enumerate(moves):  # two files can swap names
+            t = a.with_name(f".jarvis {token} {i}{a.suffix}")
+            file_io.claim(a, t)
             done.append((a, t))
             between.append((t, b))
         for t, b in between:
             if os.path.lexists(b):  # it has appeared since
                 raise FileExistsError(b)
-            os.rename(t, b)
+            file_io.claim(t, b)
             done.append((t, b))
     except OSError as e:
+        restored = True
         for a, b in reversed(done):
             try:
-                os.rename(b, a)
-            except OSError as again:
-                print(f"(couldn't put back {a}: {again})")
+                if os.path.lexists(a):
+                    raise FileExistsError
+                file_io.claim(b, a)
+            except OSError:
+                restored = False
+        if not restored:
+            raise ActionError("I couldn't put every name back. Check the folder for hidden files starting with .jarvis.") from None
         name = Path(e.filename or moves[0][0]).name
         name = next((a.name for a, t in done if t.name == name), name)
-        raise ActionError(f"I couldn't rename {name}, so I've left them all as they were. If it's open, close it and ask me again.") from e
+        if file_io.reason(e) == "locked":
+            raise ActionError(f"I couldn't rename {name} because it's locked, so close it and ask me again.") from e
+        raise ActionError(file_io.message(e)) from e
 
 
 @dataclass
@@ -260,31 +287,38 @@ class _Job:
 class FileJobs:
     NOUN = "a file"
 
-    def __init__(self, files=None, in_front=None, opener=None, user: str = "sir", now=datetime.now, work=None):
+    def __init__(self, files=None, in_front=None, opener=None, user: str = "sir", now=clock.now, work=None):
         """files: files.Files. in_front: in_front.InFront, or a function that makes it. opener: opens a file."""
         self.files, self._front, self.opener, self.user, self.now = files, in_front, opener, user, now
+        self.cloud_wait = file_io.CLOUD_WAIT
         self.work = work or run_work
         self.deeds = None                        # deeds.Deeds, set by Brain
         self.unsaved = lambda path: None         # saved.Saved.changed_in_office
         self.announce = lambda text: None        # for a video, which takes its time. Set by main
         self.made: list[Path] = []               # what "open it" opens
         self._made_at = datetime.min
+        self._made_file = None
         self._videos = threading.Lock()
         self.edits = MediaJobs(self)
+        self.gifs = True
         self.pdf_pages = True
+        self.pdf_to_word = True
+        self.pdf_stamps = True
         self.pdf_group = ""  # a PDF made after a question still answers to “open it”
 
     # ---------- asked ----------
     def understand(self, text: str) -> Action | None:
-        edit = self.edits.understand(text)
+        from .halfway import corrected_measure
+
+        edit = self.edits.understand(corrected_measure(text) or text)
         if edit:
             return edit
         got = understand(text)
         if not got:
             return None
         a, sure = got
-        if a.text.startswith("pages "):
-            if not self.pdf_pages:
+        if a.text.startswith("pages ") or a.text == "word":
+            if not (self.pdf_to_word if a.text == "word" else self.pdf_pages) or (a.text.startswith("pages stamp ") and not self.pdf_stamps):
                 return None
             if sure:
                 return a
@@ -297,21 +331,29 @@ class FileJobs:
             return a
         return None  # "make this smaller", with no files selected, may be about anything
 
+    def just_made(self):
+        """A wait for a follow-up must not restart when the local clock goes back."""
+        return self._made_at != datetime.min and 0 <= clock.elapsed(self.now(), self._made_at).total_seconds() < OPEN_IT
+
     def handle(self, text: str) -> str | None:
         """ "Open it", just after something was made."""
         sent = self.edits.send(text)
         if sent:
             return sent
-        if not self.made or (self.now() - self._made_at).total_seconds() > OPEN_IT or not _OPEN_MADE.fullmatch(tidy(plain(text))):
+        if not self.made or not self.just_made() or not _OPEN_MADE.fullmatch(tidy(plain(text))):
             return None
         made, self.made = self.made, []
-        said = self._show(made)
-        return unkept(said) if self.pdf_group else said
+        try:
+            said = self._show(made)
+        except OSError as e:
+            said = file_io.message(e)
+        return unkept(said) if self.pdf_group or made[0].suffix == ".gif" else said
 
     def _show(self, made: list[Path]) -> str:
         path = made[0]
-        if not path.exists():
-            return f"{path.name} isn't there any more, {self.user}."
+        file_io.ready(path, check_office=False)
+        if self._made_file and self._made_file.path == str(path) and not self._made_file.unchanged():
+            return file_io.MESSAGES["changed"]
         if self.opener is None:
             return f"It's {self.files._place(_file(path)) if self.files else path.parent}, {self.user}."
         if len(made) > 1:
@@ -321,14 +363,34 @@ class FileJobs:
         return f"Opening {_file(path).said}."
 
     def act(self, target: str, text: str, to: str = "", opens: bool = False) -> str:
-        """target: which files. text: join, pdf, shrink (to 10 MB), name, number, by date, start, end, drop or swap. to: the name or words for it."""
+        """target: which files. text: join, pdf, word, shrink (to 10 MB), name, number, by date, start, end, drop or swap. to: the name or words for it."""
         how = re.sub(r"\s+", " ", text).strip().lower()
+        if how == "word":
+            from .pdf_jobs import source
+            from .pdf_to_word import summary
+            from .pdf_work import identity
+
+            if not self.pdf_to_word:
+                raise ActionError("Turning PDFs into Word documents is switched off in my settings.")
+            try:
+                src = source(self, "this" if tidy(target).lower() == "these" else tidy(target))
+                if src.is_symlink():
+                    raise ActionError("Select the PDF itself in its folder.")
+                dst = _free(src.parent, safe_name(f"{src.stem}.docx"))
+                expected = identity(file_io.ready(src, wait=self.cloud_wait))
+                report = self._run("word", [src], dst, expected=expected)
+                return self._made([dst], "converted a PDF to Word", _Job(how, opens=opens), summary(dst, report))
+            except OSError as e:
+                raise ActionError(file_io.message(e)) from e
         if not re.fullmatch(r"join(?: by date)?|pdf|shrink(?: to [\d.]+ ?mb)?|name|number|by date|start|end|drop|swap", how):
             raise ActionError("I can join files, turn them into a PDF, make them smaller or rename them.")
         job = _Job(how, _name(to) if how in ("name", "pdf") or how.startswith("join") else to.strip(), opens)
         if how in ("name", "start", "end", "drop", "swap") and not job.to:
             raise ActionError("I didn't catch the new name." if how == "name" else "I didn't catch what to change in the names.")
-        return self._find(tidy(target) or "these", lambda paths: self._do(paths, job))
+        try:
+            return self._find(tidy(target) or "these", lambda paths: self._do(paths, job))
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from e
 
     # ---------- which files ----------
     @property
@@ -397,17 +459,19 @@ class FileJobs:
         except ActionError as e:
             return str(e)
 
-    def _these(self, what: str) -> list[Path]:
+    def _these(self, what: str, *, fallback: Path | None = None) -> list[Path]:
         from .given_files import shared_file
         from .quick_ask import current
 
         if shared := shared_file.get():
             return self._of_kind([shared], what)
         just = self.files.just_found() if self.files and not current.get() else None
-        if just and not just.folder and _IT.fullmatch(what) and os.path.exists(just.path):
+        if just and not just.folder and _IT.fullmatch(what):
             return [Path(just.path)]
         kind, paths = self.in_front.look() if self.in_front else ("", None)
         if kind != "files":
+            if fallback and not current.get():
+                return [fallback]
             paths = [just.path] if just and not just.folder and re.match(r"(?:this|that|it)\b", what, re.I) else []
         if not paths:
             raise ActionError("I can't tell which files you mean. Select them in their folder, then ask me again.")
@@ -461,6 +525,11 @@ class FileJobs:
             raise ActionError(f"That's {len(paths)} files. I do up to {most} at a time.")
         if not paths:
             raise ActionError("There are no files there.")
+        try:
+            for path in paths:
+                file_io.ready(path, wait=self.cloud_wait if not naming else 0)
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from e
         paths = _in_order(paths)
         if naming:
             return self._rename(paths, job)
@@ -479,11 +548,12 @@ class FileJobs:
 
     def _made(self, paths: list[Path], what: str, job: _Job, said: str, alone: bool = False, edit=None, group="") -> str:
         """Write it down, and say so."""
-        self.made, self._made_at = paths, self.now()
-        self.pdf_group = self.deeds.group if self.deeds and job.how.startswith("pages ") else ""
+        self.made, self._made_at = paths, clock.fixed(self.now())
+        self._made_file = _file(paths[0]).listed()
+        self.pdf_group = self.deeds.group if self.deeds and (job.how.startswith("pages ") or job.how == "word") else ""
         if self.files:
             self.files.index.refresh()
-            self.files.found(_file(paths[0]))
+            self.files.found(self._made_file)
         if self.deeds:
             if edit:
                 self.deeds.did(what, edit, group=group, kept=job.how != "sign")
@@ -492,9 +562,12 @@ class FileJobs:
             else:
                 from .deeds_kept import files_how
 
-                self.deeds.did(what, files_how(self.deeds.brain, paths), back=f"{'That file is' if len(paths) == 1 else 'Those files are'} out of the way, and yours are as they were.",
+                how = files_how(self.deeds.brain, paths)
+                if how and job.how.startswith("pages stamp "):
+                    how["pdf_stamp"] = True
+                self.deeds.did(what, how, back=f"{'That file is' if len(paths) == 1 else 'Those files are'} out of the way, and yours are as they were.",
                                why="what I made isn't there any more")
-        if job.opens and not alone and job.how == "sign":
+        if job.opens and not alone and job.how in ("sign", "word"):
             from .conversation import unkept
 
             return f"{said} {unkept(self._show(paths))}"
@@ -540,7 +613,8 @@ class FileJobs:
         except ActionError as e:
             if not made:
                 raise
-            return self._made(made, f"made {len(made)} PDFs", job, f"I made {len(made)} of the {len(todo)} PDFs. {e}")
+            said = str(e) if str(e) in file_io.MESSAGES.values() else f"I made {len(made)} of the {len(todo)} PDFs. {e}"
+            return self._made(made, f"made {len(made)} PDFs", job, said)
         late = self._not_saved(todo)
         if len(made) == 1:
             return self._made(made, f"made a PDF called {made[0].name}", job, f"Done, {self.user}. The PDF is called {_file(made[0]).said}, {self._where(made[0])}, {pages} page{'s' * (pages != 1)}.{late}")
@@ -593,6 +667,8 @@ class FileJobs:
             except ActionError as e:
                 if not made:
                     raise
+                if str(e) in file_io.MESSAGES.values():
+                    return self._made(made, f"made {len(made)} smaller copies", job, str(e), alone)
                 trouble = f" {e}"
                 size += was
                 continue
@@ -649,7 +725,7 @@ class FileJobs:
             if len(moves) == 1 and not moves[0][1].is_dir():
                 self.files.found(_file(moves[0][1]))
         first, last = moves[0], moves[-1]
-        what = f"renamed {first[0].name} to {first[1].name}" if len(moves) == 1 else f"renamed {len(moves)} files, {first[1].name} to {last[1].name}"
+        what = f"renamed {unkept(first[0].name)} to {unkept(first[1].name)}" if len(moves) == 1 else f"renamed {len(moves)} files, {unkept(first[1].name)} to {unkept(last[1].name)}"
         if self.deeds:
             self.deeds.did(what, {"do": "renamed", "moves": [[str(b), str(a)] for a, b in moves]}, back="It has its old name back." if len(moves) == 1 else "They have their old names back.")
         if len(moves) == 1:
@@ -683,7 +759,7 @@ def run_work(job: dict, wait: float, *, watch=None) -> dict:
     try:
         return json.loads(p.stdout.decode("utf-8").splitlines()[-1])
     except (ValueError, IndexError):
-        if job["job"] == "pdf":
+        if job["job"] in ("pdf", "word"):
             return {"error": "I couldn't read that PDF. It may be damaged"}
         if job["job"] != "pages":  # PDF diagnostics may include private contents
             print(f"(file job failed: {p.stderr.decode('utf-8', 'replace')[-600:]})")
@@ -697,7 +773,11 @@ def make_file_jobs(cfg, pc, files, saved=None) -> FileJobs | None:
     from .in_front import make_in_front
 
     jobs = FileJobs(files, lambda: make_in_front(pc, files), getattr(pc, "_start", None), cfg.raw.get("user_name", "sir"))
+    jobs.cloud_wait = max(0, min(5, float(s.get("cloud_wait_seconds", file_io.CLOUD_WAIT))))
     jobs.pdf_pages = s.get("pdf_pages", True)
+    jobs.pdf_to_word = s.get("pdf_to_word", True)
+    jobs.pdf_stamps = s.get("pdf_stamps", True)
+    jobs.gifs = s.get("gifs", True)
     jobs.edits.model = Path(cfg.path(cfg.voice.get("voices_dir", "./voices"))) / "u2net.onnx"
     if saved:
         jobs.unsaved = saved.changed_in_office

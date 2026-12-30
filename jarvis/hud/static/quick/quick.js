@@ -32,6 +32,8 @@ let holding = null, count, expires, events, online = false, shown = !host, keybo
 const status = text => { el("status").textContent = text; };
 const busy = on => document.body.classList.toggle("busy", on);
 const aside = text => { el("aside").textContent = text; el("aside").hidden = !text; };
+class BoxProblem extends Error {}
+const disconnected = "The box lost touch with Jarvis. Open the box again.";
 const uncertain = "I'm not sure what finished. Check before asking again.";
 async function post(data) {
   let result;
@@ -39,15 +41,15 @@ async function post(data) {
     const reply = await fetch("/api/quick", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({box,...data})});
     result = await reply.json();
   } catch (e) {
-    if (!["ask","hold","release"].includes(data.do)) throw e;
+    if (!["ask","hold","release"].includes(data.do)) throw new BoxProblem(disconnected);
     words.value = last = front = ""; files = []; photo = false; chips();
     if (data.do === "hold") await post({do:"cancel"}).catch(() => {});
-    throw Error(uncertain);
+    throw new BoxProblem(uncertain);
   }
-  if (!result.ok) throw Error(result.why || "The quick box isn't available just now.");
+  if (!result.ok) throw new BoxProblem(result.why || "The quick box isn't available. Open Jarvis and try again.");
   return result;
 }
-function problem(e) { busy(false); status("Paused"); aside(e.message); }
+function problem(e) { busy(false); status("Paused"); aside(e instanceof BoxProblem ? e.message : uncertain); }
 let generation = 0;
 function removeChip(data) {
   attaching = attaching.then(() => post({do:"remove", ...data})).catch(problem);
@@ -171,7 +173,7 @@ function connect() {
   events.onerror = () => {
     const waiting = document.body.classList.contains("busy") || !el("undo").hidden;
     clearPrivate(); generation++; front = ""; files = []; photo = false; chips();
-    online = false; question(); editing = ""; leaving({on:false}); status("Reconnecting…");
+    online = false; question(); editing = ""; leaving({on:false}); status("Reconnecting… Wait a moment.");
     if (waiting) aside(uncertain);
     // A refusal during a lock or restart closes EventSource permanently.
     if (shown && events.readyState === EventSource.CLOSED) setTimeout(connect,3000);
@@ -193,7 +195,7 @@ async function openBox(pin = false, card = false, notice = "", refused = false) 
   if (notice || context.notice) aside(notice || context.notice);
   if (context.pending?.question) { active = context.pending.quick; question(context.pending); status("Waiting for you"); }
   shown = true;
-  if (!await native("show")) throw Error("The quick box is paused.");
+  if (!await native("show")) throw new BoxProblem("The quick box is paused. Open Jarvis to continue.");
   words.focus();
 }
 // From the right-click menu of another app. What was given is attached, and only "Read" and "Save" say by themselves what to do with it.
@@ -220,7 +222,7 @@ async function given(what, text, paths, from) {
   }
 }
 async function giveBack(hide = false) {
-  if (!await native("back",{hide})) throw Error("I couldn't give the keyboard back.");
+  if (!await native("back",{hide})) throw new BoxProblem("I couldn't give the keyboard back. Click the window you want.");
   keyChanged(false);
   await keyboard;
 }
@@ -236,16 +238,16 @@ async function submitTurn(text, confirming, voice) {
   const before = generation;
   if (!voice && !text.trim()) return;
   if (voice && confirming) return aside("Use the buttons or type your answer. I can't tell who spoke.");
-  if (!online) throw Error("I'm reconnecting. Try again in a moment.");
+  if (!online) throw new BoxProblem("I'm reconnecting. Try again in a moment.");
   await attaching;
-  if (dropFailed) throw Error("Drop the file again or reopen the box.");
+  if (dropFailed) throw new BoxProblem("The file didn't attach. Drop it again.");
   const id = token(), data = {do:voice?"hold":"ask", id, text, use:!!front, files, photo};
   if (confirming) data.answer = confirming;
   await giveBack();
   if (!shown || before !== generation || !online) return;
   if ((confirming || "") !== (editing || asking)) {
     typeAgain();
-    throw Error("That question has changed.");
+    throw new BoxProblem("That question has changed. Check the new question first.");
   }
   if (!pinned) chat.replaceChildren();
   question(); editing = ""; active = id;

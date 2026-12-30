@@ -367,3 +367,13 @@ def test_news_that_changes_nothing_keeps_the_marking(tmp_path):
     job = wait(e)
     e.close()
     assert [r["draft"] for r in job["ia"]["rounds"]] == [1] and not job["ia"]["rounds"][0].get("old")
+
+
+def test_making_another_document_never_overwrites_an_unmarked_draft(tmp_path):
+    old, new = tmp_path / "Draft 1.docx", tmp_path / "Essay.docx"
+    old.write_bytes(b"original")
+    new.write_bytes(b"revision")
+    job = {"folder": str(tmp_path), "parts": [{"state": "doing", "draft": True}], "ia": {"rounds": []}}
+    result = ia.as_draft(job, [str(new)])
+    assert old.read_bytes() == b"original" and Path(result).read_bytes() == b"revision"
+    assert ia.newest(tmp_path) == (2, Path(result))

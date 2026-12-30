@@ -23,6 +23,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .request_words import after_preface
 from . import proof
 from .actions.pc import ActionError
@@ -149,6 +151,7 @@ class OneJobs:
         # Main, once there is a voice:
         self.do = None                        # do(what, lead, quiet): has it done as a request, and returns its log entry (None: it failed)
         self.say = None
+        self.offer = lambda text, check: check() and self.say(text, None) is not False
         self.listen = lambda: None
         self.free = lambda: True              # nothing else is going on
         self.own_words = lambda: ""           # what the user is saying now, for `theirs`
@@ -180,12 +183,9 @@ class OneJobs:
                 if item.state == "running" and item.how == "plain":  # perhaps done, perhaps not
                     item.state, item.cut = "missed", True
                 self.items.append(item)
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            print(f"(jobs for later: {self.path.name} couldn't be read: {e})")
-            try:
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+            self.items.clear()  # do not run a partial queue
+            unreadable.keep(self.path, move=True, ending=".unreadable")
 
     def _save(self):
         if not self.path:
@@ -774,7 +774,7 @@ class OneJobs:
                 self.power(item.power, lead)
                 self._over(item, "done", told=True)
             except Exception as e:
-                self._over(item, "failed", str(e) if isinstance(e, ActionError) else "Something went wrong with it.")
+                self._over(item, "failed", str(e) if isinstance(e, ActionError) else failures.caught(e))
             return
         self.on, entry = item, None
         try:
@@ -791,7 +791,8 @@ class OneJobs:
 
                 item.rows.extend(proof.row(describe(a), "Not done", "Waiting for your answer.") for a in _to_come(asked.rest))
             if entry is None or entry.get("error"):
-                self._over(item, "failed", "Something went wrong with it.", told=False)
+                key = (entry or {}).get("error_kind")
+                self._over(item, "failed", failures.explain(key), told=False)
             elif asked:
                 asked.expires = time.time() + KEEP_QUESTION.total_seconds()
                 asked.parked = quiet
@@ -804,7 +805,7 @@ class OneJobs:
                 if not quiet:
                     self.listen()
             elif any(s.get("error") for s in steps):
-                self._over(item, "failed", str(entry.get("reply") or "It didn't work."), told=not quiet)
+                self._over(item, "failed", str(entry.get("reply") or failures.UNKNOWN), told=not quiet)
             else:
                 said = str(entry.get("reply") or "") if _told_something(entry) else ""
                 self._over(item, "done", said, told=not quiet or soon and not said and not item.because and len(item.rows) <= 1)
@@ -938,9 +939,6 @@ class OneJobs:
         item = next((i for i in self.coming() if i.state == "missed" and i.offered < OFFERS and (not i.offered_at or now - datetime.fromisoformat(i.offered_at) > OFFER_AGAIN)), None)
         if not item or self.say is None or self.ask is None or self.quiet() or self.away() or not self.clear():
             return
-        with self._lock:
-            item.offered, item.offered_at = item.offered + 1, _iso(now)
-            self._save()
         what, was = self._short(item), at_time(item.at, now) if item.at.date() == now.date() else say(item.at, item.at) + (" yesterday" if (now.date() - item.at.date()).days == 1 else f" on {item.at:%A}")
         why = "Something else was going on" if item.busy else "I wasn't running then, or the computer was off or asleep"
         if item.because:
@@ -953,9 +951,19 @@ class OneJobs:
         def no() -> str:
             self._cancel(item)
             return f"Very well, {self.user}. I'll leave it."
-        self.say(question, None)
-        self.ask(question, lambda: self.start_now(item) if self.get(item.id) else f"That one is cancelled, {self.user}.", no)
-        self.listen()
+
+        def install():
+            # The announcer has the floor. Only count a question we can still ask.
+            with self._lock:
+                if self.get(item.id) is not item or item.state != "missed":
+                    return False
+                item.offered, item.offered_at = item.offered + 1, _iso(now)
+                self._save()
+            self.ask(question, lambda: self.start_now(item) if self.get(item.id) else f"That one is cancelled, {self.user}.", no)
+            return True
+
+        if self.offer(question, install):
+            self.listen()
 
     def run(self, settle: float = 20):
         """Look after them for ever, on a thread of its own: the computer is kept up by the thread that asks for it."""

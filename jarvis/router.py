@@ -1,7 +1,6 @@
 """Pick which route (and so which ChatGPT model) handles a request."""
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -50,7 +49,7 @@ SIGNALS: dict[str, list[tuple[str, int]]] = {
          r"turn (the )?volume|turn (it|the sound) (up|down)|pause|skip|take a screen ?shot|shut down|restart)\b", 3),
         (r"\b(send (an? |the |that )?(e-?mail|reply|message (on|in) outlook)|e-?mail (him|her|them|my \w+|\w+ (and|saying|that|about|to say))|"
          r"reply to (the |that |his |her |their |my )?(latest |last )?(e-?mail|message from)|my inbox|unread|new e-?mails?|"
-         r"check (my )?e-?mails?|read (me )?(my |the )?(latest |last |new )?e-?mails?|outlook|calendar|meetings?|appointments?|"
+         r"check (my )?(?:e-?mails?|(?:new |unread )?mail)|read (me )?(my |the )?(latest |last |new )?e-?mails?|outlook|calendar|meetings?|appointments?|"
          r"schedule (a|an) \w+|remind me|wake me|set (a|an|my) (\w+ )?(timer|alarm|reminder))\b", 3),
         # Where sound comes out.
         (r"^((hey|please|can you|could you|now|and|just|jarvis|okay|ok|go)[ ,]+)*((put|switch|change|move|send|swap|play|set)\b.{0,40}? (on|to|onto|through)|back to|use) "
@@ -187,18 +186,23 @@ def router_schema(cfg: Config) -> dict:
 
 
 def parse_router_reply(reply: str, cfg: Config) -> Decision | None:
-    match = re.search(r"\{.*\}", reply, re.DOTALL)
+    from .model_answers import OddAnswer, checked, decode
+
+    if not isinstance(reply, str):
+        return None
+    match = re.fullmatch(r"([A-Za-z]{1,12}!\s*)?(\{.*\})", reply.strip(), re.DOTALL)
     if match:
         try:
-            data = json.loads(match.group(0))
-            route = str(data.get("route", "")).strip().lower()
-            if route in cfg.routes:
+            data = decode(match[2])
+            route = data["route"].strip().lower()
+            checked({**data, "route": route}, router_schema(cfg))
+            if route in cfg.routes and (not match[1] or route in ("chat", "reasoning")):
                 return Decision(route, str(data.get("reason", "")).strip())
-        except json.JSONDecodeError:
-            pass
-    # Last resort: a bare route name somewhere in the reply.
-    for name in cfg.routes:
-        if re.search(rf"\b{re.escape(name)}\b", reply.lower()):
+        except (OddAnswer, AttributeError, KeyError, TypeError):
+            return None
+    # A bare name is never enough to choose a route that runs tools.
+    for name in ("chat", "reasoning"):
+        if name in cfg.routes and re.fullmatch(rf"(?:I'd pick )?{name}(?: here)?[.!]?", reply.strip(), re.I):
             return Decision(name, "router named it")
     return None
 

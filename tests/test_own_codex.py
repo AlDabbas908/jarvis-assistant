@@ -153,3 +153,24 @@ def test_where_the_apps_codex_is(tmp_path, monkeypatch):
         os.utime(f, (at, at))
     (tmp_path / "OpenAI" / "Codex" / "bin" / "cccc").mkdir()  # only rg.exe is in there
     assert [p.split(os.sep)[-2] for p in codex_worker.others()] == ["bbbb", "aaaa"]
+
+
+@pytest.mark.parametrize("name,content", [("other", b"other"), (EXE, b"")])
+def test_incomplete_program_does_not_displace_the_previous_copy(tmp_path, name, content):
+    current = own(tmp_path, Registry())
+    working = current.fetch()
+    newer = own(tmp_path, Registry("0.181.0", {f"package/vendor/some-triple/bin/{name}": content}))
+    with pytest.raises(NotFetched):
+        newer.fetch()
+    assert current.there() == working
+    with open(working, "rb") as program:
+        assert program.read() == b"program"
+
+
+def test_local_discovery_ignores_a_link_in_place_of_the_installed_program(tmp_path):
+    current = own(tmp_path, Registry())
+    working = current.fetch()
+    directory = current.folder / "0.181.0" / "bin"
+    directory.mkdir(parents=True)
+    (directory / EXE).symlink_to(working)
+    assert current.there() == working

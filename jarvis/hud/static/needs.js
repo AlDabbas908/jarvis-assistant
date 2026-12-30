@@ -2,7 +2,7 @@
 /* What needs the user, most urgent first (jarvis/needs.py). His window and the phone page both draw it with this. */
 
 const needsTitle = (n) => n === 1 ? "1 thing needs you" : `${n} things need you`;
-const needsNone = (sure) => sure ? "Nothing needs you just now." : "Nothing that I can see. I haven't been able to look at Toddle.";
+const needsNone = (sure) => sure ? "Nothing needs you just now." : "Nothing that I can see. I haven't been able to look at Toddle. Check your sign-in.";
 const needsOpen = new Set();  // the drafts being read, so that a fresh list leaves them open
 function needsRows(items) {
   return `<ul class="needs">${items.map((i) => `<li class="${i.hot ? "hot" : ""}"><div class="need-top"><b>${esc(i.title)}</b><span class="need-when">${esc(i.when)}</span>` +

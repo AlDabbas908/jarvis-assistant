@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from . import file_io
 from .conversation import unkept
 from .receipts import REASONS, can_count, name, places
 from .spending_words import Query, SCOPE
@@ -155,15 +156,10 @@ class Report:
             data = part.read_bytes()
             if not valid():
                 raise ValueError("Stopped while making the spreadsheet")
-            out = to.open("xb")
-            try:
-                with out:
-                    out.write(data)
+            with file_io.writing(to) as out:
+                out.write(data)
                 if not valid():
                     raise ValueError("Stopped while saving the spreadsheet")
-            except Exception:
-                to.unlink(missing_ok=True)
-                raise
             return to
         finally:
             part.unlink(missing_ok=True)

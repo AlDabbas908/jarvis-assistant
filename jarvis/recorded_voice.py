@@ -33,6 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import unreadable
 from .voice_worker import ANSWER, WIDTH
 
 NAME = "recorded"  # beside bm_george and the others, as a voice of his
@@ -241,10 +242,11 @@ class RecordedVoice:
             if self.file and self.file.exists():
                 with np.load(self.file, allow_pickle=False) as d:
                     got = {"row": d["row"], "gain": float(d["gain"]), "made": float(d["made"])}
-                if got["row"].shape == (WIDTH,):
-                    self._voice = got
-        except Exception as e:
-            print(f"[voice] couldn't read the voice you recorded ({e.__class__.__name__}: {e}).")
+                if got["row"].shape != (WIDTH,):
+                    raise ValueError
+                self._voice = got
+        except Exception:  # NumPy and the archive reader can each reject a damaged recording
+            unreadable.keep(self.file, move=True)
 
     def _save(self):
         if self.file:

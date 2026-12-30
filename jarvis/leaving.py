@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import slow_internet, unreadable
 from .conversation import unkept
 from .headsup import _event_key, _list
 from .reminders import _CLOCK, _DAY, _ONES, read_clock, say_when, tidy, when
@@ -62,8 +63,7 @@ class Drive:
 # ---------- the two services ----------
 def _get_json(url: str, params: dict, timeout: float = 8) -> dict | list:
     req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "jarvis-voice"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    return json.loads(slow_internet.fetch(req, timeout, 8_000_000))
 
 
 def look_up_drive(key: str, a: dict, b: dict, now: datetime, depart: datetime | None = None) -> Drive:
@@ -120,8 +120,9 @@ def _follow(url: str) -> str:
             return None
     for _ in range(3):
         try:
-            with urllib.request.build_opener(Stop).open(urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"}), timeout=8):
-                return url
+            req = urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"})
+            slow_internet.lookup(lambda: urllib.request.build_opener(Stop).open(req, timeout=8).close(), 8)
+            return url
         except urllib.error.HTTPError as e:
             to = e.headers.get("Location") if 300 <= e.code < 400 else None
             if not to or not _LINK.match(to):  # nowhere but Google Maps
@@ -234,12 +235,8 @@ class Leaving:
             self.plans = {k: v for k, v in d.get("plans", {}).items() if datetime.fromisoformat(v["arrive"]) and v["place"] and v["what"]}
             self.found, self.told = dict(d.get("found", {})), dict(d.get("told", {}))
             self.auto, self.used = bool(d.get("auto", True)), list(d.get("used", ["", 0]))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
-            print(f"(when to leave: starting afresh, {self.file.name} couldn't be read: {e.__class__.__name__})")
-            try:  # the user's own, so it is put aside, not written over
-                self.file.replace(self.file.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.file, move=True, ending=".unreadable")
 
     def _save(self):
         with self._lock:

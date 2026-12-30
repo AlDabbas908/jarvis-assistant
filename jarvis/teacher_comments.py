@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import word_comments as word, word_edit, wordfile
+from . import file_io, model_answers, word_edit, wordfile
 from .actions.pc import ActionError
 from .actions.runner import plain, tidy
 from .actions.yes_no import confirm_reply
@@ -69,6 +69,8 @@ def parse(text):
 
 
 def _document(brain, name, picked):
+    from . import word_comments as word
+
     if _OTHER.search(name):
         raise ActionError(word._ONLY)
     generic = not name or _THIS.fullmatch(name)
@@ -127,7 +129,7 @@ def _suggest(brain, decision, words, instruction):
     try:
         got = brain.services.ask(route, brain.chosen(decision), prompt, sandbox="read-only", no_tools=True,
                                  personalize=False, output_schema=word_edit._SCHEMA)
-        new = _only_text(json.loads(got.text)["text"], words)
+        new = _only_text(model_answers.read(got.text, word_edit._SCHEMA)["text"], words)
         if _safe(new) and new != words and not _ORDER.search(new) and not wordfile._CITED.search(new) and \
                 all(Counter(p.findall(new)) == Counter(p.findall(words)) for p in (wordfile._NUMBER, wordfile._QUOTED)):
             return new
@@ -196,7 +198,7 @@ class Review:
             self._drop()
             self.doc = self.waiting = None
             self.history.clear()
-            return str(e) if isinstance(e, ActionError) else _FAIL
+            return file_io.message(e, str(e) if isinstance(e, ActionError) else _FAIL)
 
     def _drop(self):
         if self.asking():
@@ -219,6 +221,7 @@ class Review:
     def _ask(self, lead, question):
         # Only this constant question enters the runner's trace or a plan, never the passage or proposal.
         asked = self.runner._ask(question, lambda: "I left it alone.", themselves=True)
+        self.runner.bind_message()
         self.pending = self.runner.pending
         self.pending.adjust = self._adjust
         return f"{lead} {asked}".strip()
@@ -288,6 +291,8 @@ class Review:
         return self._try(lambda: self._step(t, text))
 
     def _step(self, t, text):
+        from . import word_comments as word
+
         question = self.pending.question
         self._drop()
         if t in _STOP:
@@ -344,12 +349,16 @@ class Review:
         return self._apply(word.Change(c.key, self.offer, resolve))
 
     def _check_copy(self):
+        from . import word_comments as word
+
         if isinstance(self.doc, word.File):
             saved = getattr(self.runner, "saved", None)
             if saved and saved.changed_in_office(str(self.doc.path)):
                 raise ActionError(word._SAVE)
 
     def _apply(self, change):
+        from . import word_comments as word
+
         self.brain.settle()
         self._check_copy()
         self.doc.change(change)

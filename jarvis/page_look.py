@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import unquote, urljoin, urlsplit
 
+from . import slow_internet
 from .own_chrome import ChromeError, PageError
 
 AGENT = "JarvisPageWatch"
@@ -350,7 +351,10 @@ def public(url: str) -> str:
     if u.port not in (None, 80, 443) or "." not in u.hostname and ":" not in u.hostname:
         raise Trouble("private")
     try:
-        found = {a[4][0] for a in socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)}
+        addresses = slow_internet.lookup(lambda: socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM), 6)
+        found = {a[4][0] for a in addresses}
+    except TimeoutError:
+        raise Trouble("offline") from None
     except (OSError, UnicodeError):
         if urllib.request.getproxies().get(u.scheme):  # the proxy looks it up
             return url
@@ -383,9 +387,9 @@ class Looker:
         """(where it ended up, what kind of file it is, its text)."""
         opener = urllib.request.build_opener(_Follow(check))
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept or "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en,ar;q=0.6"})
-        try:
+        def read_page():
             with opener.open(req, timeout=PATIENCE) as r:
-                raw, kind = r.read(most), r.headers.get_content_type()
+                raw, kind = slow_internet.body(r, most, html=True), r.headers.get_content_type()
                 if pdf and kind == "application/pdf":
                     return r.geturl(), kind, raw
                 code = r.headers.get_content_charset() or (re.search(rb"charset=[\"']?([\w-]+)", raw[:3000]) or [b"", b"utf-8"])[1].decode("ascii")
@@ -393,6 +397,10 @@ class Looker:
                     return r.geturl(), kind, raw.decode(code, "replace")
                 except LookupError:
                     return r.geturl(), kind, raw.decode("utf-8", "replace")
+        try:
+            return slow_internet.lookup(read_page, PATIENCE)
+        except slow_internet.LoginPage:
+            raise Trouble("sign_in") from None
         except urllib.error.HTTPError as e:
             e.close()
             wait = str(e.headers.get("Retry-After") or "") if e.headers else ""

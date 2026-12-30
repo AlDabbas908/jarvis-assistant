@@ -7,8 +7,6 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lxml import etree
-
 from .conversation import unkept
 from .vault_index import word_part
 from .wordfile import MAX_BYTES
@@ -61,6 +59,8 @@ def saved_version(doc, name):
 
 
 def _read(stream, topic, cached):
+    from lxml import etree
+
     # Consume one paragraph at a time. A word anywhere in it counts, even beyond the preview.
     pattern = re.compile(rf"\b{re.escape(topic)}\b", re.I) if topic else None
     lines, hits, number = [], [], 0

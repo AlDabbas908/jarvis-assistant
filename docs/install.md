@@ -14,6 +14,27 @@ The website’s **Try him** demonstration shows five examples from Jarvis’s ow
 Choosing one sends nothing to Jarvis. **Your first evening with Jarvis** walks through installation, connecting a phone
 and a few first requests. In the app, ask “What can you do?” for more examples.
 
+### Coming back after several releases
+
+You can go straight from 1.0 to the current version. Keep your Jarvis folder, including the workspace,
+`settings.yaml`, notes, contacts, routines and the hidden `.release` folder. Your dictated notes can also be
+in Documents under **Jarvis notes**. The [release inventory](../tests/old_copies/README.md) shows what the tests open.
+
+If you edited `config.yaml` by hand, check for settings you also changed on his screen. At startup
+`settings.yaml` wins, but an older updater can put the hand-edited value over it during the update.
+Keep a copy of both files before updating. Keep personal changes in `settings.yaml` and leave the matching
+lines in `config.yaml` as supplied.
+
+If Jarvis finds a file he can't read, he tells you and sets the original aside with a name ending in
+`.bad` or `.unreadable`. A second damaged file gets its own name. Say **“Show me what you know about me”**
+and look under **Older copies** for workspace backups. Check beside the original for notes, contacts,
+settings, routines, setup and reading files. If startup stops for a privacy or settings file, repair
+the original and start again. Keep the spare until you've checked your data.
+
+When just one reminder in a list is damaged, the readable reminders can still ring. Check what's on
+the list before setting one again. If Jarvis can't verify a phone or a list of people allowed to reach
+him, those connections stay off until you restore or set them up again.
+
 ## Updating himself
 
 Say "**update yourself**". Jarvis looks for the latest finished release (or, when you run him from the

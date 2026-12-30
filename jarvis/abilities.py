@@ -71,6 +71,7 @@ NEEDS = {
     "other": "me running on your other computer too, with the two of us linked. “Share your memory with my other computer” starts that.",
     "shared": "Syncthing on both computers.",
     "vault": "a folder of notes. “Build me a vault” makes one from your files, or name yours in config.yaml (vaults: folders).",
+    "live_show.prompter.enabled": "the teleprompter switched on in config.yaml.",
     "live_show.enabled": "live presentations switched on, with PowerPoint on Windows or Mac, or Keynote on Mac.",
     "coach": "my presentation coach, which is off in config.yaml (presenting).",
     "mind_maps": "my mind maps, which are off in config.yaml (mind_maps).",
@@ -112,7 +113,20 @@ NEEDS = {
     "changes": "a copy of me that reports to GitHub. One linked to its own project passes things on there instead.",
     "reports.github.available": "a copy of me that is registered with GitHub, which this one isn't.",
     "files": "my finding files, which is off.",
+    "maker.speaker_notes": "making files and speaker notes switched on under making in config.yaml.",
+    "file_jobs": "working with files switched on under file_jobs in config.yaml.",
+    "compare_folders.enabled": "folder comparison switched on under compare_folders in config.yaml.",
+    "file_jobs.edits.collages.enabled": "photo collages switched on under photo_collage in config.yaml.",
+    "file_jobs.pdf_to_word": "PDF to Word switched on under file_jobs in config.yaml.",
     "file_jobs.pdf_pages": "PDF page jobs switched on under file_jobs in config.yaml.",
+    "word_list": "word lists and quizzes switched on in config.yaml.",
+    "clean_table": "table cleanup and spreadsheet support switched on in config.yaml.",
+    "join_tables": "joining tables and spreadsheet support switched on in config.yaml.",
+    "timeline": "timelines switched on in config.yaml.",
+    "what_colour.enabled": "picking colours switched on in config.yaml.",
+    "app_shortcuts": "app shortcuts switched on in config.yaml.",
+    "file_jobs.pdf_stamps": "pdf_stamps switched on under file_jobs in config.yaml.",
+    "file_jobs.gifs": "GIFs switched on under file_jobs in config.yaml.",
     "vision": "my page on your phone or iPad. “Connect my phone” starts that.",
     "past_papers": "my page on your phone, for the photos. “Connect my phone” starts that.",
     "scan": "my page on your phone. “Connect my phone” starts that.",
@@ -189,7 +203,7 @@ def lacks(guide, f) -> str | None:
             return "switching on, as it is off in my settings. “Show me your settings” opens them."
         if _SETUP in NEEDS.get(missing, ""):  # a file to edit is no answer when the setup asks about it
             return NEEDS[missing]
-        return f"switching on: enabled: true under {f.section} in config.yaml, and then a restart."
+        return "switching on. Turn it on in my settings file, then restart me."
     return " ".join(x for x in (NEEDS.get(missing, _ELSE), instead(guide.brain, f.key)) if x)
 
 

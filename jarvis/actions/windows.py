@@ -131,9 +131,10 @@ class Desktop:
         u.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
         before = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
         try:
-            yield
+            yield before
         finally:
-            u.SetThreadDpiAwarenessContext(ctypes.c_void_p(before))
+            if before:
+                u.SetThreadDpiAwarenessContext(ctypes.c_void_p(before))
 
     def screens(self) -> list[Screen]:
         """Left to right."""

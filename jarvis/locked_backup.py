@@ -19,7 +19,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from . import backup_store, downloads_fs, version_fs as fs
+from . import backup_store, downloads_fs, file_io, version_fs as fs
 from .backup_store import Trouble
 
 MAGIC = b"JARVIS\x00\x01"
@@ -163,5 +163,5 @@ def write(path: Path, blob: bytes):
     with staged(path, blob) as part:
         if os.path.lexists(path):
             raise Trouble("There is already something there.")
-        os.replace(part, path)
+        file_io.claim(part, path)
     return hashlib.sha256(blob).hexdigest()

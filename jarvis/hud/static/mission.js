@@ -4,7 +4,7 @@
 
 const Mission = (() => {
   const JOBS = { todo: "todo", doing: "doing", done: "done", stuck: "waiting", waiting: "waiting", left: "skipped" };
-  const SAID = { todo: "To do", doing: "At it now", done: "Done", stuck: "Could not be done", waiting: "Waiting", left: "Not done" };
+  const SAID = { todo: "To do", doing: "At it now", done: "Done", stuck: "Stopped. Check the steps.", waiting: "Waiting", left: "Not done" };
   const figure = (n) => n.toLocaleString("en", { maximumFractionDigits: 2 });
   let seen = new Set(), of = "", live = new Map(), focus = "";
   const down = {};  // how far each side is scrolled: it stays there when something is added

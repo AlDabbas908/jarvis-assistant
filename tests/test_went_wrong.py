@@ -302,3 +302,19 @@ def test_an_empty_day_replaces_the_previous_list_on_screen(brain):
     review(brain, TODAY)
     assert "nothing" in brain.stage.card["text"] and "Zavi" not in str(brain.stage.cards)
     assert brain.stage.card["private"] and not brain.actions.awaiting()
+
+
+@pytest.mark.parametrize("said", ["Playing I Can't Get No Satisfaction. It's on the JBL.", "Playing Can't Hold Us.", "I'll remind you at 9 PM: the printer isn't working.",
+                                  "Noted: the oven doesn't work.", "Added Can't Stop to your queue.", "That's Can't Stop, by Red Hot Chili Peppers."])
+def test_what_went_well_gets_no_advice(said):
+    from jarvis import failures
+
+    assert failures.recognise(said) is None and failures.advised(said) == said
+
+
+def test_a_question_about_their_own_bread_is_left_to_the_talk(tmp_path, monkeypatch):
+    b, _ = together.everything(tmp_path, monkeypatch)
+    b.history.append(("My sourdough didn't rise", "Usually the starter is too cold."))
+    assert b.went_wrong.explain("Why did it fail?") is None and b.went_wrong.explain("What went wrong?") is None
+    b.went_wrong.remember(("timeout", "", "ChatGPT"))
+    assert "ChatGPT" in b.went_wrong.explain("Why did it fail?")

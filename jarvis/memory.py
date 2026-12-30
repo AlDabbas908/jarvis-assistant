@@ -22,6 +22,8 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .actions.runner import _LEAD, confirm_reply
 from .meaning import about as _about, stem as _stem  # noqa: F401 (used from here too)
 from .notes import ABOUT_ME, add_note, parse_remember
@@ -230,6 +232,7 @@ class Memory:
         self._rest: list[str] = []        # what "what else?" goes on with
         self._undo: tuple | None = None   # (until when, what to put back)
         self._wiping = 0.0                # until when a yes wipes everything
+        self.unreadable = False
         self._load()
 
     # ---------- the file ----------
@@ -240,15 +243,16 @@ class Memory:
             d = json.loads(self.path.read_text(encoding="utf-8"))
             self.facts = [Fact(str(f["text"]), float(f["at"]), str(f.get("until", "")), int(f.get("item", 0))) for f in d["facts"]]
             self.waiting = [{"id": int(w["id"]), "text": str(w["text"]), "day": str(w["day"])} for w in d.get("waiting", [])]
-            self.paused, self._next = bool(d.get("paused")), int(d.get("next", 1))
-            self._calls = list(d.get("calls", ["", 0]))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"Couldn't read {self.path.name} ({e.__class__.__name__}); starting afresh.")
-            self.facts, self.waiting = [], []
-            try:
-                os.replace(self.path, self.path.with_name(self.path.name + ".bad"))
-            except OSError:
-                pass
+            if type(d.get("paused", False)) is not bool:
+                raise ValueError
+            self.paused, self._next = d.get("paused", False), int(d.get("next", 1))
+            day, count = d.get("calls", ["", 0])
+            self._calls = [str(day), int(count)]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+            self.unreadable = True
+            self.facts, self.waiting, self.paused = [], [], True
+            unreadable.keep(self.path)
+            self._save()  # don't silently start learning again on the next launch
 
     def _save(self):
         d = {"facts": [asdict(f) for f in self.facts], "waiting": self.waiting, "paused": self.paused, "next": self._next,
@@ -259,7 +263,7 @@ class Memory:
             tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError as e:
-            print(f"Couldn't save {self.path.name}: {e}")
+            print(f"I couldn't save that memory. {failures.caught(e)}")
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self.clock()).date()

@@ -345,6 +345,14 @@ def test_asking_what_he_did_does_not_come_in_between(jarvis):
     assert say(jarvis, "undo that").startswith("Undone")
 
 
+def test_repeated_questions_about_the_last_action_do_not_fill_the_turn_list(jarvis):
+    say(jarvis, "set a timer for 20 minutes")
+    for _ in range(8):
+        assert "Say undo that" in say(jarvis, "what did you just do?")
+    assert len(jarvis.deeds._turns) == 2
+    assert say(jarvis, "undo that").startswith("Undone")
+
+
 def test_no_leaves_it(jarvis):
     say(jarvis, "remind me to call mum at 8 tonight")
     later(jarvis, minutes=40)
@@ -548,3 +556,68 @@ def test_a_reminder_that_went_off_is_not_among_them(jarvis):
     for d in jarvis.deeds.items:
         d.how["off"][0]["due"] = "2020-01-01T08:00:00"
     assert "nothing there I can take back" in say(jarvis, "undo everything you did today")
+
+
+def test_an_old_yes_cannot_undo_a_reminder(jarvis):
+    say(jarvis, "remind me to call mum at 8 tonight")
+    say(jarvis, "what time is it?")
+    say(jarvis, "what can you do?")
+    assert "Shall I undo" in say(jarvis, "undo that")
+    jarvis.actions.received_at = 0
+    say(jarvis, "yes")
+    assert jarvis.reminders.items
+
+
+@pytest.mark.parametrize("swap", [True, False])
+def test_undo_put_back_and_undo_again_only_move_the_same_file(jarvis, tmp_path, swap):
+    from pathlib import Path
+
+    path = tmp_path / "Garden.docx"
+    path.write_bytes(b"mine")
+    jarvis.deeds.finished("made the Word copy", [str(path)])
+    deed = jarvis.deeds.items[-1]
+    saved = Path(deed.how["moves"][0][1])
+    assert "Undone" in jarvis.deeds.undo([deed])
+    if swap:
+        saved.rename(saved.with_name("original.docx"))
+        saved.write_bytes(b"next")
+        assert "changed" in jarvis.deeds._redo()
+        assert not path.exists() and saved.read_bytes() == b"next"
+    else:
+        assert "again" in jarvis.deeds._redo()
+        assert "Undone" in jarvis.deeds.undo([deed])
+        assert not path.exists() and saved.read_bytes() == b"mine"
+
+
+def test_undo_never_replaces_a_dangling_link_at_the_destination(jarvis, tmp_path):
+    from pathlib import Path
+
+    path = tmp_path / "Garden.docx"
+    path.write_bytes(b"mine")
+    jarvis.deeds.finished("made the Word copy", [str(path)])
+    deed = jarvis.deeds.items[-1]
+    saved = Path(deed.how["moves"][0][1])
+    saved.parent.mkdir(parents=True)
+    saved.symlink_to(tmp_path / "absent.docx")
+    jarvis.deeds.undo([deed])
+    assert path.exists() and saved.is_symlink()
+
+
+def test_undo_leaves_a_file_that_arrives_after_preflight(jarvis, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "Garden.docx"
+    path.write_bytes(b"mine")
+    jarvis.deeds.finished("made the Word copy", [str(path)])
+    deed = jarvis.deeds.items[-1]
+    saved = Path(deed.how["moves"][0][1])
+    mkdir = Path.mkdir
+
+    def race(folder, *args, **kwargs):
+        mkdir(folder, *args, **kwargs)
+        if folder == saved.parent:
+            saved.write_bytes(b"another program")
+
+    monkeypatch.setattr(Path, "mkdir", race)
+    jarvis.deeds.undo([deed])
+    assert path.exists() and saved.read_bytes() == b"another program"

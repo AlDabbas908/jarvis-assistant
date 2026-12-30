@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
+from . import clock as timing
 from .actions import apps
 from .commands import classify
 from .reminders import tidy
@@ -108,7 +110,7 @@ def pattern(times: list[datetime], on: dict[str, list[int]], now: datetime, week
     they weren't there around then says nothing either way."""
     today, by_day = _day(now), {}
     for t in times:
-        if now - t < KEEP:
+        if timing.elapsed(now, t) < KEEP:
             by_day.setdefault(_day(t), []).append(_minute(t))
     if len(by_day) < 3 or sum(map(len, by_day.values())) > 2 * len(by_day):  # used all day long
         return None
@@ -148,7 +150,7 @@ def pattern(times: list[datetime], on: dict[str, list[int]], now: datetime, week
 
 
 class Habits:
-    def __init__(self, repeats, path: Path | None = None, user: str = "sir", now=datetime.now, weekend=lambda: FRIDAY,
+    def __init__(self, repeats, path: Path | None = None, user: str = "sir", now=timing.now, weekend=lambda: FRIDAY,
                  offer_days: float = 3, resolve=lambda name: None, logs: Path | None = None):
         """resolve: WindowsPC.resolve, as only what he can open by name is worth noticing. logs: the debug log's folder, read
         once for what has been asked in the last two weeks."""
@@ -171,7 +173,7 @@ class Habits:
         self._names: dict[str, tuple[str, str]] = {}       # (name, kind) of each thing that has been
         self._seen: dict[str, datetime] = {}               # when each thing was last in use
         self._new: datetime | None = None                  # when something was last added
-        self._his = datetime.min                           # until when what opens is Jarvis's doing
+        self._his = None                                   # until when what opens is Jarvis's doing
         self._attached = None
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -187,14 +189,15 @@ class Habits:
             self.on = {str(k): [int(h) for h in v] for k, v in d.get("on", {}).items()}
             self.settled, self.made = dict(d.get("settled", {})), dict(d.get("made", {}))
             self.last_offer = datetime.fromisoformat(d["last_offer"]) if d.get("last_offer") else None
-            self.noticing = bool(d.get("noticing", True))
+            if type(d.get("noticing", True)) is not bool:
+                raise ValueError
+            self.noticing = d.get("noticing", True)
             return True
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
-            print(f"(habits: {self.path.name} couldn't be read: {e})")
-            try:  # what was said no to is in there
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.path, ending=".unreadable")
+            self.things, self.on, self.settled, self.made = {}, {}, {}, {}
+            self.noticing = False
+            self._save()
             return True
 
     def _save(self):
@@ -252,16 +255,16 @@ class Habits:
     def _use(self, key: str, at: datetime, name: str = "", kind: str = ""):
         """`key` is in use. A new time is noted if it hadn't been for a while."""
         last = self._seen.get(key)
-        self._seen[key] = max(at, last or at)
-        if last and at - last < GAP:
+        self._seen[key] = timing.fixed(at)
+        if last and timing.elapsed(at, last) < GAP:
             return
         thing = self.things.setdefault(key, {"kind": kind, "name": name, "at": []})
         thing["name"] = name or thing["name"]
-        if thing["at"] and at - datetime.fromisoformat(thing["at"][-1]) < GAP:  # before he was restarted
+        if thing["at"] and timing.elapsed(at, datetime.fromisoformat(thing["at"][-1])) < GAP:  # before he was restarted
             return
-        thing["at"].append(at.isoformat(timespec="seconds"))
+        thing["at"].append(timing.fixed(at).isoformat(timespec="seconds"))
         self._present(at)
-        self._new = at
+        self._new = timing.fixed(at)
 
     def _named(self, name: str) -> tuple[str, str, str] | None:
         """(key, name, kind) of a program or site by a name that opens it, or None if it isn't worth noticing."""
@@ -295,10 +298,10 @@ class Habits:
             if not known:
                 return
             key, name, sort = known
-            if now < self._his:
-                self._seen[key] = now
+            if self._his and now.timestamp() < self._his.timestamp():
+                self._seen[key] = timing.fixed(now)
             self._names[key] = (name, sort)
-            self._front = (key, now)
+            self._front = (key, timing.fixed(now))
 
     @staticmethod
     def _game(thing) -> bool:
@@ -307,22 +310,22 @@ class Habits:
         return bool(getattr(thing, "kind", "") == "app" and game_name(str(getattr(thing, "key", "") or "")))
 
     def _leave(self, now: datetime):
-        if self._front and now - self._front[1] >= USED:
+        if self._front and timing.elapsed(now, self._front[1]) >= USED:
             self._in_front(now)
         self._front = None
 
     def _in_front(self, now: datetime):
         key, since = self._front
         last = self._seen.get(key)
-        self._use(key, since if not last or since - last >= GAP else now, *self._names[key])
-        self._seen[key] = now
+        self._use(key, since if not last or timing.elapsed(since, last) >= GAP else now, *self._names[key])
+        self._seen[key] = timing.fixed(now)
 
     def after(self, entry: dict):
         """Take in a finished exchange (its debug-log entry)."""
         with self._lock:
             now = self.now()
             if entry.get("steps") or entry.get("source") == "schedule":
-                self._his = now + HIS_DOING
+                self._his = timing.fixed(now, HIS_DOING)
             if self.noticing and entry.get("source") != "schedule" and self._take(entry, now):
                 self._save()
 
@@ -364,7 +367,7 @@ class Habits:
     def _may_offer(self, key: str) -> bool:
         s = self.settled.get(self._print(key))
         if s:
-            if s["said"] != "later" or s.get("n", 1) >= MOST_OFFERS or self.now() - datetime.fromisoformat(s["at"]) < ASK_AGAIN:
+            if s["said"] != "later" or s.get("n", 1) >= MOST_OFFERS or timing.elapsed(self.now(), datetime.fromisoformat(s["at"])) < ASK_AGAIN:
                 return False
         name = self.things[key]["name"].lower()
         return not any(j.kind == "do" and re.search(rf"\b{re.escape(name)}(?!\w)", j.what.lower()) for j in self.repeats.items)
@@ -394,9 +397,9 @@ class Habits:
     def _to_offer(self) -> Offer | None:
         """Something the user has just done, as they usually do about now, and may be asked about."""
         now = self.now()
-        if self.last_offer and now - self.last_offer < self.offer_every:
+        if self.last_offer and timing.elapsed(now, self.last_offer) < self.offer_every:
             return None
-        just = {k for k, v in self.things.items() if now - datetime.fromisoformat(v["at"][-1]) < FRESH and self._may_offer(k)}
+        just = {k for k, v in self.things.items() if timing.elapsed(now, datetime.fromisoformat(v["at"][-1])) < FRESH and self._may_offer(k)}
         if not just:
             return None
         about_now = lambda p: abs(p.minute - _minute(now)) <= NEAR + 30 and _day(now).weekday() in p.days
@@ -408,27 +411,27 @@ class Habits:
         """Every so often: what is in front, and whether to ask."""
         with self._lock:
             now = self.now()
-            if self._open and now - self._open[1] > ANSWERING:
+            if self._open and timing.elapsed(now, self._open[1]) > ANSWERING:
                 self._settle("later")
             if not self.noticing:
                 return
             here = self.here()
             if here:
                 changed = self._present(now)
-                if self._front and now - self._front[1] >= USED:
+                if self._front and timing.elapsed(now, self._front[1]) >= USED:
                     before = self._new
                     self._in_front(now)
                     changed = changed or self._new != before
                 if changed:
                     self._save()
-            if self._new and now - self._new >= SETTLE:
+            if self._new and timing.elapsed(now, self._new) >= SETTLE:
                 self._new = None
                 self._ripe = self._to_offer() or self._ripe
             offer = self._ripe
             if not offer:
                 return
             quiet = lambda at: at.hour >= QUIET[0] or at.hour < QUIET[1]
-            if now - offer.at > (NEXT_MORNING if quiet(offer.at) else FRESH):
+            if timing.elapsed(now, offer.at) > (NEXT_MORNING if quiet(offer.at) else FRESH):
                 self._ripe = None
                 return
             if quiet(now) or not here or self._open:
@@ -439,13 +442,13 @@ class Habits:
             if self._ripe is not offer or not all(k in self.things and self._may_offer(k) for k in offer.keys):
                 self._ripe = None
                 return
-            self._ripe, self.last_offer = None, now
-            self._open = (offer, now)
+            self._ripe, self.last_offer = None, timing.fixed(now)
+            self._open = (offer, timing.fixed(now))
             self._save()
         aloud = self.say(self._question(offer))
         with self._lock:
             if self._open and self._open[0] is offer:
-                self._open = (offer, self.now()) if aloud is not False else None  # from when he has finished saying it
+                self._open = (offer, timing.fixed(self.now())) if aloud is not False else None  # from when he has finished saying it
 
     def _question(self, o: Offer) -> str:
         around = clock(o.rule.at[0])
@@ -461,11 +464,11 @@ class Habits:
             return
         for k in offer.keys:
             p = self._print(k)
-            self.settled[p] = {"said": said, "at": self.now().isoformat(timespec="seconds"), "n": self.settled.get(p, {}).get("n", 0) + 1}
+            self.settled[p] = {"said": said, "at": timing.fixed(self.now()).isoformat(timespec="seconds"), "n": self.settled.get(p, {}).get("n", 0) + 1}
         self._save()
 
     def waiting(self) -> bool:
-        return bool(self._open and self.now() - self._open[1] < ANSWERING)
+        return bool(self._open and timing.elapsed(self.now(), self._open[1]) < ANSWERING)
 
     def answers(self, text: str) -> bool:
         """Whether `text`, with nobody having called him, answers what he just asked."""
@@ -526,11 +529,11 @@ class Habits:
             return job.what
         with self._lock:
             now = self.now()
-            if job.at and now - job.at > TOO_LATE:
+            if job.at and timing.elapsed(now, job.at) > TOO_LATE:
                 return ""
-            if self._front and now - self._front[1] >= USED and self.here():
+            if self._front and timing.elapsed(now, self._front[1]) >= USED and self.here():
                 self._in_front(now)
-            left = [i for i, k in enumerate(made["keys"]) if now - self._seen.get(k, datetime.min) > DONE_ALREADY]
+            left = [i for i, k in enumerate(made["keys"]) if k not in self._seen or timing.elapsed(now, self._seen[k]) > DONE_ALREADY]
             if not left:
                 return ""
             if not self.here():
@@ -592,7 +595,7 @@ class Habits:
         new = next((o for o in found if all(self._may_offer(k) for k in o.keys)), None)
         if new:
             new.asked = True
-            self._open = (new, self.now())
+            self._open = (new, timing.fixed(self.now()))
             said += f" Shall I {_lower(_said_back(new.what))} for you from now on?" if new.names or len(found) > 1 else " Shall I do it by myself from now on?"
         return said
 

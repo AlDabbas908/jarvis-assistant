@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 
+from .. import clock as timing
 from ..reminders import _CLOCK, _ONES, _SPAN, _UNIT, read_clock, say_length, span, tidy
 
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -55,7 +56,7 @@ def _digits(t: str) -> str:
 def day_of(said: str, now: datetime) -> date | None:
     """ "tomorrow evening", "on thursday" -> the date. A weekday is the next one, never today."""
     if "tomorrow" in said:
-        return now.date() + timedelta(days=1)
+        return timing.tomorrow(now)
     named = next((i for i, d in enumerate(_WEEKDAYS) if d in said), None)
     if named is not None:
         return now.date() + timedelta(days=(named - now.weekday()) % 7 or 7)
@@ -71,7 +72,7 @@ def asked(text: str, now: datetime | None = None):
     """The Action for a plain request about the calendar, or None. Its `to` is a day, as YYYY-MM-DD."""
     from .runner import Action
 
-    now = now or datetime.now()
+    now = now or timing.now()
     t = _digits(tidy(text))
     if not t or len(t.split()) > 14:
         return None
@@ -130,9 +131,9 @@ def new_start(said: str, start: datetime, now: datetime, all_day: bool = False) 
     """When an event that is at `start` moves to: an ISO time, "+60" (minutes), "8", "thursday at 5 pm", "tomorrow"."""
     said = said.strip().lower()
     if re.fullmatch(r"[+-]\d+", said):
-        return start + timedelta(minutes=int(said))
+        return timing.local(timing.fixed(start, timedelta(minutes=int(said))))
     if re.match(r"\d{4}-\d\d-\d\d", said):
-        return datetime.fromisoformat(said).astimezone().replace(tzinfo=None) if re.search(r"(?:z|[+-]\d\d:?\d\d)$", said[10:]) else datetime.fromisoformat(said)
+        return timing.read(said.upper())
     m = re.fullmatch(_WHEN, said)
     if not m:
         return None
@@ -159,6 +160,8 @@ def clock(t: datetime) -> str:
 
 def day_said(d: date, now: datetime) -> str:
     days = (d - now.date()).days
+    if days == 0 and now.hour < timing.SMALL_HOURS:
+        return "on " + timing.named(d)
     return {0: "today", 1: "tomorrow", -1: "yesterday"}.get(days) or (f"on {d:%A}" if 0 < days < 7 else f"on {d:%A} {d.day} {d:%B}")
 
 
@@ -181,14 +184,15 @@ def moved(name: str, start: datetime, now: datetime, new: datetime | None = None
 
 def found_said(found: list[dict], now: datetime, how_long: bool = False, lasting: bool = False) -> str:
     """ "Padel is tomorrow at 7 PM, in Abdoun." """
+    found = [timing.event_times(e, timing.local) for e in found]
     e = found[0]
     said = f"{e['subject']} is {when_said(e, now)}{', in ' + e['location'] if e['location'] else ''}"
-    if how_long and e["start"] > now:
-        left = e["start"] - now
+    if how_long and e["start"].timestamp() > now.timestamp():
+        left = timing.elapsed(e["start"], now)
         days = (e["start"].date() - now.date()).days
         said += f", {say_length(left)} from now" if left < timedelta(hours=20) else f", {days} day{'' if days == 1 else 's'} from now"
     if lasting and not e.get("all_day"):
-        said += f", for {say_length(e['end'] - e['start'])}"
+        said += f", for {say_length(timing.elapsed(e['end'], e['start']))}"
     later = [when_said(x, now) for x in found[1:3]]
     return f"{said}{', and again ' + ' and '.join(later) if later else ''}."
 

@@ -16,11 +16,14 @@ import json
 import re
 import time
 import uuid
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
+from . import failures
+from . import file_io
 from .aloud import EPISODE, Aloud, as_said
 from .aloud_text import Line, english, seconds, sentences, tidy
 from .background import Background
@@ -214,11 +217,17 @@ class Recording:
     def __init__(self, path: Path, rate: int, title: str = "", by: str = ""):
         import av
 
-        self.path, self.part, self.rate, self.samples = path, path.with_name(f"{path.stem}.part.m4a"), rate, 0
+        self.path, self.rate, self.samples = path, rate, 0
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.out = av.open(str(self.part), "w", format="ipod", options={"movflags": "+faststart"})
-        self.out.metadata.update({k: v for k, v in {"title": title, "artist": by, "genre": "Podcast"}.items() if v})
-        self.stream = self.out.add_stream("aac", rate=rate, layout="mono", bit_rate=64_000)
+        with ExitStack() as files:
+            self.part = files.enter_context(file_io.temporary(path))
+            with ExitStack() as encoder:
+                self.out = av.open(str(self.part), "w", format="ipod", options={"movflags": "+faststart"})
+                encoder.callback(self.out.close)
+                self.out.metadata.update({k: v for k, v in {"title": title, "artist": by, "genre": "Podcast"}.items() if v})
+                self.stream = self.out.add_stream("aac", rate=rate, layout="mono", bit_rate=64_000)
+                self._encoder = encoder.pop_all()
+            self._files = files.pop_all()
         self._left = np.zeros(0, dtype=np.float32)
 
     def add(self, audio: np.ndarray, silence: float = 0.0):
@@ -243,18 +252,15 @@ class Recording:
         self.out.mux(self.stream.encode(frame))
 
     def close(self, keep: bool = True):
-        try:
+        with self._files:
+            with self._encoder:
+                if keep:
+                    if len(self._left):
+                        self._put(self._left)
+                        self._left = self._left[:0]
+                    self.out.mux(self.stream.encode(None))
             if keep:
-                if len(self._left):
-                    self._put(self._left)
-                    self._left = self._left[:0]
-                self.out.mux(self.stream.encode(None))
-        finally:
-            self.out.close()
-        if keep:
-            self.part.replace(self.path)
-        else:
-            self.part.unlink(missing_ok=True)
+                file_io.publish(self.part, self.path)
 
 
 def _recording_name(title):
@@ -664,9 +670,7 @@ class Podcasts(Background):
     # ---------- the work ----------
     def _write(self, name: str, data: dict):
         self.folder.mkdir(parents=True, exist_ok=True)
-        new = self.folder / f"{name}.new"
-        new.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        new.replace(self.folder / name)
+        file_io.write(self.folder / name, json.dumps(data, ensure_ascii=False), replace=True)
 
     def _given(self, job: dict) -> str:
         try:
@@ -873,7 +877,7 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
             if self._off(job) or self._wait_out(job, e):
                 return
             print(f"[podcast] {e.__class__.__name__}: {e}")
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=failures.kind(e))
             self._save()
 
     def _tell(self, job: dict) -> str:
@@ -882,7 +886,7 @@ A new [[section: ...]] mark goes wherever a new part of the topic begins, every 
         self._save()
         if job["state"] == "failed":
             why = {"limit": "the plan's limit was reached", "login": "I've been signed out", "timeout": "it took too long", "offline": "there's no internet", "closed": "I was closed before it was done",
-                   "nothing": "your notes have nothing on it any more", "unusable": "what came out wasn't fit to be heard", "missing": "I can't reach ChatGPT or Claude"}.get(job.get("why"), "something went wrong on the way")
+                   "nothing": "your notes have nothing on it any more", "unusable": "what came out wasn't fit to be heard", "missing": "I can't reach ChatGPT or Claude"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't make your episode on {_yours(job['topic'])}, {self.user}: {why}. Say try the podcast again if you'd like another go."
         self._ready_at = self.clock()
         short = " There wasn't more in your notes than that." if job["seconds"] < job["minutes"] * 60 * 0.6 and not job.get("general") else ""

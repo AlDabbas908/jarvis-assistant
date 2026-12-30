@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import failures
 from .request_words import after_preface
 from .actions.pc import ActionError
 from .actions.runner import plain
@@ -235,7 +236,7 @@ class AppManager:
                 return str(got)
             if isinstance(got, Exception):
                 self.hands.trace.append({"error": f"{got.__class__.__name__}: {got}"})
-                return "Something went wrong with the apps, so I've stopped there."
+                return f"I stopped working on the apps. {failures.caught(got)}"
             still = not late or group == self.brain.deeds.group and (not self.hands.awaiting() or self.hands.pending.parked)
             return finish(got, still)
 

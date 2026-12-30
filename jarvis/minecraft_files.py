@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from . import file_io, slow_internet
+
 VERSIONS = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 JAVAS = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json"
 PEOPLE = "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
@@ -48,18 +50,7 @@ FIRST = {"motd": "A server by Jarvis", "max-players": "10", "difficulty": "norma
 
 def _publish(new: Path, to: Path):
     """Give a finished copy its name, without ever replacing another one: FileExistsError if there is one."""
-    try:
-        os.link(new, to)
-    except FileExistsError:
-        raise
-    except OSError:  # an exFAT disk and some network drives know no links
-        with open(new, "rb") as got, open(to, "xb") as out:
-            try:
-                shutil.copyfileobj(got, out, 1 << 20)
-            except BaseException:
-                out.close()
-                to.unlink(missing_ok=True)  # half a copy mustn't look like one
-                raise
+    file_io.publish(new, to)
 
 
 class Trouble(Exception):
@@ -91,8 +82,12 @@ def _get(url: str, sha1: str = "", size: int = 0, most: int = 20 << 20, wait: fl
         raise Trouble("Mojang's list points somewhere else than to Mojang, so I've left it")
     most = min(size or most, LARGEST)
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"}), timeout=wait) as r:
-            data = r.read(most + 1)
+        req = urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"})
+        if not size:
+            data = slow_internet.fetch(req, wait, most + 1)
+        else:  # downloading a game file
+            with urllib.request.urlopen(req, timeout=wait) as r:
+                data = r.read(most + 1)
     except urllib.error.HTTPError:
         raise
     except OSError as e:
@@ -275,9 +270,7 @@ class Files:
         self._put("ops.json", json.dumps([{"uuid": dashed(owner.uuid), "name": owner.name, "level": 4, "bypassesPlayerLimit": True}] if owner else []))
 
     def _put(self, name: str, text: str):
-        new = self.server / (name + ".new")
-        new.write_text(text, encoding="utf-8")
-        new.replace(self.server / name)
+        file_io.write(self.server / name, text, replace=True)
 
     # ---------- the world, and copies of it ----------
     def has_world(self) -> bool:

@@ -16,6 +16,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
+from . import failures
 from .actions.pc import ActionError
 from .page_look import Trouble
 from .personality import normalize
@@ -171,18 +172,18 @@ def aloud(second: float) -> str:
 
 
 WHY = {
-    "none": "This one has no captions, so I can't tell what's said in it, {user}.",
-    "live": "That one is live, so it has no captions for me to go through yet.",
-    "unread": "It has captions, but I couldn't get at them, {user}, so I can't tell what's said in it.",
-    "blocked": "The site wouldn't let me look at that video, so I don't know what's said in it.",
-    "not_allowed": "That site asks programs like me to stay out, so I can't go through the video.",
-    "sign_in": "That video needs a sign-in, so I can't see what's said in it.",
-    "gone": "I can't open that video. It may be private, or gone.",
-    "private": "I only go through videos on the open internet, {user}.",
-    "not_a_page": "I only go through videos on the open internet, {user}.",
-    "no_video": "I can't find a video with captions on that page, {user}.",
-    "no_chrome": "I need Google Chrome or Edge on this computer to read a video's captions.",
-    "offline": "I can't reach that video. Is the internet on?",
+    "none": "This one has no captions, {user}. Choose a captioned video.",
+    "live": "That one's live. Try again when the captions are ready.",
+    "unread": "It has captions but I couldn't get at them, {user}. Try another copy.",
+    "blocked": "The site wouldn't let me see it. Choose a public video.",
+    "not_allowed": "That site asks me to stay out. Choose another site.",
+    "sign_in": "That video needs a sign-in. Choose a public video.",
+    "gone": "I can't open it. It may be private, or gone. Check the link.",
+    "private": "That isn't a public video page, {user}. Open a public one.",
+    "not_a_page": "That isn't a public video page, {user}. Open a public one.",
+    "no_video": "I can't find a video with captions there, {user}. Open the video itself.",
+    "no_chrome": "I need Chrome or Edge for captions. Open the video there.",
+    "offline": "I can't reach that video. Check your Wi-Fi.",
     "busy": "The video's page didn't open properly just now. Try me again in a minute.",
 }
 
@@ -302,7 +303,7 @@ class AskVideo:
             v = self.read(watched.url)
         except Trouble as e:
             print(f"[videos] {e.why}")
-            return WHY.get(e.why, WHY["busy"]).format(user=self.user)
+            return failures.ReaderFailure(WHY.get(e.why, WHY["busy"]).format(user=self.user))
         before = self.last.asked if self._lately() and self.last.video is v else ""
         try:
             got = json.loads(self.ask(prompt(v, ask, before), SCHEMA))
@@ -310,11 +311,11 @@ class AskVideo:
             found = bool(got.get("found")) and bool(moments or ask.kind != "find")
         except Exception as e:  # no internet, both plans used up, or no answer to speak of
             print(f"[videos] {e.__class__.__name__}: {e}")
-            return f"I have what's said in it, but I couldn't get through to a model to go through it, {self.user}."
+            return failures.ReaderFailure("I have the captions.", e)
         self.last = About(v, self.clock(), watched, ask.said, ask.kind, moments)
         if not found:
             self.last.moments = []
-            honest = words if words and not got.get("found") else "I can't find that in this video."
+            honest = words if words and not got.get("found") else failures.ReaderFailure("I can't find that in this video. Try another word.")
             return honest
         self.card = self._card(v, moments, words if ask.kind == "sum" else "")
         if ask.kind != "find":

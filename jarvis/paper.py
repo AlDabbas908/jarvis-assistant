@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from .briefing import EVENING, _capital, _clock, _join, _n, _ordinal, _short
 from .news import gather
 from .paper_page import page
@@ -132,6 +133,14 @@ class Paper:
         """Raises ValueError if it makes no sense."""
         what = what.strip().lower() or "show"
         if what in ("print", "new print"):
+            if self.printer is print_pdf:
+                hands = self.brain.actions
+                if not hands:
+                    return "I need your confirmation before printing."
+                question = hands._ask("I can't undo printed pages. Shall I print your newspaper?",
+                                      lambda: self.print(anew=what != "print"), themselves=True)
+                hands.bind_message()
+                return question
             return self.print(anew=what != "print")
         if what in ("show", "new"):
             return self.show(anew=what != "show")
@@ -202,7 +211,7 @@ class Paper:
                 print(f"(couldn't bring my window up: {e.__class__.__name__}: {e})")
         elif self.opener and self.folder:
             file = self._file(paper, "html")
-            file.write_text(page(paper, "spread"), encoding="utf-8")
+            file_io.write(file, page(paper, "spread"), replace=True)
             self.opener(str(file))
         else:
             return f"I've nowhere to show it, {self.user}. Your day: {paper['headline']}. {top}".strip()
@@ -226,7 +235,7 @@ class Paper:
             self.problems["printer"] = f"{e.__class__.__name__}: {e}"
             return f"The printer wouldn't take it, {self.user}. {self._instead()}"
         if getattr(self.brain, "deeds", None):
-            self.brain.deeds.finished("printed your newspaper", [])
+            self.brain.deeds.did("printed your newspaper", why="I can't undo printed pages")
         return f"Your paper is on its way out of the {name}, {self.user}."
 
     def _instead(self) -> str:
@@ -396,14 +405,12 @@ def make_pdf(source: Path, out: Path):
     chrome = _chrome()
     if not chrome:
         raise RuntimeError("there is no Chrome or Edge")
-    part = out.with_name(out.stem + ".part.pdf")
-    part.unlink(missing_ok=True)
-    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", f"--user-data-dir={source.parent / 'chrome'}",
-                    "--no-pdf-header-footer", "--virtual-time-budget=5000", f"--print-to-pdf={part}", source.as_uri()],
-                   check=True, capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if not part.exists() or part.stat().st_size < 1000:
-        raise RuntimeError("Chrome made no page")
-    part.replace(out)
+    with file_io.staged(out, replace=True) as part:
+        subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", f"--user-data-dir={source.parent / 'chrome'}",
+                        "--no-pdf-header-footer", "--virtual-time-budget=5000", f"--print-to-pdf={part}", source.as_uri()],
+                       check=True, capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if part.stat().st_size < 1000:
+            raise RuntimeError("Chrome made no page")
 
 
 def make_paper(cfg, brain, opener=None, keep: bool = True) -> Paper | None:

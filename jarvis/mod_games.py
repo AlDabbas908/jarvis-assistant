@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import games, my_games
+from . import file_io, games, my_games
 from .game_tuner import _ANTICHEAT
 from .mod_sites import VERSION
 
@@ -196,12 +196,7 @@ def drop_profile(folder: Path, id: str):
 
 
 def _write(file: Path, d: dict):
-    part = file.with_name(file.name + ".jarvis")
-    try:
-        part.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
-        part.replace(file)
-    finally:
-        part.unlink(missing_ok=True)
+    file_io.write(file, json.dumps(d, indent=2, ensure_ascii=False), replace=True)
 
 
 # ---------- the others ----------

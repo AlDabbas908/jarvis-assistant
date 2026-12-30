@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from . import arabic_names
 from . import corrections
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain, quick_actions
@@ -41,7 +42,7 @@ SOON = 30         # and is said without being asked for
 WEEK = timedelta(days=7)
 
 # ---------- understanding ----------
-_WHO = r"(?P<who>[\w][\w .'-]{0,40}?)"
+_WHO = rf"(?P<who>[\w][\w{arabic_names.MARKS}() .'-]{{0,40}}?)"
 _SEE = r"(?:i(?:'m| am)? )?(?:see(?:ing)?|meet(?:ing)?(?: up)?(?: with)?|talk(?:ing)? to|speak(?:ing)? (?:to|with)|go(?:ing)? (?:out )?(?:to see|to meet|with)|hang(?:ing)? out with|have (?:lunch|dinner|coffee) with|having (?:lunch|dinner|coffee) with)"
 _WHEN = r"(?: (?:today|tonight|tomorrow|later|now|again|soon|this (?:morning|afternoon|evening|weekend|week)|(?:on |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:at|in|for) [\w: ]{1,20}))*"
 _BRIEF = r"(?:brief me|give me a (?:quick )?brief(?:ing)?|catch me up|fill me in|get me ready|prep(?:are)? me|remind me(?: of)? what i need to know)"

@@ -26,14 +26,14 @@ class Place:
         return ("your " if self.kind == "cloud" else "") + self.name
 
 
-def all_places() -> list[Place]:
-    """Those that are there right now and can be written to, the user's own cloud first."""
+def all_places(*, writable=True) -> list[Place]:
+    """Connected places, including read-only disks only when comparing folders."""
     found = _windows() if sys.platform == "win32" else _mac() if sys.platform == "darwin" else []
     kept, seen = [], set()
     for p in found:
         key = os.path.normcase(str(p.root))
         try:
-            if key not in seen and p.root.is_dir() and os.access(p.root, os.W_OK):
+            if key not in seen and p.root.is_dir() and (not writable or os.access(p.root, os.W_OK)):
                 seen.add(key)
                 kept.append(p)
         except OSError:

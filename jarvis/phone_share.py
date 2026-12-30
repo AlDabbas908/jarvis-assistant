@@ -4,7 +4,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import os
 import re
 import sys
 import tempfile
@@ -14,6 +13,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from pathlib import Path
 
+from . import file_io
 from .request_words import after_preface
 from .downloads_fs import directory, downloads, stamp
 from .hud import STATIC
@@ -103,16 +103,16 @@ def _save(source, size: int, name: str, allowed, connected=lambda: True) -> Path
             if size <= 0:
                 raise ValueError
         from_the_internet(part)
-        if not allowed() or directory(into) != original:
-            raise PermissionError
+        file_io.sync(part)
+        if part.stat().st_size != size:
+            raise file_io.Problem("changed")
         path = into / name
         n = 1
         while n <= 1000:
+            if not allowed() or directory(into) != original:
+                raise PermissionError
             try:
-                if sys.platform == "win32":
-                    os.rename(part, path)  # fails on Windows if taken
-                else:
-                    os.link(part, path)
+                file_io.claim(part, path, platform=sys.platform)
                 return path
             except FileExistsError:
                 n += 1
@@ -165,12 +165,16 @@ class PhoneShare:
         from .phone import MOST_TEXT, _print_of
 
         p, mark = self.phone, _print_of(key)
+        changed = p.guest.changed if p.guest else 0
 
         def allowed():
-            return p.from_user(headers) and p.knows(key, button=True) and self.is_key(mark)
+            return (p.from_user(headers) and p.knows(key, button=True) and self.is_key(mark)
+                    and (not p.guest or p.guest.changed == changed))
 
         if not p.from_user(headers) or len(headers.get_all("Origin", [])) != 1:
             return 403, "I couldn't verify who sent that."
+        if p.guest and p.guest.on and p.knows(key, button=True, visiting=True) and self.is_key(mark):
+            return 409, "Guest mode is on. End it at the computer or on my page first."
         if not allowed():
             return 401, "This shortcut isn't connected. Set it up again on my page."
         if not self.there():
@@ -183,8 +187,10 @@ class PhoneShare:
             path = _save(source, length, _name(headers, what), allowed, connected=allowed)
         except ValueError:
             return 400, "I couldn't take that file. Use a supported document, photo, video or audio file."
-        except OSError:
-            return 409, "I couldn't save that in Downloads."
+        except OSError as e:
+            if isinstance(e, PermissionError) and not e.errno:
+                return 409, "I couldn't save that in Downloads."
+            return 409, file_io.message(e, "I couldn't save that in Downloads.")
         p.in_use(key)
         p.tried(mark)
         saved = f"Saved {path.name} in Downloads, in {FOLDER}."

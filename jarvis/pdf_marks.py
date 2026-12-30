@@ -19,9 +19,17 @@ def _nums(numbers):
     return ArrayObject(FloatObject(x) for x in numbers)
 
 
+def form(writer, width, height, resources, paint):
+    """A drawing with its own fonts and graphics state, for an annotation or a page stamp."""
+    stream = DecodedStreamObject()
+    stream.set_data(("\n".join(paint) + "\n").encode())
+    stream.update({N("/Type"): N("/XObject"), N("/Subtype"): N("/Form"), N("/Resources"): resources,
+                   N("/BBox"): _nums((0, 0, width, height))})
+    return writer._add_object(stream)
+
+
 def _appearance(writer, kind, rect, boxes, colour):
     l, b, r, t = rect
-    stream = DecodedStreamObject()
     resources = DictionaryObject()
     paint = [" ".join(map(str, colour)) + " rg"]
     if kind == "highlight":
@@ -33,10 +41,7 @@ def _appearance(writer, kind, rect, boxes, colour):
         paint.append(f"{x0-l:.3f} {y0-b:.3f} {x1-x0:.3f} {height:.3f} re f")
     if kind == "note":
         paint.append("0 G 1 w 1 1 16 16 re S 4 12 m 14 12 l 4 9 m 14 9 l 4 6 m 11 6 l S")
-    stream.set_data(("\n".join(paint) + "\n").encode())
-    stream.update({N("/Type"): N("/XObject"), N("/Subtype"): N("/Form"), N("/Resources"): resources,
-                   N("/BBox"): _nums((0, 0, r-l, t-b))})
-    return DictionaryObject({N("/N"): writer._add_object(stream)})
+    return DictionaryObject({N("/N"): form(writer, r-l, t-b, resources, paint)})
 
 
 def _add(writer, page, boxes, job, batch):

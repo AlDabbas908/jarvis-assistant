@@ -399,6 +399,14 @@ class MacPC(WindowsPC):
 
         return music.play(self, what, hint)
 
+    def spotify_volume_now(self) -> int | None:
+        from . import music
+
+        if music.open_("Spotify"):
+            level = music.osa('tell application "Spotify" to get sound volume')
+            if level and level.isdigit() and int(level) <= 100:
+                return int(level)
+
     def spotify_volume(self, how: str, amount: int = 0) -> int | None:
         from . import music
 

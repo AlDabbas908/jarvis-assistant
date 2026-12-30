@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from . import online, working_on
+from . import model_answers, online, slow_internet, working_on
 from .codex_backend import NOT_WANTED, CodexError
 from .config import Config, Route
 from .usage import CHATGPT, CLAUDE, Meter, Pacing
@@ -71,7 +71,7 @@ LEAST = 20  # seconds: with less left than this, a look-up isn't begun again wit
 LUNA = "gpt-6-luna"  # the ChatGPT model that every plan has, the free one included
 
 # These sort, translate or read, and do nothing for the user in a way of their own, so what the user has corrected isn't put before them.
-_NO_RULES = {"router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates", "looked_up", "discord_call"}  # the last is asked by others, who mustn't learn them
+_NO_RULES = {"hands_free", "router", "memory", "corrections", "correction", "taste", "pipelines", "languages", "interpreting", "updates", "looked_up", "discord_call"}  # the last is asked by others, who mustn't learn them
 
 SAME = "\0same"  # what asked_for gives when the last question is to go to the one they named
 
@@ -110,6 +110,12 @@ class Web:
         found = {CLAUDE: s.claude, CHATGPT: s._codex() if s.chatgpt else None}
         return {name: it for name, it in found.items() if hasattr(it, "research")}
 
+    def public_answer(self, prompt, models, **options):
+        """A visitor gets search alone. Never use research's personalised prompt or page fetcher."""
+        ask = self.services.ask_fn(models, "guest")
+        options.update(only_web=True, sandbox="read-only", personalize=False)
+        return ask(prompt, **options)
+
     def plan(self) -> str:
         """The one the next look-up would use, by name."""
         return next(iter(self._order(self._there())), CLAUDE)
@@ -129,6 +135,7 @@ class Web:
         name = self.plan()
         return self.services.used(name, model if name == CLAUDE else SOL)
 
+    @slow_internet.waiting()
     def research(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, on_message=None, on_start=None, service: str = "") -> dict:
         """model: Claude's. For the other it is SOL, or LUNA while the plan won't have that.
         For an independent answer, service pins it to that plan and the exact model, without personal corrections."""
@@ -158,13 +165,17 @@ class Web:
                     light = True
                 if s.pacing.measuring(name):
                     left = [other for other in left if other == name]  # the user agreed to this plan only
-                if not left or e.kind not in _REST or ends - time.time() < LEAST:
+                if e.kind == "down" and tries == 1 and not left and not working_on.left():
+                    left.append(name)  # one service alone, and web research can only read
+                if not left or e.kind not in _REST or ends - time.time() < LEAST or working_on.left():
                     raise
                 print(f"  -> {name} couldn't look it up ({e.kind}), asking {left[0]}")
             else:
                 self.on = name
                 s._worked(name)
-                return got
+                if approved and not schema and got is None:
+                    return {}  # usage measurement only, with no answer requested
+                return model_answers.checked(got, schema)
         raise CodexError("Neither ChatGPT nor Claude is here to look it up.", "missing")
 
     def __call__(self, prompt: str, *, model: str, effort: str, output_schema: dict) -> str:
@@ -350,6 +361,34 @@ class Services:
         with self.pacing.using(r.service):
             return ask(prompt, model=r.model, effort=r.effort, **kw)
 
+    def _request(self, r: Route, prompt: str, on_text=None, no_tools=False, only_web=False, *, retry_allowed=True, **kw) -> str:
+        """One checked answer. Only a cheap, read-only request may go over the transport twice."""
+        schema = kw.get("output_schema")
+        cheap = (r.name == "router" or r.name == "chat" and not schema) and (
+            kw.get("sandbox") == "read-only" and not (only_web or no_tools or kw.get("images")))
+        retry = retry_allowed and cheap and (getattr(self.cfg, "raw", {}).get("speed") or {}).get("retry_odd_answers", True)
+        for first in (True, False):
+            stream = model_answers.Stream(on_text, cheap and schema is None, structured=bool(schema)) if on_text else None
+            kw["on_text"] = stream.feed if stream else None
+            raw = None
+            try:
+                raw = self._send(r, prompt, no_tools=no_tools, only_web=only_web, **kw)
+                text = model_answers.answer(raw, schema)
+                if stream:
+                    stream.finish(text)
+                return text
+            except model_answers.OddAnswer as e:
+                e.service = r.service
+                unexpected_tool = not schema and isinstance(raw, str) and raw.lstrip().startswith(("{", "["))
+                if not first or not retry or unexpected_tool or stream and stream.sent or working_on.left():
+                    raise
+            except CodexError as e:
+                if not first:
+                    e.retried = True
+                if stream and stream.seen:
+                    e.partial = True
+                raise
+
     def still_offline(self) -> bool:
         """Whether there is no internet, looked at again if there was none before. False costs nothing."""
         if self.offline_since and not self.watching and self.check_connection():
@@ -387,6 +426,7 @@ class Services:
         meters = list(self.claude.meters.values()) if service == CLAUDE and self.claude else self.meters[service]
         return max((m.resets_at for m in meters if not m.model and m.resets_at and m.now() >= 99), default=None)
 
+    @slow_internet.waiting()
     def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, fallback: bool = True, **kw) -> Answer:
         """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
         if working_on.left():
@@ -402,7 +442,7 @@ class Services:
             on_text(piece)
 
         try:
-            text = self._send(chosen, prompt, relay if on_text else None, **kw)
+            text = self._request(chosen, prompt, relay if on_text else None, **kw)
             self._worked(chosen.service)
             self._refresh_if_old()
             return Answer(text, chosen)
@@ -410,7 +450,7 @@ class Services:
             if working_on.left():  # nothing is wrong with the service, and the other one isn't wanted either
                 raise
             self._failed(chosen, e)
-            if not fallback:  # asking the original model again wouldn't be an independent answer
+            if not fallback or e.kind == "odd" or getattr(e, "partial", False) or getattr(e, "retried", False):  # asking the original model again wouldn't be an independent answer
                 raise
             options = self.options(route)
             other = next((r for s, r in options.items() if s != chosen.service), None)
@@ -419,7 +459,18 @@ class Services:
                 other = same
             # A timeout has already kept the user waiting, and a job that writes files may be half done.
             unsafe = e.kind in ("timeout", "offline") or (e.kind in ("other", "down") and e.begun and kw.get("sandbox") == "workspace-write")
-            if sent or unsafe or other is None or (other.service != chosen.service and self.pacing.measuring(chosen.service)):
+            # With only one plan, a lost read can get the same single second chance.
+            if e.kind == "down" and not other and not sent and kw.get("sandbox", "read-only") == "read-only":
+                working_on.trouble(chosen.service)
+                try:
+                    text = self._request(chosen, prompt, relay if on_text else None, retry_allowed=False, **kw)
+                except CodexError as again:
+                    self._failed(chosen, again)
+                    raise
+                self._worked(chosen.service)
+                self._refresh_if_old()
+                return Answer(text, chosen)
+            if sent or unsafe or e.kind == "portal" or other is None or (other.service != chosen.service and self.pacing.measuring(chosen.service)):
                 raise
             on_plan = other.service == chosen.service
             why = f"{chosen.model if on_plan else chosen.service} failed ({e.kind})"
@@ -429,9 +480,14 @@ class Services:
             note = f"{asked} isn't available, so I asked {other.service}. " if asked and not on_plan and "output_schema" not in kw else ""
             stream = on_text if on_text and self.can_stream(other) else None
             if stream and note:
-                stream(note)
+                def with_note(piece):
+                    nonlocal prefix
+                    on_text(prefix + piece)
+                    prefix = ""
+
+                prefix, stream = note, with_note
             try:
-                text = self._send(other, prompt, stream, **kw)
+                text = self._request(other, prompt, stream, retry_allowed=False, **kw)
             except CodexError as again:
                 self._failed(other, again)
                 again.before = None if on_plan else e

@@ -12,6 +12,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from ..request_words import pattern
 from ..personality import goodbye
 from ..reminders import _CLOCK, _DAY, _SPAN, Reminder, say_length, say_when, tidy, when
 from .pc import ActionError
@@ -57,17 +58,17 @@ def asked(text: str, now: datetime | None = None):
     if _ASKS.fullmatch(t):
         return Action("power", "when")
     due = ""
-    t = re.sub(rf"\bafter ({_SPAN})$", r"in \1", re.sub(rf"\b({_SPAN}) from now$", r"in \1", t))
-    t = re.sub(rf"(?<=shutdown timer )for (?={_SPAN}$)|(?<=shut down timer )for (?={_SPAN}$)", "in ", t)
-    t = re.sub(rf"^((?:schedule|set|set up) a (?:{_THING})(?: timer)?) for (?={_CLOCK}\b)", r"\1 at ", t)
-    m = re.fullmatch(rf"(?P<do>.+?) (?P<w>{_WHEN})", t) or re.fullmatch(rf"(?P<w>{_WHEN}) (?P<do>.+)", t)
+    t = pattern(rf"\bafter ({_SPAN})$").sub(r"in \1", pattern(rf"\b({_SPAN}) from now$").sub(r"in \1", t))
+    t = pattern(rf"(?<=shutdown timer )for (?={_SPAN}$)|(?<=shut down timer )for (?={_SPAN}$)").sub("in ", t)
+    t = pattern(rf"^((?:schedule|set|set up) a (?:{_THING})(?: timer)?) for (?={_CLOCK}\b)").sub(r"\1 at ", t)
+    m = pattern(rf"(?P<do>.+?) (?P<w>{_WHEN})").fullmatch(t) or pattern(rf"(?P<w>{_WHEN}) (?P<do>.+)").fullmatch(t)
     if m:
         t, at = m["do"], when(m["w"], now)
         if at is None:
             return None
         due = at.isoformat(timespec="minutes") if at.second == 0 else (at + timedelta(seconds=30)).isoformat(timespec="minutes")
     else:
-        m = re.fullmatch(rf"(?P<do>.+?) (?P<after>{_AFTER})", t)
+        m = pattern(rf"(?P<do>.+?) (?P<after>{_AFTER})").fullmatch(t)
         if m:
             t, due = m["do"], "after"
     known = _NOW + (_TIMED if due and due != "after" else [])
@@ -127,7 +128,7 @@ class Power:
     def ask_now(self, what: str) -> str:
         cloud = getattr(getattr(self.hands, "errands", None), "cloud", None)
         offer = cloud.before_off() if cloud and what != "restart" else ""  # after a restart he carries on by himself
-        question = self.hands._ask(f"{DOES[what]}? Save anything you need first.{self._players(what)}{self._job_lost(what)}{offer}", lambda: self._go(what), allow="" if offer or self._breaks(what) else "power")
+        question = self.hands._ask(f"{DOES[what]}? Save anything you need first. I can't bring unsaved work back.{self._players(what)}{self._job_lost(what)}{offer}", lambda: self._go(what), allow="" if offer or self._breaks(what) else "power")
         if offer:
             going = cloud.going_up()  # just what the question names
             self.hands.pending.answer = lambda said: (lambda: self._once_up(what, cloud, going)) if cloud.chosen(said) else (lambda: self.ask_now(what)) if "cloud" in said.lower() else None

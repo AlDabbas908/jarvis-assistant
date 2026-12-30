@@ -11,6 +11,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from ..conversation import unkept
+
 _TEXT_EDITS = re.compile(r"(?:ctrl\+(?:v|x|b|i|u)|delete|backspace)")
 _MOVES_ON = re.compile(r"ctrl\+(?:z|y|c|a)|(?:page|up|down|left|right|home|end|tab|esc|escape)\b.*")
 
@@ -52,6 +54,12 @@ def before(hands, a) -> dict:
     try:
         if t == "volume" and not a.text.strip():
             was["volume"] = hands.pc.volume_now()
+        elif t == "volume" and a.text.strip().lower() == "spotify" and not isinstance(hands.deeds, NoDeeds):
+            if "spotify_volume_now" in dir(hands.pc):
+                was["spotify"] = hands.pc.spotify_volume_now()
+        elif t == "keep_awake":
+            from ..deed_changes import awake_now
+            was["awake"] = awake_now(hands.pc)
         elif t == "own_sound" and hands.own_sound:
             was["muted"] = dict(hands.own_sound.bus.muted)
         elif t == "sound_output" and hands.sound:
@@ -59,6 +67,9 @@ def before(hands, a) -> dict:
         elif t == "arrange_windows" and hands.workspaces:
             ws = hands.workspaces
             was.update(moves=ws.moves, mode=ws._on.get("name"), back=bool(ws._before))
+        elif t == "screenshot":
+            from ..deeds_kept import captures
+            was["captures"] = captures()
         elif t == "press_keys" or t == "type_text":
             was["title"] = hands.pc.front_title()
     except Exception as e:
@@ -93,13 +104,27 @@ def _small(words):
     return lambda hands, a, said, was: hands.deeds.did(words(a, said), small=True)
 
 
+def _awake(hands, a, said, was):
+    from ..deed_changes import awake_now
+
+    before, now = was.get("awake"), awake_now(hands.pc)
+    if a.target == "status" or "already" in said or "wasn't on" in said:
+        return
+    what = "turned keep awake " + ("off" if a.target == "off" else "on")
+    if before in ("off", "on") and now != before and "Vorssaint" not in said:
+        hands.deeds.did(what, {"do": "awake", "was": before, "now": now}, kept=False)
+    else:
+        hands.deeds.did(what, why="I can't restore the earlier sleep timer")
+
+
 def _volume(hands, a, said, was):
     how, level = a.target.strip().lower(), was.get("volume")
     if a.text.strip().lower() == "spotify":
-        other = {"up": "down", "down": "up"}.get(how)
-        hands.deeds.did(f"turned Spotify {how}" if other else f"set Spotify's volume to {a.count} percent",
-                        {"do": "spotify_volume", "to": other, "count": a.count} if other else None, back="Spotify is as loud as it was.",
-                        why="I didn't see how loud Spotify was before")
+        before = was.get("spotify")
+        level = re.fullmatch(r"Spotify's volume is at (\d+) percent\.", said)
+        undo = {"do": "spotify_volume", "was": before, "now": int(level[1])} if before is not None and level else None
+        hands.deeds.did(f"turned Spotify {how}" if how != "set" else f"set Spotify's volume to {a.count} percent",
+                        undo, back="Spotify is as loud as it was.", why="I didn't see how loud Spotify was before or after")
         return
     did = {"up": "turned the volume up", "down": "turned the volume down", "mute": "muted the sound", "unmute": "turned the sound back on"}.get(how, f"set the volume to {a.count} percent")
     if how in ("mute", "unmute"):
@@ -113,6 +138,8 @@ def _volume(hands, a, said, was):
         undo, back = {"to": "down" if how == "up" else "up", "count": a.count}, "The volume is back where it was."
     else:
         undo, back = None, ""
+    if undo and level and (now := hands.pc.volume_now()):
+        undo.update(was=list(level), now=list(now))
     hands.deeds.did(did, {"do": "volume", **undo} if undo else None, back=back, why="I couldn't see how loud it was before")
 
 
@@ -140,10 +167,11 @@ def _windows(hands, a, said, was):
     ws, deeds = hands.workspaces, hands.deeds
     if ws._on.get("name") and ws.moves != was["moves"] and ws._on["name"] != was["mode"]:
         deeds.let_go("windows", "they've been moved again since")
-        deeds.did(f"set your PC up for {ws._on['name']} mode", {"do": "mode_off", "name": ws._on["name"]})
+        deeds.did(f"set your PC up for {ws._on['name']} mode", {"do": "mode_off", "name": ws._on["name"],
+                                                                     "turn": ws.moves, "now": ws.desktop.snapshot()}, kept=False)
     elif ws.moves != was["moves"] and "already" not in said:
         deeds.let_go("windows", "they've been moved again since")
-        deeds.did("moved your windows around", {"do": "windows", "turn": ws.moves}, back="Your windows are back where they were.", tag="windows")
+        deeds.did("moved your windows around", {"do": "windows", "turn": ws.moves, "now": ws.desktop.snapshot()}, kept=False, back="Your windows are back where they were.", tag="windows")
     elif was["mode"] and not ws._on:
         deeds.taken_back(do="mode_off")
     elif was["back"] and not ws._before:
@@ -160,17 +188,17 @@ def _keys(hands, a, said, was):
     if _MOVES_ON.fullmatch(keys):
         return
     if _TEXT_EDITS.fullmatch(keys):
-        hands.deeds.did(f"pressed {a.target}{_in(was)}", {"do": "ctrl_z", "title": was.get("title", "")})
+        hands.deeds.did(f"pressed {a.target}{_in(was)}", {"do": "ctrl_z", "title": was.get("title", "")}, kept=False)
     else:
         hands.deeds.did(f"pressed {a.target}", small=True)
 
 
 def _typed(hands, a, said, was):
-    hands.deeds.did(f"typed something{_in(was)}", {"do": "ctrl_z", "title": was.get("title", "")})
+    hands.deeds.did(f"typed something{_in(was)}", {"do": "ctrl_z", "title": was.get("title", "")}, kept=False)
 
 
 def _in(was: dict) -> str:
-    return f" in {_short(was['title'], 50)}" if was.get("title") else ""
+    return f" in {unkept(_short(was['title'], 50))}" if was.get("title") else ""
 
 
 def _spotify(hands, a, said, was):
@@ -212,7 +240,11 @@ def _media(hands, a, said, was):
 
 
 def _screenshot(hands, a, said, was):
-    hands.deeds.did("took a screenshot", {"do": "screenshot", "at": time.time()})
+    from ..deeds_kept import captures, files_how
+
+    new = captures() - was["captures"] if "captures" in was else set()
+    how = files_how(hands.brain, list(new)) if len(new) == 1 else None
+    hands.deeds.did("took a screenshot", how, why="I couldn't tell which picture was mine")
 
 
 def _lights(hands, a, said, was):
@@ -290,7 +322,7 @@ def sent(hands, last_before):
 def saved(hands, paths):
     from ..deeds_kept import files_how
 
-    names = [Path(p).name for p in paths]
+    names = [unkept(Path(p).name) for p in paths]
     hands.deeds.did(f"saved {_and(names)} to your Downloads", files_how(hands.brain, paths),
                     back=f"{'It is' if len(names) == 1 else 'They are'} out of your Downloads.", why="I've lost track of where that went")
 
@@ -366,7 +398,7 @@ _NOTES = {
     "globe": _small(lambda a, said: f"showed you {a.target} on the globe" if a.target else "showed you the globe"),
     "own_chrome": _small(lambda a, said: f"opened {a.target.strip() or 'a page'} in my own Chrome"),
     "lock_pc": _small(lambda a, said: "locked the PC"),
-    "keep_awake": lambda hands, a, said, was: a.target.strip().lower() != "status" and hands.deeds.did(f"turned keep awake {'off' if a.target.strip().lower() == 'off' else 'on'}", small=True),
+    "keep_awake": _awake,
     "close_app": _small(lambda a, said: "closed my own Chrome"),  # any other is asked about first
     "close_window": lambda hands, a, said, was: hands.deeds.did(f"closed {said.removeprefix('Closed ').rstrip('.')}" if said != "Closed it." else "closed a window",
                                                                 why="I can't bring back a window once it's closed. Ask me to open it again"),

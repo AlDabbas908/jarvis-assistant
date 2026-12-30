@@ -7,7 +7,8 @@ import re
 import zipfile
 from dataclasses import dataclass
 
-from . import word_outline
+from . import file_io, word_outline
+from .model_answers import OddAnswer
 from .conversation import shown, unkept
 from .request_words import after_preface
 from .actions.front_text import FrontText
@@ -58,9 +59,13 @@ def _number(word):
 
 def parse(text):
     t = re.sub(r"^in (?:microsoft )?word[, ]+", "", plain(after_preface(text)), flags=re.I)
+    if " about " not in t.lower():  # the topic itself can end in "in Word"
+        t = re.sub(r",? in (?:microsoft )?word$", "", t, flags=re.I)
     if m := _EVERY.fullmatch(t):
         return Edit("replace", "word", about=m[1], replacement=m[2])
     t = t.lower()
+    if m := re.fullmatch(rf"(?:join|merge|combine) (?:the )?first (?:two|2) ({_UNIT})s", t):
+        return Edit("join", m[1], 1, 2)
     if m := _JOIN.fullmatch(t):
         a, b, unit, noun, x, y = m.groups()
         return Edit("join", unit or noun, _number(a or x), _number(b or y))
@@ -583,7 +588,10 @@ class Editor:
         brain = self.brain
         route = brain.cfg.routes.get("writing") or brain.cfg.routes[brain.fallback_decision().route]
         chosen = brain.chosen(decision) if decision else brain.services.choose(route)[0]
-        got = brain.services.ask(route, chosen, prompt, sandbox="read-only", no_tools=True, output_schema=_SCHEMA)
+        try:
+            got = brain.services.ask(route, chosen, prompt, sandbox="read-only", no_tools=True, output_schema=_SCHEMA)
+        except OddAnswer:
+            return "I couldn't use that rewrite, so I've left yours in place.", None
         try:
             new = _only_text(json.loads(got.text)["text"], old)
             if not new.strip() or len(new) > MAX_CHANGE or re.search(r"[\x00-\x1f\u2028\u2029\ue000-\ue003]", new):
@@ -649,8 +657,7 @@ def word_copy(folder, name, text, changes=()):
     for n in range(1, 1001):
         path = folder / f"{name} {n}.docx"
         try:
-            with path.open("xb") as file:
-                file.write(data.getvalue())
+            file_io.write(path, data.getvalue())
             return path
         except FileExistsError:
             continue

@@ -4,6 +4,39 @@ What has no page of its own yet.
 
 [All pages](README.md)
 
+## Off the record
+
+Say **“Off the record”** and wait for the sign on his display, your phone page or the lock-screen card. Say
+**“Back on the record”** to finish. He also comes back after an hour and tells you. Asking again during
+the hour doesn't extend it. Restarting always puts him on the record. He keeps no switch on disk, so he
+says this at every start by default (`off_record.announce_start` in `config.yaml`).
+
+Ask a question, look something up, set a timer or reminder, or say “mute yourself”. Each private question
+stands alone. The reply goes to the live screen or phone that asked. Private replies stay out of history,
+search, learning and the other computer. This is separate from guest mode and from muting the microphone.
+Anyone looking at the screen or listening to the answer can still hear or see it.
+
+* ChatGPT or Claude still gets questions he passes on. He asks for no retention and uses temporary sessions.
+  Service and account settings still apply. Web searches can reach sites. A sent message stays sent.
+* He saves timers and reminders on this computer with their due time, kind and label. Leave him running
+  there to hear them. He keeps no undo details for private requests. For an immediate “Undo that”,
+  a newly set reminder or timer can still identify its own request until it changes, fires or Jarvis restarts.
+  There is no private redo.
+* A literal WhatsApp message still needs your yes. He declines work that needs a saved draft, file,
+  screen control or another tool he can't use privately. Jobs already under way continue. A new long
+  job needs notes. He asks first, either to keep that job's notes or to go back on the record and ask again.
+* The phone checks the current status before saving a typed request. If it can't check, the text stays in
+  the box. A private request needs a live connection.
+
+To take back a recorded exchange, say **“Don't remember this”** or **“Forget what I just said”**.
+For a stretch of time, say **“Forget the last ten minutes”**. He counts the available requests and answers
+and waits for your yes. Saying no or moving on leaves them alone. Forgetting removes the conversation
+and the memories he can trace to it, including lines he added to his memory file. It leaves reminders,
+your documents, spoken notes and messages in place. It can't recall something already delivered or erase
+someone else's copy. With the debug log off he can only find exchanges still in the conversation.
+
+See [where the words can go](off-the-record.md) for the storage inventory, limits and device checks.
+
 ## Mac Contacts
 
 Ask **“What's Omar's number?”**, **“What's Sara's email?”** or **“When is Dad's birthday?”** on your Mac.
@@ -75,6 +108,75 @@ Windows OCR or Mac Vision reads here first. If it finds nothing, he asks before 
 ChatGPT or Claude. Say “Copy the Arabic text in this picture” or set the language tag under `copy_picture`
 in config.yaml. On Windows install the language’s optical character recognition under Settings → Time & language →
 Language & region → Language options. The languages available depend on the computer.
+
+## Guest mode
+
+**Guest mode is no lock.** A guest can still open files by hand, use other apps and see what's on the desktop.
+Close private windows yourself before lending the computer. To let a friend use Jarvis, say **“Start guest mode”**
+or **“Turn on guest mode”** with his display open. Anyone can start it. Finish guarding, a lesson, dictation,
+interpreting, recording, calls, screen watching or a show first. Wait for Jarvis to finish speaking and confirm
+the guest screen is up before handing over. If there's no way to check it's you, set a guard PIN on the computer
+and ask again. Close any private media yourself, since a media key can resume it.
+
+The guest can ask for the time, date, maths or a joke, change the volume and use media keys.
+Try “Set the volume to 40”, “Pause the music” or “Next track”. Other questions go to ChatGPT or Claude
+with public web search only. Jarvis leaves out your notes, files, mail, accounts and conversation.
+He keeps just the last four exchanges for follow-ups during the visit and clears them when you return.
+They stay out of his log and your saved memories. The model service receives the questions it answers and
+the recent guest conversation.
+
+Say **“I'm back”** or press the button on the display to see the owner checks. Words alone never end a visit.
+Use Windows Hello, Touch ID, or type your guard PIN in the PIN box. You can also tap **End guest mode**
+on your already paired phone. A desktop browser, shortcut or new pairing can't do that.
+Three wrong codes pause PIN attempts for five minutes. Restarting Jarvis doesn't end a visit or reset the count.
+Type the PIN only in the PIN box. Jarvis uses the guard's existing PIN and keeps a separate retry count.
+Changing the clock won't shorten the pause. Jarvis saves the switch, count and deadline in
+`workspace/.jarvis_guest.json`. An empty `.jarvis_guest.active` marks an open visit. A missing switch with
+that marker, a damaged record or an unfinished `.jarvis_guest.new` keeps the curtain up and pauses PIN
+attempts for five minutes after startup. If every check is unavailable, restore access to the original
+sign-in, paired phone or guard PIN. Setting `guest.enabled` to `false` only prevents new visits.
+If nothing works any more, close Jarvis, delete those `.jarvis_guest` files and start him again.
+
+Guest mode takes priority even during an hour off the record. It hides your phone buttons, job threads,
+cards, undo history and failure reasons. Stop the teleprompter before starting a visit. The paired phone
+covers its page when it next connects. Check both screens before handing over the computer.
+
+Jarvis clears unanswered questions without discarding drafts, pauses reading and clears pairing codes. **Jobs already running continue
+silently, their questions wait and an approved send already counting down still goes.** Alarms ring without
+their labels. Ask “What did I miss?” afterwards for the announcements he held back.
+If you were sharing your screen, that curtain stays up when guest mode ends.
+
+| Way in | During a visit |
+| --- | --- |
+| Local voice, console and the display's text box | Only the guest answers. Queued guest requests expire when the visit ends. |
+| Display, wallpaper, lock screen and live updates | Only the curtain and public controls. Talk, mute, camera off, window controls and owner checks remain available. |
+| Quick box, right-click services, dropped files and menu bar | No selection, file, question or previous answer. |
+| Notification buttons, undo, jobs, thread pages, Gmail and other account actions | No local approval, edits or access to the owner's tools. |
+| Hold-to-type, gestures, walkie-talkie and room alerts | No guest dictation, actions or announcements through these features. |
+| Clipboard history, open windows and screen rewind | Jarvis pauses these records during the visit. |
+| Phone, shortcuts and the other computer | A paired mobile page can check for a visit and end it. New pairing, other phone requests, phone alerts, shortcuts and transfers from the other computer are blocked. Ask again afterwards. |
+| WhatsApp | Only previously authorised chats keep their existing permissions. Requests for your approval wait. |
+| Setup, power button and a running errand's private connection | Setup runs before normal use. Restarting keeps guest mode on. A running errand still needs its own key. |
+
+See the [guest mode review](guest-mode-review.md) for the entry points, tests and remaining limits.
+
+## When the internet is slow
+
+On a slow connection, Jarvis says **“The internet is slow, I'm still looking.”** once while you wait.
+Timers and alarms can still speak. Ask **“Are you still connected?”** or **“Do you have an internet connection?”**
+for the usual connection check. If the Wi-Fi needs a sign-in, open a browser and sign in yourself.
+
+An ordinary lookup gets up to 12 seconds in all, including finding the site and reading its reply. Jarvis tries once more
+after a dropped connection where that's safe. Change `notice_seconds` (normally 3) and `lookup_seconds` under
+`slow_internet` in `config.yaml`. The assistants, signed-in apps and update check have their own time limits.
+
+If the connection breaks after Send, Jarvis won't press it again. If he's unsure, he asks about checking the chat or
+Sent folder. A yes to that check never sends another copy. These checks keep no new history.
+
+To try this without accounts, run `python -m pytest -q tests/test_slow_internet.py`. The server in `tests/cafe.py`
+listens only on this computer. It can delay a reply, stall or cut it short halfway through, drop every third request
+or return a Wi-Fi sign-in page. A stand-in name service can take ten seconds to find it. The tests shorten the waits
+and use stand-ins for the assistants, apps and Git. The update check never installs anything.
 
 ## Lesson notes from an iPhone or iPad
 
@@ -150,6 +252,36 @@ card and keeps a sign up while he listens. He stays silent. For Discord, have Ja
   is deleted once the page is saved. If writing fails, say “Try the call notes again”.
   Choose a private folder under `lessons` in `config.yaml`. Set `lessons.call_notes` to `false` to disable call notes.
 
+## Scroll my speech
+
+Open a saved file or select one in Explorer or Finder, then say **“Scroll my speech”**. Jarvis uses the saved
+text of a Word document (.docx), text file, Markdown file or PDF. With a PowerPoint (.pptx) he uses the speaker
+notes of the visible slides, in order. Save any edits first. For copied text say **“Scroll my speech from my
+clipboard”**. He only uses the clipboard for the speech when you ask. If it looks like a password, he leaves
+it alone. Split long scripts into sections of up to 12,000 words each.
+
+On Windows and Mac, the gold line sits near the camera, a quarter of the way down the screen. Arabic reads
+right to left. Pause to take a breath, skip a line, repeat one or put something in your own words. A few
+recognisable words from the script get him back in place. If he loses the microphone or keeps hearing
+unclear speech, a small notice appears once and he scrolls at a steady speed until he finds you again.
+
+| Say it on its own | Key in the reading window |
+|---|---|
+| “Pause” or “resume” | Space |
+| “Faster” or “slower” | Up or Down arrow |
+| “Back a bit” | Left arrow |
+| “Bigger” | + |
+| “Stop” | Esc |
+
+Speed changes how quickly the lines move and the steady reading pace. If a command is in the speech, he
+treats it as part of the speech. Use the key or add “Jarvis” before it if that phrase isn't in the script.
+Stop when you're finished, even on the last line. Reminders wait until then. Alarms still ring.
+
+This works locally with either sign-in. Jarvis keeps no recording, script copy or transcript. The usual
+assistant commands are off while the window is up. Start on the unlocked computer, outside calls, recordings
+and screen sharing. In `config.yaml`, `teleprompter` sets the starting speed in words per minute and turns the
+feature on or off.
+
 ## Are you sure?
 
 Within three minutes of an answer, say **“Are you sure?”**, **“Is that really right?”** or **“Check that again.”**
@@ -166,6 +298,20 @@ question back and still waits for your answer**, even with checking turned off.
 
 ## What went wrong today?
 
+
+
+### Why didn't that work?
+
+Ask **“Why didn't that work?”** or **“What went wrong?”** at the computer. Jarvis tells you the last reason he knows
+and one thing to try. If a message might already have gone, check the chat or Sent before asking again. Asking why
+never repeats the job or approves anything. If he doesn't know the cause, he says so and waits.
+
+The last reason stays in memory until Jarvis closes or you clear the conversation. It holds no request, name or file path.
+It works with either sign-in and with the conversation log off. Turn it off with the review under `went_wrong`.
+The [list of failure lines](failure-lines.txt) can be printed with `python tests/test_failure_lines.py`.
+
+### Today and this week
+
 Ask **“What did you get wrong this week?”** or **“What went wrong today?”** at the computer. The day starts at 4 a.m. and the week starts on Sunday, as for “what did you do today?”. He reads out the three worst problems and puts the whole numbered list on his screen. He counts repeats together and says when he saw a later attempt work.
 
 - He looks for unfinished requests, failed steps and jobs, complaints, corrections, questions asked again, trouble hearing you, late reminders, sign-in trouble, restarts and crashes. A repeated question is a clue. It doesn't prove the answer was wrong.
@@ -174,6 +320,48 @@ Ask **“What did you get wrong this week?”** or **“What went wrong today?�
 - The review works without ChatGPT or Claude. It stays off the phone and lock screen. Nothing is reported. “Fix yourself at night” is still a separate request.
 
 To turn the review off, set `enabled` to `false` under `went_wrong` in `config.yaml`.
+
+## Put spreadsheets together
+
+Save your changes. Select 2 to 50 files in one folder in Explorer or Finder and say “Put these spreadsheets together”
+or “Combine these Excel files”. Jarvis creates **Joined tables.xlsx** beside them, using a fresh name if needed.
+Each row has a source column with the file and sheet. The original files stay as they are.
+
+Use one plain table per visible sheet, with unique headings in the first occupied row. The columns can come in any
+order. Jarvis matches capitals, spacing and Arabic spelling marks locally. For close spellings or abbreviations he
+lists the possible pairs in one question. Say “yes” to match all, “no” to keep them separate, or “one and three”
+to match just those pairs. Say “cancel” to stop. Unmatched columns get their own space. He reports how many empty
+rows and totals he left out.
+
+XLSX and XLSM files contribute their saved values, including dates and the last calculated results of formulas.
+Recalculate before saving. A missing result stops the join. CSV and TSV fields stay text, including numbers,
+phone numbers and long identifiers. No links, formulas or macros run. Nothing goes to a model.
+Use up to 100,000 data rows across the selection, 100 columns per table and 100 MB per file.
+Turn this off under `join_tables` in `config.yaml`.
+
+## Clean up a table on a copy
+
+Select a saved XLSX, XLSM, CSV or TSV file in its folder and say “Clean up this table” or “Tidy up this spreadsheet”.
+Use one visible table with headings at the top, starting in column A. For a workbook with several sheets, select a
+cell in the table in desktop Excel on Windows or Mac. Save your changes first.
+
+Jarvis shows the counts and examples before he writes anything. Say **yes** to create **Cleaned table.xlsx**
+beside the original, or **no** to cancel. The copy contains the table's saved values. Formulas, macros and links
+don't run. Check the saved total rows afterwards, as they won't recalculate in the copy.
+
+- Only exact repeats in the original data group are removed. Totals and blank gaps separate groups. Two different
+  formulas with the same result stay. If rows look alike or become identical after cleanup, Jarvis keeps both and
+  lists the original row numbers on a Review sheet.
+- Extra spaces are trimmed. In name columns, Jarvis reuses an existing spelling for differences in case, spacing
+  and Arabic vowel marks. He leaves different spellings for review.
+- Dates like “13 Jan 2026”, “2026-01-13” and “13/01/2026” become Excel dates. For “05/12” he asks once for that
+  column. Say “day first”, “month first” or “leave them”. A missing year stays missing, so “day first” gives “5 Dec”.
+  Answering a date question never approves the copy.
+- Clear numbers stored as text become numbers. Phone numbers, leading zeros, long identifiers and ambiguous amounts
+  stay as text. The preview and the file stay on this computer.
+
+Say “undo that” and confirm to move the unchanged copy into the workspace's `undone` folder. This works during
+the current session. The original stays where it was. Turn off `clean_table` in `config.yaml` to disable cleanup.
 
 ## Show me first
 
@@ -226,6 +414,15 @@ in what Jarvis knows about you. This clears that shared Chrome profile, includin
 **Tested on a local imitation of Gmail.** On a real account, check that sign-in survives closing Chrome,
 that both accounts and the language of the mailbox are recognized, and that the right conversation,
 message, address and Sent copy are found. Check the briefing and a heads-up after restarting.
+
+## When a model gives an odd answer
+
+Jarvis checks replies from ChatGPT and Claude before using them. A broken plan, a wrong field type or an unknown tool stops the whole plan.
+He checks for obvious error pages, refusals, cut-off text and instructions copied from other people. These checks cannot tell you whether every plausible answer is true.
+For ordinary chat, a complete sentence can still be spoken while he waits for the rest. If the rest fails, he drops it and tells you.
+
+A quick chat or routing request can get one more try before he has spoken. Set `speed.retry_odd_answers` to `false` to save that call.
+The checks stay on. He never retries an action because its reply looked wrong. Say “Is everything working?” to check the services.
 
 ## Make my usage last until Sunday
 

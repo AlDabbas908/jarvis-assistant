@@ -14,12 +14,20 @@ from pathlib import Path
 
 from . import proof
 from .conversation import cut, hidden, shown
+from .pdf_work import identity
 
 KEY = "thread"
 DRAWN = 0.35  # seconds between two drawings, at the least
 MOST_TYPED = 6000  # letters of an answer, as the page allows
 STATES = {"waiting": "Waiting for its turn", "running": "Working", "asking": "Needs you", "paused": "Paused", "cloud": "In the cloud", "done": "Finished", "failed": "Not finished"}
 PUT_OFF = {"limit": "Waiting for your {} plan", "offline": "Waiting for the internet", "trouble": "Trying again soon"}
+
+
+def file_id(path):
+    try:
+        return identity(Path(path))
+    except (ValueError, OSError):
+        return ""
 
 
 class ThreadPage:
@@ -36,6 +44,7 @@ class ThreadPage:
         with e._lock:
             question = e._open_question(job)
             state, parts = job["state"], job["parts"]
+            files = e.results(job)
             now = next((p for p in parts if p["state"] == "doing"), None)
             status = PUT_OFF.get(job.get("put_off"), "").format(e._whose(job)) if state == "waiting" else ""
             status = status or (f"Starts {e._until(job)}" if state == "waiting" and e._for_later(job) else STATES[state])
@@ -44,7 +53,7 @@ class ThreadPage:
                     "steps": [{"what": p["what"], "state": p["state"], "note": p.get("note") or ""} for p in parts],
                     "log": [{"at": datetime.fromisoformat(r["at"]).strftime("%H:%M"), "what": r["what"], "yours": r["yours"]} for r in reversed(job.get("log") or [])],
                     "lately": [{"at": n["at"], "what": hidden(n["what"], "")} for n in reversed((job.get("_now") or [])[-4:])] if state == "running" else [],
-                    "files": [Path(f).name for f in e.results(job)], "where": e._in(job), "said": hidden(str(job.get("say") or ""), "")[:900] if state in ("done", "failed") else "",
+                    "files": [Path(f).name for f in files], "fileIds": [file_id(f) for f in files], "where": e._in(job), "said": hidden(str(job.get("say") or ""), "")[:900] if state in ("done", "failed") else "",
                     "waiting": [{"to": t["whom"]["name"], "how": "Email" if t["whom"]["kind"] == "email" else "WhatsApp", "about": t.get("subject") or t["text"][:80]} for t in job["tray"] if t["state"] == "kept"],
                     "question": {"id": question["id"], "q": question["q"]} if question else None}
         return json.loads(shown(json.dumps(data, ensure_ascii=False)))
@@ -109,7 +118,7 @@ class ThreadPage:
     def from_page(self, sent: dict) -> dict:
         """do: show (by the light's id), say, pause, resume, stop, open."""
         e, do, id = self.errands, sent.get("do"), sent.get("id")
-        if not isinstance(id, str):
+        if not isinstance(id, str) or getattr(getattr(getattr(e, "brain", None), "guest", None), "on", False):
             return {"ok": False}
         if do == "show":
             with e._lock:
@@ -136,5 +145,9 @@ class ThreadPage:
                 return {"ok": False}
             return {"ok": True, "said": e.stop(job)}
         if do == "open" and type(sent.get("n")) is int and 0 <= sent["n"] < len(files := e.results(job)):
-            return {"ok": e.open_file(files[sent["n"]])}
+            file = files[sent["n"]]
+            if self.at == id or "fileId" in sent:
+                if not sent.get("fileId") or file_id(file) != sent["fileId"]:
+                    return {"ok": False, "said": "That file changed. Please check the list again."}
+            return {"ok": e.open_file(file)}
         return {"ok": False}

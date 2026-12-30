@@ -33,6 +33,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .alerts import _and
@@ -915,17 +916,9 @@ class FriendBeam:
         while True:
             to = _free(part.parent, name)
             try:
-                if sys.platform == "win32":
-                    os.rename(part, to)  # fails there if the name is taken
-                    return to
-                try:
-                    os.link(part, to)
-                except FileExistsError:
-                    raise
-                except OSError:  # a disk without links, as a USB stick
-                    os.rename(part, to)
-                else:
-                    os.unlink(part)
+                file_io.sync(part)
+                file_io.claim(part, to, platform=sys.platform)
+                part.unlink(missing_ok=True)
                 return to
             except FileExistsError:
                 pass

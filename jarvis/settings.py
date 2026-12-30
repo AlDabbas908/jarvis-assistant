@@ -21,7 +21,9 @@ from datetime import datetime
 
 import yaml
 
+from . import failures
 from .request_words import after_preface
+from .deed_changes import preferences
 from . import own_character, style, with_computer
 from .config import ROOT, drop_settings, on_top, save_settings  # noqa: F401  (ROOT: tests/conftest.py)
 from .personality import normalize
@@ -93,7 +95,7 @@ def _voice(what: str):
     def apply(s, v):
         can = getattr(getattr(s.speaker, "inner", s.speaker), "take_voice", None)
         if can and not can(**{what: v}) and what == "voice":
-            raise Refused("That voice isn't here. He is speaking with another engine, which has only one.")
+            raise Refused("There's only one voice available here. Choose it in my settings.")
     return apply
 
 
@@ -231,7 +233,7 @@ def _one_mind_left(which: str):
     def check(s, v):
         there = getattr(s.brain.services, other, None)
         if not v and not (there and (s.value_of("claude.enabled") if other == "claude" else s.value_of("codex.enabled"))):
-            raise Refused(f"{name} has to stay on: there would be nobody left to ask.")
+            raise Refused(f"{name} is the only one available. Connect another service first.")
     return check
 
 
@@ -602,13 +604,13 @@ class Settings:
             pass  # clean() knows
         elif s.kind == "switch":
             if type(value) is not bool:
-                raise Refused("That is either on or off.")
+                raise Refused("That setting takes two choices. Choose on or off.")
         elif s.kind == "choice":
             if value not in [o[0] for o in self._options(s)]:
-                raise Refused("That isn't one of the choices.")
+                raise Refused("That isn't one of the choices. Pick from the list.")
         elif s.kind == "slider":
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not s.low <= value <= s.high:
-                raise Refused(f"Anything from {s.low:g} to {s.high:g}.")
+                raise Refused(f"That's outside the range. Choose a number from {s.low:g} to {s.high:g}.")
             steps = round((value - s.low) / s.step)
             value = round(s.low + steps * s.step, 4)
             value = int(value) if float(s.step).is_integer() and float(value).is_integer() else value
@@ -616,11 +618,11 @@ class Settings:
             try:
                 value = datetime.strptime(str(value), "%H:%M").strftime("%H:%M")
             except ValueError:
-                raise Refused("A time, like 22:30.") from None
+                raise Refused("I need a time. Give it like 22:30.") from None
         else:
             value = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f{}<>]", " ", str(value))).strip()[:s.most]
             if s.key == "user_name" and not value:
-                raise Refused("He has to call you something.")
+                raise Refused("I need a name for you. Type one here.")
         if s.clean:
             value = s.clean(self, value)
         if s.check:
@@ -633,30 +635,31 @@ class Settings:
             s = self.find(key)
             if s is None:
                 return {"ok": False, "why": "There is no such setting."}
-            try:
-                value = self._checked(s, value)
-                if s.kept:
-                    s.kept(self, value)
-                    self.changed()
-                    return {"ok": True, "waits": False}
-                was = self._in_file(s)
-                self._put(s.key, value)
+            with preferences(self, [s]):
                 try:
-                    if s.apply:
-                        s.apply(self, value)
-                    *into, last = s.key.split(".")
-                    more = {last: value}
-                    for part in reversed(into):
-                        more = {part: more}
-                    save_settings(more, self.cfg.folder)
-                except Exception:
-                    self._put(s.key, was)
-                    raise
-            except Refused as e:
-                return {"ok": False, "why": str(e)}
-            except (OSError, ValueError) as e:  # a settings.yaml that can't be read, or written
-                print(f"[settings] {e}")
-                return {"ok": False, "why": "That couldn't be saved." + ("" if s.kept else " Is settings.yaml open in another program?")}
+                    value = self._checked(s, value)
+                    if s.kept:
+                        s.kept(self, value)
+                        self.changed()
+                        return {"ok": True, "waits": False}
+                    was = self._in_file(s)
+                    self._put(s.key, value)
+                    try:
+                        if s.apply:
+                            s.apply(self, value)
+                        *into, last = s.key.split(".")
+                        more = {last: value}
+                        for part in reversed(into):
+                            more = {part: more}
+                        save_settings(more, self.cfg.folder)
+                    except Exception:
+                        self._put(s.key, was)
+                        raise
+                except Refused as e:
+                    return {"ok": False, "why": str(e)}
+                except (OSError, ValueError) as e:  # a settings.yaml that can't be read, or written
+                    why = failures.caught(e) if isinstance(e, OSError) else "I couldn't read settings.yaml. Check the last change to that file."
+                    return {"ok": False, "why": why}
         self.changed()
         return {"ok": True, "waits": s.apply is None and value != self.started[key]}
 
@@ -677,22 +680,23 @@ class Settings:
             rows = [s for s in p.settings if s.kind not in _BUTTONS and s.kept is None and self._there(s)] if p else []
             if not rows:
                 return {"ok": False, "why": "There is nothing to put back."}
-            try:
-                base = yaml.safe_load((self.cfg.folder / "config.yaml").read_text(encoding="utf-8")) or {}
-                mine, was = Settings.__new__(Settings), {s.key: self.value(s) for s in rows}
-                mine.cfg = copy.copy(self.cfg)
-                mine.cfg.raw = on_top({}, base)
-                drop_settings([s.key for s in rows], self.cfg.folder)
-                for s in rows:
-                    new = mine._in_file(s)
-                    self._put(s.key, new)
-                    if s.apply and new != was[s.key]:
-                        s.apply(self, new)
-            except Refused as e:
-                return {"ok": False, "why": str(e)}
-            except (OSError, ValueError, yaml.YAMLError) as e:
-                print(f"[settings] {e}")
-                return {"ok": False, "why": "They couldn't be put back. Is settings.yaml open in another program?"}
+            with preferences(self, rows):
+                try:
+                    base = yaml.safe_load((self.cfg.folder / "config.yaml").read_text(encoding="utf-8")) or {}
+                    mine, was = Settings.__new__(Settings), {s.key: self.value(s) for s in rows}
+                    mine.cfg = copy.copy(self.cfg)
+                    mine.cfg.raw = on_top({}, base)
+                    drop_settings([s.key for s in rows], self.cfg.folder)
+                    for s in rows:
+                        new = mine._in_file(s)
+                        self._put(s.key, new)
+                        if s.apply and new != was[s.key]:
+                            s.apply(self, new)
+                except Refused as e:
+                    return {"ok": False, "why": str(e)}
+                except (OSError, ValueError, yaml.YAMLError) as e:
+                    why = failures.caught(e) if isinstance(e, OSError) else "I couldn't read settings.yaml. Check the last change to that file."
+                    return {"ok": False, "why": why}
         self.changed()
         return {"ok": True}
 
@@ -752,7 +756,7 @@ class Settings:
 
     def _show(self, page: str) -> str:
         if not self.stage:
-            return f"My screen is off, {self.user}. My settings are in settings.yaml, in my folder."
+            return f"My screen is off, {self.user}. Open the settings file in my folder."
         self.stage.show_settings(page)
         return f"Here are my settings, {self.user}. Change them there, or tell me."
 

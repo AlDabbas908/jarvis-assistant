@@ -174,6 +174,33 @@ class MacScreen:
 
 
 class MacEyes(MacScreen):
+    @staticmethod
+    def colour_at_pointer(pc) -> tuple[int, int, int]:
+        """Quartz uses global points for both calls. Keep the fraction to select one pixel on a Retina screen."""
+        from math import floor
+
+        if not native.may_see():
+            raise ActionError(ask_to_allow("see the screen", "Screen Recording"))
+        q = native.quartz()
+        point = q.CGEventGetLocation(q.CGEventCreate(None))
+        x, y = floor(point.x), floor(point.y)
+        rect = q.CGRectMake(x, y, 1, 1)
+        shot = q.CGWindowListCreateImage(rect, q.kCGWindowListOptionOnScreenOnly, q.kCGNullWindowID, q.kCGWindowImageBestResolution)
+        if shot is None:
+            raise ActionError("I couldn't see the colour there.")
+        # Use this point's actual backing size, never the main screen's scale. No resizing or averaging.
+        w, h = q.CGImageGetWidth(shot), q.CGImageGetHeight(shot)
+        pixel = q.CGImageCreateWithImageInRect(shot, q.CGRectMake(int((point.x - x) * w), int((point.y - y) * h), 1, 1))
+        data = bytearray(4)
+        space = q.CGColorSpaceCreateWithName(q.kCGColorSpaceSRGB)
+        context = q.CGBitmapContextCreate(data, 1, 1, 8, 4, space, q.kCGImageAlphaPremultipliedLast | q.kCGBitmapByteOrder32Big)
+        if pixel is None or context is None:
+            raise ActionError("I couldn't read that colour.")
+        q.CGContextDrawImage(context, q.CGRectMake(0, 0, 1, 1), pixel)
+        if data[3] != 255:
+            raise ActionError("I couldn't see the colour there.")
+        return data[0], data[1], data[2]
+
     def front(self) -> tuple[str, str]:
         return self.front_window(), self.front_program()
 

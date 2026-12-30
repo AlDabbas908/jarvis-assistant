@@ -77,6 +77,27 @@ def about_screen(text: str) -> bool:
 class Eyes(WindowsScreen):
     """Sees the monitor the user is working on."""
 
+    @staticmethod
+    def colour_at_pointer(pc) -> tuple[int, int, int]:
+        """One GDI pixel. GetCursorPos and the desktop DC must use the same signed physical coordinates."""
+        import win32gui
+        from .actions.windows import Desktop
+
+        with Desktop(pc)._pixels() as before:
+            if not before:
+                raise ActionError("I couldn't check the screen scaling.")
+            x, y = win32gui.GetCursorPos()
+            dc = win32gui.GetDC(0)
+            if not dc:
+                raise ActionError("I couldn't see the screen.")
+            try:
+                value = win32gui.GetPixel(dc, x, y)
+            finally:
+                win32gui.ReleaseDC(0, dc)
+        if not 0 <= value <= 0xFFFFFF:  # CLR_INVALID, whether signed or unsigned
+            raise ActionError("I couldn't see the colour there.")
+        return value & 255, (value >> 8) & 255, value >> 16  # COLORREF is 0x00BBGGRR
+
     def front(self) -> tuple[str, str]:
         """Title and program of the window in front."""
         return self.front_window(), self.front_program()

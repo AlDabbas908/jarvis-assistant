@@ -233,7 +233,7 @@ def test_stop_and_how_is_it_going(tmp_path):
 
 
 @pytest.mark.parametrize("error, words", [(CodexError("x", "limit"), "reached its limit"), (CodexError("Old.doc can't be read: it is locked.", "unreadable"), "Old.doc can't be read: it is locked"),
-                                          (CodexError("x", "offline"), "no internet"), (ValueError("a bug"), "something went wrong")])
+                                          (CodexError("x", "offline"), "no internet"), (ValueError("a bug"), "I don't know why. I'll wait")])
 def test_why_it_failed_and_another_go(tmp_path, error, words):
     it, work, _ = make(tmp_path)
     work.fail = [error]

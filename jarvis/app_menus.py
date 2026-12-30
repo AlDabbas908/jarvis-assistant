@@ -237,6 +237,7 @@ class AppMenus:
         runner = self.brain.actions
         labels = unkept(". ".join(f"{n}, {' › '.join(i.path)}" for n, i in enumerate(matches, 1)))
         question = runner._ask("Which menu item do you mean?", lambda: _NONE, themselves=True)
+        runner.bind_message()
 
         def answer(words):
             if item := _choice(words, matches):
@@ -265,6 +266,7 @@ class AppMenus:
         if suggested or risky(item):
             # Only the fixed question reaches Pending, the trace, a change of mind or the planner.
             question = self.brain.actions._ask("Shall I press that exact menu item?", press, themselves=True)
+            self.brain.actions.bind_message()
             return f"I found “{label}”. {question}"
         return press()
 

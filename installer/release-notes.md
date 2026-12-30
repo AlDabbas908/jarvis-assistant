@@ -3,14 +3,23 @@ does it.
 
 ## New in this version
 
-- **Jobs go on when Claude's limit is hit:** long jobs and skills move over to ChatGPT, if you have both. You can also say "use ChatGPT for it". What only Claude can do waits for Claude.
-- **Long WhatsApp messages in answers:** he now goes by the whole message when he answers, looks something up or does a job. Some places used only the first part. If he couldn't get all of one, he says so.
+- **Off the record:** say "off the record", and he keeps nothing of what follows until you are back on. "Forget the last ten minutes" works too.
+- **Guest mode:** say "start guest mode" before a friend talks to him. They get his voice, the time, sums and music keys, and nothing of yours. It doesn't lock the computer.
+- **Undo several things:** "undo the last three" says what he can take back, waits for your yes, and stops where you changed something since.
+- **Why it failed:** ask "why didn't that work?" for the reason and what to try next. He also tells you when the internet is slow.
+- **PDFs:** "turn this PDF into Word" makes a copy you can edit, and "stamp this PDF" adds DRAFT, your name, a date or page numbers.
+- **Files:** "what do I have twice?" finds exact copies, and "compare these two folders" shows what is missing or newer.
+- **Letters and tables:** the same Word letter for everyone in a list, several spreadsheets put together, and a table tidied on a copy.
+- **Talks and studying:** your speech scrolls as you speak, and he makes speaker notes, word lists and timelines from your documents.
+- **Pictures:** a collage of your photos, a GIF from a video, and the name and code of the colour under your mouse.
+- **Shortcuts:** "what are the shortcuts here?" lists the keys for the app in front.
 
-+ **From 1.7.0, if you missed it:** black out private details, "show me first" before a job, a locked backup of what he knows, buttons on your phone, and moving your work to your other computer.
-+ **On a Mac since 1.7.0:** Apple Mail, editing in Word and Excel by voice, and the live wallpaper.
++ **Easier to talk to:** he understands far more loosely worded requests, finds Arabic names in any spelling, and "go back three questions" works.
++ **Steadier:** clock changes and flights, several things at once, small screens with large text, and a week without a restart.
++ **Fixed:** a mind map isn't shown half drawn any more, and repeated or mistyped settings are explained instead of stopping him.
 
-For jobs on ChatGPT he needs a recent Codex, OpenAI's own program. If yours is too old, he uses the one in the ChatGPT app or fetches one
-from OpenAI's page on npm once, about 160 MB, and leaves yours alone. Jobs on ChatGPT haven't been tried on a Mac yet. Tell him "report a
+These were tested on made-up files, chats and accounts. Fingerprint or face checks before guest mode ends, and the newest features with real
+Office, WhatsApp and phones, haven't been tried much yet. Look over a converted or stamped document before you send it. Tell him "report a
 problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.

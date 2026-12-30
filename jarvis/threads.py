@@ -213,7 +213,9 @@ class Threads:
         if named := m["x"]:
             found = pick(named, self.titles(jobs), loose=True)
             if not found:
-                part, named = t.partition(" ")[2] if verb == "skip" else part, ""  # "skip the part about the prices in Jordan"
+                if verb == "last":
+                    return None
+                part, named = t.partition(" ")[2], ""  # "skip the part about the prices in Jordan"
             else:
                 jobs = [jobs[i] for i in found]
         if verb == "skip" and not _PART.fullmatch(part):

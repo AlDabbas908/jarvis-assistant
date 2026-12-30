@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from .debate import _LEAD, _REQUEST, RESUME_SECONDS, Debate, _cell, _parse, _schema
+from .conversation import unkept
 from .lessons import FRAMES, Listener, louder
 from .personality import normalize
 from .umms import CATCHES
@@ -207,6 +208,10 @@ class Ear(Listener):
         return super()._words(sound)
 
 
+def word_count(said: str) -> int:
+    return len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", said))
+
+
 def measure(ear: Ear, all_of_it: bool = True) -> dict:
     """Everything that is counted: {"seconds", "from", "words", "pace", "umms" (None: not known), "pauses", "crutches"}.
     all_of_it: False while some of the sound isn't words yet. The time is known then, but not the pace or the umms."""
@@ -222,7 +227,7 @@ def measure(ear: Ear, all_of_it: bool = True) -> dict:
     gaps = np.diff(talking)
     pauses = [(float((talking[i] - first) / FRAMES), float(g / FRAMES)) for i, g in enumerate(gaps) if g / FRAMES >= PAUSE]
     said = script(ear, stamps=False)
-    words = len(re.findall(r"[^\W_]+(?:['’][^\W_]+)*", said))
+    words = word_count(said)
     low = " ".join(re.findall(r"[\w']+", said.lower().replace("’", "'")))
     crutches = {c: n for c in CRUTCHES if (n := len(re.findall(rf"\b{c}\b", low))) >= 3 and n >= seconds / 60}
     umms = None if ear.missed_umms or not all_of_it else sorted(u - first / FRAMES for u in ear.umms if first - 6 <= u * FRAMES <= last + 6)
@@ -264,6 +269,11 @@ class Questions(Debate):
 
     def not_a_command(self, text: str) -> bool:
         return self.on and (super().not_a_command(text) or bool(_ENOUGH.fullmatch(_plain(text))))
+
+    def is_job(self, text: str) -> bool:
+        from .making.speaker_notes import asked
+
+        return super().is_job(text) or bool(self.on and not self.aside and asked(text))
 
     def is_point(self, text: str) -> bool:
         """An answer, unless it is plainly something to be done."""
@@ -422,6 +432,11 @@ class Coach:
 
     def _lately(self) -> bool:
         return bool(self.talk) and not self.on and time.time() - max(self._done_at, self._over_at) < FRESH
+
+    def for_notes(self):
+        """Only this rehearsal, while fresh. The queue can remember its date, never its words."""
+        if self._lately() and self.talk.get("wording"):
+            return self.talk["at"], self.talk["minutes"], self.talk["wording"]
 
     def _again(self, text: str) -> bool:
         """ "Run my talk again". "Do it again" is that too, but only right after he spoke of the talk: later it is about something else."""
@@ -583,6 +598,8 @@ class Coach:
             self._ear, self._done_at, self._just_now = ear, time.time(), told
 
     def close(self):
+        if self.talk:
+            self.talk.pop("wording", None)
         ear = self._leave()
         if ear:
             ear.end(1e9)
@@ -635,6 +652,8 @@ class Coach:
         before = self._before()
         self._keep(got)
         numbers, talk = self.numbers(got, before), script(ear)
+        if whole:
+            self.talk["wording"] = unkept(script(ear, stamps=False)[:60_000])
         if not whole:
             numbers += " I'm still catching up with your words, so the rest is on the first part only."
         try:
@@ -762,6 +781,8 @@ What a computer heard of it is between the <talk> tags, with the minutes and sec
 
     def forget(self, ids=None):
         """ids: the times of those to forget, or None for all."""
+        if self.talk and (ids is None or self.talk["at"] in ids):
+            self.talk.pop("wording", None)
         self.record = [r for r in self.record if ids is not None and r["at"] not in ids]
         self._save()
 

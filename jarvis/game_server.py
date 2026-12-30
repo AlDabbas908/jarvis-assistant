@@ -35,6 +35,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .alerts import _and
@@ -127,6 +128,14 @@ def understand(text: str) -> Asked | None:
             return None
         return Asked(kind, them, got.get("v") or "")
     return None
+
+
+def _world_problem(error):
+    if isinstance(error, zipfile.BadZipFile):
+        return "That copy is damaged. Choose another copy."
+    if isinstance(error, Trouble):
+        return failures.advised(str(error), failures.recognise(str(error), failed=True))
+    return failures.caught(error)
 
 
 def spoken_name(said: str) -> str:
@@ -505,7 +514,7 @@ class GameServer:
                 self.keeper = self.launch({"what": "host", "folder": str(self.folder.resolve()), "java": str(java.resolve()), "jar": str(jar.resolve()), "version": v.id, "port": port, "memory": memory(),
                                            "guests": self._keys(), "empty": self.empty * 60}, self._heard, kit or self._kit_there())
         except Exception as e:  # whatever it was, it must not stay half begun
-            why = str(e) if isinstance(e, Trouble) else "I couldn't write its files" if isinstance(e, OSError) else "Something in Mojang's files wasn't as I know it"
+            why = str(e) if isinstance(e, Trouble) else failures.caught(e) if isinstance(e, OSError) else "Something in Mojang's files wasn't as I know it"
             print(f"(the game server: {e.__class__.__name__} while getting it ready)")
             asked = self._asked_stop
             for do in self._is_down():
@@ -758,7 +767,7 @@ class GameServer:
                 if not self.state:
                     return put()
             except (Trouble, OSError, zipfile.BadZipFile) as e:
-                raise ActionError(f"That didn't work, {self.user}, so the world is as it was. {e}") from e
+                raise ActionError(f"The world is as it was, {self.user}. {_world_problem(e)}") from e
             self.shut(after=lambda: self._put_later(put))
             return f"I'm shutting the server first, {self.user}. I'll tell you when the world is back."
         return self.runner._ask(f"Shall I put the Minecraft world back to how it was {say_when(at, now)}? What was built since then goes, but I'll keep a copy of it.", go, about="Putting back a copy of the Minecraft world")
@@ -767,7 +776,7 @@ class GameServer:
         try:
             return put()
         except (Trouble, OSError, zipfile.BadZipFile) as e:
-            return f"I couldn't put the Minecraft world back, {self.user}, so it is as it was. {e}"
+            return f"I couldn't put the Minecraft world back, {self.user}, so it is as it was. {_world_problem(e)}"
 
     def _update(self, w: Asked) -> str:
         if not self.version or not self.files.has_world():
@@ -785,7 +794,7 @@ class GameServer:
                     with self._still():
                         self.files.back_up(self.version)
                 except (Trouble, OSError) as e:
-                    return f"I couldn't copy the Minecraft world first, {self.user}, so I've updated nothing. {e}"
+                    return f"I couldn't copy the Minecraft world first, {self.user}, so I've updated nothing. {_world_problem(e)}"
                 return self._begin(Asked("host", text=v.id))
             if not self.state:
                 return on()

@@ -11,12 +11,14 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from .. import file_io
 from ..codex_backend import CodexError
 from ..file_work import CantDo, publish
 from ..wordfile import MAX_BYTES, copy_with, word_part
 from . import document, sources
 from .common import clean, look
 from .write import Stopped, _all, _Job, _object, _S, _Stop, free
+
 
 _WORDS = _object(words=_all(_object(id={"type": "integer"}, text=_S)))
 _PAGE = _object(body=_S, incomplete={"type": "boolean"})
@@ -53,7 +55,7 @@ def translate(path: Path, language: str, writer, export=None, progress=lambda wh
         if stop.on:
             raise Stopped
         # Finish and verify a local snapshot before any model call.
-        mark = source_stamp(path)
+        mark = source_stamp(file_io.ready(path))
         if not mark or (expected is not None and mark != expected):
             raise CodexError("The selected file changed or isn't safe to read", "unreadable")
         snapshot = job.scratch / ("source" + path.suffix.lower())

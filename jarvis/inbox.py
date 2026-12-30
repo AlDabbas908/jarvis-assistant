@@ -23,10 +23,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
+from . import failures
 from .actions.outlook import NO_REPLY
 from .actions.pc import ActionError
 from .actions.runner import _WHOLE, Action, confirm_reply, normalize, plain, quick_actions, revises
 from .actions.yes_no import half_heard
+from . import model_answers
 from .codex_backend import CodexError
 from .conversation import cut, unkept
 from .last_moment import Leaving
@@ -192,8 +194,11 @@ class Inbox:
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
             got = self.ask(f"{self.runner.taste.about()}{prompt}", schema)
-            got = json.loads(got[got.index("{"):got.rindex("}") + 1])
-            return got if isinstance(got, dict) else None
+            # _piles checks individual candidates against the actual emails.
+            if schema is SORTED:
+                bucket = {"anyOf": [{"type": "array"}, {"type": "null"}]}
+                schema = {**SORTED, "properties": dict.fromkeys(SORTED["properties"], bucket)}
+            return model_answers.read(got, schema)
         except (CodexError, ActionError, ValueError, TypeError) as e:  # TypeError: there is no model
             print(f"[inbox] no answer: {e.__class__.__name__}")
             return None
@@ -457,7 +462,7 @@ class Inbox:
                 came.append(self._carry_out(card, group))
             except Exception as e:
                 print(f"[inbox] {e.__class__.__name__}: {e}")
-                came.append("Something went wrong with your inbox. Look in Sent Items before you send any of those replies again.")
+                came.append(failures.caught(e, "email_send"))
             finally:
                 self.busy = False
                 done.set()

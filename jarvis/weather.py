@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
+from . import slow_internet
 from .weather_advice import advise
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -45,8 +46,7 @@ def _get_json(url: str, params: dict | None = None, timeout: float = 8) -> dict:
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    return json.loads(slow_internet.fetch(req, timeout, 8_000_000))
 
 
 def _best(hits: list[dict], city: str, near: str) -> dict:

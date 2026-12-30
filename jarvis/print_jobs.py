@@ -1,6 +1,7 @@
 """A request to put one document on paper. Only the user's words go through asked(), never a plan or a page."""
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import sys
@@ -11,7 +12,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import printing
+from .request_words import after_preface
+from . import file_io, printing
 from .conversation import unkept
 from .file_work import PICTURES, SHEETS, SLIDES, WORD, CantDo
 from .print_pages import KINDS, TEXT, prepare
@@ -53,11 +55,12 @@ class Request:
 
 def asked(text: str) -> Request | None:
     from .actions.runner import plain
+    from .halfway import changed_mind
     from .paper import asked as newspaper
 
     if not re.search(r"\bprint\b", text, re.I):
         return None
-    t = plain(text)
+    t = plain(after_preface(text))
     start = re.match(r"print(?: out| off)? +", t, re.I)
     if not start or newspaper(text) or re.search(r"\b(?:3[ -]?d print|on my 3[ -]?d printer)\b", t, re.I):
         return None
@@ -70,6 +73,8 @@ def asked(text: str) -> Request | None:
     quoted = re.match(r'["“](.*)["”](?: |,|$)', t)
     if quoted:
         t = "NAME " + t[quoted.end():]
+    if changed_mind("print " + t):
+        return None
     choices = {}
     # A model name can include "Color" or "Duplex". Treat bare option words in a
     # destination as part of it, up to the next comma or explicit "in colour".
@@ -214,8 +219,8 @@ class PrintJobs:
                 return do()
             except CantDo as e:
                 return unkept(str(e).rstrip(".") + ".")
-            except Exception:
-                return "I couldn't check the document or printer. Nothing was submitted."
+            except Exception as e:
+                return file_io.message(e, "I couldn't check the document or printer. Nothing was submitted.")
             finally:
                 self.lock.release()
         return run
@@ -299,6 +304,8 @@ class PrintJobs:
         self.queue.check(p, req)
         if self._unsaved(path):
             return "There are unsaved changes. Save the file first so I print the right version."
+        if path:
+            file_io.ready(path)
         doc = self.prepare(req, path, web=web)
         name, sheets = p["name"], req.sheets(doc.pages)
         size = f"{sheets} sheet{'s' if sheets != 1 else ''}, {req.copies} {'copies' if req.copies != 1 else 'copy'}"
@@ -318,8 +325,8 @@ class PrintJobs:
         def send():
             return self._submit(req, doc, p, label)
 
-        if risks:
-            question = self._ask("Shall I print it?", self._once(send))
+        if risks or isinstance(self.queue, (MacQueue, WindowsQueue)):
+            question = self._ask("I can't undo printed pages. Shall I print it?", self._once(send))
             return " ".join([label, *risks, question])
         return send()
 
@@ -366,6 +373,10 @@ class PrintJobs:
             if type(number) is not int or number < 1:
                 return _UNSURE
         self.last = Receipt(name, number, title)
+        self.brain.deeds.did("sent a document to the printer",
+                             {"do": "print_queue", "title": title, "number": number,
+                              "device": hashlib.sha256(name.encode()).hexdigest()},
+                             why="I can't undo printed pages", tag=title)
         self.last_reply = f"The queue accepted it on {label}"
         if not doc.unchanged():
             self.last_reply += " The original changed while I was printing. The queue has the earlier copy."
@@ -393,6 +404,27 @@ class PrintJobs:
             self.last_reply = f"Your print job is {reason or 'still waiting in the queue'}. Say 'cancel that' to stop it."
             self.announce(self.last_reply)
 
+    def undo(self, how):
+        """A later print or restart must not redirect a cancellation. The OS queue
+        checks the random title as well as the job number before cancelling."""
+        from .actions.pc import ActionError
+
+        if not self._here() or not self.brain.at_unlocked_computer():
+            raise ActionError(_HERE_ONLY)
+        if not re.fullmatch("Jarvis-[0-9a-f]{24}", how["title"]) or type(how["number"]) is not int or how["number"] <= 0:
+            raise ActionError("That isn't my print receipt.")
+        try:
+            name = next(p["name"] for p in self.queue.printers() if hashlib.sha256(p["name"].encode()).hexdigest() == how["device"])
+            receipt = Receipt(name, how["number"], how["title"])
+            cancelled = self._here() and self.queue.job(receipt, cancel=True)
+        except Exception:
+            raise ActionError("I couldn't verify that print job. Check the queue.") from None
+        if cancelled != "cancelled":
+            raise ActionError("My job is no longer in the queue. I can't undo printed pages.")
+        if self.last == receipt:
+            self.last = None
+        return "I cancelled my print job. Anything already printed stays on paper."
+
     def cancel(self, text):
         from .actions.runner import plain
 
@@ -410,6 +442,8 @@ class PrintJobs:
             return "I couldn't confirm cancellation. Check the print queue."
         if self.last == receipt:
             self.last = None
+        if cancelled == "cancelled":
+            self.brain.deeds.taken_back(tag=receipt.title)
         return "I cancelled my print job." if cancelled == "cancelled" else "My job is no longer in the queue. I left the others alone."
 
 

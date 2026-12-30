@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .. import failures
 from ..mac import IS_MAC
 from . import apps as names
 
@@ -233,4 +234,4 @@ def open_in(p: Profile, url: str = "") -> None:
     try:
         subprocess.Popen(args)
     except OSError as e:
-        raise ActionError(f"{p.browser.title()} wouldn't open: {e.strerror or e}.") from e
+        raise ActionError(f"{p.browser.title()} wouldn't open. {failures.caught(e)}") from e

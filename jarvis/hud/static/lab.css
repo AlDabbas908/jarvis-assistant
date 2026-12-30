@@ -26,7 +26,7 @@
 .lab-graph path { fill: none; stroke: var(--i); stroke-width: 2.5; stroke-linejoin: round; } .lab-graph .grid { stroke: var(--rule); stroke-width: 1; opacity: .6; } .lab-graph .zero { opacity: 1; stroke-width: 1.5; } .lab-graph .hair { stroke: var(--soft); stroke-width: 1; }
 .lab-graph .dashed { stroke-dasharray: 5 5; stroke-width: 2; } .lab-graph circle { fill: var(--i); stroke: var(--under); stroke-width: 2; }
 
-.lab-sizes, .lab-choices { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 26px; border-top: 1px solid var(--rule); padding-top: 6px !important; }
+.lab-sizes, .lab-choices { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 0 26px; border-top: 1px solid var(--rule); padding-top: 6px !important; }
 .lab-sizes li { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(78px, auto) 36px; align-items: center; min-height: 40px; font-size: 16px; } .lab-sizes span, .lab-choice > span { color: var(--soft); }
 .lab-sizes b { font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; } .lab-sizes button { height: 38px; font-size: 22px; line-height: 1; color: var(--soft); } .lab-sizes button:hover { color: var(--theme); }
 .lab-choices { display: flex; flex-wrap: wrap; gap: 8px 30px; } .lab-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 16px; } .lab-choice div { display: flex; flex-wrap: wrap; gap: 6px; }

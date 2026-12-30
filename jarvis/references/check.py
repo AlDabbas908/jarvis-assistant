@@ -18,8 +18,6 @@ from ..making import sources
 from ..personality import normalize
 from ..phone_files import private
 from ..selection import off_limits
-from .essay import ORDER, RIGHT, UNKNOWN, WRONG, Finding, local, parse, untangle
-from .lookup import Lookup, Paused, unavailable
 
 _KINDS = {".docx", ".pdf", ".txt", ".md"}
 _WHAT = r"(?:references?|citations?|quotes?|quotations?|sources?|bibliography|works cited)"
@@ -91,6 +89,8 @@ def _input(b, what):
 
 
 def _report(job):
+    from .essay import ORDER, RIGHT, WRONG
+
     essay = job["essay"]
     rows = sorted(essay.findings, key=lambda f: ORDER.index(f.result))
     counts = Counter(f.result for f in rows)
@@ -137,6 +137,9 @@ class Check(Background):
         super().close()
 
     def _do(self, job):
+        from .essay import UNKNOWN, Finding, local, parse, untangle
+        from .lookup import Lookup, Paused, unavailable
+
         try:
             if "essay" not in job:
                 path, text = job.pop("input")

@@ -22,6 +22,8 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .request_words import after_preface
 from . import the_rest, tricks
 from .actions.pc import ActionError
@@ -168,12 +170,8 @@ class Shown:
         try:
             for d in json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else []:
                 self.items.append(Task(**{k: v for k, v in d.items() if k in Task.__dataclass_fields__}))
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            print(f"(what I was shown couldn't be read: {e})")
-            try:  # it is the user's own work, so it is put aside, not written over
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True, ending=".unreadable")
 
     def _save(self):
         if self.path:
@@ -450,7 +448,7 @@ class Shown:
         except NotThis as e:
             raise ActionError(f"I can't put {task.name} in a file, {self.user}: {e}.") from None
         except OSError as e:
-            raise ActionError(f"I couldn't save it, {self.user}. {e.__class__.__name__}.") from None
+            raise ActionError(f"I couldn't save it, {self.user}. {failures.caught(e)}") from None
         return "ask" if asks else "data", said
 
     def take_in(self, trick, friend: str) -> str:

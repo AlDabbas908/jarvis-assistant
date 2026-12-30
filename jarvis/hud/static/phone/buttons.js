@@ -87,7 +87,7 @@ const phoneButtons = {
       if (got.status === 401) return pairing("This device was disconnected.");
       const data = await got.json();
       if (data.items) this.show(data);
-      if (!got.ok || !data.items) { note.textContent = data.error || "Couldn't save that change."; return false; }
+      if (!got.ok || !data.items) { note.textContent = data.error || "I couldn't save that change. Check your buttons before trying again."; return false; }
       note.textContent = "Saved. " + data.items.length + " of 8 buttons.";
       return true;
     } catch {

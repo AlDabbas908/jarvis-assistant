@@ -277,3 +277,11 @@ def test_200_page_work_can_be_stopped_even_inside_a_reader(brain, tmp_path, monk
     assert brain.command("Stop comparing") is None
     assert "stopped" in say(brain, "Stop comparing")
     assert killed.is_set() and closed.wait(1)
+
+
+def test_an_old_choice_cannot_decide_which_document_is_older(brain, tmp_path):
+    together.comparing(brain, tmp_path, *files(tmp_path))
+    early = together.queued_answer(brain, "first")
+    assert "older" in say(brain, "compare these two")
+    early()
+    assert brain.compare_documents.result is None

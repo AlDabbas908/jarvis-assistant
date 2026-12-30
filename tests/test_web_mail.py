@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from stand_ins.browser_clock import BrowserClock, TimedChrome
 
 from jarvis.actions.pc import ActionError
 from jarvis.mac.calendar import MacCalendar
@@ -17,8 +18,17 @@ CHROME = _chrome() or next((p for p in ["/opt/pw-browsers/chromium"] if Path(p).
 needs_chrome = pytest.mark.skipif(not CHROME, reason="needs Chrome")
 
 
+def mail_browser(tmp_path, monkeypatch):
+    clock = BrowserClock()
+    monkeypatch.setattr("jarvis.web_mail.time", clock)
+    monkeypatch.setattr("jarvis.gmail_web.time", clock)
+    folder = tmp_path / "chrome"
+    folder.mkdir()
+    return TimedChrome(folder, CHROME, clock, reuse=True)
+
+
 @pytest.fixture
-def mail(tmp_path):
+def mail(tmp_path, monkeypatch):
     pytest.importorskip("websocket")
     got = []
 
@@ -33,13 +43,14 @@ def mail(tmp_path):
 
         def log_message(self, *a): pass
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    folder = tmp_path / "chrome"
-    folder.mkdir()
-    w = WebMail(OwnChrome(folder, chrome=CHROME, flags=["--no-sandbox"]), site=f"http://127.0.0.1:{server.server_port}", load_seconds=15, send_seconds=5, settle=0.15)
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+    chrome = mail_browser(tmp_path, monkeypatch)
+    w = WebMail(chrome, sleep=chrome.clock.sleep, site=f"http://127.0.0.1:{server.server_port}", load_seconds=15, send_seconds=5, settle=0.15)
     w.sent = got
     yield w
+    chrome.let_go()
     server.shutdown()
+    server.server_close()
 
 
 @needs_chrome

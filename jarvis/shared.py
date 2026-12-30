@@ -32,6 +32,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from .request_words import after_preface
+from . import unreadable
 from .actions.runner import confirm_reply
 from .mac import IS_MAC
 from .personality import normalize
@@ -168,7 +170,7 @@ class NoteLines(Part):
 
     def read(self):
         try:
-            raw = self.it.path.read_text(encoding="utf-8")
+            raw = unreadable.plain(self.it.path)
         except FileNotFoundError:
             return {}
         except (OSError, UnicodeDecodeError):
@@ -223,16 +225,16 @@ class Once(Part):
 
     @staticmethod
     def key(r) -> str:
-        return _key(r.kind, r.due, r.what)
+        return _key(r.kind, r.instant or r.due, r.what)
 
     def read(self):
-        return {self.key(r): {"due": r.due, "kind": r.kind, "what": r.what, **({"restored": True} if r.restored else {})} for r in list(self.it.items) if r.kind in self.KINDS}
+        return {self.key(r): {"due": r.due, "kind": r.kind, "what": r.what, **({"instant": r.instant} if r.instant else {}), **({"restored": True} if r.restored else {})} for r in list(self.it.items) if r.kind in self.KINDS and not r.private}
 
     def write(self, changes):
         from .reminders import Reminder
 
-        new = [Reminder(str(v["due"]), str(v["kind"]), str(v["what"]), restored=v.get("restored") is True) for v in changes.values() if v and v["kind"] in self.KINDS]
-        self.it.take_in([r for r in new if r.at], lambda r: r.kind in self.KINDS and self.key(r) in changes)
+        new = [Reminder(str(v["due"]), str(v["kind"]), str(v["what"]), instant=str(v.get("instant", "")), restored=v.get("restored") is True) for v in changes.values() if v and v["kind"] in self.KINDS]
+        self.it.take_in([r for r in new if r.at], lambda r: not r.private and r.kind in self.KINDS and self.key(r) in changes)
 
 
 class Jobs(Part):
@@ -429,8 +431,8 @@ class Shared:
                 self.me = d["me"]
             self.link, self.records = d.get("link") or None, dict(d.get("records") or {})
             self._unsent = True  # he may have been closed before the last change was passed on
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            print(f"(shared memory: {self.path.name} couldn't be read, so it's off until you set it up again: {e})")
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True)
             self.link, self.records = None, {}
 
     def _save(self):
@@ -533,6 +535,15 @@ class Shared:
                 continue
             kept = self.records.setdefault(part.name, {})
             live = {k: r["v"] for k, r in kept.items() if r["v"] is not None}
+            if self._first and not deleted and part.name in ("facts", "reminders", "jobs") and getattr(part.it, "unreadable", False):
+                # Surviving rows (including a pause on learning) aren't a request to delete the rest on both PCs.
+                missing = {k: v for k, v in live.items() if k not in there}
+                if missing:
+                    if part.name == "jobs":
+                        # A damaged queue may have contained a pause. Don't restart actions from the other copy.
+                        missing = {k: v if v.get("kind") in ("reminder", "alarm") else dict(v, paused=True) for k, v in missing.items()}
+                    part.write(missing)
+                    continue
             if live and not there and not deleted and (self._first or part.name in ("notes", "my_notes") and not part.it.path.exists()):
                 part.write(live)  # a file that was lost isn't the user forgetting it all, on both computers
                 continue
@@ -734,14 +745,14 @@ class Shared:
     def handle(self, text: str) -> str | None:
         """What to say if `text` is about sharing his memory between computers, else None."""
         self.card = None
-        t = normalize(text.replace("’", "'"))
-        t = _bare(t)
+        t = _bare(normalize(text.replace("’", "'")))
         asked, self._open = self._open, None
         try:
             if asked and self.clock() < asked[0]:
                 said = self._answer(asked, text, t)
                 if said:
                     return said
+            t = _bare(after_preface(t))
             if _STOP.fullmatch(t):
                 return self._unlink() if self.link else f"I'm not sharing it with any computer, {self.user}."
             if _STATUS.fullmatch(t):

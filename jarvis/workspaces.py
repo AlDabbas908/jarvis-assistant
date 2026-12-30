@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .request_words import pattern
 from .actions import apps
 from .actions.pc import EXE_NAMES, ActionError, pick_window
 from .actions.runner import plain
@@ -162,28 +163,28 @@ def _screens_named(t: str) -> tuple[str, bool]:
     """ "to the Samsung TV" as "to the samsung screen", for the patterns above, and whether only a TV or a make was named."""
     room, called_screen = r"(?:(?:the|my|that|your) )?(?:(?:big|living room|bedroom) )?", r"(?: (?:screen|monitor|display))?"
     t = t.replace("sam sung", "samsung")
-    plainly = bool(re.search(rf"(?:{_TV}|{_BRANDS}) (?:screen|monitor|display)\b", t))
-    new = re.sub(rf"\b({_ON}) {room}({_BRANDS})(?: {_TV})?{called_screen}(?= |$)", r"\1 the \2 screen", t)
-    new = re.sub(rf"\b({_ON}) {room}{_TV}{called_screen}(?= |$)", r"\1 the tv screen", new)
+    plainly = bool(pattern(rf"(?:{_TV}|{_BRANDS}) (?:screen|monitor|display)\b").search(t))
+    new = pattern(rf"\b({_ON}) {room}({_BRANDS})(?: {_TV})?{called_screen}(?= |$)").sub(r"\1 the \2 screen", t)
+    new = pattern(rf"\b({_ON}) {room}{_TV}{called_screen}(?= |$)").sub(r"\1 the tv screen", new)
     return new, new != t and not plainly
 
 
 def _about_himself(t: str) -> str:
     """ "Go to my other screen", "show yourself on the TV" as "move yourself to ..."."""
-    m = re.fullmatch(rf"(?:{_MOVE}|show|display|open|switch|change|have|pop|swap|i want|i need|i'd like) {_OWN}(?P<to> {_ON} .+)", t) or \
-        re.fullmatch(rf"(?:move|go|jump|hop|come|appear|get)(?P<to> {_ON} {_SCREEN.format('s')})", t)
+    m = pattern(rf"(?:{_MOVE}|show|display|open|switch|change|have|pop|swap|i want|i need|i'd like) {_OWN}(?P<to> {_ON} .+)").fullmatch(t) or \
+        pattern(rf"(?:move|go|jump|hop|come|appear|get)(?P<to> {_ON} {_SCREEN.format('s')})").fullmatch(t)
     return f"move {OWN}{m['to']}" if m else t
 
 
 def _arrange(t: str) -> Want | None:
-    t, only_tv = _screens_named(re.sub(rf" (?:up|over|back|across|there) (?={_ON}\b)", " ", t))
+    t, only_tv = _screens_named(pattern(rf" (?:up|over|back|across|there) (?={_ON}\b)").sub(" ", t))
     t = _about_himself(t)
     if only_tv and re.match(rf"{_MOVE} (?:it|that|spotify|everything) ", t):
         return None  # "put it on the TV" is the sound, see sound.py
     if (m := BESIDE.fullmatch(t)):
         a, b = m["a"] or m["c"] or m["g"] or m["e"], m["b"] or m["d"] or m["h"] or m["f"]
         return Want("beside", screen=m["s"] or "", moves=[(_window_named(a), "", "left"), (_window_named(b), "", "right")])
-    m = re.fullmatch(rf"{_MOVE} (.+)", t)
+    m = pattern(rf"{_MOVE} (.+)").fullmatch(t)
     if m:
         moves = []
         for part in re.split(rf",? and (?:{_MOVE} )?(?=.+ {_ON} )", m[1]):

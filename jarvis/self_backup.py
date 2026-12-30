@@ -12,6 +12,7 @@ from pathlib import Path
 
 import yaml
 
+from .request_words import after_preface
 from . import backup_data as data, backup_restore as restore, locked_backup as disk, version_fs as fs
 from .actions.pc import ActionError
 from .actions.runner import Action, Plan, tidy
@@ -31,7 +32,7 @@ _KEEP = " Keep three Sunday copies and delete the oldest after the next one chec
 
 
 def understand(text, recent=False):
-    t = normalize(tidy(text))
+    t = normalize(tidy(after_preface(text)))
     if re.fullmatch(_BACK + r"(?: (?:to|on|onto|in) (?:my |a |the )?(?:usb(?: stick| drive)?|synced folder|folder))?", t):
         return "save"
     if re.fullmatch(r"(?:put yourself back|restore yourself) from (?:the |my |a |that )?back ?up|restore yourself", t):
@@ -80,7 +81,7 @@ class SelfBackup:
 
     def here(self):
         b = self.brain
-        if not b.actions or b.actions.last_moment.source not in ("", "voice", "typed"):
+        if getattr(getattr(b, "guest", None), "on", False) or not b.actions or b.actions.last_moment.source not in ("", "voice", "typed"):
             return False
         return not (b.perhaps_not_me or b.backups._elsewhere() or b.actions._locked()
                     or b.screen_share and b.screen_share.on or b.show_off and b.show_off.covered)

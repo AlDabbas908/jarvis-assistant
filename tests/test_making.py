@@ -654,7 +654,7 @@ def test_a_column_called_file_and_two_of_one_name(tmp_path):
     for n in "ab":
         (tmp_path / f"{n}.txt").write_text(f"bill {n} 5.00", encoding="utf-8")
     plan = {**PLAN, "kind": "sheet", "rows": "one for each file", "columns": [{"name": x, "kind": "text", "unit": "", "what": "it"} for x in ("File", "Total", "total")]}
-    about = {"title": "Bills", "about": "", "columns": [], "order": "", "down": False, "inputs": [], "summary": [], "chart": {"kind": "", "names": "", "values": [], "title": ""}, "group": {"by": "", "of": []}, "say": "", "missing": []}
+    about = {"title": "Bills", "about": "", "columns": [], "order": "", "down": False, "inputs": [], "summary": [], "chart": {"kind": "", "names": "", "values": [], "title": ""}, "group": {"by": "", "of": ""}, "say": "", "missing": []}
     m = Model(plan=plan, rows={"rows": [{"file": 1, "cells": ["a", "5"]}, {"file": 2, "cells": ["b", "5"]}], "doubts": []}, about=about)
     assert writer(tmp_path, m).make("Put these in a spreadsheet", "sheet", [tmp_path / "a.txt", tmp_path / "b.txt"])["files"]
 

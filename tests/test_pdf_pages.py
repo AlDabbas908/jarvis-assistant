@@ -263,3 +263,14 @@ def test_a_password_said_while_the_box_is_open_is_left_out():
         hands.pdf_box_until = was
     for said in ("what's the weather", "lock this pdf", "unlock the selected pdf", "take the password off this pdf"):
         assert safe_request(brain, said) == said
+
+
+def test_a_nameless_signature_still_needs_permission_to_make_a_copy(tmp_path):
+    src = booklet(tmp_path / "Contract.pdf")
+    writer = PdfWriter(clone_from=src)
+    value = writer._add_object(DictionaryObject({N("/Type"): N("/Sig"), N("/Contents"): T("example")}))
+    field = writer._add_object(DictionaryObject({N("/FT"): N("/Sig"), N("/V"): value}))
+    writer.root_object[N("/AcroForm")] = DictionaryObject({N("/Fields"): ArrayObject([field])})
+    writer.write(src)
+    assert pdf_pages.make(src, "first 2", False) == {"confirm_signature": True}
+    assert list(tmp_path.iterdir()) == [src]

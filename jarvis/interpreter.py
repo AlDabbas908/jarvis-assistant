@@ -513,6 +513,11 @@ class Speaker:
     def reply(self, text: str, spoken: str) -> tuple[str, str]:
         return self._tongue.reply(text, spoken)
 
+    def ready(self, text: str) -> str:
+        """Already in this language. Neither the caption nor the voice should ask a model."""
+        self._tongue._keep(text, text)
+        return text
+
     def _said(self, text: str) -> str:
         return Line(self._tongue.line(text), self._tongue)
 

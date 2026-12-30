@@ -12,6 +12,8 @@ import math
 import sys
 from pathlib import Path
 
+from . import file_io
+
 LONGEST = 600       # seconds of a clip he goes through: the end of it
 LOOKS = 8           # looks a second at how much is going on
 BARS = 160          # how finely that is drawn under the clip
@@ -212,9 +214,8 @@ def near(path: Path, folder: Path, moments: list[float], seconds: float, start: 
 def copy(path: Path, to: Path) -> dict:
     from .clip_video import _encode
 
-    part = to.with_suffix(".part.mp4")
-    _encode(path, part, 6_000_000, 1080)
-    part.replace(to)
+    with file_io.staged(to) as part:
+        _encode(file_io.ready(path), part, 6_000_000, 1080)
     return {}
 
 

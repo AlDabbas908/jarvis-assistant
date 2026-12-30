@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from . import unreadable
+
 ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = "settings.yaml"
 VALID_PREFER = {"chatgpt", "claude", "balanced"}
@@ -78,17 +80,98 @@ def on_top(base: dict, more: dict) -> dict:
     return out
 
 
+class _SettingsLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    def flatten_mapping(self, node):
+        # A section written twice counts as one, line by line. Taking only the second could lose an off switch in the first.
+        seen, pairs = {}, []
+        for key, value in node.value:
+            name = key.value if key.tag == "tag:yaml.org,2002:str" else None
+            if name in seen:
+                before = pairs[seen[name]][1]
+                if isinstance(before, yaml.MappingNode) and isinstance(value, yaml.MappingNode):
+                    if before is not value:
+                        before.value = before.value + value.value
+                    continue
+                blank = isinstance(value, yaml.ScalarNode) and value.value in ("", "~", "null")
+                off = isinstance(before, yaml.ScalarNode) and before.value.lower() in ("false", "no", "off")
+                if not (blank or off):  # said to be off anywhere, it is off
+                    pairs[seen[name]] = key, value
+                continue
+            if name is not None:
+                seen[name] = len(pairs)
+            pairs.append((key, value))
+        node.value = pairs
+        super().flatten_mapping(node)
+
+
+class _Wrong(ValueError):
+    """What is wrong in the file, in words that name the setting."""
+
+
+_SWITCH = {"yes": True, "true": True, "on": True, "1": True, "no": False, "false": False, "off": False, "0": False}
+
+
+def _mapping(path: Path) -> dict:
+    try:
+        got = yaml.load(path.read_text(encoding="utf-8"), Loader=_SettingsLoader)
+        if got is not None and not isinstance(got, dict):
+            raise ValueError
+        if path.name != SETTINGS and not (got or {}).get("routes"):
+            raise ValueError
+        # A section with nothing under it says nothing. Config.voice supplies an empty mapping.
+        for section in [k for k, v in (got or {}).items() if v is None and k != "voice"]:
+            del got[section]
+        if (got or {}).get("voice") is not None and not isinstance(got["voice"], dict):
+            raise _Wrong("voice needs its settings on the lines under it")
+        for section in ("routes", "router", "codex", "claude", "actions"):
+            if not isinstance((got or {}).get(section, {}), dict):
+                raise _Wrong(f"{section} needs its settings on the lines under it")
+        for spec in (got or {}).get("routes", {}).values():
+            if not isinstance(spec, dict) or not isinstance(spec.get("claude", {}), dict):
+                raise ValueError
+            if "sandbox" in spec and spec["sandbox"] not in VALID_SANDBOXES:
+                raise ValueError
+            if path.name != SETTINGS and "model" not in spec:
+                raise ValueError
+        for section, keys in (("phone", ("enabled", "alert_text", "remote", "places")),
+                              ("messages", ("enabled", "whatsapp", "discord", "read", "alerts")),
+                              ("memory", ("learn",)), ("projects", ("confirm",)),
+                              ("look_back", ("enabled",)), ("double_files", ("enabled",)),
+                              ("file_jobs", ("enabled", "pdf_to_word", "pdf_pages", "pdf_stamps", "gifs")),
+                              ("photo_collage", ("enabled",)), ("teleprompter", ("enabled",)),
+                              ("what_colour", ("enabled",)), ("app_shortcuts", ("enabled", "look_up")),
+                              ("word_list", ("enabled",)), ("timeline", ("enabled",)), ("join_tables", ("enabled",)),
+                              ("clean_table", ("enabled",)),
+                              ("compare_folders", ("enabled",)), ("speed", ("retry_odd_answers",)),
+                              ("same_letter", ("enabled",)), ("making", ("enabled", "speaker_notes")),
+                              ("hands_free", ("enabled",)), ("busy_replies", ("enabled",)),
+                              ("sharing", ("enabled",)), ("my_voice", ("enabled",)), ("guard", ("enabled",))):
+            spec = (got or {}).get(section, {})
+            if not isinstance(spec, dict):
+                raise _Wrong(f"{section} needs its settings on the lines under it")
+            for k in keys:
+                if k in spec and type(spec[k]) is not bool:  # even the string "false" is true to a permission check
+                    if (word := str(spec[k]).strip().lower()) not in _SWITCH:
+                        raise _Wrong(f"{section}.{k} has to be true or false")
+                    spec[k] = _SWITCH[word]
+        excluded = (got or {}).get("double_files", {}).get("exclude", [])
+        if not isinstance(excluded, list) or not all(isinstance(p, str) and p.strip() for p in excluded):
+            raise _Wrong("double_files.exclude has to be a list of folders")  # a single string would be treated as one path per character
+        return got or {}
+    except (yaml.YAMLError, TypeError, ValueError, RecursionError) as e:
+        # A new empty settings file could silently re-enable permissions. Leave the original in place.
+        copy = unreadable.keep(path)
+        line = getattr(getattr(e, "problem_mark", None), "line", None)
+        where = f": {e}" if isinstance(e, _Wrong) else f". Look at line {line + 1}" if line is not None else ""
+        raise ValueError(f"I couldn't read {path.name}{where}. I've kept it as {copy.name}. Repair the original before starting me.") from None
+
+
 def read_settings(folder: Path = ROOT) -> dict:
     """The user's own settings.yaml. {} if there is none."""
     try:
-        got = yaml.safe_load((Path(folder) / SETTINGS).read_text(encoding="utf-8"))
+        return _mapping(Path(folder) / SETTINGS)
     except FileNotFoundError:
         return {}
-    except (yaml.YAMLError, UnicodeDecodeError) as e:
-        raise ValueError(f"{SETTINGS} can't be read: {e}") from e
-    if got is not None and not isinstance(got, dict):
-        raise ValueError(f"{SETTINGS} should hold settings like those in config.yaml.")
-    return got or {}
 
 
 def save_settings(more: dict, folder: Path = ROOT):
@@ -120,8 +203,7 @@ def _write_settings(settings: dict, folder: Path):
 
 def load_config(path: str | Path | None = None) -> Config:
     path = Path(path) if path else ROOT / "config.yaml"
-    with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+    raw = _mapping(path)
     raw = on_top(raw, read_settings(path.parent))
     # Inside he is always Jarvis; what the user calls him goes on at the doors (known_as.py).
     raw["known_as"], raw["assistant_name"] = str(raw.get("known_as") or raw.get("assistant_name") or "Jarvis"), "Jarvis"

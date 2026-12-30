@@ -23,7 +23,7 @@
 .centre .wall:not([hidden]) { display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 1.7vh, 28px); min-width: 0; min-height: 0; will-change: transform; font-size: clamp(15px, min(.94vw, 1.72vh), 40px); }
 .centre #wall-left { grid-area: 1 / 1 / 3 / 2; transform: perspective(110vw) rotateY(3.6deg); transform-origin: 100% 45%; }
 .centre #wall-right { grid-area: 1 / 3 / 3 / 4; transform: perspective(110vw) rotateY(-3.6deg); transform-origin: 0 45%; }
-.centre #wall-middle { grid-area: 2 / 2 / 3 / 3; max-height: 33vh; justify-content: flex-end; }
+.centre #wall-middle { grid-area: 2 / 2 / 3 / 3; max-height: 33vh; justify-content: safe flex-end; }
 .centre .scene:has(.caption :not(:empty)) #wall-middle { max-height: 25vh; }  /* or a long answer runs behind it */
 .council.centre #wall-middle { display: none; }  /* the three of them need the room */
 
@@ -49,7 +49,7 @@
 .tile b { font-weight: 600; } .tile time { font-variant-numeric: tabular-nums; }
 
 /* the day by the hour */
-.tile[data-tile="day"] > .body { display: flex; flex-direction: column; overflow: hidden; padding: .7em 0; }
+.tile[data-tile="day"] > .body { display: flex; flex-direction: column; container-type: size; padding: .7em 0; }
 .whole-day { color: var(--soft); margin-bottom: .8em; }
 .hours { position: relative; flex: 1; min-height: 0; }
 .hours .line { position: absolute; left: 0; right: 0; height: 0; font-style: normal; }
@@ -119,8 +119,8 @@ body[data-game] .tile *, body[data-game] .tile .bar i { animation: none !importa
 @media (prefers-reduced-motion: reduce) { .centre #wall-left, .centre #wall-right { transform: none; } .tile .bar.open i { animation: none; left: 35%; } .mails .new { animation: none; } }
 
 /* A monitor on its side: him at the top, the two sides under him. */
-@media (max-aspect-ratio: 1/1), (max-width: 1000px) {
-  .centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); padding-bottom: 72px; }
+@media (max-aspect-ratio: 1/1), (max-width: 1000px), (max-height: 650px) {
+  .centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(25vh, 1fr); overflow-y: auto; padding-bottom: 72px; }
   .centre .self, .centre .flanked .self { grid-area: 1 / 1 / 2 / 3; padding-top: 2vh; } .centre .core-spot, .centre .scene.showing .core-spot { width: min(40vw, 18vh); } .centre .scene:not(.showing) .state { margin-top: 5.5vh; } .centre .tile:not(.big) .curve, .centre .tile:not(.big) .curve-hours { display: none; }
   .centre #wall-middle, .centre .scene.showing .stage, .centre .scene.showing.flanked .stage { grid-area: 2 / 1 / 3 / 3; } .centre #wall-middle { max-height: 24vh; }
   .centre #wall-left { grid-area: 3 / 1 / 4 / 2; transform: none; } .centre #wall-right { grid-area: 3 / 2 / 4 / 3; transform: none; }
@@ -139,3 +139,41 @@ body[data-game] .tile *, body[data-game] .tile .bar i { animation: none !importa
   .centre #wall-middle:has(~ #wall-right:not([hidden])) { display: none; } .centre .wall:not([hidden]) { overflow: hidden auto; scrollbar-width: none; } .centre .tile:not(.slim) { flex-shrink: 0; }
 }
 @media (min-aspect-ratio: 1/1) and (max-width: 1500px) { .centre #wall-middle, .centre .scene.showing .stage { margin-bottom: 52px; } .centre .foot { top: auto; bottom: 12px; width: 32vw; background: var(--bg); } }
+
+/* A tall question must start at the top of the scroll area. With end alignment
+   its first buttons would be above the first scroll position. */
+.centre .scene.showing .stage, .centre .scene.showing.flanked .stage { align-content: safe end; overflow-y: auto; }
+.centre .wall:not([hidden]) { justify-content: safe center; overflow-y: auto; scrollbar-width: thin; overflow-wrap: anywhere; }
+.tile > header { flex-wrap: wrap; }
+.tile h2 { max-width: 100%; }
+.tile .x { min-width: 24px; min-height: 24px; flex-shrink: 0; }
+.tile:not(.slim) { min-height: 6em; }
+@media (max-width: 1000px), (max-height: 650px) {
+  body.centre { height: 100dvh; }
+  .centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { overflow-y: auto; grid-template-rows: max-content max-content minmax(45vh, 1fr); padding-bottom: 12px; }
+  .centre .self { overflow: visible; }
+  .centre .wall:not([hidden]) { justify-content: flex-start; }
+  .centre .foot { position: static; translate: none; margin: 6px auto; width: min(92vw, 620px); }
+  .centre .scene.showing .stage, .centre .scene.showing.flanked .stage { margin: 0; max-height: none; }
+}
+@media (max-width: 640px) {
+  .centre .scene, .centre .scene.showing, .centre .scene.showing.flanked { display: flex; flex-direction: column; }
+  .centre .scene > :is(.wall, .self, .stage) { flex-shrink: 0; }
+  .centre .scene.showing .stage { order: -1; }
+}
+
+.sky-now { flex-wrap: wrap; }
+.sky-now p { flex: 1 1 5em; }
+
+/* If the day is too short for a slot or too narrow for its time and title,
+   keep the clock above the same events and let the list scroll. */
+@container (max-width: 22em), (max-height: 14em) {
+  .hours { display: flex; flex-direction: column; gap: .5em; }
+  .hours .line { display: none; }
+  .hours .at, .hours .slot { position: relative; top: auto !important; flex: none; }
+  .hours .at { order: -1; height: 1.4em; }
+  .hours .at time { transform: none; }
+  .hours .at::after { top: .6em; }
+  .hours .slot { left: auto; width: 100%; height: auto !important; padding-block: .5em; grid-template-columns: minmax(0, 1fr); }
+  .hours .slot :is(b, p) { white-space: normal; }
+}

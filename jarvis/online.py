@@ -9,6 +9,7 @@ import http.client
 import queue
 import socket
 import threading
+import time
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -38,7 +39,8 @@ def reachable(seconds: float = 2.0) -> bool:
     for place in places:  # looking up a name can take far longer than it is given, so nobody waits for these to end
         threading.Thread(target=look, args=(place,), name="online", daemon=True).start()
     try:
-        return any(answers.get(timeout=seconds) for _ in places)
+        end = time.monotonic() + seconds
+        return any(answers.get(timeout=max(0, end - time.monotonic())) for _ in places)
     except queue.Empty:
         return False
 
@@ -53,13 +55,19 @@ def verified(seconds: float = 3.0) -> bool:
     Microsoft's has no certificate of its own name, so it is asked for without: a hotel's sign-in page still isn't those words."""
     if not reachable():
         return False
+    from jarvis import slow_internet
+
     opener = urllib.request.build_opener(_NoRedirect())
+
+    def matches(url, status, expected):
+        with opener.open(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=seconds) as r:
+            return r.status == status and r.geturl() == url and r.read(len(expected) + 1) == expected
+
     for url, status, expected in (("https://connectivitycheck.gstatic.com/generate_204", 204, b""),
                                   ("http://www.msftconnecttest.com/connecttest.txt", 200, b"Microsoft Connect Test")):
         try:
-            with opener.open(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=seconds) as r:
-                if r.status == status and r.geturl() == url and r.read(len(expected) + 1) == expected:
-                    return True
+            if slow_internet.lookup(lambda u=url, s=status, e=expected: matches(u, s, e), seconds, retry=False):
+                return True
         except (OSError, ValueError, http.client.HTTPException):
             pass
     return False

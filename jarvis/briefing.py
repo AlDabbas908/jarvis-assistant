@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import re
 import threading
+from contextvars import copy_context
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import corrections
+from . import clock as timing, corrections
 from .actions.runner import plain
 from .chats import brief
 from .mac import IS_MAC
@@ -45,7 +46,7 @@ BETWEEN = 4  # times as long between looks when none is likely, and Outlook is t
 START_OUTLOOK_EVERY = timedelta(hours=2)  # at most, if it's closed
 NO_EMAIL = "No new email."
 WRAP_UP = "wrap up"   # the "day" that asks for the night's version
-NIGHT, SMALL_HOURS = 19, 5  # "I'm going to bed" gets one between these; before 5 AM "tomorrow" is the day already begun
+NIGHT, SMALL_HOURS = 19, timing.SMALL_HOURS  # "I'm going to bed" gets one between these; before 5 AM "tomorrow" is the day already begun
 ONE_NIGHT = timedelta(hours=8)
 _WHERE = {"weather": "the weather", "lessons": "Toddle", "due": "Toddle", "tests": "Toddle", "whatsapp": "WhatsApp", "ia": "your IAs",
           "calendar": "your calendar" if IS_MAC else "Outlook", "email": "your email" if IS_MAC else "Outlook", "reminders": "your reminders"}
@@ -177,7 +178,7 @@ def _capital(text: str) -> str:
 
 class Briefing:
     def __init__(self, user: str = "sir", include=PARTS, good_morning: bool = True, weather=None, outlook=None,
-                 reminders=None, names=lambda: (), school=None, path: Path | None = None, now=datetime.now,
+                 reminders=None, names=lambda: (), school=None, path: Path | None = None, now=timing.now,
                  wait: float = WAIT_SECONDS, patience: float = PATIENCE):
         """school: a module like toddle.py (due_items, lessons, tests), already tied to the config.
         names: the people in the user's notes, whose emails matter most. path: remembers the last
@@ -209,7 +210,7 @@ class Briefing:
         day, now = asked_for(text), self.now()
         if day == "bed":  # the night's "good morning": one a night, and not for a nap
             late = now.hour >= NIGHT or now.hour < SMALL_HOURS
-            return WRAP_UP if self.good_morning and late and now - self._wrapped > ONE_NIGHT else None
+            return WRAP_UP if self.good_morning and late and (self._wrapped == datetime.min or timing.elapsed(now, self._wrapped) > ONE_NIGHT) else None
         if day != "morning":
             over = now.hour >= EVENING and day != "tomorrow" and _IN_SHORT.fullmatch(normalize(plain(text)))
             return None if over else day  # "sum up my day" in the evening is about the day that was
@@ -239,7 +240,7 @@ class Briefing:
         self.say when the rest is slow, so the two can differ. greet: start with "Good morning"."""
         now = self.now()
         wrap = day == WRAP_UP
-        ahead = now.hour >= SMALL_HOURS if wrap else day == "tomorrow" or (day != "today" and now.hour >= EVENING)
+        ahead = now.hour >= SMALL_HOURS if wrap or day == "tomorrow" else day != "today" and now.hour >= EVENING
         focus = now.date() + timedelta(days=1 if ahead else 0)
         parts = [(("calendar", "lessons"), self._next_day), (("due", "tests"), self._due_next), (("ia",), lambda got, *_: got.get("ia") or Section()),
                  (("reminders",), self._alarms)] if wrap else [
@@ -251,7 +252,7 @@ class Briefing:
         started = time.monotonic()
         self.began = None
         jobs = self._start(now, {name for names, _ in parts for name in names if not corrections.quiet(f"briefing {name}")})
-        since = midnight if day == "tomorrow" else now
+        since = midnight if day == "tomorrow" and ahead else now
         until, grace = started + self.wait, started + GRACE
         missing, old = {}, {}  # what couldn't be read, and what is from earlier for that reason
         said, ready, cards = [], [], {}
@@ -288,19 +289,19 @@ class Briefing:
                 if job is None:
                     continue
                 kept, at = self._kept.get(name, (None, None))
-                today = at is not None and at.date() == now.date()
-                recent = today and now - at <= timedelta(minutes=RECENT.get(name, 0))
+                today = at is not None and timing.local(at).date() == now.date()
+                recent = today and timing.elapsed(now, at) <= timedelta(minutes=RECENT.get(name, 0))
                 done = job["done"].is_set()
                 if done and "got" in job:
                     got[name] = job["got"]
                 elif recent and (clock >= grace if not done else not self.problems.get(name, "").startswith("NotSignedIn")):
                     got[name] = kept
-                elif done or cut or clock >= until or (today and now - at <= OLDEST and clock - quiet >= SETTLE):
+                elif done or cut or clock >= until or (today and timing.elapsed(now, at) <= OLDEST and clock - quiet >= SETTLE):
                     if not done:
                         late[name] = "late"
                     lost[name] = "late" if not done else self.problems.get(name, "late")
-                    if today and now - at <= OLDEST and not cut:
-                        got[name], earlier[name] = kept, at
+                    if today and timing.elapsed(now, at) <= OLDEST and not cut:
+                        got[name], earlier[name] = kept, timing.local(at)
                 else:
                     return None
             self.problems.update(late)
@@ -345,14 +346,17 @@ class Briefing:
             self.problems["missing"] = missing["missing"] = f"{e.__class__.__name__}: {e}"
         if wrap:
             if not missing and not cut and not facts:
-                add(Section("There's nothing waiting for you tomorrow."))
+                add(Section(f"There's nothing waiting for you {self._named(now, focus)[1]}."))
             if not cut and greet:
                 add(Section("Say good night when you're done with me."))
-            self.at = self._wrapped = now  # but the morning's is still to come, also when this was after midnight
+            self.at, self._wrapped = now, timing.fixed(now)
         else:
             if not missing and not cut and not facts and len(self.include) > 1:
                 add(Section("Nothing else needs you. Enjoy the quiet."))
-            self._done(now)
+            if day == "tomorrow" and not ahead:
+                self.at = now  # a bedtime preview leaves the morning greeting available
+            else:
+                self._done(now)
         whole = " ".join(said)
         title = f"{focus.strftime('%A')} {focus.day} {focus.strftime('%B')}"
         if not greet and not wrap:
@@ -396,7 +400,9 @@ class Briefing:
         """Remember what was read. School is as old as Toddle's own copy, not as this look at it."""
         at = getattr(self.school, "read_at", lambda: None)() if name in ("lessons", "due", "tests") else None
         if name not in ("reminders", "whatsapp", "ia") and value is not None:
-            self._kept[name] = (value, at or self.now())
+            if name == "calendar":
+                value = [timing.event_times(e, timing.fixed) for e in value]
+            self._kept[name] = (value, timing.fixed(at or self.now()))
 
     def _start(self, now: datetime, wanted: set[str]) -> dict:
         """Look everything wanted up at once, each on its own thread. School's three share one, as each may
@@ -416,7 +422,7 @@ class Briefing:
                 jobs[name]["done"].set()
         for g in groups:
             if g:
-                threading.Thread(target=look, args=(g,), daemon=True, name=f"briefing-{g[0][0]}").start()
+                threading.Thread(target=copy_context().run, args=(look, g), daemon=True, name=f"briefing-{g[0][0]}").start()
         return jobs
 
     def look(self, names, focus, wait: float) -> tuple[dict, dict]:
@@ -431,7 +437,7 @@ class Briefing:
                 value = job["got"]
             else:
                 value, at = self._kept.get(name, (None, None))
-                if at is None or at.date() != now.date() or now - at > OLDEST:
+                if at is None or timing.local(at).date() != now.date() or timing.elapsed(now, at) > OLDEST:
                     missing[name] = self.problems.get(name, "late")
                     continue
             try:
@@ -492,7 +498,7 @@ class Briefing:
             if source in ("reminders", "whatsapp", "ia") or now < self._next.get(source, datetime.min):
                 continue
             kept = self._kept.get(parts[0][0])
-            if not likely and kept and now - kept[1] < timedelta(minutes=READ_AGAIN[source] * BETWEEN):
+            if not likely and kept and timing.elapsed(now, kept[1]) < timedelta(minutes=READ_AGAIN[source] * BETWEEN):
                 continue
             if source == "outlook" and start:
                 self._next_start = now + START_OUTLOOK_EVERY
@@ -505,7 +511,7 @@ class Briefing:
                     wait = AFTER_FAILING
                     break
             at = self._kept["due"][1] if source == "school" and "due" in self._kept and wait != AFTER_FAILING else self.now()
-            self._next[source] = max(at + wait, now + timedelta(minutes=1))
+            self._next[source] = max(timing.local(at) + wait, now + timedelta(minutes=1))
             took[source] = round(time.monotonic() - began, 1)
         return took
 
@@ -526,6 +532,8 @@ class Briefing:
 
     # ---------- the parts ----------
     def _greeting(self, now, focus) -> str:
+        if now.hour < SMALL_HOURS:
+            return f"{part_of_day(now)}, {self.user}. It's {timing.named(focus)}."
         return f"{part_of_day(now)}, {self.user}. " + (f"Tomorrow is {focus.strftime('%A')}." if focus != now.date() else
                                                        f"It's {focus.strftime('%A')} the {_ordinal(focus.day)}.")
 
@@ -670,7 +678,7 @@ class Briefing:
 
     def _alarms(self, got, now, focus) -> Section:
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)
-        found = sorted((r for r in got.get("reminders") or [] if now < r.at < end), key=lambda r: r.at)
+        found = sorted((r for r in got.get("reminders") or [] if now.timestamp() < r.at.timestamp() < end.timestamp()), key=lambda r: r.at.timestamp())
         alarms = [_clock(r.at) for r in found if r.kind == "alarm" and r.at < end - timedelta(hours=12)]
         others = [f"{r.what} at {_clock(r.at)}" for r in found if r.kind == "reminder"]
         said = [f"I'm to remind you: {_some(others)}."] if others else []
@@ -718,7 +726,7 @@ class Briefing:
 
     def _reminders(self, got, now, focus) -> Section:
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)
-        found = [r for r in got.get("reminders") or [] if r.kind == "reminder" and now < r.at < end]
+        found = [r for r in got.get("reminders") or [] if r.kind == "reminder" and now.timestamp() < r.at.timestamp() < end.timestamp()]
         trip = self.trips.brief(focus) if self.trips and not corrections.quiet("briefing trips") and "reminders" in self.include else ""
         orders = self.orders.brief(focus) if self.orders and not corrections.quiet("briefing orders") and "reminders" in self.include else ""
         tracked = self.trackers.brief() if self.trackers and not corrections.quiet("briefing trackers") and "reminders" in self.include else ""
@@ -773,7 +781,8 @@ def _fit(name: str, value, now: datetime, focus, since: datetime):
         return value if not value.get("fetched") or time.time() - value["fetched"] < 3600 else None
     if name == "calendar":
         end = datetime(focus.year, focus.month, focus.day) + timedelta(days=1)
-        return corrections.without([e for e in value if e["start"] < end and e["end"] > since])
+        return corrections.without([timing.event_times(e, timing.local) for e in value
+                                    if e["start"].timestamp() < end.timestamp() and e["end"].timestamp() > since.timestamp()])
     if name == "lessons":
         return value.get(focus)
     if name == "due":

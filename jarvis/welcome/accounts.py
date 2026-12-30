@@ -16,6 +16,7 @@ import threading
 import time
 from pathlib import Path
 
+from .. import failures
 from .. import online
 from ..codex_backend import CodexError, find_codex
 
@@ -126,7 +127,7 @@ class Account:
             what(turn)
         except Exception as e:  # nothing here may end the setup
             print(f"[setup] {self.name}: {e.__class__.__name__}: {e}")
-            self._now(turn, "failed", f"That didn't work ({e.__class__.__name__}). Try again.")
+            self._now(turn, "failed", failures.caught(e))
 
     def _now(self, turn: int, state: str, note: str = "") -> bool:
         """Say how it stands, unless they have pressed something else since."""

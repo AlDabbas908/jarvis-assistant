@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from . import switching_ar
+from . import arabic_names, switching_ar
 from .arabic_ears import is_arabic
 from .arabic_voice import plain_time, time_in_words
 from .interpreter import Interpreter
@@ -37,9 +37,6 @@ MANNERS = {  # by who has the voice (cast.py)
 
 
 # ---------- what is said to him ----------
-_MARKS = re.compile("[\u0610-\u061a\u064b-\u065f\u0670\u0640]")
-_SAME = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ة": "ه", "ؤ": "و", "ئ": "ي", "گ": "ك", "ڤ": "ف",
-                       **{chr(0x660 + i): str(i) for i in range(10)}})
 _NAME = r"(?:جار?في?[سز]|جارڤ?ي?س|جرفس|جارفيز|jarvis)"
 _CALL = re.compile(rf"^(?:(?:هاي|هي|هيي|يا|مرحبا|hey|hi|ok|اوكي)\s+)*{_NAME}\b\s*", re.I)
 _POLITE = re.compile(r"^(?:(?:طيب|لو سمحت|لو سمحتي|من فضلك|بليز|please|بالله|معلش|يلا|اوكي|ok|بتقدر|ممكن|فيك|بدي منك|هلا|هلق|هسا) )+|"
@@ -48,7 +45,7 @@ _POLITE = re.compile(r"^(?:(?:طيب|لو سمحت|لو سمحتي|من فضلك
 
 def same(text: str) -> str:
     """Spelt one way, without marks."""
-    return " ".join(re.sub(r"[^\w\s]", " ", _MARKS.sub("", text).translate(_SAME).lower()).split())
+    return " ".join(re.sub(r"[^\w\s]", " ", arabic_names.spelling(text).lower()).split())
 
 
 def plain(text: str) -> str:
@@ -68,6 +65,11 @@ def _all(english: str, arabic: str) -> dict[str, str]:
 
 
 PHRASES = {
+    **_all("what went wrong", "ليش ما زبطت|ليش ما زبط|ليش ما اشتغل|شو اللي صار غلط|شو اللي غلط|لماذا لم ينجح ذلك|ما الذي حدث خطأ|ما الخطأ الذي حدث"),
+    **_all("Put مسودة on every page", "حط مسودة على كل صفحة|ضع مسودة على كل صفحة|اكتب مسودة على كل صفحة"),
+    **_all("Put my name on every page", "حط اسمي على كل صفحة|ضع اسمي على كل صفحة|اكتب اسمي على كل صفحة"),
+    **_all("Put today's date on every page in Arabic", "حط تاريخ اليوم على كل صفحة|ضع تاريخ اليوم على كل صفحة"),
+    **_all("Add Arabic page numbers to this PDF", "رقم صفحات ملف البي دي اف|حط أرقام الصفحات على ملف البي دي اف"),
     **_all("yes", "آه|اه|أيوه|ايوا|أيوة|اي|إي|نعم|أكيد|تمام|ماشي|ماشي الحال|موافق|اوكي|صح|طبعا|آه أكيد|آه تمام|اه ماشي|أيوه تمام|مزبوط|مظبوط"),
     **_all("yes, send it", "ابعث|ابعثها|ابعتها|ابعته|ابعثه|آه ابعثها|اه ابعتها|آه ابعث|يلا ابعثها|ارسل|أرسلها|أرسله|"
            "نعم ابعثها|نعم أرسلها|نعم أرسله|نعم ابعتها|أيوه ابعثها|أيوه ابعتها|ايوا ابعثها|ايوا ابعتها|أكيد ابعثها|ماشي ابعثها|تمام ابعثها|اوكي ابعثها|اوكي ابعتها"),
@@ -277,7 +279,12 @@ class Arabic(Interpreter):
         super().__init__(options, *a, **kw)
 
     def is_it(self, text: str) -> bool:
-        return is_arabic(text)
+        # The object of an English request can be an Arabic filename, name or reminder.
+        # Translating it would change the very words we need to look up.
+        return is_arabic(text) and not re.match(
+            r"(?:(?:hey |ok )?jarvis[,! ]+)?(?:(?:please|can you|could you|would you) )*"
+            r"(?:open|find|locate|search for|read|send|whats ?app|message|text|remind me|which file|what does|what did) ",
+            text.strip(), re.I)
 
     def quick(self, text: str) -> str | None:
         return quick(text)

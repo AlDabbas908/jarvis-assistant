@@ -35,6 +35,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextvars import ContextVar
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,6 +43,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from . import failures
+from . import unreadable
 from .request_words import after_preface
 from . import phone_buttons, phone_places
 from .holo_table import angle
@@ -49,13 +52,15 @@ from .hud import STATIC, TYPES, PageServer
 from .personality import normalize
 from . import phone_share
 from .phone_alerts import PhoneAlerts
-from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind, supports
+from .phone_button import FILE as SHORTCUT, OTHERS, SHOWN_FOR, PhoneButton, kind, supports
 from .phone_outbox import Answer, Outbox, page_reply, shown, valid_id
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
 from .phone_files import PhoneFiles
 from .phone_watch import FILE as WATCH_SHORTCUT, NAME as WATCH_NAME, Watch
 from .photo import MOST_PHOTOS, PhotoError
 from .voice_out import StreamingSpeaker
+
+_live_turn = ContextVar("phone_turn", default=None)
 
 PORT = 7788                      # on this computer only
 OUTSIDE = (7443, 7444, 7445)     # in the private network, the first that is free. Not one Funnel can make public (443, 8443, 10000)
@@ -144,7 +149,7 @@ class Tailscale:
     def _really(self, *args: str, timeout: float = 15) -> tuple[int, str]:
         exe = self.program()
         if not exe:
-            raise PhoneError("I need Tailscale on this computer for that. It's free, and keeps me private to you. The steps are on my display.",
+            raise PhoneError("I need Tailscale on this computer for that. Follow the steps on my display.",
                              "1. Get Tailscale from tailscale.com/download, on this computer and on your phone\n"
                              "2. Sign in to it with the same account on both\n3. Say “connect my phone” again", app="Tailscale")
         try:
@@ -187,7 +192,8 @@ class Tailscale:
         if s.get("BackendState") == "NeedsLogin":
             raise PhoneError("Tailscale is signed out on this computer. Open it and sign in with the account that's on your phone, then ask me again.")
         if s.get("BackendState") == "NeedsMachineAuth":
-            raise PhoneError("Tailscale is waiting for this computer to be approved. Whoever looks after your Tailscale account can do that at login.tailscale.com/admin/machines.")
+            raise PhoneError("Tailscale is waiting for this computer to be approved. Ask your account manager to approve it.",
+                             "Check this computer at https://login.tailscale.com/admin/machines")
         if s.get("BackendState") != "Running" or not name or "@" not in login:
             raise PhoneError("Tailscale is switched off or signed out on this computer. Turn it on, then ask me again.")
         return name, login
@@ -219,7 +225,7 @@ class Tailscale:
             if code or not there:
                 link = re.search(r"https://login\.tailscale\.com/\S+", out)
                 if link:
-                    raise PhoneError("Allow private access in Tailscale using the link on my display.", f"Allow private access at {link[0]}")
+                    raise PhoneError("Tailscale needs permission. Use the link on my display to allow private access.", f"Allow private access at {link[0]}")
                 raise PhoneError("Tailscale couldn't share my private page. Check Tailscale on this computer.")
         return port
 
@@ -239,7 +245,8 @@ class Tailscale:
             if at not in web and str(port) not in tcp and free is None:
                 free = port
         if free is None:
-            raise PhoneError("All my private Tailscale ports are in use. Ask whoever manages this computer to free one of ports 7443 to 7445.")
+            raise PhoneError("My private connections are all in use. Check whether Jarvis is already open.",
+                             "All private Tailscale ports from 7443 to 7445 are occupied.")
         return free, False
 
     def stop(self, port: int):
@@ -350,6 +357,7 @@ class Phone:
         self.sketches = None                  # a Sketches (sketch.py), for what they draw on the page. Set by main
         self.episodes = None                  # a Podcasts (podcast.py): what the page can play by itself. Set by main
         self.live_show = None                 # read-only presentation clock, set by Brain
+        self.guest = None  # only a previously paired mobile page may end a visit
         self.guard = None                     # a Guard (guard.py), for the photo of who touched the computer. Set by Brain
         self.needs = None                     # a Needs (needs.py): their day, for the cards on the page. Set by main
         self.remote = None                    # a Remote (phone_remote.py): this computer's mouse and keyboard, from the page. Set by Brain
@@ -358,6 +366,7 @@ class Phone:
         self.announce = lambda text: None
         self.did = lambda what, **how: None   # for the list of what he has done (deeds.py)
         self.log = None
+        self.record = None
         self.server: ThreadingHTTPServer | None = None
         self.host = self.login = ""
         self.port = 0
@@ -371,7 +380,6 @@ class Phone:
         self._lock = threading.RLock()
         self._turn = threading.Lock()
         self._waiting: dict[queue.Queue, str] = {}  # replies waiting for a turn, by the phone that asked
-        self.pause = time.sleep
         self._kept_up = False                # whether a thread sees to it that Tailscale passes the page on
         self._setting = threading.Lock()     # held while Tailscale is being told something
         self._now: queue.Queue | None = None  # where this moment's events go
@@ -401,14 +409,33 @@ class Phone:
     def _load(self):
         try:
             d = json.loads(self.file.read_text(encoding="utf-8"))
-            self.host, self.login, self.port = str(d["host"]), str(d["login"]), int(d["port"])
-            self.phones = [p for p in d["phones"] if isinstance(p, dict) and re.fullmatch(r"[0-9a-f]{64}", str(p.get("key")))]
-            self.alerts.load(d.get("alerts") or {})
+            phones, alerts = d["phones"], d.get("alerts", {})
+            if not isinstance(phones, list) or not isinstance(d["host"], str) or not isinstance(d["login"], str) or type(d["port"]) is not int:
+                raise ValueError
+            if type(alerts.get("on", True)) is not bool or not isinstance(alerts.get("off", []), list):
+                raise ValueError
+            if not all(isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("key"), str)
+                       and re.fullmatch(r"[0-9a-f]{64}", p["key"]) for p in phones):
+                raise ValueError
+            pages = {p["key"]: p["name"] for p in phones if "button" not in p}
+            if len({p["key"] for p in phones}) != len(phones):
+                raise ValueError
+            for p in phones:
+                # A broken shortcut must never turn into a page key, or a place key into a general shortcut.
+                flags = [k for k in OTHERS if k in p]
+                if flags and ("button" not in p or len(flags) != 1 or p[flags[0]] is not True):
+                    raise ValueError
+                if "button" in p and pages.get(p["button"]) != p["name"]:
+                    raise ValueError
+            self.alerts.load(alerts)
+            self.host, self.login, self.port = d["host"], d["login"], d["port"]
+            self.phones = phones
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, TypeError, KeyError) as e:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
             self.phones = []
-            print(f"(phone: {self.file.name} couldn't be read, so no phone is let in: {e})")
+            unreadable.keep(self.file, move=True)
+            print("I couldn't read the phone settings, so no phone is let in. Set up your phone again here.")
 
     def _save(self):
         phone_places.save_private(self.file, {"host": self.host, "login": self.login, "port": self.port,
@@ -430,9 +457,9 @@ class Phone:
                     "Keep the page open for photos and recordings. If I asked a question, answer it live.")
         if re.fullmatch(r"(?:(?:please|can you|could you|would you) )*(?:how does (?:my |the )?phone out ?box work|"
                         r"(?:what(?:'s| is)|explain|tell me about) (?:my |the )?phone out ?box|"
-                        r"(?:my |the )?phone out ?box how does (?:it|that) work)(?: please)?", after_preface(t)):
-            return ("Open my paired page once online. When the computer is off, type there. It waits on that phone until I'm back. "
-                    "Tap Cancel to drop it. I ask again for actions and after ten minutes.")
+                        r"(?:my |the )?phone out ?box how does (?:it|that) work)(?: again)?(?: please)?", after_preface(t)):
+            return ("Open my paired page once online. When the computer is off, type there. It waits on that phone until I'm back, "
+                    "unless we were off the record. Tap Cancel to drop it. I ask again for actions and after ten minutes.")
         if _DISCONNECT.fullmatch(t):
             return self.disconnect("" if meant(t) == "phone" and re.search(r"\b(?:all|every)\b", t) else meant(t))
         if _STATUS.fullmatch(t):
@@ -563,10 +590,16 @@ class Phone:
         return f"Yes, {self.user}, {_listed([*mine, *(p for p in phones if p not in mine)])}. Nobody else can reach me.{' ' + unseen if unseen else ''}"
 
     # ---------- being let in ----------
+    def pause_pairing(self):
+        with self._lock:
+            self._codes.clear()
+
     def new_code(self, again: str = "") -> str:
         """again: the fingerprint of a phone that is in already, whose home screen app counts as another browser. Each has one code at a time."""
         code = "".join(secrets.choice(ALPHABET) for _ in range(10))
         with self._lock:
+            if self.guest and self.guest.on:
+                return ""
             self._codes = {k: v for k, v in self._codes.items() if v[0] > self.clock() and v[1] != again}
             self._codes[_print_of(code)] = self.clock() + CODE_SECONDS, again
             self._tries = 0 if not again else self._tries
@@ -576,6 +609,8 @@ class Phone:
         """A key for the phone that has this code, or None."""
         mark = _print_of(re.sub(r"[^A-Z0-9]", "", str(code).upper()))
         with self._lock:
+            if self.guest and self.guest.on:
+                return None
             known = next((k for k in self._codes if hmac.compare_digest(k, mark)), None)
             until, again = self._codes.pop(known) if known else (0.0, "")
             if until <= self.clock():
@@ -640,6 +675,8 @@ class Phone:
         """What an open page asks for all the time: answered as soon as he has moved, something new was said or a party began or ended, or after NEAR seconds.
         party: the number of the last one that page was told of."""
         mark, until = _print_of(key), time.monotonic() + NEAR
+        status = lambda: (self.record.on, self.record.revision) if self.record else (False, 0)
+        before = status()
         tell = lambda: self.follow.seen_from(mark) if self.follow else {"n": n, "where": ""}
         house = lambda: self.house.for_page() if self.house else {"id": 0, "on": False}
         with self._stirred:
@@ -648,7 +685,9 @@ class Phone:
         try:
             while True:
                 stirs, now, said, left = self._stirs, tell(), self._n, until - time.monotonic()
-                if now["n"] != n or said != after or party not in (None, house()["id"]) or left <= 0 or self.server is None or mark in self._shut or not self.knows(key):
+                if self.guest and self.guest.on:
+                    return {}
+                if before != status() or now["n"] != n or said != after or party not in (None, house()["id"]) or left <= 0 or self.server is None or mark in self._shut or not self.knows(key):
                     break
                 with self._stirred:  # not held for the rest: he may be moving meanwhile
                     self._stirred.wait_for(lambda: self._stirs != stirs, min(left, 5.0))
@@ -657,6 +696,8 @@ class Phone:
             on = house()
             if on["on"]:
                 self.house.joined(mark)
+            if self.record:
+                now = {**now, "off_record": self.record.on, "forgot": self.record.revision}
             return {**now, "said": said, "party": on}
         finally:
             with self._stirred:
@@ -665,12 +706,14 @@ class Phone:
 
     def _to_show(self, card: dict | None, *, fresh=False) -> dict | None:
         """What a phone is given of something on the display."""
+        if getattr(self, "guest", None) and self.guest.on:
+            return None
         # A scan needs a preview before the phone user can approve saving it.
         # Never pass it along to a page following the display later.
         if card and card.get("private") and "about" in card and not (fresh and card.get("kind") == "scanned"):
             return None
         if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing", "went_wrong", "reusable_texts", "black_out") or card.get("key") in (
-                "phone", "remote", "compare_documents", "recording_notes", "video-captions", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
+                "phone", "remote", "compare_documents", "compare_folders", "recording_notes", "video-captions", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
             return {k: card[k] for k in ("title", "text", "key", "scene", "steps", "at")}
@@ -681,12 +724,13 @@ class Phone:
         """Until when what happened on this computer was a phone's doing."""
         return self.clock() if self._turn.locked() else self.used_at
 
-    def knows(self, key: str, button: bool = False, *, place: bool = False) -> bool:
-        """Page, interactive shortcuts and places have disjoint keys."""
+    def knows(self, key: str, button: bool = False, *, place: bool = False, visiting: bool = False) -> bool:
+        """Page, interactive shortcuts and places have disjoint keys. visiting: whether it is one of the user's, though guest mode keeps it out for now."""
         mark = _print_of(key)
         with self._lock:
             return any([hmac.compare_digest(p["key"], mark) and bool(p.get("button")) == (button or place)
-                        and bool(p.get("place")) == place for p in self.phones])
+                        and bool(p.get("place")) == place and (visiting or not self.guest or not self.guest.on or
+                        not (button or place) and p.get("name") in ("phone", "iPhone", "iPad", "tablet")) for p in self.phones])
 
     def from_user(self, headers) -> bool:
         """Whether Tailscale says this comes from the user's own account, over the private network, to our own page."""
@@ -702,6 +746,9 @@ class Phone:
         """Everything that happens on the bus: what is said goes to a phone that is waiting, and is kept for one that asks later."""
         kind = {"heard": "you", "reply": "him", "error": "fault"}.get(event)
         now = self._now
+        # Room and quick-box replies still belong in their usual history, never in this turn's answer.
+        if (kind or event == "partial") and now is not _live_turn.get():
+            now = None
         if kind:
             with self._lock:
                 self._n += 1
@@ -744,12 +791,15 @@ class Phone:
         plays: it can play an episode by itself. playing: the one that was on when they spoke, and how far it was.
         sent_s: how long it took to get here.
         two: it was recorded while he interpreted between two people (between.py). wrist: it comes from their watch (phone_watch.py)."""
+        if self.guest and self.guest.on:
+            return
         out: queue.Queue = queue.Queue()
         with self._lock:
             self._waiting[out] = self._page(mark)
         self.speaker.interrupt()  # a new request cuts him off, as talking over him would
         if self.remote:
             self.remote.no_code()  # "what's on my screen?" mustn't give it away
+        was_private = bool(self.record and self.record.on)
         hung_up, came = threading.Event(), time.monotonic()
         number = self.photos.coming() if photos and self.photos and not sketch else 0
         if page and self._turn.locked():
@@ -786,10 +836,15 @@ class Phone:
                 self.speaker.page = page
                 self.speaker.new_turn(wanted and not (self.lessons and self.lessons.quiet()), ahead, driving, plays, two, wrist)
                 self.speaker.send, self._now = out.put, out
+                _live_turn.set(out)
                 self.speaker.gone = hung_up.is_set()
                 try:
-                    if not allowed() or self.live_show and self.live_show.on:  # disconnected or presenting while it waited
+                    if not allowed() or self.guest and (self.guest.on or came < self.guest.changed) or self.live_show and self.live_show.on:  # disconnected or presenting while it waited
                         return
+                    if was_private and not self.record.on:
+                        return out.put({"said": {"n": 0, "who": "fault", "text": "Back on the record. I left that request alone."}})
+                    if self.record and self.record.on and photos:
+                        return out.put({"said": {"n": 0, "who": "fault", "text": "I can't use photos off the record."}, "unopened": True})
                     if playing and self.episodes:
                         self.episodes.heard(*playing, on=True)
                     if sound is not None and page:
@@ -805,7 +860,9 @@ class Phone:
                             out.put({"doing": "Opening your sketch" if sketch else f"Looking at your photo{'s' * (len(photos) > 1)}"})
                         try:
                             self.sketches.take(photos[0]) if sketch else self.photos.take(*photos, live=live)
-                        except PhotoError:
+                        except PhotoError as error:
+                            if str(error) == "too large":
+                                return out.put({"said": {"n": 0, "who": "fault", "text": "That picture is too large. Choose a smaller copy."}, "unopened": True})
                             return out.put({"said": {"n": 0, "who": "fault", "text": "I couldn't open that sketch. Try again." if sketch else "I couldn't open that photo. Try another." if len(photos) == 1 else "I couldn't open one of those photos. Try them again."}, "unopened": True})
                     if self.photos:
                         self.photos.marks = []
@@ -828,7 +885,7 @@ class Phone:
                         phone_buttons.pressed.set(button)
                         phone_buttons.removing.set(remove)
                     self.answer(text, None if sound is None else np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768)
-                    if page and not (button or photos or remove or two) and allowed() and (suggest := self.buttons.suggest(text)):
+                    if page and not (button or photos or remove or two or was_private or self.record and self.record.on) and allowed() and (suggest := self.buttons.suggest(text)):
                         out.put({"suggest": suggest})
                     if plays and self.episodes and (its_own := self.episodes.go_on()):
                         out.put({"episode": its_own})
@@ -838,8 +895,9 @@ class Phone:
                     if card and card is not before and card.get("kind") != "board" and not (card.get("kind") == "model" and card.get("sketch")) and (new := self._to_show(card, fresh=True)):
                         out.put({"card": new})
                 except Exception as e:  # main has said what it could
-                    print(f"[error] phone: {e.__class__.__name__}: {e}")
-                    out.put({"said": {"n": 0, "who": "fault", "text": "Something went wrong on my side."}})
+                    if not (was_private or self.record and self.record.on):
+                        print(f"[error] phone: {e.__class__.__name__}: {e}")
+                    out.put({"said": {"n": 0, "who": "fault", "text": failures.caught(e)}})
                 finally:
                     for sent in (self.photos, self.sketches):
                         if sent:
@@ -898,6 +956,12 @@ class Phone:
             self._kept_up = True
         threading.Thread(target=self._see_to_it, args=(waits,), name="phone line kept up", daemon=True).start()
 
+    def pause(self, seconds):
+        # close() wakes the pages here too. Don't hold the phone and its brain
+        # until the next five-minute check after the line has gone away.
+        with self._stirred:
+            self._stirred.wait_for(lambda: self.server is None, seconds)
+
     def _see_to_it(self, waits):
         """Tailscale may not be up yet when the computer has just started, or be signed in to only hours later. And what it was told can
         be lost while it runs, when it is updated or set up afresh. So this goes on for as long as he does."""
@@ -952,6 +1016,8 @@ class Phone:
                 self.end_headers()
 
             def _json(self, data, code=200):
+                if not self._same_visit():
+                    code, data = 409, {"error": "visit changed"}
                 body = json.dumps(data).encode("utf-8")
                 self._head(code, "application/json", len(body))
                 self.wfile.write(body)
@@ -962,13 +1028,27 @@ class Phone:
                 kind, _, key = self.headers.get("Authorization", "").partition(" ")
                 return key.strip() if kind == "Bearer" else ""
 
+            def _kept_out(self, **kind) -> bool:
+                """One of the user's own, which has to wait until the visit is over. Told that it isn't connected, its page would forget its key."""
+                return bool(phone.guest and phone.guest.on and phone.knows(self._key(), visiting=True, **kind))
+
             def _known(self) -> bool:
-                return phone.knows(self._key())
+                return phone.knows(self._key()) and self._same_visit()
+
+            def _same_visit(self):
+                return not phone.guest or self.visit_change == phone.guest.changed
 
             def do_GET(self):
+                self.visit_change = phone.guest.changed if phone.guest else 0
                 at = urlsplit(self.path)
                 if not phone.from_user(self.headers):
                     return self._json({"error": "not for you"}, 403)
+                if phone.guest and phone.guest.on and at.path.startswith("/api/"):
+                    if not self._known():
+                        return self._json(*(({"error": "guest mode"}, 409) if self._kept_out() else ({"error": "not connected"}, 401)))
+                    if at.path == "/api/state":
+                        return self._json({"guest": phone.guest.visit, "busy": True, "said": [], "n": 0})
+                    return self._json({"error": "guest mode"}, 409)
                 if at.path == "/api/state":
                     if not self._known():
                         return self._json({"error": "not connected"}, 401)
@@ -991,7 +1071,10 @@ class Phone:
                     except ValueError:
                         return self._json({"error": "not understood"}, 400)
                     try:
-                        return self._json(phone.near(self._key(), n, after, party))
+                        state = phone.near(self._key(), n, after, party)
+                        if not self._known():  # may have become a guest while waiting
+                            return self._json({"error": "not connected"}, 401)
+                        return self._json(state)
                     except ConnectionError:  # it was put away meanwhile
                         return
                 if at.path == "/api/day":
@@ -1014,6 +1097,8 @@ class Phone:
                         return self._json(phone.scan.state())
                     if not (body := phone.scan.workshop.drawn(key)):
                         return self._json({"error": "not there"}, 404)
+                    if not self._known():
+                        return self._json({"error": "not connected"}, 401)
                     self._head(200, "application/json; charset=utf-8", len(body))
                     return self.wfile.write(body)
                 if at.path.startswith("/api/file/"):
@@ -1028,11 +1113,20 @@ class Phone:
                         return self._json({"error": "not there"}, 404)
                     with file.open("rb") as f:
                         self._head(200, "audio/mp4", os.fstat(f.fileno()).st_size)
-                        return shutil.copyfileobj(f, self.wfile, 1 << 16)
+                        for chunk in iter(lambda: f.read(1 << 16), b""):
+                            if not self._known():
+                                break
+                            self.wfile.write(chunk)
+                        return
                 if at.path == "/api/voice":
-                    sound = phone.button.voice(_print_of(self._key())) if phone.knows(self._key(), button=True) and not phone.share.is_key(_print_of(self._key())) else None
+                    allowed = phone.knows(self._key(), button=True) and not phone.share.is_key(_print_of(self._key()))
+                    if not allowed and phone.guest and phone.guest.on:
+                        return self._json({"error": "not connected"}, 401)
+                    sound = phone.button.voice(_print_of(self._key())) if allowed else None
                     if sound is None:
                         return self._json({"error": "nothing to hear"}, 404)
+                    if not self._same_visit():
+                        return self._json({}, 409)
                     self._head(200, "audio/wav", len(sound))
                     return self.wfile.write(sound)
                 it, its_file = {"/Jarvis.shortcut": (phone.button, SHORTCUT), CAR_NAME: (phone.car, CAR_SHORTCUT), WATCH_NAME: (phone.watch, WATCH_SHORTCUT),
@@ -1058,6 +1152,7 @@ class Phone:
                 self.wfile.write(body)
 
             def do_POST(self):
+                self.visit_change = changed = phone.guest.changed if phone.guest else 0
                 try:
                     length = int(self.headers.get("Content-Length", ""))
                 except ValueError:
@@ -1089,17 +1184,23 @@ class Phone:
                     sent = None
                 if not isinstance(sent, dict):
                     return self._json({"error": "not understood"}, 400)
+                if phone.guest and changed != phone.guest.changed:
+                    return self._json({"error": "visit changed"}, 409)
                 if path == "/api/pair":
                     key = phone.let_in(str(sent.get("code", ""))[:40], device(self.headers.get("User-Agent", ""), sent.get("device")))
                     return self._json({"key": key} if key else {"error": "wrong code"}, 200 if key else 401)
                 if path == "/api/place":
                     key = self._key()
+                    if self._kept_out(place=True):
+                        return self._json({"error": "guest mode"}, 409)
                     if not phone.knows(key, place=True):
                         return self._json({"error": "not connected"}, 401)
                     answer, status = phone.places.receive(_print_of(key), sent)
                     return self._json(answer, status)
                 if path == "/api/press":
                     key = self._key()
+                    if self._kept_out(button=True):
+                        return self._json({"error": "guest mode", "say": "Guest mode is on. End it at the computer or on my page first.", "next": "end"}, 409)
                     if not phone.knows(key, button=True) or phone.share.is_key(_print_of(key)):  # the shortcut says it out loud
                         return self._json({"error": "not connected", "say": "This button is no longer connected. Open Jarvis on your phone to set it up again.", "next": "end"}, 401)
                     phone.in_use(key)
@@ -1114,7 +1215,15 @@ class Phone:
                             return it.missed(told) if text else None
                     return self._json(phone.button.press(text, mark, allowed))
                 if not self._known():
-                    return self._json({"error": "not connected"}, 401)
+                    return self._json(*(({"ok": False, "error": "guest mode"}, 409) if self._kept_out() else ({"error": "not connected"}, 401)))
+                if path == "/api/guest":
+                    # after both from_user (including Origin) and the page key check, never a shortcut
+                    result = phone.guest.by_phone(sent.get("visit")) if phone.guest else {"ok": False}
+                    if result["ok"]:
+                        self.visit_change = phone.guest.changed  # the authorised transition itself
+                    return self._json(result)
+                if phone.guest and phone.guest.on:
+                    return self._json({"ok": False, "error": "guest mode"}, 409)
                 if path == "/api/piece":
                     try:
                         offset = int(self.headers.get("X-Offset", ""))
@@ -1241,14 +1350,18 @@ class Phone:
                                    question=question, button=button, remove=remove)
                 if queued or resume:
                     item = dict(request, text="Media") if upload else request
-                    if reply := phone.outbox.accept(mark, item, MOST_TEXT, resume=resume, media=upload):
+                    # Keep the live stream even if privacy ends and drops its replay before the first byte.
+                    with phone._lock:
+                        reply = phone.outbox.accept(mark, item, MOST_TEXT, resume=resume, media=upload)
+                        if resume and not reply:
+                            answer = phone.outbox.answers[mark, token]
+                    if reply:
                         if resume:
                             return self._replay(reply, token, after)
                         status, data = reply
                         return self._json(data, status)
                     if resume:
                         # Drain the producer independently, even if the first response byte is lost.
-                        answer = phone.outbox.answers[mark, token]
                         if button and (reason := phone.buttons.press(mark, button, text)):
                             # Keep a receipt for the second tap too, even if it arrives much later on retry.
                             answer.append({"said": {"n": 0, "who": "tip", "text": reason}})
@@ -1280,6 +1393,8 @@ class Phone:
             def _pass_on(self, lines):
                 try:
                     for line in lines:
+                        if not self._same_visit():
+                            break
                         self.wfile.write(line)
                         self.wfile.flush()
                 finally:
@@ -1332,6 +1447,8 @@ class Phone:
 
     def wall(self) -> dict:
         """What a page with room for it shows beside him: "today" by the hour, his "jobs" and what he has "done" today."""
+        if self.guest and self.guest.on:
+            return {"today": None, "jobs": [], "done": []}
         out = {"today": self.needs.today() if self.needs else None, "jobs": [], "done": []}
         try:
             helpers, centre, task = getattr(self.stage, "helpers", None), getattr(self.stage, "centre", None), getattr(self.stage, "task", None)
@@ -1347,9 +1464,12 @@ class Phone:
         return out
 
     def picture(self, after: int = 0, mark: str = "") -> dict:
+        if self.guest and self.guest.on:
+            return {"guest": self.guest.visit, "busy": True, "said": [], "n": 0}
         with self._lock:
             said = [line for line in self.said if line["n"] > after or after > self._n]
-        return {"presenting": bool(self.live_show and self.live_show.on),
+        return {"guest": self.guest.visit if self.guest else "", "off_record": bool(self.record and self.record.on), "forgot": self.record.revision if self.record else 0,
+                "presenting": bool(self.live_show and self.live_show.on),
                 "lesson": self.lessons.phone_state(mark) if self.lessons else {}, "name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
                 "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark), "signs": self.signing and ("kept" if self.signing.have() else "none"), "buttons": self.buttons.state(mark)}
 

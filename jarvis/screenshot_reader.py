@@ -160,7 +160,7 @@ def _vision(data, size=None, language="", *, seen=None, boxes=False):
 
 
 # As in nowplaying.py, wait for WinRT's async operations in Windows PowerShell.
-_START = r"""
+_WINRT_BITMAP = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -169,6 +169,8 @@ $as = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.N
 function Await($op, $type) { $t = $as.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(); $t.Result }
 $decoder = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
 $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+"""
+_START = _WINRT_BITMAP + r"""
 $ocr = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
 $engine = $ocr::TryCreateFromUserProfileLanguages()
 $result = [Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]

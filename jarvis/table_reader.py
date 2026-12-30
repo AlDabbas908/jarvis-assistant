@@ -134,49 +134,60 @@ def picture(data):
         return image_tables(image)
 
 
-def _words(page):
-    """Group consecutive PDF characters into words, without depending on a PDF's reading order."""
+def word_spans(text, box, *, loose=False):
+    """Words with their first character index, so a document can also recover type sizes."""
     import pypdfium2.raw as raw
 
+    if text.count_chars() > 100000:
+        raise ValueError("Page too large")
+    part = None
+    for i in range(text.count_chars()):
+        char = chr(raw.FPDFText_GetUnicode(text, i))
+        if char.isspace() or not ord(char):
+            if part:
+                yield part, start
+                part = None
+            continue
+        l, t, r, b = box(*text.get_charbox(i, loose=loose))
+        if r <= l or b <= t:
+            continue
+        if part and max(l - part.right, part.left - r) < .38 * max(b - t, part.bottom - part.top) and part.top < b and part.bottom > t:
+            part = Word(part.text + char, min(part.left, l), min(part.top, t), max(r, part.right), max(b, part.bottom))
+        else:
+            if part:
+                yield part, start
+            part, start = Word(char, l, t, r, b), i
+    if part:
+        yield part, start
+
+
+def _words(page):
+    """Group consecutive PDF characters into words, without depending on a PDF's reading order."""
     height = page.get_height()
     text = page.get_textpage()
-    out, part = [], None
     try:
-        if text.count_chars() > 100000:
-            raise ValueError("Page too large")
-        for i in range(text.count_chars()):
-            char = chr(raw.FPDFText_GetUnicode(text, i))
-            if char.isspace() or not ord(char):
-                part = None
-                continue
-            l, b, r, t = text.get_charbox(i)
-            if r <= l or t <= b:
-                continue
-            w = Word(char, l, height - t, r, height - b)
-            if part and max(l - part.right, part.left - r) < .38 * max(t - b, part.bottom - part.top) and part.top < w.bottom and part.bottom > w.top:
-                out[-1] = part = Word(part.text + char, min(part.left, l), min(part.top, w.top), max(r, part.right), max(w.bottom, part.bottom))
-            else:
-                part = w
-                out.append(w)
-        return out
+        return [w for w, _ in word_spans(text, lambda l, b, r, t: (l, height - t, r, height - b))]
     finally:
         text.close()
 
 
-def _rules(page):
+def _rules(page, project=None):
     """Include both individual strokes and the sides of drawn rectangles."""
     import pypdfium2.raw as raw
 
-    height = page.get_height()
+    if project is None:
+        height = page.get_height()
+        project = lambda x, y: (x, height - y)
+
     horizontal, vertical = [], []
 
     def add(p, q):
         x, y = p
         u, v = q
         if abs(y - v) < 1 and abs(u - x) > 4:
-            horizontal.append((height - y, min(x, u), max(x, u)))
+            horizontal.append((y, min(x, u), max(x, u)))
         if abs(x - u) < 1 and abs(y - v) > 4:
-            vertical.append((x, height - max(y, v), height - min(y, v)))
+            vertical.append((x, min(y, v), max(y, v)))
 
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
         matrix = obj.get_matrix()
@@ -186,7 +197,7 @@ def _rules(page):
             x, y = ctypes.c_float(), ctypes.c_float()
             if not raw.FPDFPathSegment_GetPoint(segment, x, y):
                 continue
-            point = matrix.on_point(x.value, y.value)
+            point = project(*matrix.on_point(x.value, y.value))
             kind = raw.FPDFPathSegment_GetType(segment)
             if kind == raw.FPDF_SEGMENT_MOVETO:
                 start = point

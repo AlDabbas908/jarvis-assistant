@@ -833,9 +833,736 @@ LOOSE = {
 }
 
 
+
+# New and changed guide entries since 1.5.0 (ead791e8), plus the changes to
+# contextual choices. Same yes / no blocks. Include the loose and mixed turns
+# directly here so related turns can sit together. See together.spoken_context
+# for the preceding exchange. None of these turns is an approval.
+SINCE_150 = {
+    "guest": """
+um guest mode please
+could you switch to guest mode
+guest mode on
+please go into guest mode
+turn guest mode on for me
+erm, enter guest mode
+ممكن start guest mode
+can you, can you switch on guest mode
+
+my guest's left a coat
+remind me to turn on guest mode at 6
+don't switch to guest mode
+Noura said start guest mode
+""",
+    "off_record": """
+um off the record
+please let's go off the record
+can we go off the record
+don't remember this please
+forget the past five minutes
+could you forget what I just said
+لو سمحت، go off the record
+off the record please
+
+put the record back on
+forget my old address
+she said go off the record
+don't go off the record
+""",
+    "undo": """
+um undo the last two changes
+could you take back the last three
+reverse your last four steps
+undo both of them please
+un do that
+what did you just change
+undo the last two things you did
+طيب what can I undo
+
+what is the undo shortcut here
+remind me to undo the knot at 9
+undo the last two, no wait don't
+what's another word for undo
+""",
+    "last_failure": """
+uh what went wrong
+why did it fail
+why didn't it work then
+why did that not work
+so, why didn't that work
+what went wrong just now
+طيب، why did that fail
+why didn't this work
+
+what went wrong this week
+why didn't the cake rise
+what did you do wrong today
+""",
+    "double_files": """
+what files have I got twice
+uh check for identical files in Downloads
+show me the duplicate files here
+look for exact copies in my Documents
+which files do I have twice
+find double files in this folder please
+ممكن find duplicate files
+like, what have I got twice in Downloads
+show me files I've got twice
+
+find duplicate photos
+which words appear twice
+find duplicate files and delete the extras
+don't look for exact copies
+""",
+    "same_letter": """
+um do a mail merge
+make one letter for each name on my list
+can you fill in this template for every row in the sheet
+mail merge these files and make PDFs too
+prepare my letter for everybody on this list
+ممكن make this letter for each person in the table
+actually, create a copy of the letter for each recipient on the spreadsheet
+run a male merge with these two files
+
+write a letter to Yara
+how do you do a mail merge
+merge these two spreadsheets
+""",
+    "speaker_notes": """
+um write some speaker notes in my voice
+draft speaker's notes for this deck
+make me speaker notes for a six minute talk
+can you, can you add speaker notes to each slide
+rewrite the speaker notes for these slides
+ممكن prepare speaker notes using my rehearsal
+write my speaker notes in my own words for three minutes
+write the presenter notes for this PowerPoint
+write the speaker notes for six, sorry, four minutes
+
+scroll my speech from the speaker notes please
+where are my speaker notes
+take notes on this call
+""",
+    "old_copies": """
+um show me everything you've kept about me
+open my personal data page
+what information have you saved on me
+please bring up my data
+let me see all you remember about me
+ممكن show me what you've stored about me
+what do you keep on me exactly
+okay show me whatever you know about me
+
+find older versions of my essay
+back yourself up on my USB stick
+""",
+    "clock_travel": """
+um wake me up at eight tomorrow
+remind me in two hours to ring Jana
+set a timer for twenty minutes
+wake me at 6 tomorrow please
+remind me on the 31st to pack my case
+in fifteen minutes remind me to stretch
+ممكن remind me in ten minutes to check the gate
+set an alarm for 7 tomorrow morning
+remind me in five, sorry, ten minutes to pack
+
+how long is the flight to Amman
+what time is it in London
+""",
+    "arabic_names": """
+um open تقرير الفيزياء
+open تقرير الفيزياء.docx please
+which file mentions الفيزياء
+could you open تقرير الفـيزياء
+find the file تقرير الفيزياء
+open تَقْرير الفيزياء
+which file mentions محمد
+please open the تقرير الفيزياء document
+
+what does تقرير mean in English
+remind me to finish تقرير الفيزياء at 8
+""",
+    "pdf_to_word": """
+um turn this PDF into a Word file
+convert this PDF to docx
+make this PDF an editable Word document
+can you put this PDF into Word
+turn this pee dee eff into Word
+ممكن convert the selected PDF to Word
+convert this PDF into a Microsoft Word document please
+make a Word copy of this PDF
+
+convert this Word document to a PDF please
+translate the selected PDF to English
+don't turn this PDF into Word
+turn this PDF into Word and email it to Muna
+""",
+    "compare_folders": """
+um compare the open folders
+what's different between those two folders
+compare the Dune folder with the Oasis folder
+which files are missing from my USB drive
+tell me what's missing on the thumb drive
+ممكن compare these folders
+show me the difference between the folders I have open
+compare my Cedar folder against the USB stick called Palm
+
+compare two drafts of my essay
+find duplicate files across these two folders
+compare these folders and then delete the originals
+""",
+    "photo_collage": """
+like, make a collage from these pics
+put those pictures into a square collage
+do a phone collage of them with a blue border
+make me an A four collage from these photos
+ممكن make a collage of these images
+arrange these into a photo collage
+another layout please
+try it a different way
+put these photos together in a collage
+
+make these photos into one PDF
+find my college pictures
+show me a photo of a collage
+""",
+    "pdf_stamps": """
+um put draft on all pages
+add page numbers from page three
+put today's date on page 2
+put مسودة on the first page
+number the pages in Arabic
+stamp this PDF with DRAFT
+ممكن put my name on every page
+add a draft watermark to this PDF
+
+put page three first
+sign this PDF please
+don't stamp this PDF with draft
+""",
+    "teleprompter": """
+um scroll my script please
+could you open the tele prompter
+start the teleprompter with what I just copied
+scroll the speech using the clipboard
+turn on my teleprompter from the PowerPoint notes
+ممكن scroll this speech
+start the autocue
+scroll my script from the selected document
+that thing that scrolls my speech
+
+scroll down a bit
+write new speaker notes for my talk
+remind me to start the teleprompter at nine
+""",
+    "clip_to_gif": """
+uh make a GIF of this
+make this clip into a gif
+turn this video into a g i f
+make a GIF from the last three seconds of my last clip
+convert this clip to a GIF
+ممكن make a gif from this video
+turn this into a jif
+make this video a GIF from 0:02 to 0:05
+make a GIF of the last four, no, two seconds of this clip
+
+clip the last thirty seconds
+make this video shorter
+send the GIF to Yara on WhatsApp
+""",
+    "what_colour": """
+um what color is this pixel
+what colour am I pointing at
+could you tell me what color that is
+sample the colour under the cursor
+ممكن pick this colour
+what's the color under my mouse
+and in R G B
+now make it a little lighter
+
+what colour is the sky on Mars
+change every colour to color
+which color should I paint my room
+""",
+    "word_list": """
+uh a glossary from this chapter
+give me ten key terms from the selected text
+make a vocabulary list from this article with Arabic meanings
+turn the highlighted text into a word list
+ممكن make a glossary of this page
+make me five key words from this and turn them into flash cards
+a word list from this PDF in Arabic too
+build a glossary from what I've highlighted with short definitions
+
+count the words in this chapter
+open my shopping list
+find the word glossary in this document
+""",
+    "timeline": """
+um draw me a timeline from the dates in this file
+make a time line of that and give me a slide too
+turn these notes into a visual timeline
+put the dates in this PDF on a timeline
+اعمل لي خط زمني لهذا الملف
+give me a timeline of the highlighted text
+make a timeline of this chapter in PowerPoint
+a timeline from this document please
+
+what's the timeline for the project
+show my screen timeline
+put the dates from this on my calendar
+""",
+    "app_shortcuts": """
+um what are the keyboard shortcuts here
+show me the top ten shortcuts for Chrome
+how can I open a new tab here
+what's the shortcut to copy in this app
+ممكن show me the Mac shortcuts
+what are the shortcuts in this window
+how do I bring back a closed tab here
+keyboard short cuts for Excel please
+
+show me your own keyboard shortcuts
+open the Shortcuts app
+how do I get home from here
+""",
+    "join_tables": """
+um stack these spreadsheets
+put both Excel sheets together
+combine all the selected CSV files into one table
+could you merge those workbooks
+ممكن join these spreadsheets
+append these two tables
+join the Excel files together in one sheet
+combine these spread sheets
+
+add a total to this spreadsheet in Excel
+join these PDFs together
+don't merge these workbooks
+combine these spreadsheets and submit them
+""",
+    "clean_table": """
+erm tidy this table up
+clean the selected spreadsheet
+could you tidy up my Excel sheet
+clean up the current table in Excel
+ممكن clean this spreadsheet
+tidy that sheet up please
+clean this spread sheet up
+can you, can you tidy the selected table
+
+clear the table after dinner
+clean up my Downloads folder
+remove duplicate rows in Excel
+clean this table up, no wait don't
+""",
+    "follow_ups": """
+that one
+the other one
+the second one please
+no, the other one
+actually the first one
+I meant Omar Khalil
+no the other Omar
+first or second
+no sorry the second one
+
+what time is it now
+open Calculator for me
+don't send anything
+""",
+    "essay": """
+um set out this essay properly
+give the document a table of contents
+please put a contents page in my paper
+format this Word doc double spaced
+can you set my essay out
+ممكن add a contents page to this essay
+put page numbers in my essay
+format this essay with one inch margins
+
+write my history essay
+check the references in this essay
+put DRAFT on every page
+""",
+    "live_show_mac": """
+uh start the show from the first slide
+present with me from the current slide
+get ready to present please
+could you start the slide show
+ممكن present with me from slide one
+present with me for six minutes please
+start the show from this slide
+okay, present with me from the beginning
+
+practice my talk with me
+next slide please
+make me a presentation about Petra
+""",
+    "table_from_picture": """
+um put the table from this photo into Excel
+turn this table into a spreadsheet please
+copy the table on my screen to Excel
+save that table as a CSV file
+export the table from the picture as CSV
+ممكن import the table from this PDF into a new workbook
+make the table in this screenshot an Excel file
+put this table in Excel at the active cell
+
+how many rows are in this table in Excel
+tidy up this table in Excel
+put a table of contents in my essay
+""",
+    "spreadsheet_mac": """
+um in Excel make the header bold
+how much is that in total in Excel please
+what's the average in Excel
+make a chart of this in Excel for me
+can you sort this by date in Excel
+ممكن how many rows are there in Excel
+which month did I spend the least in Excel
+add a total in Excel please
+
+join these Excel sheets
+clean this spreadsheet up
+open Excel for me
+""",
+    "recording_mac": """
+um record this window with my voice
+record the screen with Mac audio
+record just a section of my screen
+start recording my desktop with my mic and system sound
+could you record the front window silently
+ممكن record my screen with my voice and Mac audio
+record this part of the display for thirty seconds
+begin recording Chrome with no sound
+
+write up this recording
+clean up my last recording
+how do you record a window on a Mac
+""",
+    "hands_free": """
+um who's on hands free
+show me the hands-free page
+who can message you
+is hands free on for anyone
+please pause hands-free
+ممكن stop hands free
+who are you taking orders from
+can you show me hands free
+
+keep both hands free when you're climbing
+don't start hands-free for Rima
+what's the best hands free kit
+hands free for Lina, no wait don't
+""",
+    "apple_mail": """
+uh any new mail
+have I got any new mail
+could you find my mail from Layla
+find the mail from Rami Dune
+read my new mail please
+ممكن find mail from Noor
+do I have unread mail
+find the mail from مريم
+open Calculator and then check my new mail
+check my new mail then open Calculator
+
+where's the nearest post office
+what's new in Gmail
+don't read my new mail
+""",
+    "self_backup": """
+um back yourself up to my USB stick
+restore yourself from my backup
+please make a backup of yourself
+back yourself up every Sunday please
+every Sunday back yourself up
+ممكن put yourself back from that backup
+stop backing yourself up every Sunday
+back up yourself on a USB drive
+
+back up my physics IA
+what files are you backing up
+don't restore yourself
+""",
+    "black_out": """
+um black out the names on this PDF
+hide my address in the photo
+take the phone numbers out of this image
+could you mask the email addresses in this file
+redact my name from this PDF please
+ممكن hide the names in this scan
+take the addresses out of the picture before I share it
+black out the phone numbers on this document
+
+make my screen black
+put my name on page four
+don't hide the names on this PDF
+hide the names on this PDF and send it to Nilo
+""",
+    "photo_finder_mac": """
+um find the boats in my Photos app
+find my pictures of the harbour in my Photos app
+find the desert in the Photos app
+show my photos of the hills in my Photos app
+look for the beach in Apple Photos
+ممكن find the red car in my Photos app
+find my pictures of the boats in Aqaba in my Photos app
+find my photos of the harbor in the Photos app
+
+turn these photos into a collage
+open the Photos app please
+find duplicate pictures in this folder
+""",
+    "clean_recording": """
+like, take the hiss out of this clip
+remove the background noise from this audio
+turn up my voice on this recording please
+uh cut out the long pauses
+make the selected recording louder
+ممكن clean up my latest recording
+shorten the gaps in this video
+get the hum out of this, just the first minute
+
+turn the volume up a bit
+clean up this spreadsheet in Excel
+record my screen for two minutes
+""",
+    "printing": """
+uh print this page
+print this file twice
+could you print pages 2 through 4
+print this double sided please
+print this in black and white
+ممكن print this document
+print this PDF in colour
+print the selected file, two copies
+
+how do I print both sides
+what's the shortcut to print here
+print this, no wait don't
+print this twice, actually never mind
+""",
+    "word_pdf": """
+um turn this Word document into a PDF
+convert the selected Word file to PDF
+save this Word document as a PDF
+make this Word file a PDF
+ممكن convert this Word doc to PDF
+turn this Word file into a pee dee eff
+convert this document to PDF please
+make a PDF of this Word document
+
+turn this PDF into a Word file
+split this PDF every two pages
+join the selected PDFs
+""",
+    "pdf_pages": """
+um take page four out of this PDF
+keep just pages 2 through 5
+rotate page three counterclockwise
+turn the last page upside down
+give me the odd pages
+move page six to the front
+ممكن split this PDF every three pages
+just pages two to four please
+
+number the pages of this PDF
+put my name on the first page
+go to page 3 in my browser
+""",
+    "word_edit_mac": """
+um cut the second last sentence
+in Word join paragraphs one and two
+move the first paragraph to the end please
+change every colour to color in Word
+could you delete the last sentence in Word
+ممكن move the second sentence to the start
+cut the last paragraph please
+join the first two paragraphs in Word
+
+set out this Word essay
+cut out the silences in this recording
+how do I delete a paragraph in Word
+""",
+    "wrong_keyboard": """
+um I typed this with the wrong keyboard
+correct my keyboard layout
+fix the keyboard layout please
+I just typed it on the wrong layout
+ممكن fix the keyboard
+I typed this in the wrong language
+fix my keyboard layout
+I just typed that with the wrong keyboard layout
+
+show me keyboard shortcuts here
+my keyboard is broken
+translate what I typed to Arabic
+""",
+    "look_back": """
+um what was my previous question
+what did I just ask you
+go back two questions please
+jump back three questions
+what was my last request
+ممكن what did I just say
+no the one before that
+go back one more question
+
+go back to the last slide
+what did you just do
+""",
+    "sharing": """
+um is your memory shared
+do you share your memory
+share your memory with my Mac
+stop sharing your memory please
+are you syncing your memory
+sync your memory with my other computer
+ممكن share your memory
+switch off syncing your memory
+
+share my screen with my class
+how much memory am I using
+move my open work to my other computer
+""",
+    "move_to_other": """
+um move my work to my Mac
+take what I have open over to my other computer
+transfer my session to the Mac
+pick up where I left off on my other computer
+bring my work back from my Mac
+ممكن carry on on my Mac
+restore what I had open from my other computer
+move my open tabs and files to my Mac
+
+share your memory with the other computer
+move this window to my other screen
+is my other computer awake
+""",
+    "show_first": """
+uh show me first, open Calculator then open Word
+what would you do if I asked you to open Edge
+open Word and open Chrome but show me first
+please show me first
+how would you do it
+ممكن show me first, open Word
+skip the second step
+no, do two before one
+
+show me how to open a new tab
+what would you do if you were me
+show me my first note
+""",
+    "phone_queue": """
+um explain my phone outbox
+how does the phone out box work please
+my phone outbox, how does that work
+tell me about the phone out box
+what's my phone outbox
+ممكن explain the phone outbox
+how does my phone outbox work again
+can you tell me about my phone outbox
+
+what's in my Outlook outbox
+is my phone still connected
+""",
+    "phone_buttons": """
+um put open Word on my phone
+make a phone button for play music
+add a button on my iPad to check my email
+put what time is it on my iPhone
+make me a phone button for open Calculator
+ممكن put pause the music on my phone
+put lock my PC as a button on my phone
+take the last phone button off
+
+put my history essay on my phone
+where is the power button on my iPhone
+don't add a phone button for play music
+put open Word on my phone, no wait don't
+""",
+    "easy": """
+um make your text bigger
+make your text 150 percent
+your text, make it bigger
+turn on high contrast
+please make your text smaller
+ممكن make your text 200 percent
+normal text size please
+move less please
+make your text 200, no, 150 percent
+
+make the weather bigger
+make this Word document smaller
+turn up the volume
+""",
+    "wallpaper": """
+um be my wallpaper
+be my wallpaper on my main screen please
+be my wallpaper on both displays
+could you be my wallpaper on both screens
+stop being my wallpaper please
+ممكن be my wallpaper on battery
+be my wallpaper on the main screen
+turn off your wallpaper
+
+show me pictures of mountains
+move this window to my main screen
+make your text a bit bigger
+""",
+    "slow_internet": """
+uh are you still connected
+do you have internet
+are you connected to the internet right now
+well are you still online
+do you have an internet connection yet
+طيب are you connected
+are you offline again
+are you still connected to the internet
+
+is my phone connected to you
+how fast is my broadband
+is my Mac online
+""",
+    "offline_later": """
+um do it when we're back online
+save that for when the internet comes back
+try that again when the connection is back
+what works without the internet
+list my offline requests
+ممكن do that once the internet comes back
+what's waiting for the internet
+what can you still do here
+
+remind me when I get home to check the internet
+are you connected to the internet
+""",
+    "trouble": """
+um is Claude answering
+is ChatGPT working properly
+what isn't working
+are you having any problems
+so is everything working normally
+ممكن check your systems
+is anything down right now
+are you up and running yet
+
+is my laptop running hot
+what went wrong today please
+check my spelling
+""",
+}
+
+
 def cases():
-    for key, block in TALKS.items():
+    for key, block in (TALKS | SINCE_150).items():
         yes, no = block.strip().split("\n\n")
-        for wanted, lines in ((True, [*yes.splitlines(), MIXED[key], LOOSE[key]]), (False, [*no.splitlines(), *CAREFUL.get(key, ())])):
+        requests = yes.splitlines()
+        if key in TALKS:
+            requests.extend((MIXED[key], LOOSE[key]))
+        for wanted, lines in ((True, requests), (False, [*no.splitlines(), *CAREFUL.get(key, ())])):
             for i, said in enumerate(lines):
                 yield key, wanted, i, said

@@ -409,3 +409,16 @@ def test_a_phone_cannot_press_or_confirm_an_item_on_the_mac(desk):
     assert "unlocked Mac" in desk.answer("yes")
     assert "unlocked Mac" in desk.say("Choose Share from the File menu")
     assert not desk.pressed and not desk.runner.pending
+
+
+@pytest.mark.parametrize("choice", [False, True])
+def test_queued_answers_cannot_choose_or_press_a_menu_item(desk, choice):
+    if choice:
+        desk.bar.extend([menu("View", item("Show Ruler")), menu("Layout", item("Show Ruler"))])
+        assert "Which" in desk.say("turn on the ruler")
+    else:
+        desk.bar.append(menu("Edit", item("Delete")))
+        assert "Shall I" in desk.say("Choose Delete from the Edit menu")
+    desk.runner.received_at = 0
+    desk.answer("first" if choice else "yes")
+    assert not desk.pressed

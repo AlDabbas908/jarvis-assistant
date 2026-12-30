@@ -114,7 +114,7 @@ def combined(key, it, before, rows):
             raise Trouble("Those tricks won't all fit. Leave tricks out or make room first.")
         payload = {"pipelines": [asdict(p) for p in live], "watching": it.watching}
     elif key == "reminders":
-        live = sorted([*old, *(Reminder(**v, restored=True) for v in rows.values())], key=lambda r: r.due)
+        live = sorted([*old, *(Reminder(**v, restored=True) for v in rows.values())], key=Reminder.order)
         payload = [asdict(r) for r in live]
     elif key == "repeats":
         live = [j for j in old if j.id not in rows or j.kind not in ("reminder", "alarm")]
@@ -158,7 +158,7 @@ def locked(items):
 def _over(key, it, v):
     """A reminder whose time has passed, or a fact that is no longer true. Put back, it would ring or go at once, and "undo that" with it."""
     if key == "reminders":
-        return Reminder(**v).at <= it.now()
+        return Reminder(**v).order() <= it.now().timestamp()
     return key == "facts" and bool(v["until"]) and v["until"] < datetime.now().date().isoformat()
 
 

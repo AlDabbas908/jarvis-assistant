@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .conversation import shown, unkept
 from .move_list import Inventory, fingerprint, size
@@ -106,9 +107,7 @@ class MoveToOther:
         saved = {"day": self._today(), "plan": vars(plan)}
         saved["seal"] = self.other._seal(fingerprint([saved["day"], saved["plan"]]))
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_suffix(".new")
-        tmp.write_text(json.dumps(saved), encoding="utf-8")
-        tmp.replace(self.file)
+        file_io.write(self.file, json.dumps(saved), replace=True)
         self.waiting, self.reminded, self.next_check = saved, False, 0
         return "I'll let you know when it's on today. I'll show you the list again before anything goes."
 
@@ -338,13 +337,14 @@ class MoveToOther:
         """The only incoming operations. Never interpret a title or a filename as something the user said."""
         o = self.other
         try:
-            if not re.fullmatch("[0-9a-f]{16}", m["trip"]) or self.brain.stage and (self.brain.stage.presenting or self.brain.stage.shared):
+            if o.visiting() or not re.fullmatch("[0-9a-f]{16}", m["trip"]) or self.brain.stage and (self.brain.stage.presenting or self.brain.stage.shared):
                 raise CantDo("I can't move work right now.")
             if m["op"] == "open":
                 return self.transfer.receive(m)
             if m["op"] == "list":
                 review = self.eyes.look().review()
                 o.ready()
+                self.transfer._check_guest()
                 self.offered = m["trip"], fingerprint(review), o.clock() + MISSED_FOR, self._link()
                 return {"review": review}
             if m["op"] == "bring" and self.offered and self.offered[:2] == (m["trip"], m["digest"]) and o.clock() < self.offered[2]:

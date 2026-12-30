@@ -20,6 +20,7 @@ temps meteo pluie pleut pleuvoir froid chaud musique chanson chansons son ecran 
 maison travail ecole cours devoirs examen ami amie pere mere maman papa frere soeur nouvelles fenetre photo mot nom probleme aide veut signifie francais anglais plait
 """
 PHRASES = {
+    "what went wrong": "Pourquoi ça n'a pas marché ?|Pourquoi ça n'a pas fonctionné ?|Qu'est-ce qui s'est mal passé ?",
     "yes": "oui|ouais|bien sûr|d'accord|ok|exact|exactement|c'est ça|oui s'il te plaît|oui s'il vous plaît|oui merci|tout à fait|volontiers|vas-y|allez-y|oui vas-y|oui allez-y|oui bien sûr|ça marche",
     "yes, send it": "envoie|envoie-le|envoie-la|envoyez|envoyez-le|envoyez-la|oui envoie|oui envoie-le|oui envoie-la|oui envoyez|oui envoyez-le|oui envoyez-la|d'accord envoie|ok envoie",
     "no, don't send it": "ne l'envoie pas|l'envoie pas|n'envoie pas|n'envoyez pas|ne l'envoyez pas|non ne l'envoie pas|non ne l'envoyez pas|non n'envoie pas|non n'envoyez pas",

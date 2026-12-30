@@ -15,7 +15,7 @@
 #match-time { grid-area: 2 / 1 / 3 / 3; place-self: center; max-width: 33%; color: var(--theme); font-size: 16px; font-weight: 540; line-height: 1.15; }
 #match[data-phase="live"] #match-time { font-size: 21px; }
 #match p { color: var(--soft); font-size: 15px; line-height: 1.3; padding: 0 4px; align-self: start; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-#match .match-side::after { content: ""; position: absolute; z-index: -1; inset: -45px -28px; pointer-events: none; opacity: 0; background: radial-gradient(closest-side, #ffb04b55, #ff9c3020 46%, transparent); }
+#match .match-side::after { content: ""; position: absolute; z-index: -1; inset: -45px max(-28px, -1 * var(--gap)); pointer-events: none; opacity: 0; background: radial-gradient(closest-side, #ffb04b55, #ff9c3020 46%, transparent); }
 @media (prefers-reduced-motion: no-preference) {
   body:not([data-game]) #match .goal::after { animation: match-warm 4.8s ease-in-out; }
   body:not([data-game]) #match .goal strong { animation: match-number 3.6s ease-in-out; }

@@ -21,13 +21,13 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from datetime import date
 from itertools import islice
 from pathlib import Path
 
+from . import file_io
 from .vault_index import PDF, SKIP, SLIDES, TEXT, WORD, files_in
 
 READ = TEXT | {SLIDES, WORD, PDF}
@@ -136,11 +136,12 @@ def _reader(look: bool):
 
     for name in json.loads(sys.stdin.buffer.read()):
         try:
-            got = {"words": _look(Path(name))} if look else {"parts": read(Path(name))[1]}
+            path = file_io.ready(name)
+            got = {"words": _look(path)} if look else {"parts": read(path)[1]}
         except ImportError:
             got = {"why": "no pdfs"}
-        except PermissionError:
-            got = {"why": "open"}
+        except OSError as e:
+            got = {"why": "open", "file_error": file_io.reason(e)}
         except Exception as e:
             got = {"why": "locked" if "password" in str(e).lower() else "damaged"}
         print(json.dumps({"path": name, **got}), flush=True)
@@ -195,7 +196,7 @@ def add(text: str, heading: str, new: list[str], before: str = "") -> str:
 
 def read_note(path: Path) -> tuple[str, str]:
     """(text with plain line ends, the line end it uses). Raises ValueError if it isn't text he could write back as it was."""
-    raw = path.read_bytes().decode("utf-8")
+    raw = file_io.ready(path).read_bytes().decode("utf-8")
     end = "\r\n" if "\r\n" in raw else "\n"
     text = raw.replace("\r\n", "\n") if end == "\r\n" else raw
     if text.replace("\n", end) != raw:
@@ -206,9 +207,7 @@ def read_note(path: Path) -> tuple[str, str]:
 def write_note(path: Path, text: str, end: str = "\n"):
     """All of it or none: a crash never leaves half a note."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(f".{path.name}.part")
-    part.write_bytes(text.replace("\n", end).encode("utf-8"))
-    os.replace(part, path)
+    file_io.write(path, text.replace("\n", end).encode("utf-8"), replace=True)
 
 
 # ---------- the vault ----------
@@ -251,7 +250,7 @@ class Vault:
             (self.folder / f).mkdir(parents=True, exist_ok=True)
         for name, what in _SETTINGS.items():
             if not (self.folder / ".obsidian" / name).exists():
-                (self.folder / ".obsidian" / name).write_text(json.dumps(what, indent=2), encoding="utf-8")
+                file_io.write(self.folder / ".obsidian" / name, json.dumps(what, indent=2))
         if not (self.folder / KEPT).exists():
             write_note(self.folder / "_Vault Guide.md", _GUIDE.format(subject=self.name))
             write_note(self.folder / "Home.md", f"# {self.name}\n\n*Made by Jarvis on {today.day} {today:%B %Y}. How it works: [[_Vault Guide|the guide]].*\n")
@@ -264,7 +263,7 @@ class Vault:
     def take(self, src: Path, name: str) -> str:
         """Copy a file in, unless it is there already under any name. Returns its fingerprint."""
         self._still_there()
-        print_ = fingerprint(src)
+        print_ = fingerprint(file_io.ready(src))
         known = self.files.get(print_)
         if known and (self.folder / known["path"]).exists():
             return print_
@@ -273,9 +272,7 @@ class Vault:
         while to.exists():
             to, n = to.with_name(f"{Path(name).stem} ({n}){to.suffix}"), n + 1
         to.parent.mkdir(parents=True, exist_ok=True)
-        part = to.with_name(f".{to.name}.part")
-        shutil.copyfile(src, part)
-        os.replace(part, to)
+        file_io.copy(src, to)
         self.files[print_] = {**(known or {}), "path": to.relative_to(self.folder).as_posix()}
         return print_
 

@@ -21,9 +21,12 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from .background import Background
 from .codex_backend import CodexError
 from .commands import ANOTHER_STEP
+from .conversation import unkept
 
 MINUTES, LOOKUPS, PER_DAY, PLAN_LIMIT = 12, 40, 8, 90
 QUEUE = 3                         # how many may wait their turn
@@ -481,7 +484,7 @@ Then write it up:
             try:
                 job["file"] = str(self._write(job))
             except OSError as e:
-                print(f"[research] the report couldn't be saved: {e}")
+                job["file_error"] = file_io.reason(e) or ""
             self._save()
         job["group"] = self.did(f"looked into {job['topic']} and wrote you a report", [job["file"]] if job.get("file") else [])
         self._save()
@@ -492,7 +495,7 @@ Then write it up:
         path, n = self.folder / f"{job['ended'][:10]} {name}.html", 2
         while path.exists():
             path, n = self.folder / f"{job['ended'][:10]} {name} {n}.html", n + 1
-        path.write_text(page(job), encoding="utf-8")
+        file_io.write(path, page(job))
         return path
 
     def _subject(self, job: dict) -> str:
@@ -505,7 +508,7 @@ Then write it up:
             print(f"[research] {e.__class__.__name__}: {e}")
             if self._wait_out(job, e):
                 return
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=failures.kind(e))
             self._save()
 
     # ---------- speaking up ----------
@@ -517,11 +520,13 @@ Then write it up:
         if job["state"] == "failed":
             why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
                    "too_much": "it was turning into far too much reading", "closed": "I was closed before it was done",
-                   "missing": f"I can't find {self._whose(job)} on this PC"}.get(job.get("why"), "something went wrong on the way")
+                   "missing": f"I can't find {self._whose(job)} on this PC"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't finish looking into {topic}, {self.user}: {why}. Say try the research again if you'd like another go."
         self.card = self._as_card(job)
+        if job.get("file_error") in file_io.MESSAGES:
+            return file_io.MESSAGES[job["file_error"]]
         doubt = "" if any(s["url"] for s in job["sources"]) else " I couldn't confirm any of its sources, though, so take it with care."
-        return f"I've looked into {topic}, {self.user}. {job['answer']}{doubt} Say open the report for the rest."
+        return f"I've looked into {topic}, {self.user}. {unkept(job['answer'])}{doubt} Say open the report for the rest."
 
     def resume(self):
         """After a restart: carry on with what was asked for, unless that has been tried enough or it's old."""

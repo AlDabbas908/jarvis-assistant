@@ -17,6 +17,9 @@ import threading
 import time
 from pathlib import Path
 
+from ..request_words import after_preface
+from .. import file_io
+
 WHERE = ("main", "other", "all")
 LOOK_EVERY = 0.4   # seconds between looks at whether he can be seen
 MOST_STARTS = 3    # tries at opening the browser, before he leaves it
@@ -76,6 +79,7 @@ class Wallpaper:
     # ---------- asked for ----------
     def command(self, t: str) -> str | None:
         """ "Be my wallpaper", "stop being my wallpaper". t: normalised. None if it is about something else."""
+        t = after_preface(t)
         if self.mac and t == "be my wallpaper on battery":
             return self.turn(True, battery=True)
         if self.mac and t == "pause my wallpaper on battery":
@@ -128,9 +132,9 @@ class Wallpaper:
             kept = {"on": self.on, "where": self.where}
             if self._battery_choice is not None:
                 kept["battery"] = self._battery_choice
-            self._file.write_text(json.dumps(kept), encoding="utf-8")
+            file_io.write(self._file, json.dumps(kept), replace=True)
         except OSError as e:
-            print(f"[wallpaper] can't remember that: {e}")
+            print(f"[wallpaper] can't remember that: {e.__class__.__name__}")
 
     def quiet(self, screen: int) -> set:
         """The events his page on this screen isn't sent. While he can't be seen, that is the music too, so nobody listens to it for him."""

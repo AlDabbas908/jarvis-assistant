@@ -112,7 +112,7 @@ const scan = (() => {
     try { pictures = await it.pictures(file, (part) => { if (still()) far(part); }, still); }
     catch (e) {
       if (!still()) return;
-      face("how"); return say({ short: "That film is too short. Take 20 seconds or more to walk round it.", long: "That film is too long. Under a minute is best." }[e.message] || "I can't read that film here. Try it once more.", true);
+      face("how"); return say({ short: "That film is too short. Take 20 seconds or more to walk round it.", long: "That film is too long. Keep it under a minute." }[e.message] || "I can't read that film here. Try it once more.", true);
     }
     if (!pictures || !still()) return;
     far(null); say("Sending them to your computer.");
@@ -121,7 +121,7 @@ const scan = (() => {
       if (got.status === 401) { it.close(); return look(); }
       const s = await got.json();
       if (!still()) return;
-      if (!s.ok) { face("how"); return say(s.why || "That didn't work. Try it once more.", true); }
+      if (!s.ok) { face("how"); return say(s.why || "The scan didn't start. Check your connection.", true); }
       follow_(s.id);
     } catch { if (still()) { face("how"); say(LOST, true); } }
   }
@@ -134,7 +134,7 @@ const scan = (() => {
         const got = await call("/api/scan"); if (turn !== it.turn) return;
         const s = await got.json(), j = s.jobs?.find((x) => x.id === id);
         if (turn !== it.turn) return;
-        if (!j) { face("how"); return say("That scan was stopped."); }
+        if (!j) { face("how"); return say("That scan was stopped. Start a new scan."); }
         if (j.state === "done") return await show_(j, turn);
         if (j.state === "failed") { it.mb = s.mb; it.cant = false; face("how"); return say(j.said, true); }
         say(`${j.state === "waiting" ? "It's next in line." : `I'm ${j.at || "getting started"}.`} It takes a few minutes. You can close this, and I'll tell you when it's done.`); far(j.part);

@@ -10,12 +10,14 @@ or in the question they said yes to; with files from the job's own folder only; 
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import threading
 from pathlib import Path
 
 from .actions.pc import ActionError, NotSent
 from .actions.yes_no import confirm_reply
+from .downloads_fs import stamp
 from .errand_door import NAME, Door
 from .second_look import Going
 from .whatsapp_files import TOO_BIG
@@ -46,6 +48,15 @@ def agreed(question: str, answer: str) -> tuple[list[str], list[str]]:
     said = answer.strip().replace("’", "'")
     if said.endswith("?") or _ASKS.match(said):
         return [], []
+    if question and _YES_AND_MORE.match(said) and re.search(r"\b(?:but|instead|rather|except|not|only)\b", said, re.I):
+        return [said], []
+    if question and (yes := _YES_AND_MORE.match(said)):
+        rest = said[yes.end():].lstrip(" ,.")
+        rest = re.sub(r"^(?:please|kindly|could you|can you|would you)\b[ ,.]+", "", rest, flags=re.I)
+        if _SENDS.match(rest):
+            return [said], []
+        if (to := re.fullmatch(r"(?:to|for)\s+(.+)", rest, re.I)) and not _asked_for([question], to[1]):
+            return [said], []
     if question and (confirm_reply(said, sending=True, asked=question) == "yes" or _YES_AND_MORE.match(said) and not _REFUSES.search(said)):
         return [said, question], [question]
     if question and _SENDS.search(question) and len(said.split()) <= 5 and not _REFUSES.search(said):  # "To Omar", to "Who should it go to?"
@@ -55,18 +66,47 @@ def agreed(question: str, answer: str) -> tuple[list[str], list[str]]:
 
 def _asked_for(said: list[str], name: str) -> bool:
     """Whether the user has asked, in one of these, for something to be sent to this person: by name after "send", or as "him" with the name before."""
-    from .messages import _fold, _words
+    from . import arabic_names
+    from .messages import _fold, _words, same_contact
 
     first, number = (_words(name) or [""])[0], re.sub(r"\D", "", name).lstrip("0")
     for one in said:
+        one = re.sub(r'"[^"]*"|“[^”]*”|‘[^’]*’|(?<!\w)\'[^\']*\'(?!\w)', " ", one)
         one = _NOT.sub(" ", one.replace("’", "'"))
+        if start := _SENDS.search(one):
+            # Stop before the message itself, including an instruction to the recipient.
+            body = re.search(rf"\b(?:saying|that(?!\s+to\b)|to\s+{_VERB})\b", one[start.end():], re.I)
+            if body:
+                one = one[:start.end() + body.start()]
         for verb in _SENDS.finditer(one):
             before, after = one[:verb.start()], one[verb.end():]
-            if len(number) >= 7 and number in re.sub(r"\D", "", after):
+            after = re.split(r"[!?;,\n]|\.(?!\d)|\b(?:about|because|from|regarding|wrote|said)\b", after, maxsplit=1, flags=re.I)[0].strip()
+            to = re.search(r"\bto\s+(.+)", after, re.I)
+            recipient = to[1] if to else after
+            if len(number) >= 7:
+                if digits := re.match(r"\+?\d(?:[ ().-]*\d){6,}", recipient):
+                    said_number = re.sub(r"\D", "", digits[0]).lstrip("0")
+                    if said_number == number or said_number == "962" + number and name.startswith("0"):
+                        return True
+                continue  # a number cannot also match as a name prefix
+            if arabic_names.arabic(name + recipient):
+                # Search drops Arabic marks and folds spellings. Permission needs the actual name.
+                given = re.split(r"\s+(?:a|an|the|my|your|his|her|their|on|it|too|please)\b", recipient, maxsplit=1, flags=re.I)[0]
+                if same_contact(given, name):
+                    return True
+                continue
+            if not first and _fold(name) and f"{_fold(recipient)} ".startswith(f"{_fold(name)} "):  # in other letters
                 return True
-            if not first and _fold(name) and f" {_fold(name)} " in f" {_fold(after)} ":  # in other letters
-                return True
-            if first and (_named(after, first) or _THEM.search(after) and _named(before, first)):
+            if first and _named(recipient.partition(" ")[0], first):
+                full, given = _words(name), _words(recipient)
+                for expected, word in zip(full[1:], given[1:]):
+                    if word in ("a", "an", "the", "my", "your", "his", "her", "their", "on", "it", "too", "please", "anyway", "phone"):
+                        return True
+                    if word != expected:
+                        break
+                else:
+                    return True
+            if first and _THEM.match(recipient) and _named(before, first):
                 return True
     return False
 
@@ -85,6 +125,25 @@ def went(job: dict) -> str:
         said.append({"sent": f"{what} went to {g['name']} on WhatsApp", "waiting": f"{what} goes to {g['name']} when there is a connection",
                      "failed": f"WhatsApp couldn't send {what} to {g['name']}"}.get(g.get("got", ""), f"I can't tell whether all of {what} went to {g['name']}, so please look at the chat"))
     return ". ".join(x[0].upper() + x[1:] for x in said) + "." if said else ""
+
+
+class _Reviewed:
+    """As in chat_files, Chrome asks for the path again after making the preview."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        try:
+            self.mark = stamp(path)
+        except OSError as e:
+            raise ActionError("Choose an ordinary file from this job.") from e
+
+    def __fspath__(self):
+        try:
+            if self.mark == stamp(self.path) and self.path.resolve() == self.path:
+                return str(self.path)
+        except OSError:
+            pass
+        raise ActionError("The file changed after review. Check the attachment again.")
 
 
 class SkillPost:
@@ -129,12 +188,21 @@ class SkillPost:
                 raise ActionError(f"There is no file {f.name}.")
             if not 0 < f.stat().st_size <= TOO_BIG:
                 raise ActionError(f"{f.name} is empty or over 100 megabytes.")
+        from .messages import _fold, _words
+
         who = self.post.whom("whatsapp", to)
+        # A first-name lookup cannot override a conflicting surname in the request.
+        full = _words(who["name"]) or _fold(who["name"]).split()
+        short = _words(to) or _fold(to).split()
+        names_to_check = (who["name"],) if len(short) < len(full) and short == full[:len(short)] else (who["name"], to)
         # Their own words. The request can have been put in words by a model, which may have taken "him" for somebody else.
-        if not any(_asked_for([*(job.get("said") or [job["request"]]), *job.get("agreed", ())], n) for n in (who["name"], to)):
+        if not any(_asked_for([*(job.get("said") or [job["request"]]), *job.get("agreed", ())], n) for n in names_to_check):
             self._refuse(job, who["key"], f"The user hasn't asked in so many words for this to be sent to {who['name']}.", save, lock)
+        reviewed = [_Reviewed(f) for f in files]
         prints, names = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files], [f.name for f in files]
-        yeses = sum(_asked_for([q], who["name"]) or _asked_for([q], to) for q in job.get("yeses", ()))  # to questions about sending them something
+        if len(set(prints)) != len(prints):
+            raise ActionError("Two attachments have the same contents. Include that file only once.")
+        yeses = sum(any(_asked_for([q], n) for n in names_to_check) for q in job.get("yeses", ()))  # to questions about sending them something
         before = [g for g in job.get("sent", ()) if g["key"] == who["key"] and (set(g["files"]) & set(prints) or {n.lower() for n in g["names"]} & {n.lower() for n in names}
                                                                                 or not files and g["text"] == text)]
         if job.get("handed"):  # whoever goes on with it now didn't write what went, and may have put the same in other words
@@ -148,13 +216,15 @@ class SkillPost:
                 job["doubts"] = {key: yeses, **job.get("doubts", {})}
             if yeses <= job["doubts"][key]:
                 self._refuse(job, who["key"], f"Something may be wrong with it: {' '.join(c.say for c in found)} Put it right if you can.", save, lock)
+        for file in reviewed:
+            os.fspath(file)
         if not mine():
             raise ActionError("The user has stopped this job. Nothing was sent. Finish now.")
         record = {"key": who["key"], "name": who["name"], "text": text, "files": prints, "names": names, "yeses": yeses, "got": ""}
         with lock:
             job["sent"] = [*job.get("sent", ()), record]  # on the disk before it goes: cut off here, it is one that may have gone
             save()
-        item = {"whom": who, "text": text, "files": [str(f) for f in files], "subject": ""}
+        item = {"whom": who, "text": text, "files": reviewed, "subject": ""}
         id = "skill-" + hashlib.sha256("|".join([job["folder"], who["key"], text, str(yeses), *prints]).encode()).hexdigest()[:32]
         try:
             got = self.post.send(id, item, job["request"])

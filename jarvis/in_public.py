@@ -74,7 +74,7 @@ _OF_YOU = re.compile(r"\b(?:your|you(?:'ve| have|'d| had| were| went| said| told
 
 _LINK = re.compile(r"\b(?:https?|file|ftp)://\S+|\bwww\.\S+", re.I)
 _MAIL = re.compile(r"[\w.+-]+\s?@\s?[\w-]+(?:\.[\w-]+)+|\b[\w.+-]+ at [\w-]+ dot (?:com|net|org|edu|\w{2})\b", re.I)
-_PATH = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![\w/])/(?:Users|home|Volumes|mnt|tmp|var|private|Applications|Library)/)[^\n\"'“”<>|?*]*")
+_PATH = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\|~[\\/]|(?<![\w/])(?:\.{1,2}[\\/]|/[^\s/]+/|(?:Desktop|Documents|Downloads)[\\/]))[^\n\"'“”<>|?*]*")
 _FILE = re.compile(r"[\w-]+(?:[ ][A-Z\d][\w-]*)*\.(?i:(?:docx?|xlsx?|pptx?|pdf|txt|md|csv|jpe?g|png|heic|mp[34]|mov|zip|py|json|ya?ml|exe|lnk|msg|eml|pages|key|numbers)\b)")
 _NUMBER = re.compile(r"(?<![\w.])\+?\d(?:[\s().-]?\d){5,}(?!\w)")
 _IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")

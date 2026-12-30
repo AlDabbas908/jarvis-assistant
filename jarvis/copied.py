@@ -18,7 +18,9 @@ import os
 import re
 import threading
 import time
+import weakref
 import zlib
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import unquote, urlsplit
@@ -338,9 +340,13 @@ class Copied:
         self.cleared = lambda: None          # what was shown of these has to go too
         self.items: list[Item] = []          # oldest first
         self.off = False
+        self.visiting = lambda: False
         self.card: dict | None = None
         self._day = day_of(now())
         self._seen: int | None = None        # the clipboard's count when last looked at
+        self._remembered = None
+        if desk is not None:
+            desk.changing_copy = self.changing_copy
         self._due: int | None = None         # a new count, read once it has stayed the same for a look
         self._tries = 0
         self._listed: tuple = (datetime.min, [])
@@ -348,6 +354,8 @@ class Copied:
         self._pasted: tuple = (datetime.min, [], 0, 0, "paste")  # when, what else it could have been, which it was, the window, how
         self._lock = threading.RLock()
         self._closed = threading.Event()
+
+    private = staticmethod(lambda: False)
 
     def run(self):
         """Notice what is copied, for as long as he runs."""
@@ -364,13 +372,17 @@ class Copied:
         self._closed.set()
         self._forget()
 
+    def ignore_current(self):
+        """Skip the last thing a visitor copied, even between two looks."""
+        self._seen = self._due = None
+
     def look(self):
         self._new_day()
         if not self.desk.busy.acquire(blocking=False):
             return  # he is using the clipboard himself (Desk.selected)
         try:
             count = self.desk.count()
-            if self._seen is None or self.off:
+            if self._seen is None or self.off or self.private() or self.visiting():
                 self._seen = count  # there since who knows when
             if count == self._seen:
                 return
@@ -388,7 +400,9 @@ class Copied:
         finally:
             self.desk.busy.release()
         if kind:
-            self._add(kind, data)
+            item = self._add(kind, data)
+            if kind == "text" and item is not None:
+                self._remembered = count, weakref.ref(item)
 
     def _add(self, kind: str, data):
         text = data.strip() if kind == "text" else ""
@@ -407,16 +421,45 @@ class Copied:
             Item(self.now(), FILES, "\n".join(data), list(data), where, app) if kind == "files" else \
             Item(self.now(), PICTURE, "", zlib.compress(data, 1), where, app)
         with self._lock:
-            if self.off:
+            if self.off or self.visiting():
                 return
             if self.items and self.items[-1].same == item.same:
-                return
+                return self.items[-1]
             self.items.append(item)
             del self.items[:-self.keep]
             pictures = [i for i in self.items if i.kind == PICTURE]
             while len(pictures) > MAX_PICTURES or sum(len(i.data) for i in pictures) > MAX_PICTURE_BYTES:
                 old = pictures.pop(0)
                 self.items = [i for i in self.items if i is not old]
+
+            return item
+
+    @contextmanager
+    def changing_copy(self):
+        """Refer to a previously accepted item, never take a second copy or peek at excluded data."""
+        self._new_day()
+        with self.desk.busy:
+            previous = self._remembered
+            count = self.desk.count()
+            yield
+            now = self.desk.count()
+        if count == now or self.off or self.private():
+            return
+        how = None
+        if previous and count == previous[0] and any(i is previous[1]() for i in self.items):
+            how = {"do": "clipboard", "item": previous[1], "count": now}
+        self.did("changed the clipboard", how)
+
+    def put_back(self, how):
+        self._new_day()
+        with self.desk.busy, self._lock:
+            item = how["item"]()
+            if self.off or self.private() or not any(i is item for i in self.items):
+                raise ActionError("I no longer have that clipboard text.")
+            if self.desk.count() != how["count"]:
+                raise ActionError("The clipboard has changed since. I've left it alone.")
+            self._on_clipboard(item)
+            self._remembered = self._seen, how["item"]
 
     def _page(self, window: int, title: str) -> str | None:
         """The title and address of the page in front. None if what is copied there isn't to be kept."""
@@ -627,7 +670,7 @@ class Copied:
         return None
 
     def _on_clipboard(self, i: Item):
-        with self.desk.busy:
+        with self.changing_copy():
             if i.kind == PICTURE:
                 self.desk.put_picture(zlib.decompress(i.data))
             elif i.kind == FILES:
@@ -655,6 +698,11 @@ class Copied:
         if self.desk.front()[0] != window:
             raise ActionError("Click back into the window I pasted it in first, then say it again.")
         self.desk.undo()
+
+
+def changing(desk):
+    """Used by intentional copies only, never by temporary selection and paste operations."""
+    return getattr(desk, "changing_copy", nullcontext)()
 
 
 def make_copied(cfg, pc, selection, workspaces=None, dictation=None) -> Copied | None:

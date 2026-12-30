@@ -9,14 +9,15 @@ from __future__ import annotations
 import copy
 import os
 import re
-import shutil
 import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
+from . import clock, deed_changes, deed_files
 from .actions.noted import _and, _on, _short
 from .actions.pc import ActionError
+from .conversation import unkept
 from .ia_plan import ticks
 from .mac import IS_MAC
 from .media_jobs import undo_edit
@@ -55,7 +56,7 @@ class Keyed(Kept):
     def undo(self, brain, how):
         if self.same(self.read(brain).get(how["key"]), how["now"]) is False:
             raise ActionError(CHANGED)
-        self.write(brain, how["key"], copy.deepcopy(how["was"]))
+        return self.write(brain, how["key"], copy.deepcopy(how["was"]))
 
     @staticmethod
     def same(now, left) -> bool:
@@ -72,29 +73,32 @@ class ReminderList(Kept):
     def read(self, brain):
         if not brain.reminders:
             return None
-        return {f"{r.kind}|{r.due}|{r.what}": asdict(r) for r in list(brain.reminders.items) if r.kind in self.KINDS}
+        return {f"{r.kind}|{r.instant or r.due}|{r.what}": asdict(r) for r in list(brain.reminders.items) if r.kind in self.KINDS}
 
     def told(self, before, after, now):
+        def at(r):
+            return clock.read(r.get("instant") or r["due"])
+
         added = [after[k] for k in after if k not in before]
-        gone = [before[k] for k in before if k not in after and datetime.fromisoformat(before[k]["due"]) > now]  # not one that just went off
+        gone = [before[k] for k in before if k not in after and at(before[k]).timestamp() > now.timestamp()]  # not one that just went off
         for new in list(added):
             old = next((r for r in gone if r["kind"] == new["kind"] and (r["what"] == new["what"] or r["kind"] == "power")), None)
             if old:
                 added.remove(new)
                 gone.remove(old)
-                to = lambda r: re.sub(r"^(?:at|on) ", "", _on(datetime.fromisoformat(r["due"]), now))
+                to = lambda r: re.sub(r"^(?:at|on) ", "", _on(at(r), now))
                 yield f"moved {self._name(new, 'your')} to {to(new)}", {"off": [new], "on": [old]}, f"{_cap(self._name(old, 'your'))} is back to {to(old)}."
         for r in added:
-            due = datetime.fromisoformat(r["due"])
+            due = at(r)
             if r["kind"] == "power":
                 yield f"set the PC to {_lower(r['what']).replace(' the PC', '').replace('put to', 'go to')} {_on(due, now)}", {"off": [r], "on": []}, "The PC stays on."
             else:
-                left = max(1, round((due - now).total_seconds() / 60))
+                left = max(1, round(clock.elapsed(due, now).total_seconds() / 60))
                 yield f"set {self._name(r)} {_on(due, now) if r['kind'] != 'timer' else f'for {left} minute' + 's' * (left > 1)}", {"off": [r], "on": []}, f"{_cap(self._name(r, 'your'))} is gone."
         if len(gone) > 1:
             yield f"cancelled {len(gone)} reminders and timers", {"off": [], "on": gone}, f"All {len(gone)} are back."
         for r in gone if len(gone) == 1 else []:
-            yield f"cancelled {self._name(r, 'your')}", {"off": [], "on": [r]}, f"{_cap(self._name(r, 'your'))} is set again, {_on(datetime.fromisoformat(r['due']), now)}."
+            yield f"cancelled {self._name(r, 'your')}", {"off": [], "on": [r]}, f"{_cap(self._name(r, 'your'))} is set again, {_on(at(r), now)}."
 
     @staticmethod
     def _name(r: dict, whose: str = "a") -> str:
@@ -112,16 +116,21 @@ class ReminderList(Kept):
         from .reminders import Reminder
 
         r, now = brain.reminders, brain.reminders.now()
-        there = {(x.kind, x.due, x.what) for x in r.items}
-        off = [(x["kind"], x["due"], x["what"]) for x in how["off"]]
-        if off and not any(x in there for x in off):
-            raise ActionError("That one has gone off or been cancelled already.")
         back = [Reminder(**x) for x in how["on"]]
-        late = [x for x in back if x.at <= now]
-        if back and len(late) == len(back):  # a moved one stays where it is, sooner than being gone
+        if any(x.order() <= now.timestamp() for x in back):
             raise ActionError("Its time has passed already, so there's nothing to put back.")
         with r._lock:
-            r.items = sorted([*(x for x in r.items if (x.kind, x.due, x.what) not in off), *(x for x in back if x not in late)], key=lambda x: x.due)
+            remaining = list(r.items)
+            for expected in how["off"]:
+                matches = [i for i, x in enumerate(remaining) if asdict(x) == expected]
+                if not matches:
+                    raise ActionError("That one has gone off, changed since or been cancelled already.")
+                if len(matches) != 1:
+                    raise ActionError(CHANGED)
+                remaining.pop(matches[0])
+            if any(x in remaining for x in back):
+                raise ActionError(CHANGED)
+            r.items = sorted([*remaining, *back], key=Reminder.order)
             r._save()
         r._changed.set()
         if getattr(brain, "walk", None):
@@ -155,11 +164,6 @@ class TripList(Keyed):
             return now is left
         return all(now[k] == left[k] for k in self.WHAT)
 
-    def undo(self, brain, how):
-        if how["was"] is None and how["key"] in self.read(brain):  # a new trip goes, whatever is on its list by now
-            return self.write(brain, how["key"], None)
-        super().undo(brain, how)
-
     def write(self, brain, key, value):
         trips = brain.trips
         with trips._lock:
@@ -183,11 +187,11 @@ class MissionList(Keyed):
                 continue  # called off before it began, which is told of the job itself
             if is_ is None:
                 yield f"deleted {name}", {"key": key, "was": was, "now": None}, f"{name} is back. I've stopped working on it, so tell me if I should go on."
-            elif was["limit"] != is_["limit"] and is_.get("limit_theirs"):
+            elif not self.same(was, is_) and is_.get("limit_theirs"):
                 yield f"changed the budget of {name}", {"key": key, "was": was, "now": is_}, f"The budget of {name} is what it was."
 
     def same(self, now, left):
-        return now is left if now is None or left is None else now["limit"] == left["limit"]
+        return now is left if now is None or left is None else all(now.get(k) == left.get(k) for k in ("limit", "currency", "limit_theirs"))
 
     def write(self, brain, key, value):
         brain.missions.put_back(key, value)
@@ -304,6 +308,19 @@ class IaList(Keyed):
             return f"noted that your {called} draft is handed in", f"Your {called} draft is back to not handed in."
         return f"noted which {called} draft is yours", f"I've forgotten what you said about the {called} draft."
 
+    def undo(self, brain, how):
+        if "plans" in how:
+            plans = brain.ias.kept["plan"]
+            name = how["key"].partition("|")[2]
+            was, left = how["plans"]
+            if plans.get(name) != left or self.read(brain).get(how["key"]) != how["now"]:
+                raise ActionError(CHANGED)
+            if was is None:
+                plans.pop(name, None)
+            else:
+                plans[name] = copy.deepcopy(was)
+        return super().undo(brain, how)
+
     def write(self, brain, key, value):
         part, _, name = key.partition("|")
         if value is None:
@@ -330,10 +347,6 @@ class IaSteps(Keyed):
         if new:
             return f"ticked off {f'{len(new)} steps' if len(new) > 1 else 'a step'} on your {called}: {'; '.join(map(_lower, new))}", f"{'Those are' if len(new) > 1 else 'That step is'} back to do on your {called}."
         return f"moved the steps on your {called}", f"The steps on your {called} are back where they were."
-
-    @staticmethod
-    def same(now, left):
-        return ticks(now) == ticks(left)
 
     def write(self, brain, key, value):
         brain.ias.kept["plan"].pop(key, None)
@@ -775,7 +788,16 @@ class Layouts(Keyed):
     name = "layout"
 
     def read(self, brain):
-        return copy.deepcopy(brain.workspaces.layouts) if brain.workspaces else None
+        if not brain.workspaces:
+            return None
+        # share_of returns a tuple. Both the journal and saved layouts read
+        # those coordinates back as a JSON array.
+        layouts = copy.deepcopy(brain.workspaces.layouts)
+        for windows in layouts.values():
+            for window in windows:
+                if isinstance(window.get("part"), tuple):
+                    window["part"] = list(window["part"])
+        return layouts
 
     def words(self, key, was, now):
         if not now:
@@ -898,7 +920,7 @@ class LaterList(Keyed):
             return f"set your {item.called} to go {at}", "It won't go any more."
         if not now:
             return f"cancelled your {item.called}", f"It's set to go {at} again."
-        return f"moved your {item.called} to go {at}", f"It goes {_on(datetime.fromisoformat(was['due']), datetime.now())} again."
+        return f"moved your {item.called} to go {at}", f"It goes {_on(clock.read(was['due']), datetime.now())} again."
 
     def write(self, brain, key, value):
         brain.later.put(key, value)
@@ -909,21 +931,26 @@ class Notes(Kept):
     name, unless, kept = "note", frozenset({"memory"}), False
 
     def read(self, brain):
-        return {"lines": brain.notes._raw().splitlines()} if brain.notes else None
+        if brain.notes:
+            raw = brain.notes._raw()
+            added = brain.notes._before
+            return {"raw": raw, "added": added[1] if added and added[2] == raw else ""}
 
     def told(self, before, after, now):
-        old, new = before["lines"], after["lines"]
+        old, new = before["raw"].splitlines(), after["raw"].splitlines()
         real = lambda lines: [l for l in lines if l.strip() and not l.startswith("#")]
         added, gone = [l for l in real(new) if l not in old], [l for l in real(old) if l not in new]
         if added or gone:
-            said = _short(re.sub(r"^\s*[-*]\s*", "", (added or gone)[0]))
+            said = _short(after["added"]) if added and after["added"] else unkept(_short(re.sub(r"^\s*[-*]\s*", "", (added or gone)[0])))
             yield (f"noted \"{said}\"" if added and not gone else f"changed a line in your notes, \"{said}\"" if added else "took a line out of your notes"), \
-                {"was": old, "now": new}, "It's out of your notes." if added and not gone else "Your notes are how they were."
+                {"was": before["raw"].split("\n"), "now": after["raw"].split("\n")}, "It's out of your notes." if added and not gone else "Your notes are how they were."
 
     def undo(self, brain, how):
-        if brain.notes._raw().splitlines() != how["now"]:
+        # Keep the line lists used by forget_talk.note_ids, including a
+        # possible last empty line so even a missing final newline round-trips.
+        if brain.notes._raw().split("\n") != how["now"]:
             raise ActionError("Your notes have changed since, so I've left them as they are.")
-        brain.notes.put("\n".join(how["was"]) + ("\n" if how["was"] else ""))
+        brain.notes.put("\n".join(how["was"]))
 
 
 class MyNotes(Keyed):
@@ -1008,6 +1035,69 @@ class Routines(Keyed):
             p._save()
 
 
+class PaperTopics(Keyed):
+    name = "paper_topics"
+
+    def read(self, brain):
+        paper = getattr(brain, "paper", None)
+        if paper:
+            with paper._lock:
+                return {"topics": list(paper.kept["topics"])}
+
+    def words(self, key, was, now):
+        return "changed the topics in your newspaper", "Your paper follows the same topics again."
+
+    def write(self, brain, key, value):
+        paper = brain.paper
+        with paper._lock:
+            paper.kept["topics"] = value
+            paper.last = None
+            paper._save()
+
+
+class CentrePanels(Keyed):
+    name = "centre"
+
+    def read(self, brain):
+        centre = getattr(getattr(brain, "stage", None), "centre", None)
+        if centre and hasattr(centre, "_as_it_is"):
+            with centre._lock:
+                places, big, words = centre._as_it_is()
+                return {"layout": [places, sorted(big), words]}
+
+    def words(self, key, was, now):
+        return "changed the command centre panels", "Your command centre panels are back."
+
+    def undo(self, brain, how):
+        deed_changes._here(brain)
+        centre = brain.stage.centre
+        with centre._lock:
+            if self.read(brain)["layout"] != how["now"]:
+                raise ActionError(CHANGED)
+            old = set(centre._up())
+            centre._restore(how["was"])
+            centre._before = None
+            gone = old - set(centre._up())
+        centre._took(gone)
+        centre._changed()
+        centre._watch()
+
+
+class DisplayOptions(Keyed):
+    name = "easy"
+
+    def read(self, brain):
+        easy = getattr(getattr(brain, "stage", None), "easy", None)
+        return easy.now() if easy else None
+
+    def words(self, key, was, now):
+        return "changed " + key.replace("_", " ") + " on my display", "My display is back as it was."
+
+    def write(self, brain, key, value):
+        if not brain.stage.easy.set(**{key: value}):
+            return "I put it back, but couldn't save it for next time."
+
+
 class Football(Kept):
     """Keep no scores or names among his deeds. Ending by itself isn't a request to stop."""
     name, kept = "match", False
@@ -1046,6 +1136,8 @@ class Party(Kept):
     def undo(self, brain, how):
         if not getattr(brain, "stage", None):
             raise ActionError("My display is off.")
+        if self.read(brain) != (not how["on"]):
+            raise ActionError(CHANGED)
         return brain.stage.party_mode(how["on"])
 
 
@@ -1060,6 +1152,8 @@ class HousePartyOn(Kept):
         yield ("started" if after else "ended") + " the house party", {"on": before}, "The party's back on." if before else "Party's over. Everything is going back as it was."
 
     def undo(self, brain, how):
+        if self.read(brain) != (not how["on"]):
+            raise ActionError(CHANGED)
         brain.house_party.start() if how["on"] else brain.house_party.end()
 
 
@@ -1078,7 +1172,7 @@ class Session(Kept):
         a, b = before["current"], after["current"]
         name = lambda c: f"{c['subject'] + ' ' if c['subject'] else ''}study session"
         if b and before["which"] != after["which"]:
-            yield f"started a {name(b)}", {"on": None, "subject": b["subject"], "stages": len(b["stages"])}, "The session is off."
+            yield f"started a {name(b)}", {"on": None, "subject": b["subject"], "started": b}, "The session is off."
         elif a and not b:
             yield f"ended your {name(a)}", {"on": a, "counted": after["log"] - before["log"]}, f"Your {name(a)} carries on where it was."
 
@@ -1088,7 +1182,12 @@ class Session(Kept):
             if not how["on"]:
                 if not f.current or f.current["subject"] != how["subject"]:
                     raise ActionError("That session is over already.")
-                f._stop()
+                if any(f.current.get(k) != v for k, v in how.get("started", {}).items() if k != "seen"):
+                    raise ActionError(CHANGED)
+                # Cancelling the start did not complete any study time.
+                f.current = None
+                f._save()
+                f._sync()
                 return
             if f.current:
                 raise ActionError("Another study session is running now, so I've left it.")
@@ -1105,12 +1204,16 @@ class Session(Kept):
 class Jobs(Kept):
     """Work begun in the background."""
 
-    def __init__(self, name: str, of, words, cancel):
-        self.name, self.of, self.words, self.cancel = name, of, words, cancel
+    def __init__(self, name: str, of, words):
+        self.name, self.of, self.words = name, of, words
+
+    @staticmethod
+    def key(job):
+        return str(job.get("asked", "")) + str(job.get("topic") or job.get("name") or job.get("subject") or "")
 
     def read(self, brain):
         o = self.of(brain)
-        return {str(j.get("asked", "")) + str(j.get("topic") or j.get("name") or ""): j["state"] in ("waiting", "running") for j in list(o.jobs) if not o.held(j)} if o else None
+        return {self.key(j): j["state"] in ("waiting", "running") for j in list(o.jobs) if not o.held(j)} if o else None
 
     def told(self, before, after, now):
         for key, going in after.items():
@@ -1118,9 +1221,27 @@ class Jobs(Kept):
                 yield self.words(key), {"key": key}, ""
 
     def undo(self, brain, how):
-        if not self.read(brain).get(how["key"]):
-            raise ActionError("That is finished already.")
-        return self.cancel(self.of(brain), how["key"])
+        # A topic search can match another job with similar words. Use the same
+        # exact job as the Stop button, including the feature's own cleanup.
+        owner = self.of(brain)
+        if not owner:
+            raise ActionError("That queue is no longer available.")
+        with owner._lock:
+            matches = [j for j in owner.jobs if self.key(j) == how["key"]]
+            if len(matches) > 1:
+                raise ActionError(CHANGED)
+            if not matches or matches[0]["state"] not in ("waiting", "running") or owner.held(matches[0]):
+                raise ActionError("That is finished already.")
+            job = matches[0]
+            if self.name != "errand_job":
+                stop = owner.stop_job(job)
+        if self.name == "errand_job":
+            return owner.stop(job)  # also withdraw questions and account for any sends
+        if stop:
+            stop()
+        if self.name in ("gadget_job", "design_job", "podcast_job"):
+            owner.stopped(job)
+        return "I've stopped that job. Anything it already made is still there."
 
 
 _topic = lambda key: re.sub(r"^\d{4}-\d\d-\d\d[T ][\d:.]+", "", key)
@@ -1132,24 +1253,24 @@ def _using(one: str):
 
 
 KEPT = [
-    WelcomeSettings(), ReceiptChanges(),
+    WelcomeSettings(), ReceiptChanges(), PaperTopics(), DisplayOptions(), CentrePanels(),
     ReminderList(), RepeatList(), OneJobList(), ReactionList(), LaterList(), TripList(), MissionList(), LeavePlans(), SavedPlaces(), OrderList(), IaList(), IaSteps(), RevisionPlan(), HeadsUpSettings(), Layouts(), Notes(), MyNotes(), DiaryLines(), Routines(), Session(),
     Watching("whatsapp_alerts", "WhatsApps", lambda b: getattr(getattr(getattr(b.actions, "messages", None), "chats", None), "alerts", None)),
     Watching("mail_alerts", "email", lambda b: getattr(b.actions, "mail_alerts", None)),
     PageWatches(), ScreenWatches(), ShownTasks(), Party(), HousePartyOn(), Football(), SchoolBag(), TrackerList(), TeamWork(), RunOutDates(), SharedBills(), TaughtSkills(), SkillPhrases(), Designs(), LittleTools(), ToolApps(), OwnCharacter(),
-    Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
-    Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
-    Jobs("scam_job", lambda b: getattr(b, "scam_check", None), lambda k: f"started looking up what others say about {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
-    Jobs("legion_job", lambda b: getattr(b, "legion", None), lambda k: f"sent the legion out for {_topic(k)}", lambda o, k: o.cancel(_topic(k))),
-    Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job", lambda o, k: o.stop(key=k)),
-    Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault", lambda o, k: o.stop(_topic(k))),
-    Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you", lambda o, k: o.cancel_last()),
-    Jobs("gadget_job", lambda b: getattr(b, "gadgets", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
-    Jobs("podcast_job", lambda b: getattr(b, "podcasts", None), lambda k: f"started on an episode about {_topic(k)}", lambda o, k: o.cancel_begun(k)),
-    Jobs("palace_job", lambda b: getattr(b, "palaces", None), lambda k: f"started on a memory palace about {_topic(k)}", lambda o, k: o.cancel_begun(k)),
-    Jobs("design_job", lambda b: getattr(b, "workshop", None), lambda k: f"started on your {_lower(_topic(k))}", lambda o, k: o.cancel_begun(k)),
-    Jobs("plugin_job", lambda b: b.plugins, _using("plugin"), lambda o, k: o.cancel()),
-    Jobs("skill_job", lambda b: b.skills, _using("skill"), lambda o, k: o.cancel()),
+    Jobs("research", lambda b: b.research, lambda k: f"started looking into {_topic(k)}"),
+    Jobs("deals_job", lambda b: getattr(b, "deals", None), lambda k: f"started looking for a better price on {_topic(k)}"),
+    Jobs("scam_job", lambda b: getattr(b, "scam_check", None), lambda k: f"started looking up what others say about {_topic(k)}"),
+    Jobs("legion_job", lambda b: getattr(b, "legion", None), lambda k: f"sent the legion out for {_topic(k)}"),
+    Jobs("errand_job", lambda b: getattr(b, "errands", None), lambda k: f"started on {_topic(k)}" if _topic(k) else "started on a longer job"),
+    Jobs("vault_job", lambda b: b.vault_maker, lambda k: f"started on your {_topic(k)} vault"),
+    Jobs("making_job", lambda b: b.maker, lambda k: "started on a file for you"),
+    Jobs("gadget_job", lambda b: getattr(b, "gadgets", None), lambda k: f"started on your {_lower(_topic(k))}"),
+    Jobs("podcast_job", lambda b: getattr(b, "podcasts", None), lambda k: f"started on an episode about {_topic(k)}"),
+    Jobs("palace_job", lambda b: getattr(b, "palaces", None), lambda k: f"started on a memory palace about {_topic(k)}"),
+    Jobs("design_job", lambda b: getattr(b, "workshop", None), lambda k: f"started on your {_lower(_topic(k))}"),
+    Jobs("plugin_job", lambda b: b.plugins, _using("plugin")),
+    Jobs("skill_job", lambda b: b.skills, _using("skill")),
 ]
 
 
@@ -1177,6 +1298,8 @@ def _windows(brain, how):
     ws = brain.workspaces
     if ws is None or how["turn"] != ws.moves or not ws._before:
         raise ActionError("I've lost track of where those windows were.")
+    if "now" in how and ws.desktop.snapshot() != how["now"]:
+        raise ActionError("Your windows have changed since, so I left them alone.")
     said = ws._back(None)
     if not said.startswith("Back"):
         raise ActionError(said)
@@ -1196,29 +1319,37 @@ def _mode_off(brain, how):
     ws = brain.workspaces
     if ws is None or ws._on.get("name") != how["name"]:
         raise ActionError(f"{how['name'].capitalize()} mode isn't on any more.")
+    if ws.moves != how.get("turn") or ws.desktop.snapshot() != how.get("now"):
+        raise ActionError("Your windows have changed since, so I left them alone.")
     return ws._off(Want("off", name=how["name"]))
 
 
 def _files(brain, how):
     """Out of the way, not deleted: they go to the `undone` folder in Jarvis's workspace. "from" and "to" change places to bring them back."""
+    from .file_moves import _mark, carry
+
+    deed_files.check(brain, how)
     moves = [(Path(a), Path(b)) for a, b in how["moves"]]
     for (a, b), left in zip(moves, how["left"]):
         if not a.exists():
-            raise ActionError(f"{a.name} isn't there any more.")
-        if left and [a.stat().st_size, int(a.stat().st_mtime)] != left:
-            raise ActionError(f"{a.name} has been changed since, so I've left it.")
-        if b.exists():
-            raise ActionError(f"There's another file called {b.name} there now.")
+            raise ActionError(f"{unkept(a.name)} isn't there any more.")
+        # Older undo entries kept only size and whole seconds.
+        if left and ([a.stat().st_size, int(a.stat().st_mtime)] if len(left) == 2 else _mark(a)) != left:
+            raise ActionError(f"{unkept(a.name)} has been changed since, so I've left it.")
+        if os.path.lexists(b):
+            raise ActionError(f"There's another file called {unkept(b.name)} there now.")
     done = []
     try:
         for a, b in moves:
             b.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(a), str(b))
+            carry(a, b)
             done.append((a, b))
+        # Undo and redo share this list. Moving changes ctime and can cross a volume.
+        how["left"][:] = [_mark(b) for a, b in moves]
     except OSError as e:
         for a, b in done:
-            shutil.move(str(b), str(a))
-        raise ActionError(f"I couldn't move {a.name}. If it's open, close it and ask me again.") from e
+            carry(b, a)
+        raise ActionError(f"I couldn't move {unkept(a.name)}. If it's open, close it and ask me again.") from e
     if brain.files:
         brain.files.index.refresh()
 
@@ -1227,11 +1358,15 @@ def _renamed(brain, how):
     """Their old names again. Those that have been moved or deleted since are left out."""
     from .file_jobs import move
 
+    deed_files.check(brain, how, missing=True)
+
     moves = [(Path(a), Path(b)) for a, b in how["moves"]]
     there = [(a, b) for a, b in moves if a.exists()]
     if not there:
-        raise ActionError(f"{moves[0][0].name} isn't there any more." if len(moves) == 1 else "Those files aren't there any more.")
+        raise ActionError(f"{unkept(moves[0][0].name)} isn't there any more." if len(moves) == 1 else "Those files aren't there any more.")
     move(there)
+    # Only destinations we actually restored belong to a later redo.
+    how["moves"] = [[str(a), str(b)] for a, b in there]
     if brain.files:
         brain.files.index.refresh()
     gone = len(moves) - len(there)
@@ -1242,16 +1377,28 @@ def _moved(brain, how):
     """Each back where it was, out of the bin too. One whose old name has been taken since stays where it is. remake: it is being done again."""
     from .file_moves import Across, carry
 
+    deed_files.check(brain, how, missing=True)
     moves, made = [(Path(a), Path(b)) for a, b in how["moves"]], [Path(p) for p in how["made"]]
+    ids = how.get("folder_ids", {})
+    for p in made:
+        if how.get("remake") and not os.path.lexists(p):
+            continue
+        if (not moves or how.get("remake")) and not _our_folder(p, ids):
+            raise ActionError("That folder has changed since. Check that the original folder is back in its place.")
     if not moves and not how.get("remake") and any(p.is_dir() and any(p.iterdir()) for p in made):
         raise ActionError(f"There's something in {next(p.name for p in made if p.is_dir() and any(p.iterdir()))} now, so I've left it.")
     if how.get("remake"):
-        for p in made:
-            p.mkdir(parents=True, exist_ok=True)
+        for p in sorted(made, key=lambda p: len(p.parts)):
+            if not _our_folder(p, ids):
+                try:
+                    p.mkdir(parents=True)
+                except OSError:
+                    raise ActionError("I couldn't remake that folder. Check whether its name is already taken.") from None
+                ids[str(p)] = deed_files.folder_id(p)
     there = [(a, b) for a, b in moves if os.path.lexists(a)]
     if moves and not there:
         raise ActionError(f"{moves[0][1].name} isn't there any more." if len(moves) == 1 else "Those aren't there any more.")
-    left = []
+    left, restored = [], []
     for a, b in there:
         try:
             if "rule_file" in how:
@@ -1270,18 +1417,20 @@ def _moved(brain, how):
             else:
                 b.parent.mkdir(parents=True, exist_ok=True)
                 carry(a, b)
+            restored.append([str(a), str(b)])
         except FileExistsError:
-            left.append(f"There's another {b.name} there now")
+            left.append(f"There's another {unkept(b.name)} there now")
         except (OSError, Across):
-            left.append(f"I couldn't move {b.name}, which may be open")
+            left.append(f"I couldn't move {unkept(b.name)}, which may be open")
     if not how.get("remake"):
-        _empty_ones(made)
+        _empty_ones(how)
     if brain.files:
         brain.files.index.refresh()
     if left and len(left) == len(there):
         raise ActionError(f"{left[0]}, so I've left {'it' if len(there) == 1 else 'them'}.")
     gone = len(moves) - len(there)
     if left or gone:
+        how["moves"] = restored
         n = len(there) - len(left)
         return f"{n} {'is' if n == 1 else 'are'} back. " + (f"{left[0]}{f', and {len(left) - 1} more stayed too' if len(left) > 1 else ''}. " if left else "") + (f"{gone} {'is' if gone == 1 else 'are'} not there any more." if gone else "")
 
@@ -1298,13 +1447,22 @@ def _look(brain, how):
     brain.looks.back(how)
 
 
-def _empty_ones(folders):
-    """Folders he made go too, as long as nothing is in them."""
-    for p in sorted(folders, key=lambda p: -len(p.parts)):
+def _our_folder(p, ids):
+    return ids.get(str(p)) and ids[str(p)] == deed_files.folder_id(p)
+
+
+def _empty_ones(how):
+    """Only remove our own empty folders. A redo must create a fresh one at a vacated name."""
+    ids = how.get("folder_ids", {})
+    for p in sorted(map(Path, how["made"]), key=lambda p: -len(p.parts)):
         try:
+            if not _our_folder(p, ids):
+                raise OSError
             p.rmdir()
+            del ids[str(p)]
         except OSError:
-            pass
+            if not how["moves"]:
+                raise ActionError("I couldn't remove that folder. Check that it's still empty and closed.") from None
 
 
 def _left(p: Path) -> list:
@@ -1318,10 +1476,39 @@ def _made(brain, how):
     """Copies and unzipped folders go to `undone` in his workspace, as files he made do. None of them, if one has changed."""
     from .file_moves import Across, carry
 
+    if how.get("clean_table") and not (brain.spreadsheet and brain.spreadsheet.here()):
+        raise ActionError("Ask me at the computer to undo the cleaned copy.")
     moves = [(Path(a), Path(b)) for a, b in how["moves"]]
-    for (a, _), left in zip(moves, how["left"]):
+    checked = {}
+    deed_files.check(brain, how)
+    if "compared" in how:
+        from . import downloads_fs as fs, file_io, folder_diff, version_fs
+
+        def verify(path):
+            folder, expected = checked[path]
+            if (not brain.at_unlocked_computer() or folder_diff.folder_key(path.parent) != folder
+                    or version_fs.mark(path, inside=True) != expected):
+                raise OSError
+
+        if not brain.at_unlocked_computer():
+            raise ActionError("Ask me to undo the copies on this computer.")
+        try:
+            for (path, dest), (folder, mark, digest) in zip(moves, how["compared"], strict=True):
+                actual = version_fs.mark(path, inside=True)
+                if (folder_diff.folder_key(path.parent) != tuple(folder) or actual[:-1] != tuple(mark)
+                        or version_fs.digest(path, actual) != digest or os.path.lexists(dest)):
+                    raise OSError
+                checked[path] = tuple(folder), actual
+            # Hashing the later files can take minutes. Recheck the whole batch before moving any.
+            for path in checked:
+                verify(path)
+        except (OSError, ValueError, version_fs.Unsafe):
+            raise ActionError("I couldn't verify every copy is unchanged. I've left them all alone.") from None
+    for (a, b), left in zip(moves, how["left"]):
+        if os.path.lexists(b):
+            raise ActionError("There's another file there now. I've left them all alone.")
         if not a.exists():
-            raise ActionError(f"{a.name} isn't there any more.")
+            raise ActionError(f"{unkept(a.name)} isn't there any more.")
         if "rule_output" in how:
             from . import downloads_fs as fs
             try:
@@ -1330,38 +1517,69 @@ def _made(brain, how):
             except OSError as e:
                 raise ActionError("I couldn't check the file.") from e
         if _left(a) != left:
-            raise ActionError(f"{a.name} has been changed since, so I've left it.")
+            raise ActionError(f"{unkept(a.name)} has been changed since, so I've left it.")
     for a, b in moves:
         try:
             b.parent.mkdir(parents=True, exist_ok=True)
+            if checked:
+                try:
+                    target = version_fs.folder_key(b.parent)
+                    file_io.check_lock(a)
+                    verify(a)
+                    folder, expected = checked[a]
+                    if target[0] == expected.device:
+                        fs.rename(a, b, expected, folder, target, trash=folder_diff.drive_root(a.parent))
+                        continue
+                except (OSError, version_fs.Unsafe):
+                    raise ActionError("I couldn't verify the next copy. I stopped there.") from None
             carry(a, b)
         except Across as e:
-            raise ActionError(f"{a.name} is on another drive, so delete that copy yourself.") from e
+            raise ActionError(f"{unkept(a.name)} is on another drive, so delete that copy yourself.") from e
         except OSError as e:
-            raise ActionError(f"I couldn't move {a.name}. If it's open, close it and ask me again.") from e
-    _empty_ones([Path(p) for p in how["made"]])
+            raise ActionError(f"I couldn't move {unkept(a.name)}. If it's open, close it and ask me again.") from e
+    _empty_ones(how)
     if brain.files:
         brain.files.index.refresh()
 
 
-def made_how(brain, paths, made=()) -> dict:
+def made_how(brain, paths, made=(), *, compared=None) -> dict:
     """The `how` for files and folders he has just made. made: folders that were made to hold them."""
-    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S}"
-    return {"do": "made", "moves": [[str(p), str(folder / str(i) / Path(p).name)] for i, p in enumerate(paths)], "left": [_left(Path(p)) for p in paths], "made": list(made)}
+    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S} {time.time_ns()}"
+    how = {"do": "made", "moves": [[str(p), str(folder / str(i) / Path(p).name)] for i, p in enumerate(paths)], "made": list(made)}
+    if compared:
+        # Use the verified output stamps. Unplugging the stick after publication mustn't lose the undo record.
+        return {**how, "compared": compared, "left": [[1, mark[2], int(mark[3] / 1e9)] for _, mark, _ in compared]}
+    return {**how, "left": [_left(Path(p)) for p in paths], "marks": deed_files.marks(how["moves"])}
 
 
 def files_how(brain, paths) -> dict | None:
     """The `how` for files he has just made."""
+    from .file_moves import _mark
+
     paths = [Path(p) for p in paths]
     if not paths or not all(p.is_file() for p in paths):
         return None
-    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S}"
-    return {"do": "files", "moves": [[os.path.abspath(p), str(folder / (str(i) if i else "") / p.name)] for i, p in enumerate(paths)],  # two can have the same name
-            "left": [[p.stat().st_size, int(p.stat().st_mtime)] for p in paths]}
+    folder = brain.cfg.path(brain.cfg.codex.get("workspace", "./workspace")).resolve() / "undone" / f"{datetime.now():%Y-%m-%d %H%M%S} {time.time_ns()}"
+    moves = [[os.path.abspath(p), str(folder / (str(i) if i else "") / p.name)] for i, p in enumerate(paths)]
+    return {"do": "files", "moves": moves, "marks": deed_files.marks(moves),
+            "left": [_mark(p) for p in paths]}
+
+
+def _helpers(brain, how):
+    if brain.helpers.visible != how["now"]:
+        raise ActionError(CHANGED)
+    brain.helpers.show(how["was"])
 
 
 def _volume(brain, how):
-    brain.actions.pc.volume(how["to"], how.get("count", 0))
+    pc = brain.actions.pc
+    if how.get("now") and list(pc.volume_now() or ()) != how["now"]:
+        raise ActionError("The volume has changed since, so I've left it.")
+    pc.volume(how["to"], how.get("count", 0))
+    if how.get("was") and how["to"] == "set":
+        level = pc.volume_now()
+        if level and level[1] != how["was"][1]:
+            pc.volume("mute" if how["was"][1] else "unmute", 0)
 
 
 def _lights(brain, how):
@@ -1382,14 +1600,21 @@ def _lights(brain, how):
 
 
 def _own_sound(brain, how):
+    if "mic" in how["was"]:
+        deed_changes._here(brain)
     if not brain.own_sound:
         raise ActionError("I can only do that while my display is on.")
+    if any(brain.own_sound.bus.muted.get(k) != v for k, v in how["now"].items()):
+        raise ActionError(CHANGED)
     said = [brain.own_sound.act("mute" if on else "unmute", what) for what, on in how["was"].items()]
     return " ".join(dict.fromkeys(said))
 
 
 def _spotify_volume(brain, how):
-    brain.actions.pc.spotify_volume(how["to"], how["count"])
+    pc = brain.actions.pc
+    if "now" not in how or pc.spotify_volume_now() != how["now"]:
+        raise ActionError("Spotify's volume may have changed since. I've left it alone.")
+    pc.spotify_volume("set", how["was"])
 
 
 def _desktop(brain, how):
@@ -1405,24 +1630,31 @@ def _ctrl_z(brain, how):
         raise ActionError("The PC is locked, so I'm leaving the keyboard alone. Unlock it and ask me again.")
     if how["title"].lstrip("*● ") != hands.pc.front_title().lstrip("*● "):  # a star or dot: not saved yet
         raise ActionError(f"Click back into {how['title'] or 'that window'} first, then say it again.")
+    from .headsup import input_seconds
+
+    # A title alone doesn't tell us which edit the application's undo would affect.
+    elapsed = time.monotonic() - how.get("at", 0)
+    if not how["title"] or elapsed < 0 or elapsed > 120 or input_seconds(unknown=-1) < elapsed:
+        raise ActionError("The last edit may have changed since. I've left the keyboard alone.")
     hands.pc.press("ctrl+z")
     return "I've pressed Ctrl+Z there. Say it's not all back and I'll press it again."
 
 
-def _screenshot(brain, how):
-    """Windows saved it, so he looks for the picture that was made just then."""
+def captures():
     if IS_MAC:
         from .mac.pc import screenshots
+        return set(screenshots().glob("Screenshot *.png"))
+    homes = [Path.home(), *(Path(os.environ[k]) for k in ("OneDrive",) if os.environ.get(k))]
+    return {p for h in homes for p in (h / "Pictures" / "Screenshots").glob("*.png")}
 
-        found = [p for p in screenshots().glob("Screenshot *.png") if -2 < p.stat().st_mtime - how["at"] < 8]
-        if len(found) != 1:
-            raise ActionError("I can't find that screenshot. It would be where your Mac keeps them.")
-        _files(brain, files_how(brain, found))
-        return "That screenshot is out of the way."
-    home = [Path.home(), *(Path(os.environ[k]) for k in ("OneDrive",) if os.environ.get(k))]
-    found = [p for h in home for p in (h / "Pictures" / "Screenshots").glob("*.png") if -2 < p.stat().st_mtime - how["at"] < 8]
+
+def _screenshot(brain, how):
+    """Windows saved it, so he looks for the picture that was made just then."""
+    found = [p for p in captures() if -2 < p.stat().st_mtime - how["at"] < 8]
     if len(found) != 1:
         raise ActionError("I can't find that screenshot. It would be in your Pictures, in Screenshots.")
+    if found[0].stat().st_mtime != how["at"]:
+        raise ActionError("The date on that picture differs from my receipt. I've left it alone.")
     _files(brain, files_how(brain, found))
     return "That screenshot is out of your Pictures."
 
@@ -1448,9 +1680,20 @@ def _playlists(brain):
     if not brain.playlists:
         raise ActionError("Making playlists is switched off in my settings.")
     return brain.playlists
+
+
+def _clipboard(brain, how):
+    if not brain.copied or not brain.at_unlocked_computer():
+        raise ActionError("I can't put that clipboard text back here.")
+    brain.copied.put_back(how)
+
+
 def _copied(brain, how):
     if not brain.copied:
         raise ActionError("Ctrl+Z in that window will take it out.")
+    elapsed = time.monotonic() - how.get("at", 0)
+    if elapsed < 0 or elapsed > 120 or brain.copied.idle() < elapsed:
+        raise ActionError("The last edit may have changed since. I've left the paste alone.")
     brain.copied.undo(how["window"])
 
 
@@ -1521,7 +1764,9 @@ def _mods(brain):
 
 
 HOW = {
+    **deed_changes.HOW,
     **{k.name: k.undo for k in KEPT},
+    "print_queue": lambda b, h: b.print_jobs.undo(h),
     "spreadsheet": lambda b, h: b.spreadsheet.undo(h["id"]),
     "held_place": lambda b, h: b.workspaces.held.undo(h["id"]),
     "clean_slate": lambda b, h: _slate(b).undo(h),
@@ -1534,10 +1779,11 @@ HOW = {
     "self_backup": lambda b, h: b.self_backup.undo(),
     "walk": lambda b, h: b.walk.undo(h),
     "repair": _repair,
-    "helpers": lambda b, h: b.helpers.show(h["was"]),
+    "helpers": _helpers,
     "screenshots": lambda b, h: b.screenshots.undo(h),
     "downloads": lambda b, h: b.downloads.undo(h),
     "double_photos": lambda b, h: b.double_photos.undo(h),
+    "double_files": lambda b, h: b.double_files.undo(h),
     "versions": lambda b, h: b.versions.undo(h),
     "backups": lambda b, h: b.backups.undo(h),
     "wifi_name": _wifi_name,
@@ -1555,7 +1801,7 @@ HOW = {
     "apple_note": _apple_note,
     "word_edit": lambda b, h: b.word_edit.undo(h),
     "essay": lambda b, h: b.essay.undo(h),
-    "selection": _selection, "wrong_keyboard": lambda brain, how: brain.wrong_keyboard.undo(how), "copied": _copied, "finish_form": _finish_form, "memory": _memory, "correction": _correction,
+    "selection": _selection, "wrong_keyboard": lambda brain, how: brain.wrong_keyboard.undo(how), "copied": _copied, "clipboard": _clipboard, "finish_form": _finish_form, "memory": _memory, "correction": _correction,
     "unlike": lambda b, h: b.actions.pc.spotify("unlike", h["song"]),
     "forget_playlist": lambda b, h: _playlists(b).forget(h["uri"], h["name"]),
     "playlist_songs": lambda b, h: _playlists(b).put_back(h["uri"], h["was"], h["now"]),
@@ -1566,9 +1812,11 @@ HOW = {
 def flipped(how: dict) -> dict | None:
     """How to do it again after it was taken back, or None if that has to be asked for afresh."""
     do = how["do"]
+    if do == "ia" and "plans" in how:
+        return {**how, "was": how["now"], "now": how["was"], "plans": how["plans"][::-1]}
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "self_backup", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "run_out", "bills", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
+    if do in ("settings", "centre", "easy", "paper_topics", "helpers", "self_backup", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "run_out", "bills", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}
@@ -1585,7 +1833,7 @@ def flipped(how: dict) -> dict | None:
     if do == "moved" and not how.get("bin"):  # he asks before anything goes in the bin
         return {**how, "moves": [[b, a] for a, b in how["moves"]], "remake": not how.get("remake")}
     if do == "files":
-        return {**how, "moves": [[b, a] for a, b in how["moves"]], "left": [None] * len(how["moves"])}
+        return {**how, "moves": [[b, a] for a, b in how["moves"]]}
     return None
 
 

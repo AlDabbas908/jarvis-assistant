@@ -1,4 +1,7 @@
 """Jarvis with everything switched on at once, and stand-ins for all he could touch: who takes which request?"""
+import copy
+import functools
+import random
 import types
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -15,6 +18,7 @@ import test_workspaces
 from test_trips import AMMAN, TUESDAY, Sky
 
 from jarvis import my_games
+from jarvis.config import SETTINGS, load_config
 from jarvis.cut_off import Doing
 from jarvis.gaming import GameMode
 from jarvis.hud import EventBus
@@ -81,6 +85,12 @@ class Printer:
         return self.jobs.get(receipt)
 
 
+@functools.cache
+def _defaults():
+    """One template per worker. Tests change even nested settings and routes."""
+    return load_config(live_tasks.ROOT / "config.yaml")
+
+
 def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, mac_wallpaper=False, only="claude", mac_rewind=None, windows_box=False):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
@@ -89,7 +99,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     monkeypatch.setattr(Desktop, "windows", lambda self: [])  # what is open on the computer of whoever runs this is nobody's business
     monkeypatch.setattr(Desktop, "front", lambda self: 0)
-    brain, _ = live_tasks.make(folder, only, ask=no_model)
+    # Always read a local override afresh. Otherwise only the copy reaches a test.
+    cfg = None if (live_tasks.ROOT / SETTINGS).exists() else copy.deepcopy(_defaults())
+    brain, _ = live_tasks.make(folder, only, ask=no_model, cfg=cfg)
     if mac_wallpaper:
         from jarvis.hud.wallpaper import Wallpaper
 
@@ -115,6 +127,10 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     def no_deck(*args):
         raise ActionError("No presentation is open.")
 
+    def no_prompter(text):
+        raise OSError("No reading window in this test.")
+
+    brain.live_show.prompter.window = no_prompter
     brain.live_show.connect = no_deck
     if brain.live_show.open_decks:
         brain.live_show.open_decks = no_deck
@@ -142,6 +158,9 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     brain.double_photos.pictures = lambda: folder / "review-album"  # never the computer's real photo collection
     brain.double_photos.pictures().mkdir(exist_ok=True)
+    brain.double_files.usual = lambda: {name.lower(): folder / "review-files" / name for name in ("Downloads", "Desktop", "Documents", "Pictures")}
+    for path in brain.double_files.usual().values():
+        path.mkdir(parents=True, exist_ok=True)
 
     from keyboard_desk import Desk
     from jarvis.wrong_keyboard import Keyboard
@@ -273,6 +292,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     from jarvis.show_how import Look
 
     eyes = brain.screen_help.eyes  # live_tasks' drawn screen, here on a second monitor
+    eyes.colour_at_pointer = lambda pc: (15, 76, 92)
     eyes.photo = lambda: Look(eyes.img.copy(), (-eyes.img.width, 0, 0, eyes.img.height), "chrome.exe", eyes.title)
     monkeypatch.setattr("jarvis.screenshot_reader.words", lambda *_: [])
 
@@ -368,6 +388,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     import test_phone
 
     brain.phone = test_phone.line(folder / "phone")
+    brain.phone.buttons.deeds = brain.deeds
     brain.phone.pending = lambda: hands.pending  # the question actually shown on this page
     brain.phone.share.there = lambda: True  # stand in for the shortcut signed on a Mac
     brain.join_places()
@@ -508,6 +529,18 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     comparisons = []
     monkeypatch.setattr("jarvis.hum_audio.play_file", lambda path, stopped: comparisons.append(path.name))
     test_file_jobs.stand_in(brain, folder / "picked")  # two photos selected, and nothing is really made
+    # Give the guide a real JPEG and private preview, from the two synthetic inputs only.
+    other_work = brain.file_jobs.work
+
+    def work(job, wait):
+        if job["job"] == "collage":
+            from jarvis.file_work import _single
+
+            return _single(job, lambda *args: None)
+        return other_work(job, wait)
+
+    monkeypatch.setattr("jarvis.collage_faces.find", lambda photos: {})
+    brain.file_jobs.work = work
     from jarvis.recording_notes import Recordings
 
     brain.recording_notes = Recordings(brain.file_jobs, hands, no_model)
@@ -532,6 +565,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     bar.press = press
     brain.app_menus = AppMenus(brain, no_model, lambda here: bar)
+    from jarvis.in_front import InFront
+
+    # The guide's shortcut examples are for Chrome. No window lookup or input on the host.
+    brain.app_shortcuts.mac = False
+    brain.app_shortcuts.front = InFront(types.SimpleNamespace(front=lambda: 12, windows=lambda: [Window(12, "A page", "chrome.exe")]))
     brain.print_jobs.queue = Printer()
     brain.print_jobs.front = brain.file_jobs.in_front.look
     brain.print_jobs.read = lambda: None
@@ -541,6 +579,7 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     import test_file_moves
 
     test_file_moves.stand_in(brain, folder / "moves")
+    brain.compare_folders.drives = lambda: []  # never enumerate a real USB stick
     if brain.picture_tables:
         brain.picture_tables.folder = folder / "Made for you"
         brain.picture_tables.picture = lambda data: []  # no native text reader in these tests
@@ -561,6 +600,15 @@ def mac_recorder(brain, **stand_ins):
     defaults = dict(pin=lambda name: name, desktop=blocked, sign=blocked)
     brain.recordings = Recorder(brain, mac=True, **(defaults | stand_ins))
     return brain.recordings
+
+
+SLOW_INTERNET_NEIGHBOURS = (
+    ("Are you still connected?", "trouble"),
+    ("Do you have an internet connection?", "trouble"),
+    ("Test my internet", "quick_command pc_health"),
+    ("Remind me to check the internet at six tonight", "reminder"),
+    ("Message Mum on WhatsApp are you still connected", "-> pc (a message"),
+)
 
 
 def without_internet(brain, kept=False):
@@ -592,6 +640,12 @@ def after_a_sum(brain):
     assert brain.instant("What's 18 plus 24?").details["local"] == "instant_answer"
 
 
+def three_questions(brain):
+    after_a_sum(brain)
+    assert brain.instant("What time is it?").details["local"] == "instant_answer"
+    assert brain.instant("What's 6 times 7?").details["local"] == "instant_answer"
+
+
 # Phrases close to a preview still belong to their usual features with everything on.
 SHOW_FIRST = (
     ("Show me first, open Word then open Edge", "show_first"),
@@ -609,6 +663,9 @@ def excel_in_front(brain, adapter):
     """Exercise the real routing and confirmations, including a Mac using a fake osascript."""
     brain.spreadsheet.excel = adapter
     return brain.spreadsheet
+
+
+RECORD_REQUESTS = ("Off the record", "Don't remember this", "Forget what I just said", "Forget the last ten minutes", "Back on the record")
 
 
 def owner(brain, text: str) -> str:
@@ -672,6 +729,45 @@ def comparing(brain, folder, *paths):
     return brain.file_jobs._front
 
 
+def letter_files(brain, folder, words="Dear {Name}", rows="Name\nLina Vale\nNila Moss"):
+    """Saved files selected together in the stand-in folder, with the list first."""
+    from docx import Document
+
+    letter, table = folder / "Invitation.docx", folder / "Guests.csv"
+    doc = Document()
+    doc.add_paragraph(words)
+    doc.save(letter)
+    table.write_text(rows, encoding="utf-8-sig")
+    comparing(brain, folder, table, letter)
+    return letter, table
+
+
+def collage_requests(brain):
+    """A layout follow-up is local to this exchange. Leave generic retries and other picture jobs alone."""
+    for words, expected in (
+        ("Make a collage of these", "photo_collage: I saved"),
+        ("Another way", "photo_collage: I saved"),
+        ("What's 18 plus 24?", "instant_answer"),
+        ("Another way", "-> pc (another way)"),
+        ("Show me pictures of Petra", "-> pc (something to show"),
+        ("Turn these photos into one PDF", "-> pc"),
+        ("Crop this photo to a square", "-> pc"),
+        ("Remind me to make a collage of these at 8 tonight", "reminder"),
+        ("Message Mum on WhatsApp make a collage of these", "-> pc (a message to someone)"),
+    ):
+        got = owner(brain, words)
+        assert got.startswith(expected), (words, got)
+
+
+def timeline_document(brain, folder, text, *, opened=False):
+    """A single document in the foreground with the rest of Jarvis listening."""
+    path = folder / "Harbour records.txt"
+    path.write_text(text, encoding="utf-8")
+    front = comparing(brain, folder, path)
+    front.window = not opened
+    return path
+
+
 def photo_requests(brain):
     """Keep the private search, web pictures and the screenshot text reader distinct."""
     for words, expected in (
@@ -702,6 +798,28 @@ DURING_WORD_REVIEW = [
 ]
 
 
+# Only a direct request starts a visit.
+GUEST_NEIGHBOURS = [
+    ("Start guest mode", "guest"),
+    ("Please switch to guest mode", "guest"),
+    ("Guest mode on", "guest"),
+    ("Undo the last three", "deeds"),
+    ("What did you do today?", "deeds"),
+    ("What went wrong?", "last_failure"),
+    ("What went wrong today?", "went_wrong"),
+    ("Off the record", "off_record"),
+    ("Remind me to ask what went wrong at 8 tonight", "reminder"),
+    ("Enter guest mode please", "guest"),
+    ("Set a timer for ten minutes", "reminder"),
+    ("Open my downloads", "quick_command open"),
+    ("Hey Jarvis, turn on guest mode", "guest"),
+    ("Set a guard PIN", "guard"),
+    ("Remind me to start guest mode at 8 tonight", "reminder"),
+    ("I'm sharing my screen", "screen_share"),
+    ("Open the quick box", "settings"),
+]
+
+
 # The box is an input surface. Its controls must leave ordinary requests to their existing handlers.
 QUICK_BOX = [
     ("Open the quick box", "settings"),
@@ -710,12 +828,26 @@ QUICK_BOX = [
     ("Read out what I type too", "settings"),
     ("Stay in the top bar", "settings"),
     ("Open full screen when you start", "settings"),
+    ("Make your text 200 percent", "display"),
+    ("Normal text size", "display"),
     ("Hide your top bar icon", "settings"),
     ("Show your top bar icon", "settings"),
     ("Remind me to open the quick box at 8 tonight", "reminder"),
     ("Open my downloads", "quick_command open"),
     ("Give me a quick summary of this article", "->"),
 ]
+
+
+def order(seed, *events):
+    """Repeat a particular interleaving. A reply can queue only after its question."""
+    events = list(events)
+    random.Random(seed).shuffle(events)
+    for before, after in (("quick", "yes"), ("share", "back")):
+        if before in events and after in events:
+            i, j = events.index(before), events.index(after)
+            if i > j:
+                events[i], events[j] = events[j], events[i]
+    return events
 
 
 def queued_answer(brain, text="yes"):
@@ -808,7 +940,7 @@ def outgoing_whatsapp(folder, monkeypatch):
     return brain, done.calls, brain.voice_sender.mic
 
 
-def spoken_context(brain, key, folder, monkeypatch, request):
+def spoken_context(brain, key, folder, monkeypatch, request, turn=-1):
     """Where a short first turn needs something in front of him. Never answer a pending question."""
     from jarvis.actions.runner import Action, Plan
     from jarvis.phone import _print_of
@@ -868,6 +1000,114 @@ def spoken_context(brain, key, folder, monkeypatch, request):
         (home / "Documents" / "School").mkdir()
         monkeypatch.setattr(downloads_fs, "downloads", lambda: home / "Downloads")
         brain.file_jobs.files.index.folders = [home / "Documents", home / "Downloads"]
+    elif key == "guest":
+        from jarvis.hud import EventBus
+        brain.stage.bus = EventBus()
+        monkeypatch.setattr("jarvis.guest_proof.biometric", lambda check=False: False)
+        with_phone_buttons(brain)
+    elif key == "off_record":
+        after_a_sum(brain)
+    elif key == "old_copies":
+        from jarvis.known import _workspace
+        where = _workspace(brain)
+        where.mkdir(parents=True, exist_ok=True)
+        (where / ".jarvis_kites.bad").write_text("private", encoding="utf8")
+        assert any(k["key"] == "copies" and k["there"] for k in brain.known.kinds())
+    elif key == "last_failure":
+        brain.went_wrong.remember(("timeout", "", ""))
+    elif key == "clock_travel":
+        brain.reminders.now = lambda: datetime(2032, 1, 29, 14)
+    elif key == "arabic_names":
+        arabic_file(brain, folder)
+    elif key == "speaker_notes":
+        from test_speaker_notes import deck_at
+        deck = deck_at(folder, ("Bridges across rivers", ""))
+        brain.maker.selected = lambda: [deck]
+        from jarvis.conversation import unkept
+        brain.maker.practice = lambda: ("test-talk", 2, unkept("Bridges cross rivers"))
+    elif key == "apple_mail":
+        import test_apple_mail
+        app = request.getfixturevalue("app")
+        hands.plugins = None
+        hands.outlook = test_apple_mail.runner().outlook
+        def no_mail():
+            assert not app.sent
+        request.addfinalizer(no_mail)
+    elif key == "hands_free":
+        h = hands.hands_free
+        h.people.append(h._new("Mira Vale", "Mira@lid", "Jarvis", h.now(), None))
+    elif key == "same_letter":
+        letter_files(brain, folder)
+    elif key == "join_tables":
+        from test_join_tables import pair
+        comparing(brain, folder, *pair(folder))
+    elif key == "clean_table":
+        from test_clean_table import workbook
+        comparing(brain, folder, workbook(folder))
+    elif key == "pdf_to_word":
+        word_source(brain)
+    elif key in ("pdf_stamps", "pdf_pages"):
+        selected_pdf(brain)
+    elif key == "word_pdf":
+        from test_file_jobs import pick
+        pick(brain, test_ia.put(folder, "Reeds.docx"))
+    elif key == "what_colour":
+        brain.screen_help.eyes.colour_at_pointer = lambda pc: (15, 76, 92)
+        brain.selection.desk.put_on_clipboard = lambda *a, **kw: None
+        request.addfinalizer(brain.what_colour.forget)
+        if turn >= 6:
+            brain.instant("What colour is this?")
+    elif key == "photo_collage" and turn >= 6:
+        assert brain.instant("Make a collage of these").details["local"] == key
+    elif key == "follow_ups":
+        two_omars(brain)
+        from test_guide import understood
+        start = understood(brain, "Message Omar on WhatsApp that the tent is ready")
+        assert start["local"] == "message" and hands.awaiting() and hands.pending.needs
+        assert "Omar Khalil" in hands.pending.question and "Omar Haddad" in hands.pending.question
+        if turn in (3, 4, 5, 6):
+            pick = brain.instant("The second one" if turn == 4 else "The first one")
+            assert hands.pending.sending and "tent is ready" in pick.text
+    elif key == "look_back":
+        three_questions(brain)
+        if turn >= 6:
+            brain.instant("What was my last question?")
+    elif key == "phone_buttons":
+        with_phone_buttons(brain, one=turn == 7)
+    elif key == "offline_later":
+        without_internet(brain, kept=turn in (4, 6))
+    elif key == "show_first" and turn >= 6:
+        brain.instant("Show me first, open Word then open Edge")
+    elif key == "spreadsheet_mac":
+        from test_mac_excel import Mac
+        book = Mac(monkeypatch)
+        if turn == 7:  # add a total to a table without an existing one
+            book.rows.pop()
+            book.formulas.pop()
+        excel_in_front(brain, book.excel)
+        def no_writes():
+            assert not book.writes
+        request.addfinalizer(no_writes)
+    elif key == "word_edit_mac":
+        from jarvis.mac import word_edit
+        request.getfixturevalue("word")
+        brain.word_edit.front = word_edit.front
+    elif key == "recording_mac":
+        from test_mac_recording import Mac
+        monkeypatch.setattr("jarvis.recording_files.movies", lambda: folder / "Movies")
+        monkeypatch.setattr("jarvis.mac.film.modern", lambda: True)
+        request.addfinalizer(Mac(brain, folder).rec.close)
+    elif key == "photo_finder_mac":
+        from test_apple_photos import Library
+        monkeypatch.setattr("jarvis.photo_finder.IS_MAC", True)
+        monkeypatch.setattr("jarvis.mac.photos.Library", Library)
+    elif key == "live_show_mac":
+        brain.live_show.mac = True
+    elif key == "wallpaper":
+        from jarvis.hud import EventBus
+        from jarvis.hud.wallpaper import Wallpaper
+        mac = types.SimpleNamespace(app=lambda: Path("Jarvis.app"), by_app=True)
+        brain.stage.wallpaper = Wallpaper(EventBus(), folder / "wallpaper", mac=mac)
 
 
 def with_word(brain, document):
@@ -886,15 +1126,46 @@ def pdf_in_front(brain):
     return path
 
 
+CLOCK_NEIGHBOURS = (
+    ("Wake me at 7 tomorrow", "reminder"),
+    ("Remind me in two hours to stretch", "reminder"),
+    ("Wake me every Friday at 7", "schedule"),
+    ("Remind me on the 31st to pack", "reminder"),
+    ("How many days until 29 February?", "instant_answer"),
+    ("What's my briefing for tomorrow?", "briefing"),
+    ("My passport expires on 29 February 2028", "run_out"),
+)
+
+
 # These are the contents of a reminder or message, even with the named feature enabled.
 OTHER_REQUESTS = (
-    "check my Gmail", "paste my absence email", "find duplicate photos", "rewind my screen",
-    "highlight the total in this PDF", "review my Word document", "make my usage last until Sunday",
+    "go back three questions", "what was my last question", "what did you show me",
+    "write my speaker notes for a five minute talk",
+    "find duplicate files", "review selected files", "mail merge these two files",
+    "convert this Word document to PDF", "make this PDF small enough to email",
+    "compare these two folders", "copy the missing ones", "make a collage of these",
+    "open تقرير الفيزياء.pdf", "check the internet connection",
+    "make a word list from this", "check my Gmail", "paste my absence email", "find duplicate photos", "rewind my screen",
+    "put DRAFT on every page", "add page numbers to this PDF",
+    "turn this PDF into Word", "highlight the total in this PDF", "review my Word document", "make my usage last until Sunday",
     "open the quick box", "look up Nila Vale in Contacts", "show the File menu",
     "set this out properly", "turn page 2", "put this table in Excel", "fix the keyboard",
+    "scroll my speech", "start the teleprompter",
     "take the noise out of this", "print this twice", "present with me", "record this window with my voice",
-    "find the beach in my Photos app", "do it when the internet is back",
+    "find the beach in my Photos app", "do it when the internet is back", "make your text bigger", "pick the colour under my mouse",
+    "read my notes", "open my older copies", "check for updates",
+    "make this letter for everyone in the list",
+    "show me the shortcuts here", "join these tables", "clean up this table", "make a timeline of this", "make this a GIF",
 )
+
+
+def word_source(brain):
+    """Real text for Word conversion. Leave the desktop, account and opener as stand-ins."""
+    from test_file_jobs import in_process
+
+    path = pdf_in_front(brain)
+    brain.file_jobs.work = in_process
+    return path
 
 
 def selected_pdf(brain, count=12):
@@ -923,6 +1194,112 @@ def library_requests(brain):
             owner(brain, "no")
 
 
+# Route and local handler on 1.3.0 (67ff92d9). Include the example that
+# has since been reworded and the neighbours of the Apple Messages request.
+EARLIER_ROUTES = (
+    # Direct file and screen commands, and similar words addressed to somebody else.
+    ("Take out page 3 of this PDF", "pc", "file_job"),
+    ("Make this a GIF", "pc", "edit_media"),
+    ("Make a GIF of the last five seconds", "pc", "edit_media"),
+    ("Make a timeline of this file", "pc", "timeline"),
+    ("Make a word list from this chapter", "word_list", None),
+    ("Put DRAFT on every page", "pc", "file_job"),
+    ("What colour is this?", "instant", "what_colour"),
+    ("Scroll my speech from the clipboard", "instant", "teleprompter"),
+    ("Show me keyboard shortcuts for Word", "instant", "app_shortcuts"),
+    ("Clean this table", "pc", "clean_table"),
+    ("Join these tables", "pc", "join_tables"),
+    ("Clean up the dates in Excel", "spreadsheet", None),
+    ("Put this table in Excel", "pc", "table_from_picture"),
+    ("Message Mira on WhatsApp put DRAFT on every page", "pc", None),
+    ("Remind me to clean this table at 8 tonight", "reminders", "reminder"),
+    ("Remind me to scroll my speech at 7 tonight", "reminders", "reminder"),
+    ("Send Mira a WhatsApp saying what colour is this", "pc", "message"),
+    ("Undo the last three", "instant", "deeds"),
+    ("Reverse the last 3 changes", "instant", "deeds"),
+    ("Remind me to undo that at 8 tonight", "reminders", "reminder"),
+    ("Why didn't that work?", "instant", "last_failure"),
+    ("What went wrong?", "instant", "last_failure"),
+    ("What went wrong today?", "instant", "went_wrong"),
+    ("What did you get wrong this week?", "instant", "went_wrong"),
+    ("Set a pasta timer for 8 minutes", "reminders", "reminder"),
+    ("Wake me up at 7", "reminders", "reminder"),
+    ("What heads-ups do you have?", "reminders", "headsup"),
+    ("How's the job going?", "instant", "errand"),
+    ("What's waiting for my yes?", "instant", "errand"),
+    ("Is my phone connected?", "instant", "phone"),
+    ("Who is on hands-free?", "pc", "hands_free"),
+    ("Open the quick box", "pc", "settings"),
+    ("While I eat, compare three padel rackets under 100 dinars and put them in a table", "pc", None),
+    ("any texts", "pc", None),
+    ("Any texts?", "pc", None),
+    ("Any new texts?", "instant", "other_computer"),  # explicit new route on main
+    # A file can share its name with a dream. Keep nearby requests with their own handlers too.
+    ("Open the Reef PDF", "pc", "file"),
+    ("Take me to the reef", "instant", "dream_world"),
+    ("Find duplicate pictures", "pc", "double_photos"),
+    ("Find exact copies in Downloads and Documents", "pc", "double_files"),
+    ("Remind me to find duplicate files at 8 tonight", "reminders", "reminder"),
+    ("Message Nira on WhatsApp undo the last two", "pc", None),
+    ("Show the file review", "pc", "double_files"),
+    ("Resume hands-free for Nira", "pc", "hands_free"),
+    ("Find my old notes", "vault", None),
+    ("Read the notes I made yesterday", "instant", "reading"),
+    ("What did you just do?", "instant", "deeds"),
+    ("Go back to the previous slide", "pc", "quick_command"),
+    ("Open my latest presentation", "pc", "file"),
+    # Joined 9 requests, including the same words inside messages and reminders.
+    ("Compare draft A and draft B", "pc", "compare_documents"),
+    ("Turn these pictures into one PDF", "pc", "file_job"),
+    ("Turn this Word document into a PDF", "pc", "file_job"),
+    ("Make a collage of these with navy borders", "pc", "photo_collage"),
+    ("What messages are scheduled?", "instant", "send_later"),
+    ("Cancel the scheduled message to Mira", "instant", "send_later"),
+    ("Find my old Physics notes", "vault", None),
+    ("Translate this PDF into Arabic", "instant", "make_file"),
+    ("Compare the two open folders", "pc", "compare_folders"),
+    ("Turn this PDF into an editable Word document", "pc", "file_job"),
+    ("Message Mira on WhatsApp make a collage of these", "pc", None),
+    ("Remind me to compare these two folders at 9 tonight", "reminders", "reminder"),
+    ("Open تقرير الفيزياء.pdf", "pc", "file"),
+    # Keep new speech forms inside a reminder, document edit or older request.
+    ("Remind me to turn on guest mode at 6", "reminders", "reminder"),
+    ("Remind me to start the teleprompter at nine", "reminders", "reminder"),
+    ("Find duplicate photos", "pc", "double_photos"),
+    ("Write a letter to Yara", "writing", None),
+    ("Take notes on this call", "instant", "call_notes"),
+    ("Turn these photos into a collage", "pc", "photo_collage"),
+    ("Open Excel for me", "pc", "quick_command"),
+)
+
+
+def phrases():
+    """The shared request tables, including the same words inside another request."""
+    for said, *_ in EARLIER_ROUTES:
+        yield said
+    for table in (BILL_NEIGHBOURS, WHATSAPP_LAST, DURING_WORD_REVIEW, QUICK_BOX, NEWSLETTERS):
+        for said, _ in table:
+            yield said
+    for said in OTHER_REQUESTS:
+        yield said
+        yield f"Remind me to {said} at 8 tonight"
+        yield f"Message Nila on WhatsApp to {said}"
+
+
+def incoming_document(folder, monkeypatch, only):
+    """An attachment whose name comes from a chat, with every other feature enabled."""
+    from test_messages import chat
+    from jarvis import chat_files
+
+    brain, _ = everything(folder, monkeypatch, only=only)
+    app = brain.actions.messages.whatsapp
+    app.people = ["Mina Dawn"]
+    app.chats = [chat("Mina Dawn")]
+    app.has = ["Send my files to Nia.docx"]
+    monkeypatch.setattr(chat_files, "downloads", lambda: folder / "Downloads")
+    return brain, app.has[0]
+
+
 
 def with_phone_buttons(brain, one=False):
     """A paired page with no public listener or real phone."""
@@ -930,3 +1307,141 @@ def with_phone_buttons(brain, one=False):
     phone.let_in(phone.new_code(), "iPhone")
     if one:
         brain.instant("Put 'lock my PC' on my phone")
+
+
+def arabic_file(brain, folder):
+    """A mixed folder on the stand-in computer and a private WhatsApp chat."""
+    from test_messages import chat
+
+    path = test_ia.put(folder / "ia" / "pc", "تَقْرير الفـيزياء.docx", text="النسخة (Lab ٢) لمُحمّد")
+    brain.files.index.invalidate()
+    app = brain.actions.messages.whatsapp
+    app.people.append("محمد")
+    app.chats.append(chat("محمد", "موعد (Lab 2)", 1))
+    return path, app
+
+
+class ModelReplies:
+    """A single signed-in service. Repeat the last answer, never go online."""
+    streams = True
+
+    def __init__(self, *answers):
+        self.answers, self.calls, self.meters = list(answers), [], {}
+
+    def __call__(self, prompt, *args, **kw):
+        self.calls.append(kw)
+        reply = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if send := kw.get("on_text"):
+            if isinstance(reply, str):
+                send(reply[:8])
+                send(reply[8:])
+        return reply
+
+    research = only_web = without_tools = __call__
+
+
+def folder_windows(brain, folder, here, there, *, mac=False):
+    """Two local Finder or Explorer windows and one removable volume. No real windows, index or drives."""
+    from jarvis.backup_places import Place
+    from jarvis.in_front import InFront
+
+    comparing(brain, folder)
+    window = types.SimpleNamespace(id=2, exe="finder.exe" if mac else "explorer.exe")
+    desktop = types.SimpleNamespace(folders=lambda: {1: str(there), 2: str(here)}, windows=lambda: [window], front=lambda: 2)
+    front = brain.file_jobs._front = InFront(desktop, brain.files)
+    front.folder = lambda: str(here)
+    front.look = lambda **kw: ("", [])
+    brain.compare_folders.drives = lambda: [Place("drive", "the drive Cedar", there)]
+    return front
+
+
+def week_desk(folder, monkeypatch, clock, only):
+    """Keep one of the all-features desks running, including real worker threads and local files."""
+    from jarvis import main, research
+    from jarvis.convlog import ConversationLog
+    from jarvis.helpers import Helpers
+    from jarvis.hud import Hud
+    from jarvis.voice_out import SilentSpeaker
+
+    brain, desk = everything(folder, monkeypatch, only=only, windows_box=only == "chatgpt")
+    brain.humour = 0
+    brain.log = brain.past.log = ConversationLog(folder / "logs", today=lambda: clock().date())
+    brain.deeds.path = folder / "deeds.json"
+    brain.my_notes.now = brain.reminders.now = brain.deeds.now = brain.repeats.now = brain.later.now = clock
+    brain.history.clock = brain.phone.clock = clock.time
+
+    def answer(prompt, **kw):
+        if kw.get("output_schema"):
+            return '{"route":"chat","reason":"a question"}'
+        return "The fields cool down after sunset."
+
+    def lookup(prompt, *, on_message, on_start, **kw):
+        return test_research.Web()(prompt, on_message, on_start)
+
+    # Both the router and services.web reach only this one stand-in.
+    if only == "chatgpt":
+        brain.ask = answer
+        answer.research = lookup
+    else:
+        brain.services.chatgpt = False
+        monkeypatch.setattr(type(brain.services.claude), "__call__", lambda self, *a, **kw: answer(*a, **kw))
+        brain.services.claude.research = lookup
+    brain.research = brain.actions.research = research.make_research(brain.cfg, brain.services, opener=desk.opened.append)
+    brain.research.now, brain.research.did = clock, brain.deeds.finished
+    brain.cfg.raw["hud"].update(entrance=False, sounds=False, overlay=False, orb=False, wallpaper=False)
+    hud = Hud(brain.cfg, port=0)
+    hud.brain, hud.stage = brain, brain.stage
+    brain.stage.bus = hud.bus
+    Helpers(brain).attach(brain.stage)
+    brain.phone.stage = brain.stage
+    speaker = SilentSpeaker()
+    main._open_the_line(brain, speaker, hud.bus, lambda *a, **k: None)
+    return brain, hud, speaker
+
+
+def gif_requests(brain, folder):
+    """A saved game clip and a different open video, with other video requests still available."""
+    import time
+    from jarvis.clips import Clip
+    from jarvis.guide import FEATURES, shown_by
+    from test_guide import understood
+    from test_media_jobs import done, work
+    from test_media_video import video
+
+    selected = video(folder / "Dunes.mp4", seconds=19, fps=3, rate=None)
+    last = video(folder / "Jump.mp4", seconds=7, fps=3, rate=None)
+    comparing(brain, folder, selected)
+    brain.clips.last = Clip(last, "Jump", 7, time.time())
+    brain.file_jobs.work = work
+    examples = next(f.say for f in FEATURES if f.key == "clip_to_gif")
+    for words in examples:
+        entry = understood(brain, words)
+        assert "clip_to_gif" in shown_by(entry) and entry["local"] == "edit_media", entry
+        saved = done(brain)
+        assert saved.suffix == ".gif" and saved.stem.startswith("Jump" if "last clip" in words else "Dunes")
+    for words, key in (("Show me the clip", "clip"), ("Make my highlight reel", "reel"),
+                       ("Trim this to 10 seconds and make it vertical", "edit_media")):
+        entry = understood(brain, words)
+        assert key in shown_by(entry) and "clip_to_gif" not in shown_by(entry), entry
+    brain.file_jobs.edits.close()
+
+
+def selected_tables(folder, monkeypatch, *paths, only="claude", mac=False):
+    """A Finder or Explorer selection, with the spreadsheet and other file handlers listening too."""
+    brain, _ = everything(folder, monkeypatch, only=only)
+    front = comparing(brain, folder, *paths)
+    front._window = lambda: types.SimpleNamespace(id=1, exe="finder.exe" if mac else "explorer.exe")
+    brain.spreadsheet.excel.front = lambda: True
+    return brain
+
+
+# With a table selected and Excel available, these still go to their own handlers.
+TABLE_REQUESTS = (
+    ("Clean up this table", "clean_table"),
+    ("Put these spreadsheets together", "join_tables"),
+    ("Clean up the dates in Excel", "-> spreadsheet"),
+    ("Remove duplicate rows in Excel", "-> spreadsheet"),
+    ("Add a total in Excel", "-> spreadsheet"),
+    ("How many rows are there in Excel?", "-> spreadsheet"),
+    ("Put this table in Excel", "table_from_picture"),
+)

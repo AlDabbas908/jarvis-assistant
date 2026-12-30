@@ -27,13 +27,15 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .actions.runner import TOOLS, Action, plain, tidy
 from .conversation import unkept
 
 FIELDS = ("target", "text", "to", "subject", "count")
 # Written or dated afresh every time, so never replayed word for word.
 WRITTEN = {"hand_in", "email_draft", "email_reply", "calendar_add", "calendar_change", "calendar_delete", "calendar_free", "calendar_find", "reminder", "show_card", "project_ask", "project_send",
-           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "edit_media", "file_move", "saved_check", "message", "whatsapp_read", "whatsapp_file", "whatsapp_alerts", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "busy_replies", "research", "use_skill", "errand", "use_plugin", "repeat", "one_job", "when_happens", "send_later", "orders", "track", "group_project", "split_bill", "take_correction", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "design_3d", "physics_lab", "dream_world", "little_tool", "globe", "mission", "shown_task", "other_computer"}
+           "email_send", "email_status", "email_delete", "email_show", "email_attach", "email_save", "email_alerts", "open_file", "file_job", "edit_media", "file_move", "saved_check", "message", "whatsapp_read", "whatsapp_file", "whatsapp_alerts", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "busy_replies", "hands_free", "research", "use_skill", "errand", "use_plugin", "repeat", "one_job", "when_happens", "send_later", "orders", "track", "group_project", "split_bill", "take_correction", "watch_page", "watch_screen", "make_playlist", "pictures", "model_3d", "design_3d", "physics_lab", "dream_world", "little_tool", "globe", "mission", "shown_task", "other_computer"}
 # Everyday jobs whose words are new each time. One pipeline each, whatever the topic: what is worth
 # learning is how the user likes them done.
 HABITS = {"email_draft": "sending an email", "email_reply": "replying to an email", "calendar_add": "adding to your calendar"}
@@ -358,12 +360,9 @@ class Pipelines:
                 watching = {str(k): [e for e in v if isinstance(e, dict) and "request" in e and e.get("steps")]
                             for k, v in (data.get("watching") or {}).items()}
                 watching = {k: v for k, v in watching.items() if v and worth_learning(v[0]["steps"])}
-            except (OSError, ValueError, TypeError, AttributeError) as e:
-                print(f"Couldn't read {self.path.name} ({e}). Keeping a copy as {self.path.name}.bad.")
-                try:
-                    os.replace(self.path, self.path.with_name(self.path.name + ".bad"))
-                except OSError:
-                    pass
+            except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+                self.items, self.watching = [], {}
+                unreadable.keep(self.path, move=True)
                 return
             self.items, self.watching = items, watching
 
@@ -404,7 +403,7 @@ class Pipelines:
                 os.replace(tmp, self.path)
                 self._stamp = self.path.stat().st_mtime_ns
             except OSError as e:
-                print(f"Couldn't save {self.path.name}: {e}")
+                print(f"I couldn't save the routine. {failures.caught(e)}")
 
     def _note(self, what: str, **data):
         if self.log:
@@ -676,6 +675,8 @@ class Pipelines:
             with self._lock:
                 self._load()
                 p = self._of_kind(kind)  # it may have been forgotten or taught meanwhile
+                if examples != (p.examples if p else self.watching.get(kind, [])):
+                    return  # the examples changed or were forgotten while the model was answering
                 if p and (p.forgotten or p.taught):
                     return
                 if p:
@@ -698,7 +699,7 @@ class Pipelines:
         with self._lock:
             self._load()
             p = self._of_kind(kind)
-            if not p or p.forgotten or p.taught:
+            if not p or p.forgotten or p.taught or p.examples != examples:
                 return
             p.preferences, p.fresh = [h for h in habits if not one_off(h, examples)][:5], 0
             self._save()

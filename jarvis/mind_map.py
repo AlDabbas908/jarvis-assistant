@@ -25,6 +25,7 @@ import numpy as np
 
 from .request_words import after_preface
 from .config import Config, Route
+from .model_answers import OddAnswer
 from .lessons import FRAMES, Listener, _file_name, quietest
 from .personality import normalize
 from .voice_in import FRAME, rms
@@ -673,10 +674,11 @@ class MindMaps:
 
     def _show(self):
         """The card as it is now, where it is already. One they closed stays closed."""
-        if self.stage is None or self.map is None:
-            return
-        card = self._as_card()
-        self.stage.change_card(card.pop("key"), 900, **card)
+        with self._lock:  # keep a late drawing from replacing the completed card
+            if self.stage is None or self.map is None:
+                return
+            card = self._as_card()
+            self.stage.change_card(card.pop("key"), 900, **card)
 
     # ---------- whose turn it is ----------
     @property
@@ -737,6 +739,8 @@ class MindMaps:
             return f"Let's finish this one first, {self.user}. Say I'm done when you have."
         near = self._near(t) or self.on
         if near and _UNDO.fullmatch(t):
+            if self.said.startswith("Saved as ") and getattr(self, "deeds", None):
+                return None  # the exported files, not the last edit to the map
             return self.undo()
         named = bool(_NAMES_IT.search(t))
         if not named and not near:
@@ -987,12 +991,14 @@ class MindMaps:
 
     def _over(self, m: Map, lost: bool):
         """The last words are on, or won't be."""
-        self._ending = False
         self._fresh = []
         if m.empty and not lost:
             self.maps = [x for x in self.maps if x is not m]
-        self._save()
-        self._show()
+        try:
+            self._save()
+            self._show()
+        finally:
+            self._ending = False
         if lost and self.tell:
             self.tell(f"I couldn't reach the model for the last of what you said, {self.user}, so it isn't on your mind map yet. Say carry on with the mind map, and I'll try again.")
 
@@ -1145,7 +1151,7 @@ class MindMaps:
         for left in (1, 0):
             try:
                 return _plan(ask(prompt))
-            except (ValueError, TypeError) as e:  # not what was asked for: once more. Not being reached is for whoever called
+            except (OddAnswer, ValueError, TypeError) as e:  # not what was asked for: once more. Not being reached is for whoever called
                 print(f"[mind map] {e.__class__.__name__}: not a plan.")
         return None
 
@@ -1182,6 +1188,11 @@ class MindMaps:
         except (OSError, StopIteration, CantDo) as e:
             print(f"[mind map] couldn't save it: {e.__class__.__name__}: {e}")
             return f"I couldn't save it, {self.user}. Something is wrong with the folder {self.folder.name}."
+        if deeds := getattr(self, "deeds", None):
+            files = [self.folder / f"{stem}.md"]
+            if img:
+                files.append(self.folder / f"{stem}.png")
+            deeds.finished("saved a mind map", files, deeds.group)
         where = f"in your {self.folder.parent.name} folder, under {self.folder.name}"
         return f"Saved as a picture and an outline, {self.user}, {where}." if img else f"Saved as an outline, {self.user}, {where}. I can't make a picture of it, as my font hasn't got those letters."
 

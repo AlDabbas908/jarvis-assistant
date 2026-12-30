@@ -56,7 +56,7 @@ const outbox = {
     }
   },
   keep(text, question = "", choice = {}) {
-    if (!this.prefix) return false;
+    if (!this.prefix || now.offRecord) return false;
     const id = hex(crypto.getRandomValues(new Uint8Array(16)));
     const row = { id, made: Date.now(), text, ...choice };
     try {
@@ -67,12 +67,12 @@ const outbox = {
     return true;
   },
   next() {
-    if (this.busy || document.hidden || now.state !== "ready" || seeing() || shot.pics.length || now.two.length) return;
+    if (now.offRecord || this.busy || document.hidden || now.state !== "ready" || seeing() || shot.pics.length || now.two.length) return;
     const row = this.list()[0];
     if (row && row.id !== this.review?.id) this.send(row, true);
   },
   async send(row, waiting, yes, question = "") {
-    if (this.busy || !kept.key || !this.list().some(item => item.id === row.id)) return;
+    if (now.offRecord || this.busy || !kept.key || !this.list().some(item => item.id === row.id)) return;
     // A review card can stay open while a photo is picked. Don't attach it to an earlier request.
     if (waiting && (seeing() || shot.pics.length || now.two.length)) {
       $("state").textContent = "Finish the photo or conversation first, then tap Yes again.";

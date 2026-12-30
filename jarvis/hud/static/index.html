@@ -36,6 +36,7 @@
 <link rel="icon" type="image/png" sizes="256x256" href="icon/jarvis.png">
 </head>
 <body data-state="booting" data-colour="gold">
+  <div id="off-record" role="status" hidden>Off the record</div>
 <canvas id="deep" width="1" height="1" aria-hidden="true" hidden></canvas>
 <div id="sky" aria-hidden="true">
   <canvas id="sky-dust" width="1" height="1"></canvas>
@@ -87,7 +88,7 @@
     </div>
   </section>
   <span class="top-gap"></span>
-  <button class="glance" id="glance-timer" type="button" hidden title="Show reminders"><span id="gt-what"></span><b id="gt-left"></b></button>
+  <button class="glance" id="glance-timer" type="button" hidden title="Show reminders"><span id="gt-what" dir="auto"></span><b id="gt-left"></b></button>
   <span class="gaming" id="gaming" role="status" hidden></span>
   <span class="lost" id="lost" role="status" hidden></span>
   <button class="camera" id="camera" type="button" hidden>
@@ -165,11 +166,22 @@
     </div>
     <button class="btn" id="stop-it" type="button" hidden>Stop <kbd>Esc</kbd></button>
     <div class="caption">
-      <p class="heard" id="heard"></p>
-      <p class="answer" id="answer"></p>
+      <p class="heard" id="heard" dir="auto"></p>
+      <p class="answer" id="answer" dir="auto"></p>
       <p class="by" id="by"></p>
       <button class="btn" id="again" type="button" hidden>Try again</button>
     </div>
+    <section id="guest" aria-label="Guest mode" hidden>
+      <strong>Guest mode</strong>
+      <button class="btn" id="guest-back" type="button">I'm back</button>
+      <form id="guest-proof" autocomplete="off" hidden>
+        <label>Guard PIN <input type="password" id="guest-pin" inputmode="numeric" maxlength="8" pattern="[0-9]{4,8}" autocomplete="off"></label>
+        <button class="btn" id="guest-check" type="submit">Verify</button>
+        <button class="btn" id="guest-device" type="button"></button>
+        <span id="guest-phone">Or tap “End guest mode” on your paired phone.</span>
+        <p id="guest-result" role="status"></p>
+      </form>
+    </section>
     <div id="sharing" role="status" hidden><h2>I can't hide these, so check them</h2><ul></ul><button class="btn" type="button">I've stopped sharing</button></div>
   </section>
   <aside class="home quick" id="quick" aria-label="Quick requests"></aside>
@@ -193,7 +205,7 @@
 <p id="said" aria-hidden="true" hidden><span><b id="said-who"></b><span id="said-text"></span></span></p>
 <footer class="foot">
   <form class="ask" id="ask" autocomplete="off">
-    <input id="ask-input" aria-label="Type a request" name="request" placeholder="Type a request…" maxlength="20000">
+    <input id="ask-input" dir="auto" aria-label="Type a request" name="request" placeholder="Type a request…" maxlength="20000">
     <button type="submit">Send</button>
   </form>
   <nav class="shelf" id="shelf" aria-label="Panels"></nav>
@@ -264,6 +276,7 @@
 <script src="hud.js"></script>
 <script src="wallpaper.js"></script>
 <script src="demo.js"></script>
+<script src="guest.js"></script>
 <script src="show.js"></script>
 </body>
 </html>

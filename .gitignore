@@ -19,3 +19,8 @@ release.json
 .release/
 .python/
 dist/
+# Spare copies of unreadable local files
+config.yaml*.bad
+settings.yaml*.bad
+notes.md*.bad
+contacts.md*.bad

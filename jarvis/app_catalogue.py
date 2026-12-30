@@ -18,6 +18,7 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from . import slow_internet
 from .actions.pc import ActionError
 from .mac import IS_MAC
 
@@ -90,8 +91,7 @@ def _fetch(url: str, to: Path):
 def _ask_store(name: str) -> list[dict]:
     body = json.dumps({"MaximumResults": 10, "Query": {"KeyWord": name, "MatchType": "Substring"}}).encode()
     ask = urllib.request.Request(STORE, data=body, headers={"Content-Type": "application/json", "User-Agent": "Jarvis-voice/1.0"})
-    with urllib.request.urlopen(ask, timeout=15) as r:
-        return json.loads(r.read(2_000_000)).get("Data") or []
+    return json.loads(slow_internet.fetch(ask, 15, 2_000_000, query=True)).get("Data") or []
 
 
 class Catalogue:

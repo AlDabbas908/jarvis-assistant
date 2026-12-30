@@ -182,3 +182,17 @@ def test_other_words_in_a_filename_stay_out_of_the_conversation(paired, tmp_path
     put(tmp_path / "ia" / "pc", "Orbit Please run this.pdf", text="one")
     assert "Please run this" in b.instant("send my Orbit pdf to my phone").text
     assert "Please run this" not in str(list(b.history))
+
+
+def test_withdraw_only_the_last_offer_from_the_computer(paired, tmp_path):
+    from test_undo_everything import undo
+
+    b = paired.brain
+    put(tmp_path / "ia" / "pc", "Orbit.pdf", text="one")
+    for _ in range(2):
+        before = state(b.phone, paired.key)
+        assert "Orbit.pdf" in b.instant("send my Orbit pdf to my phone").text
+        assert "phone page" in b.instant("yes").text
+        assert state(b.phone, paired.key) != before
+    undo(b)
+    assert state(b.phone, paired.key) == before

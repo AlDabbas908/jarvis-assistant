@@ -63,3 +63,11 @@
   .known-goes { grid-template-columns: 1fr; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { #known { animation: none; } .known-name h3::after { transition: none; } }
+
+#known { overflow-wrap: anywhere; }
+#known main { container-type: inline-size; }
+#known button { max-width: 100%; min-height: 24px; }
+.known-does { flex-wrap: wrap; white-space: normal; }
+@container (max-width: 28em) {
+  .known-line, .known-rows li > div:first-child, .known-goes { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

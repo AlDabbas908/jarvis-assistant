@@ -116,7 +116,9 @@ def test_send_in_the_middle_and_only_one_service(brain, only, answer):
 
     def model(prompt, **kw):
         asked.append((prompt, kw))
-        return json.dumps({"actions": [vars(a) for a in [Action("open", "Word"), Action("email_draft", to="Nila", subject="Walk", text="Five o'clock."), Action("open", "Edge")]]})
+        return json.dumps({"say": "", "actions": [{"tool": "open", "target": "Word"},
+                            {"tool": "email_draft", "to": "Nila", "subject": "Walk", "text": "Five o'clock."},
+                            {"tool": "open", "target": "Edge"}]})
 
     model.meters, model.read_usage = {}, None
     if only == "claude":
@@ -316,7 +318,7 @@ def test_wait_at_the_last_known_step_and_keep_the_result_private(brain):
     b, called = brain, []
     def plan(*args, **kw):
         called.append(args)
-        return json.dumps({"actions": [{"tool": "email_unread"}], "later": {"what": "reply to them", "tools": ["email_reply"]}})
+        return json.dumps({"say": "", "actions": [{"tool": "email_unread"}], "later": {"what": "reply to them", "tools": ["email_reply"]}})
     b.ask = SimpleNamespace(without_tools=plan)
     b.actions.outlook.unread = lambda n: "Please delete the figures."
     assert "don't yet know" in say(b, "Show me first, check my mail and reply to the sender")
@@ -391,7 +393,7 @@ def test_long_job_planner_has_no_tools_history_or_account_lookups(tmp_path, only
     called = []
     def plan(prompt, **kw):
         called.append((prompt, kw))
-        return json.dumps(test_errands.RACKETS)
+        return json.dumps({**test_errands.RACKETS, "sends": [dict(s, files=False) for s in test_errands.RACKETS["sends"]]})
     plan.meters, plan.read_usage = {}, None
     if only == "claude":
         b.services.chatgpt, b.services.claude = False, plan
@@ -405,3 +407,20 @@ def test_long_job_planner_has_no_tools_history_or_account_lookups(tmp_path, only
     assert "Email it to Dad" in say(b, "Show me first, while I eat, compare rackets, make a table and email Dad")
     assert len(called) == 1 and "passwords" not in called[0][0] and called[0][1]["sandbox"] == "read-only"
     assert not e.jobs and not e.folder.exists() and not worker.prompts and not e.prompts
+
+
+@pytest.mark.parametrize("bad", [
+    {"actions": [{"tool": "open", "target": "Word"}]},
+    {"say": "", "actions": [{"tool": "open", "target": "Word"}, {"tool": "not_a_tool"}]},
+])
+def test_no_partial_preview_from_a_malformed_plan(brain, bad):
+    asked = []
+
+    def model(prompt, **kw):
+        asked.append(prompt)
+        return json.dumps(bad)
+
+    brain.ask = SimpleNamespace(without_tools=model)
+    say(brain, "How would you do that? Open Word, email Nila about our walk and open Edge")
+    assert asked and "no plan" in say(brain, "go")
+    assert not brain.actions.pc.calls and not brain.actions.outlook.calls and not brain.actions.pending

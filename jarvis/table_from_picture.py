@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .request_words import after_preface
+from . import file_io
 from . import downloads_fs as fs, screenshot_reader, table_reader
 from .actions.pc import ActionError
 from .actions.runner import tidy
@@ -32,7 +34,7 @@ _HERE = "Ask me at the computer with the picture, PDF or table in front of you."
 def request(text):
     if "table" not in text.lower():
         return None
-    said = normalize(tidy(text).replace("’", "'"))
+    said = normalize(tidy(after_preface(text)).replace("’", "'"))
     if not _REQUEST.fullmatch(said):
         return None
     source = "screen" if "screen" in said.split() else "pdf" if "pdf" in said.split() else "photo" if re.search(_SOURCE, said) else ""
@@ -149,10 +151,10 @@ class PictureTables:
             from_picture(table, output, csv=csv)
             self.folder.mkdir(exist_ok=True, parents=True)
             path = free(self.folder, "Table", "." + target)
-            with path.open("xb") as f:
-                f.write(output.getbuffer())
-        except Exception:
-            return "I couldn't write a new file in the folder for finished files."
+            file_io.write(path, output.getbuffer())
+        except Exception as e:
+            return file_io.message(e, "I couldn't write a new file in the folder for finished files.")
+        self.brain.deeds.finished("saved a table from a picture", [path], self.brain.deeds.group)
         report = table.report(colour=not csv)
         if csv:
             report += " CSV can't keep colours or merged cells."

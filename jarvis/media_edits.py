@@ -33,7 +33,8 @@ TOOL = ('Edit a photo or video of the user’s own in ONE action, always a new c
         'Photo: edge left|right|top|bottom percent 1..45, straighten clockwise degrees -15..15 (0 auto), '
         'background clear|white|black|red|green|blue|grey, format png|jpeg. Video: first, last, cut (discard beginning) or still '
         'each with seconds, range start end in seconds, keep (entire picture on blurred backing with crop), speed 0.5..2, '
-        'sound on|off, smaller, join (two videos). No other steps, paths, code or filters. Leave say empty.')
+        'sound on|off, smaller, join (two videos). For a GIF use [["gif"]] alone (first 6 seconds) or with just first, last or range. '
+        'Use target "last clip" for the clip I saved. No other steps, paths, code or filters. Leave say empty.')
 
 
 def _number(n, low, high):
@@ -43,7 +44,7 @@ def _number(n, low, high):
 # The arguments are data, including when they have come from a model.
 _RULES = {
     "crop": (lambda s: isinstance(s, str) and s in RATIOS,),
-    "keep": (), "smaller": (), "mono": (), "sharpen": (), "join": (),
+    "keep": (), "smaller": (), "mono": (), "sharpen": (), "join": (), "gif": (),
     "rotate": (lambda n: type(n) is int and n in (-90, 90, 180),),
     "flip": (lambda s: s in ("horizontal", "vertical"),),
     "width": (lambda n: type(n) is int and 1 <= n <= 8192,),
@@ -62,7 +63,7 @@ _RULES = {
     **dict.fromkeys(("first", "last", "cut"), (lambda n: _number(n, 0.01, SECONDS),)),
 }
 _TIME = {"range", "first", "last", "cut", "still"}
-_VIDEO = _TIME | {"join", "keep", "sound", "speed", "smaller"}
+_VIDEO = _TIME | {"join", "keep", "sound", "speed", "smaller", "gif"}
 _PHOTO = {"format", "background", "edge", "straighten"}
 
 
@@ -87,6 +88,8 @@ def checked(edits) -> dict:
         result[op] = tuple(args) if len(args) > 1 else args[0] if args else True
     if len(_TIME.intersection(result)) > 1 or ("range" in result and result["range"][0] >= result["range"][1]):
         raise CantDo("Give me one stretch of the video, with the start before the end.")
+    if "gif" in result and result.keys() - {"gif", "first", "last", "range"}:
+        raise CantDo("Give me just the stretch of one video to make into a GIF.")
     if "keep" in result and "crop" not in result:
         raise CantDo("Tell me what shape to fit the whole video into.")
     if "still" in result and _VIDEO.intersection(result) != {"still"}:
@@ -105,6 +108,8 @@ def ending(paths: list[Path], ops: dict) -> str:
         if _VIDEO.intersection(ops):
             raise CantDo("That edit needs a video.")
     elif kinds <= MOVIES:
+        if "gif" in ops:
+            return ".gif"
         if "still" not in ops:
             if _PHOTO.intersection(ops):
                 raise CantDo("I can only do that with a photo or a still.")

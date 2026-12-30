@@ -20,6 +20,8 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .background import Background
 from .codex_backend import CodexError
 from .commands import ANOTHER_STEP
@@ -276,12 +278,8 @@ class Palaces(Background):
             for key, x in kept.items():
                 if p := self._fit(x):
                     (self.gone if p["gone"] else self.palaces)[key] = p
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"(your memory palaces couldn't be read: {e})")
-            try:  # the user's own, so it is put aside, not written over
-                path.replace(path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(path, move=True, ending=".unreadable")
 
     # ---------- what is kept ----------
     @staticmethod
@@ -455,6 +453,8 @@ class Palaces(Background):
         """What is said of one by calling it a palace."""
         key, turn = self._deleted
         if key in self.gone and not busy and self.turn() - turn <= 1 and _BRING_BACK.fullmatch(t):
+            if self.deeds:
+                return self.deeds.undo_last()
             with self._keeping:
                 self.palaces[key] = {**self.gone.pop(key), "gone": ""}
                 self._keep()
@@ -648,9 +648,29 @@ class Palaces(Background):
         return f"You have {'one' if len(names) == 1 else len(names)}, {self.user}: {said}."
 
     def delete(self, key: str) -> str:
+        if self.deeds:
+            from .deed_changes import _fingerprint
+
+            runner = self.deeds.brain.actions
+            before = _fingerprint(self.palaces[key])
+
+            def remove():
+                with self._keeping:
+                    if not self.deeds.brain.at_unlocked_computer() or _fingerprint(self.palaces.get(key)) != before:
+                        return "I couldn't verify that palace here. I've left it alone."
+                    return self._remove(key)
+            question = runner._ask("Move that palace out of your collection?", remove, themselves=True)
+            runner.bind_message()
+            return question
+        return self._remove(key)
+
+    def _remove(self, key):
         title = self.palaces[key]["title"]
         self.forget(key, for_good=False)
         self._deleted = (key, self.turn())
+        if self.deeds:
+            from .deed_changes import palace_changed
+            palace_changed(self, key, removed=True)
         return f"The palace on {_yours(title)} is gone, {self.user}. Say undo that if you want it back."
 
     # ---------- making one ----------
@@ -769,14 +789,18 @@ class Palaces(Background):
                 self._keep()
             job.update(state="done", ended=self.now().isoformat(timespec="seconds"), palace=key, title=made["title"])
             self._save()
-        self.did(f"built you a memory palace, {made['title']}", [])
+        if self.deeds:
+            from .deed_changes import palace_changed
+            palace_changed(self, key, removed=False)
+        else:
+            self.did("built you a memory palace", [])
 
     def _failed(self, job: dict, e: Exception):
         with self._lock:
             if self._off(job) or self._wait_out(job, e):
                 return
             print(f"[palace] {e.__class__.__name__}: {e}")
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=failures.kind(e))
             self._save()
 
     def _late(self) -> bool:
@@ -791,7 +815,7 @@ class Palaces(Background):
         self._save()
         if job["state"] == "failed":
             why = {"limit": "the plan's limit was reached", "login": "I've been signed out", "timeout": "it took too long", "offline": "there's no internet", "missing": "I can't reach ChatGPT or Claude", "nothing": "your notes have nothing on it any more",
-                   "unusable": "what came out wouldn't stand up", "unfit": "I couldn't find anything in it to build"}.get(job.get("why"), "something went wrong on the way")
+                   "unusable": "what came out wouldn't stand up", "unfit": "I couldn't find anything in it to build"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't build your memory palace on {_yours(job['topic'])}, {self.user}: {why}."
         self._last = self.turn()
         p = self.palaces.get(job.get("palace"))

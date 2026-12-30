@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import sys
 import uuid
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import Action, plain, tidy
 from .file_jobs import _THESE, _file, _of_photos
@@ -162,13 +162,13 @@ class DesktopLook:
         self.keep.mkdir(parents=True, exist_ok=True)
         to = self.keep / f"{uuid.uuid4().hex[:8]}{p.suffix.lower() if p.suffix.lower() in _SHOWS or IS_MAC else '.jpg'}"  # a new name each time, or macOS shows the old one
         if to.suffix == p.suffix.lower():
-            shutil.copyfile(p, to)
+            file_io.copy(p, to)
             return to
         from PIL import Image, ImageOps
 
         try:
-            with Image.open(p) as im:
-                ImageOps.exif_transpose(im).convert("RGB").save(to, quality=94)
+            with Image.open(file_io.ready(p)) as im, file_io.staged(to) as part:
+                ImageOps.exif_transpose(im).convert("RGB").save(part, quality=94)
         except (OSError, ValueError, Image.DecompressionBombError) as e:
             raise ActionError(f"I can't use a {p.suffix[1:].upper()} as the desktop picture. A JPG or a PNG works.") from e
         return to

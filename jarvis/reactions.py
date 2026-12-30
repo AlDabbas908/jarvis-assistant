@@ -25,6 +25,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from . import one_job
 from .places import PLACE, WORDS, place_of
 from .actions.pc import ActionError
@@ -254,12 +255,10 @@ class Reactions:
                     if r.owed:  # he was closed in between. What was written isn't kept
                         self._come[r.id] = {"texts": [], "tries": 0, "at": self.clock()}
             self.news = [{"text": str(n["text"]), "words": ""} for n in d.get("news", [])]
-        except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
-            print(f"(what to do when: {self.path.name} couldn't be read: {e.__class__.__name__})")
-            try:
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, AttributeError, KeyError, RecursionError, OverflowError):
+            self.rules.clear()
+            self._come.clear()
+            unreadable.keep(self.path, move=True, ending=".unreadable")
 
     def _save(self):
         if not self.path:

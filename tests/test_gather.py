@@ -476,3 +476,12 @@ def test_all_of_it_through_jarvis(tmp_path, monkeypatch):
         row.update(mine=True, unread=0)  # as it is once something has gone to them
     assert "Nobody has answered about padel" in hear("any news on padel?")
     assert "stopped finding a time" in hear("stop finding a time for padel") and not gather.items
+
+
+def test_yes_queued_for_first_invitation_cannot_also_send_the_next(tmp_path):
+    s = Setup(tmp_path)
+    s.ask()
+    s.say("yes")
+    s.r.received_at = 0
+    s.say("yes")
+    assert s.app.sent == [("Omar", ASKS)]

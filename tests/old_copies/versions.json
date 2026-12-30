@@ -1,0 +1,425 @@
+{
+  "1.0.0": {
+    "commit": "c6ec44f7",
+    "workspace": [
+      "app_icon.json",
+      "apps.json",
+      "bag.json",
+      "briefed",
+      "cache.json",
+      "captions.json",
+      "carried.json",
+      "changes.json",
+      "chess.json",
+      "citations.json",
+      "clips.json",
+      "deeds.json",
+      "dictations.json",
+      "find_time.json",
+      "gestures.json",
+      "guide.json",
+      "habits.json",
+      "headsup.json",
+      "health.json",
+      "heard_as.json",
+      "heard_names.json",
+      "ia_dates.json",
+      "ias.json",
+      "later.json",
+      "layouts.json",
+      "leaving.json",
+      "lessons",
+      "lessons.json",
+      "lights.json",
+      "made_playlists.json",
+      "mail_watch.json",
+      "mapbox",
+      "memory.json",
+      "microphone.json",
+      "my_day.json",
+      "my_voice.json",
+      "needle.json",
+      "needs.json",
+      "open.json",
+      "orders.json",
+      "page_watch.json",
+      "paper.json",
+      "phone.json",
+      "playlists.json",
+      "plugins.json",
+      "profiles.json",
+      "project_messages.json",
+      "projects.json",
+      "quiz.json",
+      "reminders.json",
+      "repeats.json",
+      "reports.json",
+      "research.json",
+      "revisions.json",
+      "shared.json",
+      "shown.json",
+      "skills.json",
+      "station.txt",
+      "storage.json",
+      "study.json",
+      "taught_skills.json",
+      "toddle.json",
+      "toddle_queries.json",
+      "trackers.json",
+      "trips.json",
+      "vault_jobs.json",
+      "vaults.db",
+      "volumes.json",
+      "wake_volume.json",
+      "wallpaper.json",
+      "week.json",
+      "welcome_back.json",
+      "whatsapp.json",
+      "work.new"
+    ],
+    "removed": [],
+    "folders": [
+      "changes",
+      "chrome",
+      "clips",
+      "newspaper",
+      "orders",
+      "pages-chrome",
+      "plugins",
+      "research",
+      "shared-memory",
+      "skills",
+      "window"
+    ],
+    "counts": {
+      "facts": 3,
+      "notes": 2,
+      "people": 1,
+      "my_notes": 2,
+      "places": 2,
+      "heard": 2,
+      "talk": 1,
+      "habits": 2,
+      "time": 1,
+      "open": 1,
+      "week": 2,
+      "study": 1,
+      "deeds": 2,
+      "dictations": 2,
+      "reminders": 4,
+      "repeats": 2,
+      "later": 2,
+      "trackers": 3,
+      "bag": 2,
+      "trips": 1,
+      "gatherings": 1,
+      "routines": 1,
+      "shown": 1,
+      "layouts": 2,
+      "watches": 3,
+      "topics": 2,
+      "needle": 1,
+      "playlists": 1,
+      "orders": 1,
+      "jobs": 2,
+      "profiles": 2,
+      "phones": 2
+    }
+  },
+  "1.0.1": {
+    "commit": "9e062699",
+    "workspace": [],
+    "removed": [
+      "gta.enabled",
+      "gta.music",
+      "gta.open_with",
+      "gta.playlist",
+      "gta.spotify_volume"
+    ],
+    "folders": [],
+    "counts": {}
+  },
+  "1.0.2": {
+    "commit": "e57e3997",
+    "workspace": [
+      "answers.json",
+      "corrections.json",
+      "doing.json",
+      "errands.json",
+      "making.json",
+      "marks.json",
+      "morning.json",
+      "one_jobs.json",
+      "own_monitor.json",
+      "screen_watch.json"
+    ],
+    "removed": [],
+    "folders": [
+      "errands"
+    ],
+    "counts": {
+      "corrections": 2,
+      "one_jobs": 2,
+      "answers": 1,
+      "own_monitor": 1
+    }
+  },
+  "1.0.3": {
+    "commit": "14c5e476",
+    "workspace": [
+      "centre.json",
+      "cloud.json",
+      "design_jobs.json",
+      "designs.json",
+      "faults.json",
+      "fixes.json",
+      "friend_asks.json",
+      "friend_tricks.json",
+      "friends.json",
+      "gadget_jobs.json",
+      "gadgets.json",
+      "had_open.json",
+      "match.json",
+      "missions.json",
+      "mood.json",
+      "reactions.json",
+      "replays.json",
+      "spending.json",
+      "taste.json",
+      "walk.json"
+    ],
+    "removed": [],
+    "folders": [
+      "fixes",
+      "replays"
+    ],
+    "counts": {
+      "taste": 2,
+      "had_open": 2,
+      "versions": 1,
+      "reactions": 2,
+      "watches": 4,
+      "gadgets": 1,
+      "designs": 1,
+      "friends": 2
+    }
+  },
+  "1.1.0": {
+    "commit": "5ff6ed97",
+    "workspace": [
+      "character.json",
+      "diary.json",
+      "past_papers.json",
+      "podcasts.json",
+      "self_test.json",
+      "talks.json"
+    ],
+    "removed": [],
+    "folders": [
+      "podcasts",
+      "self_test"
+    ],
+    "counts": {
+      "diary": 2,
+      "character": 1,
+      "past_papers": 2,
+      "presenting": 2
+    }
+  },
+  "1.1.1": {
+    "commit": "4d6704c8",
+    "workspace": [
+      "deals.json",
+      "exam_season.json",
+      "friend_plans.json",
+      "house_party.json",
+      "legion.json",
+      "partner.json",
+      "reels.json",
+      "subtitles.json"
+    ],
+    "removed": [],
+    "folders": [
+      "deals",
+      "legion",
+      "reels"
+    ],
+    "counts": {
+      "speaking_partner": 2,
+      "phones": 4
+    }
+  },
+  "1.2.0": {
+    "commit": "568777dd",
+    "workspace": [
+      "dreams.json",
+      "explain_later.json",
+      "guard.json",
+      "guard_photos",
+      "held_place.json",
+      "palace_jobs.json",
+      "palaces.json",
+      "rewind.json",
+      "scans",
+      "screenshots.sqlite3",
+      "tab_lists.json"
+    ],
+    "removed": [],
+    "folders": [],
+    "counts": {
+      "tab_lists": 2,
+      "screenshots": 1,
+      "held_place": 1,
+      "dreams": 1,
+      "palaces": 1,
+      "guard": 2,
+      "explain_later": 2
+    }
+  },
+  "1.2.1": {
+    "commit": "2bc5e1c6",
+    "workspace": [
+      "backups.json",
+      "friend_help.json",
+      "game_tuner.json",
+      "new_pc.json",
+      "pc_changes.json",
+      "presentmon.exe",
+      "scam_checks.json",
+      "setups.json"
+    ],
+    "removed": [],
+    "folders": [
+      "scam checks"
+    ],
+    "counts": {
+      "pc_changes": 2,
+      "tuned_games": 2,
+      "backups": 2,
+      "setups": 2
+    }
+  },
+  "1.2.2": {
+    "commit": "cc12e231",
+    "workspace": [
+      "busy_replies.json",
+      "clean_slate.json",
+      "friend_beams.json",
+      "friend_walkie.json",
+      "game_server.json",
+      "group_projects.json",
+      "kept_back.json",
+      "mods.json",
+      "recorded_voice.npz",
+      "room_ears.json",
+      "screen_share.json",
+      "wifi.json"
+    ],
+    "removed": [],
+    "folders": [
+      "mods"
+    ],
+    "counts": {
+      "room_ears": 2,
+      "mods": 2,
+      "wifi": 2,
+      "group_projects": 3,
+      "busy_replies": 2,
+      "kept_back": 2,
+      "clean_slate": 1,
+      "game_server": 2
+    }
+  },
+  "1.2.3": {
+    "commit": "24845182",
+    "workspace": [],
+    "removed": [],
+    "folders": [],
+    "counts": {}
+  },
+  "1.2.4": {
+    "commit": "ec24a020",
+    "workspace": [],
+    "removed": [],
+    "folders": [],
+    "counts": {}
+  },
+  "1.3.0": {
+    "commit": "6fa21c89",
+    "workspace": [],
+    "removed": [],
+    "folders": [],
+    "counts": {}
+  },
+  "1.4.0": {
+    "commit": "fae5f174",
+    "workspace": [
+      "documents.db",
+      "documents_allowed",
+      "flashcards.json",
+      "mock_exam.json",
+      "photos",
+      "sources.json"
+    ],
+    "removed": [],
+    "folders": [
+      "Mock exams"
+    ],
+    "counts": {
+      "sources": 2,
+      "flashcards": 2,
+      "mock_exam": 1
+    }
+  },
+  "1.4.1": {
+    "commit": "dcf23b4e",
+    "workspace": [
+      "bills.json",
+      "last_place.json",
+      "mind_maps.json",
+      "run_out.json",
+      "text_attempts",
+      "the_rest.json"
+    ],
+    "removed": [],
+    "folders": [
+      "undone"
+    ],
+    "counts": {
+      "reminders": 5,
+      "bills": 2,
+      "run_out": 2,
+      "the_rest": 1,
+      "mind_maps": 2,
+      "last_place": 1,
+      "phones": 6
+    }
+  },
+  "1.5.0": {
+    "commit": "ead791e8",
+    "workspace": [
+      "chase_emails.json",
+      "group_questions.json",
+      "heard_words.json",
+      "newsletters.sqlite",
+      "pacing.json",
+      "photo_review",
+      "recording_notes.json",
+      "reusable_texts.json",
+      "right_names.json",
+      "shortcuts.json",
+      "video_captions.json",
+      "voice_pending"
+    ],
+    "removed": [],
+    "folders": [],
+    "counts": {
+      "reusable_texts": 2,
+      "misheard": 2,
+      "which": 1,
+      "group_questions": 1,
+      "shortcuts": 2,
+      "chase_emails": 1
+    }
+  }
+}

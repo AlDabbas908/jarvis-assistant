@@ -12,7 +12,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from .. import release
+from .. import release, unreadable
 from ..config import ROOT
 
 FILE = "setup.json"
@@ -27,9 +27,14 @@ def kept(workspace: Path) -> dict:
     """What setup.json says: {"answers": {...}, "done": "2026-12-24T10:00:00", "installed": ["codex"], "left": [...]}."""
     try:
         got = json.loads((workspace / FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if not isinstance(got, dict) or not isinstance(got.get("answers", {}), dict):
+            raise ValueError
+        return got
+    except FileNotFoundError:
         return {}
-    return got if isinstance(got, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        unreadable.keep(workspace / FILE, move=True)
+        return {}
 
 
 def keep(workspace: Path, **more) -> dict:

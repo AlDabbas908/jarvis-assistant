@@ -14,9 +14,11 @@ import sys
 import zipfile
 from dataclasses import dataclass, field
 from datetime import timedelta
+from itertools import islice
 from pathlib import Path
 from xml.etree import ElementTree
 
+from .. import file_io
 from ..vault_index import MAX_DOCUMENT, PDF, SLIDES, TEXT, WORD
 
 SHEETS, PHOTOS = {".xlsx", ".xlsm"}, {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff"}
@@ -30,6 +32,8 @@ _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 WHY = {"damaged": "it's damaged or locked with a password", "empty": "there's nothing in it", "kind": "it's not a kind of file I can read",
        "big": "it's too big", "gone": "it isn't there any more", "photo": "this computer can't open that kind of photo"}
+
+WHY.update({code: line.rstrip(".") for code, line in file_io.MESSAGES.items()})
 
 
 @dataclass
@@ -66,15 +70,16 @@ def in_folders(paths, most: int = 400) -> tuple[list[Path], list[str]]:
 
 
 # ---------- by a process of its own ----------
-def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False, readings=False) -> list[Source]:
+def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False, readings=False, all_scans=False) -> list[Source]:
     """Each file, in this order. scratch: a folder for the pictures of scans and photos."""
     got, left = {}, [str(p) for p in paths]
     scratch.mkdir(parents=True, exist_ok=True)
     quiet = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    flags = [name for name, on in (("pages", all_pages), ("readings", readings), ("scans", all_scans)) if on]
     while left:
         try:
-            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch)] + (["pages"] if all_pages else []) + (["readings"] if readings else []), input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                       cwd=Path(__file__).resolve().parent.parent.parent, timeout=min(900, 60 + 20 * len(left)), **quiet).stdout
+            done = run([sys.executable, "-m", "jarvis.making.sources", str(scratch), *flags], input=json.dumps(left).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                       cwd=Path(__file__).resolve().parent.parent.parent, timeout=900 if all_scans else min(900, 60 + 20 * len(left)), **quiet).stdout
         except subprocess.TimeoutExpired as e:
             done = e.stdout or b""
         for line in done.splitlines():
@@ -92,22 +97,22 @@ def read(paths, scratch: Path, run=subprocess.run, *, all_pages=False, readings=
 def _reader(scratch: Path):
     out = sys.stdout.buffer
     for n, name in enumerate(json.loads(sys.stdin.buffer.read())):
-        s = one(Path(name), scratch, n, all_pages="pages" in sys.argv[2:], readings="readings" in sys.argv[2:])
+        s = one(Path(name), scratch, n, all_pages="pages" in sys.argv[2:], readings="readings" in sys.argv[2:], all_scans="scans" in sys.argv[2:])
         out.write(json.dumps({"path": name, "parts": s.parts, "pictures": [str(p) for p in s.pictures], "why": s.why, "cut": s.cut}).encode() + b"\n")
         out.flush()
 
 
-def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False, readings=False) -> Source:
+def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False, readings=False, all_scans=False) -> Source:
     s, ext = Source(path), path.suffix.lower()
     try:
-        if not path.is_file():
+        if not file_io.ready(path).is_file():
             s.why = "gone"
         elif path.stat().st_size > MAX_DOCUMENT:
             s.why = "big"
         elif ext in PHOTOS and scratch is not None:
             s.pictures = [_photo(path, scratch / f"{n} photo.jpg")]
         elif ext == PDF:
-            _pdf(s, scratch, n, all_pages)
+            _pdf(s, scratch, n, all_pages, all_scans=all_scans)
         elif ext == WORD:
             s.parts = _word(path)
         elif ext == SLIDES:
@@ -115,15 +120,16 @@ def one(path: Path, scratch: Path | None, n: int = 0, *, all_pages=False, readin
         elif ext in SHEETS:
             _workbook(s, readings)
         elif ext in (".csv", ".tsv"):
-            s.parts = [("", (_readings if readings else _table)(list(csv.reader(io.StringIO(_plain(path)), delimiter="\t" if ext == ".tsv" else _comma(path)))[:MOST_ROWS]))]
+            text = _plain(path)
+            s.parts = [("", (_readings if readings else _table)(list(islice(csv.reader(io.StringIO(text), delimiter="\t" if ext == ".tsv" else delimiter(text)), MOST_ROWS))))]
         elif ext in TEXT:
             s.parts = [("", _plain(path))]
         else:
             s.why = "kind"
     except _CantOpen:
         s.why = "photo"
-    except Exception:
-        s.why = "damaged"
+    except Exception as e:
+        s.why = file_io.reason(e) or "damaged"
     s.parts = [(place, text) for place, text in s.parts if text.strip()]
     left = MOST_LETTERS
     for i, (place, text) in enumerate(s.parts):
@@ -153,7 +159,8 @@ def _photo(path: Path, to: Path) -> Path:
     return to
 
 
-def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False, *, data=None):
+def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False, *, data=None, all_scans=False):
+    from ..pdf_text import page_text
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(s.path if data is None else data)
@@ -166,7 +173,7 @@ def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False, *, data=None)
         for i in range(min(len(pdf), 600)):
             page = pdf[i]
             words = page.get_textpage()
-            text = words.get_text_bounded().replace("\r\n", "\n")
+            text = page_text(page, words)
             words.close()
             page.close()
             s.parts.append((f"page {i + 1}", text))
@@ -176,14 +183,14 @@ def _pdf(s: Source, scratch: Path | None, n: int, all_pages=False, *, data=None)
             s.cut = "only its first 600 pages were read"
         if scratch is None:  # A text index never renders scans.
             return
-        for i in (blank if all_pages else blank[:SCAN_PAGES]):  # a scan, or a page that is all picture
+        for i in (blank if all_pages or all_scans else blank[:SCAN_PAGES]):  # a scan, or a page that is all picture
             page = pdf[i]
             w, h = page.get_size()
             to = scratch / f"{n} page {i + 1}.jpg"
             page.render(scale=min(2.2, 1700 / max(w, h, 1))).to_pil().convert("RGB").save(to, "JPEG", quality=85)
             page.close()
             s.pictures.append(to)
-        if not all_pages and len(blank) > SCAN_PAGES:
+        if not (all_pages or all_scans) and len(blank) > SCAN_PAGES:
             s.cut = f"it is a scan, and only {SCAN_PAGES} of its {len(blank)} pages were looked at"
     finally:
         pdf.close()
@@ -202,8 +209,8 @@ def decode(data: bytes) -> str:
     return data.decode("latin-1")
 
 
-def _comma(path: Path) -> str:
-    first = _plain(path)[:4000].split("\n", 1)[0]
+def delimiter(text: str) -> str:
+    first = text[:4000].split("\n", 1)[0]
     return max(",;\t|", key=first.count) if any(c in first for c in ",;\t|") else ","
 
 
@@ -254,6 +261,24 @@ def _word(path: Path) -> list[tuple[str, str]]:
     return [("", "\n".join(out))]
 
 
+def _slide_words(p, numbers=()) -> str:
+    return "".join(t.text or "" for t in p.iter(f"{_A}t") if t not in numbers).strip()
+
+
+def slide_text(root) -> list[str]:
+    """Slide text in shapes, groups and tables, without the automatic slide number or notes."""
+    said = []
+    inside = {p for t in root.iter(f"{_A}tbl") for p in t.iter(f"{_A}p")}
+    numbers = {t for f in root.iter(f"{_A}fld") if f.get("type") == "slidenum" for t in f.iter(f"{_A}t")}
+    words = lambda p: _slide_words(p, numbers)
+    for e in root.iter():
+        if e.tag == f"{_A}tbl":
+            said.append(_table([[" ".join(filter(None, map(words, c.iter(f"{_A}p")))) for c in r.findall(f"{_A}tc")] for r in e.iter(f"{_A}tr")]))
+        elif e.tag == f"{_A}p" and e not in inside and words(e):
+            said.append(words(e))
+    return said
+
+
 def _slides(path: Path) -> list[tuple[str, str]]:
     """What each slide says, its tables and its notes."""
     out = []
@@ -261,19 +286,12 @@ def _slides(path: Path) -> list[tuple[str, str]]:
         names = set(z.namelist())
         order = sorted((int(m[1]), n) for n in names if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", n)))
         for i, name in order:
-            root, said = ElementTree.fromstring(z.read(name)), []
-            inside = {id(p) for t in root.iter(f"{_A}tbl") for p in t.iter(f"{_A}p")}
-            numbers = {id(t) for f in root.iter(f"{_A}fld") if f.get("type") == "slidenum" for t in f.iter(f"{_A}t")}
-            words = lambda p: "".join(t.text or "" for t in p.iter(f"{_A}t") if id(t) not in numbers).strip()
-            for e in root.iter():
-                if e.tag == f"{_A}tbl":
-                    said.append(_table([[" ".join(filter(None, map(words, c.iter(f"{_A}p")))) for c in r.findall(f"{_A}tc")] for r in e.iter(f"{_A}tr")]))
-                elif e.tag == f"{_A}p" and id(e) not in inside and words(e):
-                    said.append(words(e))
+            root = ElementTree.fromstring(z.read(name))
+            said = slide_text(root)
             rels = f"ppt/slides/_rels/slide{i}.xml.rels"
             note = re.search(r'notesSlides/(notesSlide\d+\.xml)"', z.read(rels).decode("utf-8", "replace")) if rels in names else None
             if note and f"ppt/notesSlides/{note[1]}" in names:
-                notes = [words(p) for p in ElementTree.fromstring(z.read(f"ppt/notesSlides/{note[1]}")).iter(f"{_A}p")]
+                notes = [_slide_words(p) for p in ElementTree.fromstring(z.read(f"ppt/notesSlides/{note[1]}")).iter(f"{_A}p")]
                 notes = " ".join(t for t in notes if t and not t.isdigit())
                 said += [f"Speaker's notes: {notes}"] if notes else []
             out.append((f"slide {i}", "\n".join(said)))
@@ -281,8 +299,15 @@ def _slides(path: Path) -> list[tuple[str, str]]:
 
 
 def _workbook(s: Source, readings=False):
-    """Every sheet's cells as they last came out, dates as dates."""
-    with zipfile.ZipFile(s.path) as z:
+    for name, rows in workbook_rows(s.path, readings):
+        if len(rows) >= MOST_ROWS:
+            s.cut = f"only its first {MOST_ROWS} rows were read"
+        s.parts.append((name, (_readings if readings else _table)(rows)))
+
+
+def workbook_rows(path, readings=False):
+    """Visible sheets in order. Keep cell boundaries and row positions for work with the raw values."""
+    with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         xml = lambda n: ElementTree.fromstring(z.read(n))
         shared = ["".join(t.text or "" for t in i.iter(f"{_S}t")) for i in xml("xl/sharedStrings.xml").iter(f"{_S}si")] if "xl/sharedStrings.xml" in names else []
@@ -333,9 +358,8 @@ def _workbook(s: Source, readings=False):
                     cells.append(said)
                 rows.append(cells)
                 if len(rows) >= MOST_ROWS:
-                    s.cut = f"only its first {MOST_ROWS} rows were read"
                     break
-            s.parts.append((f"sheet {sheet.get('name')}", (_readings if readings else _table)(rows)))
+            yield f"sheet {sheet.get('name')}", rows
 
 
 def _date_styles(styles) -> set[int]:

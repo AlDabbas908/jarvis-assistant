@@ -14,6 +14,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .. import slow_internet
 from ..commands import without_here
 from . import playlists
 from .pc import IS_WINDOWS, ActionError, _to_front
@@ -258,7 +259,7 @@ def play(pc, what: str, hint: bool = False) -> str:
     """Play what was asked for, leaving the user in the window they were in."""
     if not IS_WINDOWS:
         raise ActionError("I can only do that on Windows.")
-    with explained(), out_of_the_way():
+    with slow_internet.waiting(), explained(), out_of_the_way():
         return _play(pc, what, hint)
 
 

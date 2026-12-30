@@ -92,8 +92,13 @@ class VideoCaptions(Recordings):
                 rows = changes(job["cues"], job["start"], sent.get("lines"), sent.get("old", ""), sent.get("new", ""))
             except ValueError:
                 return {"ok": False, "message": "Fill both name fields or neither, and keep each caption between 1 and 180 characters."}
+            before = [job["cues"], job["style"], job["start"]]
             job.update(cues=rows, style=style)
             message = self._apply(job, action, lang)
+            if before[:2] != [rows, style] and (deeds := getattr(self.files, "deeds", None)):
+                from .deed_changes import _fingerprint
+                deeds.change("edited video captions", {"do": "captions", "was": before,
+                              "left": _fingerprint([job["asked"], rows, style])}, kept=False, back="Your earlier captions are back.")
             card = self.card
         if card:
             stage.put_up(**card)
@@ -218,6 +223,8 @@ class VideoCaptions(Recordings):
                 media.publish(part, dst)
                 job.pop("cues", None)
                 job["file"] = str(dst)
+                if deeds := getattr(self.files, "deeds", None):
+                    deeds.finished("saved a captioned video" if burn else "saved subtitles", [dst])
                 self.complete(job)
 
         with media.output(path.parent, name, save=save) as (part, dst):

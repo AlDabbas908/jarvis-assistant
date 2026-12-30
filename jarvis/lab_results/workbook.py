@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from io import BytesIO
 
+from .. import file_io
 from ..making.common import BODY
 from ..making.sheet import _letters
 from ..making.write import free
@@ -187,6 +188,5 @@ def save(folder, t, result, png):
     data = build(t, result, png)
     folder.mkdir(parents=True, exist_ok=True)
     path = free(folder, "Lab results", ".xlsx")
-    with path.open("xb") as out:
-        out.write(data)
+    file_io.write(path, data)
     return path

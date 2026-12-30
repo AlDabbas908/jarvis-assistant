@@ -14,14 +14,14 @@ const vision = (() => {
   /* ---------- the camera ---------- */
   async function open() {
     if (it.on || it.opening) return;
-    if (!navigator.mediaDevices?.getUserMedia) return note("This browser doesn't let me use the camera");
+    if (!navigator.mediaDevices?.getUserMedia) return note("This browser doesn't let me use the camera. Try a photo instead");
     it.opening = true;
     if (shot.pics.length) shot.put([]);
     window.Table?.leave();
     day.show(false);
     try { await start(); } catch (e) {
       stop();
-      return note(e.name === "NotAllowedError" ? `I need the camera. Allow it for this page in your ${IT}'s settings` : e.name === "NotFoundError" ? "I can't find a camera here" : "The camera didn't open. Try again");
+      return note(e.name === "NotAllowedError" ? `I need the camera. Allow it for this page in your ${IT}'s settings` : e.name === "NotFoundError" ? "I can't find a camera here. Choose a saved photo" : e.name === "NotReadableError" ? "I can't use the camera. Close other camera apps" : "The camera didn't open. Choose a saved photo");
     } finally { it.opening = false; }
     it.on = true; it.touched = Date.now(); it.alone = 0; it.looked = 0; it.before = ""; it.trouble = ""; clear();
     it.track = new Track(); it.held = false; hold(false);
@@ -131,7 +131,7 @@ const vision = (() => {
           else { if (first) clear(); first = false; take(e, then); }
         }
       }
-    } catch { if (it.looking === me) it.trouble = me.signal.aborted ? "I couldn't make that out." : LOST; }
+    } catch { if (it.looking === me) it.trouble = me.signal.aborted ? "I ran out of time. Hold the camera still and try again." : LOST; }
     finally { clearTimeout(late); if (it.looking === me) it.looking = null; }
   }
   const look401 = () => pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);

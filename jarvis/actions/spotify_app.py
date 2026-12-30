@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import time
 from difflib import SequenceMatcher
 from urllib.parse import quote
 
+from .. import slow_internet
 from .music import MORE_BUTTON, PLAY_BUTTON, _bring_forward, _in_front, _minimised, _own_playlist, _press_play, _quoted, _window, _windows, explained, out_of_the_way
 from .pc import ActionError
 
@@ -213,18 +215,30 @@ Out @{{ on = $on; from = [string]$from; rows = @($rows) }}
 """
 
 
+@slow_internet.waiting()
 def _run(pc, script: str, **fill) -> dict:
     window = _window(pc)
     labels = {key: _quoted(pattern) for key, pattern in _LABELS.items()}
     full = (_START + script).format(window=int(window), **labels, **fill)
     for again in (False, True):
-        out = pc._powershell(full, 40).strip()
+        # Only the search script reads without pressing a button. A lost reply to
+        # Add or Queue doesn't mean that Spotify didn't act on it.
+        try:
+            out = pc._powershell(full, 12 if script == _RESULTS else 40).strip()
+        except (OSError, ActionError) as e:
+            if isinstance(e, ActionError) and not isinstance(e.__cause__, subprocess.TimeoutExpired):
+                raise
+            if not again and script == _RESULTS and (slow_internet.transient(e) or isinstance(e.__cause__, subprocess.TimeoutExpired)):
+                continue
+            raise ActionError("Spotify isn't answering just now.") from None
         try:
             got = json.loads(out.splitlines()[-1]) if out else {}
         except ValueError:
             got = {}
         if got and got.get("error") != "hidden":
             return got
+        if not got and script != _RESULTS:
+            break
         if not again:
             _bring_forward(pc)  # now and then it shows Windows none of its controls
     raise ActionError("Spotify isn't showing me its controls just now. Try again in a minute.")
@@ -232,7 +246,7 @@ def _run(pc, script: str, **fill) -> dict:
 
 def do(pc, what: str, text: str = "", to: str = "") -> str:
     """One of dj.WHAT. A press brings Spotify forward by itself, so what was in front is put back there."""
-    with explained(), out_of_the_way():
+    with slow_internet.waiting(), explained(), out_of_the_way():
         return {"shuffle": lambda: _shuffle(pc, text), "next": lambda: _next(pc), "like": lambda: _like(pc), "unlike": lambda: _unlike(pc, text), "queue": lambda: _queue(pc, text),
                 "add": lambda: _add(pc, text, to), "similar": lambda: _similar(pc)}[what]()
 

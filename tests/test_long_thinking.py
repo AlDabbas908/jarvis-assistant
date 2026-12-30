@@ -238,6 +238,8 @@ def test_a_failure_says_what_to_do_about_it():
     _, speaker, bus, _ = asked(Ask(CodexError("gpt-x took longer than 180 seconds", "timeout")))
     (said,) = bus.of("error")
     assert said["said"] in " ".join(speaker.said) and said["next"] == "try again" and "180" in said["message"]
+    assert "180" not in said["said"] and "gpt-x" not in said["message"]
+    assert "too long" in said["said"] and "Try one part" in said["said"]
 
 
 @pytest.mark.parametrize("kind,installed,button", [("timeout", False, "try again"), ("model", False, ""), ("login", True, "run your setup"), ("login", False, "try again")])

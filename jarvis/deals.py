@@ -14,6 +14,7 @@ import time
 from statistics import median
 from urllib.parse import urlsplit, urlunsplit
 
+from . import failures
 from .page_look import Looker, Trouble, currency, money, price_in, public
 from .research import OFFER_SECONDS, QUEUE, RECENT, _REFUSED, _YES, Research, _count, _same_page, _site, _words, _yours, follow
 
@@ -590,7 +591,7 @@ Today is {self.now().strftime('%d %B %Y').lstrip('0')}.
             if job.get("why") == "said":
                 return f"About {thing}, {self.user}: {job['said']}"
             why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
-                   "too_much": "it was turning into far too much looking", "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
+                   "too_much": "it was turning into far too much looking", "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't finish looking for a better price on {thing}, {self.user}: {why}. Say try the deal hunt again if you'd like another go."
         self.card, self._told = self._as_card(job), (job, time.monotonic())
         return f"About {thing}, {self.user}. {job['answer']}" + (" Say open the deal to see its page." if job.get("best") else "")

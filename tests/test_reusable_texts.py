@@ -486,3 +486,16 @@ def test_the_list_of_saved_texts_is_only_for_the_local_user(brain):
     assert "directions" not in str((brain.history.last(), bus.log, list(wallpaper.queue)))
     assert "directions" not in str([data for data in taps if "card" not in data])
     assert Phone._to_show(None, card) is None
+
+
+@pytest.mark.parametrize("action", ["delete my absence email", "change my absence email"])
+def test_a_queued_yes_cannot_destroy_a_saved_text(brain, action):
+    saved = brain.reusable_texts
+    saved.desk.selected = "Away from school."
+    ask(brain, "Save this as my absence email")
+    before = saved.path.read_bytes()
+    saved.desk.selected = "New words"
+    yes = together.queued_answer(brain)
+    ask(brain, action)
+    yes()
+    assert saved.path.read_bytes() == before

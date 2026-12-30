@@ -174,7 +174,7 @@ def test_how_well_it_went_is_said_plainly():
     assert "shiny" in verdict({**GOOD, "measured": 0.4})[1]
 
 
-@pytest.mark.parametrize("why, said", [("lost", "pattern"), ("nothing", "middle of the picture"), ("oneside", "all the way round"), (None, "went wrong")])
+@pytest.mark.parametrize("why, said", [("lost", "pattern"), ("nothing", "middle of the picture"), ("oneside", "all the way round"), (None, "I don't know why it stopped. I'll wait. Try filming it in better light")])
 def test_a_film_that_gives_no_shape(it, why, said):
     it.scanner._run = lambda job, work, at: {"error": why} if why else None
     film(it)

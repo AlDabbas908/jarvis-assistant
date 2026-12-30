@@ -6,8 +6,6 @@ import os
 import secrets
 import zlib
 
-from PIL import Image, ImageDraw
-
 from . import downloads_fs as fs, screenshot_reader, version_fs
 from .black_out_pages import LIMIT, png, read_pixels
 from .black_out_words import detected, key
@@ -19,6 +17,8 @@ def _require(ok):
 
 
 def _paint(page, boxes):
+    from PIL import ImageDraw
+
     image = page.image()
     draw = ImageDraw.Draw(image)
     for x, y, r, b in boxes:
@@ -61,6 +61,7 @@ def _streams(data, pages):
     """Reject anything outside the writer's small vocabulary, including unreferenced objects.
     Each page accounts for exactly three objects and two streams. Unpack both independently of rendering.
     """
+    from PIL import Image
     from pypdf import PdfReader
 
     _require(data.count(b"%%EOF") == 1 and data.rstrip().endswith(b"%%EOF"))
@@ -88,6 +89,8 @@ def _streams(data, pages):
 
 
 def _picture(data):
+    from PIL import Image
+
     with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
         _require(image.mode == "RGB" and not image.info and image.n_frames == 1)
         image.load()

@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .config import Route
+from .model_answers import OddAnswer
 from .personality import normalize
 from .revision import GAPS, READY_QUESTIONS, TestDates, back_on, lately, preparing, progress, same_subject, schedule, subject_in
 from .revision_notes import RevisionNotes
@@ -455,7 +456,10 @@ class Quiz:
             work = self.record.to_go_over(subject_in(request)) if _WEAK.search(normalize(request)) else self.record.back()
         count = how_many(request, max(self.default, READY_QUESTIONS) if exam else self.default)
         found = self._on_lost(paper) if paper else self._passages(request, exam, work)
-        d = _parse(ask(self._round_prompt(request, count, found, work, exam, paper), ROUND_SCHEMA))
+        try:
+            d = _parse(ask(self._round_prompt(request, count, found, work, exam, paper), ROUND_SCHEMA))
+        except OddAnswer:
+            return f"I couldn't put a quiz together on that, {self.user}."
         questions = [q for q in map(_question, d.get("questions") or []) if q][:count]
         if not questions:
             return str(d.get("problem") or "").strip() or f"I couldn't put a quiz together on that, {self.user}. Try naming a subject or topic."

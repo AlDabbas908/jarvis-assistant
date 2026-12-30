@@ -155,8 +155,9 @@ def errands(tmp_path, claude, plan=RACKETS, clock=None, mail=None, **kw):
 def wait(e, *states):
     until = time.monotonic() + 30  # it takes a second, and far longer on a busy computer
     while time.monotonic() < until:
-        if e.jobs and e.jobs[-1]["state"] in (states or ("done", "failed")) and not (e._worker and e._worker.is_alive()):
-            return e.jobs[-1]
+        with e._lock:  # a worker may remove itself as soon as its job starts asking
+            if e.jobs and e.jobs[-1]["state"] in (states or ("done", "failed")) and not any(w.is_alive() for w in e._workers):
+                return e.jobs[-1]
         time.sleep(0.01)
     raise AssertionError([(j["state"], j["parts"]) for j in e.jobs])
 
@@ -1226,6 +1227,28 @@ def test_a_job_needs_no_email(tmp_path):
     with pytest.raises(ActionError, match="no email"):
         e._look({"uses": ["email"]}, {"what": "email_unread"})
     assert "email" not in e.post.ways()
+
+
+def test_failed_copy_leaves_a_replacement_in_downloads(tmp_path, monkeypatch):
+    out, made = tmp_path / "Downloads", tmp_path / "work"
+    out.mkdir()
+    made.mkdir()
+    source = made / "East.txt"
+    source.write_text("draft")
+    e = errands(tmp_path, Claude(all_done), out=lambda: out)
+
+    def interrupted(a, b):
+        b.write(b"part")
+        b.close()
+        if (out / source.name).exists():
+            (out / source.name).rename(out / "Moved.txt")
+        (out / source.name).write_text("somebody else's file")
+        raise OSError("interrupted")
+
+    monkeypatch.setattr("jarvis.errands.shutil.copyfileobj", interrupted)
+    job = {"folder": str(made), "new_folder": True, "files": [str(source)]}
+    assert e._hand_out(job) == []
+    assert (out / source.name).read_text() == "somebody else's file"
 
 
 def test_what_a_job_found_is_asked_of_the_job(tmp_path):

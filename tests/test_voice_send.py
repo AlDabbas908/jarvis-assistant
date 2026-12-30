@@ -175,3 +175,10 @@ def test_no_assistant_account_is_needed_to_record(tmp_path, only):
     assert "sound file" in say(b, "Send Mum a voice message")
     say(b, "no")
     assert not b.voice_sender.mic.sent
+
+
+def test_a_yes_received_before_review_cannot_send_a_voice_message(brain):
+    early = together.queued_answer(brain)
+    assert "Shall I send it?" in say(brain, "Send Omar a voice message")
+    early()
+    assert not brain.voice_sender.mic.sent and not brain.voice_sender.folder.exists()

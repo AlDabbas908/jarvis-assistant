@@ -307,6 +307,13 @@ function demoThread(job, sent = {}) {
   const title = job.id === DEMO_THREAD.id ? "Economics IA" : job.title || hud.stage.card.title;
   demoStage({ panels: ["card"], card: { title, kind: "thread", key: "thread", text: "", thread: t }, card_at: 0, card_count: 1 });
 }
+/* A friend who may talk to him on WhatsApp, beside a job of the user's: up is what he is at there. */
+function demoHands(state = "running", detail = "Working for them") {
+  SCENES.idle();
+  const row = (id, kind, state, title, detail, elapsed, steps = 0, progress = null) => ({ id, kind, state, title, detail, since: Date.now() / 1000 - elapsed, elapsed, duration: null, steps, progress, listening: false });
+  demoJobs = [row("threadrackets", "errand", "running", "Padel rackets", "Compare eight of them · Step 2 of 3", 300, 3, 1 / 3), row("hands-demo", "hands", state, "Omar", detail, 5400)];
+  handle({ event: "helpers", jobs: demoJobs });
+}
 /* Two longer jobs, with what the first is doing beside its light. */
 function demoJob(asks) {
   SCENES.idle();
@@ -349,7 +356,7 @@ function demoHelpers(scene) {
     ["research", "running", "Trains from Milan to Florence", "4 searches · 7 pages read", 97, 145],
     ["document", "running", "Physics IA", "Grading it · Step 3 of 3", 218, null, 3, 2 / 3],
     ["plugin", "asking", "Add the tournament to my calendar", "Waiting for permission", 62],
-    ["preview", "failed", "Club search", "It took too long.", 151],
+    ["preview", "failed", "Club search", "It took too long. Try one part at a time.", 151],
     ["skill", "running", "Calculator cards for integration", "Using calculator cards", 38, 118],
     ["research", "waiting", "A telescope for the balcony", "Waiting for a turn", 29],
     ["skill", "waiting", "Slides on elasticity", "Waiting for a turn", 22],
@@ -428,6 +435,8 @@ const SCENES = {
   },
   known() { heard("Show me what you know about me"); SCENES.idle(); Known.open(); },
   helpers() { demoHelpers("idle"); },
+  hands() { demoHands(); },
+  "hands-paused"() { demoHands("paused", "Hands-free, paused"); },
   threads() { SCENES.idle(); demoThreads(); },
   thread() { SCENES.idle(); demoThreads(); demoThread(DEMO_THREAD); },
   "thread-asking"() { SCENES.thread(); demoThread(DEMO_THREAD, { do: "ask" }); },
@@ -516,7 +525,7 @@ const SCENES = {
     for (const [s, text] of steps) if (s > at) setTimeout(() => handle({ event: "doing", text }), (s - at) * 1000);
     setTimeout(() => { handle({ event: "reply", text: "The seven o'clock bus, sir, at ten dinars.", model: "gpt-6.3-astra", seconds: 60 }); SCENES.idle(); }, (60 - at) * 1000);
   },
-  fault() { heard("What's the cheapest way to get to Aqaba this week?"); SCENES.idle(); addLog({ event: "error", message: "ChatGPT isn't answering." }); handle({ event: "error", message: "gpt-6.3-astra took longer than 180 seconds.", said: "That took too long, sir, so I've stopped waiting. Shall I try again?", next: "try again" }); handle({ event: "state", state: "standby" }); },
+  fault() { heard("What's the cheapest way to get to Aqaba this week?"); SCENES.idle(); addLog({ event: "error", message: "ChatGPT isn't answering. Try again in a minute." }); handle({ event: "error", message: "gpt-6.3-astra took longer than 180 seconds.", said: "That took too long, sir, so I've stopped waiting. Shall I try again?", next: "try again" }); handle({ event: "state", state: "standby" }); },
   cut() { SCENES.thinking(); cut(true); },
   "thinking-listening"() { SCENES.thinking(); handle({ event: "voice", on: true }); setMic({ mode: "interrupt" }); },
   screen() {
@@ -658,7 +667,7 @@ const SCENES = {
     heard(said[0]); handle({ event: "state", state: "standby" }); setMic({ mode: "wake" }); handle({ event: "reply", text: said[1], model: "instant", seconds: 0 });
     demoStage({ panels: ["card"], card: { ...DEMO_PLANES, kind: "planes", key: "planes", at: Date.now() / 1000, ...more }, card_at: 0, card_count: 1 });
   },
-  "planes-none"() { SCENES.planes({ on: "", planes: [] }, ["Show me the planes above me", "I can't find any planes within 100 kilometres of Amman just now. Some don't broadcast where they are."]); },
+  "planes-none"() { SCENES.planes({ on: "", planes: [] }, ["Show me the planes above me", "I can't find any planes within 100 kilometres of Amman just now. Try a wider area. Some don't broadcast where they are."]); },
   chess(more = {}) {
     heard("Bishop takes c6"); SCENES.ultron?.(); handle({ event: "state", state: "standby" }); setMic({ mode: "open", why: "follow-up" });
     handle({ event: "reply", text: "Pawn takes your bishop on c6. Bold. Bold is what people call mistakes.", model: "instant", seconds: 0, who: "Ultron" });

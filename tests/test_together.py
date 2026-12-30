@@ -24,6 +24,7 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("Write up this recording", "recording_notes"), ("what was said in this voice memo?", "recording_notes"),
     ("who does what from this meeting?", "recording_notes"), ("write up my newest recording", "recording_notes"),
     ("Run my Homework shortcut", "shortcuts"), ("what shortcuts do I have?", "shortcuts"), ("run Make QR code with this link", "shortcuts"),
+    ("what are the shortcuts here?", "app_shortcuts"), ("how do I reopen a closed tab here?", "app_shortcuts"),
     ("Turn on Do Not Disturb", "mac_focus"), ("study focus for an hour", "mac_focus"), ("turn my focus off", "mac_focus"),
     ("Put this in my Apple Notes", "apple_notes"), ("find my note about padel", "apple_notes"), ("add this to my Shopping note", "apple_notes"),
     ("AirDrop this to my phone", "airdrop"), ("send this to my phone", "phone_files"), ("help me focus for 25 minutes", "study"),
@@ -214,6 +215,8 @@ SOON = f"{datetime.now() + timedelta(days=2):%A}"  # a day the five day forecast
     ("are my IAs backed up?", "backups"), ("back up my files", "backups"), ("back up my essay", "backups"), ("stop backing up my essay", "backups"), ("is my physics IA backed up?", "backups"),
     ("keep my backups on my USB stick", "backups"), ("get back my essay from the backup", "backups"), ("I lost my phone", "phone"), ("I lost my keys", "->"), ("back up a bit", "->"), ("remind me to back up my files at 8", "reminder"),
     ("message Abbas on WhatsApp to back up my files", "-> pc (a message"), ("restore my last clip", "->"), ("bring yesterday's version back", "versions"), ("back up my pipelines", "->"),
+    ("Compare the two open folders", "compare_folders"), ("What's missing from the USB stick?", "compare_folders"),
+    ("Compare my Physics folder with the USB stick called Cedar", "compare_folders"), ("What's missing from my backup?", "backups"),
     ("What changed between these two?", "compare_documents"), ("compare my draft with the one the teacher sent back", "compare_documents"),
     ("compare contract A and contract B", "compare_documents"), ("How did my IA look yesterday?", "versions"),
     ("What's in my Downloads?", "file"),
@@ -988,6 +991,18 @@ def test_reconnection_waits_for_a_pdf_choice_and_ignores_its_yes(tmp_path, monke
     say(b, "no")
     later.step()
     assert done == ["Explain why the moon has phases"] and not b.file_jobs.made
+
+
+@pytest.mark.parametrize("only", ["chatgpt", "claude"])
+def test_downloaded_whatsapp_names_are_shown_but_never_kept(tmp_path, monkeypatch, only):
+    from jarvis.conversation import hidden, shown
+    from together import incoming_document
+    from test_whatsapp_files import ask
+
+    brain, filename = incoming_document(tmp_path, monkeypatch, only)
+    result = ask(brain.actions, "", to="Mina Dawn")
+    assert filename in shown(result)
+    assert filename not in hidden(result) and filename not in str(brain.actions.trace)
 
 
 def test_moving_work_leaves_single_items_and_conversation_alone(tmp_path, monkeypatch):

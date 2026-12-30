@@ -8,6 +8,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from ..request_words import pattern
 from .result import Experiment, Impossible, Size
 from .units import QUANTITY, heard, plain, said, unit
 
@@ -324,7 +325,7 @@ def wanted(text: str, experiments: list[Experiment], open_: bool = False) -> tup
     for loose in (False, True) if lab and told else (False,):
         best = None
         for e in experiments:
-            for m in re.finditer(rf"(?<![\w'-])(?:{e.loose if loose else e.names})(?![\w'-])", rest):
+            for m in pattern(rf"(?<![\w'-])(?:{e.loose if loose else e.names})(?![\w'-])").finditer(rest):
                 before = QUANTITY.sub(" ", rest[:m.start()])
                 if all(w in _FILL or w in _BEFORE for w in before.split()) and (best is None or (m.start(), -m.end()) < (best[1].start(), -best[1].end())):
                     best = (e, m)

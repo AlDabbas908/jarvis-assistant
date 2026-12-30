@@ -20,6 +20,7 @@ tempo clima chuva chove chover chovendo frio calor musica musicas cancao tela ec
 casa trabalho escola aula tarefa licao prova exame amigo amiga pai mae irmao irma noticias janela foto palavra pergunta nome problema significa portugues ingles
 """
 PHRASES = {
+    "what went wrong": "Por que não funcionou?|Porque é que não funcionou?|O que deu errado?|O que correu mal?",
     "yes": "sim|claro|claro que sim|com certeza|isso|isso mesmo|pode ser|tá bom|está bem|está bom|certo|ok|exato|sim por favor|sim claro|pode|perfeito|confirmo|beleza",
     "yes, send it": "envia|envie|pode enviar|manda|mande|pode mandar|sim envia|sim envie|sim pode enviar|sim manda|sim mande|sim pode mandar|envia isso|sim envia isso",
     "no, don't send it": "não envie|não envia|não mande|não manda|não não envie|não não mande|não envies|não mandes|não não envies|não não mandes",

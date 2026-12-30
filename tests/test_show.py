@@ -514,7 +514,7 @@ def test_explains_why_he_cant_perform(room, why):
 def test_jobs_and_a_party_leave_the_screen_but_a_recording_keeps_its_sign(room):
     brain, hud, voice, speaker = room
     jobs = [{"id": "a" * 32, "title": PRIVATE, "state": "running"}]
-    hud.stage.helpers = SimpleNamespace(visible=True, snapshot=lambda: jobs)
+    hud.stage.helpers = SimpleNamespace(visible=True, snapshot=lambda: jobs, company=lambda: [])
     hud.stage.party_mode(True)
     brain.recordings._shown = {"on": True, "label": "REC 00:12", "voice": False}
     page = hud.bus.subscribe()

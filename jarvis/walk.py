@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+from . import clock as times
 from . import walk_words as words
 from .actions import ActionError
 from .conversation import unkept
@@ -336,7 +337,7 @@ class Walk:
         name = timer_name(step)
         running = next((r for r in self._running() if r.what == name), None)
         if running:
-            return f"{say_length(running.at - self.reminders.now()).capitalize()} left on the {running.what} timer."
+            return f"{say_length(times.elapsed(running.at, self.reminders.now())).capitalize()} left on the {running.what} timer."
         if not step["minutes"]:
             return "There's no wait for this step."
         return f"Allow {_length(step['minutes'])}." + (f" For a {name} timer, say start the timer." if self.reminders else "")
@@ -360,9 +361,9 @@ class Walk:
         if current:
             return self._time(step)
         now = self.reminders.now()
-        due = (now + timedelta(seconds=round(60 * step["minutes"]))).isoformat()
-        said = self.reminders._set(Reminder(due, "timer", name), now)
-        self.due[name] = due
+        timer = Reminder.timed(times.fixed(now, timedelta(minutes=step["minutes"])), "timer", name)
+        said = self.reminders._set(timer, now)
+        self.due[name] = timer.due
         return said
 
     def refresh(self):

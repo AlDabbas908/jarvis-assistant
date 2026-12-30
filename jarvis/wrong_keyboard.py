@@ -5,6 +5,7 @@ import re
 import time
 from dataclasses import replace
 
+from .request_words import after_preface
 from .actions.pc import ActionError
 from .conversation import unkept
 from .keyboard_field import CHANGED, UNAVAILABLE, focused
@@ -21,7 +22,7 @@ _FAILED = "I couldn't verify the paste. Check the text in that window."
 def asked(text):
     from .actions.runner import plain
 
-    return bool(_REQUEST.fullmatch(plain(text).lower()))
+    return bool(_REQUEST.fullmatch(plain(after_preface(text)).lower()))
 
 
 def last(before, layout):

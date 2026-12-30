@@ -215,6 +215,8 @@ class PhoneAlerts:
     def _phones(self) -> list[dict]:
         """Those that take alerts, in the order they are tried: a phone before an iPad or the other way round, and of each the one used last."""
         with self.phone._lock:
+            if getattr(getattr(self.phone, "guest", None), "on", False):
+                return []
             there = [p for p in reversed(self.phone.phones) if p.get("push") and _kind(p) not in self.off]
         first = self.on_it() or self.first
         return sorted(there, key=lambda p: _kind(p) != first)
@@ -244,6 +246,8 @@ class PhoneAlerts:
 
     def _to(self, phone: dict, text: str, lasts: int = KEEP_TRYING) -> bool:
         push = phone.get("push")
+        if getattr(getattr(self.phone, "guest", None), "on", False):
+            return False
         if not push:
             return False
         if len(text) > MOST_WORDS:

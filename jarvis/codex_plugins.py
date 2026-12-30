@@ -6,11 +6,11 @@ connected app (Gmail, Google Drive...) wants to do comes back here first. Readin
 """
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 from typing import Callable
 
+from . import model_answers
 from .codex_backend import CodexError, Patience
 from .codex_server import AppServer, ServerDown
 
@@ -48,8 +48,15 @@ class JobServer(AppServer):
 
     def _permission(self, p: dict) -> tuple[bool, str]:
         about = p.get("_meta") or {}
-        if about.get("codex_approval_kind") != "mcp_tool_call":
+        if not isinstance(about, dict) or about.get("codex_approval_kind") != "mcp_tool_call":
             return False, ""  # a form to fill in or a page to sign in on
+        try:
+            model_answers.checked(about, {})
+        except model_answers.OddAnswer:
+            return False, ""
+        if (not isinstance(about.get("tool_params", {}), dict) or not isinstance(about.get("tool_annotations", {}), dict)
+                or any(not isinstance(about.get(k, ""), str) for k in ("tool_title", "tool_name", "connector_name"))):
+            return False, ""
         app = str(about.get("connector_name") or p.get("serverName") or "A plugin")
         if self.only and self.only not in app.lower():
             return False, ""
@@ -123,7 +130,4 @@ class CodexPlugins:
             server.close()
             if reading:
                 server.reading = server.on_tool = None
-        try:
-            return json.loads(answer)
-        except ValueError as e:
-            raise CodexError("The answer wasn't in the form asked for.") from e
+        return model_answers.read(answer, schema)

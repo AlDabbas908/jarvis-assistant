@@ -22,7 +22,6 @@ if _own_print is None:
 import test_messages
 import test_photo
 import test_selection
-import test_subtitles
 import together
 from test_stage import stage as make_stage
 
@@ -83,7 +82,7 @@ def everything(tmp_path, monkeypatch, request):
     """Jarvis with all of it switched on, where nothing is real and no model answers."""
     brain, _ = together.everything(tmp_path, monkeypatch)
     brain.services.ask = lambda *a, **k: (_ for _ in ()).throw(CodexError("no model in this test", "missing"))
-    brain.subtitles = test_subtitles.make(tmp_path)  # the guide includes the Windows-only examples on either host
+    assert not brain.subtitles.mac  # together supplies the Windows stand-in on either host
     request.addfinalizer(brain.subtitles.close)
     brain.actions.pc.spotify_volume = lambda how, amount: amount
     whatsapp = brain.actions.messages.whatsapp  # the examples name family, never a real person
@@ -121,9 +120,13 @@ def _two_corrections(b):
 
 # What has to be so for an example to mean anything.
 FIRST = {
+    "Go back three questions": together.three_questions,
+    "What was my last question?": together.after_a_sum,
+    "What did you ask me?": lambda b: b.instant("Close Spotify"),
     **{said: together.after_a_sum for said in ("Are you sure?", "Is that really right?", "Check that again")},
     **{said: together.pdf_in_front for said in ("Underline inflation on page 1", "Add a note here saying check the figures", "Highlight every mention of inflation in this PDF")},
-    **{said: together.selected_pdf for f in FEATURES if f.key == "pdf_pages" for said in f.say},
+    **{said: together.word_source for f in FEATURES if f.key == "pdf_to_word" for said in f.say},
+    **{said: together.selected_pdf for f in FEATURES if f.key in ("pdf_pages", "pdf_stamps") for said in f.say},
     "Do it when the internet is back": together.without_internet,
     "What are you keeping for later?": lambda b: together.without_internet(b, kept=True),
     "Forget that one": lambda b: together.without_internet(b, kept=True),
@@ -193,7 +196,34 @@ def understood(brain, said):
 def test_every_example_is_understood(everything, feature, said):
     entry = understood(everything, said)
     planned = entry["route"] == "pc" and "steps" not in entry and any(n.startswith(("tool:", "local:pipeline")) for n in feature.uses)
-    assert feature.key in shown_by(entry) or planned, entry
+    seen = shown_by(entry)
+    assert feature.key in seen or planned, entry
+    # A generic PC route only counts if no local handler intercepted the turn.
+    assert seen == [feature.key] or (planned and not entry.get("local") and not seen), entry
+
+
+@pytest.mark.parametrize("said,route,local", together.EARLIER_ROUTES)
+def test_old_words_and_new_neighbours(everything, said, route, local):
+    entry = understood(everything, said)
+    assert (entry["route"], entry.get("local")) == (route, local), entry
+
+
+def test_no_two_features_teach_the_same_request():
+    from jarvis.personality import normalize
+
+    owner = {}
+    for f in FEATURES:
+        for said in f.say:
+            assert owner.setdefault(normalize(said), f.key) == f.key, (said, owner[normalize(said)], f.key)
+
+
+def test_shared_handlers_credit_only_the_example_that_ran():
+    said = "Open the quick box"
+    assert shown_by({"text": said, "local": "settings"}) == ["quick_ask"]
+    assert shown_by({"text": said, "local": "quiz"}) == ["quiz"]
+    assert not shown_by({"text": said, "route": "pc"})
+    steps = [{"tool": "school"}, {"tool": "play_music"}]
+    assert {"toddle", "play"} <= set(shown_by({"text": "Any marks back?", "steps": steps}))
 
 
 def test_the_examples_name_nobody():

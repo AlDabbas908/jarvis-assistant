@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import file_io
 from . import document_pair as pair, version_fs
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply
@@ -94,8 +95,7 @@ def save(result, folder):
     folder.mkdir(parents=True, exist_ok=True)
     version_fs.folder_key(folder)
     to = free(folder, "Document changes", ".docx")
-    with to.open("xb") as f:
-        f.write(out.getbuffer())
+    file_io.write(to, out.getbuffer())
     return to
 
 
@@ -178,6 +178,7 @@ class CompareDocuments:
 
         # Names from disk stay out of the pending question, which also goes in the action trace.
         question = b.actions._ask(q.ask, None, about=KEY, themselves=True)
+        b.actions.bind_message()
         p = b.actions.pending
         p.answer, p.needs = choose, True
         p.refused = self.forget
@@ -231,6 +232,8 @@ class CompareDocuments:
                         answer = paths if isinstance(paths, pair.Question) else self._compare(paths, cancelled)
             except ActionError:
                 answer = "I couldn't see both saved files. Save them first or tell me their names."
+            except OSError as e:
+                answer = file_io.message(e)
             except Exception:
                 if isinstance(request, Result):
                     answer = "I couldn't save the comparison. Check the folder and free space."

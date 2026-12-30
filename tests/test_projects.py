@@ -158,8 +158,14 @@ def test_old_news_is_said_to_be_old(hours, said):
     assert p.ask("Jarvis") == f"All good. The newest message there is from {said}."  # the link is explained once
 
 
-@pytest.mark.parametrize("end", [ago(0), ago(1), ago(-5), "\nLATEST: unknown", "\n\n**LATEST:** soon", ""])
+@pytest.mark.parametrize("end", [
+    pytest.param(0, id="now"), pytest.param(1, id="one-hour-ago"), pytest.param(-5, id="five-hours-ahead"),
+    "\nLATEST: unknown", "\n\n**LATEST:** soon", "",
+])
 def test_recent_or_undated_news_is_just_told(end):
+    # Workers can collect on opposite sides of a minute. Date the news when it is read.
+    if isinstance(end, int):
+        end = ago(end)
     assert make(FakeClaude(["All good." + end])).ask("Jarvis") == "All good."
 
 

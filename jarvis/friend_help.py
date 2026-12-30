@@ -23,6 +23,7 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, plain
 from .actions.yes_no import half_heard
@@ -627,7 +628,7 @@ class FriendHelp:
             how, said = "couldnt", str(e)
         except Exception as e:  # it mustn't leave this half done
             print(f"(helping friends: {fix}: {e.__class__.__name__}: {e})")
-            how, said = "couldnt", f"That didn't work, {self.user}"
+            how, said = "couldnt", failures.caught(e)
         if how == "worked" and not it.sure:
             how = "done"
         left, _ = self._look(s["area"], s["what"], surely=how in ("worked", "done"))

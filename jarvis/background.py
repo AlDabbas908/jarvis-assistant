@@ -238,7 +238,7 @@ class Background:
 
     def _put_down(self, rows: list[dict]):
         with tempfile.NamedTemporaryFile(dir=self.path.parent, delete_on_close=False) as part:
-            part.write(json.dumps(rows, ensure_ascii=False).encode())
+            part.write(json.dumps(rows, ensure_ascii=False).encode("utf-8", "backslashreplace"))
             part.close()
             Path(part.name).replace(self.path)
 

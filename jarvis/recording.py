@@ -9,6 +9,7 @@ from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import failures, file_io
 from .request_words import after_preface
 from . import clips, recording_files, screen_video, windows_capture
 from .actions.pc import ActionError, EXE_NAMES
@@ -173,7 +174,13 @@ class Recorder:
     def listen_to(self, mic, speaking):
         self.mic, self.speaking, self._tapped = mic, speaking, False
 
+    def _private(self):
+        record = getattr(self.brain, "record", None)
+        return bool(record and record.on)
+
     def _tap(self, samples):
+        if self._private():
+            return
         take = self.take
         if take and take.want.voice and take.voice and not take.paused and not take.stop.is_set():
             take.voice.tap(samples)
@@ -221,7 +228,7 @@ class Recorder:
             if not self._local():
                 return "Ask me by name at this computer to record the screen."
             if not self.enabled or not (self.here or self.silent_only):
-                return "Screen recording is off in config.yaml for Windows and Mac."
+                return "Screen recording is off for Windows and Mac. Turn it on in config.yaml."
             if self.silent_only:
                 if not hearing.supported():
                     return "I can't record the screen on a Mac."
@@ -343,8 +350,9 @@ class Recorder:
                     why = self._record(take, desk, sign, folder)
         except ActionError as e:
             why = str(e)
-        except Exception:
-            why = "Screen recording stopped unexpectedly." if take.movie and take.movie.ticks else "I couldn't start the screen recording."
+        except Exception as e:
+            where = "Screen recording stopped unexpectedly." if take.movie and take.movie.ticks else "I couldn't start the screen recording."
+            why = f"{where} {failures.caught(e)}"
         finally:
             take.stop.set()
             try:
@@ -353,9 +361,8 @@ class Recorder:
                 pass  # even a broken display mustn't cost him the file
         try:
             said = self._saved(take, why)
-        except Exception:
-            where = "Movies" if self.mac else "Videos"
-            said = f"I couldn't finish saving the recording. Check {where} for the part I kept."
+        except Exception as e:
+            said = f"I couldn't finish saving the recording. {failures.caught(e)}"
         self.take = None
         if not self.closing:
             self.announce(said)
@@ -368,16 +375,21 @@ class Recorder:
             movie.close()
         except Exception:
             why = "I ran out of room." if not screen_video.room(movie.path.parent) else "I couldn't save the end."
+        if not movie.in_place():
+            return "The recording file changed. I left it alone."
         if not movie.ticks:
             movie.path.unlink(missing_ok=True)
             return why or "Recording cancelled."
         try:
             indexed = screen_video.finish(movie.path)
+        except ActionError as e:
+            return str(e)
         except Exception:
             indexed = False
         if not indexed and not screen_video.playable(movie.path):
             return "I couldn't save a playable recording."
-        self.files.saved(movie.path, round(movie.ticks / screen_video.FPS))
+        saved = recording_files.new_file(movie.path.parent, source=movie.path)
+        self.files.saved(saved, round(movie.ticks / screen_video.FPS))
         return (why + " " if why else "") + (film.SAVED if self.mac else SAVED)
 
     def _permitted(self, take, desk):
@@ -397,7 +409,7 @@ class Recorder:
 
     def _check(self, take, desk, sign, folder):
         self._safe()
-        safe = self._permitted(take, desk)
+        safe = self._permitted(take, desk) and not self._private()
         if self.clock() >= take.check_space:
             if not screen_video.room(folder):
                 raise ActionError("There isn't enough space left in Movies." if self.mac else DISK)
@@ -430,7 +442,7 @@ class Recorder:
         if take.want.voice and not self._tapped:
             self.mic.add_tap(self._tap)
             self._tapped = True
-        take.movie = screen_video.Movie(recording_files.new_file(folder), take.voice)
+        take.movie = screen_video.Movie(recording_files.new_file(folder, staging=True), take.voice)
         deadline = self.clock() + (max(MAC_LIMIT, take.want.seconds or 0) if self.mac else LIMIT)
         while not take.stop.is_set():
             if self.clock() >= deadline:
@@ -474,6 +486,8 @@ class Recorder:
                 live.close()  # discard the frame pool too, so no queued private picture can slip through on recovery
                 source = None
             frame = source.read() if safe else None
+            if self._private():
+                frame = None
             if self.mac and safe:
                 # Don't commit a picture acquired during a lock, a secure prompt or a lost sign.
                 self._check(take, desk, sign, movie.path.parent)

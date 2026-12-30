@@ -20,6 +20,7 @@ tempo pioggia piove piovere freddo caldo musica canzone canzoni volume schermo m
 casa lavoro scuola lezione compiti esame amico amica padre madre mamma papa fratello sorella notizie finestra foto parola domanda nome problema significa italiano inglese
 """
 PHRASES = {
+    "what went wrong": "Perché non ha funzionato?|Cosa è andato storto?|Cos’è andato storto?",
     "yes": "sì|si|certo|certamente|va bene|d'accordo|ok|esatto|giusto|sì grazie|sì certo|sì per favore|ovvio|procedi|sì procedi|confermo|perfetto|sicuro",
     "yes, send it": "invialo|inviala|mandalo|mandala|invia|sì invia|sì invialo|sì inviala|sì mandalo|sì mandala|lo invii|sì lo invii|lo mandi|sì lo mandi|ok invia",
     "no, don't send it": "non inviarlo|non inviarla|non mandarlo|non mandarla|no non inviarlo|no non inviarla|no non mandarlo|no non mandarla|non inviare|no non inviare|non lo invii|no non lo invii",

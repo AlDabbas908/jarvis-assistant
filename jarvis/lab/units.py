@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 
+from ..request_words import cleaned, pattern
 from ..whiteboard.scene import number
 
 # kind -> (from this much, its size in SI, written, said for one, said for more), the largest first
@@ -114,20 +115,21 @@ def _value(m: re.Match) -> str:
     return str(total + part)
 
 
+@cleaned
 def plain(text: str) -> str:
     """What was said, in small letters, with its numbers in figures: "two and a half metres" is "2.5 metres"."""
     t = text.lower().replace("’", "'").replace("−", "-").replace("ohm's", "ohms")
     t = re.sub(r"(?<=\d),(?=\d{3}\b)", "", t)
-    t = re.sub(r"(?<!\d)\.|\.(?!\d)|[!?\"“”;:()]", " ", t)
-    t = re.sub(r"\bminus (?=\w)", "-", t)
+    t = pattern(r"(?<!\d)\.|\.(?!\d)|[!?\"“”;:()]").sub(" ", t)
+    t = pattern(r"\bminus (?=\w)").sub("-", t)
     t = _SPOKEN.sub(_value, t)
-    t = re.sub(r"\b(\d+) point ((?:\d ?)+)", lambda m: f"{m[1]}.{m[2].replace(' ', '')} ", t)
-    t = re.sub(r"\b(\d+) and (?:a|1) half\b", lambda m: f"{int(m[1]) + 0.5:g}", t)
-    t = re.sub(rf"\b(?:a|1) ({UNIT}) and (?:a|1) half\b", r"1.5 \1", t)
-    t = re.sub(rf"\b(\d+) ({UNIT}) and (?:a|1) half\b", lambda m: f"{int(m[1]) + 0.5:g} {m[2]}", t)
-    t = re.sub(rf"\bhalf (?:of )?(?:an?|1) (?=(?:{UNIT})\b)", "0.5 ", t)
-    t = re.sub(rf"\b(?:a )?quarter of (?:an?|1) (?=(?:{UNIT})\b)", "0.25 ", t)
-    t = re.sub(rf"\ban? (?=(?:{UNIT})\b)", "1 ", t)
+    t = pattern(r"\b(\d+) point ((?:\d ?)+)").sub(lambda m: f"{m[1]}.{m[2].replace(' ', '')} ", t)
+    t = pattern(r"\b(\d+) and (?:a|1) half\b").sub(lambda m: f"{int(m[1]) + 0.5:g}", t)
+    t = pattern(rf"\b(?:a|1) ({UNIT}) and (?:a|1) half\b").sub(r"1.5 \1", t)
+    t = pattern(rf"\b(\d+) ({UNIT}) and (?:a|1) half\b").sub(lambda m: f"{int(m[1]) + 0.5:g} {m[2]}", t)
+    t = pattern(rf"\bhalf (?:of )?(?:an?|1) (?=(?:{UNIT})\b)").sub("0.5 ", t)
+    t = pattern(rf"\b(?:a )?quarter of (?:an?|1) (?=(?:{UNIT})\b)").sub("0.25 ", t)
+    t = pattern(rf"\ban? (?=(?:{UNIT})\b)").sub("1 ", t)
     return re.sub(r"\s+", " ", t.replace(",", " , ")).replace(" ,", ",").strip(" ,")
 
 

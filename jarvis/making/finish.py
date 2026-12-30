@@ -11,6 +11,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from .. import file_io
+
 SLIDES, WORD = ".pptx", ".docx"
 MOST_SLIDES, MOST_LETTERS = 80, 120_000
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -59,7 +61,7 @@ def read_slides(path: Path) -> str:
     from pptx import Presentation
 
     out = []
-    for n, slide in enumerate(Presentation(str(path)).slides, 1):
+    for n, slide in enumerate(Presentation(str(file_io.ready(path))).slides, 1):
         out.append(f"--- Slide {n}")
         for k, s in enumerate(slide.shapes, 1):
             role = _role(s)
@@ -120,7 +122,7 @@ def finish_slides(path: Path, to: Path, got: dict) -> dict:
     {"boxes", "slides", "added": [text]}."""
     from pptx import Presentation
 
-    deck = Presentation(str(path))
+    deck = Presentation(str(file_io.ready(path)))
     before, slides = _slide_texts(deck), list(deck.slides)
     done = {"boxes": 0, "slides": 0, "added": []}
     for b in got.get("boxes") or []:
@@ -178,14 +180,15 @@ def finish_slides(path: Path, to: Path, got: dict) -> dict:
         behind[after] = it  # the next one for the same place goes behind this one
         done["slides"] += 1
         done["added"] += [title, *points]
-    deck.save(str(to))
-    now, at = _slide_texts(Presentation(str(to))), 0
-    for was in before:  # the user's slides, with others in between
-        while at < len(now) and not _holds(was, dict(now[at])):
+    with file_io.staged(to, replace=True) as part:
+        deck.save(str(part))
+        now, at = _slide_texts(Presentation(str(part))), 0
+        for was in before:  # the user's slides, with others in between
+            while at < len(now) and not _holds(was, dict(now[at])):
+                at += 1
+            if at == len(now):
+                raise Lost
             at += 1
-        if at == len(now):
-            raise Lost
-        at += 1
     return done
 
 
@@ -226,7 +229,7 @@ def read_word(path: Path) -> str:
     from docx import Document
     from docx.table import Table
 
-    doc, out, n = Document(str(path)), [], 0
+    doc, out, n = Document(str(file_io.ready(path))), [], 0
     for item in doc.iter_inner_content():
         if isinstance(item, Table):
             out.append("(a table)\n" + "\n".join(" | ".join(c.text for c in r.cells) for r in item.rows))
@@ -264,7 +267,7 @@ def finish_word(path: Path, to: Path, got: dict) -> dict:
     heading 1 to 3, bullet or numbered, join means the text goes on from the end of that paragraph. Returns {"parts", "added"}."""
     from docx import Document
 
-    doc = Document(str(path))
+    doc = Document(str(file_io.ready(path)))
     mine = list(doc.paragraphs)
     before = [p.text for p in mine]
     kinds = [_kind(p) for p in mine]
@@ -339,9 +342,10 @@ def finish_word(path: Path, to: Path, got: dict) -> dict:
             end[after] = new._p
             done["added"].append(line)
         done["parts"] += 1
-    doc.save(str(to))
-    if not _follows(before, [p.text for p in Document(str(to)).paragraphs]):
-        raise Lost
+    with file_io.staged(to, replace=True) as part:
+        doc.save(str(part))
+        if not _follows(before, [p.text for p in Document(str(part)).paragraphs]):
+            raise Lost
     return done
 
 
@@ -360,7 +364,7 @@ def unflat(xml: str, to: Path):
                              etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)).findall(f"{_PKG}part")
     ns = "http://schemas.openxmlformats.org/package/2006/content-types"
     kinds = etree.Element(f"{{{ns}}}Types", nsmap={None: ns})
-    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as z:
+    with file_io.writing(to, replace=True) as out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for p in parts:
             name, inside = p.get(f"{_PKG}name"), p.find(f"{_PKG}xmlData")
             etree.SubElement(kinds, f"{{{ns}}}Override", PartName=name, ContentType=p.get(f"{_PKG}contentType"))

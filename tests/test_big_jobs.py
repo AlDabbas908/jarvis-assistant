@@ -87,7 +87,7 @@ def test_two_failures_each_say_which_step_it_was():
     r.pc.volume = lambda *a: (_ for _ in ()).throw(ValueError("x"))
     said = r.run(Plan("On it.", [Action("switch_to", "Teams"), Action("volume", "set", count=30), Action("open", "Word")]))
     assert said == ("Opening Word. Two things didn't work. I couldn't find a Teams window. Is it open? "
-                    "I couldn't set the volume to 30%. Something went wrong with volume: ValueError.")
+                    "I couldn't set the volume to 30%. I don't know why. I'll wait. Check your sound settings.")
 
 
 @pytest.mark.parametrize("steps,held", [

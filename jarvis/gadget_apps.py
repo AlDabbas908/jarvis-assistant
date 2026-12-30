@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import app_face, app_page
+from . import failures
+from . import app_face, app_page, file_io
 from .gadget_page import CantUse, NoBrowser, read
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,7 +205,7 @@ class Windows(Apps):
 
     def _put(self, key, name, parts, typed, old):
         folder, (exe, *told) = self.folder(key), self._order(key)
-        (folder / "app.html").write_text(self._page(key, name, parts, typed), encoding="utf-8")
+        file_io.write(folder / "app.html", self._page(key, name, parts, typed), replace=True)
         icon = folder / f"{re.sub(r'[^a-z0-9]', '', name.lower()) or 'app'}.ico"  # Windows goes on showing the old picture of a file it knows
         app_face.save(icon, name, key)
         links = [self._free(place, name, ".lnk", key) for place in self.places()]
@@ -297,7 +298,7 @@ class Mac(Apps):
                 shutil.copy(program, new / "Contents/MacOS/app")
                 (new / "Contents/Resources/app.html").write_text(self._page(key, name, parts), encoding="utf-8")  # nothing typed in it, as this is what the user might hand on
                 if typed and not (folder / "kept.json").exists():
-                    (folder / "kept.json").write_text(typed, encoding="utf-8")
+                    file_io.write(folder / "kept.json", typed, replace=True)
             else:
                 self._plain(new, key, name, parts, typed)
             self._dress(new, key, name, bool(program))
@@ -348,7 +349,7 @@ class Mac(Apps):
         found, folder = self.browsers(), self.folder(key)
         if not found:
             raise Cannot("it needs Apple's command line tools or Chrome on this Mac")
-        (folder / "app.html").write_text(self._page(key, name, parts, typed), encoding="utf-8")
+        file_io.write(folder / "app.html", self._page(key, name, parts, typed), replace=True)
         browser = next(p for p in Path(found[0]).parents if p.suffix == ".app")
         words = ["/usr/bin/open", "-n", "-a", browser.as_posix(), "--args", *opened_with(folder / "app.html", folder / "browser")]
         quoted = " & \" \" & ".join('quoted form of "' + w.replace("\\", "\\\\").replace('"', '\\"') + '"' for w in words)
@@ -561,7 +562,7 @@ class GadgetApps:
         try:
             self.apps.remove(key)
         except OSError as e:
-            return f"I couldn't take your {name} away, {self.user}. {e.__class__.__name__}."
+            return f"I couldn't take your {name} away, {self.user}. {failures.caught(e, 'remove')}"
         if key in self.gadgets.tools:
             self.gadgets._renew(key)
         return f"The {name} app is gone, {self.user}." + (" You still have it here with me." if key in self.gadgets.tools else "") + " Say undo that if you want it back."
@@ -632,7 +633,7 @@ class GadgetApps:
         try:
             at = self._file(key)
         except OSError as e:
-            return f"I couldn't save it, {self.user}. {e.__class__.__name__}."
+            return f"I couldn't save it, {self.user}. {failures.caught(e)}"
         said = f"It's in your Downloads, {self.user}, as {at.name}. It opens in any browser with a double click, and what you typed isn't in it."
         whole = " ".join(x for x in (said, warn) if x)
         if not who or self.runner is None or getattr(self.runner, "messages", None) is None:
@@ -650,7 +651,8 @@ class GadgetApps:
         text = app_page.standalone(tool["name"], tool["parts"], key, app_face.png(tool["name"], key))
         base = re.sub(r"[^\w '&+-]", "", tool["name"]).strip() or "App"
         at = next(p for n in range(1, 1000) if not (p := folder / f"{base}{f' {n}' if n > 1 else ''}.html").exists() or p.read_text(encoding="utf-8", errors="replace") == text)
-        at.write_text(text, encoding="utf-8")
+        if not at.exists():
+            file_io.write(at, text)
         return at
 
     def _named_in(self, parts: dict) -> str:

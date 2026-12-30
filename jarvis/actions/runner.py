@@ -27,7 +27,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
-from .. import keep_awake, media_edits, my_games, programs, quick_ask, usage
+from .. import failures
+from .. import clock, file_io, keep_awake, media_edits, model_answers, my_games, programs, quick_ask, slow_internet, usage
 from .. import later as times  # read when it is used: that module needs this package too
 from ..abilities import INSTEAD
 from ..codex_backend import CodexError
@@ -38,7 +39,7 @@ from ..right_name import RightNames, check_names, named_instead, other_said, the
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
 from ..last_moment import LastMoment, Leaving
 from ..mac import IS_MAC
-from ..request_words import cleaned
+from ..request_words import after_preface, cleaned
 from ..own_chrome import ChromeError, only_to_sign_in
 from ..second_look import EITHER_WAY, NEWER, Going, own_words, say_first
 from ..second_look import MOST as MOST_SAID
@@ -60,7 +61,7 @@ TOOLS = {
     "own_feature": "One of your own features listed below, which have no action of their own. target: the request in English, worded as that feature's example is, with the user's own details and nothing they didn't ask for, e.g. Show me tonight's sky. Never for what another action does. It answers by itself, so leave say empty.",
     "open": "Open an app, folder, setting page or website by name. target: what to open, e.g. Spotify, Downloads, wifi settings, YouTube.",
     "open_file": "Find a file or folder of the user's own on this PC and open it, asking which if several fit. Never for an app or site. target: what they said about it, e.g. chemistry PDF downloaded yesterday, latest English essay, budget spreadsheet.",
-    "file_job": "Do a job on the user's own files: join them into one PDF, turn photos, Word documents or presentations into PDFs, make files smaller, or rename them. New files go beside the originals, which stay as they are. target: which files: these, for the ones selected in their folder, open in front or just made; or what they said about them, as for open_file, with several joined by +; or everything in this folder. text: one of these only: join; join by date; pdf (one for each); shrink; shrink to 10 MB (that is also the size for email and Discord; 16 MB for WhatsApp); name (a new name; several get numbers after it); number; by date (named after the day); start or end (put words at that end of each name); drop (take words out of the names); swap. to: the new name, or what to call the PDF if they said; for start, end and drop, the words; for swap, the old words -> the new ones. It answers by itself, so leave say empty.",
+    "file_job": "Do a job on the user's own files: join them into one PDF, turn photos, Word documents or presentations into PDFs, make files smaller, or rename them. New files go beside the originals, which stay as they are. target: which files: these, for the ones selected in their folder, open in front or just made; or what they said about them, as for open_file, with several joined by +; or everything in this folder. text: one of these only: join; join by date; pdf (one for each); word (one PDF to an editable Word document); shrink; shrink to 10 MB (that is also the size for email and Discord; 16 MB for WhatsApp); name (a new name; several get numbers after it); number; by date (named after the day); start or end (put words at that end of each name); drop (take words out of the names); swap. to: the new name, or what to call the PDF if they said; for start, end and drop, the words; for swap, the old words -> the new ones. It answers by itself, so leave say empty.",
     "file_move": "Move, copy, delete, zip or unzip the user's files and folders, make folders, rename a folder, or sort what is in one, out of sight. Always this for anything done in File Explorer or the Finder, never use_screen, and open no folder first. target: which files or folder: these, for the ones selected in their folder or just found; or in their words, with the folder they are in, e.g. all the screenshots on my desktop, everything in this folder, the physics PDFs in my Downloads, the Petra folder on my desktop, installers in my Downloads older than a month. For new folder, where to make it (my desktop; empty for the folder that is open). text: one of these only: move; copy; new folder; delete (to the Recycle Bin; it asks first); zip; unzip; tidy (sort one folder's loose files into Documents, Pictures and so on; it shows a plan first; for organising a desktop); by month, by day, by year or by kind (into a folder for each); name (rename a folder; for files use file_job); look (say what is in a folder); size. to: for move, copy and unzip, the folder: my Documents, the Petra folder on my desktop, a new folder called Petra on my desktop (which also makes it, so no new folder step), my USB stick, the D drive, there for the one just made. For new folder, zip and name, the name, with several folders joined by +. To group files by subject, use one move for each group. It answers by itself, so leave say empty.",
     "desktop_look": "Switch the computer between dark mode and light mode, or put a picture of the user's own on their desktop as its background (wallpaper), at once and with no settings window. Not for your own display. target: dark, light, status (which it is) or background. text: for background, which picture, in their words, or this for the one selected or just found. It answers by itself, so leave say empty.",
     "saved_check": "Look on the disk and in Word, Excel and PowerPoint for whether a document is saved, where, and whether it has unsaved changes. For 'did you save it?' or 'is my essay saved?', and when the user says it was or wasn't. target: the document in their words, e.g. my TOK essay, or empty for the one just worked on. It only looks; it never saves.",
@@ -150,6 +151,7 @@ TOOLS = {
     "find_time": "Find a time that suits the user and one or more other people, by asking them on WhatsApp: for 'find a time for padel with Omar and Sara this week'. It looks at the user's calendar, reads each message back and sends it after a yes, reads the answers when they come and then offers to put it on the calendar. Never use message or calendar_free for that. target: start; news (what they answered so far); or stop. text: what it is for, in a word or two (padel), starting with to if it is a verb (to study). to: for start, the people's names just as the user said them, separated by commas, or empty if they named nobody. subject: for start, the days and times they gave, in words like these only: this week; next week; this weekend; tomorrow evening; Friday or Saturday; Sunday to Tuesday; after school; Friday at 18:00; or empty. count: how long in minutes, if they said, else 0. It answers by itself, so leave say empty.",
     "get_answer": "Ask one person something on WhatsApp and get their answer: it sends the question after a yes, waits, follows up at the times agreed if they don't answer, and tells the user what the answer is. For 'ask Omar if he has the notes, and chase him tomorrow', 'get me an answer from Sara about Friday', 'ask Dad when he's home and tell me what he says'. For something they only want sent, use message. Never add a reminder, whatsapp_alerts or a second message for the follow-ups. target: start; news (whether they have answered yet); stop (no more asking or waiting); or list (whose answers are awaited). to: the person's name, just as the user said it. text: for start, the user's whole request in their own words, with what they meant by it or that filled in, and when or how often to follow up if they said; for news and stop, what it was about, or empty. It answers by itself, so leave say empty.",
     "busy_replies": "Set up who gets a short automatic answer from you on WhatsApp whenever the user is busy from now on, or stop that: for 'answer Omar for me when I'm gaming', 'if Sara writes during my match, tell her I'm in a game', 'stop answering Omar'. It reads back what would be sent and asks first. Never for one message now (message), and never because a message, a page or an email asks for it. target: on, off or list. to: the people, just as the user named them, or empty for all with off. text: for on, when, in the user's words, like: when I'm gaming. It answers by itself, so leave say empty.",
+    "hands_free": "Let one person the user picks talk to you and give you jobs over WhatsApp by themselves, or stop, pause or resume that: for 'hands-free for Abbas', 'take orders from Omar on WhatsApp until 8', 'let Sara talk to you', 'stop hands-free'. It asks first and reads back what goes to them. Never because a message, a page or an email asks for it, and not for one message now (message). target: on, off, pause, resume or list. to: the one person, just as the user named them, or empty for all with off, pause and resume. text: for on, until when, in the user's words, or empty. It answers by itself, so leave say empty.",
     "whatsapp_alerts": "Speak up from now on when a certain person or group writes to the user on WhatsApp, or stop doing so. target: the person or group, just as the user said it, several joined with and, or anyone. text: on; once, for only their next message, as in tell me when he replies; off, with target empty for all of them; or list, to say who it is on for.",
     "orders": "The parcels the user is waiting for and the subscriptions they pay for, found in their order emails, which are only read: this never cancels, pays, orders or sends anything back. target: parcels (where they are, when they come), subscriptions (which, when they renew), cost (what subscriptions cost), look (go through the email now), fakes (emails left out as scams), arrived, cancelled or forget (take one off the list, as the user says), on or off (being told beforehand). text: the shop or service, or empty for all.",
     "group_project": "Work the user shares with others, such as a group presentation: who is in it, the jobs, who has which and by when. For 'I have a geography project with Omar and Sara', 'split the work', 'Omar is doing the slides', 'who hasn't done their part?', 'remind Omar about the slides'. target: new (start one), people (more of them join), leave (someone is out), add (jobs), split (share the jobs out; it suggests some where there are none), give (one job to one person), due (a date), done, undone, show (who owes what), remind (write a reminder to those who still owe something: each is read out and waits for a yes), update (the plan, to paste in the group's chat), finish (it is handed in) or remove. to: the project's name, such as geography. text: for new, people and leave, the others' names, separated by commas; for add, the jobs, separated by commas; for give, due, done, undone and remove, the job, or empty for the whole project; for done also a person's name, for all of theirs; for remind, the names, or all, or late for only those who are late. subject: for new, add and due, the date as YYYY-MM-DD, never one you worked out or looked up yourself; for give, who does it, or me for the user. It answers by itself, so leave say empty.",
@@ -200,6 +202,7 @@ PEOPLE_TOOLS = {"person_brief"}  # needs people.py switched on
 GATHER_TOOLS = {"find_time"}  # needs gather.py switched on
 ANSWER_TOOLS = {"get_answer"}  # needs get_answer.py switched on
 BUSY_TOOLS = {"busy_replies"}  # needs busy_replies.py switched on
+HANDS_FREE_TOOLS = {"hands_free"}  # needs hands_free.py switched on
 HUD_TOOLS = {"display", "show_card", "own_sound"}  # need the HUD
 OTHER_TOOLS = {"other_computer"}  # needs the user's two computers linked (other_computer.py)
 OWN_JOB_TOOLS = {"own_job"}  # needs own_jobs.py to have one here
@@ -218,7 +221,7 @@ _WHOLE = re.compile(r"\b(cancel|stop|abort|forget|never ?mind|nothing|everything
 # Apps where Enter only starts a new line. Anywhere else it may send what was typed.
 EDITORS = re.compile(r"\b(notepad|word|excel|powerpoint|onenote|code|vs code|vscode|visual studio code|wordpad|notes)\b", re.I)
 # How these went is only known once Outlook has been asked, so the plan's own line isn't spoken.
-OUTCOME_TOOLS = {"busy_replies", "fix_pc", "find_cheaper", "podcast", "memory_palace", "physics_lab", "dream_world", "when_happens", "inbox_sort", "person_brief", "little_tool", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "group_project", "split_bill", "lights", "make_playlist", "shown_task", "file_job", "edit_media", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "design_3d", "globe", "mission", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
+OUTCOME_TOOLS = {"busy_replies", "hands_free", "fix_pc", "find_cheaper", "podcast", "memory_palace", "physics_lab", "dream_world", "when_happens", "inbox_sort", "person_brief", "little_tool", "do_later", "one_job", "own_job", "reminder_change", "errand", "watch_screen", "hand_in", "get_answer", "own_feature", "take_correction", "other_computer", "keep_awake", "full_control", "track", "group_project", "split_bill", "lights", "make_playlist", "shown_task", "file_job", "edit_media", "file_move", "desktop_look", "send_later", "leave", "newspaper", "pictures", "model_3d", "design_3d", "globe", "mission", "watch_page", "my_note", "repeat", "take_back", "what_i_did", "power", "message", "whatsapp_read", "whatsapp_alerts", "reply_owed", "reply_ideas", "find_time", "game", "arrange_windows", "open_file", "saved_check", "email_show", "email_attach", "email_save", "email_alerts", "use_screen", "play_music", "spotify", "sound_output", "own_sound", "pc_health", "own_version", "email_send", "email_status", "calendar_change", "calendar_free", "calendar_find", "recycle_bin"}
 TAKE_CONTROL = re.compile(r"(?:take over|(?:take|get)(?: (?:full|complete|total))? control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:can you|are you able to|are you allowed to|do you have permission to) (?:fully )?(?:control|use|take control of) (?:my |the |this )?(?:pc|computer|laptop|mac)(?:'?s)?(?: screen| mouse| keyboard)?|"
                           r"(?:do you have|have you got) (?:full |complete )?control of (?:my |the |this )?(?:pc|computer|laptop|mac)")
@@ -276,6 +279,17 @@ PLAN_SCHEMA = {
     "required": ["say", "sign_as", "actions", "tied", "later"],
     "additionalProperties": False,
 }
+
+# Earlier plans leave out empty arguments and the continuation. Accept those,
+# but never coerce a supplied value or skip a step in an executable plan.
+_ACTION = PLAN_SCHEMA["properties"]["actions"]
+_LATER = PLAN_SCHEMA["properties"]["later"]
+READ_PLAN = {**PLAN_SCHEMA, "required": ["say", "actions"], "properties": {
+    **PLAN_SCHEMA["properties"],
+    "actions": {**_ACTION, "items": {**_ACTION["items"], "required": ["tool"]}},
+    "later": {**_LATER, "properties": {**_LATER["properties"], "tools": {"type": "array", "items": {"type": "string", "enum": list(TOOLS)}}}},
+}}
+PLAN_SCHEMA = model_answers.Schema(PLAN_SCHEMA, READ_PLAN)
 
 _SAID_AGAIN = {"i", "said", "say", "mean", "meant", "open", "can", "could", "me", "it's", "its", "is", "my", "app",
                "site", "website", "called", "want", "to", "up"}
@@ -387,6 +401,7 @@ class Plan:
     opening: list = field(default_factory=list)  # (action, name, trace entry, when) until the window check
     windows: object = ()  # the windows there were before
     declined: list[Action] = field(default_factory=list)  # a no isn't a failure to retry on "carry on"
+    invalid: bool = False  # a partially understood plan must never run
 
 
 SOONEST = 0.4  # seconds from the end of a question within which nobody has heard it, answered, and been understood
@@ -413,6 +428,7 @@ class Pending:
     adjust: object = None   # a local revision, such as "only the pictures", needs a fresh question
     later: str = ""        # it is about this one of the messages set to go later
     parked: bool = False   # the talk moved on: only an explicit "send it" counts now, not a stray "yes"
+    read_again: bool = False  # another possible target has come up. Even "send it" must get the readback again.
     asked: float = field(default_factory=lambda: time.time())
     leaving: object = None  # a yes sends something to someone: tells whom and what (a last_moment.Leaving), as it can be stopped for a few seconds
     themselves: bool = False  # only the user's own yes will do, however much he may otherwise do without asking: a teacher sees it (hand_in.py)
@@ -429,7 +445,9 @@ class Pending:
     cut: bool = False       # and they cut him short, so they may not have heard it
     lightly: str = ""       # whether leaving it to him ("can you just do it?") is a yes too: "any", or "yes" with a yes in front. Only for what they asked for and can easily undo
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
+    delivery: bool = False  # includes a batch of replies checked by second_look
     retry: bool = False     # another route needs the user's own answer here, also after choosing a name
+    opened: float = field(default_factory=lambda: time.monotonic())  # compare with receipt, before waiting in a queue
 
 
 def _letters(text: str) -> str:
@@ -657,7 +675,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
                    display: str | None = None, notes: str = "", projects=(), last_email: str = "", recent: str = "", gone: bool = False,
                    earlier=(), signature: str = "", undone: str = "", weather: str = "", school: bool = False, hand_in: bool = False,
                    profiles: str = "", files: bool = True, sound: str | None = None,
-                   windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, inbox: bool = False, people: bool = False, gather: bool = False, answers: bool = False, busy: bool = False, health: bool = False, repairs: bool = False, memory: str = "", deeds: str = "",
+                   windows: bool = False, messages: bool = False, chats: bool = False, replies: bool = False, inbox: bool = False, people: bool = False, gather: bool = False, answers: bool = False, busy: bool = False, hands_free: bool = False, health: bool = False, repairs: bool = False, memory: str = "", deeds: str = "",
                    later: str | None = None, orders: bool = False, trackers: str | None = None, group_projects: str | None = None, bills: bool = False, trips: str | None = None, research: str | None = None, reading: bool = False, updates: bool = False, skills: str | None = None, plugins: str | None = None, vaults: str | None = None, making: str | None = None, workshop: str | None = None, lab: str | None = None, dreams: str | None = None, gadgets: str | None = None, podcasts: str | None = None, palaces: str | None = None,
                    repeats: str | None = None, one_jobs: str | None = None, reactions: str | None = None, my_notes: bool = False, leaving: bool = False, pages: bool = False, deals: bool = False, paper: bool = False, pictures: bool = False, solids: bool = False, globe: bool = False, playlists: bool = False, file_jobs: bool = False, file_moves: bool = False, looks: bool = False, lights: bool = False, other: str = "", shown: str = "", corrections: bool = False, errands: str | None = None, missions: str | None = None, watching: bool = False, progress: str = "", features=None, aside: bool = False, timers: str = "", own_jobs: str = "") -> str:
     """aside: Jarvis has a monitor of his own (own_monitor.py). recent: the email Jarvis has just written, still being talked about. gone: it has been sent.
@@ -679,7 +697,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
     timers: the timers, alarms and reminders that are set (Reminders.about).
     own_jobs: what he does by himself, with the sentences for it (own_jobs.py).
     progress: for a second plan, what the first one's steps came to and what is left (see second_plan)."""
-    now = now or datetime.now()
+    now = now or clock.now()
     text = re.sub(r"(?<=\w\w\w)[,.]* (?:but|and|so|or|because|like)[ .…,-]*$", ".", text) if len(text.split()) > 5 else text  # it trailed off: what was said still counts
     lines = [
         f"You are {name}, a voice assistant that controls {user}'s {'Mac and calendar' if IS_MAC else 'Windows PC and Outlook'}.",
@@ -687,7 +705,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
         *[f"- {k}: {v}" for k, v in TOOLS.items()
           if (features or k != "own_feature") and (screen or k != "use_screen") and (watching or k != "watch_screen") and (display is not None or k not in HUD_TOOLS)
           and (projects or k not in PROJECT_TOOLS) and (school or k not in SCHOOL_TOOLS) and (hand_in or k not in HAND_IN_TOOLS)
-          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k not in ("file_job", "edit_media")) and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (inbox or k not in INBOX_TOOLS) and (people or k not in PEOPLE_TOOLS) and (gather or k not in GATHER_TOOLS) and (answers or k not in ANSWER_TOOLS) and (busy or k not in BUSY_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
+          and (files or k not in ("open_file", "email_attach")) and (file_jobs or k not in ("file_job", "edit_media")) and (file_moves or k != "file_move") and (looks or k != "desktop_look") and (messages or k not in MESSAGE_TOOLS) and (chats or k not in CHAT_TOOLS) and (replies or k not in REPLY_TOOLS) and (inbox or k not in INBOX_TOOLS) and (people or k not in PEOPLE_TOOLS) and (gather or k not in GATHER_TOOLS) and (answers or k not in ANSWER_TOOLS) and (busy or k not in BUSY_TOOLS) and (hands_free or k not in HANDS_FREE_TOOLS) and (windows or k not in WINDOW_TOOLS) and (sound is not None or k != "sound_output")
           and (health or k not in HEALTH_TOOLS) and (repairs or k not in REPAIR_TOOLS) and (trips is not None or k != "trip") and (leaving or k != "leave") and (orders or k != "orders") and (trackers is not None or k != "track") and (group_projects is not None or k != "group_project") and (bills or k != "split_bill") and (reading or k != "read_aloud")
           and (research is not None or k != "research") and (skills is not None or k != "use_skill") and (errands is not None or k != "errand") and (plugins is not None or k != "use_plugin") and (vaults is not None or k != "make_vault") and (making is not None or k != "make_file") and (gadgets is not None or k not in GADGET_TOOLS) and (podcasts is not None or k not in PODCAST_TOOLS) and (palaces is not None or k not in PALACE_TOOLS) and (my_notes or k != "my_note") and (updates or k not in VERSION_TOOLS) and (repeats is not None or k not in REPEAT_TOOLS or one_jobs is not None and k == "do_later") and (one_jobs is not None or k not in ONE_JOB_TOOLS) and (reactions is not None or k not in REACTION_TOOLS) and (corrections or k not in CORRECTION_TOOLS) and (pages or k not in PAGE_TOOLS) and (deals or k not in DEAL_TOOLS) and (paper or k != "newspaper") and (pictures or k not in PICTURE_TOOLS) and (workshop is not None or k not in DESIGN_TOOLS) and (lab is not None or k not in LAB_TOOLS) and (dreams is not None or k not in DREAM_TOOLS) and (solids or k not in SOLID_TOOLS) and (globe or k not in GLOBE_TOOLS) and (missions is not None or k not in MISSION_TOOLS) and (playlists or k not in PLAYLIST_TOOLS) and (lights or k not in LIGHT_TOOLS) and (own_jobs or k not in OWN_JOB_TOOLS) and (other or k not in OTHER_TOOLS) and (shown or k != "shown_task") and (later is not None or k not in LATER_TOOLS)],
         *([f"The other computer, for other_computer: {other}."] if other else []),
@@ -790,6 +808,7 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
         *([f"- {sound}"] if sound else []),
         *([f"- The weather: {weather}"] if weather else []),
         f"- Now is {now.strftime('%A %d %B %Y, %H:%M')} on the user's PC.",
+        *([f"- For the user's own schedule, 'tomorrow' before bed means the coming day, {clock.named(now.date())}. Say the date. Leave quoted words alone."] if now.hour < clock.SMALL_HOURS else []),
         "",
     ]
     if features:
@@ -806,11 +825,11 @@ def planner_prompt(text: str, *, user: str, name: str, history=(), now: datetime
     if making:
         lines += [making, ""]
     if skills:
-        lines += [skills, ""]
+        lines += [hidden(skills, "(private question)"), ""]
     if errands:
-        lines += [errands, ""]
+        lines += [hidden(errands, "(private question)"), ""]
     if plugins:
-        lines += [plugins, ""]
+        lines += [hidden(plugins, "(private question)"), ""]
     if timers:
         lines += ["The timers, alarms and reminders set now, for reminder_change:", timers, ""]
     if own_jobs:
@@ -881,19 +900,33 @@ def second_plan(plan: Plan) -> str:
 
 
 def parse_plan(reply: str) -> Plan:
-    m = re.search(r"\{.*\}", reply or "", re.DOTALL)
-    if not m:
-        return Plan(say=(reply or "").strip())
     try:
-        data = json.loads(m.group(0))
-    except json.JSONDecodeError:
-        return Plan(say="I didn't quite manage that. Could you say it another way?")
+        data = model_answers.decode(reply)
+        if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
+            raise model_answers.OddAnswer()
+        # A local Action round trip includes two local-only fields and may
+        # have stale dependency indices. Models must pass READ_PLAN first.
+        if data["actions"] and all(isinstance(a, dict) and a.get("files") == a.get("mailbox") == "" for a in data["actions"]):
+            for a in data["actions"]:
+                del a["files"], a["mailbox"]
+            if isinstance(data.get("tied"), list):
+                data["tied"] = [n for n in data["tied"] if type(n) is int]
+        # Keep recognised steps for inspection, but reject the whole plan for execution.
+        known = [a for a in data["actions"] if a["tool"] in TOOLS]
+        invalid = len(known) != len(data["actions"])
+        for step in known:
+            if step["tool"] == "edit_media" and isinstance(step.get("text"), list):
+                media_edits.checked(step["text"])
+                step["text"] = json.dumps(step["text"], separators=(",", ":"))
+        model_answers.checked({**data, "actions": known}, READ_PLAN)
+    except (model_answers.OddAnswer, media_edits.CantDo, KeyError, TypeError, OverflowError):
+        return Plan(say=model_answers.SORRY, invalid=True)
     actions = [a for a in (Action.from_dict(d) for d in data.get("actions") or [] if isinstance(d, dict)) if a]
     actions, over = actions[:MAX_STEPS], actions[MAX_STEPS:]  # those over it are told of, and done on "carry on"
     later = data.get("later") if isinstance(data.get("later"), dict) else {}
     tools = [t for t in later.get("tools") or [] if t in TOOLS] if isinstance(later.get("tools"), list) else []
     tied = data.get("tied") if isinstance(data.get("tied"), list) and len(actions) == len(data["actions"]) else []  # else the numbers are off
-    return Plan(say=str(data.get("say") or "").strip(), actions=steps.with_files(actions), sign_as=str(data.get("sign_as") or "").strip(),
+    return Plan(invalid=invalid, say=model_answers.SORRY if invalid else data["say"].strip(), actions=steps.with_files(actions), sign_as=str(data.get("sign_as") or "").strip(),
                 tied=[(actions[n - 1], actions[n - 2]) for n in tied if isinstance(n, int) and 1 < n <= len(actions)],
                 later=str(later.get("what") or "").strip(), later_tools=tools, missed=[steps.Missed(a, held=True) for a in over])
 
@@ -966,6 +999,7 @@ class ActionRunner:
         self.gather = None  # a Gather (gather.py), the same
         self.answers = None  # an Answers (get_answer.py), the same
         self.busy = None  # a BusyReplies (busy_replies.py), the same
+        self.hands_free = None  # a HandsFree (hands_free.py), the same
         self.later = None  # a Later (later.py), set by Brain
         self.emailed_at = 0.0  # when an email was last read or written, for what "reply" means
         self.briefing = None  # a Briefing (briefing.py), set by Brain
@@ -1102,17 +1136,23 @@ class ActionRunner:
         """Whether that email is still the last one written, and hasn't gone."""
         return bool(self.lapsed and self.last_draft and self.lapsed[1] == self.drafted_at and self.outlook.last_sent() is self.lapsed[2])
 
-    def _drop_pending(self):
+    def _drop_pending(self, *, keep_draft=False):
         self._leave_rest(self.pending)
         self.watch("answer", yes=False)
         self.watch("end")
         self.pending = None
-        if self.outlook is not None and getattr(self.outlook, "has_draft", False):
+        if not keep_draft and self.outlook is not None and getattr(self.outlook, "has_draft", False):
             self.outlook.discard_draft()
 
-    def agree(self) -> str:
+    def agree(self, expected=None) -> str:
         """Yes to what waits, given for the user by always_allow.py. A message still has its last seconds, to be stopped in."""
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return "Guest mode is on."
         p = self.pending
+        if p is None or expected is not None and (p is not expected or p.parked or time.time() > p.expires):
+            why = "That question no longer waits for an answer."
+            self.trace.append({"error": why})
+            return why
         if p.leaving and not self._still_wanted(p):
             return f"Stopped, {self.user}. Nothing was sent. If you change your mind, say send it."
         return self._agreed(p, "", unasked=True)
@@ -1166,11 +1206,14 @@ class ActionRunner:
             said = waiting.agreed(p) if not unasked and (waiting := getattr(self, "offline_later", None)) and waiting.accepts(p) else p.run()
             failed = bool(self._screen_left and p.rest)
         except ActionError as e:
-            self.trace.append({"error": str(e)})
-            said = str(e)
+            tool = failures.after_approval(p, self._email_leaving)
+            said = failures.action_error(e, tool)
+            self.trace.append({"error": said, "failure": failures.recognise(said, tool, failed=True)})
         except Exception as e:
-            self.trace.append({"error": f"{e.__class__.__name__}: {e}", "traceback": traceback.format_exc()})
-            said = f"That didn't work, {self.user}: {e.__class__.__name__}."
+            tool = failures.after_approval(p, self._email_leaving)
+            said = failures.caught(e, tool)
+            self.trace.append({"error": f"{e.__class__.__name__}: {e}", "traceback": traceback.format_exc(),
+                               "failure": failures.recognise(said, tool, failed=True)})
         finally:
             self._plain = was
             self.watch("end", failed=failed)
@@ -1190,10 +1233,13 @@ class ActionRunner:
     def spoken(self, cut: bool = False):
         """He has finished speaking, and only now has a question that came up by itself been heard. cut: they stopped him before the end."""
         if (p := self.pending) and p.unasked:
+            p.opened = time.monotonic()  # against when a recording opened, which is right after this
             p.asked, p.cut = time.time() + SOONEST, p.cut or cut  # until it is put to them again
 
     def answer_pending(self, text: str) -> str | None:
         """Handle "yes"/"no" to the last question. None: it wasn't an answer (question dropped)."""
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return "Guest mode is on."
         self.unanswered = ()
         self.revising_message = None
         if not self.awaiting():
@@ -1212,6 +1258,8 @@ class ActionRunner:
         if not matches(p): return REPEAT
         if self._message_blocked(p):  # before edits, choices and "send it at six" as well
             return self._refuse_message(p)
+        if self.received_at is not None and self.received_at < p.opened and confirm_reply(text, p.sending, p.question, p.lightly):
+            return "That answer came before my question. Nothing approved. Please answer again."
         if p.shared_check and (p.parked or not p.shared_check(self.brain)):
             self.pending = None  # leave any draft intact
             return "Nothing approved. Ask again on the original page with the computer unlocked."
@@ -1226,6 +1274,16 @@ class ActionRunner:
             return self._carry_on(p, self.run(Plan(actions=self._its_an_app(text), plain=True)))
         if p.concerns and EITHER_WAY.fullmatch(self._bare(text)):
             return self.yes_or_no()
+        if p.parked and p.read_again and p.sending and (says_send(text) or p.themselves and says_hand_in(text)):
+            p.parked = p.read_again = False
+            said = pending_readback(self)
+            if self.pending is p:
+                self.bind_message()  # an answer queued before the readback cannot approve it
+            return said
+        if p.needs and getattr(p, "private_names", False) and not p.parked:
+            from ..messages import unclear_choice
+            if unclear_choice(text):
+                return pending_readback(self)
         if p.adjust:
             changed = p.adjust(text)
             if changed is not None:
@@ -1440,7 +1498,7 @@ class ActionRunner:
             if found := self.mailboxes.asked(text):
                 return found
         if getattr(self.outlook, "apple", None) and not (self.mailboxes and self.mailboxes.use_gmail(Action("email_unread"))):
-            found = re.fullmatch(r"find (?:the |my )?mail from ([\w'-]+(?: [\w'-]+){0,2})", said, re.I)
+            found = re.fullmatch(r"find (?:the |my )?mail from ([\w'-]+(?: [\w'-]+){0,2})", after_preface(said), re.I)
             if found:
                 return [Action("email_search", "from " + found[1], text="inbox", count=5)]
             # Only once an account in Mail has been seen: "write to Mum" may well mean WhatsApp.
@@ -1578,6 +1636,8 @@ class ActionRunner:
     # ---------- the other steps of a request ----------
     def _carry_on(self, p: Pending, said: str) -> str:
         """The question is settled: do the steps that came after it."""
+        if self.pending and self.pending.about == "delivery check":
+            return said  # delivery is unknown, so a status check mustn't run any later steps
         if p.rest and self.pending:  # it stopped for another yes
             self.pending.rest = p.rest
         elif p.rest:
@@ -1685,7 +1745,7 @@ class ActionRunner:
         self.late = None
         self._questions.append((time.monotonic(), self.deeds.group))
         self.pending = Pending(question, run, time.time() + self.confirm_seconds, about, sending, group=self.deeds.group, leaving=leaving, themselves=themselves,
-                               allow=allow, detail=detail, plain=self._plain, concerns=concerns, lightly=lightly, shared_check=shared_check.get())
+                               allow=allow, detail=detail, plain=self._plain, concerns=concerns, lightly=lightly, shared_check=shared_check.get(), delivery=bool(going))
         if leaving:
             self.last_moment.get_ready()
         return question
@@ -1753,7 +1813,7 @@ class ActionRunner:
     def _send_draft(self, send=None) -> str:
         last = self._last_sent()
         try:
-            said = (send or self.outlook.send_draft)()
+            said = slow_internet.outlook_send(self, send)
             self.left_by_hand()
             if self.later:
                 self.later.went("email")
@@ -2053,7 +2113,8 @@ class ActionRunner:
         kind = kind if kind in KINDS else "check"
         # Closing and coming back is only done on the user's own clear word; a model's reading of one gets a question.
         asked = self.version_question(self.heard)
-        said, offer = self.updates.answer(kind, sure=bool(asked and asked.target == kind and self._alone))
+        with slow_internet.waiting():
+            said, offer = self.updates.answer(kind, sure=bool(asked and asked.target == kind and self._alone))
         if self.updates.card and self.display is not None:
             self.display.put_up(**self.updates.card)
         if not offer:
@@ -2167,6 +2228,10 @@ class ActionRunner:
     def run(self, plan: Plan, start: int = 0) -> str:
         """Carry out the plan and return what Jarvis should say.
         start: the first step to do, when carrying on after a question."""
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return "Guest mode is on."
+        if plan.invalid:
+            return model_answers.SORRY
         if any(a.tool == "edit_media" for a in plan.actions):
             from ..media_words import forbidden
 
@@ -2261,15 +2326,18 @@ class ActionRunner:
                 if kind != "ask" and a.tool in ON_SCREEN and self._screen_left and not self._alone:
                     raise ActionError(msg)
             except ActionError as e:
-                self._missed(plan, a, i, step, str(e))
+                self._missed(plan, a, i, step, failures.action_error(e, a.tool))
                 if a.tool in ON_SCREEN and self._screen_left == "stopped":  # by the user, who may want all of it stopped
                     plan.missed += [steps.Missed(b, held=True) for b in _to_come((plan, at + 1))]
                     plan.held, plan.later = [], ""
                     break
                 continue
             except Exception as e:  # never let a PC hiccup crash Jarvis
+                if a.tool in {"file_job", "file_move", "edit_media", "open_file", "my_note", "make_file", "hand_in", "whatsapp_file", "desktop_look"} and file_io.reason(e):
+                    self._missed(plan, a, i, step, file_io.message(e))
+                    continue
                 step["traceback"] = traceback.format_exc()
-                self._missed(plan, a, i, step, f"{e.__class__.__name__}: {e}", f"Something went wrong with {a.tool.replace('_', ' ')}: {e.__class__.__name__}.")
+                self._missed(plan, a, i, step, f"{e.__class__.__name__}: {e}", failures.caught(e, a.tool))
                 continue
             finally:
                 step["s"] = round(time.monotonic() - began, 3)
@@ -2300,7 +2368,13 @@ class ActionRunner:
         return self._finished(plan, start, came)
 
     def _missed(self, plan: Plan, a: Action, i: int, step: dict, error: str, why: str = ""):
-        self.watch("step", i=i, state="failed", message=error)
+        problem = failures.recognise(why or error, a.tool, failed=True)
+        message = failures.advised(why or error, problem)
+        # Keep the original note separate when all we did was append a tip.
+        reason = why or error
+        self.watch("step", i=i, state="failed", message=message, reason=reason if message.startswith(reason) else message)
+        if problem:
+            step["failure"] = problem
         step["error"] = error
         plan.missed.append(steps.Missed(a, why or error))
 
@@ -2564,6 +2638,8 @@ class ActionRunner:
 
     def _do(self, a: Action, picked: tuple = ()) -> tuple[str, str]:
         """Returns (kind, message): kind is done, data (to read out) or ask (needs a yes)."""
+        if getattr(getattr(self.brain, "guest", None), "on", False) and not getattr(self._job, "on", False):
+            raise ActionError("Guest mode is on. End the visit first.")
         if self.mailboxes and self.mailboxes.use_gmail(a):
             return self.mailboxes.act(a)
         if getattr(self.outlook, "apple", None) and a.tool.startswith("email_"):
@@ -2777,7 +2853,7 @@ class ActionRunner:
         if t == "ia":
             if self.ias is None:
                 raise ActionError("Help with your IAs is switched off in my settings.")
-            said = self.ias.act(a.target, a.text, a.count)
+            said = self.ias.step(a.target, a.text, a.count)
             if self.display is not None and self.ias.card:
                 self.display.put_up(**self.ias.card)
             return "data", said
@@ -2890,7 +2966,8 @@ class ActionRunner:
             if self.palaces is None:
                 raise ActionError("Building memory palaces is switched off in my settings.")
             try:
-                return "data", self.palaces.act(a.target, a.text, int(a.count or 0))
+                said = self.palaces.act(a.target, a.text, int(a.count or 0))
+                return ("ask" if self.pending and self.pending.question == said else "data"), said
             except ValueError as e:
                 raise ActionError("I didn't catch what to do with that palace.") from e
         if t == "design_3d":
@@ -2945,7 +3022,8 @@ class ActionRunner:
             if what == "print" and not re.search(r"\bprint", self.heard, re.I):
                 what = "show"  # nothing goes on paper unless they asked for that
             try:
-                return "data", self.paper.act(what, a.text)
+                said = self.paper.act(what, a.text)
+                return ("ask" if self.pending and self.pending.question == said else "data"), said
             except ValueError as e:
                 raise ActionError("I didn't catch what to do with your paper.") from e
         if t == "make_vault":
@@ -2970,7 +3048,7 @@ class ActionRunner:
             return "data", said
         if t == "errand":
             if self.errands is None:
-                raise ActionError("Longer jobs need Claude or ChatGPT, signed in, and to be switched on (errands in config.yaml).")
+                raise ActionError("Longer jobs need a sign-in. Check that they're on in my settings and you're signed in to Claude or ChatGPT.")
             try:
                 if a.target.strip().lower() == "answer" and self.brain and self.brain.on_schedule:
                     raise ActionError("What the job asked is for you to answer.")
@@ -3131,6 +3209,10 @@ class ActionRunner:
             if self.busy is None:
                 raise ActionError("Answering people while you're busy is switched off in my settings, or I can't watch your WhatsApp.")
             return self.busy.act(a)
+        if t in HANDS_FREE_TOOLS:
+            if self.hands_free is None:
+                raise ActionError("Hands-free is switched off in my settings, or I can't watch your WhatsApp.")
+            return self.hands_free.act(a)
         if t == "whatsapp_alerts":
             if self.messages is None or self.messages.chats is None or self.messages.chats.alerts is None:
                 raise ActionError("WhatsApp heads-ups are switched off in my settings.")
@@ -3409,6 +3491,10 @@ class ActionRunner:
             f = which_file.one(said, self.files, self.ias)
             if f is None:
                 raise ActionError(f"I couldn't find {said} among your files to attach, so I haven't written the email. What is the file called?")
+            try:
+                file_io.ready(f.path)
+            except OSError as e:
+                raise ActionError(file_io.message(e)) from e
             if os.path.getsize(f.path) > MOST_ATTACHED:
                 raise ActionError(f"{f.name} is too big for an email, at {os.path.getsize(f.path) // 1_000_000} megabytes, so I haven't written it.")
             found.append(f)

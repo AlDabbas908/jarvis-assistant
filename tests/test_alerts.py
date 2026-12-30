@@ -292,28 +292,40 @@ def test_read_it_needs_no_wake_word_after_an_email(monkeypatch, tmp_path):
 # ---------- watching ----------
 class Watched:
     """A WhatsApp whose list is watched: each watch() shows the next lists."""
-    def __init__(self, *turns): self.turns, self.stops = list(turns), []
+    def __init__(self, *turns):
+        self.turns, self.seen = list(turns), threading.Event()
+
     def watch(self, tell, stop):
         turn = self.turns.pop(0) if self.turns else []
         if isinstance(turn, Exception):
             raise turn
         for rows in turn:
             tell(rows)
+        self.seen.set()
         while not stop():
             time.sleep(0.01)
 
 
 def test_running(tmp_path):
     r, _, a = picker(tmp_path, chat("Abbas"))
-    a.clock, said = time.time, []
+    said, spoken = [], threading.Event()
     a.chats.whatsapp = Watched([[chat("Abbas")], [chat("Abbas", "Hi", 1)]])
-    a.say = lambda text, why: said.append(shown(text))
+
+    def say(text, why):
+        said.append(shown(text))
+        spoken.set()
+
+    a.say = say
     a.people = [{"name": "Abbas", "id": "", "once": False}]
     a.run()
-    until = time.time() + 12
-    while not said and time.time() < until:
-        time.sleep(0.05)
-    a.close()
+    try:
+        assert a.chats.whatsapp.seen.wait(5)
+        a.now[0] += 3
+        assert a.due() is None and not said
+        a.now[0] += 1
+        assert spoken.wait(5)
+    finally:
+        a.close()
     assert said == ["Abbas on WhatsApp: Hi."] and not a._threads[0].is_alive()
 
 
@@ -354,8 +366,8 @@ def test_one_left_behind_is_ended(tmp_path, site, monkeypatch):  # noqa: F811
     running = own_chrome._main_processes
     monkeypatch.setattr(own_chrome, "_main_processes", lambda image: running(image) or running("chrome"))  # where it's started by a script
     w = browser(tmp_path, f"{site[0]}/news")
-    left = w.chrome._start("--headless=new", "--remote-debugging-port=0", "about:blank")
-    time.sleep(2)
+    left = w.chrome._start("--headless=new", "--remote-debugging-port=0", "--mute-audio", "about:blank")
+    w.chrome._target(left, w.chrome.folder / "DevToolsActivePort")
     assert left.poll() is None
     assert len(w.unread()) == 4
     assert left.wait(5) is not None

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import own_hand
+from . import clock as times, own_hand
 from .lead_in import without
 from .mac import IS_MAC
 from .personality import normalize, part_of_day
@@ -282,7 +282,7 @@ class Music:
 
 class WakeUp:
     def __init__(self, brain, music: Music | None = None, *, user: str = "sir", always: bool = False, what: str = "", loud: int = 40,
-                 now=datetime.now, awake=None):
+                 now=times.now, awake=None):
         """always: every alarm in the morning is one of these. what: the music, when none was named. loud: the PC's volume is turned up to this if it is lower."""
         self.brain, self.music, self.user, self.always, self.what, self.loud, self.now = brain, music, user, always, what, loud, now
         self.awake = awake
@@ -430,12 +430,12 @@ class WakeUp:
     # ---------- until then ----------
     def next(self) -> datetime | None:
         found = [r.at for r in (self.brain.reminders.coming() if self.brain.reminders else []) if r.kind == "alarm" and (is_film(r.what) or self.always and 4 <= r.at.hour < 12)]
-        return min(found, default=None)
+        return min(found, key=datetime.timestamp, default=None)
 
     def look_ahead(self, holding: bool) -> bool:
         """Whether the computer is to be kept from going to sleep by itself: tonight there is one of these, and it is plugged in."""
         due = self.next()
-        want = bool(self.on or due and due - self.now() < KEEP_AWAKE and plugged_in())
+        want = bool(self.on or due and times.elapsed(due, self.now()) < KEEP_AWAKE and plugged_in())
         if self.awake and want != holding:
             self.awake.on() if want else self.awake.off()
         return want

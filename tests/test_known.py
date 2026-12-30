@@ -112,7 +112,8 @@ def full(folder: Path, monkeypatch):
         "reminders": [{"due": soon, "kind": "reminder", "what": "ring zqreminders"}, {"due": soon, "kind": "alarm", "what": ""}],
         "one_jobs": [{"id": "o1", "what": "build my zqone_jobs vault", "due": soon, "made": then, "how": "plain"}, {"id": "o2", "what": "compare zqone_jobs two", "due": soon, "made": then, "how": "plain"}],
         "reactions": {"rules": [{"id": "r1", "kind": "whatsapp", "who": "Omar", "do": "open zqreactions", "made": then}, {"id": "r2", "kind": "back", "do": "open zqreactions two", "made": then}], "news": []},
-        "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then}, {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then}],
+        "later": [{"id": "a1", "app": "whatsapp", "who": "Omar", "text": "zqlater hello", "due": soon, "made": then, "ask": True, "mine": True},
+                  {"id": "a2", "app": "whatsapp", "who": "Omar", "text": "zqlater again", "due": soon, "made": then, "ask": True, "mine": True}],
         "trackers": {"kept": {"uni": {"name": "zqtrackers uni"}, "uni|a": {"list": "uni", "name": "zqtrackers a"}, "uni|b": {"list": "uni", "name": "zqtrackers b"}}},
         "group_projects": {"kept": {"geo": {"name": "zqgroup_projects geo", "people": ["Omar"]}, "geo|a": {"list": "geo", "name": "zqgroup_projects a", "who": "Omar"}, "geo|b": {"list": "geo", "name": "zqgroup_projects b", "who": "me"}}},
         "bills": {"kept": {f"000000000000{n}-aa": {"kind": "bill", "by": "me", "total": 4000, "coin": "JOD", "what": f"zqbills {n}", "day": then[:10], "heads": ["me", "Omar"], "own": {}} for n in (1, 2)}},
@@ -125,6 +126,8 @@ def full(folder: Path, monkeypatch):
         "find_time": [{"what": "zqgatherings", "minutes": 60, "slots": [soon], "guests": [], "asked_at": then}],
         "busy_replies": {"people": [{"name": "zqbusy_replies", "id": "a@lid", "when": ["game"]}, {"name": "zqbusy_replies two", "id": "b@lid", "when": ["game"]}], "name": "Mohammed", "plain": False, "busy": None,
                          "sent": {}, "untold": []},
+        "hands_free": {"people": [{"name": "zqhands_free", "id": "a@lid", "since": then, "until": "", "paused": False, "first": True},
+                                  {"name": "zqhands_free two", "id": "b@lid", "since": "", "until": "", "paused": True, "first": False}]},
         "group_questions": [{"request": {"who": "Mum and Dad", "words": "zqgroup_questions"}, "people": [], "key": "g1", "start": then}],
         "answers": [{"name": "Omar", "topic": "zqanswers", "key": "q1", "sends": [{"text": "x", "at": then, "sent": "yes"}]}],
         "the_rest": {"id": "abc", "op": "zqthe_rest", "done": [], "todo": []},
@@ -202,6 +205,9 @@ def full(folder: Path, monkeypatch):
     review = w / ".jarvis_photo_review"
     review.mkdir()
     (review / "review.sqlite3").write_bytes(b"zqdouble_photos")
+    copies = w / ".jarvis_double_files"
+    copies.mkdir()
+    (copies / "review.sqlite3").write_bytes(b"zqdouble_files")
     shots = ScreenshotStore(w)
     with shots.db() as db:
         for n in (1, 2):
@@ -232,7 +238,7 @@ def full(folder: Path, monkeypatch):
     return b
 
 
-def build(folder: Path):
+def build(folder: Path, cfg=None):
     """Jarvis started, with these files."""
     from jarvis.brain import Brain
     from jarvis.cache import ResponseCache
@@ -245,11 +251,11 @@ def build(folder: Path):
     from jarvis.notes import Notes
     from jarvis.reminders import Reminders
 
-    cfg = load_config()
+    cfg = cfg or load_config()
     w = folder / "workspace"
     cfg.codex["workspace"] = str(w)
     cfg.raw["trackers"], cfg.raw["debug_log"] = {"enabled": True}, {"enabled": True, "folder": str(folder / "logs")}
-    cfg.raw["pipelines"] = {**cfg.raw["pipelines"], "file": str(w / "pipelines.json")}
+    cfg.raw["pipelines"] = {**cfg.raw["pipelines"], "file": str((folder if (folder / "pipelines.json").exists() else w) / "pipelines.json")}
     cfg.raw["messages"] = {**(cfg.raw.get("messages") or {}), "contacts_file": str(folder / "contacts.md")}
     notes, reminders = Notes(folder / "notes.md"), Reminders(w / ".jarvis_reminders.json")
     b = Brain(cfg, notes=notes, cache=ResponseCache(w / ".jarvis_cache.json"), log=make_log(cfg), reminders=reminders, focus=make_focus(cfg, reminders))
@@ -279,7 +285,7 @@ def no_model(*a, **k):
     raise AssertionError("no model is needed")
 
 
-LEFT = {"copy_picture", "chrome", "phones", "copied", "rewind", "voice", "recorded_voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
+LEFT = {"copy_picture", "what_colour", "chrome", "phones", "copied", "rewind", "voice", "recorded_voice", "mood", "my_notes", "repeats", "study"}  # nothing of theirs is in full()'s files
 
 
 @pytest.fixture

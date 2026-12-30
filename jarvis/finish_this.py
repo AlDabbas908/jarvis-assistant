@@ -21,9 +21,11 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import file_io
 from .actions.boxes import blank
 from .actions.pc import ActionError
 from .codex_backend import CodexError
+from .conversation import unkept
 from .personality import normalize
 
 ACK = ["Let me see where you'd got to, {user}.", "I'll pick it up from there, {user}.", "Let me have a look at it, {user}."]
@@ -170,7 +172,7 @@ class Copies:
     def take(self, doc, to: Path) -> bool:
         """doc: a saved.Open. False if it can't be had."""
         if doc.path and not doc.changed and os.path.isfile(doc.path):
-            shutil.copyfile(doc.path, to)
+            shutil.copyfile(file_io.ready(doc.path, check_office=False), to)
             return True
         if not self.windows:
             return False
@@ -304,11 +306,13 @@ class Finisher:
             there = self.boxes.go_on(seen, rest, self.desk.paste)
         if not there:
             try:
-                self.desk.put_on_clipboard(rest.strip())
+                from .copied import changing
+                with changing(self.desk):
+                    self.desk.put_on_clipboard(rest.strip())
                 return f"{self._took(got)}I couldn't put the rest in place, {self.user}, so it's on your clipboard to paste."
             except (ActionError, OSError):
                 return f"{self._took(got)}I couldn't put the rest in place, {self.user}, so it's on my display."
-        self.done = ("finished what you were writing" + (f" in {seen.title}" if seen.title else ""), {"do": "ctrl_z", "title": seen.title})
+        self.done = ("finished what you were writing" + (f" in {unkept(seen.title)}" if seen.title else ""), {"do": "ctrl_z", "title": seen.title})
         gaps = " There's a gap in square brackets that only you can fill." if re.search(r"\[[^\]\n]{2,60}\]", rest) else ""
         yours = " Sending it is yours to do, once you've read it over." if ask.sends else ""
         return f"{self._took(got)}The rest is written, {self.user}, and nothing is sent.{gaps}{yours}"
@@ -344,7 +348,7 @@ class Finisher:
         yours = f" That leaves you {_listed(left[:3])}{f', and {len(left) - 3} more on my display' if len(left) > 3 else ''}." if left else ""
         if not filled:
             return f"{self._took(got)}There's nothing in it I can fill in for you, {self.user}.{yours}"
-        self.done = (f"filled in {_many(len(filled), 'box')} of a form" + (f" in {seen.title}" if seen.title else ""),
+        self.done = (f"filled in {_many(len(filled), 'box')} of a form" + (f" in {unkept(seen.title)}" if seen.title else ""),
                      {"do": "finish_form", "window": seen.window, "title": seen.title, "boxes": [[b.name, b.nth, said] for b, said in filled]})
         return f"{self._took(got)}I've filled in {_many(len(filled), 'box')}, {self.user}.{yours} Read it over: ticking and sending it is yours to do."
 
@@ -437,8 +441,11 @@ class Finisher:
                 return f"{self._took(got)}{'They look' if slides else 'It looks'} finished to me, {self.user}, so I've added nothing."
             self.folder.mkdir(parents=True, exist_ok=True)
             to = free(self.folder, f"{name}, finished", ext)
-            shutil.copyfile(made, to)
-        self.done = (f"finished a copy of {name}", [to])
+            try:
+                file_io.copy(made, to)
+            except OSError as e:
+                return file_io.message(e)
+        self.done = (f"finished a copy of {unkept(name)}", [to])
         missing = [m for m in (_plain(x, 160) for x in got["missing"]) if m]
         self.card = {"title": to.name, "text": "\n".join([f"Saved in {to.parent}", "", "What I added:", *(f"- {_plain(x, 300)}" for x in done["added"][:60]), *(f"- Yours to do: {x}" for x in missing)])}
         try:

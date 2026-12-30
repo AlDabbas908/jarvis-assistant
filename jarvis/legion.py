@@ -18,6 +18,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import failures
 from .actions.runner import plain
 from .codex_backend import CodexError
 from .conversation import hidden
@@ -550,7 +551,7 @@ It was split between {len(back)} helpers, who worked on it at the same time. Her
         self._save()
         if job["state"] == "failed":
             why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes",
-                   "too_much": "it was turning into far too much reading", "closed": "I was closed before they were done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
+                   "too_much": "it was turning into far too much reading", "closed": "I was closed before they were done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), failures.reason(job.get("why")))
             if job.get("why") == "nothing":
                 return f"That's nothing for the legion, {self.user}. " + (job.get("left") or "They look things up, compare and work things out.")
             return f"The legion came back empty-handed on {_named(job['topic'])}, {self.user}: {why}. Say send the legion again if you'd like another go."

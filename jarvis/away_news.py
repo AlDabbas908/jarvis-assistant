@@ -6,7 +6,7 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from . import corrections
+from . import clock, corrections
 from .headsup import CALENDAR_TOO_OLD, _due_when, _event_key, _in, _work_key
 
 SOON = timedelta(minutes=30)
@@ -46,7 +46,7 @@ def _clause(item: News, now: datetime) -> str:
     if item.at:
         if kind == "work":
             return f"{name} is due {_due_when(item.at, now)}"
-        return f"{name} starts {_in(item.at - now)}"
+        return f"{name} starts {_in(clock.elapsed(item.at, now))}"
     if kind == "project":
         return f"the {name} project answered"
     if kind == "done":
@@ -64,7 +64,7 @@ def _clause(item: News, now: datetime) -> str:
 def choose(news: list[News], now: datetime, *, quiet=False, limit=3) -> tuple[list[News], list[News]]:
     """The most important clauses first. Up to three people who wrote fit in one. Keep the rest for a question."""
     def urgent(i):
-        return i.urgent or i.kind in ("missed", "unsent") or bool(i.at and i.at - now <= PRESSING)
+        return i.urgent or i.kind in ("missed", "unsent") or bool(i.at and clock.elapsed(i.at, now) <= PRESSING)
 
     active = [i for i in news if not i.at or i.at > now]
     unique = {}
@@ -209,9 +209,9 @@ def coming(brain, now: datetime) -> News | None:
     if not h:
         return None
     candidates = []
-    if h.settings["events"] and not corrections.quiet("events") and h.events_at and timedelta() <= now - h.events_at <= CALENDAR_TOO_OLD:
+    if h.settings["events"] and not corrections.quiet("events") and h.events_at and timedelta() <= clock.elapsed(now, h.events_at) <= CALENDAR_TOO_OLD:
         for e in h.events:
-            if corrections.leaves_out(e.get("subject") or "") or e.get("all_day") or not e.get("start") or not now < e["start"] <= now + SOON or re.match(r"cancell?ed\b", e.get("subject") or "", re.I):
+            if corrections.leaves_out(e.get("subject") or "") or e.get("all_day") or not e.get("start") or not timedelta() < clock.elapsed(e["start"], now) <= SOON or re.match(r"cancell?ed\b", e.get("subject") or "", re.I):
                 continue
             candidates.append(News("event", short_name(e.get("subject"), "your next event"), e["start"], _event_key(e)))
     needs = getattr(brain, "needs", None)

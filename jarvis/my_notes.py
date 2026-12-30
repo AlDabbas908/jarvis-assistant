@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import file_io, unreadable
 from .actions.pc import ActionError
 from .conversation import unkept
 from .actions.runner import confirm_reply
@@ -180,24 +182,23 @@ class MyNotes:
     # ---------- the file ----------
     def load(self) -> tuple[str, list[Note]]:
         try:
-            raw = self.path.read_bytes()
+            raw = unreadable.plain(file_io.ready(self.path))
         except FileNotFoundError:
             return "", []
         except OSError as e:
-            raise ActionError(f"I couldn't read your notes file: {e.strerror or e}.") from e
-        try:
-            return read_file(raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"))
+            raise ActionError(file_io.message(e)) from e
         except UnicodeDecodeError as e:  # never written over: it may be all they have
-            raise ActionError("Your notes file isn't plain text any more, so I've left it alone. Save it as UTF-8 text and I can use it again.") from e
+            raise ActionError("Your notes file isn't plain text any more, so I've left it alone. I kept a spare copy, too. Save it as UTF-8 text and I can use it again.") from e
+        return read_file(raw)
 
     def _write(self, top: str, notes: list[Note]):
-        new = self.path.with_name(self.path.name + ".new")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            new.write_text(as_file(top, notes), encoding="utf-8")
-            os.replace(new, self.path)  # swapped in whole, so a crash half-way loses nothing
+            file_io.write(self.path, as_file(top, notes), replace=True)
         except OSError as e:
-            raise ActionError(f"I couldn't write to your notes file, so nothing was changed: {e.strerror or e}.") from e
+            if file_io.reason(e) == "readonly":
+                raise ActionError("Your notes are read-only and nothing was changed, so choose a writable folder.") from e
+            raise ActionError(file_io.message(e)) from e
 
     def notes(self) -> list[Note]:
         """Newest first."""
@@ -568,7 +569,7 @@ class MyNotes:
         try:
             self.start(str(self.path))
         except Exception as e:
-            raise ActionError(f"I couldn't open your notes file: {e}") from e
+            raise ActionError(f"I couldn't open your notes file. {failures.caught(e)}") from e
         return "Opening your notes."
 
     # ---------- for the planner's `my_note` action ----------

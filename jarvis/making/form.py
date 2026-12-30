@@ -14,6 +14,8 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .. import file_io
+
 PDF, WORD = ".pdf", ".docx"
 MOST_PAGES, MOST_BLANKS = 30, 600
 SECONDS = 180
@@ -52,7 +54,10 @@ def _apart(job: dict, module="jarvis.making.form") -> dict:
     try:
         done = subprocess.run([sys.executable, "-m", module], input=json.dumps(job).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               cwd=Path(__file__).resolve().parent.parent.parent, timeout=SECONDS, **quiet).stdout
-        return json.loads(done.splitlines()[-1])
+        result = json.loads(done.splitlines()[-1])
+        if result.get("file_error") in file_io.MESSAGES:
+            raise file_io.Problem(result["file_error"])
+        return result
     except (subprocess.TimeoutExpired, ValueError, IndexError):
         return {}
 
@@ -68,7 +73,13 @@ def read(path: Path, scratch: Path) -> Form:
 
 def fill(path: Path, answers: dict[int, str], to: Path) -> bool:
     """A copy of the form at `to` with these in its blanks. A tick is "yes". True if it could be done."""
-    return bool(_apart({"do": "fill", "path": str(path), "answers": {str(n): a for n, a in answers.items()}, "to": str(to)}).get("done")) and Path(to).exists()
+    # The parent owns the temporary file, even when a broken form times out in the worker.
+    with file_io.temporary(Path(to)) as part:
+        result = _apart({"do": "fill", "path": str(path), "answers": {str(n): a for n, a in answers.items()}, "to": str(part)})
+        if not result.get("done") or not part.stat().st_size:
+            return False
+        file_io.publish(part, to)
+        return True
 
 
 # ---------- a PDF ----------
@@ -492,14 +503,14 @@ def _main():
     job = json.loads(sys.stdin.buffer.read())
     path, pdf = Path(job["path"]), job["path"].lower().endswith(PDF)
     try:
+        file_io.ready(path)
         if job["do"] == "read":
             got = _read_pdf(path, Path(job["scratch"])) if pdf else _read_word(path)
         else:
             (_fill_pdf if pdf else _fill_word)(path, {int(n): a for n, a in job["answers"].items()}, Path(job["to"]))
             got = {"done": True}
     except Exception as e:
-        print(f"[form] {e.__class__.__name__}: {e}", file=sys.stderr)
-        got = {}
+        got = {"file_error": file_io.reason(e)} if file_io.reason(e) else {}
     sys.stdout.buffer.write(json.dumps(got).encode() + b"\n")
 
 

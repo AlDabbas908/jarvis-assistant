@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import corrections
 from .mac import IS_MAC
+from . import clock
 from .reminders import _SPAN, say_length, span, tidy
 
 READ_EVENTS_EVERY = timedelta(minutes=3)
@@ -44,7 +45,7 @@ _NAME = r"(?:heads ?ups?|event warnings?)"
 class HeadsUp:
     def __init__(self, outlook=None, due_items=None, tests=None, *, path: Path | None = None, user: str = "sir",
                  event_minutes: int = 10, events: bool = True, school: bool = True, school_time: str = "19:00",
-                 quiet_from: str = "23:00", quiet_until: str = "07:00", now=datetime.now,
+                 quiet_from: str = "23:00", quiet_until: str = "07:00", now=clock.now,
                  away=lambda: False, muted=lambda: False, hold=lambda: False, briefed=lambda: None, phone=lambda: False):
         """outlook: has events(start, end, launch); due_items: a function returning toddle.due_items' list, or None.
         tests: the same for toddle.tests.
@@ -62,11 +63,34 @@ class HeadsUp:
         self.events: list[dict] = []     # the calendar as last read
         self.events_at: datetime | None = None
         self.watching: list[dict] = []   # schoolwork mentioned, for the last call
-        self._next_read = self._next_school = self._next_start = datetime.min
+        self._next_school = self._next_start = datetime.min
+        self._next_read = None
         self._tries = 0
         self._last: tuple[datetime, list[str]] | None = None  # the schoolwork last mentioned, and when
         self._lock = threading.RLock()
         self._load()
+
+    @property
+    def events(self):
+        # This is a live list: a cancelled event can disappear even while
+        # waiting to speak. Refresh its local readings without replacing it.
+        for event, key, moment in self._moments:
+            event[key] = clock.local(moment)
+        return self._events
+
+    @events.setter
+    def events(self, events):
+        self._moments = [(e, k, clock.fixed(e[k])) for e in events if not e.get("all_day")
+                         for k in ("start", "end") if e.get(k)]
+        self._events = events
+
+    @property
+    def events_at(self):
+        return clock.local(self._read_at) if self._read_at else None
+
+    @events_at.setter
+    def events_at(self, at):
+        self._read_at = clock.fixed(at) if at else None
 
     # ---------- what is remembered ----------
     def _load(self):
@@ -87,8 +111,8 @@ class HeadsUp:
         self.said = {k: at for k, at in self.said.items() if at > old}
         if not self.path:
             return
-        d = {"settings": self._by_voice, "said": self.said, "events": self.events,
-             "events_at": self.events_at, "watching": self.watching}
+        d = {"settings": self._by_voice, "said": self.said, "events": [clock.event_times(e, clock.fixed) for e in self.events],
+             "events_at": self._read_at, "watching": self.watching}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             new = self.path.with_suffix(".tmp")
@@ -114,28 +138,28 @@ class HeadsUp:
     # ---------- events ----------
     def _read_calendar(self):
         now = self.now()
-        if not self.outlook or not getattr(self.outlook, "has_calendar", True) or now < self._next_read:
+        if not self.outlook or not getattr(self.outlook, "has_calendar", True) or self._next_read and now.timestamp() < self._next_read.timestamp():
             return
-        self._next_read = now + READ_EVENTS_EVERY
+        self._next_read = clock.fixed(now, READ_EVENTS_EVERY)
         try:
             found = self.outlook.events(now, now + EVENTS_KEPT, launch=False)
             if found is None and now >= self._next_start and not self.hold() and not _new_outlook() \
-                    and (self.events_at is None or now - self.events_at > START_OUTLOOK_AFTER):
+                    and (self.events_at is None or clock.elapsed(now, self._read_at) > START_OUTLOOK_AFTER):
                 self._next_start = now + START_OUTLOOK_AFTER
                 found = self.outlook.events(now, now + EVENTS_KEPT, launch=True)
         except Exception as e:  # busy or closing: what was read before still stands
             print(f"[headsup] calendar: {e}")
-            self._next_read = now + READ_AGAIN_AFTER_FAILING
+            self._next_read = clock.fixed(now, READ_AGAIN_AFTER_FAILING)
             return
         if found is None:  # Outlook isn't open
             return
         found = [e for e in found if not re.match(r"cancell?ed\b", e.get("subject") or "", re.I)]
         with self._lock:
-            if self.events_at and now - self.events_at < 2 * READ_EVENTS_EVERY:
+            if self.events_at and clock.elapsed(now, self._read_at) < 2 * READ_EVENTS_EVERY:
                 # One put in or moved just now, for a few minutes' time, is no news to whoever did it.
                 known = {_event_key(e) for e in self.events}
                 self._mark([_event_key(e) for e in found if _event_key(e) not in known
-                            and e["start"] <= now + timedelta(minutes=self.settings["minutes"])])
+                            and clock.elapsed(e["start"], now) <= timedelta(minutes=self.settings["minutes"])])
             self.events, self.events_at = found, now
             self._save()
 
@@ -145,22 +169,22 @@ class HeadsUp:
             return None
         self._read_calendar()
         now, lead = self.now(), timedelta(minutes=self.settings["minutes"])
-        if self.events_at is None or now - self.events_at > CALENDAR_TOO_OLD:
+        if self.events_at is None or clock.elapsed(now, self._read_at) > CALENDAR_TOO_OLD:
             return None
-        soon = [e for e in self.events if not e.get("all_day") and now < e["start"] <= now + lead
-                and _event_key(e) not in self.said and not corrections.leaves_out(e.get("subject") or "") and self.turn(_event_key(e), e["start"] - lead) == "now"]
+        soon = [e for e in self.events if not e.get("all_day") and timedelta() < clock.elapsed(e["start"], now) <= lead
+                and _event_key(e) not in self.said and not corrections.leaves_out(e.get("subject") or "") and self.turn(_event_key(e), clock.local(clock.fixed(e["start"], -lead))) == "now"]
         with self._lock:
             soon = [e for e in soon if _event_key(e) not in self.said and _event_key(e) not in self._reporting]
             if soon and self.reserved():  # don't lose one that starts before the next look
-                soon = [e for e in soon if e["start"] <= now + timedelta(seconds=30)]
+                soon = [e for e in soon if clock.elapsed(e["start"], now) <= timedelta(seconds=30)]
             if soon:
                 self._mark([_event_key(e) for e in soon])
         if not soon:
             return None
         by_start: dict[datetime, list[str]] = {}
         for e in soon:
-            by_start.setdefault(e["start"], []).append((e.get("subject") or "something").strip() + _place(e.get("location")))
-        parts = [f"{_list(names)} {'starts' if len(names) == 1 else 'start'} {_in(at - now)}"
+            by_start.setdefault(clock.fixed(e["start"]), []).append((e.get("subject") or "something").strip() + _place(e.get("location")))
+        parts = [f"{_list(names)} {'starts' if len(names) == 1 else 'start'} {_in(clock.elapsed(at, now))}"
                  for at, names in sorted(by_start.items())]
         return f"A heads-up, {self.user}: {_list(parts)}."
 
@@ -336,7 +360,7 @@ def _dated(d: dict, *keys) -> dict:
 
 
 def _event_key(e: dict) -> str:  # with its start, so an event that has been moved is mentioned again
-    return f"event {e.get('subject') or e.get('id')} {e['start']:%Y-%m-%dT%H:%M}"
+    return f"event {e.get('subject') or e.get('id')} {int(e['start'].timestamp() // 60)}"
 
 
 def _work_key(i: dict) -> str:

@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -358,15 +359,22 @@ class Drawn(FakeScreen):
     def __init__(self, what):
         super().__init__()
         self.what, self.looks = what, 0
+        self.last_frame = None
 
     def capture(self, path, max_width):
         from PIL import Image, ImageDraw
 
         self.looks += 1
-        img = Image.new("RGB", (1600, 900), "white")
         n = self.what(self)
-        ImageDraw.Draw(img).rectangle((0, 0, 50 + 20 * n, 60), fill="black")
-        img.save(path)
+        # Poll the screen every time. Only the encoded pixels repeat while it is still.
+        key = n, path.suffix
+        if key == self.last_frame:
+            path.write_bytes(self.pixels)
+        else:
+            img = Image.new("RGB", (1600, 900), "white")
+            ImageDraw.Draw(img).rectangle((0, 0, 50 + 20 * n, 60), fill="black")
+            img.save(path)
+            self.last_frame, self.pixels = key, path.read_bytes()
         return (1600, 900), (3200, 1800)
 
 
@@ -392,7 +400,7 @@ def test_waiting_for_something_to_load_asks_the_model_only_when_it_has(monkeypat
     from jarvis.actions import screen as module
 
     now = [0.0]
-    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now[0]))
     monkeypatch.setattr(ScreenUser, "_sleep", lambda self, seconds: now.__setitem__(0, now[0] + seconds))
     s, model = drawn(lambda screen: int(now[0] > 600), *[reply("working", "", act("wait", amount=5))] * 30)
     s.max_steps = 16

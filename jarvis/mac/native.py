@@ -561,6 +561,7 @@ def clip_write(items: list[dict]):
     board.clearContents()
     if made and not board.writeObjects_(made):
         raise ActionError("macOS wouldn't let me use the clipboard.")
+    return int(board.changeCount())
 
 
 # ---------- locking ----------

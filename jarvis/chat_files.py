@@ -11,12 +11,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import phone_files, which_file
+from . import arabic_names, file_io, phone_files, which_file
 from .actions import noted
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain
 from .clips import _APP, _GROUP, _WHO, _Sender, app_named
-from .conversation import hidden, unkept
+from .conversation import hidden, shown, unkept
 from .phone_outbox import private_question
 from .downloads_fs import Stamp, downloads, stamp
 from .files import TYPES, WRITING, File, words_in
@@ -34,7 +34,7 @@ _OTHER = re.compile(r"\b(?:and|or|then|by|on|in|at|via|to|with|from|using|over|t
                     r"me|him|her|them|that|this|saying|message|text|what'?s ?app|tomorrow|tonight|later)\b", re.I)
 
 
-def asked(text: str) -> Action | None:
+def asked(text: str, brain=None) -> Action | None:
     """Only a direct request for the file in front. Leave messages, clips and transfers to other devices alone."""
     if re.search(r"\bjarvis\b", text, re.I):
         from .friend_talk import _LAST
@@ -42,6 +42,15 @@ def asked(text: str) -> Action | None:
         if _LAST.search(text):  # "Omar's Jarvis": plain() would take the last word for our own name
             return None
     said = plain(text.replace("’", "'"))
+    # "It" is local only immediately after opening this very file. Leave clips, drafts,
+    # messages and anything else that "it" might mean with their existing handlers.
+    if brain and brain.files and brain.history and (m := re.fullmatch(rf"send it to (?:my )?{_WHO}{_APP}", said, re.I)):
+        f = brain.files.just_found()
+        if (f and not f.folder and brain.files.log.get("file") is True and brain.history.just_opened(f)
+                and brain.at_unlocked_computer() and brain._ways_here() and f.unchanged()
+                and arabic_names.arabic(Path(f.path).name + m["who"]) and not _OTHER.search(m["who"])
+                and (not m["app"] or app_named(m["app"]) == "whatsapp")):
+            return Action("whatsapp_file", "it", text="send", to=m["who"])
     for form in _SEND:
         m = form.fullmatch(said)
         if m and not _OTHER.search(m["who"]) and (not m["app"] or app_named(m["app"]) == "whatsapp"):
@@ -109,7 +118,7 @@ def _send(runner, said: str, who: str) -> tuple[str, str]:
     heard = (brain and brain.always_allow.standing_in) or runner.heard
     if heard and asked(heard):
         raise ActionError("Tell me the name of the file yourself, or select it and say “send this file”.")
-    theirs = not heard or set(words_in(said)) <= set(words_in(heard))
+    theirs = not heard or set(words_in(said, literal=True)) <= set(words_in(heard, literal=True))
     # What a page or a message had him do is refused, and with nobody there to be asked, so is all of it.
     if not theirs and (not _wants_it_sent(brain, heard) or brain and (brain.always_allow.standing_in or brain.on_schedule)):
         raise ActionError("Tell me the name of the file yourself, or select it and say “send this file”.")
@@ -119,7 +128,7 @@ def _send(runner, said: str, who: str) -> tuple[str, str]:
     if (not theirs or vague) and not just and (made := _just_made(runner, said)):  # "well, send it!" after a job of theirs made it: he picked nothing
         return _offer(runner, _file(made, workspace), who, _source(runner))
     f = which_file.one(said, runner.files, runner.ias)
-    if f is not None and not theirs:
+    if f is not None and (not theirs or not vague and arabic_names.different(said, Path(f.path).name) and said.casefold() != Path(f.path).stem.casefold()):
         return _sure(runner, _file(Path(f.path), workspace), who)
     if f is None:
         raise ActionError(f"I couldn't find {said} among your files, so I've sent nothing. What is the file called?")
@@ -158,6 +167,7 @@ def _sure(runner, file: _File, who: str) -> tuple[str, str]:
     source = _source(runner)
     question = f"Do you mean the file {unkept(file.path.name)}, for {who} on WhatsApp?"
     runner._ask(hidden(question, ""), lambda: _offer(runner, file, who, source)[1], about="Which file to send on WhatsApp. Nothing has been sent, and a yes sends nothing yet.")
+    runner.bind_message()
     runner.pending.whole = question
     private_question(runner.pending, question)
     return "ask", question
@@ -176,6 +186,13 @@ def _mark(path: Path, workspace: Path, *, inspect=True) -> Stamp | None:
 
 
 def _file(path: Path, workspace: Path) -> _File:
+    # Only probe a path after the device, location, link and privacy checks. The
+    # full second check (including sensitive text) is still required before offering it.
+    if _mark(path, workspace, inspect=False):
+        try:
+            file_io.ready(path)
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from e
     mark = _mark(path, workspace)
     if not mark:
         raise ActionError("I can't send that. Choose an ordinary file outside my workspace, without sign-ins or passwords.")
@@ -223,6 +240,7 @@ def _this(runner, said: str, who: str, workspace: Path) -> tuple[str, str]:
             i = by_name[0] if len(by_name) == 1 else pick(words, [f.path.stem for f in choices])
             return None if i is None else lambda: _offer(runner, choices[i], who, source)[1]
         runner.pending.answer, runner.pending.whole = answer, question
+    runner.bind_message()
     runner.pending.needs = True
     return "ask", question
 
@@ -253,6 +271,7 @@ def _find(runner, chats, who: str, words: str) -> tuple[str, str]:
         return None if i is None else lambda: chats._try(lambda: _open(runner, chats, found[i], words))[1]
     question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
     runner._ask(question, None, about=f"Saving a file out of a WhatsApp chat. You asked whose: {', '.join(names)}.")
+    runner.bind_message()
     runner.pending.answer, runner.pending.needs = answer, True
     return "ask", question
 
@@ -269,7 +288,10 @@ def _open(runner, chats, row: dict, words: str) -> tuple[str, str]:
 
 def _save(runner, chats, row: dict, words: str) -> str:
     chats._on(row["name"], row["group"])
-    got = chats.whatsapp.files(row, words, downloads())
+    try:
+        got = chats.whatsapp.files(row, words, downloads())
+    except OSError as e:
+        raise ActionError(file_io.message(e)) from e
     if not got:
         raise ActionError(f"I see no {'photo' if is_photo(words) else 'file'}{f' called {words}' if words and not is_photo(words) else ''} in your chat with {row['name']}, as far back as I can look.")
     saved, missed = [path for _, path in got if path], sum(path is None for _, path in got)
@@ -278,4 +300,7 @@ def _save(runner, chats, row: dict, words: str) -> str:
     noted.saved(runner, saved)
     names = [p.name for p in saved]
     what = names[0] if len(names) == 1 else f"{len(names)} files, {', '.join(names[:-1])} and {names[-1]}," if len(names) < 5 else f"{len(names)} files"
-    return f"Saved {what} to your Downloads, from your chat with {row['name']}." + (f" {missed} more wouldn't download." if missed else "")
+    name = row["name"]
+    if runner.brain:  # a conversation, with history and a planner
+        what, name = unkept(what), unkept(name)
+    return f"Saved {what} to your Downloads, from your chat with {name}." + (f" {missed} more wouldn't download." if missed else "")

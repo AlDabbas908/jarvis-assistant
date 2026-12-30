@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import failures
 from . import open_rgb
 from .actions.pc import ActionError
 from .mac import IS_MAC
@@ -276,7 +277,7 @@ class Script:
         except subprocess.TimeoutExpired:
             raise ActionError("The switch took too long.") from None
         except OSError as e:
-            raise ActionError(f"The switch wouldn't start: {e.strerror or e.__class__.__name__}.") from None
+            raise ActionError(f"The switch wouldn't start. {failures.caught(e)}") from None
         said = (out.stdout or "").strip()
         if out.returncode or not said.startswith("RGB is"):
             print(f"(the lights: {said or (out.stderr or '').strip()[:300] or f'exit code {out.returncode}'})")
@@ -483,7 +484,7 @@ class Lights:
             except ActionError as e:
                 trouble = str(e)
             except Exception as e:
-                trouble = f"Something went wrong: {e.__class__.__name__}."
+                trouble = failures.caught(e)
             with self._lock:
                 if self._goal != how:
                     continue  # they have thought better of it since

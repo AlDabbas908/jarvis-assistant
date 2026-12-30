@@ -305,6 +305,8 @@ class Dreams:
             return None
         if self.on and not up and words.AGAIN.fullmatch(t):
             return self.open(self.on, again=True)
+        if re.search(r"\b(?:files?|folders?|pdfs?|documents?|spreadsheets?|presentations?|slides?)$", t):
+            return None  # an extra file type after a world name belongs to file search
         if (m := words.BACK_TO.fullmatch(t)) and (w := self.named(m["w"])) and (m["sure"] or words.stems(m["w"]) >= words.stems(w["raw"]["title"])):
             return self.open(w, again=True)
         return None

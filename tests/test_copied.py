@@ -19,6 +19,7 @@ class FakeDesk:
     def __init__(self):
         self.busy, self.n, self.clip, self.program, self.title, self.window = threading.RLock(), 1, ("", None), "winword.exe", "Essay - Word", 7
         self.pasted, self.undone, self.held, self.why = [], 0, 0, ""
+        self.passing = False
 
     def front(self):
         return self.window, self.title, self.program
@@ -30,16 +31,16 @@ class FakeDesk:
         if self.held:
             self.held -= 1
             raise ActionError("Another program is holding on to the clipboard.")
-        return self.clip
+        return ("", None) if self.passing else self.clip
 
     def closed_to_me(self):
         return self.why
 
-    def put(self, kind, data):
-        self.clip, self.n = (kind, data), self.n + 1
+    def put(self, kind, data, passing=False):
+        self.clip, self.n, self.passing = (kind, data), self.n + 1, passing
 
-    def put_on_clipboard(self, text):
-        self.put("text", text)
+    def put_on_clipboard(self, text, passing=False):
+        self.put("text", text, passing)
 
     def put_picture(self, data):
         self.put("picture", data)

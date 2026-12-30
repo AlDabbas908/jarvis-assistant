@@ -275,3 +275,22 @@ def test_a_finished_job_stays_with_what_it_made(tmp_path):
     assert not h.open(row["id"], 1) and not h.open("0" * 32, 0) and not h.open(row["id"], -1)
     e.jobs[0]["ended"] = ago(3600)
     assert h.snapshot() == []
+
+
+def test_an_old_file_button_cannot_open_a_different_result(tmp_path):
+    from jarvis.errands import Errands
+
+    opened = []
+    e = Errands(None, None, SimpleNamespace(), folder=tmp_path, path=tmp_path / "e.json", now=lambda: NOW, opener=opened.append)
+    paths = [tmp_path / name for name in ("East.docx", "West.docx")]
+    for path in paths:
+        path.write_text("example")
+    e.jobs = [dict(state="done", title="Notes", asked=ago(90), began=ago(80), ended=ago(60),
+                   questions=[], files=list(map(str, paths)), parts=[])]
+    h = Helpers(SimpleNamespace(errands=e))
+    row = h.snapshot()[0]
+    paths[0].rename(tmp_path / "Moved.docx")
+    assert not h.open(row["id"], 0)
+    fresh = h.snapshot()[0]
+    assert not h.open(row["id"], 0) and not opened
+    assert h.open(fresh["id"], 0) and opened == [str(paths[1])]

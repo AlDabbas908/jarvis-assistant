@@ -10,6 +10,7 @@ import threading
 import time
 from datetime import datetime
 
+from .request_words import after_preface
 from . import online
 from .services import CHATGPT, CLAUDE
 
@@ -121,7 +122,7 @@ class Recovery:
 
     def handle(self, text: str) -> str | None:
         """What to say, or None if it isn't about this."""
-        t = re.sub(r"[^\w' ]+", " ", text.lower().replace("’", "'"))
+        t = re.sub(r"[^\w' ]+", " ", after_preface(text).lower().replace("’", "'"))
         t = " ".join(t.split())
         if (m := _ONE.fullmatch(t)):
             return self._about_one(CLAUDE if (m["a"] or m["b"]) == "claude" else CHATGPT)
@@ -171,7 +172,7 @@ class Recovery:
 
         if release.installed():
             return " Say \"run your setup\" to sign in again."
-        return " Open Claude Code to sign in again." if service == CLAUDE else " Run codex login to sign in again."
+        return " Open Claude Code to sign in again." if service == CLAUDE else " Sign in to ChatGPT again on this computer."
 
     # ---------- by himself ----------
     def mention(self) -> str:

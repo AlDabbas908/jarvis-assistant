@@ -28,6 +28,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .codex_backend import CodexError
 from .meaning import about as _about
 from .meaning import stem as _stem
@@ -311,13 +313,9 @@ class Corrections:
             return
         try:
             self.items = [_read(d) for d in json.loads(self.path.read_text(encoding="utf-8"))["corrections"]]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"Couldn't read {self.path.name} ({e.__class__.__name__}); starting afresh.")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
             self.items = []
-            try:
-                os.replace(self.path, self.path.with_name(self.path.name + ".bad"))
-            except OSError:
-                pass
+            unreadable.keep(self.path, move=True)
 
     def _save(self):
         if self.path:
@@ -327,7 +325,7 @@ class Corrections:
                 tmp.write_text(json.dumps({"corrections": [asdict(c) for c in self.items]}, ensure_ascii=False, indent=1), encoding="utf-8")
                 os.replace(tmp, self.path)
             except OSError as e:
-                print(f"Couldn't save {self.path.name}: {e}")
+                print(f"I couldn't save the correction. {failures.caught(e)}")
         self.on_change()
 
     def now(self) -> list[Correction]:

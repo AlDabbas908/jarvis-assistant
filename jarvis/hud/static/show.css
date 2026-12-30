@@ -35,3 +35,10 @@ body[data-show="sharing"] .caption { min-height: 0; }
   body[data-show="sharing"] .self .state { margin-top: 12px; } body[data-show="sharing"] .self .mic { margin-top: 8px; }
   #sharing { margin-top: 10px; padding-top: 10px; } #sharing ul { margin: 4px 0 10px; font-size: 15px; line-height: 1.35; }
 }
+
+#guest { margin: 1em auto; padding: 1em 0; border-top: 1px solid var(--rule); color: var(--soft); }
+#guest strong { color: var(--theme); margin-right: 1em; }
+#guest-proof:not([hidden]) { display: flex; gap: .75em; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 1em; }
+#guest-pin { width: 9em; border: 1px solid var(--rule); color: var(--ink); background: transparent; padding: .5em; }
+#guest-result:empty { display: none; }
+body:has(#guest:not([hidden])) .answer { max-height: 25vh; overflow: auto; }

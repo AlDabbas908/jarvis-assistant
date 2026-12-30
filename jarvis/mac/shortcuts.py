@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import programs, study_store
+from .. import file_io, programs, study_store
 from ..actions.pc import ActionError
 from ..conversation import unkept
 from ..downloads_fs import downloads
@@ -50,9 +51,10 @@ def _output(path: Path) -> str:
                 return " It returned " + unkept(src.read().decode("utf-8"))
             except UnicodeError:
                 src.seek(0)
-        with tempfile.NamedTemporaryFile(dir=downloads(), prefix="Shortcut-", suffix=suffix, delete=False) as out:
-            shutil.copyfileobj(src, out)
-            return f" I saved the result in Downloads as {Path(out.name).name}."
+        to = downloads() / f"Shortcut-{secrets.token_hex(6)}{suffix}"
+        with file_io.writing(to) as out:
+            shutil.copyfileobj(src, out)  # the handle whose contents we just checked
+        return f" I saved the result in Downloads as {to.name}."
 
 
 def run(item: Shortcut, value: str = "", *, focus=False) -> str:
@@ -68,8 +70,8 @@ def run(item: Shortcut, value: str = "", *, focus=False) -> str:
             args = [*options, "--", item.name] if item.name.startswith("-") else [item.name, *options]
             _call("run", *args, timeout=10 if focus else 90)
             return "" if focus else f"Finished {unkept(item.name)}." + _output(result)
-    except OSError:
-        raise ActionError("I couldn't handle the shortcut's files. Check Shortcuts before trying again.") from None
+    except OSError as e:
+        raise ActionError(file_io.message(e)) from None
 
 
 class Shortcuts:

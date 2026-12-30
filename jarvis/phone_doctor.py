@@ -1,6 +1,7 @@
 """Find the first thing keeping a phone from reaching Jarvis, and check again after each fix."""
 import http.client
 
+from . import failures
 from .phone import CODE_SECONDS, PhoneError, is_pad
 from .qr import qr
 
@@ -78,7 +79,7 @@ class Check:
         try:
             host, login = p.net.me(status)
         except PhoneError as e:
-            return self.show(str(e).replace("your phone", f"your {what}"))
+            return self.show(str(e).replace("your phone", f"your {what}"), e.steps)
 
         return self.page(status, host, login, allowed)
 
@@ -108,8 +109,8 @@ class Check:
                     return self.show("My phone page isn't answering here. Reopen Jarvis on this computer.")
         except PhoneError as e:
             return self.show(str(e), e.steps)
-        except OSError:
-            return self.show("I couldn't save the phone setup. Check that Jarvis can write to its folder.")
+        except OSError as e:
+            return self.show("I couldn't save the phone setup. " + failures.caught(e))
         self.results[3] = "Ready"
         return self.device(status, moved=bool(previous and previous != p.port))
 

@@ -20,12 +20,12 @@ const Centre = (() => {
   const TILE = {
     day() {
       const items = daily(), next = items.find((e) => e.from > Date.now());
-      if (!items.length) return { slim: true, side: data.lists.events ? "Nothing on" : "I can't see your calendar just now" };
+      if (!items.length) return { slim: true, side: data.lists.events ? "Nothing on" : "I can't see your calendar. Check your sign-in." };
       return { side: next ? `${next.title} ${inWords(next.from - Date.now())}` : items.some((e) => e.to > Date.now()) ? "" : "Nothing else", html: '<div class="hours"></div>', after: hours, always: true };
     },
     messages() {
       const m = more().messages;
-      if (!m || !m.rows.length) return { slim: true, side: !m ? "One moment" : m.seen.length ? "Nothing new" : "I can't see WhatsApp or Outlook just now" };
+      if (!m || !m.rows.length) return { slim: true, side: !m ? "One moment" : m.seen.length ? "Nothing new" : "I can't see WhatsApp or Outlook. Check they're connected." };
       return { side: `${m.count} waiting`, fills: m.rows.length > 3, html: `<ul class="mails">${m.rows.map((r) => `<li data-id="${esc(`${r.app} ${r.name}`)}"><button type="button" data-say="${esc(readTo(r))}" title="Have it read to you">` +
         `${svg(APP[r.app])}<span class="who"><b dir="auto">${esc(r.name)}</b>${r.n > 1 ? `<em>${r.n} new</em>` : ""}</span><time>${esc(r.at)}</time>` +
         (r.text && plan.words ? `<span class="says" dir="auto">${r.who ? `<i>${esc(r.who)}</i> ` : ""}${esc(r.text)}</span>` : "") + "</button></li>").join("")}</ul>` };

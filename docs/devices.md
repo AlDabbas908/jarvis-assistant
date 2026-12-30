@@ -169,7 +169,7 @@ question shown when you started typing or recording. If that question changed, a
 ### Typing while the computer is off
 
 Open the paired phone page once online so the browser can keep a copy of the empty page. If the computer is asleep or off,
-open the same page and type. The outbox shows what is waiting. Tap **Cancel** to remove
+open the same page and type. The outbox shows what is waiting, unless you were off the record: then the words stay in the box. Tap **Cancel** to remove
 it before it leaves. Keep the page open or return to it when the computer is reachable. Jarvis checks for waiting requests
 without needing a push notification. Only typed words are queued. Clearing the browser's site data also clears them.
 

@@ -4,6 +4,23 @@
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+// In an Arabic paragraph, keep a label like (Lab ٢) together without adding
+// direction controls to the text people copy or to the underlying file name.
+function isolateLabels(root) {
+  if (!/[\u0600-\u06ff]/.test(root.textContent)) return;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("bdi, pre, code")) nodes.push(walk.currentNode);
+  for (const node of nodes) {
+    const parts = node.data.split(/([(\[][A-Za-z][A-Za-z .#_-]*[0-9٠-٩۰-۹]+[)\]])/);
+    if (parts.length > 1) node.replaceWith(...parts.map((part, i) => {
+      if (!(i % 2)) return part;
+      const label = document.createElement("bdi");
+      label.dir = "ltr"; label.textContent = part;
+      return label;
+    }));
+  }
+}
+
 const STEP_ICON = {
   todo: '<circle cx="12" cy="12" r="7"/>', doing: '<path d="M12 4a8 8 0 1 1-8 8"/>', done: '<path d="M5 13l4.5 4.5L19 7"/>',
   waiting: '<circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16v.1"/>', failed: '<path d="M6 6l12 12M18 6L6 18"/>', skipped: '<path d="M6 12h12"/>',

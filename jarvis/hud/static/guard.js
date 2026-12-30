@@ -33,8 +33,8 @@ const Guard = (() => {
     const typed = pin.value; pin.value = "";
     try {
       const got = DEMO ? { ok: false, said: "That's not it. 2 tries left." } : await (await post("/api/guard", { do: now.state === "set" ? "set" : "try", pin: typed })).json();
-      said.textContent = got.ok ? "" : got.said || "That didn't work. Try again.";
-    } catch { said.textContent = "I can't be reached just now."; }
+      said.textContent = got.ok ? "" : got.said || "I couldn't check that. I'll keep watch. Try the number again.";
+    } catch { said.textContent = "I can't be reached. Check that Jarvis is running."; }
     busy = false; pin.focus({ preventScroll: true });
   });
   cancel.addEventListener("click", () => { if (DEMO) told(null); else post("/api/guard", { do: "close" }).catch(() => linked(false)); });

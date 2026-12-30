@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
+from .request_words import after_preface
 from . import config, reminders
 from .actions import PLAN_SCHEMA, Action, ActionError, Plan, parse_plan, planner_prompt, quick_actions
 from .actions import diary, everyday, power, steps
@@ -30,7 +31,7 @@ _CHANGE = re.compile(r"(?:open|start|launch|close|quit|switch|play|turn|set|add|
                      r"note (?:this|that)|remember|watch|record|track|build|design|join|zip|unzip|convert|give me a timer|research|look into)\b", re.I)
 _SPLIT = re.compile(r"\s*(?:[,;]?\s*\b(?:and then|then)\b|,?\s+and\s+(?=(?:open|launch|start|close|mute|unmute|turn|set|check|read|play)\b)|;)\s*", re.I)
 _SKIP = re.compile(r"(?:skip|leave out|drop) (?:the )?(?P<which>.+?)(?: step)?")
-_MOVE = re.compile(r"(?:do|put|move) (?:step )?(\w+) before (?:step )?(\w+)")
+_MOVE = re.compile(r"(?:(?:no|actually|sorry)[, ]+)?(?:do|put|move) (?:step )?(\w+) before (?:step )?(\w+)")
 _NUMBERS = "zero one two three four five six seven eight nine ten eleven twelve".split()
 _SEND = {"email_draft", "email_reply", "email_send", "email_attach", "message", "project_send", "get_answer", "find_time"}
 _LONG = {"make_file", "research", "make_vault", "use_skill", "use_plugin", "mission", "podcast", "design_3d", "make_playlist"}
@@ -43,7 +44,7 @@ def request(text):
     """An empty string asks about the current list, or for a preview of the next request."""
     if not re.search(r"show me first|would you do", text, re.I):
         return None
-    said = tidy(text.replace("’", "'"))
+    said = tidy(after_preface(text).replace("’", "'"))
     m = _BEFORE.fullmatch(said) or _AFTER.fullmatch(said)
     if not m or _TALK.match(m["job"] or ""):
         return None
@@ -155,7 +156,11 @@ def _line(n, label, effects, asks=False):
 
 
 def _index(word):
+    from .schedule import _NTH
+
     word = word.removeprefix("step ")
+    if word in _NTH:
+        return _NTH[word] - 1
     return int(word) - 1 if re.fullmatch(r"\d{1,3}", word) else _NUMBERS.index(word) - 1 if word in _NUMBERS else -1
 
 
@@ -373,7 +378,7 @@ class ShowFirst:
                 plan = Plan(actions=[a for group in understood for a in group], plain=True)
             else:
                 plan = self._model(text)
-        if len(plan.actions) > MAX_STEPS or any(not a or a.tool == "own_feature" for a in plan.actions):
+        if plan.invalid or plan.missed or len(plan.actions) > MAX_STEPS or any(not a or a.tool == "own_feature" for a in plan.actions):
             return None
         if any(a.tool == "errand" and a.target not in ("status", "stop", "pause", "resume") for a in plan.actions):
             if not b.errands or len(plan.actions) != 1 or plan.actions[0].target not in ("", "start"):

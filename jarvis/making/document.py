@@ -10,9 +10,10 @@ import re
 from datetime import date
 from pathlib import Path
 
+from .. import file_io
 from ..hud.blocks import chart as _chart
 from ..hud.blocks import runs
-from .common import BODY, HEAD, LINK, Look, clean, lines, look, number, plain, right_to_left, site, width
+from .common import BODY, HEAD, LINK, Look, clean, lines, look, number, plain, right_to_left, site, starts_rtl, width
 
 PAPER = {"A4": (21.0, 29.7), "Letter": (21.59, 27.94)}  # centimetres
 SIDE, TOP = 2.3, 2.2
@@ -199,23 +200,31 @@ class _Paper:
                     self._to_source(p, n)
                 at = m.end()
             self._run(p, piece[at:], how, bold, colour)
-        if self.rtl:
-            p._p.get_or_add_pPr().append(OxmlElement("w:bidi"))
-            for r in p.runs:
-                r._r.get_or_add_rPr().append(OxmlElement("w:rtl"))
+        if starts_rtl(p.text, self.rtl):
+            from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+            p._p.get_or_add_pPr().insert_element_before(OxmlElement("w:bidi"), "w:spacing", "w:ind", "w:jc", "w:rPr")
+            if p.alignment is None:
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         return p
 
     def _run(self, p, text: str, how: str, bold: bool, colour: str):
         from docx.shared import RGBColor
 
-        if not text:
-            return
-        r = p.add_run(text)
-        r.bold, r.italic = True if bold or how == "b" else None, True if how == "i" else None
-        if how == "c":
-            r.font.name = "Consolas"
-        if colour:
-            r.font.color.rgb = RGBColor.from_string(colour)
+        # Word treats w:rtl as a directional override. Keep each joined word intact,
+        # leaving parentheses, numbers and English to the paragraph's bidi algorithm.
+        for piece in re.split(r"([\u0591-\u05f4\u0620-\u065f\u066e-\u06d3\u06fa-\u06ff\u200c\u200d]+)", text):
+            if not piece:
+                continue
+            r = p.add_run(piece)
+            r.bold, r.italic = True if bold or how == "b" else None, True if how == "i" else None
+            if starts_rtl(piece):
+                r.font.rtl = True
+                r.font.cs_bold, r.font.cs_italic = r.bold, r.italic
+            if how == "c":
+                r.font.name = "Consolas"
+            if colour:
+                r.font.color.rgb = RGBColor.from_string(colour)
 
     def _link(self, p, text: str, *, url: str = "", anchor: str = "", raised: bool = False, colour: str = "", bold: bool = False):
         from docx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -319,8 +328,8 @@ class _Paper:
         t.alignment, t.autofit = WD_TABLE_ALIGNMENT.CENTER, False
         pr = t._tbl.tblPr
         self._borders(pr, "w:tblBorders", top=(6, c.deep, 0), bottom=(6, c.deep, 0), insideH=(4, c.line, 0))
-        if self.rtl:
-            pr.append(OxmlElement("w:bidiVisual"))
+        if right_to_left(" ".join(head)) or self.rtl:
+            pr.insert_element_before(OxmlElement("w:bidiVisual"), "w:tblW", "w:jc", "w:tblBorders")
         margins = OxmlElement("w:tblCellMar")
         for side, w in (("top", 50), ("left", 90), ("bottom", 50), ("right", 90)):
             m = OxmlElement(f"w:{side}")
@@ -438,7 +447,7 @@ class _Paper:
         p.style.paragraph_format.tab_stops.clear_all()
         p.paragraph_format.tab_stops.add_tab_stop(Cm(self.room), WD_TAB_ALIGNMENT.RIGHT)
         short = title if len(title) <= 70 else title[:70].rsplit(" ", 1)[0] + "…"
-        p.add_run(f"{short}\t")
+        self._run(p, f"{short}\t", "", False, "")
         for what in ("PAGE", None, "NUMPAGES"):
             if what is None:
                 p.add_run(" / ")
@@ -486,7 +495,7 @@ def pages(made: dict) -> float:
     return high / ((PAPER["A4"][1] - 2 * TOP) / 2.54 * 72)
 
 
-def build(made: dict, to: Path, *, sources=(), links=None, colours: str = "", paper: str = "A4", today: date | None = None) -> dict:
+def build(made: dict, to: Path, *, sources=(), links=None, colours: str = "", paper: str = "A4", today: date | None = None, replace: bool = True) -> dict:
     """Write the document. made: {"title", "subtitle", "short", "body", "letter"}. Returns {"words": how many}.
     links: the addresses that may be opened from its words, each with whether its site is to be shown beside it. Of any other link the name alone is left."""
     sources = [s for s in sources if s.get("title")]
@@ -529,5 +538,6 @@ def build(made: dict, to: Path, *, sources=(), links=None, colours: str = "", pa
         p.footer(title)
     about = p.doc.core_properties
     about.title, about.author, about.comments, about.last_modified_by = title[:250], "", "", ""
-    p.doc.save(str(to))
+    with file_io.staged(to, replace=replace) as part:
+        p.doc.save(str(part))
     return {"words": sum(len(x.text.split()) for x in p.doc.paragraphs) + sum(len(c.text.split()) for t in p.doc.tables for r in t.rows for c in r.cells)}

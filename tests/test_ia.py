@@ -304,6 +304,19 @@ def jarvis(tmp_path, *replies):
     return brain, opened, prompts
 
 
+def test_draft_choices_and_opening_stay_out_of_the_planner(tmp_path):
+    from jarvis.conversation import hidden, shown
+
+    put(tmp_path / "pc", "IA econ portfolio Harbor.docx")
+    put(tmp_path / "pc", "Mhd - Econ IA Portfolio.docx", 60)
+    brain, opened, _ = jarvis(tmp_path)
+    for text in ("open my economics IA", "the first one"):
+        reply = brain.instant(text)
+        assert "Harbor" in shown(reply.text) and "Harbor" not in hidden(reply.text)
+        assert "Harbor" not in str(brain.history) + brain._plan_prompt("What next?")
+    assert len(opened) == 1
+
+
 def test_through_jarvis(tmp_path):
     put(tmp_path / "pc", "Mhd - Econ IA V2.docx", 1)
     brain, opened, prompts = jarvis(tmp_path, READ)

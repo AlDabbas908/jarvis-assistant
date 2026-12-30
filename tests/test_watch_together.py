@@ -236,10 +236,9 @@ def test_a_youtube_video_on_both_screens(b):
     b.until(lambda: b.lina.page.at < 200 and b.omar.page.at < 200 and b.lina.page.on and b.level())
     # And one leaves.
     assert b.omar.says("stop watching together") == "You're watching on your own again, sir. Lina's goes on without you."
-    b.until(lambda: b.lina.w.room is None)
-    heard = []  # he says it just after the room is shut
-    b.until(lambda: heard.append(b.lina.told()) or heard[-1])
-    assert heard[-1] == "Omar has stopped watching with you, sir. Yours goes on."
+    # The receiving thread clears the room before it queues the goodbye.
+    b.until(lambda: b.lina.w.room is None and len(b.lina.t.news) == 1)
+    assert b.lina.told() == "Omar has stopped watching with you, sir. Yours goes on."
     assert b.lina.page.on and not b.lina.hud.stage.card["step"] and not b.lina.hud.stage.card["label"] and not b.lina.hud.stage.under
     b.lina.page.at = 5.0
     time.sleep(0.5)

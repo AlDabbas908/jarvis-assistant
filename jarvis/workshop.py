@@ -19,7 +19,8 @@ from collections import OrderedDict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import scan_kept
+from . import failures
+from . import file_io, scan_kept
 from .background import Background
 from .codex_backend import CodexError
 from .pictures import unfit
@@ -1008,8 +1009,9 @@ class Workshop(Background):
             write_3mf(built, files[0])
             write_stl(built, files[1])
         except OSError as e:
-            print(f"[workshop] {e}")
-            return f"I couldn't write the file, {self.user}. Is the disk full, or the folder locked?"
+            if isinstance(e, FileExistsError):
+                return "I couldn't write to the designs folder, so choose another folder."
+            return file_io.message(e)
         with self._keeping:
             it.update(saved=[str(f) for f in files], saved_rev=now["rev"])
             self._keep()
@@ -1240,7 +1242,7 @@ class Workshop(Background):
             if not any(j is job for j in self.jobs) or self._closing or self._wait_out(job, e):
                 return
             print(f"[workshop] {e.__class__.__name__}: {e}")
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=failures.kind(e))
             self._save()
         self._job_card(job)
 
@@ -1259,7 +1261,7 @@ class Workshop(Background):
             return self.scanner.told(job)
         if job["state"] == "failed":
             why = {"limit": f"your {self.plan} plan has reached its limit", "login": "I've been signed out", "timeout": "it took too long", "offline": "there's no internet", "missing": "I can't reach ChatGPT or Claude", "refused": "that isn't something I can make as a solid thing",
-                   "kernel": "I'm missing the part of me that builds solid things, which comes with my next update", "unusable": "what came out couldn't be printed, so I haven't kept it", "gone": "it was deleted meanwhile"}.get(job.get("why"), "something went wrong on the way")
+                   "kernel": "I'm missing the part of me that builds solid things, which comes with my next update", "unusable": "what came out couldn't be printed, so I haven't kept it", "gone": "it was deleted meanwhile"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't {'change' if job['change'] else 'design'} your {name}, {self.user}: {why}." + (" The one you had is as it was." if job["change"] and job.get("why") != "gone" else "")
         key = job.get("design")
         if key not in self.designs:

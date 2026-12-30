@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
+from . import file_io
 from .codex_backend import CodexError
 from .secrets_out import without_secrets
 
@@ -124,6 +125,10 @@ def own_words(copy: str) -> tuple[str, int]:
 
 def result(said: str, id: str) -> dict | None:
     """The last whole result for this job in what Claude wrote, with its files as {name: text}, or None."""
+    from . import model_answers
+
+    if not isinstance(said, str):
+        return None
     mark, files, found = re.escape(_marks(id)), {}, None
     for m in re.finditer(rf"^{mark} (?:FILE (?P<name>[^\n]+?)|RESULT)=====[ \t]*\n(?P<body>.*?)\n?^{mark} END=====", said, re.S | re.M):
         body = m["body"].strip("\n")
@@ -131,8 +136,9 @@ def result(said: str, id: str) -> dict | None:
             files[m["name"].strip()] = body[:OF_BACK]
             continue
         try:
-            got = json.loads(body[body.index("{"):body.rindex("}") + 1])
-        except ValueError:
+            fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", body, re.S)
+            got = model_answers.read(fence[1] if fence else body, {"properties": {"say": {"type": "string"}}, "required": ["say"]})
+        except model_answers.OddAnswer:
             continue
         if isinstance(got, dict):
             found = {**got, "files": dict(list(files.items())[-BACK:])}
@@ -698,7 +704,7 @@ and then, last of all and always:
             except Exception as e:  # it is still there to be read
                 print(f"[cloud] {name} stays as text: {e.__class__.__name__}: {e}")
             try:
-                path.write_text(text + "\n", encoding="utf-8-sig" if name.endswith(".csv") else "utf-8", newline="\n")  # the mark, for Excel
+                file_io.write(path, text + "\n", encoding="utf-8-sig" if name.endswith(".csv") else "utf-8", newline="\n")  # the mark, for Excel
                 out.append(str(path))
             except OSError as e:
                 print(f"[cloud] {name} couldn't be saved: {e}")
@@ -709,11 +715,7 @@ and then, last of all and always:
         from .making.document import build
 
         m = re.match(r"\s*#\s+(.+?)\s*#*\s*\n", text)
-        try:
-            build({"title": m[1] if m else to.stem, "subtitle": "", "short": "", "body": text[m.end():] if m else text}, to)
-        except Exception:
-            to.unlink(missing_ok=True)
-            raise
+        build({"title": m[1] if m else to.stem, "subtitle": "", "short": "", "body": text[m.end():] if m else text}, to, replace=False)
         return str(to)
 
     # ---------- telling ----------

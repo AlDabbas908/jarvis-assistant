@@ -47,6 +47,34 @@ about covalent?". "Which note covers elasticity?" and "open my notes on ionic bo
   share, classmates' work is left out: files called "Name - ..." in a `Work` folder, unless the name is yours. So are
   past papers and folders starting with `_`.
 
+### Word lists
+
+“Make a word list from this” makes a Word table of the chapter’s key terms, short meanings and sources.
+Jarvis uses highlighted text first. Otherwise he reads the open or selected file or the web page in front.
+You can name the source explicitly to ignore a highlight.
+
+| Say | What happens |
+| --- | --- |
+| “Make a word list from this file” | Uses one saved PDF, Word document, slide deck, text or Markdown file, or scan |
+| “Make a word list from this page in Arabic too” | Adds a column with the Arabic term and meaning |
+| “Give me fifteen key terms from the highlighted text as flashcards” | Starts a [flashcard](#flashcards) deck with each term on the front and its meaning on the back |
+| “Turn them into flashcards” immediately after making a Word list | Uses the same entries without reading the chapter again |
+
+Unless you give a number, he aims for one term per 150 words, between 10 and 40. He can give fewer if the text
+has fewer useful terms. He checks each term against the passage. The label **meaning added** identifies
+definitions whose wording he can't verify there. The source names the PDF page or slide where the term appears.
+PDF page numbers count from the first page, including any cover. For material without fixed page numbers
+he labels the document, web page or selection.
+
+Long chapters go through in parts. The computer's text reader handles scans. If a page or part can't be read,
+Jarvis flags the list as partial. The file reader stops at 600 PDF pages or 600,000 characters of file text.
+Save changes in your editor before asking.
+
+Ask at the unlocked computer. With `word_list` and `quiz` enabled in `config.yaml`, Jarvis gives the text to
+the signed-in ChatGPT or Claude model with tools off. He saves a new file in `workspace/Word lists` unless you
+ask for cards. The chapter text stays out of the conversation log and action planner. To turn a new Word list
+into cards, ask on your next turn within ten minutes. Removing a deck leaves the Word file in place.
+
 ### Flashcards
 
 “Make flashcards from my biology notes” makes up to ten question and answer cards from the same revision folders
@@ -261,6 +289,29 @@ it. He never makes up a due date: where the school has none, he asks. A week end
 moves to the next one, and until a draft has been read the steps are the usual ones for that kind of work. Orals and
 exhibitions are only planned if you ask for one by name. He never changes a draft and won't write any of one: it has to be your own work. Only Word files can be read, not
 PDFs, and he can't see graphs or equations. Settings are under `ia:` in `config.yaml`.
+
+## Writing speaker notes
+
+Save your PowerPoint (`.pptx`) and bring it to the front, or select it in Explorer or Finder. Say
+**“Write my speaker notes for a five minute talk.”** Jarvis puts what to say in the Notes pane of each
+slide in **a copy beside the original**. Look for “Speaker notes” in the new filename, or say “Open my speaker notes”.
+
+- He aims for about 130 words a minute, giving busier slides more time. Five minutes gives him about 650 words.
+  He counts notes you already wrote toward that total and leaves them alone. **“Write new speaker notes”**
+  replaces them in the copy. Without a time he allows about half a minute per slide that needs notes.
+- To give him more facts, select the PowerPoint and the supporting files together and say
+  **“Write my speaker notes using these files.”** Use readable text such as Word, PDF, Markdown or plain text.
+  He checks the draft against excerpts from your slides and files. He can go short if there isn't enough to say.
+  He tells you how long the words actually come to.
+- He uses what he's learned about how you write. After practising, say **“Write my speaker notes from my rehearsal”**
+  within 30 minutes to use your phrasing and the time you asked for in practice. You can give him a different time.
+  The rehearsal supplies wording only. Starting another rehearsal or closing Jarvis puts the previous one out of reach.
+- Look for **[Jarvis draft]** in the notes. Check his wording before you present. For a slide with just a picture,
+  he marks his description for review or says which slide he couldn't read.
+
+The slide text, any pictures he needs to read, supporting text and any rehearsal you ask him to use go to
+ChatGPT or Claude without tools or web access. The job history records the request, file locations and timing.
+The draft stays in the PowerPoint copy. Turn this off with `speaker_notes` under `making` in `config.yaml`.
 
 ## Practising a presentation
 

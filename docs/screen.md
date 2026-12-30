@@ -428,7 +428,7 @@ He builds it in a minute or two, and it comes up on his screen, working. It is k
 | "Add a box for the exam weight", "make it round up", "make the grade calculator show letters" | He changes it. You can go on using it meanwhile |
 | "Go back to how it was" | The version before the last change. Say it again for the newer one |
 | "It doesn't work", "fix my grade calculator" | He mends it, with the error it stopped with. The card has a button for that when something went wrong |
-| "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for two days, with what was in it |
+| "Call it Marks", "close it", "delete it" | What it says. "Undo that" brings a deleted one back for a day, with what was in it |
 | "Make it an app", "put my grade calculator on my desktop" | It gets an icon of its own, and opens in its own window without him. "Delete the grade calculator app" takes that away |
 | "Send it to Omar", "share my grade calculator" | Omar's Jarvis gets it if the two are connected. Otherwise it is a file in your Downloads, offered on WhatsApp, that opens in any browser |
 | "Add the app Omar sent me", "add the app I downloaded" | He reads it through, asks, tries it out, and then it is yours as well |
@@ -464,7 +464,7 @@ what you see is what a 3D printer makes.
 | "Turn it left", "from the top", "zoom in" | Turns it. The mouse works too |
 | "How big is it?", "how much plastic does it need?", "will it print?" | He measures it |
 | "Save it for the printer", "open it in my slicer" | Writes a 3MF and an STL file into `3D designs` in your documents, lying the way it prints best |
-| "Open my phone stand", "show me my designs", "call it Desk stand", "delete the mug" | They are all kept. "Undo that" brings a deleted one back for two days |
+| "Open my phone stand", "show me my designs", "call it Desk stand", "delete the mug" | They are all kept. "Undo that" brings a deleted one back for a day |
 
 - Seven are ready and come up at once: a phone stand, a mug, a pen cup, a box with a lid, a plant pot with a saucer, a wall hook and a name tag. For
   anything else Opus writes the shapes. It comes up only if it holds together, stands up, has no wall he finds too thin to print and no pieces in each other's way. If

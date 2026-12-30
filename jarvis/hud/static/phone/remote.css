@@ -1,35 +1,35 @@
 /* The phone as a trackpad and keyboard (remote.js). Colours are phone.css's. */
 #remote-go { position: fixed; z-index: 1; top: calc(env(safe-area-inset-top) + 8px); left: calc(env(safe-area-inset-left) + 10px); min-height: 44px; padding: 0 10px; color: var(--soft); font-size: 16px; }
 #left:not([hidden]) ~ #remote-go { left: calc(env(safe-area-inset-left) + 112px); } #house-end:not([hidden]) ~ #remote-go { left: calc(env(safe-area-inset-left) + 132px); }
-.wide #bar #remote-go { left: auto; } .wide #bar { flex-wrap: wrap; gap: 0 10px; } .wide #bar button { white-space: nowrap; }
+.wide #bar #remote-go { left: auto; } .wide #bar { flex-wrap: wrap; gap: 0 10px; } .wide #bar button { max-width: 100%; }
 .wide #offer[hidden] + #press-offer { grid-area: offer; }
 .typing:not(.wide) #remote-go, .drawing:not(.wide) #remote-go, .seeing #remote-go, .table #remote-go { display: none; }
 
-#rem { position: fixed; inset: 0; z-index: 6; height: 100dvh; background: var(--bg); display: flex; flex-direction: column; gap: 10px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+#rem { position: fixed; inset: 0; z-index: 6; height: 100dvh; overflow-y: auto; background: var(--bg); display: flex; flex-direction: column; gap: 10px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 14px); }
 .at-remote #holo, .at-remote #talk { visibility: hidden; }
 #rem > * { width: 100%; max-width: 760px; margin-inline: auto; }
 #rem button { touch-action: manipulation; }
-#rem-top { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; align-items: center; min-height: 44px; }
-#rem-top button { min-height: 44px; color: var(--soft); } #rem-close { justify-self: start; } #rem-lock { justify-self: end; grid-column: 3; }
+#rem-top { flex: none; display: grid; grid-template-columns: max(64px, 3em) minmax(0, 1fr) max(64px, 3em); align-items: center; min-height: 44px; }
+#rem-top button { min-width: 44px; min-height: 44px; color: var(--soft); } #rem-close { justify-self: start; } #rem-lock { justify-self: end; grid-column: 3; }
 #rem-plays { text-align: center; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
 #rem-media { display: grid; grid-template-columns: repeat(6, 1fr); } #rem-media button { height: 52px; display: grid; place-items: center; } #rem-media svg { width: 27px; height: 27px; }
 #rem-media [data-media="play_pause"] { color: var(--theme); } #rem-media button.down { background: var(--rule); border-radius: 4px; }
 #rem-note { min-height: 24px; text-align: center; font-size: 16px; line-height: 1.35; color: var(--theme); }
-#rem-shut { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: start; gap: 14px; max-width: 480px; padding: 0 10px 8dvh; }
+#rem-shut { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; justify-items: start; gap: 14px; max-width: 480px; padding: 0 10px 8dvh; }
 #rem-shut h1 { font-size: 28px; font-weight: 500; line-height: 1.2; } #rem-shut p { color: var(--soft); }
-#rem-code { display: flex; gap: 12px; width: 100%; }
-#rem-digits { flex: 1; min-width: 0; height: 52px; font-size: 24px; letter-spacing: .1em; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--theme); outline: none; } #rem-digits::placeholder, #rem-text::placeholder { color: var(--soft); opacity: 1; }
+#rem-code { display: flex; flex-wrap: wrap; gap: 12px; width: 100%; }
+#rem-digits { flex: 1 1 6em; min-width: 0; height: 52px; font-size: 24px; letter-spacing: .1em; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--theme); outline: none; } #rem-digits::placeholder, #rem-text::placeholder { color: var(--soft); opacity: 1; }
 #rem-code button, #rem-go { min-height: 52px; padding: 0 22px; background: var(--theme); color: #1a1204; font-weight: 600; border-radius: 4px; } #rem-other { min-height: 44px; color: var(--soft); }
 #rem-shut button:disabled { opacity: .5; }
 #rem:not(.on) :is(#rem-pad, #rem-click, #rem-keys, #rem-text), #rem:not(.on) > :is(#rem-pad, #rem-click, #rem-keys, #rem-text) { display: none; }
 #rem-pad { flex: 1; min-height: 90px; display: grid; place-items: center; touch-action: none; cursor: crosshair; border: 1px solid var(--rule); border-radius: 14px; background: radial-gradient(circle, rgba(255, 190, 100, .13) 1px, transparent 1.4px) center / 26px 26px; }
 #rem-hint { color: var(--soft); text-align: center; font-size: 16px; pointer-events: none; padding: 0 12px; background: var(--bg); }
-#rem-click { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; } #rem-click button { height: 56px; border: 1px solid var(--rule); border-radius: 10px; touch-action: none; }
+#rem-click { display: grid; grid-template-columns: 3fr 2fr; gap: 10px; } #rem-click button { min-height: 56px; border: 1px solid var(--rule); border-radius: 10px; touch-action: none; }
 #rem-click .down, #rem-keys .down { background: var(--rule); }
 #rem-keys { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: none; } #rem-keys::-webkit-scrollbar { display: none; }
 #rem-keys button { flex: none; min-width: 46px; height: 46px; padding: 0 12px; font-size: 16px; border: 1px solid var(--rule); border-radius: 6px; touch-action: pan-x; }
 #rem-keys [aria-pressed="true"] { background: var(--theme); color: #1a1204; font-weight: 600; }
 #rem-text { flex: none; height: 48px; font-size: 18px; border-top: 1px solid var(--rule); outline: none; caret-color: var(--theme); user-select: text; -webkit-user-select: text; } #rem-text:focus { border-color: var(--theme); }
-#rem.low.types :is(#rem-media, #rem-top), #rem.low.types #rem-note:empty { display: none; } #rem.low.types { gap: 6px; padding-bottom: 4px; } #rem.low #rem-click button { height: 44px; }
-@media (orientation: landscape) and (max-height: 520px) { #rem { gap: 6px; } #rem-click button { height: 44px; } #rem-shut { padding-bottom: 0; gap: 8px; } }
+#rem.low.types :is(#rem-media, #rem-top), #rem.low.types #rem-note:empty { display: none; } #rem.low.types { gap: 6px; padding-bottom: 4px; } #rem.low #rem-click button { min-height: 44px; }
+@media (orientation: landscape) and (max-height: 520px) { #rem { gap: 6px; } #rem-click button { min-height: 44px; } #rem-shut { padding-bottom: 0; gap: 8px; } }

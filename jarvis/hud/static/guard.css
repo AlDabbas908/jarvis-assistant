@@ -19,3 +19,6 @@ body.guarded > :not(#guard, #holo, #deep) * { visibility: hidden !important; }
 #guard[data-state="leaving"] { pointer-events: none; }
 @keyframes guard-left { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .known-photo { display: block; width: min(100%, 360px); margin: 2px 0 8px; border-radius: 4px; }
+#guard { max-height: 85dvh; overflow-y: auto; overflow-wrap: anywhere; }
+#guard form { flex-wrap: wrap; }
+#guard form > * { min-width: 0; max-width: 100%; }

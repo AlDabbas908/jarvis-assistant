@@ -37,12 +37,12 @@ LEFT_OUT = {
     "busy_replies", "shown", "watches", "taught", "gadgets", "gadget_apps", "jobs", "projects",
     # Histories, caches, media, documents, account-derived and transient activity.
     "sources", "mood", "talk", "time", "open", "tab_lists", "had_open", "week", "diary", "study", "deeds",
-    "photo_finder", "screenshots", "dictations", "rewind", "copied", "trips", "topics", "needle", "dreams", "palaces",
+    "photo_finder", "screenshots", "what_colour", "dictations", "rewind", "copied", "trips", "topics", "needle", "dreams", "palaces",
     "designs", "playlists", "spending", "orders", "school", "ias", "flashcards", "quiz", "mock_exam", "past_papers",
     "exam_season", "explain_later", "hum_tracks", "presenting", "speaking_partner", "walk",
     # Added since: a signature, permissions, sends, learned words, other people's names, this computer's own files.
-    "signature", "shortcuts", "phone_buttons", "last_place", "move", "offline_later", "group_questions", "chase_emails", "newsletters",
-    "misheard", "which", "bills", "the_rest", "double_photos", "copy_picture", "pacing", "essay", "reusable_texts", "run_out", "mind_maps",
+    "signature", "shortcuts", "phone_buttons", "last_place", "move", "hands_free", "offline_later", "group_questions", "chase_emails", "newsletters",
+    "misheard", "which", "bills", "the_rest", "double_photos", "double_files", "copy_picture", "pacing", "essay", "reusable_texts", "run_out", "mind_maps",
 }
 SCHEMA = 1
 MOST = 4000
@@ -196,9 +196,13 @@ def check(key, it, k, v):
             require(type(v[field]) in (float, int) and abs(v[field]) <= cap)
     elif key == "reminders":
         from .reminders import Reminder
-        require(set(v) == {"due", "kind", "what"} and v["kind"] in shared.Once.KINDS and (v["what"] == "" or _plain(v["what"], 2000)))
+        require(set(v) - {"instant"} == {"due", "kind", "what"})
+        require(v["kind"] in shared.Once.KINDS and (v["what"] == "" or _plain(v["what"], 2000)))
         require(v["kind"] != "alarm" or not is_film(v["what"]))
-        _time(v["due"])
+        due = _time(v["due"])
+        if "instant" in v:
+            fixed = datetime.fromisoformat(v["instant"])
+            require(fixed.tzinfo is not None and fixed.replace(tzinfo=None) == due)
         require(k == shared.Once.key(Reminder(**v)))
     elif key == "repeats":
         require(re.fullmatch("[a-f0-9]{8}", k))

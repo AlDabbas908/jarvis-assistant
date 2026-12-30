@@ -144,6 +144,12 @@ class Round:
             if self._quiet >= OVER or len(self._said) >= MOST:
                 self._stopped()
 
+    @property
+    def queued(self) -> bool:
+        """A whole new request has already been heard while waiting for this answer."""
+        with self._lock:
+            return bool(self._next and not self._judging)
+
     def _stopped(self):
         said, self._said = np.concatenate(self._said), None
         over_him, self._over_him = self._over_him, False

@@ -4,7 +4,7 @@ import time
 
 import pytest
 from test_convlog import lines
-from test_messages import CHROME, FakeWhatsApp, browser, chat, make, site  # noqa: F401
+from test_messages import CHROME, FakeWhatsApp, browser, chat, chat_clock, make, site  # noqa: F401
 
 from jarvis.actions.runner import Action, Plan, planner_prompt
 from jarvis.brain import Brain
@@ -358,6 +358,32 @@ def test_a_message_is_said_and_shown_and_nowhere_else(tmp_path, capsys):
     assert "left out of the log" in json.dumps(lines(tmp_path / "logs"))
 
 
+def test_a_spoken_chat_cannot_be_repeated_by_another_source_or_lock_session(tmp_path):
+    r, _ = reader(tmp_path, chat("Abbas", SECRET, 1))
+    cfg = load_config()
+    brain = Brain(cfg, ask=lambda *a, **k: pytest.fail("no model needed"), actions=r, claude=None)
+    hud = Hud(cfg, port=0)
+    hud.stage.window = lambda what: False
+    r.watch, r.display, brain.stage = hud.stage.watch, hud.stage, hud.stage
+    hud.lock.arrived([])
+    speaker = Speaker()
+    respond(brain, speaker, "What did Abbas say?", bus=hud.bus)
+    assert "4471" in speaker.said[-1]
+    brain.said_aloud = True
+    for source in ("phone", "whatsapp", "computer"):
+        r.last_moment.source = source
+        assert "4471" not in shown(brain.instant("Say that again").spoken)
+    r.last_moment.source = "voice"
+    r.pc.locked = lambda: True
+    assert "4471" not in shown(brain.instant("Say that again").spoken)
+    r.pc.locked = lambda: False
+    hud.lock.left()
+    hud.lock._left -= 10  # a new session, not a dropped connection
+    hud.lock.arrived([])
+    hud.lock.keep_back()
+    assert "4471" not in shown(brain.instant("Say that again").spoken)
+
+
 def test_the_planner_hears_about_it_only_when_on():
     assert "- whatsapp_read:" in planner_prompt("x", user="sir", name="Jarvis", messages=True, chats=True)
     assert "- whatsapp_read:" not in planner_prompt("x", user="sir", name="Jarvis", messages=True)
@@ -371,8 +397,8 @@ def test_for_the_briefing():
 
 # ---------- a real Chrome, against the stand-in page ----------
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_the_list_in_a_real_browser(tmp_path, site):  # noqa: F811
-    w = browser(tmp_path, f"{site[0]}/news")
+def test_the_list_in_a_real_browser(tmp_path, site, chat_clock):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/news", clock=chat_clock)
     rows = [(r["name"], r["at"], r["last"], r["unread"], r["group"], r["muted"]) for r in w.unread()]
     assert rows == [("Abbas", "5:44 PM", "Are you coming? 🎾", 1, False, False), ("Padel boys", "5:40 PM", "I'm in", 14, True, False),
                     ("Muted lot", "5:30 PM", "lol", 3, True, True), ("Mum", "Sunday", "Note: buy milk", 2, False, False)]
@@ -384,22 +410,22 @@ def test_the_list_in_a_real_browser(tmp_path, site):  # noqa: F811
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_a_file_that_came_is_seen_in_the_list(tmp_path, site):  # noqa: F811
-    assert [(r["name"], r["last"], r["unread"]) for r in browser(tmp_path, f"{site[0]}/filed").unread()] == [("Abbas", "Lab report 2.docx", 1)]
+def test_a_file_that_came_is_seen_in_the_list(tmp_path, site, chat_clock):  # noqa: F811
+    assert [(r["name"], r["last"], r["unread"]) for r in browser(tmp_path, f"{site[0]}/filed", clock=chat_clock).unread()] == [("Abbas", "Lab report 2.docx", 1)]
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_new_ones_it_cannot_find_are_not_called_none(tmp_path, site):  # noqa: F811
-    w = browser(tmp_path, f"{site[0]}/list")
+def test_new_ones_it_cannot_find_are_not_called_none(tmp_path, site, chat_clock):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/list", clock=chat_clock)
     assert w.unread() == []
     w.chrome.let_go()
     with pytest.raises(ChromeError, match="couldn't make out"):
-        browser(tmp_path, f"{site[0]}/counted").unread()
+        browser(tmp_path, f"{site[0]}/counted", clock=chat_clock).unread()
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_a_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
-    w = browser(tmp_path, f"{site[0]}/news")
+def test_a_chat_in_a_real_browser(tmp_path, site, chat_clock):  # noqa: F811
+    w = browser(tmp_path, f"{site[0]}/news", clock=chat_clock)
     row = w.look(["Abbas"], named)[1][0]
     assert [(m["mine"], m["who"], m["text"], m["status"]) for m in w.read(row)] == [
         (False, "Abbas", "Old one", ""), (True, "", "See you at six", "read"), (False, "Abbas", "Great 🎾", ""), (False, "Abbas", "a photo", "")]
@@ -417,6 +443,8 @@ def test_a_chat_is_opened_once_its_row_has_come_to_rest(tmp_path, site):  # noqa
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
 def test_a_long_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
+    # Filling the moving viewport needs real scroll events. Chrome can exhaust
+    # a virtual time budget before it paints the newly visible messages.
     w = browser(tmp_path, f"{site[0]}/long")
     _, found, got = w.look(["Mum"], named, lambda found: found[0], lambda ids: len(ids) >= 40)
     assert [m["id"] for m in got] == [str(i) for i in range(60 - len(got), 60)] and len(got) >= 48  # in order, with none missing
@@ -430,9 +458,9 @@ def test_a_long_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_every_long_message_is_read_to_its_end(tmp_path, site):  # noqa: F811
+def test_every_long_message_is_read_to_its_end(tmp_path, site, chat_clock):  # noqa: F811
     """Each press of "Read more" shows only some of it, and pushes others off the screen, where they are folded again."""
-    w = browser(tmp_path, f"{site[0]}/folded")
+    w = browser(tmp_path, f"{site[0]}/folded", clock=chat_clock)
     try:
         got = w.read(w.look(["Abbas"], named)[1][0], lambda ids: len(ids) >= 20)
     finally:
@@ -443,9 +471,9 @@ def test_every_long_message_is_read_to_its_end(tmp_path, site):  # noqa: F811
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_a_message_that_stays_folded_is_marked(tmp_path, site, capsys):  # noqa: F811
+def test_a_message_that_stays_folded_is_marked(tmp_path, site, chat_clock, capsys):  # noqa: F811
     from jarvis import whatsapp
-    w = browser(tmp_path, f"{site[0]}/stays_folded")
+    w = browser(tmp_path, f"{site[0]}/stays_folded", clock=chat_clock)
     try:
         row = w.look(["Abbas"], named)[1][0]
         got = w.read(row, lambda ids: len(ids) >= 20)
@@ -549,10 +577,10 @@ def test_last_in_an_unread_chat_preserves_permission(tmp_path):
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_last_few_in_a_long_chat_and_private_timings(tmp_path, site, capsys, monkeypatch):
+def test_last_few_in_a_long_chat_and_private_timings(tmp_path, site, chat_clock, capsys, monkeypatch):
     import re
     from jarvis import whatsapp
-    w = browser(tmp_path, f"{site[0]}/long")
+    w = browser(tmp_path, f"{site[0]}/long", clock=chat_clock)
     w.check()
     page = w.chrome._kept.page
     evaluate = page.eval

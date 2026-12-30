@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import release
+from . import file_io, release
 
 THEIRS = ("vaults", "notes.md", "contacts.md", "pipelines.json", "settings.yaml")
 # What he keeps for them under names of his own, and what each is called in their Documents.
@@ -57,6 +57,12 @@ def belongings(root: Path) -> list[Path]:
     return [p for p in found if p.is_file() and p.stat().st_size or p.is_dir() and any(f.is_file() for f in p.rglob("*"))]
 
 
+def _copy(source, target):
+    with file_io.staged(target) as part:
+        shutil.copy2(file_io.ready(source), part)
+    return target
+
+
 def keep(root: Path, into: Path) -> Path | None:
     """Move what is theirs into a new folder in `into`. Where it went, or None if there was nothing."""
     theirs = belongings(root)
@@ -71,10 +77,10 @@ def keep(root: Path, into: Path) -> Path | None:
             at, n = to / f"{Path(name).stem} {n}{Path(name).suffix}", n + 1
         # Copied whole before the original goes, as Documents may be on another drive or in OneDrive.
         if p.is_dir():
-            shutil.copytree(p, at, symlinks=True)
+            shutil.copytree(p, at, symlinks=True, copy_function=_copy)
             missing = [f for f in p.rglob("*") if f.is_file() and not f.is_symlink() and (at / f.relative_to(p)).stat().st_size != f.stat().st_size]
         else:
-            shutil.copy2(p, at)
+            _copy(p, at)
             missing = [p] if at.stat().st_size != p.stat().st_size else []
         if missing:
             raise OSError(f"{missing[0].name} wasn't copied whole")
@@ -92,7 +98,7 @@ def keep_skills(home: Path, into: Path) -> Path | None:
     if not skills.is_dir() or not any(skills.rglob("SKILL.md")):
         return None
     to = next(p for n in range(1, 1000) if not (p := into / ("skills" if n == 1 else f"skills {n}")).exists())
-    shutil.copytree(skills, to)
+    shutil.copytree(skills, to, copy_function=_copy)
     return to
 
 
@@ -134,13 +140,13 @@ def sign_out():
         certificates.use_this_computers()
         removed()
     except Exception as e:  # he has to be removable whatever happens
-        print(f"The GitHub sign-in couldn't be deleted: {e.__class__.__name__}")
+        print("I couldn't remove the GitHub sign-in. Check authorised apps in GitHub.")
     try:
         from .discord_call import forget_bot
 
         forget_bot()
     except Exception as e:
-        print(f"The Discord bot's token couldn't be deleted: {e.__class__.__name__}")
+        print("I couldn't remove the Discord sign-in. Check the bot in Discord.")
 
 
 def main(argv=None) -> int:

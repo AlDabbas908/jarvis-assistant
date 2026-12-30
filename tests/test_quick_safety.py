@@ -802,3 +802,32 @@ def test_only_the_original_box_can_advance_a_list_of_bill_reminders(hud, friends
     with answer.here():
         brain.instant(answer.text)
     assert len(wa.sent) == 1 and wa.sent[0][0] == "Sara"
+
+
+def test_closing_the_quick_box_cancels_a_queued_yes(hud):
+    req, sent = draft(hud)
+    q = hud.quick
+    assert q.post({"box": req.box, "id": token(), "answer": req.id, "text": "yes"})[1] == 200
+    queued = hud.requests.get_nowait()
+    assert q.post({"box": req.box, "do": "close"})[1] == 200
+    with queued.here():
+        hud.brain.actions.answer_pending("yes")
+    assert not sent
+
+
+def test_finishing_a_quick_request_releases_the_words_too(hud):
+    req = Request(token(), token(), "Personal question", False, Front())
+    hud.quick.done(req)
+    assert not req.text
+
+
+def test_a_later_drop_cannot_refresh_an_earlier_selection(hud, tmp_path):
+    q, box = hud.quick, token()
+    f = tmp_path / "Notes.txt"
+    f.write_text("draft")
+    attach = {"do": "attach", "files": [str(f)], "box": box}
+    assert q.post(attach)[1] == 200
+    f.write_text("replacement")
+    q.post(attach)
+    assert q.post({"box": box, "id": token(), "files": [str(f)], "text": "Read it"})[1] != 200
+    assert hud.requests.empty()

@@ -14,6 +14,7 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
+from . import file_io
 from .run_out import Unsure, later, the_day
 
 KINDS = {".pdf", ".docx", ".txt", ".md", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff"}
@@ -123,6 +124,8 @@ def words_of(path: Path, by_eye=None):
         from .screenshot_reader import read as by_eye
     with tempfile.TemporaryDirectory(prefix="jarvis-dates-") as folder:
         got = sources.read([path], Path(folder))[0]
+        if got.why in file_io.MESSAGES:
+            raise file_io.Problem(got.why)
         if own := "\n".join(text for _, text in got.parts):
             yield own
         seen = []
@@ -161,11 +164,11 @@ class Reader:
         try:
             if private(path.name) or path.stat().st_size > MOST_BYTES:
                 return f"I'd rather not open that one, {self.user}. Tell me the date instead."
-        except OSError:
-            return f"I couldn't open that file, {self.user}."
-        about = kind
-        for text in words_of(path, self.by_eye):
-            about = about or _kind(text)
-            if days := dates_in(text, kind):
-                return days, path.name, about
+            about = kind
+            for text in words_of(path, self.by_eye):
+                about = about or _kind(text)
+                if days := dates_in(text, kind):
+                    return days, path.name, about
+        except OSError as e:
+            return file_io.message(e)
         return [], path.name, about

@@ -6,6 +6,7 @@ import io
 import time
 from ctypes import wintypes as w
 
+from ..quick_ask import BoxProblem
 from . import wall_windows as wall
 from .float_windows import LAYERED, TOOL, TOP, _library, kernel, user
 
@@ -30,7 +31,7 @@ def shade(hwnd, size, rect):
     try:
         if not gdi.CombineRgn(region, region, hole, 4) or not wall.user.SetWindowRgn(hwnd, region, True):  # RGN_DIFF
             gdi.DeleteObject(region)
-            raise ValueError("I couldn't mark that area.")
+            raise BoxProblem("Windows couldn't mark that area. Select a smaller one.")
     finally:
         gdi.DeleteObject(hole)
 
@@ -41,10 +42,10 @@ def choose(target, blocked, picker):
     size = tuple(user.GetSystemMetrics(n) for n in range(76, 80))  # virtual desktop, including negative coordinates
     hwnd = user.CreateWindowExW(LAYERED | TOOL | TOP, "STATIC", "", 0x80000104, *size, None, None, kernel.GetModuleHandleW(None), None)
     if not hwnd:
-        raise ValueError("Couldn't select an area.")
+        raise BoxProblem("I couldn't show the selection box. Bring the window forward and try again.")
     try:
         if not wall.user.SetLayeredWindowAttributes(hwnd, 0, 100, 2) or blocked() or wall.in_front() != target:
-            raise ValueError("Couldn't select an area.")
+            raise BoxProblem("I couldn't show the selection box. Bring the window forward and try again.")
         picker(hwnd)
         user.ShowWindow(hwnd, 4)
         wall.give_back(hwnd)
@@ -52,7 +53,7 @@ def choose(target, blocked, picker):
         while wall.in_front() == hwnd and time.monotonic() < until and not blocked():
             while user.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
                 if msg.message in (0x10, 0x204, 0x215) or msg.message == 0x100 and msg.wParam == 27:
-                    raise ValueError("Nothing selected.")
+                    raise BoxProblem("Nothing selected. Drag across the area you want.")
                 if msg.message == 0x201:
                     start = mouse()
                     api.SetCapture(hwnd)
@@ -61,12 +62,12 @@ def choose(target, blocked, picker):
                 elif start and msg.message == 0x202:
                     x, y, right, bottom = rectangle(start, mouse())
                     if right - x < 3 or bottom - y < 3:
-                        raise ValueError("Nothing selected.")
+                        raise BoxProblem("Nothing selected. Drag across the area you want.")
                     return x, y, right, bottom
                 else:
                     user.DispatchMessageW(ctypes.byref(msg))
             user.MsgWaitForMultipleObjects(0, None, False, 30, 0x4ff)
-        raise ValueError("Nothing selected.")
+        raise BoxProblem("Nothing selected. Drag across the area you want.")
     finally:
         api.ReleaseCapture()
         if wall.in_front() == hwnd and wall.there(target):
@@ -82,10 +83,10 @@ def capture(target, blocked, picker):
 
     rect = choose(target, blocked, picker)
     if blocked() or wall.in_front() != target:
-        raise ValueError("The window changed.")
+        raise BoxProblem("The window changed. Select the area again.")
     with ImageGrab.grab(bbox=rect, all_screens=True) as image:
         if blocked() or wall.in_front() != target:
-            raise ValueError("The window changed.")
+            raise BoxProblem("The window changed. Select the area again.")
         buf = io.BytesIO()
         image.save(buf, "PNG")
         return smaller(buf.getvalue())

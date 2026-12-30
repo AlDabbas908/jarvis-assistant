@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from .. import my_games, own_hand, programs
+from .. import failures, my_games, own_hand, programs
 from . import apps as names
 from .profiles import Profiles, open_in
 
@@ -245,7 +245,7 @@ class WindowsPC:
         try:
             os.startfile(target, **({"cwd": folder} if folder else {}))  # type: ignore[attr-defined]
         except OSError as e:
-            raise ActionError(f"Windows wouldn't open that: {e.strerror or e}.") from e
+            raise ActionError(f"Windows wouldn't open that. {failures.caught(e)}") from e
 
     # ---------- opening things ----------
     def closest(self, what: str, an_app: bool = False) -> str | None:
@@ -395,6 +395,11 @@ class WindowsPC:
         from .music import play  # it needs this module
 
         return play(self, what, hint)
+
+    def spotify_volume_now(self) -> int | None:
+        from .spotify_volume import current
+
+        return current(self)
 
     def spotify_volume(self, how: str, amount: int = 0) -> int | None:
         """Spotify's own volume, not the PC's: up or down by `amount` percent, or set to it. Returns where it is now, if known."""

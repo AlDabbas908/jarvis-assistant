@@ -47,6 +47,7 @@ class _Request:
     def __init__(self, lines, begun: threading.Event):
         self.lines, self.begun = lines, begun
         self.done, self.over = threading.Event(), threading.Event()  # dealt with; all of it told
+        self.private = False
         self.said: list[str] = []      # not told yet
         self.sound: list[bytes] = []   # not told yet
         self.rate = 24000
@@ -66,6 +67,7 @@ class _Request:
                 e = json.loads(raw) if raw.strip() else {}
                 with self._lock:
                     if (e.get("said") or {}).get("who") in ("him", "fault"):
+                        self.private |= bool(e["said"].get("private"))
                         self.last = e["said"]["text"]
                         self.said.append(self.last)
                     self.read = self.read or "read" in e
@@ -185,13 +187,13 @@ class Car:
             if not r.begun.is_set():
                 return self._tell(mark, "Stopped.", "end")
             asks = re.search(r"\?\s*$", r.last) or phone.button.asks()
-            return self._tell(mark, said or ("" if r.told or sound else f"Done, {phone.user}."), "ask" if asks else "end", sound, r.rate)
+            return self._tell(mark, said or ("" if r.told or sound else f"Done, {phone.user}."), "ask" if asks else "end", sound, r.rate, r.private)
         if not new and self.clock() - r.new_at > GIVE_UP:
             r.until = 0.0  # so it is seen to as if the phone had hung up
             self._on.pop(mark, None)
             return self._tell(mark, f"This will take a while, {phone.user}. I'll carry on, and you can ask me about it later.", "end")
         if new:
-            out = self._tell(mark, said, "wait", sound, r.rate)
+            out = self._tell(mark, said, "wait", sound, r.rate, r.private)
         elif r.quiet % (QUIET + 1) == 0:
             out = self._tell(mark, f"One moment, {phone.user}." if not (r.quiet or r.told) else f"Still on it, {phone.user}.", "wait")
         else:
@@ -256,12 +258,14 @@ class Car:
 
         return self._tell(None, shown(" ".join([first, *reminders])), "end")
 
-    def _tell(self, mark: str | None, said: str, then: str, sound=(), rate: int = 0) -> dict:
+    def _tell(self, mark: str | None, said: str, then: str, sound=(), rate: int = 0, private: bool = False) -> dict:
         out = {**({"say": said} if said else {}), "next": then}
         if mark is None:  # only the car shortcut may fetch voice or continue the conversation
             return out
         voices, speaker = self.phone.button._voices, self.phone.speaker
         voices.pop(mark, None)
+        if private:
+            return out
         if not sound and said and self._own():  # words that never had his voice
             try:
                 rate = getattr(speaker.inner, "sample_rate", 24000)

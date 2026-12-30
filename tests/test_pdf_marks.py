@@ -276,3 +276,27 @@ def test_a_pdf_note_during_word_review_is_not_a_tracked_change(tmp_path, monkeyp
     assert not brain.teacher_comments.asking() and not brain.teacher_comments.history
     assert not brain.actions.awaiting()
     assert marks(src.with_name("Costs marked.pdf"))[0][1]["/Contents"] == "check the figures"
+
+
+def test_no_queued_yes_can_remove_highlights(jarvis, here):
+    from together import queued_answer
+
+    pick(jarvis, paper(here / "Lecture.pdf"))
+    say(jarvis, "highlight inflation")
+    copy = here / "Lecture marked.pdf"
+    before = copy.read_bytes()
+    yes = queued_answer(jarvis)
+    assert "remove" in say(jarvis, "take the highlights off")
+    yes()
+    assert copy.read_bytes() == before
+
+
+def test_a_queued_page_number_cannot_place_a_pdf_note(jarvis, here):
+    from together import queued_answer
+
+    src = paper(here / "Costs.pdf", pages=4)
+    pick(jarvis, src)
+    early = queued_answer(jarvis, "page 4")
+    assert "Which page" in say(jarvis, "add a note here saying ask Nia")
+    early()
+    assert list(here.iterdir()) == [src]

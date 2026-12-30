@@ -106,7 +106,7 @@ and there is no setting for it.
 
 "Undo that" takes back the last thing Jarvis did: an event he added, moved or cancelled, a reminder, a trip, a change to
 your IA list, windows he moved, the volume, a song he liked, a file he saved, an email he wrote but hasn't sent. "Undo the
-dentist appointment" picks one from the last two days, "and the one before that" goes further back, and "put that back"
+dentist appointment" picks one from the last day, "and the one before that" goes further back, and "put that back"
 changes your mind again. If you have asked for something else in between, he says what he is about to undo and waits for a yes.
 
 He looks first whether it is still as he left it. An event or file you have changed since is left alone. Files aren't
@@ -115,6 +115,25 @@ an emptied recycle bin, and then he says so. "Undo" by itself is still Ctrl+Z, u
 
 "What did you do today?" (or yesterday, last night, this week) reads out what he really did, from a list written as each
 thing worked. It stays on this PC for two weeks, in `workspace/.jarvis_deeds.json`: who a message went to, never what it said.
+
+#### Undo several requests
+
+Say **“Undo the last three”**. He tells you which changes he can reverse and waits for your yes. One request
+can contain several steps. He starts with the newest request and works backwards, stopping at a conflict.
+If you changed the file or setting, a yes to “check again” only repeats the check. It never permits overwriting your edit.
+Set `undo.ask_first: true` in `config.yaml` to hear a question even for one recent change.
+The [action table](undo.md) lists the limits for each tool, page, phone control and worker.
+
+Undo details for saved actions last **24 hours** on this computer, including across a restart. The activity list lasts
+two weeks. Private text, open apps and some active jobs can only be undone during the same session. You can withdraw
+a file from the phone page, but a downloaded copy stays on the device. A print job can only be stopped while the same
+job is still in the queue. Printed pages, delivered messages and completed purchases can't be recalled.
+For a clipboard copy, only previous plain text already in today's clipboard history can come back. Clearing that
+history or copying anything else prevents the restore.
+
+A timeline’s picture, spreadsheet and optional slide go back together. A word list and the flashcards you later
+made from it are separate requests. Undo leaves source workbooks and PDFs in place. It asks before moving a
+cleaned table or stamped copy aside, or putting a GIF in the bin. If an output has changed, it stays where it is.
 
 ### Editing in Word by voice
 
@@ -709,6 +728,30 @@ English essay", "pull up the supply and demand slides", "open my economics folde
 It all happens on your PC. The names he reads out become part of the conversation, which ChatGPT or Claude sees with
 your next question. He looks in your user folder and OneDrive. Add other places under `files:` in `config.yaml`.
 
+### Make a timeline from a document
+
+Open a saved Word document, PDF, text or Markdown file, or select it in Explorer or Finder.
+Say **“Make a timeline of this”**. For an excerpt, say **“Turn the highlighted text into a timeline”**.
+A PDF needs selectable text. Save any Word edits first. Tracked changes are read as accepted.
+
+Jarvis shows one evenly spaced picture and saves a 300 dpi PNG with an Excel table in **Documents → Made for you**
+(or the folder set under `making`). **“Make a timeline of this PDF and a slide”** adds a one-slide PowerPoint
+with the same picture. Each run uses new files. The table gives the date as written, a short excerpt, its page,
+paragraph or table cell, and whether it made the picture. For plain and highlighted text each nonempty line counts
+as a paragraph. For more than 20 entries he groups repeated dates, samples across
+the sections if needed, says how many he left out and keeps every entry in the table.
+
+For Arabic, try **“اعمل لي خط زمني لهذا الملف وشريحة”**.
+
+He reads English and Arabic dates locally. BC years run toward the present, spans stay together in order of
+their starts, and Hijri dates have a separate scale. “Early 1960s” and “around 1914” keep those words.
+Dates he can't place, such as “that summer” or “03/04/2001”, appear under **Order unclear**.
+Check the table against the document, especially for unusual date formats and numbers that look like years.
+
+Use this at the unlocked computer with your screen private. No document text goes to a model.
+Clearing conversations clears the preview and leaves your saved files in place. Switch the feature off under
+`timeline` in `config.yaml`.
+
 ### Compare two documents
 
 Select two saved files in Explorer or Finder, or open them, and ask **“What changed between these two?”**
@@ -729,6 +772,50 @@ He reads the first few changes. Say **“Read me the next one”**, **“Only th
 No passages go to a model. The current comparison stays in memory on this computer and is cleared with conversation
 history. A Word report you ask for stays in your folder. Switch the feature off under `compare_documents` in
 `config.yaml`. For a single file's history, use older file versions below.
+
+### Make the same letter for everyone in a list
+
+Select a saved Word letter (`.docx`) and one Excel (`.xlsx`) or CSV list together in Explorer or Finder. Say
+**“Make this letter for everyone in the list”** or **“Mail merge these two files”**. For a PDF alongside each Word copy,
+say **“Make this letter for each row in the spreadsheet as PDFs”**. PDF export uses Word on Windows and Word or Pages on a Mac.
+
+Put headings in the first row and up to 500 records below them. Jarvis reads the first visible Excel sheet.
+Save formulas as values first and keep numbers with leading zeroes as text. For example, with columns
+`Name` and `City`, write **Dear {Name}, welcome to <<City>>** in the letter. Word merge fields work too,
+including in tables, headers and footers. Arabic names and text are welcome.
+
+He matches headings ignoring case, spaces, underscores and hyphens. For an uncertain match, he shows the blanks
+and numbered columns together. Say **“two”**, **“two then three”** for several, or **“skip”** to leave a blank empty.
+He shows the first letter’s text and the total on your private display. Check below the preview for empty cells,
+repeated rows and blanks without a column. Missing values stay empty. Repeated rows each get a copy.
+
+**“Yes”** saves the copies in a new folder beside the letter. The row number and name (or first column) keep
+filenames distinct. **“No”** leaves no files. Both originals stay as they were. Nothing is sent to a model or
+a recipient. Switch this off under `same_letter` in `config.yaml`.
+
+### Compare two folders or check a USB stick
+
+Open two folder windows in Explorer or Finder and say **“Compare these two folders”**. The front folder is
+**Here**. Or say **“Compare my Physics folder with the USB stick called Cedar”** or **“Compare folders Physics
+and Revision”**. The first folder is Here and the second is **There**. For **“What's missing from the USB stick?”**
+open the folder you want to check against it. If there are several drives, name the stick. Check the two paths on the card.
+
+Jarvis checks files in subfolders too. He shows what is only here or there, which copies are newer, how many match
+and which files have the same contents under different names. He compares the contents even when names, sizes and
+dates agree. When contents differ, dates within two seconds of each other or of an hour apart count as tied.
+Cloud-only files are listed without downloading them. Hidden and system items, links and unreadable files are skipped.
+He reports progress for long checks. Say **“How far are you?”**, **“Stop comparing”** or, after the check,
+**“Next folder page”** and **“Previous folder page”**.
+
+Comparing only reads. Say **“Copy the missing ones”** or **“Copy the newer ones”** to see a plan from Here to
+There. Add **“here”** to go the other way. Jarvis asks for a separate yes before copying up to 3,000 files at a time.
+He keeps the subfolders, gives newer files a fresh name beside the old copy and never replaces or deletes an original.
+A folder you sync may upload new copies. **“Stop copying”** stops a long job. **“Undo that”** moves the finished
+copies out of the way if they're unchanged.
+
+The comparison runs on the unlocked computer with the screen private. Clearing conversation history clears the
+comparison. You can undo the copies for 24 hours. The activity list lasts two weeks. Switch comparison off under
+`compare_folders` in `config.yaml`. Copying also needs `file_moves` and the display.
 
 ### Older file versions
 
@@ -994,6 +1081,22 @@ Nothing leaves your home. The list is in `workspace/.jarvis_wifi.json`, you can 
 **"do step one for me"** means just that step. Jarvis can open a built-in app from simple directions locally. More complicated
 steps go through the usual planner and its confirmation checks.
 
+### Going back to an earlier question
+
+Say **“Go back three questions”** to hear what you asked and the answer, then **“the one before that”** to go back
+one more. Jarvis counts your requests from the most recent one. Looking back leaves the order intact. The next
+follow-up can refer to that exchange. **“What did I ask two turns ago?”** gives just your words.
+
+- **“What did you ask me?”** repeats a live question. **“What did you show me?”** gives the title of the current
+  public card. **“What did you just do?”** checks the record of completed actions.
+- After choosing a file, a recipient or a suggested WhatsApp or email reply, say **“No, the other one”**. If several are
+  possible, say which one. Jarvis reads a changed message or deletion back for a fresh yes. Looking back never
+  repeats an action or restores a permission.
+
+Looking back works in private at the unlocked computer, with either account. It uses the recent conversation
+(`codex.history_turns`, six exchanges by default). File choices last two minutes in memory. Clearing “Our
+conversations” clears them too. Set `look_back.enabled` to `false` to turn off the look-back phrases.
+
 ### Installing and updating apps
 
 Say **"install OBS"**, or several at once: **"install OBS, Discord and VLC"**. He finds it, says whose it is and where it comes from, and installs
@@ -1010,13 +1113,37 @@ it once you say yes, with no website to find and no installer to click through. 
   password is left to you: he shows the line to run in Terminal. There he only updates what Homebrew installed, as the rest update themselves.
 - Only at the computer, not from the phone. An app he installed is taken off in Windows' settings, not with "undo that". The switch is `app_manager.enabled` in `config.yaml`.
 
+### What do I have twice?
+
+Say **“What do I have twice?”** to compare files across Downloads, Desktop, Documents and Pictures, including
+their subfolders. Jarvis groups files by size, then compares every byte, even when the names or extensions differ.
+For a smaller search, try **“Find duplicate files in this folder”**, **“Find exact copies in Downloads and Documents”**
+or **“Find duplicate files in my Receipts folder”**. You can also select two folders in Explorer or Finder and say
+**“Find duplicate files in these two folders”**. Say “stop the file scan” to stop a long search.
+
+On the unlocked computer, each set shows the paths and sizes. Jarvis suggests keeping a file outside Downloads,
+then prefers the older modification date, then a clearer name. You can keep a different one. Tick the files to
+move or say “select file two” on the current page. “Next file set” and “previous file set” move between sets.
+“Select extra copies” resets the selection to all but the suggested keeper in every set.
+
+Choose **Review selected files** and answer the question. Only a plain yes moves anything. Jarvis compares
+each selection with a remaining copy again and skips changed files. He uses the Windows Recycle Bin or Mac
+Trash only. Space becomes available when you empty the bin. Say **“undo that”** within 24 hours while the
+unchanged copies are still there. He never overwrites a file that took the old name.
+
+The scan stays on this computer. It skips system and program folders, programs, links, hard-linked files, Git
+repositories, vaults, Jarvis’s own files and recognized sync folders. It counts online-only files it encounters
+without downloading them. Add custom sync folders to `double_files.exclude` in `config.yaml` and use
+`double_files.enabled` to switch the feature off. Only the undo details survive a restart. You can forget them
+under **What you know about me → Duplicate file review**. For photos that look alike, ask for duplicate photos.
+
 ### Tidying Downloads
 
 Say **"Clean up my Downloads"** to see which loose files would go into each folder. He leaves recent and unfinished
 downloads and your folders alone. Try "only the pictures", "leave the zip files" or "not the doubles" to change
 the plan. **Yes only moves files.** He asks separately about extra copies he's verified and files at least 1 GB
-and 90 days old. Those go to the Recycle Bin or the Mac's Trash only with your say-so. Say **"undo that"** to put
-unchanged files back, even after a restart, while they're still on disk and the two-week undo record lasts.
+and 90 days old. Those go to the Recycle Bin or the Mac's Trash only with your say-so. Say **"undo that"** within
+24 hours to put unchanged files back, even after a restart, while they're still on disk.
 
 ### Translate a document
 
@@ -1030,6 +1157,20 @@ original, adding the language and a number if needed. Say "open the translation"
   He names pages he couldn't fully read. If PDF export isn't available, he keeps the translated Word file instead.
 - The words, and page images for a PDF, go to your signed-in ChatGPT or Claude with tools off. He treats them as text to translate.
   This uses the same settings as making documents.
+
+### When a file won't open or save
+
+Select the file and say “Convert this Word document to PDF” or “Make this PDF small enough to email”.
+If another app has locked it, Jarvis asks you to close it. A read-only original can still be read for a copy.
+If there's no room left, a USB drive disconnects, the path is too long or the file has moved, he explains what to do next.
+
+Jarvis tries to bring a selected OneDrive or iCloud file onto the device first. For conversions, joins and shrinking,
+`file_jobs.cloud_wait_seconds` sets how long he waits, from zero to five seconds. The default is two.
+The cloud provider may keep downloading after Jarvis stops waiting. Automatic backup and version scans still leave online-only files alone.
+
+Jarvis writes beside the destination and gives the finished file its name only after the write succeeds.
+A failed save leaves the original in place. For a batch, copies that already finished may remain.
+This works locally with either sign-in and keeps no new history.
 
 ### Jobs on your files
 
@@ -1057,6 +1198,35 @@ extension. It all happens on your computer. Switch it off with `file_jobs: enabl
 beside the original, without the camera's location. “Undo that” sends the copy to the Recycle Bin or Trash. Say “stop the edit” to cancel,
 or “send it to my brother” when it's ready. Background removal uses U²-Net (Apache 2.0) on your processor. He asks before downloading
 the model once (about 176 MB) and checks it before use. Your photo stays on your computer.
+
+### Make a photo collage
+
+Select 2 to 30 photos in Explorer or Finder, or open them in separate windows, and say **“Make a collage of these.”**
+Jarvis shows the result and saves a new **Collage.jpg** beside the first photo. If that name is taken he adds a number.
+Your originals stay as they are. Say **“another way”** straight afterwards for a different arrangement in a new file.
+
+- The default is a square with thin white borders. Try **“Make a phone collage of these photos with a navy border”**
+  for a 9:16 picture, or **“Turn these pictures into an A4 collage”** for a portrait page at 300 dpi.
+- He turns the pictures upright and fits rows or columns around their shapes. Where the computer can find faces,
+  he keeps the detected faces together. Otherwise he favours the upper middle. For a tight fit he puts the whole
+  photo over a soft copy of itself.
+- He uses local files only. HEIC photos need a reader already on the computer. He names any files he leaves out
+  and needs at least two readable photos. The JPEG contains no camera or location tags.
+- **“Undo that”** asks before moving the copy to the bin. Set `photo_collage.enabled` to `false` in `config.yaml`
+  to switch off collages. They also need `file_jobs` switched on.
+
+### Make a GIF
+
+Open or select a video and say **“Make this a GIF”**. Jarvis says he's using the first 6 seconds. To pick a different part,
+say **“Turn this video into a GIF from 0:12 to 0:18”** or **“Make a GIF from the last five seconds of my last clip”**.
+With nothing selected or open, he can use the last game clip he saved since starting.
+
+He makes a silent, looping GIF locally with FFmpeg and saves it beside the video. If the name is taken, he adds a number.
+He starts at 480 pixels wide and uses a palette chosen from the video. To stay under 8 MB he lowers the frame rate first,
+then the width. If he has to shorten it, he tells you how much he kept. “Stop the edit” cancels it.
+
+Once it's ready, **“Send it to my brother”** gets its own confirmation. “Undo that” asks before moving the GIF to the bin.
+Turn GIFs off with `gifs: false` under `file_jobs` in `config.yaml`.
 
 ### Sign a PDF
 
@@ -1096,6 +1266,38 @@ Exact searches stay local. For “highlight the paragraph about elasticity” or
 to your signed-in ChatGPT or Claude with tools off. He checks each quote on the given page and tells you about any misses.
 For scans he tries Windows OCR, macOS Vision or an installed Tesseract reader. It can miss words or mark a whole line.
 He leaves locked PDFs alone. A copy with marks loses a digital signature. Switch this off with `pdf_marks.enabled`.
+
+### Turn a PDF into Word
+
+Open or select one PDF and say **“Turn this PDF into Word”**, or name it with **“Convert Costs.pdf to an editable Word document”**.
+Jarvis saves `Costs.docx` beside `Costs.pdf`. If that name is taken, he adds a number. The PDF stays untouched. Say **“Open it”**
+to see the copy or **“Undo that”** to move it to the `undone` folder in Jarvis’s workspace.
+
+He works locally, without opening Word or sending the PDF to a model. He rebuilds headings, lists and tables as editable
+Word content, includes pictures and follows columns in reading order, right to left for Arabic. Check complex layouts,
+formulas, forms and unusual fonts. The original keeps any digital signature.
+
+For scans he tries the computer's text reader first. Check the spelling and numbers, especially if the reader lacks the
+page's language. He tells you which pages came through only as pictures or came out empty. He leaves locked PDFs alone
+without asking for a password. To turn conversion off, set `pdf_to_word: false` under `file_jobs` in `config.yaml`.
+
+### Stamping PDF pages
+
+Open one PDF or select it in its folder. Jarvis saves a new PDF beside it, leaving the original and earlier copies alone.
+The job runs on this computer, including on scans, with no model or account needed.
+
+| Say | What goes on the copy |
+|---|---|
+| “Put DRAFT on every page” | A large, pale diagonal word across the visible part of each page. |
+| “Put my name on pages 2 and 4” | Your `user_real_name` at the foot. If it is blank, he asks. Say “use” followed by your name for that copy. |
+| “Put today's date on the last page” or “Put 12 March 2030 on pages 2 to 5” | A small date at the foot. |
+| “Add page numbers to this PDF from page 2 on” | The cover gets no number. Page 3 of a 12-page PDF reads “page 3 of 12”. |
+| “Put مسودة on every page” or “Add Arabic page numbers to this PDF” | The Arabic draft mark or numbers such as “صفحة ٣ من ١٢”. You can also give your name in Arabic. |
+
+He counts from the front, keeps all the pages, and looks for a clear space near the bottom of each one. Check crowded
+pages before printing. Links, form fields and existing marks stay in the PDF. He leaves locked and digitally signed
+PDFs alone. A stamp would break a digital signature. “Undo that” asks before moving the copy out of the way.
+Set `pdf_stamps: false` under `file_jobs` in `config.yaml` to switch stamps off. They also need `pdf_pages` turned on.
 
 ### Taking a PDF apart
 
@@ -1201,6 +1403,24 @@ On a Mac with Vorssaint (a menu bar tool) it is Vorssaint's own Keep Awake that 
 He can already open things, find files, lock it and work the screen with the mouse and keyboard. "Can you control my computer?" or "take control
 of my computer" says whether anything is still in the way. On a Mac that is macOS: under System Settings, Privacy and Security,
 Terminal has to be on under Accessibility and under Screen Recording. He opens the right page. Then quit Terminal and start him again.
+
+### What colour is this?
+
+Point at a colour on either screen and say **“What colour is this?”** Jarvis says a name like “dark teal”,
+shows a small patch with the exact values and copies the hex code, for example `#0F4C5C`.
+This replaces what's on your clipboard. He leaves the mouse where it is.
+
+- **“In RGB”** reads the three numbers, in this case 15, 76 and 92. The hex code stays on the clipboard.
+- **“A bit lighter”** mixes in one eighth white, updates the patch and copies the new hex code.
+  You can ask again. Both follow-ups use the last colour even if you've moved the mouse.
+
+Ask at the unlocked computer, away from screen sharing. Jarvis reads one spot in memory and discards the image
+immediately. The colour stays local, out of the log and model prompts. The patch and follow-up last up to a
+minute or until you change the subject. The clipboard keeps the code until you replace it.
+
+On a Mac, turn on Terminal in System Settings → Privacy & Security → Screen Recording, then restart Jarvis.
+To switch the picker off, set `enabled: false` under `what_colour` in `config.yaml`. It also respects the
+`screen_help` and `actions.screen` switches.
 
 ### Typing up your handwritten notes
 
@@ -1328,6 +1548,23 @@ Tell him once when your passport, a warranty or a school form runs out, and he s
   a month for a warranty, a voucher or medicine, and a week for a form. He says each once, not at night, in a game or while you share your screen, and it is in the [briefing](day.md#your-daily-briefing) too.
 - Subscriptions are in [parcels and subscriptions](day.md#parcels-and-subscriptions).
 - "Undo that" takes back any change. It is kept in `workspace/.jarvis_run_out.json`, and on both computers if they share a memory. Switch it off with `run_out: enabled: false`.
+
+### Keyboard shortcuts for the app in front
+
+Ask **“What are the shortcuts here?”** at your unlocked computer. Jarvis shows up to ten default shortcuts
+for the front app on a card and reads the first two aloud. He never presses a key. For one answer, ask
+**“How do I reopen a closed tab here?”** In Chrome that's Ctrl+Shift+T on Windows or Command+Shift+T on a Mac.
+You can also ask **“Show me the Windows shortcuts”** or **“Show me the Mac shortcuts”** for the system itself.
+
+The [checked lists](../jarvis/shortcut_lists.py) include the makers' pages and the date checked. Steam has three
+confirmed in-game keys. Notepad uses Microsoft's Windows text-editing shortcuts. App versions, keyboard
+layouts and custom bindings can change the defaults.
+
+For an app outside the list, including WhatsApp, or a missing action, Jarvis tells you when he looks it up.
+He asks ChatGPT or Claude to search the maker's documentation using the app name, platform and requested
+action. He leaves out the window title, file paths and screen contents. He keeps no search history for this
+feature. Set `look_up: false` under `app_shortcuts:` in `config.yaml` for local answers only, or `enabled: false`
+to turn it off.
 
 ### Drawing pictures
 
@@ -2063,7 +2300,7 @@ Only a search starts the computer's own text reader (Apple Vision on Mac). It re
 sends no picture to ChatGPT or Claude. A reader can mistake digits or find a different number, so check the picture.
 
 **What he leaves out.** Say “I'm sharing my screen” before starting a call or stream and “I'm done sharing” afterwards. Jarvis uses
-his sharing mode because he can't detect every app that broadcasts a screen. On Mac, “off the record” pauses screen rewind alone
+his sharing mode because he can't detect every app that broadcasts a screen. “Off the record” pauses screen rewind too,
 until “back on the record”. Pausing learning or tracking of open windows also pauses rewind. He skips games, idle time, his own
 window, terminals, password managers, Keychain, secure input, password fields, private windows and sign-in or payment pages.
 Add names, titles or parts of addresses to `rewind.leave_out` in `config.yaml`. One match on that monitor cancels the whole sample.

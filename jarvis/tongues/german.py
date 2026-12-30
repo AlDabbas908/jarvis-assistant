@@ -20,6 +20,7 @@ wetter regen regnet schnee kalt warm musik lied lieder lauter leiser lautstarke 
 haus arbeit schule unterricht hausaufgaben aufgabe prufung freund freundin vater mutter bruder schwester fenster wort frage problem hilfe deutsch englisch auf
 """
 PHRASES = {
+    "what went wrong": "Warum hat das nicht funktioniert?|Was ist schiefgegangen?|Was ist schief gegangen?",
     "yes": "ja|ja bitte|jawohl|klar|na klar|natürlich|genau|richtig|gerne|ja gerne|einverstanden|in Ordnung|passt|ok|okay|stimmt|ja klar|ja genau|sicher|jo",
     "yes, send it": "schick es ab|schick sie ab|schick ab|abschicken|ja abschicken|schick's ab|ja schick es ab|ja schick sie ab|ja schick ab|sende es|senden|ja senden|ja sende es|schicken Sie es ab|ja schicken Sie es ab|ja schick sie|ja schick es",
     "no, don't send it": "nicht senden|nicht abschicken|schick es nicht ab|schick sie nicht ab|nein nicht senden|nein nicht abschicken|nein schick es nicht ab|nein schick sie nicht ab|schicken Sie es nicht ab|nein schicken Sie es nicht ab",

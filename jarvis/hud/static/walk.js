@@ -16,7 +16,7 @@ const Walk = {
       `<figure><img src="data:image/jpeg;base64,${c.photo.jpeg}" alt="${esc(c.photo.what)}"><figcaption>${[c.photo.by, c.photo.site].filter(Boolean).map(esc).join(" · ")}</figcaption></figure>` : "";
     const current = c.timers.find(t => t.name === c.timer);
     const clock = t => `<span>${esc(t.name)} <strong data-due="${esc(t.due)}">${left(t.due)}</strong></span>`;
-    const offer = c.can_time === false ? "Timers unavailable" : "Say “start the timer”";
+    const offer = c.can_time === false ? "Timers unavailable. Use your phone clock." : "Say “start the timer”";
     const timer = current ? clock(current) : c.wait ? `<span>${esc(c.timer)} · ${esc(c.wait)}</span><span>${offer}</span>` : "";
     const others = c.timers.filter(t => t !== current).map(clock).join("");
     const list = `<p class="instruction">${esc(c.summary)}</p><ul>${c.needed.map(q => `<li>${esc(q)}</li>`).join("")}</ul>`;

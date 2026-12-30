@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from . import failures
 from .actions.runner import tidy
 from .background import Background
 from .clip_video import IDLE, NO_WINDOW
@@ -813,7 +814,7 @@ For each moment worth stopping at, pick the one frame that shows it best and say
         if self._wait_out(job, e):
             return
         with self._lock:
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or ("gone" if not Path(job["name"]).is_file() else "unreadable" if type(e) is ValueError else "other"))
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or ("gone" if not Path(job["name"]).is_file() else "unreadable" if type(e) is ValueError else failures.kind(e)))
             self._save()
 
     def _why(self, job: dict) -> str:
@@ -823,7 +824,7 @@ For each moment worth stopping at, pick the one frame that shows it best and say
         if why == "nothing":
             return f"I went through your {job['title']}, {self.user}, and saw nothing worth stopping at."
         told = {"limit": "the plan's limit was reached", "login": "I've been signed out", "timeout": "it took too long", "offline": "I couldn't get through", "gone": "the file isn't there any more",
-                "unreadable": "I can't read that video"}.get(why, "something went wrong on the way")
+                "unreadable": "I can't read that video"}.get(why, failures.reason(why))
         return f"I couldn't break down your {job['title']}, {self.user}: {told}." + ("" if why in ("gone", "unreadable") else " Say \"break down my last clip\" to try again.")
 
     def _subject(self, job: dict) -> str:

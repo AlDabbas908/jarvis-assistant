@@ -179,7 +179,8 @@ class Recheck:
             last.service, last.model = b.ask_page.answered.service, b.ask_page.answered.model
         if last.service:
             last.route = reply.decision.route
-            last.borrowed = bool(details.get("highlighted_chars") or b._about_others())
+            last.borrowed = bool(details.get("highlighted_chars") or b._about_others()
+                                 or kind == "ask_page" and hidden(reply.text) != reply.text)
 
     def _recent(self):
         b, last = self.b, self.last
@@ -265,6 +266,10 @@ class Recheck:
             return reply
         b, last = self.b, self.last
         question, first = b.history[-1]
+        # Page answers stay out of history. Only a fresh check of this very
+        # page can compare against the answer still available to say again.
+        if last.route == "ask_page" and not last.borrowed and b.ask_page and b.ask_page.said == b.history.last():
+            first = shown(b.ask_page.said)
         if last.borrowed or UNSEEN in question or UNSEEN in first or "«" in first or any(without_secrets(x) != x for x in (question, first)):
             return self._reply(text, PRIVATE)
         public = last.route not in ("vault", "ask_page") and not (_NOT_PUBLIC.search(question) or private(question) or private(first))

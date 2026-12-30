@@ -464,3 +464,16 @@ def test_shortcut_name_is_not_a_friend_even_without_a_phone(jarvis):
         assert brain._about_friends("Set up Send to Jarvis") is None
     finally:
         brain.phone = phone
+
+
+def test_share_cannot_finish_across_a_whole_guest_visit(phone, monkeypatch):
+    page = connected(phone)
+    k = key(phone, page)
+    phone.guest = SimpleNamespace(on=False, changed=1)
+
+    def after_visit(part):
+        phone.guest.changed = 3  # the owner has already returned while marking the file
+
+    monkeypatch.setattr("jarvis.friend_beam.from_the_internet", after_visit)
+    assert upload(phone, k)[0] == 409
+    assert not list(share.folder().iterdir())

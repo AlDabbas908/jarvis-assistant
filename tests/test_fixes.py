@@ -814,7 +814,7 @@ def test_passed_on_to_the_public_page(him, tmp_path):
     "copy_picture", "picture_reader", "video_captions", "caption_lines", "went_wrong", "recheck",
     "spreadsheet", "excel_com", "excel_table", "lab_results/__init__", "lab_results/readings", "lab_results/workbook",
     "recording_notes", "media_transcript", "teacher_comments", "word_comments",
-    "compare_documents", "document_pair", "document_diff", "photo_index",
+    "compare_documents", "document_pair", "document_diff", "compare_folders", "folder_pair", "folder_diff", "file_moves", "photo_index",
     "references/check", "references/lookup", "references/essay", "references/words",
     "mac/apple_apps", "mac/airdrop", "mac/notes_app", "mac/shortcuts",
 ])
@@ -842,6 +842,7 @@ def test_own_changes_cannot_rewrite_these_approval_or_delivery_paths(file):
 
 
 @pytest.mark.parametrize("module", [
+    "unreadable", "file_moves", "same_letter", "letter_list", "letter_template", "maker", "making/speaker_notes",
     "essay", "essay_word", "pdf_page_jobs", "table_from_picture", "keyboard_field", "wrong_keyboard",
     "clean_recording", "print_jobs", "print_queue", "printing", "offline_later", "recording", "recording_files",
     "mac/film", "mac/film_stream", "mac/film_frameworks", "mac/film_sign", "mac/silent_film", "mac/photos", "mac/presentations",
@@ -853,6 +854,7 @@ def test_joined_permissions_and_delivery_stay_out_of_own_changes(module):
 
 
 @pytest.mark.parametrize("module", [
+    "files", "making/sources", "presenting",
     "essay_layout", "pdf_pages", "table_reader", "table_layout", "table_values",
     "keyboard_layout", "print_pages", "clean_sound", "recording_levels",
 ])

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .. import model_answers
 from ..mac import IS_MAC
 from .pc import IS_WINDOWS, ActionError
 
@@ -141,7 +142,7 @@ OTHER = 0.12     # and how much of that may have changed
 CLOSE = (45, 14)  # the same for a later click of the same answer, when his own steps have changed things nearby
 OTHER_CLOSE = 0.3
 GLANCES = 2      # looks in a row that may be given up for that: on some pages something always moves
-MUDDLED = 3      # answers in a row that can't be read, or don't come, before he gives up
+MUDDLED = 2      # one fresh look after a lost answer, never repeat a step
 TINY = 60        # pixels: no more than a blinking cursor
 
 
@@ -407,6 +408,10 @@ class ScreenUser:
                 r = self._loop(goal, "" if granted == BORROW else granted, history, guide, tmp)
             over = r.kind != "ask"
             return r
+        except model_answers.OddAnswer:
+            if self._aside:
+                raise  # the owner of this separate monitor handles a failed job
+            return Result("stopped", model_answers.SORRY, history=history)
         except Stopped as e:
             return Result("stopped", str(e), history=history)
         except Strayed as e:
@@ -468,6 +473,7 @@ class ScreenUser:
                                      how=self._on.how if self._aside else "", nowhere=nowhere, monitors=1 if self._aside else getattr(self._on, "monitors", 1))
                 try:
                     reply = self._think(prompt, shot, deadline)
+                    model_answers.read(reply, {**STEP_SCHEMA, "required": ["status", "say", "actions"]})
                     status, say, steps = parse_step(reply)
                     note = noted(reply)
                     n, muddled = n + 1, 0
@@ -477,7 +483,10 @@ class ScreenUser:
                     if guide and guide.single:
                         raise Stopped("I couldn't verify this list item. I've stopped.") from None
                     n, muddled = n + 1, muddled + 1
-                    if muddled >= MUDDLED or getattr(e, "kind", "other") != "other":
+                    if isinstance(e, model_answers.QuestionInstead):
+                        if granted or muddled >= MUDDLED:
+                            raise ActionError(model_answers.SORRY) from None
+                    elif muddled >= MUDDLED or getattr(e, "kind", "other") != "other":
                         raise
                     print(f"  [screen] asking again: {e}")
                     self._sleep(self.settle)

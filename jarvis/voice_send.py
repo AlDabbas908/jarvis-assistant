@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-from . import chat_files, group_question, whatsapp_files
+from . import chat_files, group_question, slow_internet, whatsapp_files
 from .actions.pc import ActionError, WhichOne
 from .actions.runner import A_RECORDING, confirm_reply, plain
 from .conversation import hidden, unkept
@@ -77,7 +77,10 @@ class VoiceSender:
                     self._forget()
                     return None
                 self.runner.trace, self.runner.heard = [], text
-                return self.brain._answer_pending(text)
+                result = self.brain._answer_pending(text)
+                if self.data and not self.waiting():
+                    self._forget()  # a blocked answer also ends the review
+                return result
             self.runner.trace, self.runner.heard = [], text
             self.runner.moved_on()
             self._forget()
@@ -107,6 +110,7 @@ class VoiceSender:
         # trace or in its explanation to the planner.
         r = self.runner
         r._ask(hidden(question), self._cancel, about=ABOUT, sending=bool(leaving), leaving=leaving)
+        r.bind_message()
         p = r.pending
         p.answer, p.needs, p.refused = answer, not leaving, self._cancel
         p.whole = question
@@ -244,4 +248,4 @@ class VoiceSender:
                 return cleanup + " " + UNSURE
             if got in ("sent", "delivered", "read"):
                 return "WhatsApp shows your recording as sent."
-            return UNSURE
+            return slow_internet.unsure(self.runner, "the WhatsApp chat") or UNSURE

@@ -221,6 +221,8 @@ class Remote:
     # ---------- whether it may ----------
     def refuses(self) -> str:
         """Why nobody may use it at all just now, or ""."""
+        if getattr(getattr(self.phone, "guest", None), "on", False):
+            return "End guest mode first."
         if self.guard and self.guard.on:
             return f"I'm guarding this {COMPUTER}. Tell me to stop guarding first."
         if self.locked():
@@ -343,7 +345,7 @@ class Remote:
             return self._passkey(mark, mine, do, sent)
         except Exception as e:  # what a stranger sent, or no cryptography here
             print(f"[remote] a passkey wasn't taken: {e.__class__.__name__}: {e}")
-            return {"ok": False, "note": "That didn't work. Try again."}
+            return {"ok": False, "note": "I couldn't verify this phone. Unlock it and try again."}
 
     def picture(self, mark: str, mine: dict) -> dict:
         its = mine.get("remote") or {}

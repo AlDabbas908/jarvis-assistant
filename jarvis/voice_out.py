@@ -21,6 +21,7 @@ import threading
 import time
 import urllib.request
 from collections import deque
+from contextvars import copy_context
 from pathlib import Path
 
 import numpy as np
@@ -392,7 +393,8 @@ class StreamingSpeaker:
                     print(f"[voice] couldn't say a sentence: {e.__class__.__name__}")
             put(None)
 
-        threading.Thread(target=produce, daemon=True).start()
+        # Reading a stream publishes partial lines from this thread, for the same phone or quick box.
+        threading.Thread(target=copy_context().run, args=(produce,), daemon=True).start()
         self.speaking.set()
         left: list = []  # what is still to play of the sentence being played
         try:
@@ -818,7 +820,7 @@ def make_speaker(voice_cfg: dict, resolve_path) -> object:
                 except ValueError as e:
                     if not IS_MAC or "int8" not in model:
                         raise
-                    print(f"The small Kokoro voice doesn't work on this Mac ({e}). Using the full one.")  # it makes no sound on some
+                    print("The smaller voice doesn't work on this Mac. I'll use the full one. Check the voice settings.")  # it makes no sound on some
                     s = KokoroSpeaker(*how, "kokoro-v1.0.onnx", voices_dir, device)
                 print(f"Voice: Kokoro {s.voice} on {s.provider.replace('ExecutionProvider', '')}")
                 return s

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import online, working_on
+from . import model_answers
 from .codex_backend import NO_USE, NOT_WANTED, CodexError, Patience, couldnt_connect, find_codex, run_codex
 
 TextFn = Callable[[str], None]
@@ -336,8 +337,12 @@ class AppServer:
                 continue
             if msg is None:
                 raise ServerDown("Codex app server stopped mid-answer")
+            if not isinstance(msg, dict) or not isinstance(msg.get("params", {}), dict):
+                raise model_answers.OddAnswer()
             method, p = msg.get("method", ""), msg.get("params") or {}
             item = p.get("item") or {}
+            if not isinstance(method, str) or not isinstance(item, dict):
+                raise model_answers.OddAnswer()
             if method == "left":
                 self._interrupt(tid, turn_id)
                 raise CodexError(NOT_WANTED, "left")
@@ -354,11 +359,15 @@ class AppServer:
                 quiet_items.add(item.get("id", ""))
             elif method == "item/agentMessage/delta":
                 if p.get("itemId") not in quiet_items:
+                    if not isinstance(p.get("delta", ""), str):
+                        raise model_answers.OddAnswer()
                     streamed[p.get("itemId", "")] = streamed.get(p.get("itemId", ""), "") + p.get("delta", "")
                     if on_text:
                         on_text(p.get("delta", ""))
             elif method == "item/completed" and item.get("type") == "agentMessage":
                 if item.get("phase") != "commentary" and item.get("id") not in quiet_items:
+                    if not isinstance(item.get("text", ""), str):
+                        raise model_answers.OddAnswer()
                     answers.append(item.get("text") or streamed.get(item.get("id", ""), ""))
             elif method == "error" and p.get("willRetry"):
                 try:
@@ -370,10 +379,14 @@ class AppServer:
                 error = ((p.get("error") or {}).get("message")) or "unknown error"
             elif method == "turn/completed":
                 t = p.get("turn") or {}
+                if not isinstance(t, dict) or t.get("status") not in ("completed", "failed", "interrupted"):
+                    raise model_answers.OddAnswer()
                 status = t.get("status")
-                answer = (answers[-1] if answers else "".join(streamed.values())).strip()
-                if status == "completed" and (answer or drawing):
-                    return answer
+                answer = answers[-1] if answers else "".join(streamed.values())
+                if status == "completed":
+                    if not isinstance(answer, str) or not (answer.strip() or drawing):
+                        raise model_answers.OddAnswer()
+                    return answer.strip()
                 why = ((t.get("error") or {}).get("message")) or error or f"turn {status}, no answer"
                 e = CodexError(*_explain(why, model))
                 e.begun = patience.begun
@@ -518,7 +531,7 @@ class CodexServer:
                                    images)
                 self.failures = 0
                 self.last_path = "server"
-                return answer
+                return model_answers.answer(answer, output_schema)
             except ServerDown as e:
                 self._failed()
                 print(f"[codex] {e}; answering through codex exec instead.")
@@ -533,6 +546,7 @@ class CodexServer:
                                command=self.command, timeout=min(self.timeout, EXEC_SECONDS) if quick else self.timeout, output_schema=output_schema,
                                **({"service_tier": service_tier} if service_tier else {}),
                                **({"images": images} if images else {}))
+        model_answers.answer(answer, output_schema)
         if on_text:
             on_text(answer)
         return answer
@@ -578,13 +592,7 @@ class CodexServer:
         except ServerDown as e:
             self._failed()
             raise CodexError(f"Codex stopped during the search: {e}", "down") from e
-        try:
-            found = json.loads(said)
-        except ValueError:
-            found = None
-        if not isinstance(found, dict):
-            raise CodexError(f"{model} gave no answer.")
-        return _without_nulls(found)
+        return _without_nulls(model_answers.read(said, strict(schema)))
 
     def _ask(self, server, prompt, model, effort, sandbox, output_schema, service_tier, relay, sent,
              images=None) -> str:

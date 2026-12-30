@@ -18,6 +18,8 @@ from datetime import datetime
 from math import ceil
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from .background import Background
 from .codex_backend import CodexError
 from .focus import _SUBJECTS
@@ -446,6 +448,8 @@ class VaultMaker(Background):
         if job.get("marks") is None:
             vault.make(self.now().date())
             job["marks"] = []
+        if len(job["paths"]) == 1 and not job["marks"]:
+            file_io.ready(job["paths"][0])
         found, others = gather([p for p in job["paths"] if Path(p).exists()], self.folder, MOST_FILES)
         new, unopened = job["marks"], []  # fingerprints of the files this job has brought
         for src, name in found:
@@ -454,7 +458,8 @@ class VaultMaker(Background):
             try:
                 mark = vault.take(src, name)
             except OSError as e:
-                print(f"[vault] {src.name} couldn't be copied: {e}")
+                if file_io.reason(e):
+                    raise
                 unopened.append(src.name)
                 continue
             if vault.files[mark].get("why") in ("open", "no pdfs"):  # another go, now that it may be possible
@@ -509,6 +514,8 @@ class VaultMaker(Background):
         got, out = self.read(list(paths.values())), {}
         for m, path in paths.items():
             g = got.get(str(path)) or {"why": "damaged"}
+            if g.get("file_error") in file_io.MESSAGES:
+                raise file_io.Problem(g["file_error"])
             out[m] = pieces(g.get("parts", []))
             letters = sum(len(re.sub(r"\W", "", t)) for _, t in g.get("parts", []))
             if not out[m]:
@@ -688,7 +695,7 @@ There is a note on this already, below. Give only what the passages add to it: l
         with self._lock:
             if self._gone(job) or self._wait_out(job, e):
                 return
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or ("gone" if isinstance(e, FileNotFoundError) else "full" if getattr(e, "errno", 0) == 28 else "other"))
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=file_io.reason(e) or failures.kind(e))
             self._save()
 
     def about(self) -> str:
@@ -702,8 +709,10 @@ There is a note on this already, below. Give only what the passages add to it: l
         name = job["subject"]
         if job["state"] == "failed":
             if job.get("why") == "gone":
-                return f"Your {name} vault was moved or deleted while I was at it, {self.user}, so I've stopped."
-            why = {"limit": f"your {self.plan} plan has reached its limit", "login": "I've been signed out", "timeout": "it took too long", "full": "the disk is full"}.get(job.get("why"), "something went wrong on the way")
+                return "The vault or its source has moved or gone, so select it again."
+            if job.get("why") in file_io.MESSAGES:
+                return file_io.MESSAGES[job["why"]]
+            why = {"limit": f"your {self.plan} plan has reached its limit", "login": "I've been signed out", "timeout": "it took too long", "full": "the disk is full"}.get(job.get("why"), failures.reason(job.get("why")))
             so_far = f" I've written {job['done']} of {job['of']} topics, and they're kept." if job.get("done") else ""
             return f"I couldn't finish your {name} vault, {self.user}: {why}.{so_far} Say carry on with the {name} vault, and I'll go on from there."
         self._made = (name, self.clock() + 600)

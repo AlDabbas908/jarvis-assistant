@@ -86,6 +86,29 @@ is left on the timer?", "cancel all reminders". They are kept on the PC with no 
 came due while he was closed is mentioned the next time he starts. An alarm is repeated a few
 times until you say something.
 
+### Midnight, clock changes and flights
+
+“Wake me at 7” means 7 AM in the computer's time zone. Let the computer change zones when you land.
+“Remind me in two hours to stretch” counts 120 real minutes, including sleep. Timers and snoozes work the
+same way. A timed calendar appointment keeps its moment and appears at the local time. An all-day event
+or a passport expiry keeps its date.
+
+At 1 AM, “wake me at 7 tomorrow” means the coming morning. Jarvis says the date. From 5 AM, or if the
+requested time has already passed, he uses the next day. “Remind me on the 31st to pack” finds the next
+actual 31st. A monthly repeat on the 31st uses the last day of a shorter month, then returns to the 31st.
+
+If a clock change skips the requested time, Jarvis uses the first valid minute. If the hour repeats, an
+alarm rings once. After sleep he checks the latest repeat, so an old one cannot hide the one due now.
+He leaves very late alarms quiet and asks again before sending a missed message. Older saved waits
+without a time zone keep their original local reading.
+
+### When several things happen at once
+
+If a timer rings while Jarvis is answering, he finishes the line before speaking again.
+Your phone gets the answer to its own request. Answer a quick box question in the same
+box. A job that couldn't ask its question waits for another chance. If you said “yes”
+before Jarvis asked a different question, he won't use it for the new one.
+
 ### Walk me through it
 
 “Walk me through making pancakes”, “walk me through changing a bike tyre” or, with a recipe open in a browser,

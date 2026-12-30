@@ -80,12 +80,13 @@ def valid_id(token):
 
 class Answer:
     """A turn outlives any one HTTP connection. Readers have independent cursors."""
-    def __init__(self, token):
+    def __init__(self, token, *, private=False):
         self.token = token
         self.ready = threading.Condition()
         self.lines = deque()
         self.start = self.size = 0
         self.finished = None
+        self.private = private  # off the record: gone from here once we're back on it
 
     def record(self, lines):
         try:
@@ -101,7 +102,9 @@ class Answer:
                 self.ready.notify_all()
 
     def append(self, event):
+        said = event.get("said")
         with self.ready:
+            self.private |= bool(isinstance(said, dict) and said.get("private") or event.get("off_record"))
             n = self.start + len(self.lines) + 1
             row = json.dumps(dict(event, request=self.token, part=n)).encode() + b"\n"
             self.size += len(row)
@@ -150,6 +153,11 @@ class Outbox:
             self.checks = {k: v for k, v in self.checks.items() if k[0] in pages and v[0] > self.phone.clock()}
             if self.uploads or self.answers or self.checks:
                 self._schedule()
+
+    def forget(self, private=False):
+        """Answers kept for a page that lost its connection. private: only those from off the record."""
+        with self.phone._lock:
+            self.answers = {k: v for k, v in self.answers.items() if not v.private and (private or v.finished is None)}
 
     def _schedule(self):
         if not self._cleaning:
@@ -258,5 +266,6 @@ class Outbox:
                 return 503, {"error": "couldn't keep receipt"}
             if resume:
                 self.uploads.pop((mark, token), None)
-                self.answers[mark, token] = Answer(token)
+                record = getattr(self.phone, "record", None)
+                self.answers[mark, token] = Answer(token, private=bool(record and record.on))
                 self._schedule()

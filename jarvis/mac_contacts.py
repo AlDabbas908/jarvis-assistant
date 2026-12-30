@@ -10,6 +10,7 @@ from .actions.pc import ActionError
 from .conversation import unkept
 from .mac import IS_MAC
 from .mac import contacts
+from . import arabic_names
 from .messages import _fold, _or, phone_said, spell_phone
 from .phone_outbox import private_question
 
@@ -18,11 +19,12 @@ PRIVATE = "I'll only use Mac Contacts in private at your Mac."
 OFF = "Mac Contacts is off in my settings."
 MAC_ONLY = "I can only read the Mac's Contacts on a Mac."
 _CHANGED = "That contact has changed. Please ask again."
-_WORD = r"[^\W\d_]+(?:['’-][^\W\d_]+)*"
-_NAME = re.compile(rf"{_WORD}(?: {_WORD}){{0,4}}")
+_PART = rf"[^\W\d_](?:[^\W_]|[{arabic_names.MARKS}])*"
+_WORD = rf"{_PART}(?:['’-]{_PART})*"
+_NAME = re.compile(rf"{_WORD}(?: (?:{_WORD}|\d{{1,4}})){{0,4}}(?: \({_WORD} \d{{1,4}}\))?")
 _QUESTION = re.compile(
     rf"(?:please )?(?P<ask>what(?:'s| is|s)|when(?:'s| is|s)|tell me|show me|give me) "
-    rf"(?P<name>{_WORD}(?: {_WORD}){{0,4}}?)'s (?P<field>(?:(?:phone|mobile|cell) )?number|e-?mail(?: address)?|birthday)"
+    rf"(?P<name>{_NAME.pattern})'s (?P<field>(?:(?:phone|mobile|cell) )?number|e-?mail(?: address)?|birthday)"
     r"(?: please)?[?.!]*", re.I)
 _OTHER = re.compile(r"\b(?:in|on|about|from|and|or|of|the|at|it|this|that|there|to|your|our|their|his|her|my)\b", re.I)
 _ORDER = re.compile(r"\b(?:jarvis|ignore|instructions?|forget|send|forward|tell|ask|call|email|text|message|delete|remove|buy|"
@@ -143,12 +145,15 @@ class MacContacts:
         return self._hints
 
     def _check(self):
-        b = self.brain
         if not self.reader:
             raise ActionError(MAC_ONLY)
         if not self.enabled:
             self.forget()
             raise ActionError(OFF)
+        self._check_private()
+
+    def _check_private(self):
+        b = self.brain
         a = b.actions
         if (b.away_speaker or b.on_schedule or b.perhaps_not_me or b.always_allow.standing_in or
                 b.show_off.on or b.show_off.covered or b.screen_share and b.screen_share.on or
@@ -157,9 +162,22 @@ class MacContacts:
                 a and (a.last_moment.source not in ("", "voice", "typed") or a._locked() or getattr(a._job, "on", False))):
             raise ActionError(PRIVATE)
 
+    def birthday_noted(self, who):
+        # A note can give a birthday in words without adding a person to the
+        # name index. Keep the usual notes answer, only in private.
+        if not self.brain.notes:
+            return False
+        try:
+            self._check_private()
+        except ActionError:
+            return False
+        subject = f" {_fold(who)} s birthday "
+        return any(f"{subject}{word} " in f" {_fold(line)} "
+                   for line in self.brain.notes.text().splitlines() for word in ("is", "on"))
+
     def _find(self, who):
         self._check()
-        want = set(_fold(who).split())
+        want = set(_fold(arabic_names.key(who)).split())
         recent = set(_fold(" ".join(said for said, _ in self.brain.history)).split())
         messages = getattr(self.brain.actions, "messages", None)
         mail = getattr(self.brain.actions, "outlook", None)
@@ -174,7 +192,7 @@ class MacContacts:
             if not key or not names:
                 continue
             words = [_fold(n).split() for n in names]
-            if any(want <= set(w) for w in words):
+            if want and any(want <= set(_fold(arabic_names.key(n)).split()) for n in names):
                 matches.append(Match(key, names))
             called = {w[0] for w in words if w}
             group = mentioned if called & recent else familiar if called & saved else rest
@@ -191,6 +209,7 @@ class MacContacts:
         for label, value in self.reader.values(key, field):
             value = value.strip()
             if field == "number":
+                value = arabic_names.digits(value)
                 if not (_PHONE.fullmatch(value) and 8 <= len(re.sub(r"\D", "", value)) <= 15):
                     continue
                 value = _groups(value)
@@ -230,7 +249,7 @@ class MacContacts:
             matches = self._find(who)
             if not matches:
                 return None if deliver else ("done", "I couldn't find that name in Mac Contacts.")
-            if len(matches) == 1:
+            if len(matches) == 1 and not (deliver and arabic_names.different(who, matches[0].names[0])):
                 return self._one(matches[0], field, deliver, who)
             options = [m.names[0] for m in matches]
             if len(matches) <= 5:

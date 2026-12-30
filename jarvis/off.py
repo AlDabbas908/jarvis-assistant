@@ -44,7 +44,7 @@ class Off:
         try:
             server = _Server(("127.0.0.1", self.port), self._handler())
         except (OSError, OverflowError) as e:
-            print(f"The power button in his window won't work: {e}")
+            print("The power button won't work while the window is disconnected. Open Jarvis from his icon.")
             return False
         self.port = server.server_address[1]
         before = None

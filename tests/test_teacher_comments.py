@@ -547,3 +547,14 @@ def test_source_change_during_proposal(tmp_path):
     b.ask.without_tools = slow
     assert "changed" in say(b, START)
     assert not b.actions.awaiting() and File(path).comments[0].text == "Changed by hand"
+
+
+def test_an_earlier_yes_cannot_apply_a_suggested_revision(tmp_path):
+    from together import queued_answer
+
+    source = essay(tmp_path, "Shorten this")
+    b, model = reader(source, "Demand 0 is high.")
+    yes = queued_answer(b)
+    assert "tracked" in say(b, START)
+    yes()
+    assert list(tmp_path.iterdir()) == [source] and not b.teacher_comments.history

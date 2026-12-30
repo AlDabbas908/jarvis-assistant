@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import unreadable
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
 from .aloud_text import no_emoji
@@ -127,10 +128,17 @@ class Alerts:
     def _load(self):
         try:
             d = json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else {}
-            self.people = [{"name": str(p["name"]), "id": str(p.get("id", "")), "once": bool(p.get("once"))} for p in d.get("people", [])]
-            self.anyone, self.taught = bool(d.get("anyone")), int(d.get("taught", 0))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
-            print(f"(WhatsApp heads-ups: starting afresh, the file couldn't be read: {e.__class__.__name__})")
+            if type(d.get("anyone", False)) is not bool or not isinstance(d.get("people", []), list):
+                raise ValueError
+            people = []
+            for p in d.get("people", []):
+                if not isinstance(p["name"], str) or not isinstance(p.get("id", ""), str) or type(p.get("once", False)) is not bool:
+                    raise ValueError
+                people.append({"name": p["name"], "id": p.get("id", ""), "once": p.get("once", False)})
+            self.anyone, self.taught = d.get("anyone", False), int(d.get("taught", 0))
+            self.people = people
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True)
 
     def _save(self):
         if not self.path:

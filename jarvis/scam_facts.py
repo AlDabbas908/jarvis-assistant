@@ -18,11 +18,11 @@ import socket
 import unicodedata
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, parse_qsl, unquote, urlsplit
 
+from . import slow_internet
 from .orders import KNOWN, SENDS_FOR_SHOPS, _FREE
 
 PATIENCE = 6                 # seconds for each register
@@ -306,8 +306,7 @@ def _get(url: str, accept: str) -> dict | None:
     """JSON from one of the registers. None: there is no such name. OSError or ValueError: it couldn't be asked."""
     req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "Mozilla/5.0 (compatible; a personal assistant)"})
     try:
-        with urllib.request.urlopen(req, timeout=PATIENCE) as r:
-            return json.loads(r.read(400_000))
+        return json.loads(slow_internet.fetch(req, PATIENCE, 400_000))
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -344,7 +343,7 @@ class Registers:
         host = askable(host)
         if host in self._kept:
             return self._kept[host]
-        with ThreadPoolExecutor(3) as pool:
+        with slow_internet.ReadPool(3) as pool:
             safe, there, age = pool.submit(self._listed, host), pool.submit(self._exists, host), pool.submit(self._since, owned(host))
             it = Record(there.result(), safe.result(), age.result())
         if it.listed and it.exists is not True:
@@ -392,7 +391,8 @@ def leads_to(link: Link, opener=None) -> str:
     opener = opener or urllib.request.build_opener(_NoFollowing())
     u = urlsplit(link.url)
     try:
-        opener.open(urllib.request.Request(f"https://{link.ascii}{u.path}{'?' + u.query if u.query else ''}", method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; a personal assistant)"}), timeout=PATIENCE).close()
+        req = urllib.request.Request(f"https://{link.ascii}{u.path}{'?' + u.query if u.query else ''}", method="HEAD", headers={"User-Agent": "Mozilla/5.0 (compatible; a personal assistant)"})
+        slow_internet.lookup(lambda: opener.open(req, timeout=PATIENCE).close(), PATIENCE)
     except urllib.error.HTTPError as e:
         to = e.headers.get("Location") or ""
         return to if e.code in (301, 302, 303, 307, 308) and re.match(r"https?://", to, re.I) else ""

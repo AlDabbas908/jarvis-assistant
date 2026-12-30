@@ -265,10 +265,14 @@ class ScreenShare:
     def _raise_curtain(self, line: str = ""):
         stage = self._stage()
         if stage and self.on:
+            if getattr(getattr(self.brain, "guest", None), "on", False):
+                return self.brain.guest.curtain()
             stage.bus.share = self
             stage.sharing(line or CURTAIN, self.still())
 
     def stop(self) -> str:
+        if getattr(getattr(self.brain, "guest", None), "on", False):
+            return "I can't take down the curtain in guest mode."
         with self._lock:
             if not self.on:
                 return "I wasn't hiding anything."

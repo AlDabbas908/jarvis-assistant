@@ -529,7 +529,7 @@ class CleanSlate:
             raise ActionError("I'm still at it. Say stop first.")
         if how["moves"]:
             try:
-                said.append(_moved(self.brain, {"moves": how["moves"], "made": how["made"]}) or "Your files are back where they were.")
+                said.append(_moved(self.brain, how) or "Your files are back where they were.")
             except ActionError as e:
                 wrong.append(str(e))
         if how.get("lost"):

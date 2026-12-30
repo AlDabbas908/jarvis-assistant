@@ -2,7 +2,7 @@
 /* Little pieces of the hologram. The core's own clock moves the threads and brings a finished job home. */
 const Helpers = (() => {
   const box = $("helpers"), threads = box.querySelector("svg"), buttons = $("helper-buttons"), panel = $("helper-info"), self = document.querySelector(".self");
-  const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", reel: "Highlight reel", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", legion: "Legion", design: "Design", tool: "Tool", watch: "Watching" };
+  const kinds = { research: "Research", document: "Document", edit: "Media edit", skill: "Skill", plugin: "Plugin", lesson: "Lesson", replay: "Clip", reel: "Highlight reel", preview: "Preview", page: "Page", storage: "Storage", vault: "Vault", errand: "Job", legion: "Legion", design: "Design", tool: "Tool", watch: "Watching", hands: "Hands-free" };
   const states = { running: "Running", waiting: "Waiting", paused: "Paused", asking: "Needs you", failed: "Failed", done: "Done" };
   const nodes = new Map(), limit = 6, more = "more", called = (job) => job.mark ? "Mark " + job.mark : kinds[job.kind];
   let jobs = [], selected = "", confirming = false, sending = false, colour = "", light = null, named = 0;
@@ -56,7 +56,7 @@ const Helpers = (() => {
     }
     box.hidden = !jobs.length;
     $("core-spot").classList.toggle("with-helpers", !!jobs.length);
-    if (!jobs.length) return;
+    if (!jobs.length) { $("core-spot").style.marginBlock = ""; return; }
     shown.forEach((job, i) => {
       const { id, state, title } = job, fresh = !nodes.has(id), n = nodes.get(id) || make(id);
       if (fresh && job.mark && job.elapsed < 4 && (state === "running" || state === "waiting") && !calm()) n.launch = performance.now() + 170 * (job.mark - 1);  // not again when the page is loaded afresh
@@ -79,7 +79,7 @@ const Helpers = (() => {
     if (job.id === more) return "";
     if (job.mark) return called(job);
     const minutes = Math.floor((job.elapsed + (performance.now() - job.received) / 1000) / 60);
-    const how = job.listening ? "Listening" + (minutes ? ", " + minutes + " min" : "") : job.state !== "running" ? states[job.state] : job.steps && job.kind === "errand" ? "Step " + (job.detail.match(/Step (\d+ of \d+)/)?.[1] || job.steps + " of " + job.steps) : job.detail;
+    const how = job.kind === "hands" ? job.detail : job.listening ? "Listening" + (minutes ? ", " + minutes + " min" : "") : job.state !== "running" ? states[job.state] : job.steps && job.kind === "errand" ? "Step " + (job.detail.match(/Step (\d+ of \d+)/)?.[1] || job.steps + " of " + job.steps) : job.detail;
     return esc(job.title) + "<small>" + esc(how) + "</small>";
   }
 
@@ -91,10 +91,10 @@ const Helpers = (() => {
   /* A longer job has a page of its own. The others have the few lines beside their light. */
   async function choose(key) {
     const job = jobs.find((j) => j.id === key);
-    if (job?.kind !== "errand") return open(key);
+    if (job?.kind !== "errand" && job?.kind !== "hands") return open(key);
     if (DEMO) return demoThread(job);
     try { if ((await (await post("/api/thread", { id: key, do: "show" })).json()).ok) { if (selected) close(); return; } } catch { /* then the few lines */ }
-    if (jobs.some((j) => j.id === key)) open(key);
+    if (job.kind !== "hands" && jobs.some((j) => j.id === key)) open(key);
   }
   function anchor() { return nodes.get(selected) || nodes.get(more); }
   function open(key) {
@@ -176,7 +176,7 @@ const Helpers = (() => {
         let ok = DEMO;
         error.hidden = true;
         try { if (!DEMO) ok = (await (await post("/api/helpers", { id: job.id, open: i })).json()).ok; } catch { ok = false; }
-        if (!ok && b.isConnected) { error.hidden = false; error.textContent = "I couldn't open that file. It may have been moved or deleted."; }
+        if (!ok && b.isConnected) { error.hidden = false; error.textContent = "I couldn't open that file. Check it's still there."; }
       };
       all.append(b);
     });
@@ -212,7 +212,7 @@ const Helpers = (() => {
   /* What it is doing this moment, and its steps. */
   function steps(job) {
     if (!job.plan) return "";
-    const said = { todo: "To do", doing: "At it now", done: "Done", stuck: "Couldn't be done", waiting: "Waiting", skipped: "Skipped" };
+    const said = { todo: "To do", doing: "At it now", done: "Done", stuck: "Stopped. Check the steps.", waiting: "Waiting", skipped: "Skipped" };
     return (job.now.length ? '<h3>Just now</h3><ol class="lately">' + job.now.map((n) => "<li><time>" + esc(n.at) + '</time><span dir="auto">' + esc(n.what) + "</span></li>").join("") + "</ol>" : "") +
       '<h3>Steps</h3><ol class="parts">' + job.plan.map((p) => '<li class="' + esc(p.state) + '">' + svg(STEP_ICON[p.state === "stuck" ? "failed" : p.state] || STEP_ICON.todo) + '<span dir="auto">' + esc(p.what) + '<i class="unseen">. ' + (said[p.state] || "") + "</i></span></li>").join("") + "</ol>";
   }
@@ -242,6 +242,11 @@ const Helpers = (() => {
     const b = panel.querySelector("footer button"); if (b) b.disabled = false;
   }
 
+  // These buttons follow his light on a fixed layer. Tabbing back from a
+  // scrolled panel needs to bring the light back into view as well.
+  buttons.addEventListener("focusin", (e) => {
+    if (e.target.matches(":focus-visible")) $("core-spot").scrollIntoView({ block: "nearest" });
+  });
   addEventListener("pointerdown", (e) => { if (selected && !box.contains(e.target)) close(); }, true);
   addEventListener("keydown", (e) => {
     if (selected && e.key === "Escape" && $("leaving").hidden) {
@@ -284,13 +289,19 @@ const Helpers = (() => {
     const theme = core.host + hud.stage.colour + (core.own ? core.own.colour : "");
     if (colour !== theme) { colour = theme; light = miniature(); }
     const count = nodes.size, side = Math.min(self.clientWidth / 2, sky.up ? Math.max(1.36 * r, Math.min(340, innerWidth * .2)) + 14 : Infinity);
-    const d = Math.min(66, Math.max(44, .34 * r)), wide = Math.min(side - d / 2 - 5, r * 1.68);
-    const compact = side < 165 || r * 1.9 < (Math.ceil(count / 2) - 1) * (d + 42);
+    const d = Math.min(66, Math.max(44, .34 * r));
+    // On a short screen the buttons stop shrinking before his light does.
+    const wide = Math.min(side - d / 2 - 5, Math.max(r * 1.68, r * 1.27 + d / 2 + 4));
+    const room = Math.ceil(Math.ceil(count / 2) * (d + 4) / 2 - r);
+    $("core-spot").style.marginBlock = room > 0 ? room + "px" : "";
+    // Two lines of text also have to fit before the next light and his status.
+    const labelHeight = 42 * Easy.now.text_size / 100;
+    const compact = side < 165 || r * 1.38 < d + labelHeight || r * 1.9 < (Math.ceil(count / 2) - 1) * (d + labelHeight);
     box.classList.toggle("compact", compact); box.style.setProperty("--diameter", d + "px"); box.style.setProperty("--name", Math.round(Math.max(96, Math.min(172, 2 * (side - wide) - 8))) + "px");
     for (const n of nodes.values()) {
       const { job, slot, b, line } = n, right = slot % 2 === 0, rows = Math.floor((count + Number(right)) / 2);
       const u = rows === 1 ? -.35 : (Math.floor(slot / 2) / (rows - 1) - .5) * 2;
-      const h = rows === 2 ? .69 * r : Math.max(.94 * r, (rows - 1) * (d + (compact ? 4 : 42)) / 2);
+      const h = rows === 2 ? Math.max(.69 * r, d / 2 + 2) : Math.max(.94 * r, (rows - 1) * (d + (compact ? 4 : labelHeight)) / 2);
       const tx = x + (right ? 1 : -1) * (wide - Math.min(.27 * r, wide * .16) * u * u), ty = y + u * h;
       const ease = n.x == null || calm() ? 1 : 1 - Math.exp(-dt * 16);
       n.x = ease === 1 ? tx : n.x + (tx - n.x) * ease; n.y = ease === 1 ? ty : n.y + (ty - n.y) * ease; n.r = d / 2;

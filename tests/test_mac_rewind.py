@@ -320,7 +320,23 @@ def test_all_features_offers_and_confirms_through_the_runner(brain, mac):
     brain.instant("no")
     assert mac.r.hour.now()
     brain.instant("forget the last ten minutes")
-    assert "Forgotten" in brain.instant("yes").text and not mac.r.hour.now()
+    assert "forgotten that talk" in brain.instant("yes").text and not mac.r.hour.now()
+
+
+def test_the_pictures_go_even_when_nothing_was_said(brain, mac):
+    r = mac.start()
+    assert r.hour.now() and not brain.history
+    assert "of your screen" in brain.instant("forget the last ten minutes").text and r.hour.now()
+    brain.instant("yes")
+    assert not r.hour.now()
+
+
+def test_off_the_record_he_can_still_be_told_to_stop_keeping_the_screen(brain, mac):
+    r = mac.start()
+    brain.instant("off the record")
+    assert "paused" in brain.instant("show me my screen 10 minutes ago").text
+    assert "stopped" in brain.instant("stop keeping my screen").text
+    assert not r.on and not r.hour.now()
 
 
 def test_settings_explain_the_switch_and_reflect_denial(brain, mac):

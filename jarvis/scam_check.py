@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import failures
 from .actions.pc import ActionError
 from .personality import normalize
 from .research import OFFER_SECONDS, QUEUE, RECENT, _REFUSED, _YES, Research, _count, _same_page, follow
@@ -580,7 +581,7 @@ Today is {self.now().strftime('%d %B %Y').lstrip('0')}.{f' They are in {where}.'
         self._save()
         if job["state"] == "failed":
             why = {"limit": f"your {self._whose(job)} plan's limit was reached", "login": f"I've been signed out of {self._whose(job)}", "timeout": f"it took longer than {self.minutes} minutes", "too_much": "it was turning into far too much reading",
-                   "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), "something went wrong on the way")
+                   "closed": "I was closed before it was done", "missing": f"I can't find {self._whose(job)} on this computer"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't find out what others say about {job['topic']}, {self.user}: {why}. So I still can't vouch for it. Say try the scam check again for another go."
         self.card = self._as_card(job)
         return f"About {job['topic']}, {self.user}. {job['answer']}"

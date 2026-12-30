@@ -44,6 +44,18 @@ def _read(address: str) -> dict:
         return json.loads(r.read(5_000_000))
 
 
+def _program(home: Path) -> Path | None:
+    path = home / "bin" / ("codex.exe" if sys.platform == "win32" else "codex")
+    try:
+        if any(p.is_symlink() or p.is_junction() for p in (home, path.parent, path)):
+            return None
+        if path.is_file() and path.stat().st_size:
+            return path
+    except OSError:
+        pass
+    return None
+
+
 class OwnCodex:
     def __init__(self, folder: Path, read=_read, open_=urllib.request.urlopen):
         self.folder, self._get, self._open = Path(folder), read, open_
@@ -53,8 +65,7 @@ class OwnCodex:
 
     def there(self) -> str:
         """The program, or "" while there is none."""
-        name = "codex.exe" if sys.platform == "win32" else "codex"
-        found = [p for p in self.folder.glob(f"*/bin/{name}") if re.fullmatch(r"\d+(?:\.\d+)*", p.parent.parent.name)] if self.folder.is_dir() else []
+        found = [p for home in self.folder.glob("*") if re.fullmatch(r"\d+(?:\.\d+)*", home.name) and (p := _program(home))]
         return str(max(found, key=lambda p: [int(n) for n in p.parent.parent.name.split(".")])) if found else ""
 
     def fetch(self) -> str:
@@ -107,7 +118,7 @@ class OwnCodex:
                     m.name = re.sub(r"^package/", "", m.name)
                     if m.isfile() and m.name.startswith("vendor/") and not _LEAVE_OUT.search(m.name):
                         t.extract(m, Path(at) / "out", filter="data")
-            whole = next((p for p in (Path(at) / "out" / "vendor").iterdir() if (p / "bin").is_dir()), None)
+            whole = next((p for p in (Path(at) / "out" / "vendor").iterdir() if _program(p)), None)
             if whole is None:
                 raise NotFetched("What came wasn't it.")
             shutil.rmtree(home, ignore_errors=True)  # something is there without the program, as a virus scanner may leave it

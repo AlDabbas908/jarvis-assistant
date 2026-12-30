@@ -25,6 +25,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import file_io, model_answers
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply
 from .codex_backend import CodexError
@@ -90,7 +91,7 @@ Rules, as the page is shown in a sealed frame:
 - Never write that it is finished, live or available, and no caption about it being a preview: that is said beside it."""
 DRAWN = {"type": "object", "properties": {
     "said": {"type": "string", "description": "What the preview shows, in one short sentence to be said aloud, starting with a noun or 'It'"},
-    "page": {"type": "string", "description": "The whole HTML page"}},
+    "page": model_answers.HTML_PAGE},
     "required": ["said", "page"], "additionalProperties": False}
 
 # ---------- what was asked ----------
@@ -171,8 +172,13 @@ def _alike(a: str, b: str) -> float:
 def read_out(said: str, exact: dict, now: float) -> dict:
     """The reading in a model's answer, with everything in it checked and cut to size. exact is from read_copy.
     ValueError if there is no reading."""
-    start, end = said.find("{"), said.rfind("}")
-    raw = json.loads(said[start:end + 1]) if 0 <= start < end else None
+    if not isinstance(said, str):
+        raise ValueError("no reading in the answer")
+    fence = re.fullmatch(r"(?:Here it is:\s*)?```(?:json)?\s*(.*?)\s*```", said.strip(), re.S)
+    try:
+        raw = model_answers.read(fence[1] if fence else said, {})
+    except model_answers.OddAnswer:
+        raise ValueError("no reading in the answer") from None
     if not isinstance(raw, dict) or not (raw.get("now") or raw.get("threads")):
         raise ValueError("no reading in the answer")
     known, threads, seen = list(exact.get("threads") or ()), [], set()
@@ -651,14 +657,14 @@ class Room:
             answer = self.claude(DRAW.format(name=job["project"], about=shot.get("about", ""), look=f"How it looks: {shot['look']}" if shot.get("look") else _OWN_LOOK if
                                              job["project"].lower() == self.assistant.lower() else "", title=job["title"], what=job["what"], change=change),
                                  model=self.model, effort=self.effort, output_schema=DRAWN)
-            drawn = json.loads(answer)
+            drawn = model_answers.read(answer, DRAWN)
             page = clean_page(str(drawn["page"]))
             v = {**{k: job[k] for k in ("project", "title", "what", "key", "at")}, "said": _short(drawn["said"], 220)}
             with self._lock:
                 if job["state"] == "stopped":
                     return
                 self.folder.mkdir(parents=True, exist_ok=True)
-                (self.folder / f"{v['key']}.html").write_text(page, encoding="utf-8")
+                file_io.write(self.folder / f"{v['key']}.html", page, replace=True)
                 v["ended"] = self.now()
                 self.previews.append(v)
                 for old in self.previews[:-PREVIEWS]:

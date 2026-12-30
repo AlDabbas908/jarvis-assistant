@@ -23,9 +23,11 @@ from .actions.runner import _WHOLE, Action, confirm_reply, normalize, plain, qui
 from .actions.yes_no import half_heard
 from .busy_replies import automatic
 from .chats import LONGEST, _day, _dot, _quote
+from . import model_answers
 from .codex_backend import CodexError
 from .conversation import cut, fit, hidden, unkept, whole
-from .messages import _NTH, _SAYING, _or, _words, _worded, named, pick, pick_person
+from .messages import _SAYING, _or, _words, _worded, named, pick, pick_person, position, unclear_choice
+from .right_name import other_said
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
 
@@ -293,8 +295,7 @@ class Replies:
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
             got = self.ask(f"{self.runner.taste.about()}{prompt}", schema)
-            got = json.loads(got[got.index("{"):got.rindex("}") + 1])
-            return got if isinstance(got, dict) else None
+            return model_answers.read(got, schema)
         except (CodexError, ActionError, ValueError, TypeError) as e:  # TypeError: there is no model
             print(f"[replies] no answer: {e.__class__.__name__}")
             return None
@@ -475,6 +476,9 @@ class Replies:
                     self._settled(t)
                 return self._offer(done) if t.listed and not run.pending else done
             p.run, p.question, p.answer = go, hidden(said), lambda text: self._changed(t, p, text)
+            p.whole = said  # readback on the original device only, with the same unkept marks
+            if t.app == "whatsapp":
+                p.about = "A suggested WhatsApp reply, waiting for the user's approval."
             keep = p.keep
 
             def kept(at) -> str:
@@ -598,25 +602,41 @@ class Replies:
         if t.group:
             return "data", f"{said} I can't write to groups, so that one is yours to send."
         ask = "Which one?" if len(options) > 1 else "Shall I write that?"
-        self.runner._ask(ask, (lambda: self._use(t, options[0])) if len(options) == 1 else None, about=f"What to say back to {hidden(t.spoken_name)}. You gave the user {len(options)} replies to pick from.")
+        self.runner._ask(ask, (lambda: self._use(t, options, 0)) if len(options) == 1 else None, about=f"What to say back to {hidden(t.spoken_name)}. You gave the user {len(options)} replies to pick from.")
+        self.runner.bind_message()
         self.runner.pending.answer, self.runner.pending.needs = lambda text: self._picked(t, options, text), len(options) > 1
         return "ask", f"{said} {ask}"
 
-    def _use(self, t: Talk, option: str) -> str:
+    def _use(self, t: Talk, options: list[str], index: int) -> str:
+        option = options[index]
         if t.app == "email":
-            return self._again(t, option)
-        t.draft = option
-        return self._read_back(t)
+            said = self._again(t, option)
+        else:
+            t.draft = option
+            said = self._read_back(t)
+        p = self.runner.pending
+        if p and p.sending and not p.needs and len(options) > 1:
+            def change(text):
+                if not p.parked:
+                    if other_said(text) == "":
+                        return (lambda: self._use(t, options, 1 - index)) if len(options) == 2 else lambda: self._which(t, options)
+                    if position(text) is not None or unclear_choice(text) or _NUMBER.fullmatch(normalize(text)):
+                        return self._picked(t, options, text)
+                return self._changed(t, p, text)
+            p.answer = change
+        return said
 
     def _picked(self, t: Talk, options: list[str], said: str):
         """Which of them the user wants, or what to say instead. It is still read back before it goes."""
         s = re.sub(r"[^\w' ]+", " ", normalize(said.replace("’", "'")))
         s, kind = " ".join(s.split()), confirm_reply(said)
-        nth = next((n for w, n in _NTH.items() if re.search(rf"\b{w}\b", s)), None) if len(s.split()) <= 6 else None
+        nth = position(said)
         m = _NUMBER.fullmatch(s)
         i = nth if nth is not None else {"one": 0, "1": 0, "two": 1, "2": 1, "three": 2, "3": 2}[m[1]] if m else None
         if i is not None:
-            return (lambda: self._use(t, options[i])) if i < len(options) else lambda: self._which(t, options)
+            return (lambda: self._use(t, options, i % len(options))) if i < len(options) else lambda: self._which(t, options)
+        if unclear_choice(said):
+            return lambda: self._which(t, options)
         if kind == "no" or quick_actions(said):
             return None
         if kind == "yes":
@@ -626,11 +646,12 @@ class Replies:
         if _TELLS.fullmatch(plain(said)) or revises(said):
             return lambda: self._again(t, said)
         i = pick(said, options) if re.fullmatch(r"(?:(?:yes|send|use|the|that) )*the .+ one(?: please)?|(?:send|use) .+", s) else None
-        return None if i is None else lambda: self._use(t, options[i])
+        return None if i is None else lambda: self._use(t, options, i)
 
     def _which(self, t: Talk, options: list[str]) -> str:
         question = f"Which one? Say {_or(['one', 'two', 'three'][:len(options)])}."
         self.runner._ask(question, None, about=f"What to say back to {hidden(t.spoken_name)}. You asked which reply.")
+        self.runner.bind_message()
         self.runner.pending.answer, self.runner.pending.needs = lambda text: self._picked(t, options, text), True
         return question
 

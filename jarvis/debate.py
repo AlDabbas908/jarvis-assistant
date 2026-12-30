@@ -14,6 +14,7 @@ import re
 import time
 
 from .config import Route
+from .model_answers import OddAnswer
 from .personality import normalize
 
 ROUTE = "debate"
@@ -237,7 +238,10 @@ class Debate:
         return said
 
     def _weigh(self, ask) -> str:
-        d = _parse(ask(self._verdict_prompt(), self.judging, VERDICT_SCHEMA))
+        try:
+            d = _parse(ask(self._verdict_prompt(), self.judging, VERDICT_SCHEMA))
+        except OddAnswer:
+            return "Ask me who won again in a moment."
         points = [p for p in d.get("points") or [] if isinstance(p, dict) and str(p.get("point") or "").strip() and p.get("result") in HELD]
         said = " ".join(str(d.get("say") or "").split())
         if not said:

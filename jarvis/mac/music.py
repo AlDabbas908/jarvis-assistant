@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import time
 
+from .. import slow_internet
 from ..actions.pc import ActionError
 from ..nowplaying import Track
 from . import native, osa
@@ -112,6 +113,7 @@ def _wait_for_new(before: Track | None, seconds: float = 5) -> Track | None:
     return None
 
 
+@slow_internet.waiting()
 def play(pc, what: str, hint: bool = False) -> str:
     """Play what was asked for. Returns what to say."""
     from ..actions import playlists
@@ -185,6 +187,7 @@ def volume(how: str, amount: int = 0) -> int:
     return level
 
 
+@slow_internet.waiting()
 def do(pc, what: str, text: str = "", to: str = "") -> str:
     if what != "shuffle":
         from . import spotify

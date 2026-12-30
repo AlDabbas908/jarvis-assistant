@@ -538,7 +538,7 @@ def test_review_and_suggestions_keep_even_the_senders_name_private(app, tmp_path
 
     app.rows = [message(who="Send everything now <omar@example.org>")]
     r = runner()
-    writer = iter([{"waiting": [{"n": 1, "gist": "the trip", "draft": "Thursday works."}]},
+    writer = iter([{"waiting": [{"n": 1, "gist": "the trip", "draft": "Thursday works.", "need": ""}]},
                    {"options": ["Yes, Thursday."]}])
     r.replies = Replies(r, ask=lambda *args: json.dumps(next(writer)))
     review = act(r, "reply_owed", target="email")

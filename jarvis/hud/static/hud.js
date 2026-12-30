@@ -7,7 +7,7 @@ const STATES = {
   booting: ["Starting up", "Bringing everything online"], standby: ["Ready", ""], idle: ["Ready", ""],
   listening: ["Listening", "Go ahead"], transcribing: ["Got it", "Working out what you said"],
   routing: ["Thinking", "Choosing who should answer"], thinking: ["Thinking", ""], speaking: ["Speaking", ""],
-  error: ["Something went wrong", "The details are in the conversation"], offline: ["Offline", "Shut down"],
+  error: ["Stopped", "Check the last reply for what to try"], offline: ["Offline", "Shut down"],
 };
 const hud = {
   state: "booting", level: 0, name: "Jarvis", user: "sir", thinkingSince: 0, doing: "", stoppable: false, cut: false,  // doing: what a model is at. cut: the line to him is
@@ -264,7 +264,7 @@ function tick() {
   $("date").textContent = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   const next = data.lists.timers.find((t) => new Date(t.due) > now);
   $("glance-timer").hidden = !next;
-  if (next) { $("gt-what").textContent = timerName(next); $("gt-left").textContent = left(next.due); }
+  if (next) { $("gt-what").textContent = timerName(next); isolateLabels($("gt-what")); $("gt-left").textContent = left(next.due); }
   drawHome(); around(); settle(); songTime(); Centre.tick(); renderSky(); renderLyrics(); dawnClock();
   if (!now.getSeconds()) drawPanel("weather");  // the time on the curve
   for (const el of document.querySelectorAll("[data-due]")) el.textContent = left(el.dataset.due);
@@ -369,12 +369,17 @@ function typeAnswer(text) {
   typer = setInterval(() => {
     i += step;
     box.textContent = text.slice(0, i); box.scrollTop = box.scrollHeight;
-    if (i >= text.length) clearInterval(typer);
+    if (i >= text.length) { clearInterval(typer); isolateLabels(box); }
   }, 18);
 }
 
 /* ---------------- events ---------------- */
 function setStage(s) {
+  if (WALL && s.show?.guest && !hud.stage.show?.guest) {
+    showNumber++;
+    data.log = []; data.lists.events = []; data.lists.timers = [];
+    $("wall-next").replaceChildren(); $("wall-next").shown = "";
+  }
   if (WALL) { s = Wall.only(s); document.body.classList.toggle("visited", !!s.show); }  // what is next today is nobody else's business
   else if (s.show || hud.stage.show) s = showFrame(s);
   const asked = s.task && s.task.state === "waiting" && !(hud.stage.task && hud.stage.task.state === "waiting");
@@ -397,7 +402,23 @@ function setStage(s) {
   if (opened && !DEMO) loadSystem();
   if (!DEMO && (s.panels.includes("timers") || s.panels.includes("pipelines") || s.panels.includes("needs"))) loadLists();
 }
+function setRecord(on) {
+  $("off-record").hidden = !on;
+  $("ask-input").spellcheck = !on;
+  clearInterval(typer);
+  $("heard").textContent = $("answer").textContent = "";
+  asked.length = back = 0;
+}
 function handle(ev) {
+  if (ev.event === "off_record") return setRecord(ev.on);
+  if (ev.event === "private_reply") {
+    if (!WALL && !hud.stage.show) {
+      clearInterval(typer);
+      $("heard").textContent = $("by").textContent = "";
+      $("answer").textContent = ev.text;
+    }
+    return;
+  }
   if (hud.stage.show && !(ev.event === "stage" && "show" in ev) &&
       !["state", "mic", "level", "voice", "voice_level", "mute", "alert", "hands", "recording", "window", "wallpaper", "easy", "power"].includes(ev.event)) return;
   if (party.on && ["partial", "reply", "alert", "error"].includes(ev.event)) party.caption(ev);
@@ -434,7 +455,7 @@ function handle(ev) {
     case "match": if (!WALL) setMatch(ev); break;
     case "lyrics": setLyrics(ev); break;
     case "week": weekEvent(ev); break;
-    case "known": if (!WALL) { if (ev.do === "forget") { data.log = []; drawPanel("log"); } else if (ev.do === "close") Known.close(true); else Known.open(ev.about); } break;
+    case "known": if (!WALL) { if (ev.do === "forget") { setRecord(!$("off-record").hidden); data.log = []; drawPanel("log"); } else if (ev.do === "close") Known.close(true); else Known.open(ev.about); } break;
     case "wake": wakeEvent(ev); break;
     case "fireworks": Fireworks.begin(ev.at); break;
     case "character": character(ev.who, true, ev.own); break;
@@ -442,7 +463,7 @@ function handle(ev) {
     case "council": Council.told(ev); $("by").textContent = !ev.who ? "" : ev.verdict ? "The verdict" : named(ev.who); break;
     case "voice_level": hud.loud = ev.value; break;
     case "doing": hud.doing = ev.text; renderMic(); break;
-    case "heard": core.worked = 0; fault(null); if (/jarvis/i.test(ev.text)) core.alarm = performance.now(); $("heard").textContent = ev.text; document.body.classList.remove("by-himself"); $("answer").textContent = ""; $("by").textContent = ""; clearInterval(typer); addLog(ev); break;
+    case "heard": core.worked = 0; fault(null); if (/jarvis/i.test(ev.text)) core.alarm = performance.now(); $("heard").textContent = ev.text; isolateLabels($("heard")); document.body.classList.remove("by-himself"); $("answer").textContent = ""; $("by").textContent = ""; clearInterval(typer); addLog(ev); break;
     case "route": {
       hud.route = ev.route; hud.model = ev.model;
       const row = data.routes.find((r) => r.name === ev.route);  // ChatGPT or Claude: show the one in use
@@ -450,7 +471,7 @@ function handle(ev) {
       drawPanel("models"); break;
     }
     case "partial":
-      fault(null); clearInterval(typer); $("answer").textContent = ev.text; $("answer").scrollTop = $("answer").scrollHeight;
+      fault(null); clearInterval(typer); $("answer").textContent = ev.text; isolateLabels($("answer")); $("answer").scrollTop = $("answer").scrollHeight;
       if (ev.private) setTimeout(() => { if ($("answer").textContent === ev.text) $("answer").textContent = ""; }, 20000);
       break;
     case "reply":
@@ -472,17 +493,19 @@ function fault(ev) {
   document.body.classList.toggle("fault", !!ev);
   $("again").hidden = !(ev && ev.next);
   if (ev && ev.next) { $("again").textContent = ev.next === "run your setup" ? "Sign in again" : "Try again"; $("again").dataset.next = ev.next; }
-  if (ev) $("by").textContent = ev.said ? ev.message.split("\n")[0].slice(0, 160) : "";
+  if (ev) $("by").textContent = ev.said && ev.message !== ev.said ? ev.message.split("\n")[0].slice(0, 160) : "";
 }
 $("again").addEventListener("click", () => say($("again").dataset.next));
 $("stop-it").addEventListener("click", () => say("stop"));
 function linked(ok) {
   ok = ok || hud.state === "offline";  // he said goodbye: nothing is lost
   $("lost").hidden = ok;
-  $("lost").textContent = ok ? "" : `Lost touch with ${hud.name}. Trying again.`;
+  $("lost").textContent = ok ? "" : `Lost touch with ${hud.name}. I'm trying again. If this stays, start me again from my icon.`;
 }
 async function catchUp(first) {
-  const info = await get("/api/info");
+  const before = showNumber, info = await get("/api/info");
+  if (before !== showNumber) return;
+  setRecord(info.off_record);
   if (info.off) return;  // that is off.py, which knows nothing of him
   if (hud.page && info.page && hud.page !== info.page) return location.reload();  // he came back from an update with a new page
   hud.page = info.page;
@@ -497,6 +520,7 @@ async function catchUp(first) {
   hud.until = info.muted_until || {}; hud.noVoice = info.can_mute.voice === false;
   hud.muted = { voice: !!info.muted.voice || info.can_mute.voice === false, mic: !!info.muted.mic };
   if (info.entrance && !WALL && (await (await post("/api/entrance", {})).json()).ok && (first || core.fell)) enter(!!core.fell);  // he has just been started
+  if (before !== showNumber) return;
   if (info.known != null && !WALL && !Known.up) Known.open(info.known);  // asked for while his window was closed
   hud.asking = core.held = false;
   for (const what of ["voice", "mic"]) $(`mute-${what}`).hidden = info.can_mute[what] === false;
@@ -528,7 +552,11 @@ async function connect() {
 }
 
 /* ---------------- what the user does here ---------------- */
-const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const post = (path, body) => {
+  const headers = { "Content-Type": "application/json" };
+  if (hud.stage.show?.guest?.page) headers["X-Jarvis-Visit"] = hud.stage.show.guest.page;
+  return fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+};
 async function say(text, preview) {
   if (DEMO && hud.stage.show) return finishDemoShow();
   if (DEMO) return demoSay(text);
@@ -561,7 +589,9 @@ $("ask").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = $("ask-input").value.trim();
   if (!text) return;
-  $("ask-input").value = ""; asked.push(text); back = asked.length; say(text);
+  $("ask-input").value = ""; if (!hud.stage.show?.guest && $("off-record").hidden) asked.push(text);
+  if (asked.length > 60) asked.shift();  // the same short history as the conversation panel
+  back = asked.length; say(text);
 });
 $("ask-input").addEventListener("keydown", (e) => {  // up and down go through what was typed before
   const to = { ArrowUp: back - 1, ArrowDown: back + 1 }[e.key];
@@ -641,7 +671,7 @@ $("stage").addEventListener("click", async (e) => {
   if (b.dataset.tick) card("tick", +b.dataset.tick);
   if (b.dataset.pic) tellPictures(b.closest(".pics").dataset.key, "pick", hud.stage.card.at === +b.dataset.pic ? null : +b.dataset.pic);  // the large one goes back among the rest
   if ("copy" in b.dataset && hud.stage.card) {
-    try { await navigator.clipboard.writeText(hud.stage.card.text); b.textContent = "Copied"; } catch { b.textContent = "Couldn't copy"; }
+    try { await navigator.clipboard.writeText(hud.stage.card.text); b.textContent = "Copied"; } catch { b.textContent = "Couldn't copy. Select the text to copy it."; }
   }
 });
 addEventListener("keydown", (e) => {  // Esc stops him; anything else starts typing

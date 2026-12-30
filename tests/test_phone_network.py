@@ -218,3 +218,35 @@ def test_a_translated_question_and_an_old_page_can_still_be_answered(phone):
     ask(phone, "POST", "/api/outbox", old, **key)
     ask(phone, "POST", "/api/outbox", dict(old, id="e" * 32, waiting=True), **key)
     assert took == [True, False, True]
+
+
+def test_private_phone_reply_cannot_be_replayed_after_privacy_ends_mid_stream(phone):
+    from types import SimpleNamespace
+
+    connected(phone)
+    phone.record = SimpleNamespace(on=True, revision=0)
+    mark = phone.phones[0]["key"]
+    row = item(phone)
+    box = phone.outbox
+    assert box.accept(mark, row, 1000, resume=True) is None
+    live = box.answers[mark, row["id"]]
+    live.append({"said": {"private": True, "text": "moon violet"}})
+    phone.record.on = False
+    box.forget(private=True)
+    live.record([b'{"done":true}'])
+    assert any(b"moon violet" in line for line in live.read(0, lambda: True))
+    assert box.replay(mark, row["id"], 0) == (200, {"id": row["id"], "received": True, "expired": True})
+
+
+def test_private_reply_still_waiting_for_its_first_byte_is_not_replayable(phone):
+    from types import SimpleNamespace
+
+    connected(phone)
+    phone.record = SimpleNamespace(on=True, revision=0)
+    mark, row, box = phone.phones[0]["key"], item(phone), phone.outbox
+    assert box.accept(mark, row, 1000, resume=True) is None
+    live = box.answers[mark, row["id"]]
+    phone.record.on = False
+    box.forget(private=True)
+    live.record([b'{"said":{"private":true,"text":"moon violet"}}'])
+    assert box.replay(mark, row["id"], 0) == (200, {"id": row["id"], "received": True, "expired": True})

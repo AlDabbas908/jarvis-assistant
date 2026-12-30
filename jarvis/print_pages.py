@@ -31,11 +31,18 @@ def clean_page(text: str, title: str, out: Path):
     """Print only escaped text from the open tab or a text file. No active HTML, URLs, or new visit."""
     from .paper import make_pdf
 
+    def label(line):
+        # In an Arabic paragraph, keep a Latin label and its number together inside the brackets.
+        return re.sub(r"(?<=[(\[])([A-Za-z][A-Za-z .#_-]*\d+)(?=[)\]])",
+                      r'<bdi dir="ltr">\1</bdi>', html.escape(line))
+
     source = out.with_suffix(".html")
     source.write_text(
         '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
         '<style>@page{size:A4;margin:18mm}body{font:12pt/1.45 sans-serif;overflow-wrap:anywhere;white-space:pre-wrap;unicode-bidi:plaintext}'
-        'h1{font-size:17pt}</style><body dir="auto">' + (f"<h1>{html.escape(title)}</h1>" if title else "") + html.escape(text), encoding="utf-8")
+        'h1{font-size:17pt}div{unicode-bidi:plaintext}</style><body>'
+        + (f'<h1 dir="auto">{label(title)}</h1>' if title else "")
+        + f'<div dir="auto">{label(text)}</div>', encoding="utf-8")
     try:
         make_pdf(source, out)
     except Exception as e:

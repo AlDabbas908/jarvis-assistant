@@ -11,6 +11,7 @@ import re
 import threading
 from pathlib import Path
 
+from . import file_io, model_answers
 from .claude_backend import ClaudeError
 from .codex_backend import CodexError
 from .errand_hands import Hands
@@ -137,6 +138,7 @@ class OnChatGPT:
             if err.kind != "model" or model == LIGHT:
                 raise
             got = e.chatgpt.work(prompt, folder=Path(job["folder"]), model=LIGHT, effort=e.gpt_effort, timeout=60 * minutes, schema=with_leftover(schema), tools=hands.tools, use=use, on_start=on_start)
+        model_answers.checked(got, with_leftover(schema))
         if why := str(got.pop("needs_claude", "") or "").strip():
             raise NeedsClaude(re.sub(r"\s+", " ", why)[:200])
         return got
@@ -150,14 +152,22 @@ class OnChatGPT:
 
     def _make(self, job: dict, a: dict, on_start) -> str:
         """A document, slides or sheet, which ends up beside whatever else the skill makes."""
-        import shutil
-
         from .actions.pc import ActionError
+        from .closed_box import _free
         try:
             got = self.errands.brain.maker.make(str(a.get("request") or ""), kind=a.get("kind"), files=[str(Path(job["folder"]) / f) for f in a.get("files") or []], web=False, on_start=on_start)
         except CodexError as e:
             raise ActionError(f"It couldn't be made: {e}. Make it as plain text yourself.") from e
-        files = [str(shutil.copy2(f, job["folder"])) if Path(f).parent != Path(job["folder"]) else str(f) for f in got.get("files") or []]
+        folder, files = Path(job["folder"]), []
+        for source in map(Path, got.get("files") or []):
+            dest = source
+            if source.parent != folder:
+                dest = _free(folder / source.name)
+                try:
+                    file_io.copy(source, dest)
+                except OSError as e:
+                    raise ActionError(file_io.message(e)) from e
+            files.append(str(dest))
         return f"{got.get('say') or 'Made.'}\nFiles: {', '.join(files) or 'none'}" + (f"\nWhat the user still has to check, so tell them: {'; '.join(map(str, got['missing']))}" if got.get("missing") else "")
 
 

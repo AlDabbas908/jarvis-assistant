@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from . import version_fs as fs
 from .downloads_fs import Stamp, rename
 
@@ -87,7 +88,7 @@ def handover(folder):
         with closing(sqlite3.connect(index.as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("""SELECT i.path, c.at, c.hash FROM copies c JOIN items i ON i.id=c.item
                                  ORDER BY i.path, c.at DESC""").fetchall()
-        with (folder / "Finding a version.txt").open("x", encoding="utf-8") as guide:
+        with file_io.writing(folder / "Finding a version.txt", encoding="utf-8") as guide:
             guide.write("Find the name and date below. Copy the file in objects to a new folder and give the copy its original name, including the extension.\n")
             for name, at, fingerprint in rows:
                 guide.write(f"\n{Path(name).name}   {datetime.fromtimestamp(at):%Y-%m-%d %H:%M:%S}\n{name}\nobjects/{fingerprint}\n")

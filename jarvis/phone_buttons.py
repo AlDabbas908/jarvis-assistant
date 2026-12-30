@@ -7,6 +7,7 @@ import secrets
 from contextvars import ContextVar
 from textwrap import shorten
 
+from .request_words import after_preface
 from .actions.yes_no import HANDING_IN, confirm_reply
 from .conversation import unkept
 from .phone_outbox import valid_id
@@ -39,6 +40,7 @@ def request(text):
 class Buttons:
     def __init__(self, phone):
         self.phone = phone
+        self.deeds = None
         self.file = phone.file.with_name(".jarvis_phone_buttons.json")
         self.enabled = True
         self.items = []
@@ -59,7 +61,7 @@ class Buttons:
             pass
 
     def _page(self, mark):
-        return any(not p.get("button") and (not mark or p["key"] == mark) for p in self.phone.phones)
+        return not getattr(getattr(self.phone, "guest", None), "on", False) and any(not p.get("button") and (not mark or p["key"] == mark) for p in self.phone.phones)
 
     def _save(self, items, suggested=None):
         if suggested is None:
@@ -132,8 +134,15 @@ class Buttons:
             return "Unknown button change."
         if any(not r["label"] for r in rows) or len({r["label"].casefold() for r in rows}) != len(rows):
             return "Choose a different name, up to 32 characters."
-        self._save(rows)
+        self._changed(rows)
         self.last[mark] = row["id"]
+
+    def _changed(self, rows):
+        from .deed_changes import buttons_changed
+
+        before = self.items
+        self._save(rows)
+        buttons_changed(self.deeds, before, rows)
 
     def press(self, mark, token, text):
         """Verify the exact words on the page after outbox review. Never substitute other words."""
@@ -166,7 +175,8 @@ class Buttons:
                 return words
 
     def handle(self, brain, text):
-        words = text.strip(" .?!")
+        self.deeds = brain.deeds
+        words = after_preface(text).strip(" .?!")
         put, add, named = _PUT.fullmatch(words), _ADD.fullmatch(words), _NAMED.fullmatch(words)
         if not (put or add or named or _OFF.fullmatch(words)):
             return None
@@ -201,7 +211,8 @@ class Buttons:
                             or mark != getattr(brain.away_speaker, "page_mark", "") or not mark and brain.away_speaker):
                         return "Nothing removed. Ask again from the same place."
                     try:
-                        self.drop({row["id"]})
+                        self._changed([r for r in self.items if r["id"] != row["id"]])
+                        self.counts.clear()
                     except OSError:
                         return "I couldn't remove that button."
                     return "Removed that button from the phone and iPad."

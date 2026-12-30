@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+from . import failures
 from . import known_as
 from .discord_voice import RATE, DiscordError, Line, look_up
 from .own_name import NAME, calls, calls_last, fix_own_name, without_last
@@ -384,19 +385,19 @@ class DiscordCall:
                 threading.Thread(target=self._safely, args=(run, line), name=name, daemon=True).start()
         except Exception as e:
             print(f"[discord] couldn't begin ({e.__class__.__name__}).")
-            self.leave("broke", line)
+            self.leave("broke", line, failures.caught(e))
 
     def _safely(self, run, line):
         try:
             run(line)
         except Exception as e:  # its message may hold what was said
-            print(f"[discord] something went wrong in the call ({e.__class__.__name__}).")
-            self.leave("broke", line)
+            print(f"[discord] call stopped ({e.__class__.__name__}).")
+            self.leave("broke", line, failures.caught(e))
 
     def _here(self, line) -> bool:
         return self.on and self.line is line
 
-    def leave(self, why: str, line=None):
+    def leave(self, why: str, line=None, reason=""):
         """why: asked (here), sent off (by someone in the call), gone (the user went), lost, silent (he couldn't tell them), broke, closing."""
         with self._lock:
             if line is not None and line is not self.line or not (self.on or self.joining):
@@ -417,8 +418,8 @@ class DiscordCall:
                 goes = threading.Thread(target=line.close, name="discord leaving", daemon=True)
                 goes.start()
                 self._ending.append(goes)
-        say = {"sent off": f"Someone in your Discord call asked me to leave, {self.user}, so I did.", "lost": f"I lost the connection to your Discord call, {self.user}.",
-               "silent": f"I couldn't tell the others in the call that I'm listening, {self.user}, so I left it.", "broke": f"Something went wrong in your Discord call, {self.user}, so I left it."}.get(why)
+        say = {"sent off": f"Someone in your Discord call asked me to leave, {self.user}, so I did.", "lost": f"I lost the connection to your Discord call, {self.user}. Check Discord before inviting me back.",
+               "silent": f"I couldn't tell the others in the call that I'm listening, {self.user}, so I left it. Check my permission to speak.", "broke": f"I left the Discord call, {self.user}. {reason or failures.UNKNOWN}"}.get(why)
         if say:
             self.tell(say)
 

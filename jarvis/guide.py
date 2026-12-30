@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from .personality import normalize
 
 TOPICS = {  # key: (heading, how he says it, what the user might call it)
@@ -69,6 +70,9 @@ FEATURES = (
       ("local:check_references",), "Open, select or name a Word, PDF or text document. Then “show the reference check”, “save the reference check” or “fix my references”.", ("check_references",), "check_references", r"checking (?:my )?(?:references|quotes|sources)|reference checks?"),
     F("essay", "school", "set out a Word essay without changing its words", ("Set this out properly", "Put in a contents page", "Give it page numbers", "Set out my physics IA"),
       ("local:essay",), "I make a copy and remember school rules like “Times 12, double spaced”. In Word for Windows, say “in place” for one undo step.", ("actions", "essay"), "essay", r"essay layout|formatting (?:in )?word|contents pages?|page numbers"),
+    F("timeline", "school", "make a timeline from the dates in a document", ("Make a timeline of this", "Make a timeline of this PDF and a slide", "Turn the highlighted text into a timeline"),
+      ("local:timeline",), "Open or select one document. I save a picture and a table with each date and where I found it. Ask for a slide to get a PowerPoint copy too.",
+      ("file_jobs", "timeline"), "timeline", r"time ?lines?|dates in a document"),
     F("word_count", "school", "count your words", ("How many words is this?", "What's the word count of my physics IA?", "Am I over the word limit?"),
       ("local:word_count", "tool:own_job"), "What's highlighted, else the document in front, with the IB's limit where I know it.", ("word_count",), names=r"word ?counts?|counting(?: my)? words|word limits?"),
     F("ia", "school", "keep track of your IAs", ("How are my IAs going?", "What's next for my physics IA?", "Let's work on my economics IA"),
@@ -77,6 +81,9 @@ FEATURES = (
     F("ia_plan", "school", "plan your IAs and TOK essay back from their deadlines", ("What are my IA steps this week?", "Plan my physics IA", "I've done this week's physics step", "My maths IA is due on 5 March"),
       ("local:ia/plan", "local:ia/step", "local:ia/due on", "route:ia/plan", "tool:ia/plan", "tool:ia/step"), "A small step a week. Miss one and I spread the rest again. Where there's no date, I ask.", ("ias",), "ia", r"ia (?:plans?|steps?)|weekly steps",
       ("local:ia", "route:ia")),
+    F("word_list", "school", "make a word list from a chapter", ("Make a word list from this", "Make a word list from this page in Arabic too", "Give me fifteen key terms from the highlighted text as flashcards"),
+      ("route:word_list", "local:word_list"), "A Word table of key terms with short meanings and page numbers where available. I mark meanings added from outside the text.",
+      ("word_list",), "word_list", r"word ?lists?|glossar(?:y|ies)|vocabulary lists?|key terms?", ("local:flashcards", "local:quiz")),
     F("flashcards", "school", "make and review flashcards", ("Make flashcards from my biology notes", "Review my flashcards", "Put them in Anki"), ("route:flashcards", "local:flashcards"),
       "Use a note, file, highlighted text or web page. Flip by voice or click, then say “right” or “wrong”. Missed cards come back on later days.",
       ("flashcards",), "quiz", r"flash ?cards?|anki", ("local:quiz", "route:vault")),
@@ -97,6 +104,9 @@ FEATURES = (
     F("debate", "school", "argue the other side with you", ("Argue with me about whether zoos should exist", "Homework should be banned, prove me wrong", "Play devil's advocate on my view that art needs an audience"),
       ("local:debate", "route:debate"), "Short and quick, for TOK and English. Say “who won?” and I judge which of your arguments held up.", ("debate",), "debate",
       r"debat(?:es?|ing)|argu(?:e|ing|ments?)|tok|theory of knowledge|devil's advocate", ("local:quiz", "route:quiz")),
+    F("teleprompter", "school", "scroll your speech in large type as you speak", ("Scroll my speech", "Scroll my speech from my clipboard", "Scroll my speech from the speaker notes", "Start the teleprompter"),
+      ("local:teleprompter",), "Open or select a saved file. I follow your voice, including Arabic. Say “pause”, “resume”, “faster”, “slower”, “back a bit”, “bigger” or “stop”. If the words are in the speech, use the keys shown.",
+      ("live_show.prompter.enabled", "actions"), "teleprompter", r"teleprompters?|scroll(?:ing)? (?:a |my |the )?(?:speech|script)"),
     F("live_show", "school", "run PowerPoint or Keynote slides while you present", ("Present with me", "Present with me for ten minutes", "Get ready to present", "Start the show from the current slide", "Present with me from the first slide"),
       ("local:live_show",), "PowerPoint on Windows or Mac, Keynote on Mac. During the show say “Jarvis, next” for a build, “next slide”, “go back two”, “go to slide twelve”, “go to the slide about elasticity”, “black screen”, “white screen”, “how long have I got?” or “end the show”.",
       ("live_show.enabled", "actions", "screen_share"), "live_show", r"live presentations?|present with me|slide shows?|keynote"),
@@ -115,6 +125,10 @@ FEATURES = (
     F("make_vault", "school", "build you a vault of notes from your own files", ("Build me a vault for biology", "Turn my chemistry folder into a vault", "How's my vault coming along?"),
       ("local:make_vault", "tool:make_vault"), "Word, PowerPoint, PDF and text. Every point says which file it came from. Later, “add this folder to my biology vault”.", ("vault_maker",), "vaults",
       r"(?:building|making) (?:a )?(?:vaults?|notes)|my files", ("local:vault", "route:vault", "tool:open_file", "local:file")),
+    F("speaker_notes", "school", "write what to say on each PowerPoint slide in your own words",
+      ("Write my speaker notes", "Write my speaker notes for a five minute talk", "Write new speaker notes for these slides", "Write my speaker notes from my rehearsal"),
+      ("local:make_file/speaker notes",), "Open or select a saved PowerPoint. I put the notes in a copy beside it, keep yours unless you ask for new ones and tell you how long the talk comes to.",
+      ("maker.speaker_notes",), "making", r"speaker(?:'s|s')? notes|notes for (?:my |a )?(?:slides|presentation|talk)"),
     F("translate_document", "school", "translate a document", ("Translate this document into Arabic", "Translate these slides into French", "Translate this PDF into English"),
       ("local:make_file/translate",), "Open or select one saved file first. I put a new copy beside it and tell you what changed in the layout.", ("maker",), "making",
       r"(?:translate|translating|translation of) (?:a |my |this )?(?:documents?|files?|slides|pdfs?|presentations?)"),
@@ -124,6 +138,12 @@ FEATURES = (
     F("table_from_picture", "school", "put a table from a photo, PDF or your screen into Excel", ("Put this table in Excel", "Make this table a spreadsheet", "Save the table on my screen as CSV"),
       ("local:table_from_picture",), "Select the file or show me the table. I read it here, mark uncertain cells in yellow in Excel and check the totals. For Windows Excel say “at the active cell”.",
       ("picture_tables",), "table_from_picture", r"tables? (?:from|in) (?:pictures?|photos?|pdfs?)"),
+    F("join_tables", "school", "put spreadsheets together by matching their headings", ("Put these spreadsheets together", "Combine these Excel files", "Join these tables"),
+      ("local:join_tables",), "Select 2 to 50 saved files in one folder. I ask about uncertain headings together, leave out totals and empty rows and add the source of each row in a new workbook.",
+      ("file_jobs", "join_tables"), "join_tables", r"(?:joining|combining|merging) (?:spreadsheets|tables|excel files)"),
+    F("clean_table", "school", "preview and clean a copy of a table", ("Clean up this table", "Tidy up this spreadsheet", "Clean this table up in Excel"),
+      ("local:clean_table",), "Select one saved file or a cell in a saved Excel table. I ask about unclear dates, show counts and examples, and wait for yes. I keep near matches for review. Say “undo that” to move the copy aside.",
+      ("file_jobs", "clean_table"), "clean_table", r"(?:cleaning|tidying)(?: up)? (?:tables|spreadsheets)"),
     F("spreadsheet", "school", "answer questions and change a table open in Excel", ("Which month did I spend most in Excel?", "Add a column with the average in Excel", "Make a chart of this in Excel", "Sort this by price in Excel", "How many rows are there in Excel?",
        "Make the header bold in Excel", "How much is that in total in Excel?"),
       ("route:spreadsheet", "local:spreadsheet"), "Select a cell in desktop Excel on Windows or Mac. On Mac, open a saved local workbook first. I leave totals in place, ask before editing and keep a copy for “undo that”. I never save.", ("actions", "spreadsheet"), names=r"open (?:excel|spreadsheet)|excel tables?"),
@@ -253,6 +273,10 @@ FEATURES = (
     F("ask_group", "messages", "ask up to ten people separately on WhatsApp and count their answers", ("Ask Mum and Dad: pizza or burgers?", "Ask Mum and Dad who can come on Friday"),
       ("local:ask_group",), "I read every name and the exact question before you say yes. Ask “What did they say?” or “Stop asking”. I wait up to a day. Reminders need a separate yes.",
       ("actions.group_questions",), "ask_group", r"ask(?:ing)? (?:the group|several people)|group (?:questions|answers)"),
+    F("hands_free", "messages", "let someone you pick give me jobs over WhatsApp", ("Hands-free for Dad", "Who is on hands-free?", "Stop hands-free"),
+      ("tool:hands_free", "local:hands_free"), "They call me by name in your chat, and I answer, look things up and work on files they send. I read the whole chat, and join in when I can help. I may write to them first too. Anything of yours waits for your yes, each time. "
+      "I read you the first message and ask before it starts. You can read all of it, pause it or stop it whenever you like.",
+      ("actions.hands_free",), "hands_free", r"hands[- ]?free|(?:taking|take) (?:orders|jobs|requests) from (?:people|friends|someone|others)|(?:friends|people|others) (?:talking to|ordering|using) you", ("tool:busy_replies", "tool:message", "tool:get_answer")),
     F("busy_replies", "messages", "answer people you pick while you're busy", ("Answer Dad for me when I'm gaming", "Who do you answer for me?", "Stop answering Dad for me"),
       ("tool:busy_replies", "local:busy_replies"), "On WhatsApp, once each time: that you're in a game, studying or busy, and that it's me. I read you the words and ask first. Then “I'll be back around 8” or “I'm busy until 8” tells them when. You hear who wrote afterwards.",
       ("actions.busy",), "busy_replies", r"(?:busy|automatic|auto|away) (?:repl(?:y|ies)|messages?)|answering (?:for me|(?:people|friends) (?:for me|while i'm busy))", ("tool:whatsapp_alerts", "tool:message", "local:gaming")),
@@ -313,6 +337,11 @@ FEATURES = (
       ("actions.outlook",), "", r"free time", ("tool:calendar", "tool:calendar_find")),
     F("reminders", "day", "set timers, alarms and reminders", ("Remind me to call mum at six", "Set a pasta timer for 8 minutes", "Wake me up at 7"),
       ("local:reminder", "tool:reminder", "tool:reminder_change"), "I have to be running to speak up.", ("reminders",), "", r"timers?|alarms?|reminders?"),
+    F("clock_travel", "day", "keep alarms and waits on time as you travel",
+      ("Wake me at 7 tomorrow", "Remind me in two hours to stretch", "Remind me on the 31st to pack"),
+      ("local:reminder/wake me at 7 tomorrow", "local:reminder/in two hours", "local:reminder/on the 31st"),
+      "I use the computer's local clock for 7 AM. Two hours is always 120 minutes. Before 5 AM I say the date I mean by tomorrow.",
+      ("reminders",), names=r"clock changes|alarms abroad"),
     F("walk", "day", "walk you through cooking or a repair", ("Walk me through making pancakes", "Walk me through changing a bike tyre", "Walk me through this recipe"),
       ("local:walk",), "Say ready, then next, back or repeat. I offer timers and keep your place for the day.", ("walk", "services.web"), "walk",
       r"walkthroughs?|cooking|recipes?|repairs?", ("local:reminder",)),
@@ -376,6 +405,10 @@ FEATURES = (
     F("orders", "day", "keep an eye on your parcels and subscriptions", ("Where's my parcel?", "What subscriptions do I have?", "When does my Spotify subscription renew?", "How much do I spend on subscriptions?"),
       ("local:orders", "tool:orders"), "From the order emails in the mailbox you pick, which I only read. I speak up before one arrives or renews, and leave out what looks like a scam.", ("orders",), "orders",
       r"parcels?|packages?|deliver(?:y|ies)|orders|subscriptions?|renewals", ("tool:use_plugin", "tool:email_unread")),
+    F("off_record", "day", "go off the record or forget a recent exchange",
+      ("Off the record", "Back on the record", "Don't remember this", "Forget what I just said", "Forget the last ten minutes"), ("local:off_record",),
+      "Private for up to an hour or until I restart. Timers and reminders still work. I ask before forgetting past talks. The model still gets questions I ask it.",
+      ("record",), "off_record", r"off the record|back on the record|forget (?:a |our )?conversation"),
     F("diary", "day", "keep your diary, and tell you what you were up to", ("What was I up to this time last year?", "Read me yesterday's diary", "What did I do on 3 March?"), ("local:diary",),
       "I write a few lines each night. “Dear diary, we won the final” puts in your own words, “what does my diary say about padel?” looks through it, “leave today out of my diary” and “stop keeping my diary” do that.", ("diary",), "diary",
       r"(?:my |a )?(?:diary|journal)", ("local:week", "local:past", "local:my_day")),
@@ -386,11 +419,21 @@ FEATURES = (
       ("tool:open", "tool:open_url", "tool:search_web", "tool:switch_to", "tool:close_app", "tool:close_window"), "Apps, folders, settings and websites, even programs that aren't in the Start menu. If I can't find one, say “it's an app” and I look again everywhere. After I give directions, say “do step one for me” to ask for that step alone.", ("actions",)),
     F("files", "pc", "find your files", ("Find the chemistry PDF I downloaded yesterday", "Open my latest English essay"), ("local:file", "tool:open_file", "local:word_count"),
       "By name, type, date or folder.", ("files",), "files", r"files?|folders?"),
+    F("arabic_names", "pc", "find Arabic and mixed-language names", ("Open تقرير الفيزياء.pdf", "Which file mentions الفيزياء?"),
+      ("local:file/تقرير", "tool:open_file/تقرير", "local:ask_my_files/الفيزياء"),
+      "Try a name with or without vowel marks, or use either set of digits. I check a different spelling with you before sending on WhatsApp.",
+      ("files",), "files", r"arabic (?:names|files|filenames|documents)"),
     F("ask_my_files", "pc", "answer questions from your documents", ("What does the rental contract say about pets?", "Which file mentions the dryer's warranty?"),
       ("local:ask_my_files",), "I ask before reading them. The index stays here. Say “open it” to see the file.", ("files",), "files", r"(?:asking about|searching inside) (?:my )?(?:files|documents)"),
     F("compare_documents", "pc", "compare two saved documents side by side", ("Compare contract A and contract B", "What changed between these two?", "Compare my draft with the one the teacher sent back"),
       ("local:compare_documents",), "Select, open or name two Word, PDF or text files. Then say “read me the next one”, “only the numbers” or “save that as a Word file”.",
       ("files", "actions", "compare_documents.enabled"), "compare_documents", r"compar(?:e|ing) (?:two )?(?:documents|files|drafts|contracts)|document comparison"),
+    F("same_letter", "pc", "make a Word letter for each row of a list", ("Make this letter for everyone in the list", "Make this letter for each row in the spreadsheet as PDFs", "Mail merge these two files"),
+      ("local:same_letter",), "Select a .docx letter and an Excel or CSV list together. I show the first copy and flag missing values and repeated rows before saving. Nothing is sent.",
+      ("file_jobs", "same_letter.enabled", "stage", "actions"), "same_letter", r"mail merge|personalised letters|the same letter"),
+    F("compare_folders", "pc", "compare two folders and show which files are missing or newer", ("Compare these two folders", "What's missing from the USB stick?", "Compare my Physics folder with the USB stick called Cedar"),
+      ("local:compare_folders",), "Open two folder windows or name the folders. Say “copy the missing ones” or “copy the newer ones” for a plan. I ask before copying and keep both versions.",
+      ("files", "actions", "file_jobs", "compare_folders.enabled"), "compare_folders", r"compar(?:e|ing) (?:two )?folders|folder comparison|missing files"),
     F("versions", "pc", "keep and bring back older versions of your files", ("Keep versions of my essay", "How did my IA look yesterday?", "What are you keeping versions of?"),
       ("local:versions",), "I open a read-only copy. Say “bring it back” to restore it. I ask first and keep the current file for undo.",
       ("files", "actions", "versions.enabled"), "versions", r"(?:older |old |file )?versions|file history|restoring files"),
@@ -435,6 +478,10 @@ FEATURES = (
       ("local:apple_notes",), "I read the title back before adding. Undo works while the note is unchanged.", ("apple_apps",), "mac_apple_apps", r"(?:my )?apple notes"),
     F("airdrop", "pc", "open AirDrop on your Mac with one file", ("AirDrop this to my phone",),
       ("local:airdrop",), "Select a file in Finder. I check with you first and you pick the device.", ("apple_apps",), "mac_apple_apps", r"air ?drop"),
+    F("double_files", "pc", "find exact copies of files even under different names",
+      ("What do I have twice?", "Find duplicate files in this folder", "Find exact copies in Downloads and Documents"), ("local:double_files",),
+      "I compare whole files locally. Tick the copies to move and say “review selected files”. I ask before using the bin, leave at least one of each and can undo it.",
+      ("double_files.enabled", "actions", "files", "stage"), "double_files", r"(?:double|duplicate|identical) files|exact copies|what do i have twice"),
     F("downloads", "pc", "tidy your Downloads", ("Clean up my Downloads", "Organise my Downloads folder"), ("local:downloads",),
       "I show the plan first. A yes moves files. I ask separately about doubles and large old files. Say “undo that” to put them back.",
       ("files", "actions"), "files", r"(?:my )?downloads(?: folder)?", ("local:file",)),
@@ -473,6 +520,8 @@ FEATURES = (
     F("shown", "pc", "learn a job by watching you do it once", ("Watch me submit my CAS reflection", "What have I shown you?"), ("local:shown", "tool:shown_task"),
       "Do it once, then say “Hey Jarvis, done”. After that, ask for it by name. I leave out passwords, and ask before I send, buy or delete.", ("shown",), "shown",
       r"watch(?:ing)? me|show(?:ing)? you(?: how)?|teach(?:ing)? you|new jobs", ("tool:use_screen", "local:schedule")),
+    F("guest", "pc", "lend someone my voice without giving them your information", ("Start guest mode", "Turn on guest mode"), ("local:guest",),
+      "This is no lock. They can still open files by hand. Say “I'm back” for the owner check. Type your guard PIN only in the PIN box.", ("guest.enabled", "stage"), "guest", r"guest mode"),
     F("guard", "pc", "guard it while you're away", ("Guard my PC", "Stop guarding my PC", "Set a guard PIN", "Who touched my PC?"), ("local:guard",),
       "If someone touches it, I ask who they are, take a photo if there's a webcam, lock it and alert your phone. Your voice, your PIN or signing in as usual calls me off.", ("guard",), "guard",
       r"guard(?:ing)?(?: (?:mode|my (?:pc|mac|computer|laptop)))?|(?:guard )?pin|intruders?", ("tool:lock_pc",)),
@@ -491,6 +540,9 @@ FEATURES = (
       "Restart, sleep, hibernate and sign out too. I ask first, and never force a program closed. “Close yourself” is only me.", ("actions",), "",
       r"(?:shutting down|shut ?down|restarting|sleep|power)"),
     # What's on your screen
+    F("what_colour", "text", "name the colour under your mouse and copy its hex code", ("What colour is this?", "What colour is under my pointer?", "Pick the colour under my mouse"),
+      ("local:what_colour",), "Point at it and I show a small patch. Say “in RGB” for the numbers or “a bit lighter” to copy a lighter shade. It stays here.",
+      ("actions", "screen_help", "what_colour.enabled"), "what_colour", r"colou?r picker|colou?r codes?|eyedropper"),
     F("look", "text", "look at your screen and explain it", ("What does this error mean?", "Help me with this question", "Explain this graph"), ("route:screen",),
       "I look once and click nothing.", ("screen_help",), "screen_help", r"(?:errors?|graphs?|(?:my )?screen)", ("tool:screenshot",)),
     F("show_how", "text", "show you where to click, one step at a time", ("Show me how to turn on dark mode", "Where do I click to export this?", "Where is the share button?"), ("route:show_how", "local:show_how"),
@@ -577,9 +629,17 @@ FEATURES = (
       ("Take the noise out of this", "Make my voice louder in this recording", "Cut out the silences", "Clean up my latest recording"),
       ("local:clean_recording",), "Select or open a file. I make a copy and ask before playing a comparison. Try “less” or “only the first minute”. I keep video in sync by leaving pauses in.",
       ("file_jobs", "file_jobs.edits.cleanup.enabled"), "clean_recording", r"clean(?:ing)? (?:up )?(?:my )?recordings?|audio clean[ -]?up|noise reduction"),
+    F("photo_collage", "pc", "make a collage of your photos",
+      ("Make a collage of these", "Make a phone collage of these photos with a navy border", "Turn these pictures into an A4 collage"),
+      ("local:photo_collage",), "Select or open 2 to 30 photos. I show you a new JPEG beside the first one. It's square with white borders unless you say otherwise. Say “another way” for a different arrangement.",
+      ("file_jobs", "file_jobs.edits.collages.enabled"), "photo_collage", r"(?:making )?(?:a )?(?:photo |picture )?collages?"),
     F("edit_media", "pc", "edit your photos and videos", ("Crop this photo to a square", "Remove the background", "Trim this to 10 seconds and make it vertical", "Now make it black and white"),
       ("tool:edit_media", "local:edit_media"), "Select a file or open it first. I save one copy beside it. Say “undo that” to put the copy in the bin.", ("file_jobs",), "file_jobs",
       r"(?:edit(?:ing)? )?(?:my )?(?:photos?|pictures?|images?|videos?)|cropping|trimming|background removal", ("tool:file_job", "local:file_job")),
+    F("clip_to_gif", "pc", "make a GIF from a video",
+      ("Make this a GIF", "Turn this video into a GIF from 0:12 to 0:18", "Make a GIF from the last five seconds of my last clip"),
+      ("tool:edit_media/gif", "local:edit_media/gif"), "Open or select a video. I use the first 6 seconds unless you choose a stretch. I save the GIF beside it, under 8 MB.",
+      ("file_jobs.gifs",), "file_jobs", r"(?:animated )?gifs?|(?:making|make) a gif", ("local:clip",)),
     F("pdf_marks", "pc", "highlight, underline and add notes in a PDF copy",
       ("Highlight every mention of inflation in this PDF", "Underline inflation on page 1", "Add a note here saying check the figures"),
       ("local:pdf_marks",), "Open, select or name one PDF. Say “in green” or “only on page 3”. I ask before removing my highlights.",
@@ -587,16 +647,26 @@ FEATURES = (
     F("printing", "pc", "print a file or the page in front of you", ("Print this", "Print this twice, double-sided", "Print pages 2 to 5 in black and white", "Print my chemistry IA"),
       ("local:printing",), "Open or select a file, or name it. I check the printer and count sheets first. Say “cancel that” straight after I queue it.", ("print_jobs",), "printing",
       r"(?:print|printing)(?: (?:files|documents|pages|photos))?|printers?"),
-    F("file_job", "pc", "join, shrink and rename your files", ("Turn these photos into one PDF", "Make this PDF small enough to email", "Rename these files to Petra trip", "Join my last two PDFs"),
-      ("tool:file_job", "local:file_job"), "Select them in their folder first. Yours stay as they are, and “undo that” brings old names back.", ("file_jobs",), "file_jobs",
+    F("file_job", "pc", "join, shrink and rename your files", ("Turn these photos into one PDF", "Make this PDF small enough to email", "Convert this Word document to PDF", "Rename these files to Petra trip", "Join my last two PDFs"),
+      ("tool:file_job", "local:file_job"), "Select the files first. I save complete copies and tell you what to try if a file is locked or still in the cloud. “Undo that” brings old names back.", ("file_jobs",), "file_jobs",
       r"(?:join(?:ing)?|shrink(?:ing)?|renam(?:e|ing)|compress(?:ing)?) (?:my )?(?:files|pdfs|photos)|files", ("tool:open_file", "local:file")),
     F("sign_it", "pc", "put your signature on a PDF", ("Sign this PDF", "Set up my signature", "Sign the consent form where it says parent", "Delete my signature"),
       ("local:sign_it",), "You draw it once on your phone or iPad, and I keep it here. I show you the page first and save a signed copy only after your yes on the same device. “A bit higher” or “on page 2” moves it.", ("sign_it", "phone"), "sign_it",
       r"(?:my )?signatures?|signing (?:my |a )?(?:pdfs?|forms?|documents?|contracts?)|sign(?:ing)? (?:pdfs?|forms?|documents?|contracts?)"),
+    F("pdf_to_word", "pc", "turn a PDF into an editable Word document",
+      ("Turn this PDF into Word", "Convert Costs.pdf to an editable Word document"),
+      ("local:file_job/into word", "local:file_job/editable word", "local:file_job/to word", "local:file_job/docx"),
+      "Open, select or name one PDF. I save a new copy beside it and use this computer's text reader for scans.",
+      ("file_jobs.pdf_to_word",), "file_jobs", r"(?:convert(?:ing)? )?(?:a |my )?pdfs? (?:in)?to (?:a )?word(?: document)?", ("tool:file_job",)),
     F("pdf_pages", "pc", "split a PDF, choose, turn or reorder pages, and put a password on a copy or take it off",
       ("Split this PDF every 10 pages", "Take page 3 out of this PDF", "Just pages 4 to 7", "Turn page 2", "Put page 5 first", "Put a password on it", "Take the password off"),
       ("local:file_job/page", "local:file_job/password"), "Select or open one PDF. I count from the front and save new files beside yours. Type passwords only in the private box I open for you.",
       ("file_jobs.pdf_pages",), "file_jobs", r"(?:split(?:ting)? |edit(?:ing)? )?(?:a |my )?pdfs?|pdf pages|pdf passwords", ("tool:file_job",)),
+    F("pdf_stamps", "pc", "stamp a PDF with DRAFT, your name, a date or page numbers",
+      ("Put DRAFT on every page", "Put my name on pages 2 and 4", "Put today's date on the last page", "Add page numbers to this PDF from page 2 on", "Put مسودة on every page"),
+      tuple("local:file_job/" + word for word in ("draft on", "my name on", "date on", "page numbers", "number the pages", "مسودة")),
+      "Select or open one PDF. I save a new copy beside it and leave locked or signed PDFs alone. Arabic works too.",
+      ("file_jobs.pdf_pages", "file_jobs.pdf_stamps"), "file_jobs", r"(?:stamp(?:ing)?|watermark(?:ing)?|numbering) (?:a |my )?pdfs?|pdf stamps|pdf page numbers"),
     F("file_move", "pc", "move, copy, zip and delete files and make folders, without the mouse", ("Move these photos to a new folder called Petra trip", "Make a folder called Biology on my desktop", "Put all the screenshots on my desktop in my Pictures", "Unzip the file I just downloaded"),
       ("tool:file_move", "local:file_move"), "I ask before anything goes in the bin, and nothing goes over another file. “Undo that” puts it all back.", ("file_moves",), "file_moves",
       r"(?:mov(?:e|ing)|copy(?:ing)?|delet(?:e|ing)|zip(?:ping)?|unzip(?:ping)?) (?:my )?(?:files|folders|photos)|file explorer|(?:the )?finder|folders", ("tool:file_job", "local:file_job", "tool:open_file")),
@@ -606,6 +676,10 @@ FEATURES = (
     F("desktop_look", "pc", "switch dark mode and change your desktop picture", ("Turn on dark mode", "Switch to light mode", "Make this photo my wallpaper"),
       ("tool:desktop_look", "local:desktop_look"), "Select the photo in its folder first. “Undo that” brings the old one back.", ("looks",), "desktop_look",
       r"(?:dark|light) mode|(?:my )?(?:desktop )?(?:wallpaper|background|picture)"),
+    F("app_shortcuts", "pc", "show keyboard shortcuts for the app in front",
+      ("What are the shortcuts here?", "How do I reopen a closed tab here?", "Show me the Windows shortcuts"),
+      ("local:app_shortcuts", "route:app_shortcuts"), "I say two and put the list on a card. Ask about one action for just its keys. I tell you when I look it up. I press nothing.",
+      ("app_shortcuts",), "app_shortcuts", r"(?:app|windows|mac|macos) (?:keyboard )?shortcuts"),
     F("app_menus", "text", "use the front app’s menus on a Mac",
       ("Export this as a PDF", "Turn on the ruler", "Merge these layers", "Which menus are there for tables?", "Choose Zoom In from the View menu"),
       ("local:app_menus",), "I use Accessibility. Name the menu if two items match. I ask before anything risky or unfamiliar and leave final dialogs to you.",
@@ -646,6 +720,9 @@ FEATURES = (
     F("answers", "answers", "write, code and think things through", ("Think hard about the best way to revise for mocks", "Write code to rename my photos"),
       ("route:chat", "route:writing", "route:coding", "route:reasoning"), "Start with “ask Claude” or “ask ChatGPT” to choose who answers, or say “use ChatGPT from now on”.", (), "",
       r"code|coding|essays?|maths|claude|chat ?gpt"),
+    F("look_back", "answers", "go back to a recent question", ("Go back three questions", "What was my last question?", "What did you ask me?"),
+      ("local:look_back",), "Here in private, ask about an earlier answer or say “the one before that”. I count your requests, leave private words out and never repeat an action.",
+      ("look_back_enabled",), "look_back", r"recent questions|going back to a question"),
     F("recheck", "answers", "check my last answer and tell you if I was wrong", ("Are you sure?", "Is that really right?", "Check that again"),
       ("local:recheck", "route:recheck"), "Ask within three minutes. I ask the other model, or check the web with the same one. If I'm waiting for your yes, I read the question back.",
       ("recheck.enabled",), "recheck", r"(?:double ?checking|checking) (?:your |an |my )?answers?"),
@@ -718,7 +795,7 @@ FEATURES = (
       ("local:taste",), "Change an email, a message or a document I wrote, by telling me or by hand, and I write the next one that way.", ("taste",), "taste",
       r"(?:my )?(?:writing (?:style|taste)|taste in writing|way of writing)|how i write", ("tool:email_draft", "tool:message")),
     F("known", "jarvis", "show you everything I know about you, and delete any of it", ("Show me what you know about me", "What data do you have on me?", "What leaves my computer?"),
-      ("local:known",), "All I keep, where each thing goes when it leaves this computer, and a delete button for each.", (), "", r"(?:my )?(?:data|privacy|personal data)|what (?:you know|leaves)", ("local:memory",)),
+      ("local:known",), "All I keep, where each thing goes when it leaves this computer, and a delete button for each. Look under Older copies for workspace files I couldn't read after an update.", (), "", r"(?:my )?(?:data|privacy|personal data)|what (?:you know|leaves)", ("local:memory",)),
     F("sharing", "jarvis", "know the same things on both your computers", ("Share your memory with my other computer", "Is your memory shared?", "Stop sharing your memory"),
       ("local:sharing",), "What I know about you, your notes and your reminders, straight from one to the other through Syncthing. A reminder goes off once, on the one you used last.",
       ("shared",), "sharing", r"(?:my )?(?:two|both) computers?|share your memory|sharing(?: your memory)?|syncing", ("local:memory", "local:my_note")),
@@ -757,8 +834,8 @@ FEATURES = (
     F("routine_files", "jarvis", "swap tricks with your friends", ("Share my movie time trick", "Add the trick I downloaded", "What tricks do you know?"), ("local:pipeline_file",),
       "Routines, and jobs you've shown me with “watch me”. Name the friend and I send it to their Jarvis if we're connected, or else on WhatsApp or as a file. I leave out what's private, and I show you all that a friend's does before I add it.",
       ("pipelines",), "pipelines", r"shar(?:ed|ing) (?:routines?|pipelines?|tricks?)|(?:friends'? )?tricks", ("local:pipeline", "local:shown")),
-    F("undo", "jarvis", "undo what I did, and list what I did", ("Undo that", "What did you do today?", "What have you done this week?"), ("local:deeds", "tool:take_back", "tool:what_i_did"),
-      "“Undo the reminder” works too. If something can't be undone, like a sent message, I say so.", (), "", r"undo(?:ing)?|(?:the )?(?:history|list of what you did)",
+    F("undo", "jarvis", "undo what I did, and list what I did", ("Undo that", "Undo the last three", "What did you do today?", "What have you done this week?"), ("local:deeds", "tool:take_back", "tool:what_i_did"),
+      "I name the changes before undoing them in reverse order. I keep safe undo details here for a day. If you changed something since, I leave it alone and ask.", (), "", r"undo(?:ing)?|(?:the )?(?:history|list of what you did)",
       ("tool:calendar_add", "local:reminder", "tool:arrange_windows", "local:windows")),
     F("another_way", "jarvis", "try something another way when it didn't work", ("Try it another way", "Is there another way?", "That didn't work, try something else"), ("local:another_way",),
       "I say what I tried, and give it three goes at most. What may already have been sent, bought or deleted I never try again. If an app won't open I look for another way by myself.", ("ways",), "another_way",
@@ -778,7 +855,7 @@ FEATURES = (
     F("phone_files", "jarvis", "put a file on your phone", ("Send my physics IA to my phone",), ("local:phone_files",),
       "On your phone say “get me my physics IA”. I ask which file if there are two, then wait for your yes. You have 24 hours to save it.", ("phone",), "phone", r"(?:sending )?files? (?:to|on) (?:my )?phone"),
     F("phone_outbox", "jarvis", "keep a typed request on your phone while the computer is off", ("How does my phone outbox work?",), ("local:phone/outbox",),
-      "Open my paired page once online. If I'm away, type there and it waits on that phone. Tap Cancel to stop retries. I ask again about old requests and actions.", ("phone",), "phone", r"(?:my )?(?:phone outbox|offline phone|waiting requests)"),
+      "Open my paired page once online. If I'm away, type there and it waits on that phone, unless we were off the record. Tap Cancel to stop retries. I ask again about old requests and actions.", ("phone",), "phone", r"(?:my )?(?:phone outbox|offline phone|waiting requests)"),
     F("phone_buttons", "jarvis", "put up to eight of your own buttons on your phone and iPad", ("Put 'lock my PC' on my phone", "Take that button off"), ("local:phone_buttons",),
       "Open Buttons on a paired page to name and rearrange them. A tap asks me in those words. I still check with you before sending, deleting, buying or shutting down.", ("phone",), "phone", r"(?:my )?phone buttons"),
     F("phone_network", "jarvis", "carry on when your phone loses connection", ("What if my phone loses connection?",), ("local:phone/loses connection",),
@@ -836,8 +913,8 @@ FEATURES = (
     F("fullscreen", "jarvis", "fill the screen, or go back to a window", ("Fill the screen", "Go back to a window"), ("local:display",),
       "I open that way. Escape or F11 leaves it too. With another window in front, “go full screen” is about that one, and I never do it over a game.", ("stage.own_window",), "hud",
       r"(?:your |running )?full ?screen", ("tool:display",)),
-    F("easy", "jarvis", "make my screen easier to see and use", ("Turn on captions", "Make your text bigger", "High contrast", "Move less", "Show me your keyboard shortcuts"), ("local:display",),
-      "You never need a microphone or a mouse: just start typing, and press ? for the keys. Captions write what I say as I say it. “Normal text size” and “captions off” put it back.", ("stage",), "hud",
+    F("easy", "jarvis", "make my screen easier to see and use", ("Turn on captions", "Make your text bigger", "Make your text 200 percent", "High contrast", "Move less", "Show me your keyboard shortcuts"), ("local:display",),
+      "You never need a microphone or a mouse: just start typing, and press ? for the keys. Captions write what I say as I say it. On a small screen, scroll inside a card for the rest. “Normal text size” and “captions off” put it back.", ("stage",), "hud",
       r"(?:your )?(?:text size|subtitles|contrast|accessibility|keyboard shortcuts|shortcut keys|using you without a (?:mouse|microphone))", ("tool:display",)),
     F("figure", "jarvis", "stand up and look like a person", ("Stand up", "Go back to the sphere"), ("local:display",),
       "A figure of light, with the hologram over my hand. I turn to what I'm showing you, and think with a hand to my chin. Friday and Ultron each have one too. “Sit down” works too.", ("stage",), "hud", r"(?:a |the |your )?(?:standing )?(?:figure|body|human form)",
@@ -882,13 +959,18 @@ FEATURES = (
       ("Make my usage last until Sunday", "Make my Claude usage last until Friday", "Make my ChatGPT plan last until it resets", "How's my usage going?", "Use it normally again"),
       ("local:pacing",), "I budget what's left by day, use lighter models for small tasks and ask before big jobs. I leave safety, sending, money and marking alone.",
       ("services.pacing.enabled",), "pacing", r"(?:daily (?:usage|shares?)|pacing|making (?:my )?usage last)", ("local:usage",)),
+    F("slow_internet", "jarvis", "let you know when the internet is slow", ("Are you still connected?", "Do you have an internet connection?"),
+      ("local:trouble",), "I tell you while I'm waiting and try a dropped lookup once more when it's safe. If I'm unsure a message went, I ask about checking it and never send it again by myself.",
+      (), "slow_internet", r"slow (?:internet|connection)|(?:the )?internet (?:is )?slow"),
     F("offline_later", "jarvis", "keep a request here until the internet is back", ("What still works?", "Do it when the internet is back", "What are you keeping for later?", "Forget that one"),
       ("local:offline_later",), "After a failed request, say “do it when the internet is back” and I keep your words on this PC. “Forget that one” takes it off the list after your yes.",
       ("offline_later",), "offline_later", r"offline requests|working offline|without (?:the )?internet"),
     F("trouble", "jarvis", "say what isn't working", ("Is everything working?", "Is Claude down?", "Are you online?"), ("local:trouble",),
-      "If ChatGPT or Claude fails, the other one answers. When the internet is back I tell you, and “try again” asks what failed once more.", (), "", r"(?:problems|trouble|being offline)"),
+      "If a reply is cut short or makes no sense, I can ask once more for a quick answer. I stop before running a faulty plan. If one service is down I try the other, and “try again” repeats a failed request.", (), "", r"(?:problems|trouble|being offline)"),
     F("updates", "jarvis", "update myself", ("Is there an update?", "Update yourself", "Go back to the last version", "Stop reminding me about updates"), ("local:version", "tool:own_version"),
       "I mention a new version every few days, and never update without your word. Your settings stay, and if a new version doesn't start I go back by myself.", ("actions.updates",), "updates", r"updates?|updating|versions?"),
+    F("last_failure", "jarvis", "explain the last thing that failed", ("Why didn't that work?", "What went wrong?"), ("local:last_failure",),
+      "I tell you what stopped me and what to try. I don't repeat the job.", ("went_wrong",), "went_wrong", r"last failure|why didn't that work"),
     F("went_wrong", "jarvis", "go through what I got wrong today or this week", ("What did you get wrong this week?", "What went wrong today?"), ("local:went_wrong",),
       "I read out the worst three and show the full list here. I offer help and report nothing.", ("went_wrong",), "went_wrong", r"what went wrong|mistakes i made"),
     F("fixes", "jarvis", "put my own errors right", ("Fix yourself", "Fix yourself at night", "Show me your fix", "Take your fix out"), ("local:fix",),
@@ -959,7 +1041,15 @@ def _in(name: str, text: str, entry: dict) -> bool:
 def shown_by(entry: dict, names=None) -> list[str]:
     """The features used in an exchange, from its log entry. names: which names to go by (uses, unless told)."""
     text = normalize(str(entry.get("text", "")))
-    return [f.key for f in FEATURES if any(_in(n, text, entry) for n in (names(f) if names else f.uses))]
+    found = [f for f in FEATURES if any(_in(n, text, entry) for n in (names(f) if names else f.uses))]
+    # Several features share one handler (e.g. the quick box and the top bar both
+    # use settings). Credit an example only among features the handler actually
+    # reported. Keep all the evidence for multi-step jobs and for related tips.
+    if names is None and len(found) > 1 and len(entry.get("steps") or ()) <= 1:
+        exact = [f for f in found if any(normalize(s) == text for s in f.say)]
+        if exact:
+            found = exact
+    return [f.key for f in found]
 
 
 def _and(items: list[str]) -> str:
@@ -995,10 +1085,14 @@ class Guide:
                 self.used, self.told = set(d.get("used", [])), set(d.get("told", []))
                 self.last_tip = datetime.fromisoformat(d["last_tip"]) if d.get("last_tip") else None
                 self._by_voice = d.get("tips")
-                self.tips_on = self.tips_on if self._by_voice is None else bool(self._by_voice)
+                if self._by_voice is not None and type(self._by_voice) is not bool:
+                    raise ValueError
+                self.tips_on = self.tips_on if self._by_voice is None else self._by_voice
                 return
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            print(f"(guide: starting afresh, {self.file.name} couldn't be read: {e})")
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.file)
+            self.used, self.told = set(), set()
+            self._by_voice = self.tips_on = False
         self.last_tip = self.now()  # none on the day he learns to give them
         if self.file:
             self.used |= self._from_logs()

@@ -142,3 +142,39 @@ def test_clipboard_restored_even_on_failure(mac, failure, monkeypatch):
     assert presses == ([] if failure == "changed" else ["cmd+v" if mac else "ctrl+v"])
     assert checks == [board[0]] and len(board) == 2
     assert board[-1] == ([{**original[0], native.PASSING: b""}] if mac else original)
+
+
+@pytest.mark.parametrize("mac", [False, True])
+@pytest.mark.parametrize("when", ["during", "before"])
+def test_new_clipboard_content_wins_over_a_temporary_paste(mac, when, monkeypatch):
+    board, presses = [], []
+
+    def write(data, **kwargs):
+        board.append(data)
+        return len(board)
+
+    def press(keys):
+        presses.append(keys)
+        write("a new copy")
+
+    def check():
+        if when == "before":
+            write("a new copy")
+
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    if mac:
+        desk = MacDesk(Object(press=press))
+        monkeypatch.setattr(native, "ax", lambda: None)
+        monkeypatch.setattr(native, "clip_save", lambda most: [{"text": b"old"}])
+        monkeypatch.setattr(native, "clip_write", write)
+    else:
+        desk = Desk.__new__(Desk)
+        desk.pc, desk._save, desk._write = Object(press=press), lambda: {13: b"old"}, write
+    desk.count = lambda: len(board)
+    if when == "before":
+        with pytest.raises(ActionError):
+            desk.paste("edited", check=check)
+        assert not presses
+    else:
+        desk.paste("edited", check=check)
+    assert board[-1] == "a new copy"

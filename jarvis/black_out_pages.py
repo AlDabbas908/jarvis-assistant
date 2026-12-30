@@ -12,8 +12,6 @@ import sys
 import zlib
 from dataclasses import dataclass
 
-from PIL import Image, ImageOps
-
 from . import screenshot_reader
 from .making import form
 
@@ -48,6 +46,8 @@ class Page:
     rgb: bytes
 
     def image(self):
+        from PIL import Image
+
         return Image.frombytes("RGB", self.size, zlib.decompress(self.rgb))
 
 
@@ -65,6 +65,8 @@ def _flat(image, paper=(), letters=()):
 
 
 def _picture(data):
+    from PIL import Image, ImageOps
+
     with Image.open(io.BytesIO(data)) as src:
         if src.width * src.height > 24_000_000 or getattr(src, "n_frames", 1) != 1:
             return {"why": "large"}

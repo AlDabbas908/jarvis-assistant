@@ -28,6 +28,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
+from . import slow_internet
 from .actions.pc import ActionError
 from .actions.runner import Action
 from .page_look import Trouble, _Follow, public
@@ -175,8 +176,7 @@ def fetch(url: str, most: int = 5_000_000, timeout: float = PATIENCE) -> bytes:
     public(url)
     req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept-Language": "en"})
     try:
-        with urllib.request.build_opener(_Follow(public)).open(req, timeout=timeout) as r:
-            got = r.read(most + 1)
+        got = slow_internet.fetch(req, timeout, most + 1, opener=urllib.request.build_opener(_Follow(public)), html=True)
     except urllib.error.HTTPError as e:
         e.close()
         raise Trouble("busy" if e.code == 429 or e.code >= 500 else "gone") from None

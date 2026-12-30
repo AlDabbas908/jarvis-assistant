@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from stand_ins.browser_clock import BrowserClock, TimedChrome
 
 from jarvis.actions import ActionError, ActionRunner, Plan, planner_prompt
 from jarvis.actions.discord import Discord, parse_person
@@ -61,6 +62,7 @@ class FakeWhatsApp:
 
     def read(self, row, enough=lambda ids: True):
         self.opened.append(row["name"])
+        assert row["unread"] >= 0  # the real one goes by it
         n = next((n for n in range(1, len(self.messages) + 1) if enough([m["id"] for m in self.messages[-n:]])), len(self.messages))
         return self.messages[-n:]
 
@@ -86,8 +88,15 @@ class FakeWhatsApp:
     def send_file(self, phone, file):
         return self.send(phone, Path(file))
 
-    def send_file_to(self, name, file):
-        return self.send_to(name, Path(file))
+    def send_file_to(self, name, file, still=None, *, direct=""):
+        return self.send_to(name, Path(file), still, direct=direct)
+
+    def take(self, row, ids, folder):
+        """self.has: the names in the chat, which are their messages' ids too. One called broken doesn't come."""
+        folder.mkdir(parents=True, exist_ok=True)
+        for i in (i for i in ids if "broken" not in i):
+            (folder / i).write_text("inside")
+        return {i: None if "broken" in i else folder / i for i in ids}
 
     def files(self, row, words, folder):
         """self.has: the names in the chat. One called broken doesn't come."""
@@ -610,18 +619,19 @@ def site():
 
         def log_message(self, *a): pass
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}", got
     while _opened:  # they stay open for the next request
         _opened.pop().let_go()
     server.shutdown()
+    server.server_close()
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
 @pytest.mark.parametrize("last,result", [("7", "delivered"), ("1", NotLinked), ("2", "isn't on WhatsApp"), ("3", "something else"), ("4", "waiting")])
-def test_sends_through_a_real_browser(tmp_path, site, last, result):
+def test_sends_through_a_real_browser(tmp_path, site, chat_clock, last, result):
     url, got = site
-    w = browser(tmp_path, url)
+    w = browser(tmp_path, url, clock=chat_clock)
     phone, text = "96279123456" + last, "Padel & \"pizza\" at six?\nقهوة ☕ + 100%"
     if result in ("delivered", "waiting"):
         assert w.send(phone, text) == result
@@ -632,9 +642,20 @@ def test_sends_through_a_real_browser(tmp_path, site, last, result):
         assert not got and (isinstance(result, type) or result in str(e.value))
 
 
-def browser(tmp_path, url, **more):
+@pytest.fixture
+def chat_clock(monkeypatch):
+    clock = BrowserClock()
+    monkeypatch.setattr("jarvis.whatsapp.time", clock)
+    return clock
+
+
+def browser(tmp_path, url, clock=None, **more):
     pytest.importorskip("websocket")
-    _opened.append(OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]))
+    if clock:
+        _opened.append(TimedChrome(tmp_path / "b", CHROME, clock))
+        more["sleep"] = clock.sleep
+    else:  # Real time for browser lifetime, animations and downloads.
+        _opened.append(OwnChrome(tmp_path / "b", chrome=CHROME, flags=["--no-sandbox"]))
     return WhatsApp(_opened[-1], site=url, **{"load_seconds": 20, "gone_seconds": 3, **more})
 
 
@@ -649,15 +670,15 @@ def fits(shown, query):
     ("late", ["Sam Smith", "Sam"], (1, ["Sam Twin", "Sam Twin"])),
     ("list", ["Zed"], (0, [])),
 ])
-def test_finds_people_in_a_real_browser(tmp_path, site, page, queries, found):
-    assert browser(tmp_path, f"{site[0]}/{page}").find(queries, fits) == found
+def test_finds_people_in_a_real_browser(tmp_path, site, chat_clock, page, queries, found):
+    assert browser(tmp_path, f"{site[0]}/{page}", clock=chat_clock).find(queries, fits) == found
     assert not site[1]
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_finding_needs_the_code_scanned(tmp_path, site):
+def test_finding_needs_the_code_scanned(tmp_path, site, chat_clock):
     with pytest.raises(NotLinked):
-        browser(tmp_path, f"{site[0]}/unlinked").find(["Abbas"], fits)
+        browser(tmp_path, f"{site[0]}/unlinked", clock=chat_clock).find(["Abbas"], fits)
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
@@ -665,9 +686,9 @@ def test_finding_needs_the_code_scanned(tmp_path, site):
     ("list", "Abbas Hourani 🎾", None), ("old", "Abbas Khalil", None), ("wrong", "Abbas Khalil", "couldn't be sure"),
     ("draft", "Abbas Khalil", "half-written"), ("list", "Sam Twin", "just one"), ("list", "Abbas", "just one"), ("list", "Abbas padel", "just one"),
 ])
-def test_sends_by_name_in_a_real_browser(tmp_path, site, page, name, wrong):
+def test_sends_by_name_in_a_real_browser(tmp_path, site, chat_clock, page, name, wrong):
     url, got = site
-    w, text = browser(tmp_path, f"{url}/{page}"), "Which IAs are left?\n\nقهوة ☕ + 100%"
+    w, text = browser(tmp_path, f"{url}/{page}", clock=chat_clock), "Which IAs are left?\n\nقهوة ☕ + 100%"
     if wrong:
         with pytest.raises(ChromeError, match=wrong):
             w.send_to(name, text)
@@ -679,9 +700,9 @@ def test_sends_by_name_in_a_real_browser(tmp_path, site, page, name, wrong):
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
 @pytest.mark.parametrize("page,got", [("onetick", "sent"), ("waiting", "waiting"), ("lost", ""), ("failed", "failed")])
-def test_how_far_a_message_got_in_a_real_browser(tmp_path, site, page, got):
+def test_how_far_a_message_got_in_a_real_browser(tmp_path, site, chat_clock, page, got):
     text = "Which IAs are left?"  # already said once in that chat, which mustn't be taken for this one
-    assert browser(tmp_path, f"{site[0]}/{page}", arrive_seconds=1).send_to("Abbas Khalil", text) == got
+    assert browser(tmp_path, f"{site[0]}/{page}", clock=chat_clock, arrive_seconds=1).send_to("Abbas Khalil", text) == got
     assert len(site[1]) == 1
 
 
@@ -781,9 +802,9 @@ def test_user_label_embedded_in_a_group_name_is_not_a_recipient():
 
 
 @pytest.mark.skipif(not CHROME, reason="needs Chrome")
-def test_full_then_first_name_on_one_complete_page(tmp_path, site, monkeypatch):
+def test_full_then_first_name_on_one_complete_page(tmp_path, site, chat_clock, monkeypatch):
     from jarvis.messages import named
-    w = browser(tmp_path, f"{site[0]}/news")
+    w = browser(tmp_path, f"{site[0]}/news", clock=chat_clock)
     w.check()
     called, search = [], w._search
 

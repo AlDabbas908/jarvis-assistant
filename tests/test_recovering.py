@@ -35,7 +35,7 @@ def test_a_crash_in_one_answer_does_not_end_the_voice_loop(monkeypatch):
         return real(*a, **k)
     monkeypatch.setattr(jmain, "_respond", flaky)
     said, _, _ = talk(monkeypatch, [Q, Q], one_breath=[True, True])
-    assert "something went wrong" in said[0] and said[-1] == ANSWER
+    assert said[0] == "I don't know why. I'll wait. Check what finished before asking again." and said[-1] == ANSWER
 
 
 def test_speech_recognition_failing_once_is_asked_again(monkeypatch):
@@ -52,7 +52,7 @@ def test_a_crash_does_not_end_typing_mode(monkeypatch, tmp_path):
     jmain._shutdown.clear()
     sp = Speaker()
     jmain.run_text(brain, sp)
-    assert "something went wrong" in sp.said[0] and sp.said[1].startswith("It's")
+    assert sp.said[0] == "I don't know why. I'll wait. Check what finished before asking again." and sp.said[1].startswith("It's")
     assert any("ZeroDivisionError" in str(e) for e in lines(tmp_path))
 
 

@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from .personality import normalize
+from .request_words import pattern
 from .voice_in import FRAME, SAMPLE_RATE, rms
 
 FRAMES = SAMPLE_RATE / FRAME        # a second's worth
@@ -72,16 +73,18 @@ _THING = rf"(?:(?P<bell>{_BELL}(?: {_RINGS})?|{_VISIT})|(?P<name>{_NAME}|{_CALLE
 _THINGS = rf"(?:{_THING}(?: (?:and|or)(?: for| if| when)? (?:(?P<bell2>{_BELL}(?: {_RINGS})?|{_VISIT})|(?P<name2>{_NAME}|{_CALLED})))?)"
 _THINGS_TOO = re.sub(r"\?P<(bell|name)(2?)>", r"?P<\1\2_>", _THINGS)  # a name can be in a pattern only once
 _ROOM = r"(?:(?:the |your )?room ears|(?:the |my )?(?:room|house)(?: around me)?)"
-_ON = [re.compile(p) for p in (
+# The long on/off and status patterns all name a sound, the room or someone calling.
+_LISTEN_FOR = re.compile(r"\b(?:door|doorbell|bell|buzzer|intercom|room|house|name|called|me)\b")
+_ON = (
     rf"{_TELL} (?:if|when|whenever|any time|every time) {_THINGS}{_WHILE}", rf"{_HEAR} {_THINGS}{_WHILE}", rf"{_AS} {_TELL} (?:if|when|whenever) {_THINGS}",
-    rf"(?:start )?listen(?:ing)? (?:out )?(?:to|for) {_ROOM}{_WHILE}", r"(?:turn|switch) (?:on )?(?:your |the )?room ears(?: on)?|room ears(?: on)?|(?:start|use) (?:your |the )?room ears")]
-_OFF = [re.compile(p) for p in (
+    rf"(?:start )?listen(?:ing)? (?:out )?(?:to|for) {_ROOM}{_WHILE}", r"(?:turn|switch) (?:on )?(?:your |the )?room ears(?: on)?|room ears(?: on)?|(?:start|use) (?:your |the )?room ears")
+_OFF = (
     rf"(?:stop|quit|don't|do not) (?:listening|listen)(?: out)? (?:for|to) {_THINGS}{_WHILE}", rf"(?:stop|quit) listening (?:out )?(?:to|for) {_ROOM}", rf"(?:don't|do not|stop) listen(?:ing)? to {_ROOM}",
     rf"(?:stop telling me|don't tell me|do not tell me|no need to tell me) (?:if|when|whenever|that) {_THINGS}",
-    r"(?:turn|switch) (?:off )?(?:your |the )?room ears(?: off)?|room ears off|stop (?:your |the )?room ears")]
-_STATUS = re.compile(rf"are you (?:still )?listening (?:out )?(?:for|to) (?:{_THINGS}|{_ROOM})|are (?:your |the )?room ears on|(?:do|would|can|could) you (?:hear|know|tell me) (?:if|when) {_THINGS_TOO}")
-_HEARS = re.compile(r"(?:(?:can|do) you )?hear (?P<bell>(?:my|our|the) (?:door ?bell|buzzer|intercom))")
-_DID = re.compile(rf"did (?:the |my )?(?P<bell>door ?bell|bell) (?:just )?(?:ring|go(?: off)?)|(?:was|is) (?P<bell2>that the (?:door ?bell|door)|(?:there )?(?:someone|somebody|anyone|anybody) at the door)|"
+    r"(?:turn|switch) (?:off )?(?:your |the )?room ears(?: off)?|room ears off|stop (?:your |the )?room ears")
+_STATUS = (rf"are you (?:still )?listening (?:out )?(?:for|to) (?:{_THINGS}|{_ROOM})|are (?:your |the )?room ears on|(?:do|would|can|could) you (?:hear|know|tell me) (?:if|when) {_THINGS_TOO}")
+_HEARS = (r"(?:(?:can|do) you )?hear (?P<bell>(?:my|our|the) (?:door ?bell|buzzer|intercom))")
+_DID = (rf"did (?:the |my )?(?P<bell>door ?bell|bell) (?:just )?(?:ring|go(?: off)?)|(?:was|is) (?P<bell2>that the (?:door ?bell|door)|(?:there )?(?:someone|somebody|anyone|anybody) at the door)|"
                   r"did (?:someone|somebody|anyone|anybody) (?:just )?(?P<name>(?:call|say|shout) my name|call me from .+)|has (?:someone|somebody|anyone|anybody) (?:called|said) (?P<name2>my name)")
 _LEARN = re.compile(rf"(?:learn|remember|get to know|recogni[sz]e) (?:what )?(?:the sound of )?(?:my|our|the) (?:door ?bell|buzzer|intercom)(?: sounds like)?|(?:let me |i'll |i want to )?(?:teach|show|play) you (?:the sound of )?(?:my|our|the) (?:door ?bell|buzzer|intercom)|"
                     r"this is (?:what )?(?:my|our|the) (?:door ?bell|buzzer|intercom)(?: sounds like)?|test (?:my|our|the) (?:door ?bell|buzzer|intercom)")
@@ -116,9 +119,11 @@ def understand(text: str) -> tuple[str, object] | None:
     for what, asks in (("not also", _NOT_ALSO), ("also", _ALSO)):
         if m := asks.fullmatch(t):
             return what, next(v for v in m.groupdict().values() if v).strip()
+    if not _LISTEN_FOR.search(t):
+        return None
     for what, asks in (("off", _OFF), ("on", _ON), ("status", [_STATUS, _HEARS]), ("did", [_DID])):
         for p in asks:
-            if m := p.fullmatch(t):
+            if m := pattern(p).fullmatch(t):
                 return what, _which(m)
     return None
 

@@ -11,12 +11,11 @@ They are used two ways:
 """
 from __future__ import annotations
 
-import os
 import re
-import shutil
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import arabic_names, file_io, unreadable
 from .conversation import cut
 
 MAX_NOTES_CHARS = 24_000  # about six pages: what is past it he doesn't know, so there is plenty of room
@@ -36,7 +35,7 @@ class Notes:
     def __init__(self, path: Path, template: Path | None = None):
         self.path = path
         if not path.exists() and template and template.exists():
-            shutil.copyfile(template, path)  # start from the empty template
+            file_io.copy(template, path)  # start from the empty template
         self._mtime = None
         self._text = ""
         self._names: list[str] = []
@@ -51,8 +50,12 @@ class Notes:
             self._text, self._names, self._keep, self._mtime = "", [], [], None
             return
         if mtime != self._mtime:
+            try:
+                raw = unreadable.plain(file_io.ready(self.path, wait=0))
+            except (OSError, UnicodeDecodeError):
+                self._text, self._names, self._keep, self._mtime = "", [], [], None
+                return
             self._mtime = mtime
-            raw = self.path.read_text(encoding="utf-8", errors="replace")
             text = clean("\n".join(line for line in raw.splitlines() if not line.startswith(FROM_BACKUP)))
             body, self._keep = split_keep(text)
             self._text = body.strip()
@@ -72,7 +75,7 @@ class Notes:
         """Keep that line up to date, for "put my full name, Sam Smith, at the end"."""
         self._refresh()
         line = f"I sign my emails as {name}."
-        raw = self.path.read_text(encoding="utf-8") if self.path.exists() else ""
+        raw = unreadable.plain(file_io.ready(self.path)) if self.path.exists() else ""
         old = [m for m in SIGNATURE.finditer(raw)]
         if old:
             _write(self.path, raw[:old[-1].start()] + line + raw[old[-1].end():])
@@ -104,7 +107,7 @@ class Notes:
         self._mtime = None  # re-read on next use
 
     def _raw(self) -> str:
-        return self.path.read_text(encoding="utf-8") if self.path.exists() else ""
+        return unreadable.plain(file_io.ready(self.path)) if self.path.exists() else ""
 
     def undo(self) -> str | None:
         """Take back the last note made by voice (or put it back again). Returns what it said."""
@@ -224,7 +227,7 @@ def extract_names(text: str) -> list[str]:
             continue
         name = re.split(r"\s+[-–—]\s+|[:(,;]", m.group(1), maxsplit=1)[0].strip(" *_")
         words = name.split()
-        if (0 < len(words) <= 5 and name[0].isupper() and name not in names
+        if (0 < len(words) <= 5 and (name[0].isupper() or arabic_names.arabic(name[0]) and name[0].isalpha()) and name not in names
                 and _letters(words[0]) not in COMMON | PLACES):  # "- July 5 - exam" is a date, not a person
             names.append(name)
     return names
@@ -430,19 +433,12 @@ def parse_remember(text: str) -> tuple[str, str | None, str] | None:
 
 def _write(path: Path, text: str):
     """Swapped in whole, so a crash or a full disk half-way loses nothing."""
-    path = path.resolve()
-    new = path.with_name(path.name + ".new.bak")  # git leaves out what ends in .bak
-    new.write_text(text, encoding="utf-8")
-    try:
-        os.replace(new, path)
-    except PermissionError:  # Windows, while another program has it open
-        path.write_text(text, encoding="utf-8")
-        new.unlink(missing_ok=True)
+    file_io.write(path, text, replace=True)
 
 
 def add_note(path: Path, section: str, name: str | None, about: str) -> str:
     """Write the note under its heading in notes.md and return the line written."""
-    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    raw = unreadable.plain(file_io.ready(path)) if path.exists() else ""
     lines = raw.splitlines()
     if name:
         for i, line in enumerate(lines):

@@ -32,6 +32,12 @@ def outstanding(path: Path, since: str):
         return []
 
 
+def forget_undo(path: Path, tickets):
+    if path.is_file():
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executemany("DELETE FROM tidy WHERE ticket=?", ((t,) for t in tickets))
+
+
 class Journal:
     def __init__(self, path, ticket):
         self.path, self.ticket = path, ticket

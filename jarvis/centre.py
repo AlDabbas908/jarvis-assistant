@@ -666,7 +666,7 @@ class Centre:
         if not deeds:
             return []
         with deeds._lock:
-            today = [d for d in deeds.items if not d.small and not d.undone and d.when.date() == datetime.now().date()]
+            today = [d for d in deeds.items if not getattr(d, "private", False) and not d.small and not d.undone and d.when.date() == datetime.now().date()]
         return [{"at": f"{d.when:%H:%M}", "what": _start(d.did)} for d in reversed(today[-8:]) if not corrections.leaves_out(d.did)][:5]
 
     def messages(self) -> dict:

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from email.utils import parseaddr
 from pathlib import Path
 
+from .. import file_io
 from ..actions.outlook import NO_REPLY, Sending, _clean_body, _downloads, _file_name, _when
 from ..actions.pc import ActionError, NotSent, WhichOne
 from ..conversation import hidden, shown, unkept
@@ -265,6 +266,7 @@ class AppleMail:
                     raise ActionError(SLOW)
                 if src.is_symlink() or not src.is_file() or src.stat().st_size != size:
                     raise ActionError(SLOW)
+                file_io.sync(src)
                 target = folder / (_file_name(_text(name)).strip(" .") or "attachment")
                 for n in range(1, 101):
                     dest = target if n == 1 else target.with_name(f"{target.stem} ({n}){target.suffix}")

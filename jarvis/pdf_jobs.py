@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from . import clock, file_io
 from .actions.pc import ActionError
 from .actions.runner import tidy
 from .commands import ANOTHER_STEP
@@ -188,7 +189,7 @@ class PdfJobs:
                 path = self.last[0]
             else:
                 path = job.get("front") or source(self.brain.file_jobs, job.get("target", ""))
-            original, dst, suffix, copy = self._copy(path)
+            original, dst, suffix, copy = self._copy(file_io.ready(path))
             src = dst if copy else path
             task = dict(job, job="pdf", src=str(src), to=str(dst), expected=copy or original)
             task.pop("front", None)
@@ -205,10 +206,12 @@ class PdfJobs:
                 else:
                     where = f" on page {job['page']}" if "page" in job else ""
                     question = f"Shall I remove my highlights{where} from the copy?"
-                return self.brain.actions._ask(question, lambda: self._mark(task, original, suffix))
+                said = self.brain.actions._ask(question, lambda: self._mark(task, original, suffix))
+                self.brain.actions.bind_message()
+                return said
             return self._mark(task, original, suffix)
-        except (OSError, ActionError, CantDo):
-            return "I couldn't identify one PDF safely. Open or select just one and try again."
+        except (OSError, ActionError, CantDo) as e:
+            return file_io.message(e, "I couldn't identify one PDF safely. Open or select just one and try again.")
 
     def _work(self, task):
         result = self.run(task, WAIT)
@@ -239,6 +242,7 @@ class PdfJobs:
                         return lambda: self._mark(dict(task, page=number(match[1])), original, suffix)
 
                 question = hands._ask("I can't see the page number in this viewer. Which page should I put the note on?", lambda: "I left the PDF alone.")
+                hands.bind_message()
                 hands.pending.answer, hands.pending.needs = choose, True
                 return question
             extra = _warnings(report)
@@ -254,7 +258,7 @@ class PdfJobs:
             self.brain.deeds.did("changed the marks in a PDF copy", {"do": "pdf_marks", "key": key}, kept=False,
                                  tag=f"pdf:{original}:{key}:{suffix}")
             files = self.brain.file_jobs
-            files.made, files._made_at = [dst], files.now()
+            files.made, files._made_at = [dst], clock.fixed(files.now())
             if files.files:
                 files.files.index.refresh()
             total = sum(counts.values())
@@ -263,8 +267,8 @@ class PdfJobs:
             return f"{action} {total} {noun}{'s' if total != 1 else ''} on {_pages(counts)} in {unkept(dst.name)}." + extra
         except ActionError as e:
             return unkept(str(e))
-        except OSError:
-            return "I couldn't read or save that copy. Close it if it's open and try again."
+        except OSError as e:
+            return file_io.message(e)
 
     def undo(self, how):
         if not self.previous or how["key"] != self.previous[1]:

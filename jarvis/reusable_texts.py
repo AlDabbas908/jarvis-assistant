@@ -120,6 +120,8 @@ class Texts:
                 self.take_in({k: new})
             except (ValueError, OSError):
                 return "I couldn't save that change. I've left your texts alone."
+            self.runner.deeds.did("changed a saved text", {"do": "saved_text", "key": k, "was": old, "now": new},
+                                  kept=False, back="Your old text is back." if old else "That saved text is gone.")
             if not new:
                 return "Deleted that saved text."
             if old:
@@ -132,6 +134,7 @@ class Texts:
         if self.runner.awaiting() and self.runner.pending.sending:
             return "Please finish with the waiting message first."
         said = self.runner._ask(question, run, themselves=True)
+        self.runner.bind_message()
         p = self.runner.pending
         self._asked = weakref.ref(p)
         if answer:
@@ -182,10 +185,7 @@ class Texts:
         if self.undo and words in ("undo", "undo that", "undo it"):
             if not here:
                 return _HERE
-            k, new, old = self.undo
-            said = self._commit(k, new, old)
-            self.undo = None
-            return "Your old text is back." if said.startswith("Saved") else said
+            return self.runner.deeds.undo_last()
         if m := _SAVE.fullmatch(t):
             if _RESERVED.search(m[2]):
                 return None

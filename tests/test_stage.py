@@ -79,6 +79,7 @@ def test_steps_are_shown_as_they_happen():
     assert states[0] == ["todo"] * 3 and ["doing", "todo", "todo"] in states and ["done", "doing", "todo"] in states
     assert states[-1] == ["done", "failed", "done"] and s.task["state"] == "failed"
     assert s.task["steps"][1]["note"] == "It isn't open." and "task" in s.open
+    assert s.task["steps"][1]["next"] == "Open the app first."
 
 
 def test_one_quick_command_does_not_open_a_panel():

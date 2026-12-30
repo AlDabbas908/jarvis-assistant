@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import file_io, unreadable
 from .personality import normalize
 
 # Requests that depend on the moment or on the conversation so far are never cached.
@@ -46,9 +47,13 @@ class ResponseCache:
         self._lock = threading.Lock()
         if path and path.exists():
             try:
-                self._items = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                self._items = {}
+                items = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(items, dict) or not all(isinstance(v, dict) and isinstance(v.get("at"), (float, int))
+                                                         and isinstance(v.get("answer"), str) for v in items.values()):
+                    raise ValueError
+                self._items = items
+            except (OSError, ValueError, RecursionError):
+                unreadable.keep(path, move=True)
 
     def get(self, text: str) -> dict | None:
         if not cacheable(text):  # also skips answers saved before a rule was added
@@ -60,6 +65,14 @@ class ResponseCache:
                 return item
             self._items.pop(key, None)
         return None
+
+    def forget(self, matches):
+        with self._lock:
+            left = {k: v for k, v in self._items.items() if not (matches(k) or matches(v["answer"]))}
+            if len(left) != len(self._items):
+                self._items = left
+                if self.path:
+                    file_io.write(self.path, json.dumps(left), replace=True)
 
     def clear(self):
         with self._lock:
@@ -77,7 +90,10 @@ class ResponseCache:
         if not cacheable(text):
             return
         with self._lock:
-            self._items[normalize(text)] = {"answer": answer, "route": route, "model": model, "at": time.time()}
+            # A question never repeated won't go through get() to expire.
+            now = time.time()
+            self._items = {k: v for k, v in self._items.items() if now - v["at"] < self.ttl}
+            self._items[normalize(text)] = {"answer": answer, "route": route, "model": model, "at": now}
             if len(self._items) > self.max:  # drop the oldest
                 for k in sorted(self._items, key=lambda k: self._items[k]["at"])[: len(self._items) - self.max]:
                     del self._items[k]
@@ -87,6 +103,6 @@ class ResponseCache:
         if self.path:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(self._items), encoding="utf-8")
+                file_io.write(self.path, json.dumps(self._items), replace=True)
             except OSError:
                 pass

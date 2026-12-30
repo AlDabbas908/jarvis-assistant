@@ -28,10 +28,11 @@ from .actions.runner import Action, confirm_reply, plain, quick_actions, revises
 from .actions.yes_no import half_heard
 from .alerts import _and, _each
 from .chats import _dot, _short
+from . import model_answers
 from .codex_backend import CodexError
 from .conversation import fit, hidden, unkept, whole
 from .last_moment import Leaving
-from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person
+from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person, same_contact
 from .reminders import _CLOCK, _SPAN, span, tidy
 from .second_look import Going
 
@@ -371,7 +372,7 @@ class Guest:
     def is_(self, row: dict) -> bool:
         if self.id and row["id"]:
             return self.id == row["id"]
-        return not row["group"] and (_fold(row["name"]) == _fold(self.shown) if self.whatsapp else named(row["name"], self.name))
+        return not row["group"] and (_fold(row["name"]) == _fold(self.shown) if self.whatsapp else same_contact(row["name"], self.name))
 
 
 @dataclass
@@ -484,8 +485,10 @@ class Gather:
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
             got = self.ask(prompt, schema)
-            got = json.loads(got[got.index("{"):got.rindex("}") + 1])
-            return got if isinstance(got, dict) else None
+            # _judge checks each number and time against the actual guests and choices.
+            if schema is ANSWERS:
+                schema = {**ANSWERS, "properties": {"people": {"type": "array"}}}
+            return model_answers.read(got, schema)
         except (CodexError, ActionError, ValueError, TypeError) as e:
             print(f"[find a time] no answer: {e.__class__.__name__}")
             return None
@@ -542,6 +545,7 @@ class Gather:
                 fine = names and confirm_reply(said) != "no" and not quick_actions(said) and all(len(n.split()) <= 4 and not _CROWD.fullmatch(n) for n in names)
                 return (lambda: self._start(Action("find_time", "start", text=what, to=", ".join(names), subject=a.subject, count=a.count))[1]) if fine else None
             self.runner._ask(question, None, about=f"Finding a time for {what}. You asked with whom.")
+            self.runner.bind_message()
             self.runner.pending.answer, self.runner.pending.needs = answer, True
             return "ask", question
         w = read_days(_numbers(a.subject), self.now(), self.weekend())
@@ -622,6 +626,7 @@ class Gather:
             self.messages.is_whom(who, people, i)
             return chosen(i, near)
         self.runner._ask(question, None, about=f"Finding a time for {g.what}. You asked which person.")
+        self.runner.bind_message()
         self.runner.pending.private_names = True
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return f"{near}{question}"
@@ -652,6 +657,7 @@ class Gather:
         self.messages.whatsapp.get_ready()
         question = self.runner._ask(question, lambda: self._send(g, p, words), sending=True, going=Going("WhatsApp", tuple(dict.fromkeys((p.shown, p.name))), words), leaving=lambda: Leaving(p.shown, words, "WhatsApp"),
                          about=f"A WhatsApp message to {p.shown}, not sent yet, {'to say when it is' if g.chosen else 'to find a time for ' + g.what}: {words}", allow="message")
+        self.runner.bind_message()
         asked_ = self.runner.pending
         asked_.plain = False  # "any news on padel?" gets here too, and doesn't ask for anything to be sent
         asked_.answer = lambda said: self._changed(g, p, asked_, said)
@@ -919,6 +925,7 @@ class Gather:
             p = shut[0]
             question = f"To read all of it I'd have to open the chat, which shows {p.name} you've read it. Shall I?"
             self.runner._ask(question, lambda: self._try(lambda: self._open_chat(g, p))[1], about=f"Opening the WhatsApp chat with {p.name}, to see when they can do {g.name}.")
+            self.runner.bind_message()
             return " ".join([*said, f"{p.name} sent {p.unread} about {g.name}, and I can only see {'the last' if len(p.fresh) == 1 else 'some'}: {_dot(_short(p.fresh[-1], 200))} {question}"])
         if self._to_go(g):  # cut short before everyone was asked
             return self._next(g, " ".join(said) + " ")
@@ -947,6 +954,7 @@ class Gather:
             when = slot(times[0], now)
             question = f"Shall I put {g.name} on your calendar?"
             self.runner._ask(question, lambda: self._settle(g, free[0]), about=f"Putting {g.title} on the calendar, {when}.")
+            self.runner.bind_message()
             return f"{when[:1].upper()}{when[1:]} works for {whom}. {question}"
         if free:
             labels = [slot(t, now) for t in times]
@@ -958,6 +966,7 @@ class Gather:
                     return lambda: self._settled(g, ahead, said)
                 return None if i is None else lambda: self._settle(g, free[i])
             self.runner._ask(question, None, about=f"{question} (for {g.title})")
+            self.runner.bind_message()
             self.runner.pending.answer, self.runner.pending.needs = answer, True
             return f"{'Everyone' if len(those) > 2 else 'Both of them' if len(those) == 2 else those[0].name} can do {_and(labels)}. {question}"
         if suits:
@@ -967,6 +976,7 @@ class Gather:
             rest = [p for p in those if not all(s in p.suggests for s in new)]
             question = f"You're free {_and([slot(datetime.fromisoformat(s), now) for s in new])}. Shall I ask {_and([p.name for p in rest])} about that?"
             self.runner._ask(question, lambda: self._round(g, [datetime.fromisoformat(s) for s in new]), about=f"Asking about another time for {g.what}.")
+            self.runner.bind_message()
             return f"No time suits everyone yet. {said} {question}"
         return self._others(g, f"No time suits everyone. {said}")
 
@@ -981,6 +991,7 @@ class Gather:
             return f"{said} You've nothing else free in the next week either."
         question = f"You're also free {_and([slot(t, self.now()) for t in found])}. Shall I ask about {'that' if len(found) == 1 else 'those'}?"
         self.runner._ask(question, lambda: self._round(g, found), about=f"Asking about other times for {g.what}.")
+        self.runner.bind_message()
         return f"{said} {question}"
 
     def _round(self, g: Gathering, times: list[datetime]) -> str:

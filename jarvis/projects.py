@@ -304,7 +304,9 @@ class Projects:
         """The answer, and when the newest message in the conversation was written, if it says."""
         prompt = ASK.format(name=p.name, assistant=self.assistant, question=question)
         try:
-            said = self.claude.ask_session(self._session(p), prompt, model=self.model)
+            from .model_answers import words
+
+            said = words(self.claude.ask_session(self._session(p), prompt, model=self.model))
         except CodexError as e:
             raise ActionError(_why(e, p)) from e
         m = _LATEST.search(said)

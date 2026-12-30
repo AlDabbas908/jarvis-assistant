@@ -312,6 +312,10 @@ def _write(dst, parts, size, ops, codec, progress, overlay=None):
 
 
 def edit(paths, dst, ops, model, progress):
+    if "gif" in ops:
+        from . import media_gif
+
+        return media_gif.make(paths, dst, ops, progress)
     parts = _parts(paths, ops)
     first = _first(parts[0])
     if "still" in ops:

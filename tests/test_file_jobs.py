@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 
 import live_tasks
-from jarvis import file_work
+from jarvis import file_io, file_work
 from jarvis.actions.pc import ActionError
 from jarvis.actions.runner import Action, Plan
 from jarvis.deeds_kept import HOW, flipped
@@ -420,6 +420,7 @@ def test_names_that_change_places_and_a_failure_half_way(here, monkeypatch):
             raise PermissionError(13, "in use", str(x))
         real(x, y)
     monkeypatch.setattr(os, "rename", fails)
+    monkeypatch.setattr(file_io, "claim", fails)
     with pytest.raises(ActionError, match="couldn't rename 2.txt"):
         move([(a, here / "x.txt"), (b, here / "y.txt")])
     assert names(here) == ["1.txt", "2.txt"] and a.read_text() == "b"
@@ -502,3 +503,35 @@ def test_office_is_not_started_while_ctrl_is_held():
     _until_ctrl_is_up(lambda: held.pop(0))
     assert not held
     _until_ctrl_is_up(lambda: True, most=0)  # it doesn't wait for ever
+
+
+def test_batch_rename_keeps_an_interrupted_staging_file(here):
+    source = here / "Garden.txt"
+    destination = here / "Notes.txt"
+    earlier = here / f".jarvis {os.getpid()} 0.txt"
+    earlier.write_bytes(b"previous session")
+    source.write_bytes(b"this session")
+    move([(source, destination)])
+    assert earlier.read_bytes() == b"previous session"
+    assert destination.read_bytes() == b"this session" and not source.exists()
+
+
+def test_batch_rename_rollback_never_replaces_a_new_arrival(here, monkeypatch, capsys):
+    first, second = here / "Garden.txt", here / "Private.txt"
+    first.write_bytes(b"one")
+    second.write_bytes(b"two")
+    real = os.rename
+
+    def fail(a, b):
+        if b == here / "second.txt":
+            second.write_bytes(b"another program")
+            raise PermissionError(13, "in use", str(a))
+        real(a, b)
+
+    monkeypatch.setattr(os, "rename", fail)
+    monkeypatch.setattr(file_io, "claim", fail)
+    with pytest.raises(ActionError):
+        move([(first, here / "first.txt"), (second, here / "second.txt")])
+    assert second.read_bytes() == b"another program"
+    assert sorted(p.read_bytes() for p in here.iterdir()) == [b"another program", b"one", b"two"]
+    assert second.name not in capsys.readouterr().out

@@ -843,3 +843,60 @@ def test_a_pause_is_only_ended_by_the_user_here(tmp_path, monkeypatch, how):
     world.on_wait = decide
     world.run("record my screen with my voice")
     assert said[0] == "Recording paused." and "at this computer" in said[1]
+
+
+def test_same_length_recording_edit_with_restored_date_is_not_sent(saved):
+    import os
+    import time
+
+    b = saved.brain
+    assert "Shall I send it?" in b.instant("send that to Omar on WhatsApp").text
+    before = saved.file.stat()
+    time.sleep(0.01)
+    saved.file.write_bytes(b"x" * before.st_size)
+    os.utime(saved.file, ns=(before.st_atime_ns, before.st_mtime_ns))
+    b.instant("yes")
+    assert not saved.wa.sent
+
+
+def test_restore_recording_does_not_overwrite_a_dangling_link(saved, monkeypatch):
+    path = saved.file.with_name("reserved.mp4")
+    path.symlink_to(path.with_name("missing"))
+    restored = []
+    monkeypatch.setattr(files, "restore", lambda *args: restored.append(args))
+    with pytest.raises(ActionError):
+        saved.rec.files.undo({"path": str(path), "item": [], "seconds": 5})
+    assert not restored and path.is_symlink()
+
+
+def test_finishing_a_movie_leaves_a_new_arrival_at_its_old_path_intact(tmp_path, monkeypatch):
+    path = files.new_file(tmp_path)
+    movie = video.Movie(path, None)
+    movie.write(picture(), 0)
+    movie.close()
+
+    def check_space(folder, extra=0):
+        path.rename(tmp_path / "moved.mp4")
+        path.write_bytes((tmp_path / "moved.mp4").read_bytes() + b"another file")
+        return True
+
+    monkeypatch.setattr(video, "room", check_space)
+    with pytest.raises(ActionError):
+        video.finish(path)
+    assert path.read_bytes().endswith(b"another file")
+
+
+@pytest.mark.parametrize("cancelled", [True, False])
+def test_a_replaced_recording_slot_is_neither_erased_nor_written(world, cancelled):
+    world.folder.mkdir()
+    path = files.new_file(world.folder)
+    movie = video.Movie(path, None)
+    path.rename(world.folder / "original.mp4")
+    path.write_bytes(b"another document")
+    try:
+        if not cancelled:
+            with pytest.raises((ActionError, OSError)):
+                movie.write(picture(), 0)
+    finally:
+        world.rec._saved(SimpleNamespace(movie=movie), "")
+    assert path.read_bytes() == b"another document"

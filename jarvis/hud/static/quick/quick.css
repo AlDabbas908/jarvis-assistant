@@ -37,11 +37,27 @@ pre,#question,#leaving { white-space:pre-wrap; overflow-wrap:anywhere }
 #chips { flex-wrap:wrap }
 #chips button { color:#edd8ac; border:1px solid #e9bc6945; padding:.2rem .6rem; font-size:.84rem; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:100% }
 #chips button::before { content:"×"; margin-right:.55rem }
-.pinned #chat { flex:1; max-height:none }
+.pinned #chat { flex:1; min-height:min(2rem,12vh); max-height:none }
 .pinned main { height:100vh }
-.pinned #confirm,.pinned #undo { flex-shrink:0; max-height:45vh }
+.pinned #confirm,.pinned #undo { min-height:min(3rem,25vh); max-height:45vh }
 .pinned #chips { max-height:5rem; overflow:auto }
 .less * { animation:none!important; transition:none!important; transform:none!important }
 .more main { background:#000; border-color:white; --soft:white }
 @media (prefers-reduced-motion: reduce) { * { animation:none!important; transition:none!important; transform:none!important } }
 @media (prefers-contrast: more) { main { --soft:white; background:#000 } }
+
+/* The host can cap the box at the height of the work area. Keep its rows
+   reachable even when the header wraps and a long question is waiting. */
+main { overflow-wrap:anywhere }
+main > :is(header, #card, #chips, #aside, #recent) { flex-shrink:0 }
+button { min-width:24px; min-height:24px; max-width:100% }
+#chat table { border-collapse:collapse }
+#chat :is(td, th) { padding-right:.7em }
+#chat img { max-width:100% }
+#chips button { white-space:normal }
+@media (max-width:480px) {
+  main { padding:.5rem }
+  header { gap:.2rem }
+  header button, #camera { padding:.35rem }
+  #status { max-width:100% }
+}

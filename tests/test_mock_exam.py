@@ -200,3 +200,22 @@ def test_dangling_link_cannot_redirect_scheme(exam, tmp_path):
 
 def test_mock_exam_results_are_not_a_request_for_a_new_exam():
     assert not request("Mock exam results for last year")
+
+
+def test_exam_includes_the_scheme_timer_and_study_state(exam, monkeypatch):
+    import copy
+    from test_undo_everything import undo
+    from test_undo_exports import snapshot
+
+    b = exam.brain
+    m = b.mock_exam
+
+    def state():
+        return snapshot(m.folder), m.paper, m.path.exists(), b.focus.current, b.focus.log, b.reminders.items
+
+    before = copy.deepcopy(state())
+    exam.send(START)
+    assert len(snapshot(m.folder)) == 2 and b.focus.current
+    monkeypatch.setattr(b, "at_unlocked_computer", lambda: True)  # in person at the desktop stand-in
+    answer = undo(b)
+    assert state() == before, answer

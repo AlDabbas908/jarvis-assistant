@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
 from . import corrections
 from .actions.pc import ActionError
 from .actions.runner import plain
@@ -407,7 +408,7 @@ class WifiDevices:
                 return self._remembering(tell())
             except Exception as e:
                 print(f"[wifi] {e.__class__.__name__}: {e}")
-                return "Something went wrong while I was looking round your Wi-Fi. Ask me again in a minute."
+                return f"I stopped checking your Wi-Fi. {failures.caught(e)}"
         if self.brain.away_speaker or self.brain.on_schedule or not self.ready:
             return job()
 

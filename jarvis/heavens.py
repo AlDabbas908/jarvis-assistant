@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import slow_internet
 from .personality import normalize
 from .sky_places import PLANETS, Spot, Track, _between, catalogued, moon, moon_lit, passes, planet, sun, toward
 
@@ -625,8 +626,8 @@ def _turning(which: str, t: float) -> float:
 
 
 def _fetch(url: str) -> str:
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Jarvis-voice/1.0"}), timeout=8) as r:
-        return r.read(3_000_000).decode("ascii", "replace")
+    ask = urllib.request.Request(url, headers={"User-Agent": "Jarvis-voice/1.0"})
+    return slow_internet.fetch(ask, 8, 3_000_000).decode("ascii", "replace")
 
 
 def make_heavens(cfg, weather=None) -> Heavens | None:

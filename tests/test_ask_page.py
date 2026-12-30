@@ -162,7 +162,7 @@ def test_when_it_cant_be_done(asked):
     asked.gives = {"found": False, "answer": "It doesn't say.", "places": []}
     assert asked.answer(q) == "It doesn't say." and asked.card is None
     asked.ask = lambda p, s: "nonsense"
-    assert "couldn't get through to a model" in asked.answer(q)
+    assert asked.answer(q) == "I've read the page. I didn't get a usable answer. Ask for one thing at a time."
     asked.read = lambda: ("x", [], False)
     assert "can't get at the words" in asked.answer(q)
     asked.read = lambda: (_ for _ in ()).throw(ActionError("Allow me to look first."))

@@ -184,7 +184,7 @@ def test_offer_once_in_his_own_box_before_translation_and_never_run_the_result()
     assert brain.wrong_keyboard.mistyped("اثممخ") == "hello"
     assert brain.wrong_keyboard.mistyped("lvpfh") == "مرحبا"
     speaker = SimpleNamespace(say=said.append)
-    work = iter([(text, 0, None, speaker, 0)])
+    work = iter([(text, 0, None, speaker, 0, False)])
 
     def get():
         if entry := next(work, None):

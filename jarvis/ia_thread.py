@@ -12,8 +12,9 @@ Nothing is handed in, and nothing goes to anyone before the last marking.
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
+
+from . import file_io
 
 ROUNDS = 3
 RECORD = "What AI did.md"
@@ -165,7 +166,7 @@ def newest(folder: Path) -> tuple[int, Path] | None:
     found = []
     for f in Path(folder).glob("Draft *"):
         m = re.fullmatch(r"Draft (\d{1,2})", f.stem)
-        if m and f.is_file() and f.suffix.lower() in (".docx", ".pdf", ".md", ".txt"):
+        if m and not f.is_symlink() and f.is_file() and f.suffix.lower() in (".docx", ".pdf", ".md", ".txt"):
             found.append((int(m[1]), f.suffix.lower() == ".docx", f))
     return (lambda x: (x[0], x[2]))(max(found)) if found else None
 
@@ -177,9 +178,14 @@ def as_draft(job: dict, files: list[str]) -> str | None:
     if not made or not any(p["state"] == "doing" for p in writing):
         return None
     n = max(job["ia"]["rounds"][-1]["draft"] if job["ia"]["rounds"] else 0, job["ia"].get("changed") or 0) + 1  # one from before a change stays as it was
-    to = Path(job["folder"]) / f"Draft {n}.docx"
-    if to != made:
-        shutil.copyfile(made, to)
+    folder = Path(job["folder"])
+    if made == folder / f"Draft {n}.docx":
+        return str(made)
+    n = max(n, (newest(folder) or (0,))[0] + 1)
+    if n > 99:
+        raise OSError("No more draft numbers available")
+    to = folder / f"Draft {n}.docx"
+    file_io.copy(made, to)
     return str(to)
 
 

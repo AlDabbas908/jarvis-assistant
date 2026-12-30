@@ -18,6 +18,8 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import unreadable
 from .background import Background
 from .codex_backend import CodexError
 from .gadget_apps import GadgetApps, make_apps
@@ -175,12 +177,8 @@ class Gadgets(Background):
             for key, x in kept.items():
                 if tool := self._fit(x):
                     (self.gone if tool["gone"] else self.tools)[key] = tool
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"(your little tools couldn't be read: {e})")
-            try:  # the user's own, so it is put aside, not written over
-                path.replace(path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(path, move=True, ending=".unreadable")
 
     # ---------- what is kept ----------
     @staticmethod
@@ -291,10 +289,15 @@ class Gadgets(Background):
                     text.encode("utf-8")  # half a letter would keep all of them from being saved
                 except (ValueError, RecursionError):
                     return False
+                saved = tool.get("saved")
                 tool["saved"] = v
                 if tool["kept"] != text:
+                    before = tool["kept"]
                     tool["kept"] = text
                     self._keep()
+                    if self.deeds:
+                        self.deeds.change("changed the data in a little tool", {"do": "gadget_data", "key": key, "was": [saved, before],
+                                          "now": [tool["v"], v, text]}, kept=False, back="That tool has its old data back.")
                 return True
             if sent.get("do") != "broke":
                 return False
@@ -653,7 +656,7 @@ class Gadgets(Background):
             if not any(j is job for j in self.jobs) or self._closing or self._wait_out(job, e):
                 return
             print(f"[tools] {e.__class__.__name__}: {e}")
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=failures.kind(e))
             self._save()
         self._job_card(job)
 
@@ -670,7 +673,7 @@ class Gadgets(Background):
         name = job["name"].lower()
         if job["state"] == "failed":
             why = {"limit": f"your {self.plan} plan has reached its limit", "login": "I've been signed out", "timeout": "it took too long", "offline": "there's no internet", "missing": "I can't reach ChatGPT or Claude",
-                   "unusable": "what came out didn't work, so I haven't kept it", "gone": "it was deleted meanwhile"}.get(job.get("why"), "something went wrong on the way")
+                   "unusable": "what came out didn't work, so I haven't kept it", "gone": "it was deleted meanwhile"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't {'change' if job.get('change') else 'build'} your {name}, {self.user}: {why}." + (" The one you had is as it was." if job.get("change") and job.get("why") != "gone" else "")
         tool = self.tools.get(job.get("tool"))
         if not tool:

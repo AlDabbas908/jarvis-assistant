@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+from . import failures
+from . import file_io
 from .actions import ActionError
 from .actions.runner import plain
 from .config import Config, Route
@@ -327,17 +329,21 @@ class Handwriting:
                 name = f"{stem} {n}"
             up = "../" if place.vault else ""
 
+            saved = []
+
             def picture(k: int, f: Figure) -> str:
                 pictures.mkdir(parents=True, exist_ok=True)
                 file = f"{name} drawing {k}.jpg"
-                (pictures / file).write_bytes(f.jpeg)
+                file_io.write(pictures / file, f.jpeg, replace=True)
+                saved.append(pictures / file)
                 return f"![{f.caption}]({up}{PICTURES}/{quote(file)})"
 
             today = self.now()
             head = f"# {draft.title}\n\n*Typed from my handwriting by Jarvis, {today.day} {today:%B %Y}." + (" Words marked ==like this== he couldn't read for certain." if unclear(draft.markdown) else "") + "*"
             write_note(inside / f"{name}.md", f"{head}\n\n{body(draft, picture)}\n")
         except OSError as e:
-            raise ActionError(f"I couldn't save it, {self.user}: {e.strerror or e}. I still have the notes.") from e
+            raise ActionError(f"I still have the notes, {self.user}. {failures.caught(e)}") from e
+        self.saved_files = [inside / f"{name}.md", *saved]
         self.draft = None
         if self.library:
             self.library.refresh(0)

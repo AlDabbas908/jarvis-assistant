@@ -1,0 +1,888 @@
+# Python module (under jarvis/)    function or class.method    operations (*count when repeated)
+# file_io.* stages or commits a file. Include encoders on streams, intermediate files,
+# private state and existing specialist protocols so a new raw write needs review.
+actions/his_monitor.py	HisMonitor.capture	save
+actions/his_monitor.py	HisMonitor.open	open*2
+actions/music.py	_library	save
+actions/nvidia.py	NvidiaApp._ask.send	write
+actions/outlook.py	Outlook._carry	SaveAsFile
+actions/outlook.py	Outlook._put_on	shutil.copy
+actions/outlook.py	Outlook._save_attachments	SaveAsFile file_io.staged
+actions/pc.py	WindowsPC.learn	write_text
+actions/pc.py	WindowsPC.refresh_apps	write_text
+actions/playlists.py	save	write_text
+actions/profiles.py	Profiles.keep	write_text
+actions/runner.py	ActionRunner._carry_out	open*3
+actions/runner.py	ActionRunner._open_game	open
+actions/runner.py	ActionRunner._open_the_app	open
+actions/screen.py	ScreenUser._do	open
+actions/screen.py	WindowsScreen.capture	save
+actions/sound.py	Sound._save	write_text
+actions/watching.py	WindowsLook.picture	save
+alerts.py	Alerts._save	replace write_text
+aloud.py	Aloud._ask	open
+aloud.py	Aloud._start	save*2
+aloud.py	Aloud.place	save
+aloud.py	_write	os.replace write_text
+always_allow.py	AlwaysAllow._log	write
+app_catalogue.py	Catalogue._update	replace write_bytes write_text
+app_catalogue.py	_fetch	open replace write
+app_face.py	png	save
+app_face.py	save	save*2
+app_icon.py	_dress	shutil.copy write_bytes
+app_icon.py	_mac	rename*2
+app_icon.py	_write_link	Save
+app_icon.py	refresh	write_text*2
+app_manager.py	AppManager._installed	open
+arabic_ears.py	ArabicEars._get	replace
+arabic_ears.py	spoken	touch
+arabic_ears.py	unpack	copyfile*2 open write
+arabic_voice.py	ArabicVoice.get_ready	extract write_text
+arabic_voice.py	_fetch	open replace write
+ask_group.py	GroupQuestions._confirmed	open*3
+ask_group.py	GroupQuestions._one.still	open
+ask_group.py	GroupQuestions._prepare	open
+ask_group.py	GroupQuestions._save	save
+ask_group.py	GroupQuestions._summary	open
+ask_group.py	GroupQuestions.expects	open
+ask_group.py	GroupQuestions.handle	open*2
+ask_group.py	GroupQuestions.saw	open
+ask_group.py	GroupQuestions.waiting	open
+ask_my_files.py	FileAnswers._allow	write_text
+ask_video.py	AskVideo._jump	open
+background.py	Background._keep_jobs	open write
+background.py	Background._put_down	NamedTemporaryFile replace write
+backup_restore.py	_settings	yaml.safe_dump
+backup_restore.py	_swap	os.replace
+backup_store.py	Shelf._aside	file_io.claim
+backup_store.py	Shelf.at	file_io.write write
+backup_store.py	Shelf.give_back	file_io.publish file_io.temporary open write
+backup_store.py	Shelf.keep	file_io.claim file_io.publish open
+backup_store.py	Shelf.write	json.dump open os.replace
+backups.py	Backups._save	os.replace write_text
+backups.py	Backups._write	write
+between_room.py	Room.deal	publish
+between_room.py	Room.listen	publish*3
+bills.py	Bills.__init__	replace
+bills.py	Bills._save	replace write_text
+black_out.py	Review.save	publish
+black_out_copy.py	_pdf	write
+black_out_copy.py	publish	open write
+black_out_copy.py	publish.create	os.open
+black_out_pages.py	_main	write
+black_out_pages.py	png	save
+brain.py	Brain._ask_about_paper.save	save
+brain.py	Brain._own_changed	publish
+brain.py	Brain._scanned_paper.look	write_bytes
+briefing.py	Briefing._done	write_text
+briefing.py	Briefing.give.write_up	write
+briefing.py	Briefing.keep_ready.loop	write
+busy_replies.py	BusyReplies._save	replace write_text
+cache.py	ResponseCache._save	file_io.write
+cache.py	ResponseCache.forget	file_io.write
+caption_lines.py	_fonts	copyfile
+caption_lines.py	burn	write_text
+carried.py	carry	write_text
+centre.py	Centre._read_mail.read	publish
+centre.py	Centre._save	replace write_text
+centre.py	Centre.act	open
+centre.py	Centre.command	open
+centre.py	Centre.saw	publish
+changed.py	Changed._save	replace write_text
+changes.py	Changes._make	write_bytes write_text
+changes.py	Changes.pass_on	write_bytes write_text
+changes.py	download	open write
+changes.py	run_tests	open
+changes.py	unpack	write_bytes
+character_maker.py	Maker._rename	rename
+character_maker.py	_Its.set_name	rename
+chase_emails.py	ChaseEmails._save	open replace write
+chess.py	Chess._save	write_text
+circling.py	Circling.shots	save
+cite.py	Citer._give	write
+cite.py	Citer._keep	write_text
+claude_backend.py	ClaudeCode.send_to_session	write
+claude_backend.py	_Process.permit	write
+claude_backend.py	_Process.send	write
+clean_slate.py	CleanSlate.fireworks	publish
+clean_sound.py	_render	open*2 write
+clean_sound.py	_render.feed	write
+clean_sound.py	preview	open writeframesraw*2
+clean_table.py	CleanTable.preview.approve	save
+clean_table.py	CleanTable.save	save
+clip_video.py	_encode	open
+clip_video.py	cut	open
+clips.py	Clips._clip	file_io.staged
+clips.py	Clips._switch	write_text
+closed_box.py	ClosedBox.work	write
+closed_box.py	write	file_io.publish write_text
+cloud.py	Cloud._save	replace write_text
+cloud.py	Cloud._write	file_io.write
+codex_backend.py	_run_codex	write_text
+codex_server.py	AppServer._send	write
+collage_faces.py	_sample	save
+collage_grid.py	make	save
+collect_sources.py	Sources._collect	write
+collect_sources.py	Sources._save	replace write_text
+compare_documents.py	CompareDocuments._start.work	save
+compare_documents.py	save	file_io.write save
+config.py	_write_settings	os.replace write_text yaml.safe_dump
+convlog.py	ConversationLog.error	write
+convlog.py	ConversationLog.scrub	replace write_text
+convlog.py	ConversationLog.write	open write
+convlog.py	NullLog.error	write
+convlog.py	previous_session	write
+copy_scan.py	reading	os.open
+corrections.py	Corrections._note	write
+corrections.py	Corrections._save	os.replace write_text
+council.py	perform	publish
+council.py	perform.show	publish*2
+cut_off.py	Doing._write	replace write_text
+deed_changes.py	mock_back	save
+deeds.py	Deeds._save	replace write_text
+deeds_kept.py	Keyed.undo	write
+deeds_kept.py	_open	open
+desktop_look.py	DesktopLook._copy	file_io.copy file_io.staged save
+diary.py	Diary.__init__	replace
+diary.py	Diary._note	write
+diary.py	Diary._save	replace write_text
+diary.py	Diary.run	write
+dictation.py	Dictation.handle	open
+dictations.py	Dictations._save	replace write_text
+discord_call.py	DiscordCall._connect	write
+document_diff.py	module	write
+doorbell.py	fetch	replace write_bytes
+double_photos.py	_preview	save
+downloads_fs.py	guard	os.open
+downloads_fs.py	read_fd	os.open
+downloads_moves.py	_keep	save
+downloads_moves.py	arrange	save
+downloads_moves.py	recycle	save
+draw_pictures.py	Drawings.handle	save
+draw_pictures.py	Drawings.save	file_io.write
+draw_pictures.py	generate	write_bytes*2
+dream.py	Dreams._act	open*3
+dream.py	Dreams._handle	open*4
+dream.py	Dreams._save	replace write_text
+dream.py	Dreams.build	open*2
+errand_door.py	Door.__init__.Handler._answer	write
+errand_hands.py	Hands._write_file	file_io.write
+errands.py	Errands._hand_out	copyfileobj file_io.staged open
+errands.py	Errands._put_away	shutil.move
+errands.py	Errands._set_down	file_io.write
+errands.py	Errands.handle	open
+essay.py	Essay._prepare.finish	save
+essay.py	Essay.remember	replace write_text
+essay_layout.py	Layout.save	publish
+exam_season.py	ExamSeason.save	replace write_text
+explain_later.py	ExplainLater._picture	copyfile
+explain_later.py	ExplainLater._save	replace write_text
+explain_later.py	about	save
+faults.py	Faults.save	replace write_text
+file_io.py	claim	os.rename
+file_io.py	copy	copyfile
+file_io.py	publish	os.link os.replace
+file_io.py	staged	publish
+file_io.py	sync	open
+file_io.py	temporary	NamedTemporaryFile
+file_io.py	write	write_bytes write_text
+file_io.py	write_in	fdopen os.open write
+file_io.py	writing	open
+file_jobs.py	move	file_io.claim*3
+file_moves.py	FileMoves.copy_compared	file_io.sync
+file_moves.py	_copy_file	copy2 file_io.staged
+file_moves.py	_mark_it	open write
+file_moves.py	carry	file_io.claim
+file_moves.py	copy	copytree file_io.claim
+file_moves.py	pack	ZipFile file_io.staged write*3
+file_moves.py	unpack	copyfileobj file_io.claim open*2
+file_work.py	_jpeg	save
+file_work.py	_lighter	save
+file_work.py	_lighter_media	save
+file_work.py	_mac_office	copy2
+file_work.py	_merged	save
+file_work.py	_picture_pdf	save
+file_work.py	_shrink_pdf	write_bytes
+file_work.py	_shrink_picture	write_bytes
+file_work.py	_shrink_zipped	ZipFile writestr
+file_work.py	_single	file_io.temporary publish
+file_work.py	_windows_office	ExportAsFixedFormat*2 SaveAs
+file_work.py	edit	save
+file_work.py	join	save
+file_work.py	main	write*2
+file_work.py	main.progress	write
+file_work.py	publish	file_io.publish
+finish_this.py	Copies._from_office	SaveCopyAs
+finish_this.py	Copies.take	copyfile
+finish_this.py	Finisher._finish_file	file_io.copy
+fix_mac.py	MacSide.open_app	open
+fix_windows.py	WindowsSide.open_app	open
+fixes.py	Fixes._copy	write_bytes
+fixes.py	Fixes._keep	write_text
+fixes.py	Fixes._make	write_bytes write_text
+fixes.py	Fixes._put_down	write
+fixes.py	Fixes._tested	write_bytes
+flashcards.py	Flashcards._export	file_io.writing write
+flashcards.py	Flashcards._save	save
+focus.py	Focus._save	replace write_text
+follow.py	Follow._set	publish
+follow.py	Follow.came	publish
+forget_talk.py	Selection.deeds	write
+forget_talk.py	Selection.screens	publish
+friend_beam.py	FriendBeam._name_it	file_io.claim file_io.sync
+friend_beam.py	FriendBeam._one_in	open write
+friend_beam.py	FriendBeam._save	replace write_text
+friend_beam.py	from_the_internet	open write
+friend_help.py	FriendHelp._save	replace write_text
+friend_plans.py	FriendPlans._save	replace write_text
+friend_talk.py	FriendTalk._save	replace write_text
+friend_tricks.py	FriendTricks._save	replace write_text
+friends.py	Friends._listen	open
+friends.py	Friends._save	fdopen json.dump os.open replace
+gadget_apps.py	Apps._save	replace write_text
+gadget_apps.py	Apps.make	write_text
+gadget_apps.py	GadgetApps._file	file_io.write
+gadget_apps.py	GadgetApps.handle	open*3
+gadget_apps.py	Mac._dress	save write_bytes
+gadget_apps.py	Mac._plain	file_io.write
+gadget_apps.py	Mac._program	replace
+gadget_apps.py	Mac._put	file_io.write rename*2 shutil.copy write_text
+gadget_apps.py	Windows._put	file_io.write save
+gadget_apps.py	_shortcut	Save
+gadget_page.py	_open_hidden	write_text
+gadgets.py	Gadgets._keep	replace write_text
+gadgets.py	Gadgets.act	open
+gadgets.py	Gadgets.handle	open
+gadgets.py	Gadgets.make	open
+game_frames.py	Frames._ready	open replace write_bytes
+game_server.py	GameServer._agree	open
+game_server.py	GameServer._save	fdopen json.dump os.open replace
+game_server.py	Keeper.send	write
+game_server.py	fetch_kit	extractall replace write_bytes
+game_settings.py	write	file_io.write
+game_tuner.py	GameTuner._save	replace write_text
+game_tuner.py	GameTuner._write	write
+gather.py	Gather._save	replace write_text
+get_answer.py	Answers._save	replace write_text
+github.py	GitHub._keep	write
+github.py	send	open
+gmail_web.py	Gmail._remember	write_text
+gmail_web.py	Gmail.sign_in	open
+group_projects.py	GroupProjects._save	replace write_text
+guard.py	Guard._keep	write_bytes
+guard.py	Guard._save	os.replace write_text
+guard.py	Guard.small	save
+guard_camera.py	main	write
+guard_camera.py	take	save
+guest.py	GuestMode._load	touch
+guest.py	GuestMode._save	json.dump open replace touch
+guest_proof.py	module	write
+guide.py	Guide._save	write_text
+habits.py	Habits._save	replace write_text
+had_open.py	HadOpen._do	open
+had_open.py	HadOpen.save	replace write_text
+hand_in.py	HandIn._on_page	open
+hands/__init__.py	HandGestures._keep	write_text
+hands/reader.py	fetch	replace write_bytes
+hands_free.py	HandsFree._run_skill	file_io.copy
+hands_free.py	HandsFree._save	NamedTemporaryFile file_io.sync replace write
+handwriting.py	Handwriting.save.picture	file_io.write
+handwriting.py	crop	save
+headsup.py	HeadsUp._save	replace write_text
+health.py	Health._save	write_text
+heard_names.py	HeardNames._save	write_text
+heavens.py	Heavens._path	write_text
+held_place.py	HeldPlace._keep	replace write_text
+helpers.py	Helpers.attach	publish
+hold_key.py	HoldToType._write	write
+house_party.py	HouseParty._keep	write_text
+hud/__init__.py	EventBus.mute	publish
+hud/__init__.py	EventBus.offer_week	publish
+hud/__init__.py	Hud.show_known	publish
+hud/__init__.py	Hud.start.Handler._events	write*3
+hud/__init__.py	Hud.start.Handler._lock_screen	write
+hud/__init__.py	Hud.start.Handler._quick.send	write
+hud/__init__.py	Hud.start.Handler._send	write
+hud/__init__.py	Hud.start.Handler._video	write
+hud/__init__.py	Hud.start.Handler.do_POST	open
+hud/__init__.py	HudSpeaker.__init__	publish
+hud/__init__.py	HudSpeaker.__init__.caption	publish
+hud/__init__.py	HudSpeaker._say	publish*7
+hud/__init__.py	HudSpeaker.resume	publish*2
+hud/__init__.py	open_app_window	open
+hud/backup.py	module	write
+hud/bar.py	Bar.stream	write
+hud/captions.py	Captions._keep	write_text
+hud/captions.py	windows.paint	write
+hud/captions.py	windows.show	write
+hud/captions.py	windows.subtitles	write
+hud/easy.py	Easy.command	publish
+hud/easy.py	Easy.set	publish
+hud/floating.py	Floating._send	write
+hud/ink.py	draw	save
+hud/lock.py	LockScreen._changed	publish
+hud/lock.py	LockScreen._leave_mark	touch
+hud/overlay.py	Overlay._send	write
+hud/overlay.py	windows.paint	write
+hud/overlay.py	windows.size_of	write
+hud/quick_capture.py	capture	save
+hud/quick_windows.py	Box.tick	publish*2
+hud/stage.py	Stage._changed	publish
+hud/stage.py	Stage.recalled	publish
+hud/stage.py	shrink	save
+hud/wallpaper.py	Wallpaper._draw	publish
+hud/wallpaper.py	Wallpaper._save	file_io.write
+hud/window.py	AppWindow._tell	publish
+hud/window.py	AppWindow.fill	publish
+hud/window.py	AppWindow.move	open publish
+hud/window.py	AppWindow.tell_app	NamedTemporaryFile json.dump os.replace
+hum_audio.py	play_file	write
+hum_band.py	write_wav	open writeframesraw
+hum_it.py	HumTracks._save	file_io.copy file_io.publish write_text
+ia.py	IAs._save	replace write_text
+ia_thread.py	as_draft	file_io.copy
+interpreter.py	Bus.publish	publish
+join_tables.py	JoinTables.start.finish	save
+known.py	_drop_heard	write_text
+known.py	_drop_notes	write
+known.py	_drop_people	file_io.write
+known.py	_drop_playlists	write_text
+known.py	_drop_profiles	write_text
+lab/__init__.py	Lab._handle	open
+lab/__init__.py	Lab.act	open
+lab_results/__init__.py	Results._show	save
+lab_results/display.py	graph	save
+lab_results/workbook.py	build	Workbook write*7
+lab_results/workbook.py	save	file_io.write
+last_moment.py	LastMoment.hold	publish*2
+later.py	Later._save	json.dump open replace
+later.py	Marks.put	write_text
+later.py	Marks.take	os.open os.write
+leaving.py	Leaving._save	replace write_text
+leaving.py	Leaving._write_key	write_text
+leaving.py	_follow	open
+lessons.py	Lessons._write	file_io.write
+lessons.py	Lessons._write_down	file_io.writing write*2
+lessons.py	Lessons.handle	open
+letter_list.py	_pdf	file_io.write
+letter_list.py	_write	file_io.write file_io.write_in
+letter_template.py	Letter.fill	ZipFile writestr*2
+lights.py	Open._keep	write_text
+locked_backup.py	staged	open os.open write
+locked_backup.py	write	file_io.claim
+lyrics.py	Lyrics._tell	publish
+mac/boxes.py	MacBoxes._set	write
+mac/calendar.py	_Event.Save	save
+mac/film_sign.py	Sign._send	write
+mac/mail.py	AppleMail._save_files	file_io.sync os.link
+mac/menus.py	Access._fill	write
+mac/pc.py	MacPC.open	open
+mac/pc.py	MacPC.refresh_apps	write_text
+mac/photos.py	desktop_copy	file_io.write_in
+mac/screen.py	MacEyes.look	save
+mac/screen.py	MacScreen.capture	save
+mac/shortcuts.py	Shortcuts._save	save
+mac/shortcuts.py	_output	copyfileobj file_io.writing
+mac/shortcuts.py	run	write_text
+mac/silent_film.py	Sign.show	write
+mac/spotify.py	Player.add_to	write
+mac/watching.py	MacLook.picture	save
+mail_alerts.py	MailAlerts._save	replace write_text
+main.py	_Answer.show	publish
+main.py	_Overheard.publish	publish
+main.py	_add	publish*3
+main.py	_announce_screen.on_start	publish
+main.py	_back_again	publish write
+main.py	_be_shown	write
+main.py	_be_shown.changed	publish
+main.py	_brief_aloud	publish
+main.py	_by_hand.wave	write
+main.py	_carefully	publish*2
+main.py	_carry_voices	write
+main.py	_carry_voices.changed	publish
+main.py	_catch_lines.changed	publish
+main.py	_change_places	publish*4
+main.py	_change_version	publish write
+main.py	_check_mornings.say	write
+main.py	_come_into_calls	write
+main.py	_computer_answers.do	write
+main.py	_deliver	publish
+main.py	_finish_streamed	publish*2
+main.py	_follow	write
+main.py	_follow_match	publish
+main.py	_give	publish
+main.py	_give_answer	publish*4
+main.py	_guest_turn	publish*2
+main.py	_hear_the_room	publish write
+main.py	_hold_to_type.make_hold	publish
+main.py	_hold_to_type.show	publish*2
+main.py	_interpret_for_two	publish write
+main.py	_keep_screen.changed	publish*2
+main.py	_left	publish*2
+main.py	_level_reporter.report	publish
+main.py	_listen_in	publish
+main.py	_ordinary_turn	publish*3 write*6
+main.py	_ordinary_turn.still_looking	publish
+main.py	_phone_answers.answer	publish write*3
+main.py	_phone_answers.say	publish*2
+main.py	_put_himself_right.say	write
+main.py	_put_himself_right.unseen	write
+main.py	_reach_friends	write
+main.py	_react	write
+main.py	_recorded	write
+main.py	_remind_of_updates.say	write
+main.py	_respond	publish*10
+main.py	_run	publish*7 write*3
+main.py	_run_week.turn	publish*2 write
+main.py	_say_private	publish*4
+main.py	_serve_typed_requests	publish*3 write*2
+main.py	_speak_stream	publish
+main.py	_speak_stream.pieces	publish
+main.py	_start	write*2
+main.py	_stop_main.force	write
+main.py	_subtitle	publish
+main.py	_tell_cut_off	write
+main.py	_tell_jobs	write
+main.py	_told_to_close.stop	publish write
+main.py	_try_himself_out	write
+main.py	_voice_messages.deliver	publish
+main.py	_wake_like_a_film	publish
+main.py	_watch_hands	publish
+main.py	_watch_hands.do	write
+main.py	_watch_internet	publish
+main.py	_welcome	publish
+main.py	_work_together	write
+main.py	_work_together.wait_line	publish
+main.py	announcer.announce	publish*2 write*5
+main.py	announcer.once	publish*5
+main.py	finish	publish*2
+main.py	handle_command	publish*8 write*8
+main.py	listen_for_undo.listen	publish*2
+main.py	run_voice	publish*35 write*18
+main.py	run_voice.goes_on	publish
+main.py	run_voice.interpret	publish
+main.py	run_voice.interpret.say	publish*2
+main.py	run_voice.mic_changed	write
+main.py	run_voice.pick_up_again	publish
+main.py	run_voice.say_line	publish*2
+main.py	run_voice.say_typing	publish
+main.py	run_voice.standing_by	publish*2
+main.py	run_voice.stop_listening	publish write
+making/document.py	build	file_io.staged save
+making/finish.py	finish_slides	file_io.staged save
+making/finish.py	finish_word	file_io.staged save
+making/finish.py	unflat	ZipFile file_io.writing writestr*2
+making/form.py	_fill_pdf	open write
+making/form.py	_fill_word	save
+making/form.py	_main	write
+making/form.py	_read_pdf	save
+making/form.py	fill	file_io.publish file_io.temporary
+making/pictures.py	make_finder.find	write_bytes
+making/sheet.py	_csv	write
+making/sheet.py	build	Workbook file_io.staged
+making/sheet.py	from_picture	Workbook
+making/slides.py	build	file_io.staged save
+making/sources.py	_pdf	save
+making/sources.py	_photo	save
+making/sources.py	_reader	write
+making/speaker_notes.py	_picture	write_bytes
+making/speaker_notes.py	run	write
+making/speaker_notes.py	write	copyfile publish save
+making/translate.py	_pdf	save
+making/translate.py	translate	copyfile*2 publish
+making/write.py	_Job._finish	file_io.copy
+making/write.py	_Job.form	file_io.copy
+marks.py	Marks._save	replace write_text
+marks.py	Marks.answer	open
+match_day.py	MatchDay._changed	publish
+match_day.py	MatchDay._save	replace write_text
+match_day.py	MatchDay.step	publish
+media_gif.py	_encode	open
+media_gif.py	make	write_bytes
+media_jobs.py	MediaJobs._work	publish
+media_jobs.py	MediaJobs.follow	write
+media_photo.py	save	save
+media_photo.py	smaller_png	save
+media_photo.py	thumbnail	save
+media_preview.py	serve	write
+media_transcript.py	output	file_io.temporary
+media_video.py	_write	open
+media_video.py	edit	save
+memory.py	Memory._note	write
+memory.py	Memory._save	os.replace write_text
+messages.py	Contacts.save	file_io.write
+messages.py	Messages._keep	save
+mic_watch.py	MicWatch._note	write
+mic_watch.py	MicWatch.look	write_text
+mind_map.py	MindMaps._save	save
+mind_map.py	MindMaps.save	publish*2 save write_text
+minecraft_files.py	Files._java	replace symlink_to
+minecraft_files.py	Files._java.one	write_bytes
+minecraft_files.py	Files._put	file_io.write
+minecraft_files.py	Files.back_up	ZipFile write
+minecraft_files.py	Files.fetch	replace write_bytes
+minecraft_files.py	Files.restore	extractall replace*3
+minecraft_files.py	_publish	file_io.publish
+minecraft_keeper.py	Server._copy	write*4
+minecraft_keeper.py	Server.line	write
+minecraft_keeper.py	Server.run	write
+minecraft_keeper.py	Server.write	write
+minecraft_keeper.py	_alone	open
+minecraft_keeper.py	_mark	write_text
+minecraft_keeper.py	join	open
+minecraft_keeper.py	pump.back	write
+missions.py	Missions._save	replace write_text
+mock_exam.py	MockExam._save	file_io.write save
+mod_files.py	_unzip	open*2 write
+mod_files.py	copy_saves	copytree replace
+mod_files.py	put_in	copy2 file_io.copy file_io.staged
+mod_files.py	put_saves_back	copytree rename*3 shutil.move*2
+mod_files.py	take_out	copy2 file_io.staged shutil.move
+mod_games.py	_write	file_io.write
+mod_games.py	add_profile	touch write_text
+mod_sites.py	Sites.games	replace write_text
+mod_sites.py	fetch	open*2 write
+mods.py	Mods._from_file	copyfile
+mods.py	Mods._pairs	copyfile
+mods.py	Mods._save	replace write_text
+mods.py	Mods._undo_files	copy2 file_io.staged shutil.move
+mood.py	Moods._save	os.replace write_text
+morning_check.py	MorningCheck._save	replace write_text
+move_to_other.py	MoveToOther._keep	file_io.write
+move_transfer.py	Transfer._save	file_io.claim file_io.sync
+music_pulse.py	MusicPulse._follow	publish
+my_day.py	MyDay.save	replace write_text
+my_notes.py	MyNotes._write	file_io.write
+my_voice.py	MyVoice._save	os.replace write_text
+my_voice.py	load_model	replace write_bytes
+name_spotter.py	fetch	replace write_bytes
+needle.py	Needle.played	write_text
+needs.py	Needs._save	write_text
+new_pc.py	NewPC._begin	write
+new_pc.py	NewPC._keep	replace write_text
+new_pc.py	NewPC._write	file_io.write
+new_pc.py	NewPC.undo	write
+notes.py	Notes.__init__	file_io.copy
+notes.py	_write	file_io.write
+off.py	Off._handler.Handler._events	write*3
+off.py	Off._handler.Handler._send	write
+off_record.py	OffRecord.bind.changed	publish
+offline_later.py	OfflineLater._save	json.dump open replace
+on_watch.py	OnWatch._look	save
+on_watch.py	OnWatch._save	replace write_text
+one_job.py	OneJobs._save	replace write_text
+online.py	verified.matches	open
+orders.py	Orders._save	replace write_text
+other_computer.py	OtherComputer._copy	open write
+other_computer.py	OtherComputer._do_file	file_io.publish
+other_computer.py	OtherComputer._send	file_io.publish
+other_computer.py	OtherComputer._write_out	os.replace write_text
+own_character.py	Own._put	replace write_text
+own_chrome.py	OwnChrome._target	open
+own_codex.py	OwnCodex._fetch	extract open*2 replace write
+own_monitor.py	OwnMonitor._save	replace write_text
+page_look.py	Looker._get.read_page	open
+page_watch.py	PageWatch._save	replace write_text
+palace.py	Palaces._keep	replace write_text
+paper.py	Paper._pdf	write_text
+paper.py	Paper._save	replace write_text
+paper.py	Paper.show	file_io.write
+paper.py	make_pdf	file_io.staged
+paper_scan.py	PaperScans.save	open publish write
+paper_scan.py	smaller	save
+paper_work.py	main	write
+paper_work.py	page	save
+paper_work.py	pdf	write*4
+partner.py	Partner._save	replace write_text
+past_papers.py	PastPapers._pictures	write_bytes
+past_papers.py	PastPapers.save	replace write_text
+pdf_jobs.py	PdfJobs.undo	save write
+pdf_marks.py	mark	save
+pdf_pages.py	_write	open write
+pdf_pages.py	make	publish
+pdf_text.py	_marked	extract
+pdf_text.py	_scan	save
+pdf_to_word.py	convert	save
+pdf_word_layout.py	_png	save
+pdf_work.py	save	file_io.staged open write
+phone.py	Phone.let_in	write
+phone.py	Phone.listen.Handler._json	write
+phone.py	Phone.listen.Handler._pass_on	write
+phone.py	Phone.listen.Handler.do_GET	write*5
+phone.py	Phone.listen.Handler.do_POST	write
+phone.py	Phone.turn.work	write
+phone_alerts.py	PhoneAlerts._to	write
+phone_button.py	PhoneButton.new_key	write
+phone_button.py	as_wav	open writeframes
+phone_files.py	PhoneFiles.stream	write
+phone_places.py	save_private	NamedTemporaryFile json.dump os.replace
+phone_remote.py	Remote._allow	write
+phone_remote.py	Remote._open	write
+phone_remote.py	Remote.end	write
+phone_remote.py	Remote.show	publish
+phone_share.py	_read	write_bytes
+phone_share.py	_save	NamedTemporaryFile file_io.claim file_io.sync write
+photo.py	Photos.shots	write_bytes
+photo.py	smaller	save
+photo_finder.py	PhotoFinder.start	write_text
+photo_index.py	authorized	write_text*2
+photo_model.py	_open	open
+photo_model.py	weights	open write
+picture_reader.py	_selected_image	write_bytes
+picture_reader.py	model	write_bytes
+picture_reader.py	png	save
+pictures.py	Pictures.small	save
+pictures.py	prepare	save
+pipeline_files.py	give	save
+pipeline_files.py	give.instead	save
+pipeline_files.py	save	file_io.write
+pipelines.py	Pipelines._note	write
+pipelines.py	Pipelines._save	os.replace write_text
+playlist_maker.py	PlaylistMaker._save	write_text
+podcast.py	Podcasts._write	file_io.write
+podcast.py	Recording.__init__	file_io.temporary open
+podcast.py	Recording.close	file_io.publish
+podcast.py	make_podcasts.ask	write
+presenting.py	Coach._save	replace write_text
+print_jobs.py	PrintJobs._submit	write_bytes
+print_pages.py	clean_page	write_text
+print_pages.py	for_print	save
+print_pages.py	prepare	copyfile
+privacy_switches.py	WindowsSwitches._write	write
+project_room.py	Room._about_idea	open
+project_room.py	Room._draw	file_io.write
+project_room.py	Room._open_all	open
+project_room.py	Room._open_named	open
+project_room.py	Room._save	replace write_text
+project_room.py	Room._show_threads	open
+projects.py	Projects._keep_held	os.replace write_text
+quick_ask.py	Quick.done	publish
+quick_ask.py	Quick.failed	publish
+quick_ask.py	Quick.show	publish
+quiz.py	Record._save	replace write_text
+reactions.py	Reactions._save	replace write_text
+recorded_voice.py	RecordedVoice._save	open os.replace savez
+recorded_voice.py	RecordedVoice.fetch	extractall*2 open write_text
+recorded_voice.py	write_voice	open write*4
+recording.py	Recorder._film	open write
+recording_files.py	new_file	file_io.publish touch
+recording_notes.py	Recordings.finish	write*2
+recording_notes.py	Recordings.finish.write	write_text
+reel_video.py	_write	open
+reels.py	Reels._do	file_io.staged write_text
+reels.py	Reels._small	file_io.staged
+references/lookup.py	Lookup.read	write_bytes
+rehearsal.py	main	open
+rehearsal.py	main.tell	write
+rehearsal.py	put_settings	write_text*2 yaml.safe_dump
+release.py	copy	copyfile os.replace write_text
+release.py	finish	copyfile write
+release.py	keep_edits	copyfile*2
+release.py	main	write_text
+release.py	put	copyfile*2 os.replace*2
+release_updates.py	ReleaseUpdates._fetch_release	write_bytes*2
+release_updates.py	ReleaseUpdates.with_files	copytree write write_bytes
+reminders.py	Reminders._save	replace write_text
+removal.py	_copy	copy2 file_io.staged
+removal.py	keep	copytree
+removal.py	keep_skills	copytree
+repeats.py	Repeats._save	replace write_text
+replay_video.py	_save	save
+replay_video.py	copy	file_io.staged
+reports.py	Reports._save	replace write_text
+reports.py	Reports._write_up	write
+research.py	Research._write	file_io.write
+reusable_texts.py	Texts.take_in	save
+rewind.py	Hour.add	save
+rewind.py	Rewind._save	write_text
+rewind.py	Rewind._save_picture	file_io.write
+right_name.py	RightNames._save	replace write_text
+room_ears.py	RoomEars._save	replace write_text
+run_out.py	RunOut.__init__	replace
+run_out.py	RunOut._save	replace write_text
+scam_facts.py	leads_to	open
+scan.py	Scanner._fetch	extractall open replace write
+scan.py	Scanner._put_down	save
+scan.py	Scanner._run	open
+scan.py	Scanner._show	open
+scan_kept.py	keep	file_io.copy
+scan_shape.py	places	write_text
+scan_shape.py	scan	savez_compressed
+school_bag.py	SchoolBag._save	write_text
+screen_help.py	Eyes.look	save
+screen_share.py	ScreenShare._note_news	write_text
+screen_share.py	ScreenShare._save	write_text
+screen_video.py	Movie.__init__	touch
+screen_video.py	Movie._start	open
+screen_video.py	finish	NamedTemporaryFile open os.replace
+self_backup.py	SelfBackup._save	os.replace
+self_backup.py	SelfBackup._write	write
+self_test.py	SelfTest._save	replace write_text
+settings.py	_own.kept	rename
+settings.py	_start_in	publish
+shared.py	Shared._look_here	write*2
+shared.py	Shared._put	os.replace write_text
+shared.py	Shared._take_in	write
+show.py	Show.give	publish*4
+show.py	Show.hold	publish
+show_how.py	ShowHow._certain	save
+show_how.py	ShowHow._plan	save
+shown.py	Shown._save	replace write_text
+shown.py	Shown._write_up	write_bytes
+sign_it.py	SignIt._written	NamedTemporaryFile publish write
+sign_it.py	SignIt.keep	fdopen os.open os.replace write
+sign_it.py	drawn	save
+sign_work.py	main	write*2
+sign_work.py	pictures	save
+sign_work.py	sign	save
+sketch.py	Sketches.shot	write_bytes
+skill_maker.py	SkillMaker._save	replace write_text
+skill_maker.py	SkillMaker.put	file_io.write
+skill_maker.py	written	yaml.safe_dump
+skill_on_chatgpt.py	OnChatGPT._make	file_io.copy
+song_panel.py	SongPanel.hear	publish*2
+spending.py	Spending._save	replace write_text
+spending.py	Spending._work	write
+spending_card.py	Report.write	NamedTemporaryFile file_io.writing write
+start.py	close	touch
+start.py	main	write
+start.py	tell	write_text
+storage.py	Storage._save	write_text
+study_store.py	save	NamedTemporaryFile replace write
+subtitle_ears.py	main.tell	write
+subtitles.py	Subtitles._keep	write_text
+subtitles.py	Subtitles._say_to_it	write
+supervisor.py	Supervisor._again	write
+supervisor.py	Supervisor._change	write*2
+supervisor.py	Supervisor._put	copyfile
+supervisor.py	Supervisor._reinstall	write_text
+supervisor.py	Supervisor._save	write
+supervisor.py	Supervisor._undo	write
+supervisor.py	_alone	open write_text
+supervisor.py	_ask	open
+supervisor.py	_page	open
+supervisor.py	write	json.dump open os.replace
+tab_cleaner.py	TabCleaner._write	json.dump open replace
+table_from_picture.py	PictureTables._read	write_bytes
+table_from_picture.py	PictureTables._save	file_io.write
+table_reader.py	image_tables	save
+table_reader.py	module	json.dump
+talk_copies.py	_replace	file_io.write
+taste.py	Tastes._load	os.replace
+taste.py	Tastes._note	write
+taste.py	Tastes._save	os.replace write_text
+the_rest.py	TheRest._save	replace write_text
+the_rest.py	TheRest._work	write
+the_rest.py	TheRest.undo	write
+the_rest_files.py	_copy	copyfileobj open publish
+threads.py	Threads._shown	open
+timeline.py	handle	save
+timeline.py	save	file_io.claim file_io.sync file_io.temporary write_bytes
+timeline_dates.py	module	write
+timeline_picture.py	_slide	save
+timeline_picture.py	files	save
+timeline_picture.py	picture	write*9
+toddle.py	Toddle.answer	open*2
+toddle.py	_save	write_text
+trackers.py	Trackers._save	replace write_text
+trials.py	_moves	write_text
+trials.py	_pdfs	write
+trials.py	_phone	open
+trials.py	_versions	write_text*2
+trials.py	_video	write
+trips.py	Trips._save	replace write_text
+turn_end.py	load_model	replace write_bytes
+u2net.py	_check	write
+u2net.py	_open	open
+u2net.py	fetch	open replace
+undo_warning.py	before_yes	publish
+unreadable.py	keep	fdopen os.open os.replace write
+update_reminders.py	UpdateReminders._save	replace write_text
+updates.py	Updates._merge	write_bytes
+updates.py	Updates.leave	write
+updates.py	Updates.news	write
+updates.py	Updates.note_fix	write
+updates.py	_put	write_bytes
+updates.py	mark	write_text
+updates.py	rest	write
+usage.py	Pacing._save	save
+vault_answers.py	VaultAnswers.handle	open*2
+vault_files.py	Vault.make	file_io.write
+vault_files.py	Vault.take	file_io.copy
+vault_files.py	write_note	file_io.write
+vault_maker.py	VaultMaker._put	write
+vault_maker.py	VaultMaker.handle	open*2
+vault_maker.py	make_vault_maker	write
+version_fs.py	checked_copy	open os.open
+version_fs.py	fingerprint	write
+version_fs.py	install	os.replace
+version_store.py	handover	file_io.writing write*2
+video_captions.py	VideoCaptions._export	write_text
+video_captions.py	VideoCaptions._export.save	publish
+vision.py	Vision.look.work	write write_bytes
+voice_audio.py	encode	open
+voice_note.py	play	write
+voice_out.py	KokoroSpeaker.__init__	replace
+voice_out.py	StreamingSpeaker._play	write
+voice_out.py	_OutputWatch.write	write
+voice_worker.py	main	write
+wake_up.py	Music._keep	write_text
+walk.py	Walk._save	replace write_text
+walkie.py	Speakers.play	write
+walkie.py	Walkie._save	replace write_text
+watch_players.py	Controls.__init__	fdopen mkstemp
+watch_players.py	Controls.tell	write
+weather_advice.py	advise	write*2
+web_mail.py	WebMail._download	file_io.copy
+web_mail.py	WebMail._found_at	write_text
+web_mail.py	WebMail._page	open
+web_mail.py	WebMail.show_draft	open
+week.py	Diary.save	replace write_text
+week.py	Week.show	publish
+week.py	Week.show.go	publish
+welcome/__init__.py	keep	os.replace write_text
+welcome/accounts.py	Account.code	write
+welcome/flow.py	Setup._in_his_own	open
+welcome/flow.py	Setup.serve.Handler._send	write
+welcome_back.py	WelcomeBack._save	replace write_text
+what_heard.py	WhatHeard._save	replace write_text
+whats_open.py	WhatsOpen._write	replace write_text
+whatsapp.py	WhatsApp._writing	file_io.write
+whatsapp.py	WhatsApp.link	open
+whatsapp_files.py	_photo	publish write_bytes
+whatsapp_files.py	fetch	publish shutil.move
+whatsapp_files.py	send_recording	open write
+whiteboard/clean.py	_Copy._text	write
+whiteboard/clean.py	_Copy._write	write
+whiteboard/clean.py	_Copy.scene	write*3
+whiteboard/clean.py	_symbol	write
+whiteboard/economics.py	Board._tags	write*2
+whiteboard/forces.py	draw	write*3
+whiteboard/graphs.py	_figures	write*2
+whiteboard/process.py	draw	write
+whiteboard/scene.py	Axes.draw	write*2
+wifi_devices.py	WifiDevices._save	os.replace write_text
+with_computer.py	_mac	write_bytes
+with_computer.py	_windows	Save
+word_comments.py	File._write	file_io.copy publish write
+word_edit.py	word_copy	file_io.write save
+word_list.py	WordList.make	extract
+word_list.py	_document	file_io.write save
+word_outline.py	read	open
+wordfile.py	copy_with	ZipFile file_io.writing writestr*2
+workbook_tables.py	Selection.save	file_io.write file_io.write_in write
+workbook_tables.py	_items	open
+workbook_tables.py	write	Workbook write
+workshop.py	Workshop.__init__	replace write_bytes
+workshop.py	Workshop._by_name	open
+workshop.py	Workshop._do_file	save
+workshop.py	Workshop._handle	open
+workshop.py	Workshop._keep	replace write_text
+workshop.py	Workshop.act	open save
+workshop.py	Workshop.new	open
+workshop.py	Workshop.slice	save
+workshop_solid.py	write_3mf	ZipFile file_io.writing writestr*3
+workshop_solid.py	write_stl	file_io.writing write
+workspaces.py	Workspaces._open_and_wait	open*2
+workspaces.py	Workspaces._reopen	open
+workspaces.py	Workspaces._write	replace write_text

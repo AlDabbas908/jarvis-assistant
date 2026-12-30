@@ -125,7 +125,7 @@ async function reviewPhotos(body, key) {
     const button = (action, name, off) => `<button type="button" class="btn" data-review="${action}"${off ? " disabled" : ""}>${name}</button>`;
     const photos = page.items.map((p, i) => {
       const status = p.best ? "Best · Kept" : p.kept ? "Kept" : "Move to bin";
-      const image = p.data ? `<img alt="Photo ${i + 1}" src="data:image/jpeg;base64,${p.data}">` : "<strong>Preview unavailable</strong>";
+      const image = p.data ? `<img alt="Photo ${i + 1}" src="data:image/jpeg;base64,${p.data}">` : "<strong>Preview unavailable. Open the original.</strong>";
       const tick = p.kept ? "" : `<input type="checkbox" data-number="${i}"${p.selected ? " checked" : ""}${p.data ? "" : " disabled"}>`;
       return `<label class="${p.kept ? "kept" : ""}">${image}<b>${i + 1} · ${tick}${status}</b>` +
         `<span>${esc([p.day, p.size, p.dimensions, p.problem].filter(Boolean).join(" · "))}</span>` +

@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
+from . import failures
 from . import game_settings as gs
 from . import games
 from .actions.pc import ActionError
@@ -192,7 +193,7 @@ class GameTuner:
             return str(e)
         except (OSError, ValueError) as e:
             print(f"[game tuner] {e.__class__.__name__}: {e}")
-            return f"Something went wrong with that, {self.user}, so I've changed nothing more."
+            return f"I've changed nothing more. {failures.caught(e)}"
 
     def _handle(self, t: str) -> str | None:
         fresh = self.plan and self.now() - self.plan["at"] < FRESH
@@ -317,7 +318,7 @@ class GameTuner:
             self.tell(str(e))
         except Exception as e:
             print(f"[game tuner] {e.__class__.__name__}: {e}")
-            self.tell(f"Something went wrong while I measured {game.name}, {self.user}.")
+            self.tell(f"I stopped measuring the game. {failures.caught(e)}")
 
     def _compared(self, game: Game, look: Look) -> str:
         """What it runs at now, beside what it was before he changed anything."""

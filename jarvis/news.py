@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import html
 import re
-import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+
+from . import slow_internet
 
 BBC = "https://feeds.bbci.co.uk/news/{}/rss.xml"
 SECTIONS = {  # what can be named in config.yaml: heading, publisher, feed
@@ -84,13 +84,9 @@ def read(feed: bytes, publisher: str = "", now: datetime | None = None) -> list[
 
 def _get(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"})
-    until = time.monotonic() + WAIT
-    with urllib.request.urlopen(request, timeout=WAIT) as r:
-        got = b""
-        while piece := r.read(65536):
-            got += piece
-            if len(got) > BIGGEST or time.monotonic() > until:
-                raise ValueError("the feed is too big or too slow")
+    got = slow_internet.fetch(request, WAIT, BIGGEST + 1)
+    if len(got) > BIGGEST:
+        raise ValueError("the feed is too big")
     return got
 
 
@@ -125,7 +121,7 @@ def gather(sections=("home", "world", "technology"), topics=(), country: str = "
             return None
     if not wanted:
         return [], []
-    with ThreadPoolExecutor(len(wanted)) as pool:
+    with slow_internet.ReadPool(len(wanted)) as pool:
         got = list(pool.map(look, wanted))
     out, seen = [], []
     for (heading, _, _), stories in zip(wanted, got):

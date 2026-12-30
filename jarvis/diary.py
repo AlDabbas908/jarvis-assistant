@@ -305,7 +305,7 @@ class Diary:
 
     def _source(self, day: date) -> list[str]:
         deeds, first, last = getattr(self.brain, "deeds", None), _start(day), _start(day + timedelta(days=1))
-        did = [_ABOUT.sub(r"\1", d.did) + f" (said on {d.when:%A} {d.when.day} {d.when:%B})" * bool(_WEEKDAY.search(d.did)) for d in list(deeds.items) if not (d.small or d.undone or d.tag.startswith("diary")) and first <= d.when < last] if deeds else []
+        did = [_ABOUT.sub(r"\1", d.did) + f" (said on {d.when:%A} {d.when.day} {d.when:%B})" * bool(_WEEKDAY.search(d.did)) for d in list(deeds.items) if not (getattr(d, "private", False) or d.small or d.undone or d.tag.startswith("diary")) and first <= d.when < last] if deeds else []
         did = [f"- {x}" for x in dict.fromkeys(did) if not _private(x) and "diary" not in x and not corrections.leaves_out(x)][-MOST_DEEDS:]
         out = []
         for title, rows in (("What was on their calendar (written by them or by whoever invited them):", self._events(day)), ("What you did for them (\"you\" is the assistant here):", did),

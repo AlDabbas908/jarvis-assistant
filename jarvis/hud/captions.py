@@ -84,6 +84,13 @@ class Captions:
             pass
 
     # ---------- what he says, as it goes by ----------
+    visiting = staticmethod(lambda: False)
+
+    def hide_for_guest(self):
+        self._waiting = ""
+        if self._pipe:
+            self._pipe.hide()
+
     def tap(self, event: str, data: dict):
         """For EventBus.taps. It only makes a note: whoever is talking isn't held up."""
         if event in ("heard", "partial", "reply", "error", "leaving") or (event == "state" and data.get("state") in ("idle", "standby", "offline")):
@@ -101,6 +108,8 @@ class Captions:
                 print(f"[captions] {e.__class__.__name__}: {e}")
 
     def take(self, event: str, data: dict):
+        if self.visiting():
+            return self.hide_for_guest()
         if event == "game":
             if not data["name"]:
                 self._close()
@@ -117,7 +126,7 @@ class Captions:
             if data.get("on"):
                 self._show(f"Sending to {data.get('who') or 'them'}. Say \"undo\" to stop it.", float(data.get("seconds") or 5))
         elif event == "error":
-            self._show("Something went wrong. The details are in my window.", 6)
+            self._show(data.get("said") or "I don't know why. I'll wait. Check my window.", 6)
             self._waiting = ""
         elif self._waiting:  # he has stopped without an answer: there was nothing to say
             self._waiting = ""
@@ -135,6 +144,8 @@ class Captions:
             return
         if not self._pipe:
             self._pipe = self._make()
+        if self.visiting():  # starting the overlay process can take a while
+            return self.hide_for_guest()
         self._pipe._send({"text": text, "heard": self._waiting[:120], "for": round(seconds, 1), "place": self.place})
 
     def _kept_out(self, game: str) -> bool:

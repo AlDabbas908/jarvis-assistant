@@ -373,3 +373,11 @@ def test_a_yes_from_elsewhere_or_before_the_readback_cannot_send_a_follow_up(s, 
     s.runner.message_turn = lambda: turn
     s.runner.answer_pending("yes")
     assert not s.sent and s.c.items and not s.runner.awaiting()
+
+
+def test_an_old_yes_cannot_stop_watching_an_email(s):
+    s.c.handle(ASK)
+    s.c.handle("Stop watching for that one")
+    s.runner.received_at = 0
+    s.runner.answer_pending("yes")
+    assert s.c.items

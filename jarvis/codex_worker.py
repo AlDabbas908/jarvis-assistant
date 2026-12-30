@@ -13,13 +13,13 @@ Jarvis decides (errand_hands.py), and does it himself or doesn't.
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
 import time
 from pathlib import Path
 
+from . import model_answers
 from .codex_backend import CodexError, Patience, _installed_at, kill_tree
 from .codex_server import AppServer, ServerDown, strict
 from .own_codex import NotFetched
@@ -67,13 +67,17 @@ class Alone(AppServer):
 
     def _asked(self, msg: dict):
         p = msg.get("params") or {}
+        call_id = p.get("callId") if isinstance(p, dict) else None
         with self._one:
             said, pictures, right = "Not here.", (), False
-            if self.alive and self.thread and p.get("threadId") == self.thread and p.get("callId") not in self._seen:
-                self._seen.add(p.get("callId"))
+            if self.alive and self.thread and isinstance(call_id, str) and call_id.strip() and p.get("threadId") == self.thread and call_id not in self._seen:
+                self._seen.add(call_id)
                 given = p.get("arguments")
                 try:
-                    (said, pictures), right = self.use(str(p.get("tool") or ""), given if isinstance(given, dict) else {}), True
+                    model_answers.checked(given, {})
+                    if not isinstance(p.get("tool"), str) or not p["tool"].strip():
+                        raise model_answers.OddAnswer()
+                    (said, pictures), right = self.use(p["tool"], given), True
                 except Exception as e:
                     said = str(e) or e.__class__.__name__
             try:
@@ -200,13 +204,8 @@ class ChatGPTWorker:
             raise
         finally:
             server.close()
-        try:
-            found = json.loads(said)
-        except ValueError:
-            found = None
-        if not isinstance(found, dict):
-            raise CodexError(f"{model} gave no answer.")
-        return found
+        # Errands checks the job-specific schema for both workers together.
+        return model_answers.read(said, {})
 
 
 class _Watched:

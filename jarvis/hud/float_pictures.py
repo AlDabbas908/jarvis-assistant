@@ -12,7 +12,9 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageSequence
+from PIL import Image, ImageDraw, ImageFont, ImageSequence, features
+
+from ..arabic_names import arabic
 
 HERE = Path(__file__).resolve().parent
 FILM_FPS = 12
@@ -89,6 +91,26 @@ def drawable(text: str) -> str:
     return "" if any(c.isalpha() and ord(c) > 0x24F for c in text) else "".join(c for c in text if ord(c) < 0x250 or 0x2010 <= ord(c) <= 0x2044 or c == "€")
 
 
+@functools.lru_cache(16)
+def _arabic_font(size):
+    # RAQM handles joining, combining marks and bidi, including the Latin parts of the same line.
+    if features.check("raqm"):
+        for path in ("C:/Windows/Fonts/arial.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+            if Path(path).is_file():
+                try:
+                    return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.RAQM)
+                except (OSError, ValueError):
+                    pass
+    return None
+
+
+def _label(text, size, weight=400):
+    if arabic(text) and (face := _arabic_font(size)):
+        return " ".join(text.split()), face
+    return drawable(text), font(size, weight)
+
+
 def fit(text: str, f, wide: int) -> str:
     """As much of the text as there is room for."""
     if f.getlength(text) <= wide:
@@ -110,8 +132,8 @@ def _finished(img: Image.Image) -> np.ndarray:
 def card(title: str, text: str, scale: float, right: bool = True, accent=GOLD) -> np.ndarray:
     """What he is doing, beside him. right: he is to the right of it."""
     px = lambda v: round(v * scale)
-    small, big = font(px(15)), font(px(18))
-    title, text = drawable(title), drawable(text)
+    title, small = _label(title, px(15))
+    text, big = _label(text, px(18))
     text = fit(text, big, px(310))
     wide = math.ceil(max(small.getlength(title), big.getlength(text))) + px(40)
     high = px(74 if title and text else 44)
@@ -128,7 +150,7 @@ def card(title: str, text: str, scale: float, right: bool = True, accent=GOLD) -
         d.text((px(20), px(24)), title, font=small, fill=SOFT, anchor="lm")
         d.text((px(20), px(49)), text, font=big, fill=WHITE, anchor="lm")
     else:
-        d.text((px(20), high // 2), title or text, font=big, fill=WHITE, anchor="lm")
+        d.text((px(20), high // 2), title or text, font=small if title else big, fill=WHITE, anchor="lm")
     return _finished(img)
 
 
@@ -150,7 +172,8 @@ def _strip(who: str, words: str, app: str, scale: float, key: str) -> np.ndarray
     px = lambda v: round(v * scale)
     img = Image.new("RGBA", (px(STRIP[0]), px(STRIP[1])), (6, 7, 11, 255))
     d = ImageDraw.Draw(img)
-    who, words, big, small = drawable(who), drawable(words), font(px(20), 450), font(px(17))
+    who, big = _label(who, px(20), 450)
+    words, small = _label(words, px(17))
     room = px(UNDO[0] - 108 - 16)
     top = (f"Handing in {who}" if who else "Handing in your work") if app == "Toddle" else f"Sending to {who}" if who else f"Sending your {'email' if app == 'email' else 'message'}"
     line, action = f"“{words}”" if words else app, "Undo"

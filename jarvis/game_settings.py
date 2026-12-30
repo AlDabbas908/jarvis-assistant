@@ -14,6 +14,7 @@ import stat
 import sys
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 
 FILE = "GameUserSettings.ini"
@@ -47,7 +48,7 @@ def settings_file(exe: str, local: Path | None = None) -> Path | None:
 
 def _load(file: Path) -> tuple[list[str], str]:
     """Its lines as they are, and how they are written."""
-    data = file.read_bytes()
+    data = file_io.ready(file).read_bytes()
     code = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig" if data[:3] == b"\xef\xbb\xbf" else "utf-8"
     return data.decode(code).splitlines(keepends=True), code
 
@@ -82,12 +83,7 @@ def write(file: Path, pairs: list[tuple[str, str, str]]) -> list[str]:
             lines[i] = f"{m['key']}={wanted[at][1]}{m['end']}"
             done.append(at)
     if done:
-        part = file.with_name(file.name + ".jarvis")
-        try:
-            part.write_bytes("".join(lines).encode(code))
-            os.replace(part, file)
-        finally:
-            part.unlink(missing_ok=True)
+        file_io.write(file, "".join(lines).encode(code), replace=True)
     return done
 
 

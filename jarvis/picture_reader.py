@@ -10,8 +10,10 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
+from typing import TYPE_CHECKING
 
-from PIL import Image, ImageOps
+if TYPE_CHECKING:
+    from PIL import Image
 
 from . import screenshot_reader as reader
 from .actions.pc import ActionError
@@ -68,6 +70,8 @@ def _guard(b, desktop, screen=False):
 
 
 def picture(data):
+    from PIL import Image, ImageOps
+
     with Image.open(io.BytesIO(data)) as pic:
         if pic.width * pic.height > 85_000_000:
             raise ActionError("That picture is too big. Crop it to the part you want first.")
@@ -153,6 +157,8 @@ def png(image):
 
 def prepared(image):
     """Bound the bitmap for WinRT. Enlarge small lettering and make light-on-dark ink dark-on-light."""
+    from PIL import Image, ImageOps
+
     scale = min(4000 / max(image.size), 2 if max(image.size) < 1600 else 1)
     if scale != 1:
         image = image.resize(tuple(max(1, round(n * scale)) for n in image.size), Image.Resampling.LANCZOS)
@@ -251,4 +257,8 @@ def model(b, images, prompt, schema):
         return json.loads(answer.text)
 
 
-ERRORS = (CantDo, OSError, ValueError, SyntaxError, AttributeError, TypeError, KeyError, subprocess.SubprocessError, Image.DecompressionBombError, CodexError)
+def errors():
+    from PIL import Image
+
+    return (CantDo, OSError, ValueError, SyntaxError, AttributeError, TypeError, KeyError,
+            subprocess.SubprocessError, Image.DecompressionBombError, CodexError)

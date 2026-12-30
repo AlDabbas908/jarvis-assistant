@@ -6,6 +6,8 @@ import re
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from .request_words import after_preface
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import tidy
 from .conversation import unkept
@@ -85,7 +87,7 @@ def _rules(t):
 
 
 def parse(text):
-    t = tidy(text).lower().replace("’", "'")
+    t = tidy(after_preface(text)).lower().replace("’", "'")
     if match := re.fullmatch(r"(?:my |the )?(?:school(?:'s)? (?:essay )?|essay )(?:formatting |layout )?rules (?:are|should be) (.+)", t):
         changes = _rules(match[1])
         return Request("rules", "", False, changes) if changes else None
@@ -190,6 +192,11 @@ class Essay:
         b = self.b
         if not request or b._mid_answer() or b.noting() or b.pipelines and (b.pipelines.match(text) or b.pipelines.teaching(text)):
             return None
+        # “Number the pages” can also refer to the one PDF selected in front.
+        if request.kind == "numbers" and not request.target and b.file_jobs:
+            job = b.file_jobs.understand(text)
+            if job and job.text.startswith("pages stamp "):
+                return None
         if not self._here():
             return "Ask me at the unlocked computer to set out a document."
         if request.kind == "rules":
@@ -204,6 +211,8 @@ class Essay:
             return self._prepare(request)
         except ActionError as e:
             return str(e)
+        except OSError as e:
+            return file_io.message(e)
         except Exception:
             return "I couldn't safely read that Word file, so I've left it alone."
 
@@ -213,7 +222,7 @@ class Essay:
 
         b = self.b
         path = self._path(request)
-        mark = source_stamp(path)
+        mark = source_stamp(file_io.ready(path, check_office=not request.original))
         if not mark:
             return "I need an ordinary Word file saved on this computer."
         rules = replace(self.rules or Rules(), **request.changes)
@@ -249,6 +258,8 @@ class Essay:
                     said = _summary(job, where)
             except ActionError as e:
                 return str(e)
+            except OSError as e:
+                return file_io.message(e)
             except Exception:
                 return "I couldn't verify that every word and note stayed the same, so I didn't keep the changes."
             if request.changes:
@@ -271,7 +282,9 @@ class Essay:
             which = "paragraph" if len(lines) == 1 else "paragraphs"
             question = f"I'm unsure about {which} {numbers}. Treat {'it as a heading' if len(lines) == 1 else 'them all as headings'} and format {place}?"
         if not needs_name:
-            return b.actions._ask(question, finish, themselves=True)
+            said = b.actions._ask(question, finish, themselves=True)
+            b.actions.bind_message()
+            return said
         question = (question + " " if question else "") + 'What name goes in the header? Say “use” followed by your name to go ahead.'
 
         def answer(heard):
@@ -280,6 +293,7 @@ class Essay:
                 return lambda: finish(match[1])
 
         said = b.actions._ask(question, None, themselves=True)
+        b.actions.bind_message()
         b.actions.pending.answer, b.actions.pending.needs = answer, True
         return said
 

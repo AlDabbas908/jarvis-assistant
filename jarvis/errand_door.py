@@ -13,6 +13,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+from . import model_answers
+
 NAME = "jarvis"
 _LOOKS = set("get list search read find fetch query check view show lookup describe count download retrieve browse".split())
 _CHANGES = set("""send reply forward create add make new write update edit change set put delete remove trash move archive mark label share post publish submit buy order pay
@@ -85,7 +87,8 @@ class Door:
         try:
             if name not in self.tools:
                 raise ValueError("There is no such tool.")
-            said, wrong = self.use(name, given if isinstance(given, dict) else {}), False
+            model_answers.checked(given, self.tools[name][1])
+            said, wrong = self.use(name, given), False
         except Exception as e:
             said, wrong = str(e) or e.__class__.__name__, True
         return {"content": [{"type": "text", "text": said}], "isError": wrong}

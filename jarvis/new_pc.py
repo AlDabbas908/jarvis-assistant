@@ -22,7 +22,9 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import new_pc_settings, online
+from . import failures
+from . import slow_internet
+from . import file_io, new_pc_settings, online
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, plain, tidy
 from .app_catalogue import STORE_ID, App, norm
@@ -185,8 +187,8 @@ def computer_name() -> str:
 def _store_name(id: str) -> str:
     """What the Microsoft Store itself calls the app of that id. "" if it has none."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(STORE_PAGE + id, headers={"User-Agent": "Jarvis-voice/1.0"}), timeout=8) as r:
-            data = json.loads(r.read(2_000_000)).get("Data") or {}
+        req = urllib.request.Request(STORE_PAGE + id, headers={"User-Agent": "Jarvis-voice/1.0"})
+        data = json.loads(slow_internet.fetch(req, 8, 2_000_000)).get("Data") or {}
         return _name(data["Versions"][0]["DefaultLocale"]["PackageName"]) if data.get("PackageIdentifier") == id else ""
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         return ""
@@ -803,13 +805,12 @@ class NewPC(Background):
         try:
             for n in range(1, 10001):
                 try:
-                    with path.open("xb") as out:
-                        out.write(data)
+                    file_io.write(path, data)
                     return path
                 except FileExistsError:
                     path = folder / f"{FILE} - {called} {n + 1}.json"
         except OSError as e:
-            raise ActionError(f"I couldn't write to {folder}.") from e
+            raise ActionError(file_io.message(e)) from e
         raise ActionError("Choose another folder for the setup export.")
 
     def _failed(self, job: dict, e: Exception):
@@ -817,7 +818,7 @@ class NewPC(Background):
         with self._lock:
             if job.get("stopped") or not any(j is job for j in self.jobs):
                 return
-            job.update(state="failed", at="", ended=self.now().isoformat(timespec="seconds"), why=str(e) if isinstance(e, ActionError) else "Something went wrong on my side.")
+            job.update(state="failed", at="", ended=self.now().isoformat(timespec="seconds"), why=str(e) if isinstance(e, ActionError) else failures.caught(e))
             self._save()
 
     def _subject(self, job: dict) -> str:

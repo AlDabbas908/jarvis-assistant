@@ -37,6 +37,7 @@ class PageLine:
     shown: bool = True                                # a model is shown it
     pieces: list[str] = field(default_factory=list)   # the runs of words it is made of, as they stand on the page. None: it is a picture's description, which can't be marked
     joined: bool = True                               # those runs stand together with nothing left out between them, as far as can be told
+    rest: str = field(default="", repr=False)        # past MOST_LINE, for readers that work through the whole chapter
 
 
 def page_lines(page: Node) -> list[PageLine]:
@@ -55,9 +56,10 @@ def page_lines(page: Node) -> list[PageLine]:
     def put(got: list[tuple[str, bool]], head: bool, shown: bool):
         whole = "".join(t for t, _ in got)
         apart = "".join(t + (" " if t[-1:].isalnum() and after[:1].isalnum() else "") for (t, _), (after, _) in zip(got, [*got[1:], ("", True)]))  # "Battery" and "18 hours" in two boxes
-        text = flat(apart)[:MOST_LINE]
+        text = flat(apart)
         if text:
-            out.append(PageLine(text, head, shown, [flat(t) for t, real in got if real and flat(t)] if all(real for _, real in got) else [], whole == apart))
+            runs = [flat(t) for t, real in got if real and flat(t)] if all(real for _, real in got) else []
+            out.append(PageLine(text[:MOST_LINE], head, shown, runs, whole == apart, rest=text[MOST_LINE:]))
 
     def walk(n: Node, shown: bool):
         if n.role in _NEVER:

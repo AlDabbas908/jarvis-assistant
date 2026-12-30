@@ -78,7 +78,7 @@ const remote = {
     const code = it.there && !it.why && !this.making && (!it.may || this.asked);
     $("rem-code").hidden = !code;
     let what = "", why = "", go = "", other = "";
-    if (!it.there) [what, why] = ["Only the buttons above", `The mouse and keyboard of this ${pc} can't be worked from here.`];
+    if (!it.there) [what, why] = ["Only the buttons above", `The mouse and keyboard of this ${pc} can't be worked from here. Use the buttons above.`];
     else if (it.why) [what, why] = ["Not just now", it.why];
     else if (this.making) [what, why, go, other] = ["Now lock it to you", `From now on this ${IT} asks for your face, finger or passcode before it can touch your ${pc}.`, "Set it up", `This ${IT} can't do that`];
     else if (!it.may) [what, why] = [`Use this ${IT} as a remote`, `Say “use my ${IT} as a remote” to Jarvis at your ${pc}. Then type the code he shows there.`];
@@ -93,7 +93,7 @@ const remote = {
     if (this.busy) return;
     this.busy = true; for (const id of ["rem-go", "rem-other"]) $(id).disabled = true; this.say("");
     try { await what(); } catch (e) {
-      this.say(e?.name === "NotAllowedError" ? "That was stopped. Try again when you're ready." : e?.name === "AbortError" || e?.name === "TypeError" ? LOST : "That didn't work. Try again.");
+      this.say(e?.name === "NotAllowedError" ? "That was stopped. Try again when you're ready." : e?.name === "AbortError" || e?.name === "TypeError" ? LOST : "I don't know why the remote stopped. I'll wait. Check the computer.");
     } finally { this.busy = false; for (const id of ["rem-go", "rem-other"]) $(id).disabled = false; }
     if (this.up() && !this.s && !this.making) await this.look(); else if (this.up()) this.draw();
   },

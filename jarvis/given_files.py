@@ -6,6 +6,7 @@ import re
 from contextvars import ContextVar
 from pathlib import Path
 
+from . import file_io
 from .files import _PLACES, usual_folders, words_in
 
 # Only the phone turn that brought it (and its answer worker) may use this selection.
@@ -29,8 +30,14 @@ def find(src: str, here: bool, *, files, selected, user: str, now, kinds, again,
     said = src.strip().strip("'\"")
     if _PATH.match(said):
         paths = [Path(p.strip().strip("'\"")).expanduser() for p in said.split(";") if p.strip()]
-        gone = [p for p in paths if not p.exists()]
-        return (paths, None) if not gone else ([], f"There's nothing at {gone[0]}, {user}.")
+        try:
+            for path in paths:
+                path.stat()
+        except FileNotFoundError:
+            return [], "There's nothing at that location, so select the file where it is now."
+        except OSError as e:
+            return [], file_io.message(e)
+        return paths, None
     if _THIS.fullmatch(said):
         from .quick_ask import current
 

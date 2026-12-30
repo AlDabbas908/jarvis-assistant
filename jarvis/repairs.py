@@ -14,6 +14,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from . import failures
+from .request_words import pattern
 from .actions.pc import ActionError
 from .mac import IS_MAC
 
@@ -172,6 +174,7 @@ _WORDS = {
 }
 _MINE = r"(?:(?:my|the|our|this|any|all) )*(?:(?:pc|computer|laptop|mac)(?:'s)? )?"
 _GOOD = r"(?:(?:just |perfectly )?(?:fine|ok|okay|good)|well|perfectly)"
+_DEVICE = re.compile(_MINE + "(?:" + "|".join(_WORDS.values()) + ")")
 _WAS_FINE = re.compile(rf"(?P<what>(?:my|the|our|this) {_WORDS['printer']}|printers?|printing|{_MINE}wi[ -]?fi(?: connection)?) "
                        rf"(?:(?:was|were) {_GOOD}|(?:worked|was working|were working)(?: {_GOOD})?) "
                        r"(?:until )?(?:yesterday(?: morning| afternoon| evening)?|last night|last week|this morning|this afternoon|earlier(?: today)?)")
@@ -221,28 +224,29 @@ def area_of(text: str, app=lambda name: False) -> tuple[str, str] | None:
     if m := _WAS_FINE.fullmatch(t):
         t = m["what"].replace("wi fi", "wifi") + " won't work"
     # "Why won't my printer print" says the same as "my printer won't print".
-    t = re.sub(r"^why (won't|isn't|aren't|doesn't|don't|can't|is|are|does|do|has|did) ((?:my |the |our )?.+?) (?=(?:" + _DOING + "|" + _VERB + "|" + _BROKEN + r"|not |frozen|crash|freez|keep|stop|hear|launch|clos|quit|run)\b)", r"\2 \1 ", t)
+    t = pattern(r"^why (won't|isn't|aren't|doesn't|don't|can't|is|are|does|do|has|did) ((?:my |the |our )?.+?) (?=(?:" + _DOING + "|" + _VERB + "|" + _BROKEN + r"|not |frozen|crash|freez|keep|stop|hear|launch|clos|quit|run)\b)").sub(r"\2 \1 ", t)
     t = re.sub(r"^why (?=i |nobody |no one |there's |there is )", "", t)
     for area, said in _NONE_OF.items():
         if said.fullmatch(t):
             return area, ""
-    wish = re.match(_WISH, t)
+    wish = pattern(_WISH).match(t)
     rest = re.sub(r" (?:working|sorted|to work)(?: again)?$", "", t[wish.end():].strip()) if wish else ""
     if wish and _WHOLE.fullmatch(rest) and wish[0].split()[-1] in ("fix", "repair", "troubleshoot", "mend", "sort", "out"):
         return "", ""
-    for area, thing in _WORDS.items():
+    # Avoid building a separate long fault pattern for every device on the first unrelated turn.
+    for area, thing in _WORDS.items() if wish or _DEVICE.match(t) else ():
         if area == "update" and not re.search(r"windows|\b(?:install|pc|computer)", t):
             continue  # his own updates, or an app's
         if area == "desktop" and wish and "sort" in wish[0]:
             continue  # tidying it up
-        if wish and re.fullmatch(_MINE + thing + _LATELY, rest) or re.fullmatch(_MINE + rf"(?P<it>{thing}) ?{_BAD}{_LATELY}", t):
+        if wish and pattern(_MINE + thing + _LATELY).fullmatch(rest) or pattern(_MINE + rf"(?P<it>{thing}) ?{_BAD}{_LATELY}").fullmatch(t):
             if area in ("sound", "device") and re.search(r"\b(?:connect|pair)", t):
                 area = "bluetooth" if not re.search(r"\b(?:usb|wired)\b", t) else area  # "my headphones won't connect"
             name = re.search(r"([\w-]+) printer", t) if area == "printer" else None
             if area == "internet" and re.search(r"wi-?fi", t):
                 return area, "wifi"  # it may be off while a cable is in
             return area, name[1] if name and name[1] not in ("my", "the", "our", "this", "a", "fix", "with", "any", "computer", "pc", "laptop") else ""
-    named = _NAMED.fullmatch(re.sub(_LATELY + "$", "", t))
+    named = _NAMED.fullmatch(pattern(_LATELY + "$").sub("", t))
     it = named["app"] if named else rest if wish and _A_FAULT.search(wish[0]) and not re.match(r"(?:the|this|that) ", rest) else ""  # "help me with Word" and "fix the word" are about other things
     it = re.sub(r"^(?:my|the|this) ", "", it).strip()
     if it and it != "settings" and not _WHOLE.fullmatch(it) and app(it):
@@ -502,7 +506,7 @@ class Repairs:
             return Outcome("couldnt", str(e))
         except Exception as e:
             print(f"[repairs] {fix}: {e.__class__.__name__}: {e}")
-            return Outcome("couldnt", "That didn't work.")
+            return Outcome("couldnt", failures.caught(e))
         if not f.sure or fix in ("open_settings", "restart_app", "open_app", "restart_desktop"):
             return Outcome("worked", words, did, undo)
         end = time.monotonic() + self.settle

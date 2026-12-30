@@ -17,11 +17,14 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from .request_words import PDF, after_preface
 from .background import Background
 from .codex_backend import CodexError
+from .conversation import unkept
 from .files import usual_folders
-from .given_files import find
+from .given_files import find, shared_file
 from .making.sources import KINDS as READ
 from .making.write import LOOKUPS, MOST_FILES, Stopped, Writer
 
@@ -62,7 +65,7 @@ _FORM = re.compile(r"(?P<do>fill|complete)(?: in| out| up)? (?P<form>(?:this|tha
 _OF_THEM = re.compile(r"(?:my (?:own )?(?:details|info(?:rmation)?|data|particulars)|what you know(?: about me)?|everything you know(?: about me)?)", re.I)
 
 _IT = r"(?:it|that|them|this|those)"
-_THING = rf"(?:(?:the|that|this|my|those|these) (?:new |last )?(?:{_SLIDES}|{_SHEET}|{_WORD}|{_PAPER}|file|form|translation)s?)"
+_THING = rf"(?:(?:the|that|this|my|those|these) (?:new |last )?(?:(?:{_SLIDES}|{_SHEET}|{_WORD}|{_PAPER}|file|form|translation)s?|speaker notes))"
 _OPEN = re.compile(rf"(?:open|show me|show|bring up|pull up|let me see|let's see)(?: up)? (?P<it>{_IT}|{_THING})(?: up)?(?: (?:you|i had you) (?:just )?(?:made|make|wrote|write))?", re.I)
 _WHERE = re.compile(rf"where(?:'s| is| are| did you (?:put|save)) (?P<it>{_IT}|{_THING})(?: (?:saved|kept))?", re.I)
 _STATUS = re.compile(rf"(?:how(?:'s| is| are)|is|are|what about) (?P<it>{_IT}|{_THING})(?: (?:going|coming(?: along| on)?|doing|getting on|done|ready|finished|yet))+", re.I)
@@ -167,7 +170,7 @@ class Maker(Background):
     NAME, NOUN, START = "making", "what I'm making", {"at": ""}
 
     def __init__(self, writer: Writer | None, *, path: Path | None = None, user: str = "sir", files=None, opener=None, selected=lambda: [], research=lambda: None, talk=lambda: [], used=lambda: 0.0,
-                 plan: str = "ChatGPT or Claude", quiet_from="23:00", quiet_until="07:00", now=datetime.now, clock=time.time, pdf=None):
+                 plan: str = "ChatGPT or Claude", quiet_from="23:00", quiet_until="07:00", now=datetime.now, clock=time.time, pdf=None, speaker_notes=True):
         """writer does the work. files: files.Files, to find what is meant by name. selected: the files and folders the user has picked in the window in front.
         research: the last research job, or None. talk: the last few (said, answered). used: percent of the plan used. pdf(path, to) makes a PDF of one."""
         super().__init__(path=path, user=user, quiet_from=quiet_from, quiet_until=quiet_until, now=now)
@@ -177,6 +180,7 @@ class Maker(Background):
         self._topic: tuple | None = None    # (kind, until): "What about?" was
         self.finished = lambda path, how, of: None  # told of each file he has written; how and of: what was to change, and in which one. Set by Brain (taste.py)
         self._mine = False                  # the last thing said was about what he made, so "it" is that
+        self.speaker_notes, self.runner, self.practice = speaker_notes, None, lambda: None
 
     # ---------- by voice ----------
     def handle(self, text: str, here: bool = True, busy: bool = False) -> str | None:
@@ -202,11 +206,21 @@ class Maker(Background):
                 return f"Very good, {self.user}. I've left it."
         if language(t):
             return self.start(text, "translation", "", "", here=here)
+        if "speaker" in t.lower() or "presenter" in t.lower():
+            from .making import speaker_notes
+
+            if request := speaker_notes.asked(text):
+                return speaker_notes.begin(self, text, request, here)
         last = self._last(mine)
         for asks, do in ((_OPEN, lambda j: self._open(j, here)), (_WHERE, self._whereabouts), (_STATUS, lambda j: self._status(j)), (_CANCEL, lambda j: self.cancel(j)), (_AGAIN, self._try_again)):
             m = asks.fullmatch(t)
             if m:
                 job = self._meant(m["it"], mine)
+                if job and job.get("kind") == "speaker_notes":
+                    if not here or not self.notes_here():
+                        return "Ask me at the computer where you selected your PowerPoint."
+                    said = do(job)
+                    return unkept(said) if said else None
                 return do(job) if job else None
         if last and _CHECK.fullmatch(t):
             return self._to_check(last)
@@ -332,19 +346,35 @@ class Maker(Background):
         job = {"request": request, "heard": heard, "kind": kind, "given": [str(Path(p).absolute()) for p in paths], "texts": [list(t) for t in texts], "count": len(names)}
         if kind == "translation":
             from .making.translate import source_stamp
-            job["source_stamp"] = source_stamp(Path(job["given"][0]))
+            try:
+                job["source_stamp"] = source_stamp(file_io.ready(job["given"][0]))
+            except OSError as e:
+                return file_io.message(e)
             if not job["source_stamp"]:
                 return "Please select an ordinary local document without credentials."
+        return self._queue(job)
+
+    def _queue(self, job: dict) -> str:
         if self.budget and (question := self.budget.ask(self, lambda: self._add(job))):
             return question
-        used = self.used()
-        if used >= PLAN_LIMIT or len(names) > ASK_FILES:
+        used, count = self.used(), job["count"]
+        if used >= PLAN_LIMIT or count > ASK_FILES:
+            question = (f"{used:.0f} percent of your {self.plan} plan is used already, {self.user}. Shall I do it anyway?" if used >= PLAN_LIMIT else
+                        f"That's {count} files, {self.user}, which will use a fair bit of your {self.plan} plan. Shall I go ahead?")
+            if job["kind"] == "speaker_notes":
+                from .usage import ABOUT
+
+                return self.runner._ask(question, lambda: self._add(job), about=ABOUT, themselves=True) if self.runner else "I've left that for when you have more usage."
             self._sure = (job, self.clock() + SURE_SECONDS)
-            return (f"{used:.0f} percent of your {self.plan} plan is used already, {self.user}. Shall I do it anyway?" if used >= PLAN_LIMIT else
-                    f"That's {len(names)} files, {self.user}, which will use a fair bit of your {self.plan} plan. Shall I go ahead?")
+            return question
         return self._add(job)
 
+    def notes_here(self):
+        return not shared_file.get() and (not self.runner or self.runner.brain.at_unlocked_computer())
+
     def _add(self, job: dict) -> str:
+        if job["kind"] == "speaker_notes" and not self.notes_here():
+            return "Ask me at the unlocked computer where you selected your PowerPoint."
         with self._lock:
             going = [j for j in self.jobs if j["state"] in ("waiting", "running")]
             if any(j["request"].lower() == job["request"].lower() and j["given"] == job["given"] and not job.get("before") for j in going):
@@ -361,6 +391,8 @@ class Maker(Background):
             return f"I'll start on that as soon as the last one is done, {self.user}."
         if job["kind"] == "translation":
             return f"I'll translate the saved file into {language(job['request'])}, {self.user}, and put a copy beside the original."
+        if job["kind"] == "speaker_notes":
+            return "I'll write the speaker notes in a copy beside the saved PowerPoint."
         given = "" if job["kind"] == "form" else f" I'll go through {'all ' if job['count'] > 2 else ''}{_many(job['count'], 'file')} for it." if job["count"] > 1 else ""
         late = " It's late, so I won't speak up when it's done. Just ask me for it." if self._late() else " I'll tell you when it's ready."
         return f"I'm on {what}, {self.user}.{given}{late}"
@@ -392,6 +424,8 @@ class Maker(Background):
         kind = kind or ("form" if re.search(r"\bform\b", it, re.I) else "")
         if re.search(r"\btranslation\b", it, re.I):
             kind = "translation"
+        if re.search(r"\bspeaker notes\b", it, re.I):
+            kind = "speaker_notes"
         found = self.research() if re.search(r"\breport\b", it, re.I) else None
         for j in reversed(self.jobs):
             if found and str(found.get("ended")) > str(j.get("ended") or "9"):
@@ -412,12 +446,18 @@ class Maker(Background):
             return f"{path.name} isn't where I put it any more, {self.user}."
         if not here:
             return f"It's {path.name}, {self._where(path)}, {self.user}. I can only open it at that computer."
+        if job["kind"] == "speaker_notes":
+            from .making.translate import source_stamp
+            if not source_stamp(path) or not job.get("mark") or _mark(path) != job["mark"]:
+                return "That copy changed. Please check it in its folder."
         job["told"] = True
         self._save()
         try:
-            self.opener(str(path))
+            self.opener(str(file_io.ready(path, check_office=False)))
+        except OSError as e:
+            return file_io.message(e)
         except Exception as e:
-            print(f"[making] {path} wouldn't open: {e}")
+            print(f"[making] {e.__class__.__name__}")
             return f"It wouldn't open, {self.user}. It's {path.name}, {self._where(path)}."
         return f"Here {'they are' if job['kind'] == 'slides' else 'it is'}, {self.user}."
 
@@ -494,7 +534,7 @@ class Maker(Background):
 
     def about(self) -> str:
         """For the planner."""
-        done = [j for j in self.jobs if j["state"] == "done" and self._age(j) < KEPT][-3:]
+        done = [j for j in self.jobs if j["state"] == "done" and j.get("kind") != "speaker_notes" and self._age(j) < KEPT][-3:]
         return "Files you have made for the user lately with make_file: " + "; ".join(f"{Path(j['files'][0]).name} ({j['files'][0]})" for j in done) + "." if done else ""
 
     def _show(self, path: Path):
@@ -530,7 +570,7 @@ class Maker(Background):
             try:
                 self.finished(got["files"][0], how, of)
             except Exception as e:  # the file is there all the same
-                print(f"[making] {e.__class__.__name__}: {e}")
+                print(f"[making] {e.__class__.__name__}")
 
     def _do(self, job: dict):
         def progress(what: str):
@@ -541,6 +581,10 @@ class Maker(Background):
             from .making.translate import translate
 
             got = translate(Path(job["given"][0]), language(job["request"]), self.writer, self.pdf, progress, started, expected=job.get("source_stamp", []))
+        elif job["kind"] == "speaker_notes":
+            from .making import speaker_notes
+
+            got = speaker_notes.run(self, job, progress, started)
         elif changing:
             got = self.writer.change(job["request"], job["before"], on_progress=progress, on_start=started)
             if job.get("mark") and _mark(job.get("of")) not in ("", job["mark"]):
@@ -557,16 +601,17 @@ class Maker(Background):
                 old.pop("made", None)
             self._save()
         self._written(got, *((job["request"], job.get("of")) if changing else ()))
-        job["group"] = self.did(f"made you {Path(job['files'][0]).name}", job["files"])
+        job["group"] = self.did("wrote your speaker notes" if job["kind"] == "speaker_notes" else f"made you {Path(job['files'][0]).name}", job["files"])
         self._save()
-        self._show(Path(job["files"][0]))
+        if job["kind"] != "speaker_notes":
+            self._show(Path(job["files"][0]))
 
     def _failed(self, job: dict, e: Exception):
         with self._lock:
             if isinstance(e, Stopped) or not any(j is job for j in self.jobs) or self._closing:
                 return
-            print(f"[making] {e.__class__.__name__}: {e}")
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or ("full" if getattr(e, "errno", 0) == 28 else "other"),
+            print(f"[making] {e.__class__.__name__}")
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=file_io.reason(e) or failures.kind(e),
                        problem=str(e) if getattr(e, "kind", "") == "unreadable" else "")
             self._save()
 
@@ -574,12 +619,14 @@ class Maker(Background):
         job.update(told=True, said=self.now().isoformat(timespec="seconds"))
         self._save()
         kind = job.get("kind")
-        what = CALLED.get(kind, "file")
+        what = "speaker notes" if kind == "speaker_notes" else CALLED.get(kind, "file")
         if job["state"] == "failed":
+            if job.get("why") in file_io.MESSAGES:
+                return file_io.MESSAGES[job["why"]]
             why = {"limit": f"your {self.plan} plan has reached its limit", "login": "I've been signed out", "timeout": "it took too long", "full": "the disk is full", "too_many": "that is more than I can read in one go",
                    "too_much": "it was turning into far too much reading", "offline": "there's no internet", "too_long": "it has too many rows for me to write again. Tell me what you want from the start instead",
-                   "missing": "I can't reach ChatGPT or Claude"}.get(job.get("why"), "something went wrong on the way")
-            if job.get("problem"):
+                   "missing": "I can't reach ChatGPT or Claude"}.get(job.get("why"), failures.reason(job.get("why")))
+            if job.get("problem") and not failures.technical(job["problem"]):
                 why = job["problem"].rstrip(".")
             return f"I couldn't make your {what}, {self.user}: {why}. Say try the {what} again if you'd like another go."
         self._mine = True
@@ -590,11 +637,13 @@ class Maker(Background):
             check = f" One thing for you to check: {only if re.match(r'I[ ’\']|[A-Z]{2}|[^A-Z]', only) else only[:1].lower() + only[1:]}"
         else:
             check = f" There {'is one thing' if len(missing) == 1 else f'are {len(missing)} things'} for you to check. Say what should I check." if missing else ""
-        ready = "is filled in" if kind == "form" else "are ready" if kind == "slides" else "is ready"
+        ready = "is filled in" if kind == "form" else "are ready" if kind in ("slides", "speaker_notes") else "is ready"
         return f"Your {what} {ready}, {self.user}. {job['say']}{'' if not job['say'] or job['say'][-1] in '.!?' else '.'}{check} Say open it to see {'them' if kind == 'slides' else 'it'}.".replace("  ", " ")
 
     def _as_card(self, job: dict) -> dict:
         path = Path(job["files"][0])
+        if job.get("kind") == "speaker_notes":
+            return {"title": "Speaker notes", "text": unkept(f"{job['say']}\n\n{path.name}"), "private": True}
         missing = "\n".join(f"- {m}" for m in job.get("missing") or [])
         return {"title": job.get("title") or path.stem, "text": f"{job['say']}\n\n**{path.name}**, {self._where(path)}" + (f"\n\n**For you to check**\n{missing}" if missing else "")}
 
@@ -652,9 +701,13 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
     searcher = "claude-sonnet" if "haiku" in searcher else searcher if searcher.startswith("claude-") else f"claude-{searcher}"  # Sonnet and up only
 
     def ask(prompt, **kw):
+        from .making import speaker_notes
         from .making.translate import _WORDS, _PAGE
-        if kw.get("output_schema") in (_WORDS, _PAGE):
+        schema = kw.get("output_schema")
+        if schema in (_WORDS, _PAGE, speaker_notes._NOTES, speaker_notes._CHECK, speaker_notes._DESCRIBE):
             kw["personalize"] = False
+        if schema in (speaker_notes._NOTES, speaker_notes._DESCRIBE) and (style := services.taste()):
+            prompt = f"Use these preferences for wording only. {unkept(style)}\n{prompt}"
         return ask_(prompt, model=model, effort=effort, sandbox="read-only", no_tools=True, **kw)  # what a file says must have nothing to work with
 
     def look_up(prompt, schema, on_start):
@@ -679,7 +732,7 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
     quiet, there = cfg.raw.get("headsup") or {}, [CHATGPT, CLAUDE] if claude else [CHATGPT]
     return Maker(writer, path=cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_making.json", user=str(cfg.raw.get("user_name", "sir")), files=files, opener=opener, selected=selected,
                  research=last_research, talk=talk, used=lambda: min(services.used(s) for s in there), plan=" or ".join(there), pdf=_office_pdf,
-                 quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))
+                 quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"), speaker_notes=c.get("speaker_notes", True))
 
 
 def pages(path: Path, pdf=None) -> int:

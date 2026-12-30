@@ -54,7 +54,7 @@ const lesson = (() => {
         await request(item.sound, { "X-Lesson": id, "X-Piece": item.n, "X-Start": item.at }) :
         await request({ id, do: item.action, n: item.n, at: item.at });
       if (item !== waiting[0]) return;
-      if (reply.error) return close(reply.error + " Any audio still waiting here couldn't be added.");
+      if (reply.error) return close(reply.error + " Any sound still waiting here couldn't be added. Check the notes for gaps.");
       if (!reply.ok) throw new Error("unconfirmed");
       failedSince = 0;
       waiting.shift();

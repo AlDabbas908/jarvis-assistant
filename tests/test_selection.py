@@ -28,8 +28,8 @@ class FakeDesk:
     def copied(self):
         return self.clip
 
-    def put_on_clipboard(self, text):
-        self.clip = text
+    def put_on_clipboard(self, text, passing=False):
+        self.clip, self.passing = text, passing
 
     def paste(self, text):
         self.pasted.append(text)
@@ -226,3 +226,68 @@ def test_asking_claude_by_name():
     brain.services.claude = Claude()
     _, entry = respond(brain, "ask Claude to explain this")
     assert "Mitosis." in model.prompts[0] and entry["highlighted_chars"] == 8 and entry["model"].startswith("claude")
+
+
+def test_an_identical_selection_in_another_tab_is_left_alone():
+    desk = FakeDesk("He go.")
+    s = Selection(desk)
+    s.handle("Fix this")
+    desk.front = lambda: (7, "Different essay - Word", desk.program)
+    s.put(s.job, "He goes.")
+    assert not desk.pasted
+
+
+def test_undo_does_not_target_another_tab_of_the_same_window():
+    desk = FakeDesk("He go.")
+    s = Selection(desk)
+    s.handle("Fix this")
+    s.put(s.job, "He goes.")
+    desk.front = lambda: (7, "A new essay - Word", desk.program)
+    s.handle("Undo that")
+    assert not desk.undone
+
+
+def test_a_selection_changed_while_preparing_the_paste_is_left_alone():
+    from jarvis.keyboard_field import Field
+
+    class Editor(FakeDesk):
+        def keyboard_field(self, front):
+            return Field(front, 1, "", self.text, "")
+
+        def paste(self, text, *, check=None):
+            self.clip = text
+            self.text = "Some other selection"
+            if check:
+                check()
+            super().paste(text)
+
+    desk = Editor("He go.")
+    s = Selection(desk)
+    s.handle("Fix this")
+    s.put(s.job, "He goes.")
+    assert not desk.pasted and desk.text == "Some other selection"
+
+
+def test_selection_undo_cannot_take_back_a_newer_edit_in_the_same_box():
+    from jarvis.keyboard_field import Field
+
+    class Editor(FakeDesk):
+        before = ""
+
+        def keyboard_field(self, front):
+            return Field(front, 1, self.before, self.text, "")
+
+        def paste(self, text, *, check):
+            self.clip = text
+            check()
+            self.before = text
+            super().paste(text)
+
+    desk = Editor("He go.")
+    s = Selection(desk)
+    s.handle("Fix this")
+    s.put(s.job, "He goes.")
+    assert s.placed
+    desk.before += " My own words"
+    s.handle("Undo that")
+    assert not desk.undone

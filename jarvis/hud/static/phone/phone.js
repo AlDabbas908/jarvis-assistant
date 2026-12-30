@@ -11,6 +11,18 @@ const wide = matchMedia("(min-width: 700px) and (min-height: 600px)");  // room 
 const seeing = () => typeof vision !== "undefined" && vision.on;  // the camera is open (vision.js, which comes after this)
 const now = { state: "ready", alerts: "", seen: 0, asked: 0, by: "", level: 0, voice: true, hears: true, note: "", two: [] };  // two: the languages of the two people he interprets between
 
+function setRecord(on) {
+  now.offRecord = !!on;
+  try { on ? localStorage.setItem("off-record", Date.now()) : localStorage.removeItem("off-record"); } catch { /* until it is closed */ }
+  $("off-record").hidden = !on;
+  $("text").spellcheck = !on;
+  if (!on) document.querySelectorAll("[data-private-reply]").forEach(p => p.remove());
+}
+
+/* What was last known counts when this page is opened with the computer out of reach. It never lasts longer than an hour. */
+try { now.offRecord = Date.now() - (+localStorage.getItem("off-record") || 0) < 36e5; } catch { now.offRecord = false; }
+$("off-record").hidden = !now.offRecord;
+
 /* ---------- asking him ---------- */
 function call(path, body, more = {}) {
   const sound = body instanceof ArrayBuffer;
@@ -30,7 +42,7 @@ function patience(ms) {
   return it;
 }
 const LOOKING = 30e3, SILENT = 30e3, NEAR = 35e3;  // while he works on something, a sign of life comes every 5 seconds (phone.py, turn). NEAR: he answers that after 20
-const LOST = "I can't be reached. Type below to leave a request on this phone.";
+const LOST = "I can't be reached. Leave the words in the box until I'm back.";
 
 let signing = null;
 function dropSigning() {
@@ -42,6 +54,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) dropS
 window.addEventListener("pagehide", dropSigning);
 
 async function ask(body, by, two = false, question = now.question || "") {  // two: recorded while he interpreted, so it is never a request
+  if (now.guest) return;
   day.show(false);
   if (document.body.dataset.follow === "left") delete document.body.dataset.follow;  // wanted here after all
   const turn = ++now.asked;
@@ -62,6 +75,8 @@ async function ask(body, by, two = false, question = now.question || "") {  // t
     if (job.saved) return await call("/api/outbox", row, { headers, signal });
     return await call("/api/say", row, { headers, signal: signal });
   }, (e) => {
+    if (now.guest) return;
+    if ("off_record" in e) setRecord(e.off_record);
     if (e.said) { if (e.said.who === "him") spoken = e.said.text; add(e.said); }
     if (e.card && (!e.card.signing || (turn === now.asked && !document.hidden))) addCard(e.card);
     if (e.board) onBoard(e.board, turn);
@@ -110,21 +125,55 @@ $("talk-time").addEventListener("click", async () => {
     const t = await got.json();
     if (!t.elapsed) { button.hidden = true; return; }
     button.textContent = `${t.elapsed} elapsed · ${t.left} left`;
-  } catch { button.textContent = "Clock unavailable"; }
+  } catch { button.textContent = "Clock unavailable. Check the time on your phone."; }
   finally {
     wait.over(); clearTimeout(timeShown);
     timeShown = setTimeout(() => { button.textContent = "Presentation time"; }, 4000);
   }
 });
 
+$("guest-end").addEventListener("click", async () => {
+  const button = $("guest-end");
+  button.disabled = true;
+  try {
+    const response = await call("/api/guest", { visit: button.dataset.visit });
+    if ((await response.json()).ok) location.reload();
+  } finally { button.disabled = false; }
+});
+
+function coverGuest(visit) {
+  const end = $("guest-end");
+  end.hidden = false; end.dataset.visit = visit;
+  if (now.guest) return;
+  now.guest = true; document.body.dataset.guest = "on";
+  ++now.asked;
+  said.replaceChildren(); shownLines.clear(); now.seen = 0;
+  player.stop(); episode.close(); ears.stop(false, true); dropSigning();
+  if ($("lesson").open) lesson.close();
+  if (seeing()) vision.close();
+  scan.close(); remote.close();
+}
+let stateRequest = 0;
 async function look() {
-  if (document.hidden || !kept.key || $("talk").hidden) return;
+  if (document.hidden || !kept.key) return;
+  const request = ++stateRequest;
   const wait = patience(LOOKING);
   try {
     const got = await call(`/api/state?after=${now.seen}`, undefined, { signal: wait.signal });
+    if (request !== stateRequest) return;
     if (got.status === 401) return pairing(`This ${IT} was disconnected. Say “connect my ${IT}” to Jarvis on your computer to let it back in.`);
     if (!got.ok) throw new Error(got.status);
     const s = await got.json();
+    if (request !== stateRequest) return;
+    if (s.guest) return coverGuest(s.guest);
+    if (now.guest) return location.reload();
+    if ($("talk").hidden) return;
+    setRecord(s.off_record);
+    if (now.forgot !== undefined && now.forgot !== s.forgot) {
+      said.replaceChildren(); shownLines.clear(); now.seen = 0;
+      now.forgot = s.forgot; return look();
+    }
+    now.forgot = s.forgot;
     if (s.lesson?.id) lesson.recover(s.lesson);
     const fresh = s.said.filter((l) => l.n > now.seen);
     s.said.forEach(add);
@@ -142,7 +191,7 @@ async function look() {
     if (!s.busy && !s.presenting) outbox.next();
   } catch { if (now.state === "ready") show("lost"); } finally { wait.over(); }
 }
-setInterval(() => { if (["ready", "lost"].includes(now.state)) look(); }, 8000);
+setInterval(() => { if (document.body.dataset.guest || $("talk").hidden || ["ready", "lost"].includes(now.state)) look(); }, 8000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { day.left = Date.now(); if (now.state === "listening") ears.stop(false); } else { if (now.state === "ready" && !shot.pics.length && !seeing() && Date.now() - Math.max(day.left, day.talked) > 6e4 && Date.now() - day.talked > DAY_AFTER) day.show(true); look(); } });
 
 /* ---------- he comes along (jarvis/follow.py) ---------- */
@@ -151,15 +200,19 @@ const follow = {
   n: 0, said: 0, met: false, stop: null,
   async wait() {  // one request is always open while this page is in sight: it is answered the moment he moves, or something is said elsewhere
     for (;;) {
-      if (document.hidden || !kept.key || $("talk").hidden) { await new Promise((go) => setTimeout(go, 700)); continue; }
+      if (document.hidden || now.guest || !kept.key || $("talk").hidden) { await new Promise((go) => setTimeout(go, 700)); continue; }
       const wait = patience(NEAR); this.stop = wait.stop;
       try {
         const got = await call(`/api/near?n=${this.n}&after=${this.said}&party=${House.id}`, undefined, { signal: this.stop.signal });
+        if (got.status === 409) await look();
         if (!got.ok) throw new Error(got.status);
         const s = await got.json(), fresh = s.said !== this.said && this.met;
+        if (now.guest) continue;
         const moved = s.n !== this.n;
         House.told(s.party);
+        if ("off_record" in s) setRecord(s.off_record);
         if (moved) await this.told(s);
+        else if ("forgot" in s && s.forgot !== now.forgot) await look();
         else if (fresh && ["ready", "lost"].includes(now.state)) await look();
         Object.assign(this, { n: s.n, said: s.said, met: true });  // not before: if one of these fails, it is told the same again
       } catch { await new Promise((go) => setTimeout(go, document.hidden ? 100 : 3000)); } finally { wait.over(); }
@@ -234,7 +287,7 @@ function dayJobs(d, card) {
   const on = d.jobs || [], done = d.done || [];
   return card("Jobs", on.length ? `${on.length} in hand` : "", (on.length ? `<ul class="work">${on.map((j) => `<li data-state="${esc(j.state)}"><b>${esc(j.title)}</b><span>${esc(j.detail)}</span>` +
     `<i class="track${j.progress == null ? " open" : ""}"><i style="width:${j.progress == null ? 30 : Math.round(j.progress * 100)}%"></i></i></li>`).join("")}</ul>` : "<p>Nothing in hand.</p>") +
-    (done.length ? `<h3>Done today</h3><ul class="hours">${done.map((x) => `<li><time>${esc(x.at)}</time><p>${esc(x.what)}</p></li>`).join("")}</ul>` : ""));
+    (done.length ? `<h3>Done today</h3><ul class="hours">${done.map((x) => `<li><time>${esc(x.at)}</time><p dir="auto">${esc(x.what)}</p></li>`).join("")}</ul>` : ""));
 }
 wide.addEventListener("change", () => { document.body.classList.toggle("wide", wide.matches); $("day").innerHTML = day.was = ""; if (day.last) day.draw(day.last); day.look(); toEnd(); });
 document.body.classList.toggle("wide", wide.matches);
@@ -286,20 +339,31 @@ const toEnd = () => { if (following) said.scrollTop = said.scrollHeight; tall = 
 said.addEventListener("scroll", () => { if (said.clientHeight === tall) following = said.scrollHeight - said.scrollTop - said.clientHeight < 60; }, { passive: true });
 new ResizeObserver(toEnd).observe(said);  // the keyboard came up, or he grew
 function atEnd(change) { change(); toEnd(); }
-const shownLines = new Set();
+const shownLines = new Set(), historySize = 80;  // the server replays at most 40 lines
 function add(line) {
-  if (line.n) { if (shownLines.has(line.n) || !line.text) return; shownLines.add(line.n); now.seen = Math.max(now.seen, line.n); }
-  if (line.who === "him" && line.n && line.n >= now.seen) now.question = line.question || "";
+  if (line.n) {
+    if (shownLines.has(line.n) || !line.text) return;
+    shownLines.add(line.n);
+    if (shownLines.size > historySize) shownLines.delete(shownLines.values().next().value);
+    now.seen = Math.max(now.seen, line.n);
+  }
+  if (line.who === "him" && (line.private || line.n && line.n >= now.seen)) now.question = line.question || "";
   atEnd(() => {
     if (line.who === "him") $("growing")?.remove();
     const p = document.createElement(line.who === "him" ? "div" : "p");
+    p.dir = "auto";
     p.className = line.who === "him" ? "him md" : line.who;
     if (line.who === "him") p.innerHTML = md(line.text); else p.textContent = line.text;  // md() escapes everything first
+    isolateLabels(p);
     if (line.who === "you") drawing(false);
+    if (line.private) {
+      document.querySelectorAll("[data-private-reply]").forEach(old => old.remove());
+      p.dataset.privateReply = "1";
+    }
     place(p);
     if (seeing() && line.n) line.who === "you" ? vision.heard(line.text) : vision.caption(p.textContent);
     else if (seeing() && line.who === "fault") vision.caption(line.text, true);
-    while (said.children.length > 80) said.firstChild.remove();
+    while (said.children.length > historySize) said.firstChild.remove();
   });
 }
 function growing(text) {
@@ -307,8 +371,8 @@ function growing(text) {
   atEnd(() => {
     let p = $("growing");
     if (!text) return p?.remove();
-    if (!p) { p = document.createElement("p"); p.id = "growing"; p.className = "him"; place(p); }
-    p.textContent = text;
+    if (!p) { p = document.createElement("p"); p.id = "growing"; p.dir = "auto"; p.className = "him"; place(p); }
+    p.textContent = text; isolateLabels(p);
   });
 }
 /* The drawing he is explaining. His voice comes a little ahead, so a step goes up when what was sent before it has been heard. */
@@ -330,7 +394,8 @@ function fileCards(files) {
     if ($("file-" + f.id)) continue;
     const box = document.createElement("section");
     box.id = "file-" + f.id; box.dataset.file = f.id; box.className = "card";
-    box.innerHTML = `<h2>${esc(f.name)}</h2><p>${f.size.toLocaleString()} bytes</p><button type="button" class="watch">Save or share</button><p role="status"></p>`;
+    box.innerHTML = `<h2 dir="auto">${esc(f.name)}</h2><p>${f.size.toLocaleString()} bytes</p><button type="button" class="watch">Save or share</button><p role="status"></p>`;
+    if (/[(\[]/.test(f.name)) isolateLabels(box.querySelector("h2"));
     const button = box.querySelector("button"), status = box.lastElementChild;
     let file;
     function save() {
@@ -345,7 +410,7 @@ function fileCards(files) {
         if (!file) {
           status.textContent = "Getting the file…";
           const got = await call("/api/file/" + encodeURIComponent(f.id));
-          if (got.status === 404) { status.textContent = "That file isn't there any more."; return; }
+          if (got.status === 404) { status.textContent = "That file isn't there any more. Ask me for a fresh copy."; return; }
           if (!got.ok) throw new Error();
           const blob = await got.blob();
           if (blob.size !== f.size) throw new Error();
@@ -573,7 +638,7 @@ const episode = {
       } catch (e) {
         if (this.getting !== its) return;
         this.getting = null; this.close();
-        if (e.name !== "AbortError") { add({ who: "fault", text: e.message === "404" ? "I can't find that recording any more." : "I couldn't get that episode. Check that Tailscale is on here, and that your computer is on." }); day.show(false); }
+        if (e.name !== "AbortError") { add({ who: "fault", text: e.message === "404" ? "I can't find that recording any more. Choose another episode." : "I couldn't get that episode. Check that Tailscale is on here, and that your computer is on." }); day.show(false); }
         return;
       }
       this.getting = null; this.el.src = this.url;
@@ -654,7 +719,7 @@ const ears = {
     const opening = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     let timer, expired = false;
     const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => { expired = true; reject(new Error("Microphone timed out")); }, 30000);
+      timer = setTimeout(() => { expired = true; reject(new DOMException("Timed out", "TimeoutError")); }, 30000);
     });
     opening.then(s => { if (expired) s.getTracks().forEach(t => t.stop()); }, () => {});
     const stream = await Promise.race([opening, deadline]).finally(() => clearTimeout(timer));
@@ -701,12 +766,16 @@ function at16k(pieces, rate) {
   return out.buffer;
 }
 async function listen() {
-  if (ears.on || now.opening || $("lesson").open) return;
+  if (now.guest || ears.on || now.opening || $("lesson").open) return;
   if (!now.hears) { now.note = "I can't hear at the moment. Type below"; return show("ready"); }
   now.opening = true; now.asked++; player.stop(); episode.hold(); growing(""); show("listening"); day.show(false);
-  try { await ears.start(); } catch (e) {
+  try { await ears.start(); if (now.guest) ears.stop(false, true); } catch (e) {
     session("playback");
-    now.note = e.name === "NotAllowedError" ? `I need the microphone. Allow it for this page in your ${IT}'s settings, or type below` : "The microphone didn't open. Try again, or type below";
+    now.note = e.name === "NotAllowedError" ? `I need the microphone. Allow it for this page in your ${IT}'s settings, or type below` :
+      e.name === "NotFoundError" ? "No microphone found. Type below" :
+      e.name === "TimeoutError" ? "The microphone took too long. Type below" :
+      e.name === "NotReadableError" ? "I can't use the microphone. Close other apps that are using it" :
+      "The microphone didn't open. Type below";
     show("ready"); episode.release();
   } finally { now.opening = false; }
 }
@@ -721,8 +790,8 @@ $("core").addEventListener("click", () => {
   if (now.state === "thinking") { cancelCurrent(); now.asked++; player.stop(); show("ready"); return episode.release(); }
   listen();
 });
-function sendText(text, question, choice) {
-  if (!text || !kept.key) return false;
+async function sendText(text, question, choice) {
+  if (now.guest || !text || !kept.key) return false;
   wakeAudio();
   if (ears.on) ears.stop(false);
   const plain = !seeing() && !shot.pics.length && !now.two.length && !shot.drawn;
@@ -730,17 +799,36 @@ function sendText(text, question, choice) {
     $("state").textContent = "Finish the photo or conversation first.";
     return false;
   }
-  if (plain && outbox.keep(text, question, choice)) return true;
+  // The last look may be from before “off the record” on the computer, so ask it again before anything is stored here.
+  // If it can't be reached, go by the last that was known: the outbox is for a computer that is off.
+  if (plain && !now.offRecord && !/\b(?:off|on) the record\b/i.test(text)) {
+    const wait = patience(3000), key = kept.key;
+    try {
+      const got = await call("/api/state?after=" + now.seen, undefined, { signal: wait.signal });
+      if (got.ok) {
+        const state = await got.json();
+        if (state.guest) { coverGuest(state.guest); return false; }
+        if (!now.guest) setRecord(!!state.off_record);
+      } else if (got.status === 409) return false;
+    } catch { /* it is off, or out of reach */ } finally { wait.over(); }
+    if (now.guest || key !== kept.key) return false;
+    if (!now.offRecord && outbox.keep(text, question, choice)) return true;
+  }
   if (plain && (choice || now.state === "lost" || navigator.onLine === false)) {
-    $("state").textContent = "Couldn't save that here. Try again later.";
+    $("state").textContent = now.offRecord ? (choice ? "Your buttons wait until we're back on the record. Type it instead." : "Off the record, nothing is kept here. Send it once I can be reached.") : "Couldn't save that here. Try again later.";
     return false;
   }
   ask({ text }, "typed", false, question);
   return true;
 }
-$("type").addEventListener("submit", (e) => {
+let sending = false;
+$("type").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!sendText($("text").value.trim(), now.typingQuestion ?? now.question ?? "")) return;
+  if (sending) return;  // pressed twice while he is asked whether it may be kept
+  const text = $("text").value.trim();
+  sending = true;
+  try { if (!await sendText(text, now.typingQuestion ?? now.question ?? "")) return; } finally { sending = false; }
+  if ($("text").value.trim() !== text) return;  // they typed on meanwhile
   $("text").value = ""; $("send").hidden = true;
   delete now.typingQuestion;
 });
@@ -785,7 +873,7 @@ $("awake").addEventListener("click", async () => {
   awake.want = !(awake.want && awake.lock);
   try { localStorage.setItem("awake", awake.want ? "1" : ""); } catch { /* until it is closed */ }
   await awake.keep();
-  if (awake.want && !awake.lock) { now.note = "The screen can't be kept on just now"; if (now.state === "ready") show("ready"); }
+  if (awake.want && !awake.lock) { now.note = "The screen won't stay awake. Check low power mode"; if (now.state === "ready") show("ready"); }
 });
 document.addEventListener("visibilitychange", () => awake.keep());
 
@@ -820,7 +908,7 @@ async function turnOnAlerts() {
   const may = await Notification.requestPermission();  // first, as only a tap may ask
   if (may === "default") return;
   if (may === "denied") { $("offer").hidden = true; return add({ who: "tip", text: `This ${IT} doesn't allow it. You can change that in its settings, under Notifications${IOS ? ", Jarvis" : ""}.` }); }
-  try { await alerts.on(); $("offer").hidden = true; } catch { $("offer-why").textContent = $("setup-note").textContent = "That didn't work. Check that Tailscale is on, then try again."; return; }
+  try { await alerts.on(); $("offer").hidden = true; } catch { $("offer-why").textContent = $("setup-note").textContent = "I couldn't turn on alerts. Check that Tailscale is on."; return; }
   setup.offer(setup.got);
 }
 
@@ -953,7 +1041,18 @@ $("setup-done").addEventListener("click", () => { setup.from = false; steps("");
 phoneButtons.start();
 
 /* ---------- being let in ---------- */
+let renewal;
+async function renew() {
+  const key = kept.key;
+  if (document.hidden || !key) return;
+  try {
+    const { code } = await (await call("/api/again", {})).json();
+    if (code && kept.key === key) history.replaceState(null, "", `/?pair=${code}`);
+  } catch { /* it can be typed there */ }
+}
 function pairing(why) {
+  clearInterval(renewal); renewal = null;
+  document.removeEventListener("visibilitychange", renew);
   if (seeing()) vision.close();
   if (typeof remote !== "undefined") remote.close();  // it comes after this
   phoneButtons.show(null);
@@ -982,13 +1081,11 @@ async function open() {
   if (HOME || !kept.key) return;
   /* An app on the home screen is another browser to an iPhone, and starts at this page's address: so that holds a code of its own. */
   if (IOS) {
-    const renew = async () => {
-      if (document.hidden) return;
-      try { const { code } = await (await call("/api/again", {})).json(); if (code) history.replaceState(null, "", `/?pair=${code}`); } catch { /* it can be typed there */ }
-    };
-    await renew(); setInterval(renew, 8 * 60e3); document.addEventListener("visibilitychange", renew);
+    renewal ||= setInterval(renew, 8 * 60e3);
+    document.addEventListener("visibilitychange", renew);
+    await renew();
     if (!said.children.length) add({ who: "tip", text: "To keep me on your home screen, tap Share, then Add to Home Screen. From there I can send you alerts too." });
-  } else { const l = document.createElement("link"); l.rel = "manifest"; l.href = "/app.json"; document.head.append(l); }
+  } else if (!document.querySelector('link[rel="manifest"]')) { const l = document.createElement("link"); l.rel = "manifest"; l.href = "/app.json"; document.head.append(l); }
 }
 (async () => {
   const code = new URLSearchParams(location.search).get("pair");

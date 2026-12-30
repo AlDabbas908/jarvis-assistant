@@ -5,7 +5,7 @@
 
 const lyr = { on: false, state: "", lines: [], shift: 0, drawn: "", at: -2, up: false, next: 0, fill: null };
 const SOON = 0.15;  // a line starts to move up this much early, so that it is there when it is sung
-const NO_WORDS = { looking: "Looking for the lyrics", none: "No lyrics found for this one", untimed: "These lyrics have no timing", instrumental: "Instrumental", offline: "Can't reach the lyrics site" };
+const NO_WORDS = { looking: "Looking for the lyrics", none: "No lyrics found for this one", untimed: "These lyrics have no timing", instrumental: "Instrumental", offline: "Can't reach the lyrics site. Check your connection." };
 
 function setLyrics(l) {
   Object.assign(lyr, { on: !!(l && l.on), state: (l && l.state) || "", lines: (l && l.lines) || [], shift: (l && l.shift) || 0 });

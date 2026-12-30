@@ -1,16 +1,17 @@
-"""Spoken jobs on one open or selected PDF. No free text, paths or passwords in the action."""
+"""Spoken jobs on one open or selected PDF. No paths or passwords in the action."""
 from __future__ import annotations
 
 import re
 import time
+import unicodedata
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain
 from .conversation import unkept
-from .media_jobs import _same
+from .pdf_work import identity
 from .reckon import number
-from .recording_files import _stamp
 from .reminders import _ONES, _TENS
 
 _SOURCE = r"(?:this|that|the|my) (?:open |selected )?pdf|this|that|it"
@@ -94,11 +95,89 @@ def _change(said: str) -> str:
     return ""
 
 
+# A stamp keeps every page. These are the positions to draw on, counted from the front.
+_RANGE = re.compile(rf"({_N}|last)(?:(?: to | through | *[-–] *)(?:page )?({_N}|last))?")
+_EVERY = r"(?:(?:each|every) page|all (?:the )?pages|the pages)"
+_DATE = r"(?:\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2} [a-z]+ \d{4}|[a-z]+ \d{1,2},? \d{4})"
+_NAME = re.compile(r"[^\W\d_]+(?:[. '-][^\W\d_]+){0,7}\.?")
+
+
+def _scope(where):
+    where = where.lower().removesuffix(" only")
+    where = re.sub(rf" (?:of|in|on) (?:{_SOURCE})(?=,? (?:from|starting|only)|$)", "", where)
+    where = re.sub(rf"^(?:{_EVERY}|{_SOURCE})(?:,? |$)", "", where)
+    where = re.sub(r"^(?:only |just )?(?:on |to |across )?(?:only |just )?", "", where)
+    if not where or re.fullmatch(_EVERY, where):
+        return "1-last"
+    if m := re.fullmatch(rf"(?:starting (?:at |on |from )?|from )(?:page )?({_N})(?: on| onwards?| to (?:the )?end)?", where):
+        return _n(m[1]) + "-last"
+    if m := re.fullmatch(r"(?:the )?(odd|even)(?: numbered)? pages", where):
+        return m[1]
+    if m := re.fullmatch(r"(?:the )?(first|last) page", where):
+        return _n(m[1])
+    if not (m := re.fullmatch(r"(?:from )?pages? (.+)", where)):
+        return ""
+    groups = []
+    for part in re.split(r" *, *(?:and )?| and ", m[1]):
+        group = _RANGE.fullmatch(part.removeprefix("page "))
+        if not group:
+            return ""
+        groups.append(_n(group[1]) + ("-" + _n(group[2]) if group[2] else ""))
+    return ",".join(groups)
+
+
+def _stamp_change(said):
+    arabic = bool(re.search(r" in arabic$", said, re.I))
+    said = re.sub(r" in arabic$", "", said, flags=re.I)
+    if m := re.fullmatch(r"number ((?:the |all |these )?pages?\b.*)", said, re.I):
+        what, where = "page numbers", m[1]
+    elif m := re.fullmatch(r"(?:stamp|watermark|mark) (.+?) (?:with|as) (.+)", said, re.I):
+        where, what = m.groups()
+        if tail := re.search(r",? (?:from |starting |(?:only )?on ).+$", what, re.I):
+            where, what = where + tail[0], what[:tail.start()]
+    elif m := re.fullmatch(r"(?:put|add|stamp|place|insert) (.+?) (?:only |just )?(?:on |to |across |(?=from page |starting ))(.+)", said, re.I):
+        what, where = m.groups()
+    elif re.fullmatch(r"(?:add|put|insert) (?:arabic )?page numbers", said, re.I):
+        what, where = said.split(" ", 1)[1], "every page"
+    else:
+        return ""
+    which = _scope(where)
+    if not which:
+        return ""
+    quoted = what.startswith(('"', "“")) and what.endswith(('"', "”"))
+    if quoted:
+        what = what[1:-1]
+    label = what.lower()
+    value = ""
+    if label in ("draft", "a draft watermark", "مسودة", "arabic draft"):
+        kind = "draft-ar" if arabic or label in ("مسودة", "arabic draft") else "draft"
+    elif label in ("page numbers", "the page numbers", "arabic page numbers") or re.fullmatch(r"page \d+ of \d+", label):
+        kind = "numbers-ar" if arabic or label.startswith("arabic") else "numbers"
+    elif label in ("my name", "my full name"):
+        kind = "name"
+    elif label in ("the date", "a date", "today's date", "todays date", "today"):
+        kind = "today-ar" if arabic else "today"
+    elif re.fullmatch(_DATE, label):
+        kind, value = "footer", " " + what
+    elif _name(what) and (quoted or re.search("[ء-ي]", what) or " " in what and what.istitle()):
+        kind, value = "footer", " " + what
+    else:
+        return ""
+    return f"stamp {kind} {which}{value}"
+
+
+def _name(text):
+    letters = "".join(c for c in text if not unicodedata.combining(c))
+    return (len(text) <= 100 and _NAME.fullmatch(letters) and not confirm_reply(text)
+            and not re.search(r"\b(?:my|the|a|your|this|that|signature|password|note|send|delete|submit|buy|print|and|then)\b", text, re.I))
+
+
 def understand(said: str) -> tuple[Action, bool] | None:
-    said = said.lower()
-    if "page" not in said and "password" not in said and "lock" not in said:
+    lower = said.lower()
+    if not any(word in lower for word in ("page", "password", "lock", "pdf")):
         return None
-    change = _change(said)
+    change = _change(lower) or _stamp_change(said)
+    said = lower
     if not change:
         return None
     target = "it" if re.search(r"\bit\b", said) or said in ("take the password off", "remove the password") else "this"
@@ -118,21 +197,59 @@ def act(runner, action):
         raise ActionError("Ask me directly for just the PDF change. Type any password only in the private box.")
     jobs = runner.file_jobs
     src = source(jobs, action.target)
+    try:
+        file_io.ready(src, wait=jobs.cloud_wait)
+    except OSError as e:
+        raise ActionError(file_io.message(e)) from e
     if not src.is_file() or src.is_symlink():
         raise ActionError("Select the PDF itself in its folder.")
-    stamp = _stamp(src)
+    try:
+        expected = identity(src)
+    except OSError as e:
+        raise ActionError("Select the PDF itself in its folder.") from e
     change = action.text.removeprefix("pages ")
 
+    if change.startswith("stamp "):
+        if not jobs.pdf_stamps:
+            raise ActionError("Stamping PDFs is switched off in my settings.")
+        _, kind, which, *_ = change.split()
+        if kind == "name":
+            name = str(runner.brain.cfg.raw.get("user_real_name") or "").strip()
+            change = f"stamp footer {which} {name}".rstrip()
+        elif kind in ("today", "today-ar"):
+            today = jobs.now()
+            date = f"{today.day} {today:%B %Y}" if kind == "today" else today.strftime("%d/%m/%Y").translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+            change = f"stamp footer {which} {date}"
+
     def run(how, agreed=False):
-        if not _same(src, stamp):
+        try:
+            unchanged = identity(src) == expected
+        except OSError:
+            unchanged = False
+        if not unchanged:
             raise ActionError("That PDF has changed since you asked. Select it and ask me again.")
         if how in ("lock", "unlock") and not runner.brain.at_unlocked_computer():
             raise ActionError("Open the computer and ask me there, so you can type the password privately.")
         if how in ("lock", "unlock"):
             runner.pdf_box_until = time.monotonic() + BOX_SECONDS
-        done = jobs._run("pages", [src], src.parent, change=how, agreed=agreed)
+        done = jobs._run("pages", [src], src.parent, change=how, agreed=agreed, expected=expected)
+        if done.get("need_name"):
+            def ask():
+                question = runner._ask("Which name should I put on this copy? Say “use” followed by your name.", ask, themselves=True)
+                runner.bind_message()
+                runner.pending.answer = answer
+                return question
+
+            def answer(text):
+                match = re.fullmatch(r"use (.+)", plain(text), re.I)
+                if match and _name(match[1]) and not runner.pending.parked:
+                    return lambda: run(f"{how} {match[1]}")
+
+            return ask()
         if done.get("confirm_signature"):
-            return runner._ask("That PDF is signed. The new copy will lose the signature. Shall I make it?", lambda: run(how, True), themselves=True)
+            question = runner._ask("That PDF is signed. The new copy will lose the signature. Shall I make it?", lambda: run(how, True), themselves=True)
+            runner.bind_message()
+            return question
         return _tell(jobs, src, how, done)
 
     if change.startswith("take "):
@@ -141,6 +258,7 @@ def act(runner, action):
 
         def ask():
             question = runner._ask(f"Do you want just {which} in a new PDF, or a copy with {'it' if len(pages) == 1 else 'them'} left out? Say “keep” or “leave out”.", ask, themselves=True)
+            runner.bind_message()
             runner.pending.answer = answer  # a plain yes runs ask again
             return question
 
@@ -163,7 +281,14 @@ def act(runner, action):
         step = "protect a new copy with AES-256" if change == "lock" else "make a copy without a password"
         question = (f"I'll {step}. If it's signed, the copy will lose the signature. I can't recover a lost password. "
                     "Don't say the password. Shall I open the private box for you to type it?")
-        return "ask", runner._ask(question, lambda: run(change, True), about=_PRIVATE, themselves=True)
+        asked_at = time.monotonic()
+
+        def open_box():
+            if runner.received_at is not None and runner.received_at < asked_at:
+                raise ActionError("Ask me again on the unlocked computer to type the password privately.")
+            return run(change, True)  # checks the unlocked computer again, including for a phone answer
+
+        return "ask", runner._ask(question, open_box, about=_PRIVATE, themselves=True)
     said = run(change)
     return ("ask" if runner.awaiting() else "data"), said
 

@@ -27,6 +27,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
 from .background import Background
 from .changes import MINUTES, TOLD, Trouble, _quiet, _told_by, added, as_diff, changed, download, get_pytest, kept_from_him, run_tests, tests_for, unpack
 from .faults import Faults
@@ -146,8 +147,10 @@ class Fixes(Background):
 
         try:
             self.updates.can_fix()
-        except (Cannot, Clash, OSError) as e:
+        except (Cannot, Clash) as e:
             return str(e)
+        except OSError as e:
+            return failures.caught(e)
         return ""
 
     def _due(self):
@@ -270,7 +273,7 @@ class Fixes(Background):
         return f"Very well, {self.user}. I'll keep it. Say \"put your fix in\" if you want it after all."
 
     def _why(self, job: dict) -> str:
-        why = WHY.get(job.get("why"), "something went wrong on the way").format(service=job.get("by") or self.service())
+        why = WHY.get(job.get("why"), failures.reason(job.get("why"))).format(service=job.get("by") or self.service())
         return f"I couldn't put that right myself, {self.user}: {why}.{' ' + _begin(job['said']) + '.' if job.get('said') else ''} Nothing in me has changed."
 
     def _card(self, job: dict) -> dict:
@@ -496,7 +499,7 @@ class Fixes(Background):
             try:
                 trouble = self._swap("fix", job, "after", f"If anything seems off, say \"take your fix out\".{on}")
             except OSError as e:
-                trouble = f"That didn't work, {self.user}: {e.__class__.__name__}. Nothing has changed."
+                trouble = f"Nothing has changed. {failures.caught(e)}"
             if trouble:
                 return trouble
             job.update(state="going", told=True, put_in=self.now().isoformat())
@@ -512,7 +515,7 @@ class Fixes(Background):
         try:
             trouble = self._swap("unfix", job, "before", "Everything is as it was before it.")
         except OSError as e:
-            trouble = f"That didn't work, {self.user}: {e.__class__.__name__}. Nothing has changed."
+            trouble = f"Nothing has changed. {failures.caught(e)}"
         if trouble:
             return trouble
         self.faults.give_up(job["fault"]["code"])
@@ -696,7 +699,7 @@ class Fixes(Background):
                 return  # resume sees to it
             if job in self.jobs:
                 self.faults.tried(job["fault"]["code"])
-                job.update(state="failed", told=not job.get("asked_for"), ended=self.now().isoformat(timespec="seconds"), why=kind or "other",
+                job.update(state="failed", told=not job.get("asked_for"), ended=self.now().isoformat(timespec="seconds"), why=kind or failures.kind(e),
                            said=" ".join(re.sub(r"[`*_#\[\]<>]", "", str(e)).split())[:200] if kind == "nothing" and str(e) != kind else "")
                 self._save()
         self._clear(job)

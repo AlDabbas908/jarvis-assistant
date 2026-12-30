@@ -2,11 +2,57 @@ import ctypes
 import functools
 import gc
 import itertools
+import re
 import sys
 import threading
 import time
 
 import pytest
+
+
+def pytest_configure(config):
+    # The all-features desk uses more than CPython's 512 cached patterns in one
+    # conversation. Keep the compiled patterns between conversations, per worker.
+    if hasattr(re, "_MAXCACHE") and re._MAXCACHE < 8192:
+        patch = pytest.MonkeyPatch()
+        patch.setattr(re, "_MAXCACHE", 8192)
+        config.add_cleanup(patch.undo)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def collected_tests():
+    """Don't rescan thousands of long-lived pytest items on every full garbage collection.
+    Each worker still collects objects made by tests, including reference cycles in a Brain."""
+    if not hasattr(gc, "freeze") or gc.get_freeze_count():
+        yield
+        return
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def prompt_hud_shutdown():
+    """HTTPServer.shutdown waits up to half a second for the next poll by default."""
+    from jarvis.hud import Server
+
+    serve = Server.serve_forever
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Server, "serve_forever", lambda self, poll_interval=0.02: serve(self, poll_interval))
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def hands_free_is_there():
+    """It is off in the public copy (tools/public/make.py), and its tests go on there all the same."""
+    from jarvis import hands_free
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hands_free, "READY", True)
+        yield
 
 
 def on_a_busy_computer(test):

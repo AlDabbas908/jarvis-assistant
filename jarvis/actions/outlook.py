@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import corrections
+from .. import arabic_names, clock as timing, corrections, file_io, slow_internet
 from ..mail_thread import Sent, automatic
 from .pc import IS_WINDOWS, ActionError, NotSent, WhichOne
 
@@ -46,8 +46,7 @@ WONT_START = ("Classic Outlook is on this PC, but it wouldn't start for me. Open
 WITHOUT = (NO_CLASSIC, NEW_OUTLOOK, NO_ACCOUNT)  # there is no Outlook to write an email in
 LOST = ("I can't get through to Outlook. It may be closing or starting. Open classic Outlook, "
         "with the New Outlook switch off, then ask me again.")
-LATE = ("Outlook isn't answering. If it's showing a window or a question, deal with that first, "
-        "then ask me again.")
+LATE = "Outlook isn't answering, so please check whether it has a question open."
 NOT_DONE = ("Outlook isn't answering, so I haven't done that, and I won't by myself once it wakes up. If it's showing a window or a "
             "question, deal with that first, then ask me again.")
 NOT_SENT = "Outlook isn't answering, so that email hasn't gone. I still have it. If Outlook is showing a window or a question, deal with that, then say send it."
@@ -64,11 +63,11 @@ SENT_CHECK_SECONDS = 6  # how long to watch for an email to leave before saying 
 def _when(dt) -> str:
     """ "at 3:05 PM" today, "yesterday at 9 AM", "on Monday at 9 AM", "on 3 March"."""
     dt = _naive(dt)
-    now = datetime.now()
+    now = timing.now()
     clock = dt.strftime("%I:%M %p").lstrip("0").replace(":00 ", " ")
     days = (now.date() - dt.date()).days
     if days == 0:
-        return f"at {clock}"
+        return f"on {timing.named(dt.date())} at {clock}" if now.hour < timing.SMALL_HOURS else f"at {clock}"
     if days == 1:
         return f"yesterday at {clock}"
     if -1 <= days < 7:
@@ -215,6 +214,7 @@ class Outlook:
         self.last_change: dict | None = None  # the last event or email added, changed or deleted, and how it was (deeds.py)
 
     # ---------- plumbing ----------
+    @slow_internet.waiting()
     def _call(self, fn, *args, late: str = LATE, undone: str = LATE):
         """fn(*args) on the Outlook thread. When Outlook doesn't answer in time, what is asked here is given up, so that it isn't
         done minutes later, when the user has been told it wasn't or has done it themselves. fn says with _acting() that it is about
@@ -245,6 +245,19 @@ class Outlook:
             return self._guard(fn, *args)
         finally:
             asked.done.set()
+
+    def _reading(self, fn, *args):
+        """One retry on the same Outlook thread, within the original wait. Never for a change."""
+        def read():
+            for again in (False, True):
+                try:
+                    return fn(*args)
+                except slow_internet.LoginPage:
+                    raise ActionError(slow_internet.SIGN_IN) from None
+                except OSError as e:
+                    if again or not slow_internet.transient(e) or self._now and self._now._given_up:
+                        raise ActionError(slow_internet.FAILED) from None
+        return self._call(read)
 
     @property
     def is_stuck(self) -> bool:
@@ -394,7 +407,7 @@ class Outlook:
 
     # ---------- reading ----------
     def unread(self, count: int = 5) -> str:
-        return self._call(self._unread, max(1, min(count or 5, 10)))
+        return self._reading(self._unread, max(1, min(count or 5, 10)))
 
     def _unread(self, count: int) -> str:
         items = self._folder(INBOX).Items.Restrict("[UnRead] = True")
@@ -434,7 +447,7 @@ class Outlook:
                 found.append({"id": m.EntryID, "sender": _sender(m), "address": getattr(m, "SenderEmailAddress", "") or "",
                               "subject": m.Subject or "", "at": at, "important": m.Importance == 2, "bulk": bulk})
             return found
-        return self._call(get)
+        return self._reading(get)
 
     def _by_id(self, id: str):
         try:
@@ -454,7 +467,7 @@ class Outlook:
                 return self._whole(self._by_id(self._last_read))
             found = self._find(query, 1)
             return self._whole(found[0]) if found else None
-        return self._call(get)
+        return self._reading(get)
 
     def look_into(self, query: str = "", shown: bool = False) -> dict | None:
         """An email with what tells whether it is real: {sender, address, reply_to, subject, body, headers, links, files}. With no query, the one
@@ -511,7 +524,7 @@ class Outlook:
                         got.append({"mine": which == SENT, "who": who, "subject": m.Subject or "", "at": _naive(m.SentOn if which == SENT else m.ReceivedTime), "body": _clean_body(m.Body, 1500)})
                 out += got
             return out
-        return self._call(get)
+        return self._reading(get)
 
     # ---------- waiting for a reply to an email we sent (chase_emails.py) ----------
     def _connected(self):
@@ -543,7 +556,7 @@ class Outlook:
             items.Sort("[SentOn]", True)
             return [s for i in range(1, min(items.Count, 50) + 1)
                     if (m := items.Item(i)).Class == 43 for s in self._sent_to(m)]
-        return self._call(get)
+        return self._reading(get)
 
     def _original(self, sent: Sent):
         mail = self._by_id(sent.entry)
@@ -707,7 +720,7 @@ class Outlook:
                               "mine": about in wrote, "newest": about not in seen, "elsewhere": self._elsewhere(m)})
                 seen.add(about)
             return found
-        return self._call(get)
+        return self._reading(get)
 
     @staticmethod
     def _elsewhere(m) -> str:
@@ -989,7 +1002,7 @@ class Outlook:
 
     def search(self, query: str, count: int = 5, where: str = "") -> str:
         """where: inbox, sent, outbox or drafts; anything else looks in all of them."""
-        return self._call(self._search, query, max(1, min(count or 5, 10)), where)
+        return self._reading(self._search, query, max(1, min(count or 5, 10)), where)
 
     def _search(self, query: str, count: int, where: str = "") -> str:
         where = (where or "").strip().lower()
@@ -1001,6 +1014,16 @@ class Outlook:
                 lines = self._outbox(query, count)
             else:
                 found = self._find(query, count, which)
+                if not found and query and "@" not in query and arabic_names.arabic(arabic_names.key(query)):
+                    # A display-only search. Never use this fallback to address, move or delete mail.
+                    from ..messages import named
+
+                    for m in self._find("", 100, which):
+                        who = _sender(m) if which == INBOX else m.To or ""
+                        if named(f"{who} {m.Subject or ''}", query):
+                            found.append(m)
+                            if len(found) == count:
+                                break
                 if which == INBOX:
                     lines = [f"from {_sender(m)}, about {m.Subject or 'nothing'}, {_when(m.ReceivedTime)}" for m in found]
                 else:
@@ -1015,7 +1038,7 @@ class Outlook:
         return f"I found no emails{f' matching {query}' if query else ''} in {looked}."
 
     def read(self, query: str = "") -> str:
-        return self._call(self._read, query)
+        return self._reading(self._read, query)
 
     def _read(self, query: str) -> str:
         found = self._find(query, 1)
@@ -1081,7 +1104,11 @@ class Outlook:
         saved = []
         for a in files:
             path = _free(folder / _file_name(a.FileName))
-            a.SaveAsFile(str(path))
+            try:
+                with file_io.staged(path) as part:
+                    a.SaveAsFile(str(part))
+            except OSError as e:
+                raise ActionError(file_io.message(e)) from e
             saved.append(path)
         whose = f"from {_sender(mail)}" if place == "inbox" else f"to {mail.To or 'nobody yet'}"
         return f"{whose}, {_when(best[0])}", saved
@@ -1721,7 +1748,7 @@ class Outlook:
 
     def email_status(self) -> str:
         """Look again for the last email Jarvis sent, and say where it is."""
-        return self._call(self._status)
+        return self._reading(self._status)
 
     def _status(self) -> str:
         if self._last is None:  # sent before a restart, or by hand
@@ -1748,7 +1775,7 @@ class Outlook:
 
     # ---------- calendar ----------
     def calendar(self, day: str = "today") -> str:
-        return self._call(self._calendar, day)
+        return self._reading(self._calendar, day)
 
     def _events(self, start: datetime, end: datetime, words=(), most: int = 12) -> list:
         """What is on between the two, in order. words: only events with a word starting with each of these in the title."""
@@ -1766,7 +1793,7 @@ class Outlook:
                 continue
             item = found.GetFirst()
             while item is not None and len(events) < most:
-                if _naive(item.Start) < end and _naive(item.End) > start and \
+                if _naive(item.Start).timestamp() < end.timestamp() and _naive(item.End).timestamp() > start.timestamp() and \
                         all(re.search(rf"\b{re.escape(w)}", (item.Subject or "").lower()) for w in words):
                     events.append(item)
                 item = found.GetNext()
@@ -1788,7 +1815,7 @@ class Outlook:
             if launch:
                 self._catch_up()
             return [self._told(e) for e in self._events(start, end)]
-        return self._call(get)
+        return self._reading(get)
 
     def look_up(self, query: str, day: str = "", launch: bool = True, days: int = 90) -> list[dict]:
         """The events still to come with that name, soonest first; with no name, the next one of all.
@@ -1802,7 +1829,7 @@ class Outlook:
             start, end = (_day(day), _day(day) + timedelta(days=1)) if day else (now, now + timedelta(days=days if words else 14))
             found = [self._told(e) for e in self._events(start, end, words)]
             return [e for e in found if not e["all_day"] and e["start"] > now][:1] if not words else found
-        return self._call(get)
+        return self._reading(get)
 
     def _several(self, start: datetime, end: datetime, label: str) -> str:
         events = corrections.without(self._events(start, end, most=40), lambda e: e.Subject or "")
@@ -1813,17 +1840,20 @@ class Outlook:
             days.setdefault(max(_naive(e.Start), start).date(), []).append(
                 e.Subject if e.AllDayEvent else f"{e.Subject} at {_naive(e.Start).strftime('%I:%M %p').lstrip('0').replace(':00 ', ' ')}")
         said = "; ".join(f"{'today' if d == datetime.now().date() else d.strftime('%A')}, {' and '.join(what)}" for d, what in days.items())
-        return f"{label.capitalize()} you have {_plural(len(events), 'event')}: {said}."
+        return f"{label[:1].upper() + label[1:]} you have {_plural(len(events), 'event')}: {said}."
 
     def _calendar(self, day: str) -> str:
         d = (day or "").strip().lower()
         if d in _SPANS:
             return self._several(*_SPANS[d](_day("today"), (self.weekend() + 1) % 7), d)
-        start = _day(day)
+        now = timing.now()
+        start = _day(day, now)
         events = corrections.without(self._events(start + timedelta(hours=17 if d == "tonight" else 0), start + timedelta(days=1)), lambda e: e.Subject or "")
-        label = "tonight" if d == "tonight" else "today" if start.date() == datetime.now().date() else \
-            "tomorrow" if start.date() == datetime.now().date() + timedelta(days=1) else \
+        label = "tonight" if d == "tonight" else "today" if start.date() == now.date() else \
+            "tomorrow" if start.date() == now.date() + timedelta(days=1) else \
             f"on {start.strftime('%A')} the {start.day}"
+        if label == "today" and now.hour < timing.SMALL_HOURS:
+            label = "on " + timing.named(start.date())
         if not events:
             return f"Nothing {'else ' if events.left_out else ''}on your calendar {label}."
         parts = []
@@ -1832,7 +1862,7 @@ class Outlook:
                 _naive(e.Start).strftime("%I:%M %p").lstrip("0").replace(":00 ", " ")
             where = f" in {e.Location}" if (e.Location or "").strip() else ""
             parts.append(f"{e.Subject} {'' if when == 'all day' else 'at '}{when}{where}")
-        return f"{label.capitalize()} you have {_plural(len(events), 'event')}: " + "; ".join(parts) + "."
+        return f"{label[:1].upper() + label[1:]} you have {_plural(len(events), 'event')}: " + "; ".join(parts) + "."
 
     def has_event(self, subject: str, start: datetime) -> bool:
         """Whether one of that name starts just then already."""
@@ -1844,6 +1874,7 @@ class Outlook:
     def add_event(self, subject: str, start: str, minutes: int = 60, location: str = "", all_day: bool = False, until: datetime | None = None) -> str:
         """until: it is every week, up to and including that day."""
         when = _parse_start(start)
+        when = when.replace(tzinfo=None) if all_day else timing.local(when)
         return self._call(self._add_event, subject, when, minutes or 60, location, all_day, until, late=CANT_TELL, undone=NOT_DONE)
 
     def _added(self, event, when: datetime, until: datetime | None) -> str:
@@ -2096,7 +2127,7 @@ def _day_order() -> int:
 
 def _naive(dt) -> datetime:
     """Outlook times arrive as local wall-clock times; drop any timezone label."""
-    return datetime(dt.year, dt.month, dt.day, dt.hour, dt.minute)
+    return datetime(dt.year, dt.month, dt.day, dt.hour, dt.minute, fold=getattr(dt, "fold", 0))
 
 
 def _for_outlook(when: datetime) -> datetime:
@@ -2191,13 +2222,14 @@ def _has_window() -> bool:
     return bool(win32gui.FindWindow("rctrl_renwnd32", None))
 
 
-def _day(day: str) -> datetime:
-    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+def _day(day: str, now: datetime | None = None) -> datetime:
+    now = now or timing.now()
+    today = datetime.combine(now.date(), datetime.min.time())
     d = (day or "today").strip().lower()
     if d in ("", "today", "tonight"):
         return today
     if d == "tomorrow":
-        return today + timedelta(days=1)
+        return datetime.combine(timing.tomorrow(now), datetime.min.time())
     if d == "yesterday":
         return today - timedelta(days=1)
     weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

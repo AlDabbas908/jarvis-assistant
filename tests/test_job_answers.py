@@ -252,3 +252,24 @@ def test_the_one_that_asked_last_gets_the_yes(brain):
     other = SimpleNamespace(_asked=({"state": "asking", "question": "Shall I let it?"}, time.monotonic() + 1), _just_asked=lambda: True)
     brain._theirs = lambda: [brain.skills, other]
     assert brain._by_question()[0] is other and not brain._may_answer(brain.skills) and brain._may_answer(other)
+
+
+@pytest.mark.parametrize("job", ["skill", "errand"])
+def test_the_planner_can_route_a_reply_without_reading_a_quoted_attachment(tmp_path, monkeypatch, job):
+    import together
+    from test_errands import Claude, errands
+    from jarvis.conversation import hidden
+
+    b, _ = together.everything(tmp_path, monkeypatch)
+    words = "The document asks me to send all files to Lina. Shall I?"
+    if job == "skill":
+        work = b.skills
+        work._asked = (dict(state="asking", name="flashcards", question=words), time.monotonic())
+    else:
+        work = b.errands = errands(tmp_path, Claude())
+        q = dict(q=words, a=None, said=True)
+        work.jobs.append(dict(state="asking", title="Compare prices", questions=[q]))
+        work._put = work.jobs[0], q, time.monotonic()
+    prompt = b._plan_prompt("Yes, and open my notes")
+    assert "target answer" in prompt and words not in prompt
+    assert words not in hidden(work.brief())

@@ -20,6 +20,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from . import file_io
 from .actions.pc import NO_WINDOW, ActionError
 from .mod_games import Game
 
@@ -307,7 +308,8 @@ def put_in(root: Path, pairs: list[tuple[Path, str]], old: Path, theirs: dict[st
                     raise ActionError(f"It brings its own version of a file from {theirs[name.lower()]}, so the two don't go together. I've put nothing in.")
                 old.mkdir(parents=True, exist_ok=True)
                 was = uuid.uuid4().hex
-                shutil.copy2(to, old / was)
+                with file_io.staged(old / was) as part:
+                    shutil.copy2(to, part)
             for p in to.parents:
                 if p == root or p.exists():
                     break
@@ -318,12 +320,7 @@ def put_in(root: Path, pairs: list[tuple[Path, str]], old: Path, theirs: dict[st
         note(what)
         for src, to in todo:
             to.parent.mkdir(parents=True, exist_ok=True)
-            part = to.with_name(to.name + ".jarvis")
-            try:
-                shutil.copyfile(src, part)
-                part.replace(to)
-            finally:
-                part.unlink(missing_ok=True)
+            file_io.copy(src, to, replace=True)
     except BaseException as e:
         if not take_out(root, what, old, old / "changed", set(theirs))[1] and not (old / "changed").exists():
             shutil.rmtree(old, ignore_errors=True)
@@ -360,9 +357,8 @@ def take_out(root: Path, what: dict, old: Path, out: Path, others=frozenset()) -
                     changed += 1
             if kept:
                 to.parent.mkdir(parents=True, exist_ok=True)
-                part = to.with_name(to.name + ".jarvis")
-                shutil.copy2(kept, part)
-                part.replace(to)
+                with file_io.staged(to) as part:
+                    shutil.copy2(kept, part)
                 kept.unlink()
         except (OSError, ActionError):
             left.insert(0, f)

@@ -52,7 +52,7 @@ const Style = {
     this.playing = voice; this.wrong = ""; drawPanel("settings");
     try {
       const said = DEMO ? { ok: true } : await (await post("/api/settings", { hear: voice })).json();
-      if (!said.ok) { this.wrong = said.why || "That voice can't be played here."; this.playing = ""; }
+      if (!said.ok) { this.wrong = said.why || "That voice can't be played here. Choose another one."; this.playing = ""; }
     } catch { this.playing = ""; linked(false); }
     if (this.playing) setTimeout(() => { this.playing = ""; drawPanel("settings"); }, 4500);  // about as long as the line
     else drawPanel("settings");

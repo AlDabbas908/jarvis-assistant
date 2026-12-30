@@ -314,7 +314,9 @@ class AlwaysAllow:
             return False  # an address they never said may have come out of an email, however well it fits
         prompt = PROMPT.format(words="\n".join(json.dumps(w[:4000], ensure_ascii=False) for w in words if w.strip()), step=step)
         try:
-            got = json.loads(re.search(r"\{.*\}", self.ask(prompt, model=MODELS["model"], effort="low", output_schema=SCHEMA), re.S)[0])
+            from .model_answers import read
+
+            got = read(self.ask(prompt, model=MODELS["model"], effort="low", output_schema=SCHEMA), SCHEMA)
         except Exception as e:  # no internet, no plan left, no sense in the answer
             self._log(kind, False, f"{e.__class__.__name__}: {e}")
             return False
@@ -393,7 +395,7 @@ class AlwaysAllow:
         n = len(deeds.items)
         deeds.unasked = threading.get_ident()
         try:
-            came = self.brain._agree()
+            came = self.brain._agree(p)
             if self.brain.actions.pending is not p and not any(s.get("error") for s in self.brain.actions.trace) and not any(d.unasked for d in deeds.items[n:]):
                 deeds.did(KINDS[p.allow], why="I keep no more than that about it", tag=f"unasked {p.allow} {deeds.group}")
             return came

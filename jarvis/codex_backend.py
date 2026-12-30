@@ -16,13 +16,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import online, working_on
+from . import online, slow_internet, working_on
 
 
 class CodexError(RuntimeError):
     """kind says what went wrong, so Jarvis can say it plainly: "timeout", "login" (signed out),
     "limit" (ChatGPT usage limit), "model" (not on this plan), "missing" (no Codex CLI), "offline" (no internet),
-    "down" (there is internet, but the service doesn't answer), "left" (the user wants no answer any more) or "other"."""
+    "portal" (the network requires sign-in), "down" (the service doesn't answer), "left" (the user wants no answer any more) or "other"."""
 
     service = "ChatGPT"
     begun = True      # False when the model never got as far as starting, so nothing can be half done
@@ -30,11 +30,11 @@ class CodexError(RuntimeError):
     resets_at = None  # for a limit: when it is over (unix time), if that is known
 
     def __init__(self, message: str, kind: str = "other"):
-        super().__init__(message)
+        super().__init__(slow_internet.SIGN_IN if kind == "portal" else message)
         self.kind = kind
 
 
-NO_USE = ("left", "timeout", "login", "limit", "missing", "offline", "down")  # asking the same service once more wouldn't help
+NO_USE = ("odd", "portal", "left", "timeout", "login", "limit", "missing", "offline", "down")  # asking the same service once more wouldn't help
 # How Codex words a connection that failed. Looked for before "auth", as the address it couldn't reach may have that in it.
 _NO_CONNECTION = re.compile(r"error sending request|waiting for network|connection (?:failed|refused|reset|closed|timed out)|dns error|failed to lookup|network (?:error|is unreachable)|"
                             r"stream disconnected|os error 1(?:00\d\d|1\d)|timed out", re.I)
@@ -45,6 +45,8 @@ NOT_WANTED = "The answer isn't wanted any more."
 
 def couldnt_connect(why: str) -> str:
     """The kind of a failure to get through, or "" if it was something else."""
+    if slow_internet.login_page(why.encode("utf-8", "replace"), html=True):
+        return "portal"
     if not _NO_CONNECTION.search(why) or re.search(r"\blimit|\b4(?:01|29)\b", why, re.I):
         return ""
     return "down" if online.reachable() else "offline"
@@ -77,6 +79,8 @@ class Patience:
 
     def trouble(self, why: str = "", kind: str = "down"):
         """Its program says that it couldn't get through and is trying again."""
+        if slow_internet.login_page(why.encode("utf-8", "replace"), html=True):
+            self._give_up("portal")
         now = time.monotonic()
         first, self._trouble_since = self._trouble_since is None, self._trouble_since or now
         given_long_enough = not first and now - self._trouble_since >= self.RETRYING
@@ -93,6 +97,10 @@ class Patience:
             self._gone = 0 if online.reachable() else self._gone + 1
             if self._gone >= 2:  # twice, as a connection can blink
                 self._give_up("offline")
+        # A broken stream after the first words isn't a fresh start. Allow for a long think,
+        # and leave interactive jobs (which can be waiting for a yes) to their own deadlines.
+        if self.begun and not self.job and now - self._heard >= max(30, self.first):
+            self._give_up("down")
         if not self.begun and now - self._started >= self.first or self._trouble_since and now - self._trouble_since >= 2 * self.RETRYING:
             self._give_up("down")
 
@@ -220,7 +228,7 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             raise CodexError(NOT_WANTED, "left")
 
         answer = out_file.read_text(encoding="utf-8").strip() if out_file.exists() else ""
-        if proc.returncode != 0 or not answer:
+        if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()[-5:]
             hint, kind = "", "other"
             joined = "\n".join(detail).lower()
@@ -234,4 +242,9 @@ def _run_codex(prompt, *, model, effort, sandbox, workdir, command, timeout, out
             elif "model" in joined:
                 hint, kind = f" Your plan may not include {model}. Run `codex debug models` to see what you can use.", "model"
             raise CodexError(f"Codex failed (exit {proc.returncode}).{hint}\n" + "\n".join(detail), kind)
-        return answer
+        from . import model_answers
+
+        # The schema reader at the call site owns structured output.
+        if output_schema and answer:
+            return answer
+        return model_answers.words(answer)

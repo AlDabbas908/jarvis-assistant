@@ -26,6 +26,7 @@ from .actions.pc import ActionError
 from .actions.runner import plain
 from .commands import ANOTHER_STEP
 from .config import Route
+from .conversation import shown, unkept
 from .files import _NTH, _PARTS, _PICK, File
 from .reminders import _SPAN, span
 from .revision_notes import _read as read_text
@@ -733,6 +734,11 @@ class IAs:
 
     # ---------- a request ----------
     def handle(self, text: str) -> str | None:
+        """Plain local readback. Conversation and logs need the marks from reply()."""
+        said = self.reply(text)
+        return shown(said) if said else said
+
+    def reply(self, text: str) -> str | None:
         """What to say, if this is about IAs. None: it isn't, or `job` now holds what a model is to read."""
         self.job = self.card = None
         self._learn()
@@ -757,6 +763,10 @@ class IAs:
         return bool(self.job and self.job["text"] == text)
 
     def act(self, what: str, subject: str, minutes: int = 0) -> str:
+        """Plain local readback of a step."""
+        return shown(self.step(what, subject, minutes))
+
+    def step(self, what: str, subject: str, minutes: int = 0) -> str:
         """For the planner's `ia` step."""
         what = {"overview": "all", "feedback": "next", "start": "work", "not_mine": "not mine"}.get(what.strip().lower(), what.strip().lower() or "all")
         if what in ("remove", "add", "not mine"):
@@ -899,7 +909,7 @@ class IAs:
         if not options:
             return None
         self._asked = {"what": what, "long": long, "subject": subject, "options": options, "at": time.time()}
-        each = [f"{f.said}, from {datetime.fromtimestamp(f.modified):%d %B}".replace("from 0", "from ") for f in options]
+        each = [f"{unkept(f.said)}, from {datetime.fromtimestamp(f.modified):%d %B}".replace("from 0", "from ") for f in options]
         return f"Is this your {name}, {self.user}: {each[0]}?" if len(each) == 1 else \
             f"Which is your {name}, {self.user}: {'; '.join(each[:-1])}; or {each[-1]}?"
 

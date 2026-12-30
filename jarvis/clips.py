@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import clip_video
+from . import arabic_names
+from . import clip_video, file_io
 from .actions.nvidia import NvidiaApp, NvidiaError
 from .actions.pc import ActionError
 from .mac import IS_MAC
@@ -41,7 +42,7 @@ _CLIP = re.compile(
 _MISHEARD = re.compile(r"(?:click|flip|clips?|quick|glib|lip|clipped) (?:that|dat|it)|clip(?: bat| hat| dad)", re.I)  # taken for it only in a game
 _WHICH = r"(?:(?:the|that|this|my)(?: last| latest)? (?:game )?(?:clip|replay)(?: of .{2,40}?)?)"
 _APP = r"(?: (?:on|over|via|through|using) (?P<app>what'?s ?app|whats ?up|discord|this ?cord))?"
-_WHO = r"(?P<who>[\w][\w .'-]{0,40}?)"
+_WHO = rf"(?P<who>[\w][\w{arabic_names.MARKS}() .'-]{{0,40}}?)"
 _TO = [re.compile(p + _APP, re.I) for p in (
     rf"(?:send|share|forward|drop|show) (?P<what>{_WHICH}|it|that|this) (?:to|with) {_WHO}", rf"(?:send|show|drop) (?!me\b|it\b|that\b|the\b|this\b|my\b){_WHO} (?P<what>{_WHICH})")]
 _BARE = re.compile(rf"(?:send|share) {_WHICH}{_APP}", re.I)
@@ -194,7 +195,7 @@ class Clips:
                 "Install it, or update it if you have it already." if e.code == "missing" else "Open it, and check in its settings that AI agents are allowed to use it.")
         if e.code == "nothing":
             return f"The NVIDIA app has nothing to save, {self.user}. It only records inside games it knows."
-        return f"The NVIDIA app wouldn't do that. It said: {str(e)[:200]}"
+        return "The NVIDIA app refused. I don't know why. I'll wait. Check the overlay in the app."
 
     def _switch(self, off: bool) -> str:
         self.off = off
@@ -233,23 +234,21 @@ class Clips:
         made = datetime.now()
         name = re.sub(r'[<>:"/\\|?*]+', "", game).strip(" .") or "Clip"
         out = raw.with_name(f"{name} {made:%Y-%m-%d %H.%M.%S}.mp4")
-        part = out.with_suffix(".part.mp4")
         try:
-            got = self.video.cut(raw, part, asked, talk)
-            part.replace(out)
+            with file_io.staged(out) as part:
+                got = self.video.cut(raw, part, asked, talk)
         except Exception as e:
-            print(f"[clips] not cut: {e.__class__.__name__}: {e}")
-            try:
-                part.unlink(missing_ok=True)
-            except OSError as left:  # another program has it open: the whole recording is there all the same
-                print(f"[clips] {part.name} is still there: {left}")
             self.last = Clip(raw, game, 0, self.clock())
             self.did(f"saved a clip{f' of {game}' if game else ''}", [raw])
-            return "I saved it, but I couldn't trim it, so it's longer than you asked for."
+            return file_io.message(e, "I saved it, but I couldn't trim it, so it's longer than you asked for.")
         try:
             raw.unlink()  # the whole of what NVIDIA held, which only this asked for
         except OSError as e:
-            print(f"[clips] {raw.name} is still there: {e}")
+            self.last = Clip(out, game, round(got), self.clock())
+            self.did(f"saved a clip{f' of {game}' if game else ''}", [out])
+            if file_io.reason(e) == "locked":
+                return "The original is longer than you asked and still locked, so use the trimmed copy."
+            return file_io.message(e, "I kept the original too, so use the trimmed copy.")
         self.last = Clip(out, game, round(got), self.clock())
         self.did(f"saved a clip{f' of {game}' if game else ''}", [out])
         short = got < asked - 3

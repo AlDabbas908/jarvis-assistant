@@ -16,6 +16,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from . import failures
 from .actions.pc import ActionError
 from .page_lines import MARK, PageLine, bare, flat, mark, marked, numbered
 from .personality import normalize
@@ -222,9 +223,9 @@ class AskPage:
         try:
             got = self.read()
         except ActionError as e:
-            return str(e)
+            return failures.ReaderFailure(failures.action_error(e, ""))
         if not got or not any(x.shown for x in got[1]):
-            return f"I can't get at the words on this page, {self.user}. It may still be loading, or be made of pictures."
+            return failures.ReaderFailure(f"I can't get at the words on this page, {self.user}. Try a screenshot.")
         title, lines, more = got
         if bare(self._fresh_address()) != url:  # they went on to another page as it was read
             return f"You moved to another page while I was reading, {self.user}. Ask me again there."
@@ -234,10 +235,10 @@ class AskPage:
             places, words = self._real(lines, told.get("places") or []), _said(told.get("answer"), 700)
         except Exception as e:  # no internet, both plans used up, or no answer to speak of
             print(f"[page] {e.__class__.__name__}: {e}")
-            return f"I've read the page, but I couldn't get through to a model to go through it, {self.user}."
+            return failures.ReaderFailure("I've read the page.", e)
         self.last = About(url, title, lines, self.clock(), ask.said, places if told.get("found") else [])
         if not told.get("found"):
-            return words or "I can't find that on this page."
+            return words or failures.ReaderFailure("I can't find that on this page. Try another word.")
         if not places:
             return words or "I found something, but not where it stands on the page."
         self.card = self._card()

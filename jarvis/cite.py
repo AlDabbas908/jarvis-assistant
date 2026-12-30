@@ -497,6 +497,8 @@ def make_citer(cfg, brain, keep: bool = True) -> Citer | None:
         d = desk()
         if d is None:
             raise ActionError("There is no clipboard here.")
-        getattr(d, "put_rich", lambda t, h: d.put_on_clipboard(t))(text, html_)
+        from .copied import changing
+        with changing(d):
+            getattr(d, "put_rich", lambda t, h: d.put_on_clipboard(t))(text, html_)
     return Citer(lambda: brain._page_in_front() if brain.actions else None, lambda: desk().copied() if desk() else "", put, style=str(c.get("style", "mla")).lower(),
                  file=cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_citations.json" if keep else None, user=cfg.raw.get("user_name", "sir"))

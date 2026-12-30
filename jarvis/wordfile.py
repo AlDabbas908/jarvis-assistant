@@ -19,6 +19,7 @@ from pathlib import Path
 from xml.parsers import expat
 from xml.sax.saxutils import escape
 
+from . import file_io
 from .vault_index import word_part
 
 MAX_BYTES = 40_000_000
@@ -138,7 +139,7 @@ class WordFile:
         if self.path.suffix.lower() != ".docx":
             raise NotEditable("it isn't a Word file")
         try:
-            with zipfile.ZipFile(self.path) as z:
+            with zipfile.ZipFile(file_io.ready(self.path)) as z:
                 self.part = word_part(z)
                 if z.getinfo(self.part).file_size > MAX_BYTES:
                     raise NotEditable("it's too large")
@@ -386,15 +387,10 @@ class WordFile:
 
 def copy_with(z: zipfile.ZipFile, to: Path, parts: dict[str, bytes]) -> Path:
     """Replace or add just these parts of an Office file, copying everything else unchanged."""
-    with open(to, "xb") as f:
-        try:
-            with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as out:
-                for info in z.infolist():
-                    out.writestr(info, parts[info.filename] if info.filename in parts else z.read(info), info.compress_type)
-                for name in parts.keys() - set(z.namelist()):
-                    out.writestr(name, parts[name])
-        except BaseException:
-            f.close()
-            to.unlink(missing_ok=True)
-            raise
+    with file_io.writing(to) as f:
+        with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as out:
+            for info in z.infolist():
+                out.writestr(info, parts[info.filename] if info.filename in parts else z.read(info), info.compress_type)
+            for name in parts.keys() - set(z.namelist()):
+                out.writestr(name, parts[name])
     return to

@@ -39,6 +39,7 @@ function clearForShow() {
 }
 
 function showFrame(s) {
+  guestFrame(s.show?.guest);
   if (!s.show) {  // a fresh request in the room, never the end of the show itself
     delete document.body.dataset.show;
     $("mission").hidden = $("end-show").hidden = $("sharing").hidden = true;
@@ -47,12 +48,12 @@ function showFrame(s) {
   }
   const { cue, line, who } = s.show, sharing = cue === "sharing", end = cue === "end" || sharing;  // both leave the screen to him, with nothing else on it
   document.body.dataset.show = cue;
-  if (!hud.stage.show || cue === "ready" || cue === "end") clearForShow();
+  if (!hud.stage.show || !!hud.stage.show.guest !== !!s.show.guest || hud.stage.show.guest?.page !== s.show.guest?.page || cue === "ready" || cue === "end") clearForShow();
   $("mission").hidden = $("end-show").hidden = end;
   $("mission-leg").textContent = LEGS[cue] || "";
   $("answer").textContent = line; $("answer").scrollTop = 0;
   character(cue === "friday" ? "friday" : who || "jarvis", false);
-  $("sharing").hidden = !sharing;
+  $("sharing").hidden = !sharing || !!s.show.guest;
   if (sharing) $("sharing").querySelector("ul").replaceChildren(...(s.show.still || []).map((what) => Object.assign(document.createElement("li"), { textContent: what })));
   if (cue === "end") { hud.voice = false; setState("idle"); }
   renderMic();

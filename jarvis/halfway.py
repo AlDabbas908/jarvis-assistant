@@ -25,6 +25,32 @@ _TURN = re.compile("|".join((
 _OPENING = re.compile(r"^\W*(?:(?:hey|ok|okay|oh|um+|uh+|no|nah|nope|yes|yeah|well|so|right|and|but|sorry|wait|hang on|hold on|actually|jarvis|i meant?|please|now|then|just|like|you know what)\b\W*)+", re.I)
 
 
+# Only correct a single number before a shared unit. Leave restarts
+# inside file names, messages, approvals and reminder content alone.
+_AMOUNT = r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)"
+_REVISED = re.compile(rf"\b{_AMOUNT}, (?:no|sorry|i mean),? (?={_AMOUNT} (?:minutes?|seconds?|percent)\b)", re.I)
+
+
+def corrected_measure(text: str) -> str | None:
+    if "," not in text or len(text) > 300 or not (m := _REVISED.search(text)):
+        return None
+    from .conversation import shown
+    from .hud.easy import SIZED
+    from .making.speaker_notes import asked
+    from .media_words import understand
+
+    revised = text[:m.start()] + text[m.end():]
+    if changed_mind(revised) or shown(text) != text or _REVISED.search(revised):
+        return None
+    if text[:m.start()].lower() == "remind me in ":
+        if re.fullmatch(rf"{_AMOUNT} (?:minutes?|seconds?) to [\w' -]+[.!?]?", text[m.end():], re.I):
+            return revised
+    elif SIZED.fullmatch(revised.lower().rstrip(".!?")) or asked(revised):
+        return revised
+    elif "gif" in revised.lower() and (edit := understand(revised)) and '"gif"' in edit[0].text:
+        return revised
+
+
 def changed_mind(text: str) -> bool:
     """Whether something is asked for and then put differently, or taken back, in the same breath. "No, make it six", a correction
     of what was said before, isn't: that is one request."""

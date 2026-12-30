@@ -50,7 +50,7 @@ const Settings = {
     if (DEMO) return demoSet(what);
     try {
       const said = await (await post("/api/settings", what)).json();
-      if (!said.ok) this.wrong = { key: what.key || what.reset, why: said.why || "That couldn't be changed." };
+      if (!said.ok) this.wrong = { key: what.key || what.reset, why: said.why || "I couldn't save that setting. Reopen Settings to check it." };
       if (said.settings) this.got(said.settings);
       if (said.ok && (what.reset === "you" || /^hud\.(city|units)$/.test(what.key))) loadWeather();
       return said;

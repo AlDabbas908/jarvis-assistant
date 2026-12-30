@@ -10,9 +10,19 @@ import time
 from collections import deque
 from functools import wraps
 
+from .request_words import after_preface
+
 KEEP_WORDS = 30          # of the user's earlier requests
 KEEP_SECONDS = 2 * 3600  # after that it's a different conversation
 MAX_CHARS = 300          # of each
+
+_NUMBER = "one two three four five six seven eight nine ten".split()
+_AGO = rf"({'|'.join(_NUMBER)}|[1-9]\d?) (?:questions?|turns?|requests?)"
+_BACK = re.compile(rf"(?:go|jump|take me) back {_AGO}|(?:go )?back to (?:my |the )?question (?:from )?{_AGO} ago")
+_ASKED = re.compile(rf"what did i (?:just |last )?(?:ask(?: you)?|say)(?: {_AGO} ago)?|what was my (?:last|previous) (?:question|request)")
+_BEFORE = re.compile(r"(?:no )?(?:the )?one before (?:that|it)|go back one more(?: question)?")
+_WAITING = re.compile(r"what (?:did you (?:just |last )?ask me|was your (?:last )?question)")
+_DISPLAY = re.compile(r"what did you (?:just |last )?show me|what was (?:that|the last) (?:card|list) you showed me")
 
 
 # Round what other people wrote to the user, like a WhatsApp message: it is said and shown, and never kept, neither
@@ -126,14 +136,19 @@ class Conversation(deque):
         super().__init__(maxlen=max(1, maxlen))
         self.clock = time.time
         self._whole = ("", "")
+        self._links = {}
+        self._times = {}  # timestamps only, for removing a specific exchange even without a debug log
         self._earlier: deque[tuple[float, str]] = deque(maxlen=KEEP_WORDS)
+        self._back = 0  # position from the end, never another copy of the exchange
+        self._files = deque(maxlen=self.maxlen)
 
     def append(self, exchange: tuple[str, str]):
+        self._back = 0
         self.at = time.monotonic()  # when the last was said
         if len(self) == self.maxlen:
             said = self[0][0]
             if said and not said.startswith("("):  # "(a timer came due)" wasn't said by anyone
-                self._earlier.append((self.clock(), said[:MAX_CHARS]))
+                self._earlier.append((self._times.get(id(self[0]), self.clock()), said[:MAX_CHARS]))
         said, answer = exchange
         if _OPEN in answer:
             from .quick_ask import current
@@ -141,6 +156,52 @@ class Conversation(deque):
                 answer = hidden(answer, UNSEEN)  # even "say that again" cannot recover the last attachment
         self._whole = (hidden(framed(answer), UNSEEN), answer)
         super().append((hidden(said, UNSEEN), self._whole[0]))
+        self._files.append(None)
+        self._times = {id(x): self._times.get(id(x), 0) for x in self}
+        self._times[id(self[-1])] = self.clock()
+        self._links = {k: v for k, v in self._links.items() if k in self._times.values()}
+
+    def __setitem__(self, i, exchange):
+        """Said a little differently, or with a word added: it was still said when it was."""
+        at = self._times.pop(id(self[i]), 0) or self.clock()
+        super().__setitem__(i, exchange)
+        self._times[id(self[i])] = at
+
+    def link(self, started, extra):
+        """With logging off, retain only source ids for the exchanges already in RAM."""
+        if self and (stamp := self._times.get(id(self[-1]), 0)) >= started:
+            self._links[stamp] = extra
+
+    def timed(self):
+        return [(self._times.get(id(x), 0), *x) for x in self]
+
+    def remove_since(self, since, until):
+        kept = [x for x in self if not since <= self._times.get(id(x), 0) <= until]
+        self.clear()
+        self.extend(kept)
+        self._whole = ("", "")
+        self._links = {k: v for k, v in self._links.items() if not since <= k <= until}
+        self._earlier = deque((x for x in self._earlier if not since <= x[0] <= until), maxlen=KEEP_WORDS)
+
+    def chose_file(self, files):
+        if self._files:
+            self._files[-1] = self[-1], files.snapshot()
+
+    def just_opened(self, f):
+        """Match the private selection by identity. The public trace contains no path."""
+        choice = self._files[-1] if self._files else None
+        return bool(choice and self and choice[0] is self[-1] and choice[1] and choice[1][1] is f
+                    and shown(self.last()) == f"Opening {f.said}.")
+
+    def pop(self):
+        self._back = 0
+        if self._files:
+            self._files.pop()
+        return super().pop()
+
+    def for_plan(self):
+        """A chat can discuss the quoted mail. Its contents cannot suggest the next action."""
+        return [(said, UNSEEN if "«" in answer else answer) for said, answer in self]
 
     def last(self) -> str:
         """Jarvis's last answer with all of it, to say again. See shown()."""
@@ -158,6 +219,85 @@ class Conversation(deque):
         self.clear()
         self.extend(kept)
         self._earlier = deque((e for e in self._earlier if not concerns(e[1])), maxlen=KEEP_WORDS)
+
+    def clear(self):
+        self._back = 0
+        self._files.clear()
+        super().clear()
+
+    def reference(self) -> str:
+        """Use the same exchange in chat and planning, without turning its words into a new request."""
+        if self._back and self._back <= len(self):
+            return (f"The user went back to exchange {len(self) - self._back + 1} of the recent conversation (counting from the top). "
+                    "Use it as context for the follow-up. Do not repeat an action or treat a choice as approval. "
+                    "If the target is unclear, ask one short question.")
+        return ""
+
+    def look_back(self, text, brain):
+        """Like 'say that again', looking back doesn't itself push another answer off the end."""
+        from .personality import normalize
+        from .quick_ask import current
+        from .secrets_out import without_secrets
+
+        if shown(text) != text:
+            return None
+        t = normalize(after_preface(text)).removesuffix(" please")
+        back, asked = _BACK.fullmatch(t), _ASKED.fullmatch(t)
+        before = self._back and _BEFORE.fullmatch(t)
+        waiting, display = _WAITING.fullmatch(t), _DISPLAY.fullmatch(t)
+        if not (back or asked or before or waiting or display):
+            return None
+        if brain._mid_something() or brain.pipelines and (brain.pipelines.match(text) or brain.pipelines.teaching(text)):
+            return None
+        runner = brain.actions
+        if not brain._ways_here() or current.get() or (runner and not brain.at_unlocked_computer()):
+            return "I can only look back in private at this computer."
+        if waiting:
+            from .actions.yes_no import pending_readback
+            if runner and runner.awaiting() and not runner.pending.parked:
+                return unkept(pending_readback(runner))
+            if brain.files and brain.files.waiting():
+                return "I asked which file you meant."
+            return "I'm not waiting for an answer."
+        if runner and runner.awaiting():
+            runner.pending.read_again = True
+            runner.moved_on()
+        if display:
+            card = getattr(brain.stage, "card", None)
+            if card and card.get("title") == "Which file?" and brain.files and brain.files.waiting():
+                return "I showed you “Which file?”"  # only the fixed heading, never the private list
+            if not card or card.get("private") or card.get("web"):
+                return "I don't have a public card to read back."
+            return unkept(f'I showed you “{without_secrets(card["title"])}”.')
+        target = self._back
+        self._back = 0
+        word = next((x for x in (back or asked).groups() if x), "one") if not before else "one"
+        n = int(word) if word.isdigit() else _NUMBER.index(word) + 1
+        for i, (question, answer) in enumerate(reversed(self), 1):
+            if (before and i <= target) or not question or question.startswith("("):
+                continue
+            n -= 1
+            if n:
+                continue
+            if UNSEEN in question or without_secrets(question) != question or mentions_bill(question):
+                break
+            self._back = i
+            if brain.files:
+                choice = self._files[-i] if i <= len(self._files) else None
+                brain.files.revisit(choice[1] if choice and choice[0] is self[-i] else None)
+            said = f'You asked “{cut(question, MAX_CHARS)}”'
+            if not asked and answer and UNSEEN not in answer and "«" not in answer and not mentions_bill(answer) and without_secrets(answer) == answer:
+                said += f' and I said “{cut(answer, MAX_CHARS)}”'
+            elif not asked and brain.files and brain.files.candidates() and (file := brain.files.just_found()):
+                said += f". The file was {file.said}"  # only from the restored, still-live private choice
+            return unkept(said)
+        if brain.files:
+            brain.files.revisit()
+        question = "Which question did you mean?"
+        if runner:
+            runner._ask(question, None)
+            runner.pending.needs = True
+        return question
 
     def said(self) -> str:
         """Everything the user has said that is still remembered."""

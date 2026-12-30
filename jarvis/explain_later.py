@@ -278,11 +278,17 @@ def about(brain, text: str):
     fresh = bool(it.said and last and brain.history.last() == it.said)
     heard = getattr(brain.memory, "_said", None) if brain.memory else None
     mine = bool(heard and brain.memory.clock() - heard["at"] <= RECENT and disclosure(heard["text"]))
+    previous = {v["id"] for v in it.items}
     said = it.save(text, desk=getattr(brain.selection, "desk", None) if there else None,
                    look=brain.screen_help.look if there and brain.screen_help else None,
                    exchange=last if last and not fresh and not last[0].startswith("(") else None, mine=mine) or it.handle(text, fresh=fresh)
     if not said:
         return None
+    if it.items and it.items[-1]["id"] not in previous:
+        from .deed_changes import explanation_item
+        item = explanation_item(it, it.items[-1])
+        brain.deeds.did("saved something to explain later", {"do": "explanation", "item": item} if item else None,
+                        why="I couldn't verify the saved picture")
     if brain.actions:
         brain.actions.moved_on()
         brain.actions.trace = []

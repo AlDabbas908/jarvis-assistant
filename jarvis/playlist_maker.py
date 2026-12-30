@@ -16,6 +16,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import slow_internet
 from .actions.pc import ActionError
 from .actions.runner import Action
 from .codex_backend import CodexError
@@ -471,7 +472,8 @@ class PlaylistMaker:
             raise ActionError("Making playlists takes Claude, and it isn't set up here. Name a song, an artist or a playlist and I'll play that.")
         why = ""
         try:
-            self.ask(prompt, ANSWER, gate.may, gate.see)
+            with slow_internet.waiting():
+                self.ask(prompt, ANSWER, gate.may, gate.see)
         except CodexError as e:
             print(f"[playlists] {e}")
             why = "It took too long, so I stopped." if e.kind == "timeout" else f"I didn't get through to Claude for that, {self.user}."

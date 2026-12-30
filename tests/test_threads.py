@@ -797,3 +797,60 @@ def test_what_an_earlier_go_still_had_in_hand_does_not_go(tmp_path):
     until(lambda: job["state"] == "done")
     e.close()
     assert ["second" in m["body"] for m in e.runner.outlook.sent] == [True] and not job["tray"]
+
+
+def test_a_missing_job_name_never_stops_the_only_other_job(two):
+    e, brain = two
+    brain.threads.handle("stop the racket table")
+    assert len(e.jobs) == 1
+    brain.threads.handle("stop working on the racket table after this step")
+    assert [p["state"] for p in e.jobs[0]["parts"]] == ["doing", "todo", "todo"]
+
+
+def test_a_thread_file_button_never_opens_the_next_file(paged, tmp_path):
+    e, brain, stage, page = paged
+    opened, job = [], e.jobs[0]
+    e.opener = opened.append
+    a, b = tmp_path / "First.docx", tmp_path / "Second.docx"
+    for f in (a, b):
+        f.write_text("test")
+    job["files"] = [str(a), str(b)]
+    page.show(job)
+    a.rename(tmp_path / "Moved.docx")
+    assert not page.from_page({"id": job["id"], "do": "open", "n": 0})["ok"]
+    assert not opened
+
+
+def _thread_input(actions):
+    import subprocess
+    from pathlib import Path
+
+    script = Path("jarvis/hud/static/thread.js").read_text(encoding="utf-8")
+    probe = """
+const esc = String, DEMO = false, document = {}, handlers = {}, field = {value: "", closest: () => true, matches: () => true};
+const body = {querySelector: () => field, addEventListener: (key, f) => (handlers[key] ||= []).push(f)};
+function draw(id) {
+  const thread = {id:"job", question:{id, q:"Approve?"}, steps:[], waiting:[], files:[], log:[]};
+  Thread.card({thread}).after(body);
+  return field.value;
+}
+function type(text) { field.value = text; handlers.input.forEach(f => f({target:field})); }
+draw("one");
+type("yes");
+""" + actions
+    got = subprocess.run(["node", "-e", script + probe], check=True, timeout=10, text=True, capture_output=True)
+    return got.stdout.strip()
+
+
+def test_thread_input_follows_the_question():
+    assert _thread_input('console.log(JSON.stringify([draw("one"), draw("two")]));') == "[\"yes\",\"\"]"
+
+
+def test_thread_reply_acknowledgement_preserves_new_typing():
+    result = _thread_input("""
+function post() { return Promise.resolve({json: async () => ({ok:true})}); }
+function drawPanel() { console.log(draw("one")); }
+handlers.submit[0]({target:{closest:()=>true, dataset:{question:"one"}}, preventDefault(){}});
+type("Another thought");
+""")
+    assert result == "Another thought"

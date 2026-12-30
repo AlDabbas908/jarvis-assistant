@@ -475,3 +475,10 @@ def test_what_a_job_made_is_found_but_not_its_copy_of_what_is_already_there(tmp_
         f.write_text("x")
     listed = [type(home)(f.path) for f in Index([home], made=made).files(fresh=True) if not f.folder]
     assert sorted(f.name for f in listed) == ["Lab report (5).docx", "Lab report (6).docx"] and home / "Lab report (5).docx" in listed
+
+
+def test_empty_or_huge_file_choice_does_not_open_a_match(files):
+    assert files.handle("Open the chemistry PDF")
+    for words in ("", "٩" * 5000):
+        files.handle(words)
+        assert not files.opened

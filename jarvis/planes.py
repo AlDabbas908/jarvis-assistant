@@ -17,11 +17,11 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from . import slow_internet
 from .globe import _plain, _world, distance
 from .heavens import _POLITE, _capital, _clock24, _fold, _list, _taken_out, _way, _where
 from .personality import normalize
@@ -280,7 +280,7 @@ class Planes:
                 print(f"[planes] a route: {e.__class__.__name__}")
         want = {p.call for p in planes if airline(p) and p.call not in self._routes}
         if want:
-            with ThreadPoolExecutor(8) as pool:
+            with slow_internet.ReadPool(8) as pool:
                 list(pool.map(ask, want))
         for p in planes:
             p.route = p.route or (route(p, self._routes.get(p.call) or []) if airline(p) else None)  # once it has fitted it stays, as planes circle before they land
@@ -552,8 +552,8 @@ def _towns(place: dict) -> list[list]:
 def _fetch(url: str):
     """What is there, or None if the list has no such flight."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Jarvis-voice/1.0"}), timeout=6) as r:
-            return json.loads(r.read(3_000_000))
+        req = urllib.request.Request(url, headers={"User-Agent": "Jarvis-voice/1.0"})
+        return json.loads(slow_internet.fetch(req, 6, 3_000_000))
     except urllib.error.HTTPError as e:
         if e.code == 404 and "/routes/" in url:
             return None

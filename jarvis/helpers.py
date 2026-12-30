@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from statistics import median
 
+from . import failures
 from .conversation import hidden
 
 QUEUES = {"research": "research", "legion": "legion", "skill": "skills", "plugin": "plugins", "lesson": "lessons", "replay": "replays", "errand": "errands", "vault": "vault_maker", "file": "maker", "design": "workshop", "tool": "gadgets", "episode": "podcasts", "palace": "palaces", "reel": "reels", "deal": "deals", "setup": "new_pc", "scam": "scam_check"}
@@ -139,7 +140,11 @@ def _came_of(owner, job):
     """How it went and what it made, once it is over."""
     if job["state"] not in LINGER:
         return {"said": "", "files": [], "where": ""}
-    return {"said": hidden(str(job.get("say") or ""), "")[:900], "files": [Path(f).name for f in owner.results(job)][:8], "where": owner._in(job)}
+    from .thread_page import file_id
+
+    files = owner.results(job)[:8]
+    return {"said": hidden(str(job.get("say") or ""), "")[:900], "files": [Path(f).name for f in files],
+            "fileIds": [file_id(f) for f in files], "where": owner._in(job)}
 
 
 def _view(kind, owner, job, now):
@@ -171,8 +176,8 @@ def _view(kind, owner, job, now):
     elif state == "asking":
         detail = "Waiting for permission" if job.get("permit") else "Waiting for your answer"
     elif state == "failed":
-        detail = {"timeout": "It took too long.", "login": "Signed out.", "limit": "The plan limit was reached.",
-                  "closed": "Interrupted by a restart.", "little": "There was too little to hear."}.get(job.get("why"), "I couldn't finish this job.")
+        detail = {"closed": "I restarted. Check what finished.", "little": "Too little sound. Check the microphone."}.get(
+            job.get("why"), failures.explain(job.get("why")))
     elif state == "done":
         detail, progress = "Finished", 1
     elif kind == "edit" and job.get("progress") is not None:
@@ -194,11 +199,14 @@ def _view(kind, owner, job, now):
 class Helpers:
     def __init__(self, brain):
         self.brain = brain
+        self._shown = {}
         self.visible = True
         self.changed = lambda: None
 
     def _sources(self):
         b = self.brain
+        if getattr(getattr(b, "guest", None), "on", False):
+            return
         if edits := getattr(getattr(b, "file_jobs", None), "edits", None):
             yield "edit", edits
         for kind, name in {**QUEUES, "watch": "on_watch", "page": "pages", "preview": "room"}.items():
@@ -216,7 +224,17 @@ class Helpers:
         self.changed = lambda: stage.bus.publish("helpers")
         for _, owner in self._sources():
             owner.on_jobs = self.changed
+        if hands := self._hands():
+            hands.on_jobs = self.changed
         self.changed()
+
+    def _hands(self):
+        return getattr(getattr(self.brain, "actions", None), "hands_free", None)
+
+    def company(self):
+        """Who may talk to him on WhatsApp (hands_free.py). Not a job, so only his display has it beside them."""
+        hands = self._hands()
+        return hands.lights() if hands and not getattr(getattr(self.brain, "guest", None), "on", False) else []
 
     def show(self, visible):
         self.visible = visible
@@ -227,16 +245,24 @@ class Helpers:
         for kind, owner in self._sources():
             with owner._lock:
                 now = _time(owner.clock() if kind in ("storage", "page") else owner.now())
+                shown = {}
                 for job in _jobs(kind, owner):
                     row = _view(kind, owner, job, now)
                     if row:
+                        if ids := tuple(row.pop("fileIds", ())):
+                            # A stale button must still fail after a newer list has been drawn.
+                            if self._shown.get(row["id"]) != ids:
+                                row["id"] = job["_helper"] = uuid.uuid4().hex
+                            shown[row["id"]] = ids
                         rows.append(row)
+                if kind == "errand":
+                    self._shown = shown
         return sorted(rows, key=lambda r: (r["state"] in LINGER, r["state"] == "waiting", r["since"]))
 
     def answer(self, key, question, text):
         """What the user typed under a job's question. False if it has been answered since, or the job is over."""
         text, errands = text.strip(), getattr(self.brain, "errands", None)
-        if not self.visible or not text or not errands:
+        if not self.visible or not text or not errands or getattr(getattr(self.brain, "guest", None), "on", False):
             return False
         with errands._lock:
             job = next((j for j in errands.jobs if j.get("_helper") == key), None)
@@ -250,12 +276,17 @@ class Helpers:
     def open(self, key, n):
         """The nth file that a finished job made, on this computer."""
         errands = getattr(self.brain, "errands", None)
-        if not self.visible or not errands:
+        if not self.visible or not errands or getattr(getattr(self.brain, "guest", None), "on", False):
             return False
         with errands._lock:
             job = next((j for j in errands.jobs if j.get("_helper") == key and j["state"] in LINGER), None)
             files = errands.results(job)[:8] if job else []
-        return 0 <= n < len(files) and errands.open_file(files[n])
+            from .thread_page import file_id
+
+            ids = self._shown.get(key, ())
+            if not 0 <= n < min(len(files), len(ids)) or not ids[n] or file_id(files[n]) != ids[n]:
+                return False
+        return errands.open_file(files[n])
 
     def stop(self, key, confirmed=False, *, from_page=False):
         """Find the exact job again under its own lock. A queued job may already have started."""

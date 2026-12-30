@@ -24,8 +24,8 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
-from . import online
-from .own_chrome import ChromeError, PageError, or_offline
+from . import file_io, online, slow_internet
+from .own_chrome import ChromeError, PageError, or_offline, visit
 from .whatsapp_audio import VOICE, outgoing, sound, tick
 from .whatsapp_files import attach
 
@@ -779,10 +779,8 @@ class WhatsApp:
             return
         try:
             left = {k: at for k, at in self._drafts().items() if k != _print_of(name, text)} | ({} if gone else {_print_of(name, text): time.time()})
-            new = self.drafts.with_suffix(".new")
-            new.parent.mkdir(parents=True, exist_ok=True)
-            new.write_text(json.dumps(dict(list(left.items())[-20:])), encoding="utf-8")
-            new.replace(self.drafts)
+            self.drafts.parent.mkdir(parents=True, exist_ok=True)
+            file_io.write(self.drafts, json.dumps(dict(list(left.items())[-20:])), replace=True)
         except OSError as e:
             print(f"[whatsapp] {e.__class__.__name__}")
 
@@ -904,7 +902,7 @@ class WhatsApp:
                 settled = True
                 break
             was = send
-        if not send or send["count"] != 1:
+        if not settled or not send or send["count"] != 1:
             raise self._odd(page, "WhatsApp didn't take the file, so nothing was sent.")
         if recording:
             before = audio(send)
@@ -914,20 +912,22 @@ class WhatsApp:
         self._same_chat(page, name)
         if direct:
             self._pinned(page, name, direct, still)
-        for kind in ("mousePressed", "mouseReleased"):
-            page.call("Input.dispatchMouseEvent", type=kind, x=send["x"], y=send["y"], button="left", clickCount=1)
-        if recording:
-            until = time.monotonic() + FILE_GONE_SECONDS
-            while time.monotonic() < until:
-                self.sleep(0.3)
-                now = audio()
-                if now is None:
-                    return ""
-                got = tick(before, now)
-                if got in ("sent", "read", "delivered", "failed"):
-                    return got
-            return ""
-        try:
+        if page.eval(PREVIEW) != send:
+            raise ChromeError("The file preview changed, so nothing was sent.")
+        try:  # the click itself may have gone through even if its reply never arrived
+            for kind in ("mousePressed", "mouseReleased"):
+                page.call("Input.dispatchMouseEvent", type=kind, x=send["x"], y=send["y"], button="left", clickCount=1)
+            if recording:
+                until = time.monotonic() + FILE_GONE_SECONDS
+                while time.monotonic() < until:
+                    self.sleep(0.3)
+                    now = audio()
+                    if now is None:
+                        return ""
+                    got = tick(before, now)
+                    if got in ("sent", "read", "delivered", "failed"):
+                        return got
+                return ""
             return self._gone(page, "", before, FILE_GONE_SECONDS)
         except Exception as e:  # it may have gone, so it mustn't look as if nothing was sent
             print(f"[whatsapp] {e.__class__.__name__}")
@@ -977,7 +977,7 @@ class WhatsApp:
     def _home(self, page):
         """The list of chats, with nothing searched for and no chat open."""
         if not page.kept:
-            page.go(self.site)
+            visit(page, self.site)
         self._chats(page)
 
     def _leave(self, page) -> bool:
@@ -1016,7 +1016,7 @@ class WhatsApp:
     @contextmanager
     def _page(self, patient: bool = False, spare: bool = False):
         try:
-            with self.chrome.page(keep=KEPT, **({"patient": True} if patient else {}), **({"spare": True} if spare else {})) as page:
+            with slow_internet.application(), self.chrome.page(keep=KEPT, **({"patient": True} if patient else {}), **({"spare": True} if spare else {})) as page:
                 if not page.kept:
                     self._size(page)
                 yield page

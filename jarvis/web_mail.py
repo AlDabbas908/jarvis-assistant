@@ -19,10 +19,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from . import arabic_names, file_io
 from .actions.outlook import NEW_OUTLOOK, NO_CLASSIC, _TITLE, NO_REPLY, PLACES, Outlook, Sending, _setup_problem, _clean_body, _downloads, _file_name, _free, _gist, _plural, _when
 from .actions.pc import ActionError, NotSent, WhichOne
 from .mail_thread import Sent, automatic
-from .own_chrome import ChromeError, PageError, or_offline
+from . import slow_internet
+from .own_chrome import ChromeError, PageError, visit, or_offline
 
 SITE = "https://outlook.office.com"
 PERSONAL = "https://outlook.live.com"  # where a personal account's email is: Outlook.com, Hotmail and Live
@@ -207,15 +209,15 @@ def newest(rows: list[dict]) -> list[dict]:
 def fits(row: dict, query: str, whole: bool = False) -> bool:
     """Whether every word asked for is in who an email is from (or to) or in its subject. Arabic letters are compared whole.
     whole: as a word of its own, not inside another, as Ali is in Khalil."""
-    from .messages import _fold, _words
+    from .messages import _fold, _lookup
 
     if "@" in (query or ""):
         return query.strip().lower() in row["address"].lower()
-    words = _words(_TITLE.sub("", (query or "").strip()))
+    words = _lookup(_TITLE.sub("", (query or "").strip()))
     if not words:
         return _fold(query or "") in _fold(f"{row['who']} {row['subject']}")
-    there = _words(f"{row['who']} {row['address'].replace('.', ' ').replace('@', ' ')} {row['subject']}")
-    there = there if whole else " ".join(there)
+    there = _lookup(f"{row['who']} {row['address'].replace('.', ' ').replace('@', ' ')} {row['subject']}")
+    there = there if whole or arabic_names.arabic(" ".join(words)) else " ".join(there)
     return all(w in there for w in words)
 
 
@@ -281,17 +283,19 @@ class WebMail(BrowserMail):
         if self.site == SITE and self._kind() == PERSONAL:
             self.site = PERSONAL
         try:
-            with self.chrome.page(patient=patient, **({} if ask else {"spare": True})) as page:
+            with slow_internet.application(), self.chrome.page(patient=patient, **({} if ask else {"spare": True})) as page:
                 page.call("Emulation.setDeviceMetricsOverride", width=1400, height=1600, deviceScaleFactor=1, mobile=False)
-                page.go(self.site + (path or FOLDERS[folder]))
-                if not path:
+                if path:
+                    page.go(self.site + path)
+                else:
+                    visit(page, self.site + FOLDERS[folder])
                     try:
                         self._ready(page)
                     except _SignedOut:  # of the site for schools and companies. A personal account's email is at another
                         # Someone whose email was at the first is only signed out: the personal account in that browser isn't what they ask about.
                         if self.site != SITE or self._kind() == SITE and not self._asked_to_sign_in:
                             raise
-                        page.go(PERSONAL + FOLDERS[folder])
+                        visit(page, PERSONAL + FOLDERS[folder])
                         self._ready(page)
                 yield page
         except _SignedOut:
@@ -394,6 +398,15 @@ class WebMail(BrowserMail):
 
     def _press(self, page, like: str, within: str = "", seconds: float = 5) -> bool:
         return bool(self._until(lambda: page.eval(f"{PRESS}({json.dumps(like)}, {json.dumps(within)})"), seconds))
+
+    @staticmethod
+    def _send_once(page):
+        # _press polls through PageError. A lost reply to Send must never lead to a second click.
+        like = r"^send(?: \(.*\))?$"
+        result = page.eval(f'{PRESS}({json.dumps(like)}, "")')
+        if not isinstance(result, bool):
+            raise PageError("No receipt for Send")
+        return result
 
     def _only_unread(self, page) -> dict:
         """The list showing only what is unread. As it was if that can't be done."""
@@ -522,7 +535,7 @@ class WebMail(BrowserMail):
         return " ".join(parts) or f"I found no emails{f' matching {query}' if query else ''} in {looked}."
 
     def _go(self, page, folder: str):
-        page.go(self.site + FOLDERS[folder])
+        visit(page, self.site + FOLDERS[folder])
         self._ready(page)
         self._settled(page, seconds=4)
 
@@ -858,10 +871,11 @@ class WebMail(BrowserMail):
         done = self._until(lambda: next((p for p in here.iterdir() if p not in before and p.suffix not in (".crdownload", ".tmp") and p.stat().st_size), None), 60)
         if not done:
             raise ActionError(f"{name} didn't finish downloading.")
-        import shutil
-
         path = _free(folder / _file_name(name))
-        shutil.move(done, path)
+        try:
+            file_io.copy(done, path)
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from e
         return path
 
     # ---------- writing ----------
@@ -881,7 +895,7 @@ class WebMail(BrowserMail):
         people = {r["address"].lower(): r["who"] for r in reversed(rows)}
         if not people:
             raise _NoAddress(f"I couldn't find {name} in your emails. What is their address?")
-        if len(people) > 1:
+        if len(people) > 1 or arabic_names.different(name, next(iter(people.values()))):
             raise WhichOne(name, list(people.items()))
         return next(iter(people.items()))
 
@@ -1027,16 +1041,21 @@ class WebMail(BrowserMail):
                 raise
             sending = Sending(self._to(d), d["subject"])
             earlier, self._last = self._last, sending  # known about before it goes, so it isn't offered twice
-            if not self._press(page, r"^send(?: \(.*\))?$"):
+            try:
+                pressed = self._send_once(page)
+            except Exception:
+                self._draft = self._shown = None
+                return self._report(sending)
+            if not pressed:
                 self._last = earlier
                 self._throw_away(page)
                 raise ActionError("Outlook wouldn't let me press Send, so it hasn't gone. Say send it to try again.")
             self._draft = self._shown = None
-            gone = self._until(lambda: page.eval(WRITING)["body"] is None or not page.eval(WRITING)["send"], self.send_seconds)
             try:
+                gone = self._until(lambda: page.eval(WRITING)["body"] is None or not page.eval(WRITING)["send"], self.send_seconds)
                 self._look(page, sending)
-            except (ActionError, PageError, ChromeError, _SignedOut) as e:
-                print(f"[mail] {e.__class__.__name__}: {e}")
+            except Exception:
+                return self._report(sending)
         return self._report(sending) if gone or sending.state == "sent" else \
             f"I pressed Send on the email to {sending.to}, but Outlook still had it open. Check Sent Items before sending it again."
 
@@ -1054,7 +1073,7 @@ class WebMail(BrowserMail):
     def send_kept(self, kept: dict) -> str:
         """Send it, leaving any other email being written alone: "sent", or "" when that can't be told. Raises NotSent when nothing has gone."""
         d = {**kept, "people": [tuple(p) for p in kept["people"]]}
-        sending, pressed, gone = Sending(self._to(d), d["subject"]), False, False
+        sending, pressed = Sending(self._to(d), d["subject"]), False
         try:
             with self._page(path="" if d["reply"] else self._compose(d)) as page:
                 try:
@@ -1063,17 +1082,18 @@ class WebMail(BrowserMail):
                     self._throw_away(page)
                     raise
                 pressed = True
-                if not self._press(page, r"^send(?: \(.*\))?$"):
+                if not self._send_once(page):
                     pressed = False
                     self._throw_away(page)
                     raise ActionError("Outlook wouldn't let me press Send.")
-                gone = bool(self._until(lambda: page.eval(WRITING)["body"] is None or not page.eval(WRITING)["send"], self.send_seconds))
+                self._until(lambda: page.eval(WRITING)["body"] is None or not page.eval(WRITING)["send"], self.send_seconds)
                 self._look(page, sending)
         except Exception as e:
             if not pressed:
                 raise NotSent(str(e) if isinstance(e, ActionError) else LOST, again=str(e) != SIGN_IN) from e
-            print(f"[mail] {e.__class__.__name__}: {e}")
-        return "sent" if gone or sending.state == "sent" else ""
+            print(f"[mail] {e.__class__.__name__}")
+        # Closing the compose window alone isn't a delivery receipt.
+        return "sent" if sending.state == "sent" else ""
 
     # ---------- written and sent by himself (errand_post.py) ----------
     def whose(self, name: str) -> tuple[str, str]:

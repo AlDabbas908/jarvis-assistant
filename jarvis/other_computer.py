@@ -32,6 +32,9 @@ import unicodedata
 from functools import partial
 from pathlib import Path
 
+from .request_words import after_preface
+from . import failures
+from . import file_io
 from .actions import power
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, revises, tidy
@@ -133,10 +136,11 @@ _RESUME = re.compile(r"(?:resume|continue|finish|retry) (?:the|my|that) move")
 
 def move_request(t, mac):
     """Only moving open work. Single files and conversation handoff keep their own words."""
+    t = after_preface(t)
     them = _PC if mac else _MAC
     if re.fullmatch(rf"(?:move|transfer|take) {_OPEN_WORK} (?:over )?to {them}|(?:carry on|pick up where i left off)(?: with {_OPEN_WORK})? on {them}", t):
         return "move"
-    if re.fullmatch(rf"(?:bring(?: back)?|restore|reopen|pick up) {_OPEN_WORK} (?:from|on) {them}(?: here)?", t):
+    if re.fullmatch(rf"(?:bring(?: back)?|restore|reopen|pick up) {_OPEN_WORK}(?: back)? (?:from|on) {them}(?: here)?", t):
         return "bring"
     if _RESUME.fullmatch(t):
         return "resume"
@@ -339,6 +343,7 @@ class OtherComputer:
         self.came = None                       # came(talk, card): he was sent here from there, in the middle of a conversation (follow.py)
         self.party_here = None                 # party_here(on): the house party began or ended there (house_party.py)
         self.spoken = lambda: None             # the last thing said on this computer
+        self.visiting = lambda: False
         self.stopped = lambda: None            # hands off the mouse and keyboard
         self.open_page = self.open_file = self.show_file = self.copy = lambda what: None
         self.did = lambda what, files=(): None
@@ -579,6 +584,10 @@ class OtherComputer:
     # ---------- asked by the other ----------
     def _take(self, m: dict):
         age = self.clock() - m["t"]
+        if self.visiting():
+            if m["kind"] != "stop" and abs(age) < FRESH and self._only_them():
+                self._put("no", re=m["id"], why="is in guest mode")
+            return
         if m["kind"] == "stop":
             if m.get("of") in self._running and abs(age) < FRESH and self._only_them():
                 self.stopped()
@@ -620,14 +629,16 @@ class OtherComputer:
     def _job(self, m: dict):
         self.from_there.on = True
         try:
+            if self.visiting():
+                raise CantDo("guest mode is on")
             done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come, "party": self._do_party, "move": self._do_move}[m["kind"]](m)
         except CantDo as e:
             done = {"said": str(e).rstrip("."), "failed": True}
         except (ActionError, OSError) as e:
-            done = {"said": str(e).rstrip(".") if isinstance(e, ActionError) else "that didn't work there", "failed": True}
+            done = {"said": str(e).rstrip(".") if isinstance(e, ActionError) else failures.caught(e).rstrip("."), "failed": True}
         except Exception as e:
             print(f"[other computer] {e.__class__.__name__}: {e}")
-            done = {"said": "something went wrong there", "failed": True}
+            done = {"said": failures.caught(e).rstrip("."), "failed": True}
         finally:
             self.from_there.on = False
         self._running.discard(m["id"])
@@ -677,11 +688,15 @@ class OtherComputer:
         """Wait for a file while the other computer is still asking for it to come."""
         there = self.folder / f"{self._them}.{blob}.blob"
         while not (there.is_file() and there.stat().st_size == size):
+            if self.visiting():
+                raise CantDo("guest mode is on")
             if self.clock() > until:
                 raise CantDo("the file never arrived")
             if request not in self._there or self._stop.is_set():
                 raise CantDo("it was called off")
             time.sleep(0.2)
+        if self.visiting():
+            raise CantDo("guest mode is on")
         return there
 
     def _do_file(self, m: dict) -> dict:
@@ -700,8 +715,10 @@ class OtherComputer:
                 try:
                     if self._copy(there, part) != sha:
                         raise CantDo("the file was damaged on the way")
+                    if self.visiting():
+                        raise CantDo("guest mode is on")
                     to = _free(into, name)
-                    os.rename(part, to)
+                    file_io.publish(part, to)
                 finally:
                     part.unlink(missing_ok=True)
                 put.append(to)
@@ -712,7 +729,7 @@ class OtherComputer:
         names = [p.name for p in put]
         self.did(f"saved {names[0] if len(names) == 1 else f'{len(names)} files'} from your other computer in Downloads", put)
         shown = ""
-        if m.get("open"):
+        if m.get("open") and not self.visiting():
             for p in put[:3]:
                 if p.suffix.lower().lstrip(".") in OPENABLE:
                     self.open_file(str(p))
@@ -731,7 +748,7 @@ class OtherComputer:
 
         h = hashlib.sha256()
         checked = checked_size is not None
-        with open(src, "rb", opener=partial(read_fd, in_use=True) if checked else None) as a, open(dst, "xb" if checked else "wb") as b:
+        with open(file_io.ready(src), "rb", opener=partial(read_fd, in_use=True) if checked else None) as a, open(dst, "xb") as b:
             while chunk := a.read(1 << 20):
                 if checked and b.tell() + len(chunk) > checked_size:
                     raise CantDo("The size changed during the move.")
@@ -804,7 +821,7 @@ class OtherComputer:
             if kind == "move" and blobs:
                 self.ready()  # still only that peer, even if its acknowledgement took a while
             for tmp, name in blobs:  # only now, as nothing else crosses while they do
-                os.replace(tmp, self.folder / name)
+                file_io.publish(tmp, self.folder / name)
             if blobs:
                 self._scan()
             here_for = ARRIVE if getattr(self.from_there, "on", False) else HERE_FOR  # nobody here to tell later
@@ -1154,7 +1171,7 @@ class OtherComputer:
                 tmp.unlink(missing_ok=True)
             if isinstance(e, CantDo):
                 raise
-            raise CantDo(f"I couldn't read {paths[0].name}, {self.user}. Is it still there, and on this computer rather than only in the cloud?") from e
+            raise CantDo(file_io.message(e)) from e
         what = paths[0].stem if len(paths) == 1 else f"{len(paths)} files"
 
         def telling(done: dict) -> str:

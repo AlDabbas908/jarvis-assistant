@@ -193,3 +193,14 @@ def test_saved_words_give_no_permission_even_to_a_background_job(jarvis, monkeyp
         assert not ran and not handed_on
     finally:
         b.always_allow.turn_off()
+
+
+def test_private_requests_never_teach_a_phone_button(phone):
+    from types import SimpleNamespace
+
+    key = connected(phone)
+    phone.record = SimpleNamespace(on=True, revision=0)
+    for n in range(3):
+        data = ask(phone, "POST", "/api/outbox", item(phone, str(n)), X_Voice="off", **key)[1]
+        assert b'"suggest"' not in data
+    assert not phone.buttons.counts and not phone.buttons.file.exists()

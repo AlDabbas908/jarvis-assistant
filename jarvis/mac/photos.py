@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from datetime import date
 from functools import cache
 import hashlib
-import os
 from pathlib import Path
 import threading
 
+from .. import file_io
 from . import ask_to_allow, osa
 from .. import downloads_fs as fs, version_fs
 from ..pictures import SMALLEST
@@ -191,10 +191,8 @@ def desktop_copy(data, suffix):
         for n in range(1, 1001):
             name = f"Photo {n}.{suffix}"
             try:
-                fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+                file_io.write_in(directory, name, data)
             except FileExistsError:
                 continue
-            with os.fdopen(fd, "wb") as dest:
-                dest.write(data)
             return name
     raise OSError

@@ -251,3 +251,118 @@ def test_the_users_own_words_count_not_a_models(tmp_path):
     s.answer("yes, send it to Omar", words="is it any good")
     finish(s)
     assert s.jobs[-1]["agreed"] == [] and s.jobs[-1]["yeses"] == [] and "words" not in s.jobs[-1]
+
+
+def test_a_longer_number_containing_the_requested_number_is_not_a_recipient():
+    assert not _asked_for(["Send it to 079 555 01234"], "079 555 0123")
+
+
+@pytest.mark.parametrize("words", ["Send Lina the notes about Rami", "Send Rami's notes to Lina", "Send it to Lina. Rami will get his later."])
+def test_a_person_mentioned_in_the_message_is_not_the_recipient(words):
+    assert _asked_for([words], "Lina") and not _asked_for([words], "Rami")
+
+
+def test_a_correction_does_not_confirm_the_original_recipient():
+    asked, yes = agreed("Shall I send the report to Lina?", "Yes, but send it to Rami instead")
+    assert not yes and not _asked_for(asked, "Lina") and _asked_for(asked, "Rami")
+
+
+def test_a_skill_cannot_send_two_copies_of_a_file_in_one_call(desk):
+    original = desk.folder / "Maths report.pdf"
+    (desk.folder / "Copy.pdf").write_bytes(original.read_bytes())
+    with pytest.raises(ActionError):
+        desk.send(files=[original.name, "Copy.pdf"])
+    assert not desk.went
+
+
+def test_skill_cannot_send_a_different_file_after_the_review(desk):
+    def review(going):
+        (desk.folder / "Maths report.pdf").write_bytes(b"someone else's file")
+        return []
+
+    desk.hands.look_over = review
+    with pytest.raises(ActionError):
+        desk.send()
+    assert not desk.went
+
+
+@pytest.mark.parametrize("answer", ["yes to Rami", "yes, send it to Rami", "Yes please, send it to Rami", "Yes please to Rami"])
+def test_yes_addressed_to_another_person_does_not_confirm_a_send(answer):
+    asked, yes = agreed("Shall I send the notes to Mina?", answer)
+    assert not yes and not _asked_for(asked, "Mina")
+
+
+def test_a_specific_surname_cannot_be_replaced_by_another(desk):
+    desk.job["request"] = "Send the reports to Mina Vale"
+    with pytest.raises(ActionError):
+        desk.send("Mina Dawn")
+    assert not desk.went
+
+
+def test_a_quoted_send_command_in_a_message_does_not_authorize_a_second_recipient():
+    assert not _asked_for(['Tell Lina "send the notes to Mina"'], "Mina")
+
+
+def test_a_short_tool_name_cannot_override_the_surname_the_user_gave(desk):
+    desk.job["request"] = "Send the reports to Mina Vale"
+    desk.hands.messages.whose = lambda name: {"name": "Mina Dawn", "phone": "", "whatsapp": "Mina Dawn"}
+    with pytest.raises(ActionError):
+        desk.send("Mina")
+    assert not desk.went
+
+
+def test_a_yes_for_someone_else_cannot_invent_a_new_send_request():
+    asked, yes = agreed("Shall I send Mina the notes?", "Yes to Rami")
+    assert not yes and not _asked_for(asked, "Rami")
+
+
+@pytest.mark.parametrize("words,to", [
+    ("Send Mina the number 079 555 0142", "079 555 0142"),
+    ("Send it to 079 555 0142 9", "079 555 0142"),
+    ("Send it to 079 555 0142", "079 555 014"),
+])
+def test_only_the_whole_recipient_number_counts(desk, words, to):
+    desk.job["request"] = words
+    with pytest.raises(ActionError):
+        desk.send(to)
+    assert not desk.went
+
+
+@pytest.mark.parametrize("short,requested,resolved", [
+    ("مينا", "مينا ورد", "مينا قمر"),
+    ("Mina", "Mina Al Ward", "Mina Al Qamar"),
+    ("Mina Al", "Mina Al Ward", "Mina Al Qamar"),
+])
+def test_a_partial_lookup_cannot_discard_the_rest_of_a_recipient_name(desk, short, requested, resolved):
+    desk.hands.messages.whose = lambda name: {"name": resolved, "phone": "", "whatsapp": resolved}
+    desk.job["request"] = f"Send the reports to {requested}"
+    with pytest.raises(ActionError):
+        desk.send(short)
+    assert not desk.went
+    desk.job["request"] = f"Send the reports to {resolved}"
+    assert desk.send(short).startswith("Sent")
+
+
+@pytest.mark.parametrize("words", [
+    "Tell Lina to send the notes to Mina",
+    "Send the notes to Lina saying send this on to Mina",
+    "Message Lina that she should forward it to Mina",
+])
+def test_a_relayed_instruction_does_not_approve_a_second_send(words):
+    assert not _asked_for([words], "Mina")
+    assert _asked_for([words], "Lina")
+
+
+def test_that_can_also_be_the_attachment_in_a_direct_request():
+    assert _asked_for(["Send that to Lina"], "Lina")
+
+
+@pytest.mark.parametrize("requested,other", [
+    ("مينا ورد", "مِينا ورد"), ("لينا أحمد", "لينا احمد"), ("Nila سَما", "Nila سما"),
+])
+def test_a_skill_cannot_use_a_search_spelling_as_arabic_send_permission(desk, requested, other):
+    desk.job["request"] = f"Send the reports to {requested}"
+    with pytest.raises(ActionError):
+        desk.send(other)
+    assert not desk.went
+    assert desk.send(requested).startswith("Sent")

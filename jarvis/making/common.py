@@ -41,6 +41,15 @@ def right_to_left(text: str) -> bool:
     return sum(b in ("R", "AL") for b in letters) * 2 > len(letters) if letters else False
 
 
+def starts_rtl(text: str, default: bool = False) -> bool:
+    """Unicode paragraph direction. Skip quotes, brackets and numbers before the first strong letter."""
+    for c in text:
+        direction = unicodedata.bidirectional(c)
+        if direction in ("R", "AL", "L"):
+            return direction != "L"
+    return default
+
+
 # ---------- how wide words are ----------
 _FILES = {
     (BODY, False): ("calibri.ttf", "Calibri.ttf", "Carlito-Regular.ttf"), (BODY, True): ("calibrib.ttf", "Calibri Bold.ttf", "Calibrib.ttf", "Carlito-Bold.ttf"),
@@ -104,7 +113,7 @@ def number(said) -> float | None:
         return None
     if isinstance(said, (int, float)):
         return float(said)
-    t = str(said).strip()
+    t = str(said).strip().translate(str.maketrans("٫٬٪", ".,%"))
     m = _NUMBER.fullmatch(t)
     if not m:
         return None

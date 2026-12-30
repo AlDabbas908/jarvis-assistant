@@ -196,13 +196,15 @@ def test_large_book_and_forgetting_names(mac, tmp_path):
     assert mac.notes.fix("Message Zaynab") == "Message Zaynab"
 
 
-def test_no_private_caption_in_replay_or_translation(mac, capsys):
+def test_no_private_caption_in_replay_or_translation(mac, capsys, monkeypatch):
     import time
     from types import SimpleNamespace
     from jarvis import main
     from jarvis.hud import EventBus
     from jarvis.interpreter import Bus, Speaker
 
+    # The whole event is checked for "079", including the digits of its timestamp.
+    monkeypatch.setattr("jarvis.hud.time", SimpleNamespace(time=lambda: 1_700_000_000.0))
     bus, spoken, entry = EventBus(), [], {}
     here, behind = bus.subscribe(), bus.subscribe(behind=True)
     reply = mac.instant("What's Omar's number?")
@@ -358,6 +360,22 @@ def test_choose_an_email_then_change_in_contacts(mac, mail):
     mac.mac_contacts.reader.data["b", "email"].pop()
     assert "changed" in mac.actions.answer_pending("yes")
     assert not mail.sent
+
+
+@pytest.mark.parametrize("only", ["claude", "chatgpt"])
+def test_birthday_remembered_in_words_stays_with_notes(tmp_path, monkeypatch, only):
+    import together
+
+    b, _ = together.everything(tmp_path, monkeypatch, only=only)
+    assert b.instant("Remember my cousin Dana's birthday is on the third of March").details["local"] == "note_added"
+    said = "When is Dana's birthday?"
+    assert b.instant(said) is None
+    assert b.local_route(said).route == "chat"
+    assert not b.mac_contacts.reader.calls
+    b.away_speaker = object()
+    assert "private" in b.instant(said).text
+    b.away_speaker = None
+    assert "29 February" in b.instant("When is Dad's birthday?").text
 
 
 def test_known_birthday_keeps_its_route_and_uses_contacts_only_when_missing(tmp_path, monkeypatch):

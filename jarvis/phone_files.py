@@ -9,6 +9,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
+from . import file_io
 from .conversation import unkept
 from .halfway import changed_mind
 from .request_words import after_preface
@@ -18,7 +19,7 @@ from .secrets_out import without_secrets
 
 DAY = 86400
 MAX_TEXT = 32 * 1024 * 1024
-GONE = "That file isn't there any more."
+GONE = "That file changed or is gone, so select it again."
 _SEND = re.compile(r"(?:(?:please|can you|could you|would you) )*(?:send|put|copy) (.+?) (?:to|on|onto) my (?:i ?phone|phone|mobile)(?: please)?")
 _GET = re.compile(r"(?:please )?(?:get|fetch|bring) me ((?:my|the) .+?)(?: please)?")
 _OTHER = re.compile(r"\b(?:alerts?|reminders?|notifications?|messages?|emails?|calls?|whatsapp|calendar|schedule|weather|news|timers?|alarms?)\b")
@@ -64,7 +65,11 @@ def allowed(path, workspace, *, inspect=True):
             return None
         st = path.lstat()
         if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not getattr(st, "st_file_attributes", 0) & 0x406:
-            return None if inspect and sensitive_text(path) else stamp(st)
+            if inspect:
+                file_io.ready(path, wait=0)  # never fetch a placeholder during a private match scan
+                if sensitive_text(path):
+                    return None
+            return stamp(st)
     except (OSError, RuntimeError):
         pass
 
@@ -173,12 +178,15 @@ class PhoneFiles:
                 if not (there := self._device(mark)):
                     return "That phone was disconnected."
                 old = self._live(mark)
-                there["files"] = [*old, dict(item, id=secrets.token_urlsafe(24), until=phone.clock() + DAY)]
+                offer = dict(item, id=secrets.token_urlsafe(24), until=phone.clock() + DAY)
+                there["files"] = [*old, offer]
                 try:
                     phone._save()
                 except OSError:
                     there["files"] = old
                     return "I couldn't put that on your phone."
+            from .deed_changes import offered
+            offered(brain, offer)
             phone.stir()
             return "It's on your phone page for 24 hours. Tap Save or share."
 

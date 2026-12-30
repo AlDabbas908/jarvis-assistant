@@ -67,7 +67,7 @@ window.Table = (() => {
     if (lost) { again = true; return; }
     if (!paint) {
       paint = Solid.mount(canvas);
-      if (!paint) { bad = true; offer(); return add({ who: "tip", text: `This ${IT} can't draw the holo table.` }); }
+      if (!paint) { bad = true; offer(); return add({ who: "tip", text: `This ${IT} can't draw the holo table. Open the design on your computer.` }); }
       const r = []; for (const [far, light] of [[1.08, 0.8], [1.14, 0.35], [0.72, 0.16]]) for (let i = 0; i < 96; i++) { const p = (k) => [far * Math.cos(k * Math.PI / 48), 0, far * Math.sin(k * Math.PI / 48)]; r.push(...p(i), ...p(i + 1), 0, 0, 0, light, 1.2, i / 96); }
       for (let i = 0; i < 72; i++) { const a = i * Math.PI / 36, k = i % 6 ? 1.11 : 1.2; r.push(1.08 * Math.cos(a), 0, 1.08 * Math.sin(a), k * Math.cos(a), 0, k * Math.sin(a), 0, 0, 0, i % 6 ? 0.4 : 0.9, 1.2, i / 72); }
       ring = paint.load(new Float32Array(r));

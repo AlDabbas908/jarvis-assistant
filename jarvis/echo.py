@@ -40,6 +40,13 @@ class EchoCanceller:
         self._raw: list[np.ndarray] = []  # unbroken recording to measure that from
         self._low, self._before = None, None  # the filter for changing the sample rate, and the samples it still needs
 
+    def forget(self):
+        """Discard the reference audio. A fresh block starts a new measurement."""
+        with self._lock:
+            self._voice = np.zeros(0, np.float32)
+            self._before, self._low = None, None
+            self._raw, self._next = [], None
+
     # ---------- what he plays ----------
     def played(self, piece: np.ndarray, rate: int, at: float):
         """piece (float, -1 to 1) starts to sound at `at` (time.monotonic), or straight after the last one if that is still playing."""

@@ -68,7 +68,7 @@ function wxMark(body, curve, hour) {
   if (set) set.classList.toggle("flip", at(set) > 24 - wide || (hour != null && hour >= at(set) && hour < at(set) + wide));
   if (hour == null) return;
   now.style.left = `${hour / 24 * 100}%`;
-  now.querySelector("b").style.marginLeft = `${Math.max(0, 1 - hour) * 16 - Math.max(0, hour - 23) * 16}px`;  // not off the edge
+  now.querySelector("b").style.marginLeft = `${(Math.max(0, 1 - hour) - Math.max(0, hour - 23)) * 1.15}em`;  // not off the edge
   now.querySelector("i").style.top = `${curve.warm(hour)}%`;
 }
 PANEL.weather = (stage) => {

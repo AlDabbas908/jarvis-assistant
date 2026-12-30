@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from .actions.pc import ActionError
 from .conversation import unkept
 from .gather import names_in
-from .messages import Person, _spoken, named
+from .messages import Person, _spoken, named, same_contact
 
 _LEAD = re.compile(r"(?:(?:hey )?jarvis[, ]+)?(?:(?:can|could|would) you )?(?:please )?ask\s+", re.I)
 _WHERE = re.compile(r"\s+(?:on|via|over) what'?s ?app$", re.I)
@@ -95,7 +95,7 @@ def choices(messages, who: str) -> tuple[Contact, ...]:
         if person.phone:
             _, rows, _ = messages.whatsapp.look([person.phone], lambda name, _: True)
             rows = [r for r in rows if r["id"] == person.phone + "@c.us" or
-                    (r["id"].endswith("@lid") and (r["name"] == person.whatsapp if person.whatsapp else named(r["name"], query)))]
+                    (r["id"].endswith("@lid") and (r["name"] == person.whatsapp if person.whatsapp else same_contact(r["name"], query)))]
         else:
             _, rows, _ = messages.whatsapp.look([query], named)
             if person.whatsapp:

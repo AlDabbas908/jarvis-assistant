@@ -7,6 +7,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from .request_words import after_preface
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .file_work import CantDo
@@ -35,7 +36,7 @@ _LATER = ' Say “compare the recording” to hear a before and after.'
 
 
 def request(text):
-    return _request(plain(text).lower())
+    return _request(plain(after_preface(text)).lower())
 
 
 def _request(said):
@@ -124,11 +125,9 @@ class Cleanup:
         return self.pending and self.brain.actions.pending is self.pending
 
     def _current(self, item):
-        from .file_jobs import OPEN_IT
-
         jobs = self.edits.owner
         return (item and item is self.last and jobs.made == [item.path] and self.edits.jobs and self.edits.jobs[0]["state"] == "done"
-                and (jobs.now() - jobs._made_at).total_seconds() < OPEN_IT)
+                and jobs.just_made())
 
     def _choose(self, target):
         jobs = self.edits.owner
@@ -165,7 +164,7 @@ class Cleanup:
         item = self.last
         adjust = said in _ADJUST and self._current(item) and b.history and (b.history[-1] is b._after_files or b.history.last() == _PLAYED)
         compare = said == "compare the recording" and self._current(item)
-        asked = _request(said)
+        asked = request(text)
         if said in ("undo", "undo that") and self._here() and self.offered() and self._current(item):
             b.actions.moved_on()  # the copy already exists, only the offer to play it is outstanding
             return None

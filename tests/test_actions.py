@@ -1,4 +1,5 @@
 import json
+import time
 import types
 
 import pytest
@@ -709,3 +710,16 @@ def test_closing_the_window_in_front_never_closes_his_own_display(monkeypatch):
         assert pc.close_front() == "" and not closed
     front.update(title="Jarvis", kind="CabinetWClass")  # a folder of that name
     assert pc.close_front() == "Jarvis" and closed == [7]
+
+
+def test_a_yes_right_after_a_question_he_raised_himself_counts():
+    """The microphone opens as soon as he has asked, and that is when a recording is dated."""
+    r = runner()
+    r._ask("Shall I send it now?", lambda: "Sent.")
+    r.pending.unasked = True
+    r.pending.opened = time.monotonic() + 60  # not asked yet
+    r.received_at = time.monotonic()
+    assert "before my question" in r.answer_pending("yes") and r.pending
+    r.spoken()
+    r.received_at, r.came = time.monotonic() + 0.05, time.time() + 1.5
+    assert r.answer_pending("yes") == "Sent." and not r.pending

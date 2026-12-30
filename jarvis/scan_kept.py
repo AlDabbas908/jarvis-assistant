@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-import shutil
 import time
 from pathlib import Path
 
+from . import file_io
 from .solid_shapes import CantBuild
 
 LINE = re.compile(r"\s*(?:cut )?scan scan_([0-9a-f]{12})\b")
@@ -26,9 +26,7 @@ def of_scans(design: dict) -> list[bool]:
 
 def keep(name: str, made: Path):
     folder.mkdir(parents=True, exist_ok=True)
-    part = folder / f"{name}.part"
-    shutil.copyfile(made, part)
-    part.replace(folder / f"{name}.npz")
+    file_io.copy(made, folder / f"{name}.npz", replace=True)
 
 
 def solid(m, name: str, at, high: float):

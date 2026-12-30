@@ -7,19 +7,25 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from .request_words import after_preface
+from . import failures
 from . import abilities, suggestions
 from .conversation import unkept
 from .convlog import FORGOTTEN
 from .reminders import tidy
 from .recovery import Recovery
 
+_LAST = re.compile(r"(?:so )?(?:what went wrong|why (?:didn't|didnt|did not) (?:this|that|it) work|"
+                   r"why did (?:this|that|it) (?:fail|not work))(?: just now| then)?")
+RECENT = 600  # seconds for which "why didn't it work?" is about his own last failure
 _ASK = re.compile(r"(?:what (?:went wrong|did you (?:get|do) wrong|have you (?:got|gotten|done) wrong|mistakes did you make)"
                   r"|(?:show me|list) your (?:mistakes|failures)) (today|this week)")
 _PRIVATE = ("guest", "guest_mode", "off_record", "off_the_record", "unkept", "private", "not_for_me", "kept_back")
-_OMIT = ("show", "live_show", "suggestion", "went_wrong", "dictation", "lesson", "interpreting", "discord_call", "guest")
+_OMIT = ("last_failure", "show", "live_show", "suggestion", "went_wrong", "dictation", "lesson", "interpreting", "discord_call", "guest")
 _OTHER_TALK = ("quiz", "leave", "debate", "presenting", "partner", "council", "chess", "flashcards")
 _APPS = {"outlook": "Outlook", "whatsapp": "WhatsApp", "toddle": "Toddle", "email": "your email",
          "spotify": "Spotify", "chatgpt": "ChatGPT", "claude": "Claude"}
@@ -399,9 +405,45 @@ _NUMBER = re.compile(r"help with mistake (?:number )?(\d{1,3}|one|two|three|four
 
 
 class WentWrong:
-    """The only state between turns is which help goes with each number on the current card."""
+    """The help for each number on the card and one short-lived explanation."""
     def __init__(self, brain):
         self.brain, self.choices = brain, []
+        self.last, self.at = None, 0.0
+
+    def remember(self, problem):
+        if not problem or getattr(getattr(self.brain, "record", None), "on", False):
+            return
+        if self._here():
+            self.last, self.at = problem, time.monotonic()
+
+    def explain(self, text):
+        if not re.search(r"\b(?:work|wrong|fail)\b", text, re.I) or not _LAST.fullmatch(tidy(after_preface(text))):
+            return None
+        b = self.brain
+        if self.brain.history and (not self.last or time.monotonic() - self.at > RECENT):
+            return None  # about their bread, or whatever else they were talking about
+        if b._mid_something() or b.pipelines and (b.pipelines.match(text) or b.pipelines.teaching(text)):
+            return None
+        if not self._here():
+            return self._line(("private", "", ""))
+        if b.actions:
+            b.actions.moved_on()  # a subsequent yes mustn't answer an earlier send
+            b.actions.trace = []
+        if b.suggestions:
+            b.suggestions.decline()
+        return self._line(self.last or ("none", "", ""))
+
+    def _line(self, problem):
+        language = self.brain.tongues.current
+        if language:
+            from .failure_words import local
+
+            return local(language.code, problem)
+        if problem[0] == "private":
+            return failures.PRIVATE
+        if problem[0] == "none":
+            return failures.NOTHING
+        return failures.explain(*problem)
 
     @staticmethod
     def answering(pending):
@@ -409,7 +451,7 @@ class WentWrong:
 
     def _here(self):
         b = self.brain
-        return not (b._from_elsewhere() or b.perhaps_not_me or b.always_allow.standing_in or b.actions and b.actions._locked()
+        return not (getattr(getattr(b, "guest", None), "on", False) or b._from_elsewhere() or b.perhaps_not_me or b.always_allow.standing_in or b.actions and b.actions._locked()
                     or getattr(b.show_off, "covered", False) or getattr(b.stage, "presenting", False)
                     or getattr(b.stage, "party", False) or b.screen_share and b.screen_share.on)
 

@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import failures
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .friend_line import LineLost, possible
@@ -456,7 +457,8 @@ class Walkie:
         try:
             msg = self.talk.friends.send(friend, KIND, {"do": "ask", "id": about})
         except (NotSent, OSError) as e:
-            raise ActionError(f"{str(e).rstrip('.') if isinstance(e, NotSent) else 'That did not work'}, {self.user}, so nobody was asked.") from e
+            why = str(e) if isinstance(e, NotSent) else failures.caught(e, "message")
+            raise ActionError(f"Nobody was asked, {self.user}. {why}") from e
         self._close(friend["id"])
         self.kept[friend["id"]] = {"id": about, "state": "asked", "msg": msg}
         if self.off:
@@ -697,7 +699,7 @@ class Walkie:
                 said = self._afterwards(t, name)
         except Exception as e:
             print(f"[walkie-talkie] {e.__class__.__name__}: {e}")
-            said = f"That didn't work, {self.user}. {name} heard {'some of it' if seconds else 'nothing'}."
+            said = f"The call stopped. {failures.caught(e)}"
         finally:
             t.end()
             if self.turn is t:

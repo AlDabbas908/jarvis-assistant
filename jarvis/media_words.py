@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 
+from .request_words import after_preface, pattern
 from .media_edits import AREAS, COLOURS
 
 _KIND = r"(?:photo(?:graph)?|picture|pic|image|video|movie|clip|footage|recording|selfie)"
@@ -115,39 +116,71 @@ def _seconds(words):
 
 def _time(s):
     # "The first one" and "make it 5" answer something else. A bare number needs a word like "trim" with it.
-    if not re.search(rf"\d:\d|\d ?(?:s|sec(?:ond)?s?|min(?:ute)?s?)\b", s) and not re.match(r"(?:trim|cut|shorten)\b", s):
+    if not pattern(rf"\d:\d|\d ?(?:s|sec(?:ond)?s?|min(?:ute)?s?)\b").search(s) and not pattern(r"(?:trim|cut|shorten)\b").match(s):
         return None
-    if m := re.fullmatch(rf"(?:(?:trim|cut|keep|take|save) )?(?:from )?({_TIME}) (?:to|until|through) ({_TIME})", s):
+    if m := pattern(rf"(?:(?:trim|cut|keep|take|save) )?(?:from )?({_TIME}) (?:to|until|through) ({_TIME})").fullmatch(s):
         return ["range", _seconds(m[1]), _seconds(m[2])]
-    if m := re.fullmatch(rf"(?:cut|cut off|take off|remove|drop|skip|trim off) (?:the )?first ({_TIME})(?: off)?", s):
+    if m := pattern(rf"(?:cut|cut off|take off|remove|drop|skip|trim off) (?:the )?first ({_TIME})(?: off)?").fullmatch(s):
         return ["cut", _seconds(m[1])]
-    if m := re.fullmatch(rf"(?:keep |take |save |trim (?:to )?|cut to )?(?:just |only )?(?:the )?(first|last) ({_TIME})", s):
+    if m := pattern(rf"(?:keep |take |save |trim (?:to )?|cut to )?(?:just |only )?(?:the )?(first|last) ({_TIME})").fullmatch(s):
         return [m[1], _seconds(m[2])]
-    if m := re.fullmatch(rf"(?:trim|cut|shorten|make) (?:down )?(?:to )?({_TIME})(?: long)?", s):
+    if m := pattern(rf"(?:trim|cut|shorten|make) (?:down )?(?:to )?({_TIME})(?: long)?").fullmatch(s):
         return ["first", _seconds(m[1])]
-    if m := re.fullmatch(rf"(?:(?:get|take|grab|save|capture|extract|give me) )?(?:a |the )?(?:still(?: image| photo| frame)?|frame|snapshot|screenshot|photo|picture) (?:from |of )?at ({_TIME})", s):
+    if m := pattern(rf"(?:(?:get|take|grab|save|capture|extract|give me) )?(?:a |the )?(?:still(?: image| photo| frame)?|frame|snapshot|screenshot|photo|picture) (?:from |of )?at ({_TIME})").fullmatch(s):
         return ["still", _seconds(m[1])]
 
 
+_GIF = r"(?:an? )?(?:animated )?(?:g ?i ?f|jif)"
+_LAST_CLIP = (r"(?:(?:my |the )?(?:last|latest)(?: saved)? (?:game )?clip(?: you (?:just )?saved)?"
+              r"|(?:the|that) (?:game )?clip you (?:just )?saved|that (?:game )?clip)")
+_GIF_SOURCE = re.compile(rf"\b(?:(?:out of|from|of) )?({_LAST_CLIP}|(?:this|that|the|my) (?:open |selected )?"
+                         r"(?:video|clip|movie|recording)(?: i have open)?|this|that|it)\b")
+
+
+def _gif(said):
+    """The time may come on either side of 'a GIF'. Leave every other clause to its own handler."""
+    if m := re.fullmatch(rf"(?:make|create|save|export) (?:me )?{_GIF}(?:,? (.+))?", said):
+        words = m[1] or ""
+    elif m := re.fullmatch(rf"(?:turn|make|convert|save|export) (.+?) (?:(?:into|as|to) )?{_GIF}(?:,? (.+))?", said):
+        words = " ".join(filter(None, m.groups()))
+    else:
+        return None
+    target = "this"
+    if source := _GIF_SOURCE.search(words):
+        if re.fullmatch(_LAST_CLIP, source[1]):
+            target = "last clip"
+        elif source[1] in ("it", "that"):
+            target = "it"
+        words = (words[:source.start()] + words[source.end():]).strip(" ,")
+    edits = [["gif"]]
+    if words:
+        words = re.sub(r"^(?:(?:out )?of|from|for) ", "", words)
+        when = _time(words) or _time("trim " + words)
+        if not when or when[0] not in ("first", "last", "range"):
+            return None
+        edits.append(when)
+    return target, edits
+
+
 def _one(s):
-    s = re.sub(r"\bvertical for (?:instagram|a story|(?:an )?instagram story|tik ?tok)$", "vertical", s)
-    s = re.sub(r"^(rotate|turn|straighten) (left|right|counter ?clockwise|anti ?clockwise|clockwise) (?:by )?(\d+(?:\.\d+)?)(?: ?degrees?|°)?$", r"\1 \3 \2", s)
-    s = re.sub(r"^(?:increase (?:the )?)?(brighten|brightness|darken|contrast) by (\d+ ?(?:%|percent))$", r"\2 \1", s)
+    s = pattern(r"\bvertical for (?:instagram|a story|(?:an )?instagram story|tik ?tok)$").sub("vertical", s)
+    s = pattern(r"^(rotate|turn|straighten) (left|right|counter ?clockwise|anti ?clockwise|clockwise) (?:by )?(\d+(?:\.\d+)?)(?: ?degrees?|°)?$").sub(r"\1 \3 \2", s)
+    s = pattern(r"^(?:increase (?:the )?)?(brighten|brightness|darken|contrast) by (\d+ ?(?:%|percent))$").sub(r"\2 \1", s)
     timed = _time(s)
     if timed:
         return timed
-    if re.fullmatch(r"(?:remove|erase|clear|delete|take out|cut out|get rid of) (?:the )?background|(?:take|cut) (?:the )?background (?:out|off)|(?:make|turn|set) (?:the )?background (?:to )?transparent", s):
+    if pattern(r"(?:remove|erase|clear|delete|take out|cut out|get rid of) (?:the )?background|(?:take|cut) (?:the )?background (?:out|off)|(?:make|turn|set) (?:the )?background (?:to )?transparent").fullmatch(s):
         return ["background", "clear"]
-    if m := re.fullmatch(rf"(?:make|turn|set|change|replace) (?:the )?background (?:to |with )?(?:a )?(?:solid )?({_COLOUR})|(?:give |put on )?(?:a )?(?:solid )?({_COLOUR}) background", s):
+    if m := pattern(rf"(?:make|turn|set|change|replace) (?:the )?background (?:to |with )?(?:a )?(?:solid )?({_COLOUR})|(?:give |put on )?(?:a )?(?:solid )?({_COLOUR}) background").fullmatch(s):
         return ["background", m[1] or m[2]]
-    if re.fullmatch(r"(?:keep|fit|show) (?:all(?: of)?|everything|the whole (?:thing|frame|video))|(?:with )?(?:a )?(?:soft )?blurred background|without cropping", s):
+    if pattern(r"(?:keep|fit|show) (?:all(?: of)?|everything|the whole (?:thing|frame|video))|(?:with )?(?:a )?(?:soft )?blurred background|without cropping").fullmatch(s):
         return ["keep"]
-    if m := re.fullmatch(r"(?:crop |make |turn |set |resize )?(?:in |to |into |as )?(?:a |an )?(square|wide|vertical|portrait|landscape|\d{1,2}:\d{1,2})(?: crop| format| aspect ratio)?", s):
+    if m := pattern(r"(?:crop |make |turn |set |resize )?(?:in |to |into |as )?(?:a |an )?(square|wide|vertical|portrait|landscape|\d{1,2}:\d{1,2})(?: crop| format| aspect ratio)?").fullmatch(s):
         if m[1] in _RATIOS:
             return ["crop", _RATIOS[m[1]]]
-    if m := re.fullmatch(r"(?:(?:crop|take|trim|cut) (?:to )?)?(a bit|a little|a little bit|\d+ ?(?:%|percent)) off (?:the )?(left|right|top|bottom)(?: side)?", s):
-        return ["edge", m[2], 5 if m[1].startswith("a") else int(re.match(r"\d+", m[1])[0])]
-    if m := re.fullmatch(r"(rotate|turn|straighten)(?: (?:by |to )?(-?\d+(?:\.\d+)?)(?: ?degrees?|°)?)?(?: (?:to )?(?:the )?(left|right|counter ?clockwise|anti ?clockwise|clockwise|upside down))?", s):
+    if m := pattern(r"(?:(?:crop|take|trim|cut) (?:to )?)?(a bit|a little|a little bit|\d+ ?(?:%|percent)) off (?:the )?(left|right|top|bottom)(?: side)?").fullmatch(s):
+        return ["edge", m[2], 5 if m[1].startswith("a") else int(pattern(r"\d+").match(m[1])[0])]
+    if m := pattern(r"(rotate|turn|straighten)(?: (?:by |to )?(-?\d+(?:\.\d+)?)(?: ?degrees?|°)?)?(?: (?:to )?(?:the )?(left|right|counter ?clockwise|anti ?clockwise|clockwise|upside down))?").fullmatch(s):
         if m[1] == "turn" and not (m[2] or m[3]):
             return None
         level = m[1] == "straighten"
@@ -158,16 +191,16 @@ def _one(s):
             return ["straighten", degrees]
         if degrees.is_integer():
             return ["rotate", int({270: -90, -180: 180}.get(degrees, degrees))]
-    if m := re.fullmatch(r"(?:flip|mirror)(?: (horizontally|vertically|horizontal|vertical|upside down|left to right|top to bottom))?", s):
+    if m := pattern(r"(?:flip|mirror)(?: (horizontally|vertically|horizontal|vertical|upside down|left to right|top to bottom))?").fullmatch(s):
         return ["flip", "vertical" if m[1] in ("vertically", "vertical", "upside down", "top to bottom") else "horizontal"]
-    if m := re.fullmatch(r"(?:(?:resize|scale|make|set|set the width) (?:to |a )?)?(\d+)(?:[ -]?(?:pixels?|px))?(?:[ -]wide| in width)?", s):
+    if m := pattern(r"(?:(?:resize|scale|make|set|set the width) (?:to |a )?)?(\d+)(?:[ -]?(?:pixels?|px))?(?:[ -]wide| in width)?").fullmatch(s):
         if " " in s:
             return ["width", int(m[1])]
-    if m := re.fullmatch(r"(?:convert|turn|save|export|make) (?:to |as |into )?(?:a |an )?(png|jpg|jpeg)", s):
+    if m := pattern(r"(?:convert|turn|save|export|make) (?:to |as |into )?(?:a |an )?(png|jpg|jpeg)").fullmatch(s):
         return ["format", "png" if m[1] == "png" else "jpeg"]
-    if re.fullmatch(r"(?:(?:make|turn|convert|change) (?:to |into )?)?(?:black and white|black & white|b&w|greyscale|monochrome)", s):
+    if pattern(r"(?:(?:make|turn|convert|change) (?:to |into )?)?(?:black and white|black & white|b&w|greyscale|monochrome)").fullmatch(s):
         return ["mono"]
-    if m := re.fullmatch(r"(?:(?:make|give|add|turn|increase|boost) )?(?:the |some |a little |a bit |slightly )?(?:(\d+) ?(?:%|percent) )?(brightness|brighten|brighter|darken|darker|more contrast|contrast|less contrast|warmer|cooler|sharper|sharpen)", s):
+    if m := pattern(r"(?:(?:make|give|add|turn|increase|boost) )?(?:the |some |a little |a bit |slightly )?(?:(\d+) ?(?:%|percent) )?(brightness|brighten|brighter|darken|darker|more contrast|contrast|less contrast|warmer|cooler|sharper|sharpen)").fullmatch(s):
         word = m[2]
         amount = int(m[1] or 15)
         if word in ("sharper", "sharpen"):
@@ -175,7 +208,7 @@ def _one(s):
         if word in ("warmer", "cooler"):
             return ["warmth", amount if word == "warmer" else -amount]
         return ["contrast" if "contrast" in word else "brightness", (100 + (-amount if word in ("darken", "darker", "less contrast") else amount)) / 100]
-    if m := re.fullmatch(rf"blur (?:out )?(?:the )?({_AREA})(?: corner| side| area| part)?", s):
+    if m := pattern(rf"blur (?:out )?(?:the )?({_AREA})(?: corner| side| area| part)?").fullmatch(s):
         return ["blur", m[1]]
     if s in ("mute", "remove the sound", "remove sound", "remove the audio", "remove audio", "turn the sound off", "turn off the sound", "sound off", "without sound", "make silent"):
         return ["sound", "off"]
@@ -185,7 +218,7 @@ def _one(s):
         return ["speed", 0.5]
     if s in ("speed up", "make faster", "faster", "twice as fast", "make twice as fast", "double the speed", "double speed"):
         return ["speed", 2]
-    if m := re.fullmatch(r"(?:(?:make|speed up|slow down|set the speed|change the speed|speed) (?:by |to )?)?(\d+(?:\.\d+)?) ?(?:x|times)(?: speed| faster| as fast)?", s):
+    if m := pattern(r"(?:(?:make|speed up|slow down|set the speed|change the speed|speed) (?:by |to )?)?(\d+(?:\.\d+)?) ?(?:x|times)(?: speed| faster| as fast)?").fullmatch(s):
         return ["speed", float(m[1])]
     if s in ("make smaller", "smaller", "shrink", "compress"):
         return ["smaller"]
@@ -197,29 +230,32 @@ def understand(text: str, *, with_media=None):
 
     if len(text) > 600:
         return None
-    said = re.sub(r"^(?:(?:now|and|then|also|please)[, ]+)+", "", plain(text).lower())
+    said = pattern(r"^(?:(?:now|and|then|also|please)[, ]+)+").sub("", plain(after_preface(text)).lower())
     if forbidden(said):
         return (Action("edit_media", "this", '[["refuse"]]'), True) if _local_refusal(said, with_media) else None
     said = _NUMBER.sub(lambda m: str(_NUMBERS[m[0]]), said)
-    said = re.sub(r"\b(\d{1,2})(?:\s*[:x×]\s*| by )(\d{1,2})\b", r"\1:\2", said)
-    said = re.sub(r"\b(16|9|4|1) to (9|16|5|1)\b(?! ?(?:sec|s\b|min|:))", r"\1:\2", said)
-    said = re.sub(r"\bhalf (?:a )?minute\b", "30 seconds", said)
-    said = re.sub(r"\b(\d+) minutes? (?:and )?(\d+) seconds?\b", lambda m: f"{60 * int(m[1]) + int(m[2])} seconds", said)
+    if re.search(r"\b(?:g ?i ?f|jif)\b", said) and (gif := _gif(said)):
+        target, edits = gif
+        return Action("edit_media", target, json.dumps(edits, separators=(",", ":"))), True
+    said = pattern(r"\b(\d{1,2})(?:\s*[:x×]\s*| by )(\d{1,2})\b").sub(r"\1:\2", said)
+    said = pattern(r"\b(16|9|4|1) to (9|16|5|1)\b(?! ?(?:sec|s\b|min|:))").sub(r"\1:\2", said)
+    said = pattern(r"\bhalf (?:a )?minute\b").sub("30 seconds", said)
+    said = pattern(r"\b(\d+) minutes? (?:and )?(\d+) seconds?\b").sub(lambda m: f"{60 * int(m[1]) + int(m[2])} seconds", said)
     said = said.replace("the final ", "the last ").replace("its background", "the background").replace("keeping all", "keep all")
     said = said.replace("gray", "grey").replace("center", "centre").replace("black and white", "black & white")
-    said = re.sub(r"\b(?:j ?p ?e ?g|j ?p ?g|p ?n ?g)\b", lambda m: m[0].replace(" ", ""), said)
-    said = re.sub(r"\b(wide) (png|jpg|jpeg)\b", r"\1 and convert to \2", said)
-    said = re.sub(r"\s+(?=keep (?:all|everything)|without cropping|with a blurred background)", ", ", said)
+    said = pattern(r"\b(?:j ?p ?e ?g|j ?p ?g|p ?n ?g)\b").sub(lambda m: m[0].replace(" ", ""), said)
+    said = pattern(r"\b(wide) (png|jpg|jpeg)\b").sub(r"\1 and convert to \2", said)
+    said = pattern(r"\s+(?=keep (?:all|everything)|without cropping|with a blurred background)").sub(", ", said)
     edits = []
-    target = "it" if re.search(r"\b(?:it|that)\b", said) and not re.search(r"\bthis\b", said) else "this"
-    for part in re.split(r"\s*(?:,|;|\b(?:and(?: then)?|then|but)\b)\s*", said):
+    target = "it" if pattern(r"\b(?:it|that)\b").search(said) and not pattern(r"\bthis\b").search(said) else "this"
+    for part in pattern(r"\s*(?:,|;|\b(?:and(?: then)?|then|but)\b)\s*").split(said):
         if not part:
             continue
-        if re.fullmatch(r"(?:join|combine|merge|stitch|put) (?:these|those|the|both|my)(?: 2)? (?:videos|clips|movies|recordings)(?: together| into 1(?: video)?)?", part):
+        if pattern(r"(?:join|combine|merge|stitch|put) (?:these|those|the|both|my)(?: 2)? (?:videos|clips|movies|recordings)(?: together| into 1(?: video)?)?").fullmatch(part):
             edits.append(["join"])
             target = "these"
             continue
-        part = re.sub(r"\b(?:from|of|on|in|to) " + _TARGET.pattern, "", part)
+        part = pattern(r"\b(?:from|of|on|in|to) " + _TARGET.pattern).sub("", part)
         part = re.sub(r"\s+", " ", _TARGET.sub("", part)).strip()
         if edits and edits[-1] == ["background", "clear"] and (colour := re.fullmatch(rf"(?:make|turn|set) (?:solid )?({_COLOUR})", part)):
             edits[-1] = ["background", colour[1]]

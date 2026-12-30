@@ -26,6 +26,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from . import failures
 from . import scan_kept, u2net
 from .codex_backend import CodexError
 from .file_work import CantDo
@@ -81,7 +82,8 @@ WHY = {
     "oneside": "the film only shows one side of it. Walk all the way round it",
     "download": "I couldn't fetch the part of me that scans. Check the internet and try again",
     "kernel": "I'm missing the part of me that builds solid things, which comes with my next update",
-    "gone": "its pictures aren't there any more, so film it again", "timeout": "it took too long",
+    "gone": "its pictures aren't there any more, so film it again", "timeout": "it took too long. Try a shorter film",
+    "other": "I don't know why it stopped. I'll wait. Try filming it in better light",
 }
 
 
@@ -386,7 +388,7 @@ class Scanner:
 
     def _wrong(self, job: dict) -> str:
         what = "do that scan" if job["name"].lower().startswith("scan") else f"scan your {job['name'].lower()}"
-        return f"I couldn't {what}, {self.user}: {WHY.get(job.get('why'), 'something went wrong on the way')}."
+        return f"I couldn't {what}, {self.user}: {WHY.get(job.get('why'), failures.reason(job.get('why')))}."
 
     def told(self, job: dict) -> str:
         """How it went, to be said aloud."""

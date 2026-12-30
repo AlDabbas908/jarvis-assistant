@@ -17,6 +17,8 @@ import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
+from . import slow_internet
+
 SITE = "https://lrclib.net/api/"
 WAIT = 6.0          # seconds for each question to the site
 ANSWER_IN = 7.0     # how long "show me the lyrics" waits for the words before he answers anyway
@@ -98,8 +100,8 @@ def _ask(what: str, **about):
     """What the site says, or None if it has no such song."""
     url = f"{SITE}{what}?{urllib.parse.urlencode(about)}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"}), timeout=WAIT) as r:
-            body = r.read(BIGGEST + 1)
+        req = urllib.request.Request(url, headers={"User-Agent": "jarvis-voice"})
+        body = slow_internet.fetch(req, WAIT, BIGGEST + 1)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
@@ -228,8 +230,9 @@ class Lyrics:
         end = time.monotonic() + ANSWER_IN
         done = self._look(song)
         self._tell()
-        if not done.wait(ANSWER_IN):
-            return "The lyrics site is taking its time. They'll come up when it answers."
+        with slow_internet.waiting():
+            if not done.wait(ANSWER_IN):
+                return "The lyrics site is taking its time. They'll come up when it answers."
         words = self._known.get(self._key(song)) or Words("offline")
         if words.state == "timed":
             while (now := self.panel.song) and now.key == song.key and now.position is None and time.monotonic() < end - ANSWER_IN + 3:

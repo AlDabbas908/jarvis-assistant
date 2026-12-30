@@ -80,6 +80,10 @@ class LastMoment:
         """Wait, and whether to send. False: it was stopped, and nothing may go."""
         if self.seconds <= 0 or not self._ways():
             return True
+        from .off_record import private
+
+        if private():
+            leaving = Leaving(app=leaving.app)  # keep the stop window without replaying the message
         with self._lock:
             self._over, self._undone, self._leaving = threading.Event(), False, leaving
         over, until = self._over, time.monotonic() + self.seconds

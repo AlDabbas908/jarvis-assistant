@@ -526,3 +526,11 @@ def test_a_chat_far_down_the_list_is_searched_for(tmp_path):
     s.app.recent = lambda *a: []
     s.due(days=1, hours=1)
     assert len(s.app.sent) == 2
+
+
+def test_old_yes_cannot_send_a_whatsapp_question(tmp_path):
+    s = Setup(tmp_path, written(0))
+    s.ask()
+    s.r.received_at = 0
+    s.say("yes")
+    assert not s.app.sent and not s.a.items

@@ -1,5 +1,7 @@
 # Jarvis configuration. Edit this file to change models, voice or behaviour. Most of what people change is on his own screen too:
 # press the gear, or say "show me your settings". What is changed there is kept in settings.yaml, and wins over this file.
+# If you skip versions, keep personal changes in settings.yaml. Avoid editing the same key in both files.
+# If either file cannot be read, check the spare copy beside it (.bad) and repair the original before restarting.
 # Model slugs come from `codex debug models` (run it after `codex login` to see
 # what your ChatGPT plan offers). Reasoning effort: low, medium, high, xhigh, max.
 
@@ -12,6 +14,7 @@ notes_file: ./notes.md    # your names and facts (teachers, friends, places). Ne
 not_used: []              # what the guide and his tips leave out, by its name in jarvis/guide.py, e.g. [play, song, dj] without Spotify
 name_correction: 0.8      # fix misheard names from your notes (0.7 = eager, 0.9 = cautious, 0 = off)
 what_heard: {enabled: true}  # "what did you hear?" and "that's not what I said": says what he heard and learns the right words
+look_back: {enabled: true}   # "go back three questions" uses only the recent exchanges under history_turns below
 
 mac_contacts:
   enabled: true           # read only, when asked on a Mac. Set false and restart to forget its speech hints
@@ -85,6 +88,7 @@ changes:
   route: coding           # which of the routes below writes it
   minutes: 30             # the longest that may take, and the tests again as long
 
+# "Why didn't that work?" and "What went wrong?" use only the last reason, until I close.
 # "What went wrong today?", "What did you get wrong this week?" The records already here, with no model or report.
 went_wrong:
   enabled: true
@@ -331,6 +335,17 @@ copy_picture:
   enabled: true
   language: ""
 
+# "What colour is this?" One spot under the pointer, read locally. Copies its hex code and shows a patch.
+# "In RGB" or "a bit lighter" uses the last colour for up to a minute. Also needs screen_help and actions.screen.
+what_colour:
+  enabled: true
+
+# "What are the shortcuts here?" shows up to ten and says two. Jarvis never presses them.
+# For a missing shortcut, look up the app name, platform and action with ChatGPT or Claude.
+app_shortcuts:
+  enabled: true
+  look_up: true  # false keeps this to the checked list on this computer
+
 # Questions about what you can see: "what does this error mean?", "help me with this question", "explain this graph".
 # Jarvis looks once at the monitor you're using and answers. He clicks nothing. The picture goes to Claude (ChatGPT
 # if Claude can't answer) and is deleted from this PC straight after.
@@ -487,8 +502,15 @@ whiteboard:
 # Your files, by voice: "find the chemistry PDF I downloaded yesterday", "open my latest English essay". He looks at
 # names, types, dates and folders, on this PC, and opens or shows files.
 files:
+  # "Open تقرير الفيزياء" works with Arabic marks, mixed names and either set of digits.
+  # Local spelling comparisons also work with Arabic speech switched off. Searching inside files still needs permission.
   enabled: true
   folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
+
+# “What do I have twice?” compares whole local files. You pick which copies go, then confirm before the bin.
+double_files:
+  enabled: true
+  exclude: []             # additional folders to leave alone, including custom sync locations
 
 # Review a PDF or picture on this computer. Only a separate yes lets a model look for names or other categories.
 black_out:
@@ -499,8 +521,20 @@ black_out:
 screenshot_brain:
   enabled: false
 
+# A local timeline picture, checking table and optional slide. Uses the folder under making below.
+timeline:
+  enabled: true
+
 # Two saved files, compared on this computer. Only “save that as a Word file” writes a report, in the making folder.
 compare_documents:
+  enabled: true
+
+# Select a Word letter and an Excel or CSV list. Review the first copy before saving any files. Needs file_jobs.
+same_letter:
+  enabled: true
+
+# Compare local folders and USB disks without downloading cloud files. Copies need file_moves and a separate yes.
+compare_folders:
   enabled: true
 
 # Only confirmed IA drafts, files revised for you, and files or folders you name. Copies stay on this computer.
@@ -531,7 +565,15 @@ printing:
 # "rename these to Petra trip". What he makes is a new file beside yours. "Undo that" gives renamed files their old names back.
 file_jobs:
   enabled: true
+  cloud_wait_seconds: 2  # wait up to 5 seconds for a selected input to download, 0 to leave it online
+  pdf_to_word: true      # make an editable Word copy beside a PDF, using local OCR on scans
+  gifs: true             # "make this a GIF" uses the first 6 seconds of one video unless you choose a stretch
   pdf_pages: true        # split, extract, reorder, rotate and password-protect new copies locally
+  pdf_stamps: true       # with pdf_pages on, stamp a copy with DRAFT, user_real_name, a date or page numbers
+
+# Select or open 2 to 30 photos and say “make a collage of these”. Needs file_jobs.
+photo_collage:
+  enabled: true          # square, phone or A4, saved as a new JPEG beside the first photo
 
 # "Sign this PDF": the signature you drew once on your phone's or iPad's page, put on a copy beside the original. You see the page and say
 # yes first, every time. "Delete my signature" removes the saved drawing after confirmation. Existing signed PDFs keep their ink.
@@ -567,6 +609,11 @@ file_moves:
 # "Turn on dark mode" and "make this photo my wallpaper", with no settings window.
 desktop_look:
   enabled: true
+
+# "Off the record" lasts up to one hour. Nothing on disk says it was on.
+# He starts on the record every time, including after a crash.
+off_record:
+  announce_start: true
 
 # What Jarvis knows about you: when you mention something lasting ("I play padel on Sundays", "I like short answers") he
 # keeps it, on this PC (workspace/.jarvis_memory.json) and your other one if you share it (see sharing), and uses it from then on. Passwords, health, money, religion
@@ -1008,6 +1055,11 @@ mac_apple_apps:
   focus_on: Jarvis Focus On
   focus_off: Jarvis Focus Off
 
+# "Start guest mode" limits Jarvis until an owner check. It doesn't lock the computer or stop someone opening files by hand.
+# During a visit only a previously paired mobile page can end it remotely. Other phone and linked-computer requests wait for you to ask again.
+guest:
+  enabled: true          # turning this off prevents new visits and never ends an existing one
+
 # "I'm sharing my screen": notifications go off, chats, mail, calendars, password managers and private windows are minimised, his own screen shows
 # nothing of yours, and he says nothing aloud that may be private, until you say "I'm done sharing". He tells you what he can't hide, such as the names
 # on your browser's tabs. "Tell me anyway" has him say an answer he kept back. On a Mac this needs both approved Focus shortcuts.
@@ -1046,6 +1098,11 @@ guard:
   photo: true             # false: never use the camera for this
   camera: ""              # part of a camera's name, if he picks the wrong one
 
+# "Make a word list from this". Uses the quiz model with no tools to read the selected text, open page or file.
+# 10 to 40 terms by length unless you give a number. Word files go in workspace/Word lists, or ask for flashcards.
+word_list:
+  enabled: true           # needs quiz below. Add "in Arabic too" for a second meaning column.
+
 # Spoken quizzes: "quiz me on chemistry", "ten questions on supply and demand from my notes". One question at a time,
 # your spoken answers marked, and topics you got wrong come back in later rounds. Results stay on this PC, in the workspace.
 quiz:
@@ -1079,6 +1136,11 @@ debate:
 live_show:
   enabled: true
   minutes: 5              # "present with me for ten minutes" overrides this once
+
+# "Scroll my speech" follows your voice on this computer. No audio or transcript is kept.
+teleprompter:
+  enabled: true
+  words_per_minute: 125   # steady speed if he can't hear clearly (50 to 260)
 
 # Practising a talk: "help me practise my physics presentation, it has to be 5 minutes". He listens in silence until "Hey Jarvis, I'm done", then
 # says how long it was, how fast and how many umms, what to change, and asks what a teacher would ask. He listens the way he does to a lesson,
@@ -1219,6 +1281,9 @@ welcome_back:
   enabled: false
   minutes: 20
 
+# Alarms and dates follow the computer's time zone. Before 5 AM, "tomorrow" means the coming
+# morning if the time is still ahead. Timers, snoozes and waits count real minutes, including sleep.
+# A repeated hour rings once. A skipped time rings at the first valid minute.
 # Jobs that repeat: "every Sunday at 6, check my Gmail", "remind me every day at 9 PM to take my medicine". Set, changed and
 # stopped by voice, and kept in the workspace folder. Anything sent to someone still asks you first, each time.
 repeats:
@@ -1241,6 +1306,12 @@ one_jobs:
 # it is off when that is. "What are you waiting for?", "cancel that". Kept in the workspace folder.
 reactions:
   enabled: true
+
+# One notice during a slow request. Ordinary lookups share their time between at most two attempts.
+# The assistants, apps and update check keep their own time limits.
+slow_internet:
+  notice_seconds: 3
+  lookup_seconds: 12
 
 # "What still works?", "do it when the internet is back", "what are you keeping for later?" and "forget that one".
 # Kept on this computer only. Checks connectivity once a minute and waits for three good checks after an outage.
@@ -1533,12 +1604,21 @@ legion:
 # New files go in making.folder below. The open workbook option needs Windows desktop Excel.
 table_from_picture:
   enabled: true
+# "Put these spreadsheets together" makes a new workbook beside the selected files.
+# Local only, up to 50 files and 100,000 data rows. Also needs file_jobs and actions.spreadsheet.
+join_tables:
+  enabled: true
+# "Clean up this table" previews changes and waits for yes before making a local copy.
+# Uses the same file access and spreadsheet settings as join_tables.
+clean_table:
+  enabled: true
 # Finished files: "make me slides about the water cycle", "compare three tumble dryers and write it up", "go through these invoices and
 # put them in a spreadsheet", "turn my biology notes folder into a study guide". A Word document, slides or a spreadsheet, made in the
 # background. He looks up what he needs, reads what you give him, reads his work over, and tells you what to check. Then "open it",
 # "make it shorter", "add a slide about costs", "make it a PDF". Always a new file, and he never sends one.
 making:
   enabled: true
+  speaker_notes: true     # "Write my speaker notes for a five minute talk". A new .pptx beside the saved one, at about 130 words a minute.
   folder: ""              # where they go. Empty = a folder called Made for you in your Documents
   pictures: true          # photographs in slides, free to use, from Wikipedia and Openverse, with their maker's name
   model: gpt-6.3-astra
@@ -1676,8 +1756,9 @@ languages:
 
 # Speed tricks that save ChatGPT calls.
 speed:
+  retry_odd_answers: true  # one extra try for a quick chat or routing reply, never for an action. Checks always apply.
   instant_answers: true   # time, date, weather, greetings, thanks and jokes answered on the PC, instantly
-  cache_hours: 24         # repeat questions answered from memory for this long (0 = off)
+  cache_hours: 24         # automatic answers last this long (0 = off). The next cache write drops expired answers.
   cache_routes: [chat, writing, reasoning]
   filler_after_seconds: 1.5  # say "One moment" if an answer takes longer than this
 
@@ -1786,7 +1867,7 @@ hud:
   panels: []              # panels open from the start, e.g. [weather, log]. Any of: weather, system, models, log, timers, pipelines, guide, needs
   easy:                   # easier to see and use. He changes these himself: "captions on", "bigger text", "more contrast", "move less"
     captions: false       # what he says, written along the bottom of his screen as he says it
-    text_size: 100        # percent: 100, 125, 150 or 200
+    text_size: 100        # 100, 125, 150 or 200 percent, on top of the display scale
     contrast: auto        # auto = as this computer is set; or normal, more
     movement: auto        # auto = as this computer is set; or less, full
   sounds: true            # short tones when the microphone opens and closes
@@ -1794,3 +1875,9 @@ hud:
   weather: true           # live weather from Open-Meteo (free, no key)
   city: ""                # e.g. "Amman". Empty = guess from your internet connection
   units: celsius          # celsius or fahrenheit
+
+# "Undo that" reverses the last request. "Undo the last three" always asks first.
+# Safe undo details last a day on this computer. Off-the-record requests keep no undo details.
+# Guest mode blocks history and undo. Set this to ask even for a single recent change.
+undo:
+  ask_first: false

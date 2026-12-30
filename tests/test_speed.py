@@ -54,6 +54,22 @@ def test_cache_rules(tmp_path):
     assert c.get("what's on today") is None
 
 
+def test_saving_a_new_answer_leaves_out_expired_ones_even_if_never_asked_again(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from jarvis import cache
+
+    monkeypatch.setattr(cache, "time", SimpleNamespace(time=lambda: now))
+    c = ResponseCache(tmp_path / "answers.json", ttl_hours=1)
+    now = 10000
+    c.put("How does fog form?", "Cooling air.", "chat", "test")
+    now += 1
+    c.put("How does salt dissolve?", "In water.", "chat", "test")
+    now += 3599
+    c.put("How does yeast work?", "Fermentation.", "chat", "test")
+    assert c._items == ResponseCache(c.path)._items
+    assert {row["answer"] for row in c._items.values()} == {"In water.", "Fermentation."}
+
+
 class CountingAsk:
     def __init__(self):
         self.calls = []
@@ -258,6 +274,9 @@ def test_cold_brain_loads_only_the_recognisers_it_needs(tmp_path):
     loaded = sample(code, mode="modules", seconds=0)
     assert "jarvis.partner" not in loaded["imported"] and "jarvis.partner" in loaded["ready"]
     assert "jarvis.centre" not in loaded["ready"]
+    assert {"jarvis.reminders", "jarvis.guard"} <= set(loaded["ready"])
+    heavy = {"PIL.Image", "lxml.etree", "jarvis.word_comments", "jarvis.references.lookup", "jarvis.lab_results.workbook"}
+    assert not heavy.intersection(loaded["ready"])
     assert "jarvis.subtitles" in loaded["ready"] and "jarvis.subtitle_switch" not in loaded["ready"]
 
 

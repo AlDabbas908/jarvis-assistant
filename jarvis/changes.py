@@ -31,6 +31,7 @@ import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from . import failures
 from . import in_public
 from .background import Background
 from .codex_backend import CodexError
@@ -51,11 +52,12 @@ _HIS_OWN = re.compile(r"(?:\.github|installer|tools|\.release)/|(?:CLAUDE|SECURI
                       r"unsubscribe_history|unsubscribe_review|unsubscribe_rules|copy_picture|picture_reader|video_captions|went_wrong|recheck|spreadsheet|excel_com)\.py$|jarvis/lab_results/|"
                       r"jarvis/(?:essay|essay_word|pdf_page_jobs|table_from_picture|keyboard_field|wrong_keyboard|clean_recording|print_jobs|print_queue|printing|offline_later|recording|recording_files|hud/recording|screen_video|windows_capture|mac/hearing)\.py$|"
                       r"jarvis/mac/(?:film|film_stream|film_frameworks|film_sign|silent_film|photos|presentations)\.py$|"
-                      r"jarvis/(?:app_menus|mac/(?:menus|contacts)|mac_contacts|gmail_page|gmail_web|mailboxes|double_photos|photo_bin|reusable_texts|pdf_jobs|hud/quick_(?:capture|webview|windows))\.py$|"
+                      r"jarvis/(?:app_menus|mac/(?:menus|contacts)|mac_contacts|gmail_page|gmail_web|mailboxes|double_photos|photo_bin|double_files|copy_bin|copy_scan|reusable_texts|pdf_jobs|hud/quick_(?:capture|webview|windows))\.py$|"
+                      r"jarvis/(?:unreadable|file_moves|same_letter|letter_list|letter_template|maker|making/speaker_notes)\.py$|"
                       r"jarvis/hud/static/phone/(?:phone|outbox)\.js$|"
                       r"jarvis/(?:another_way|right_name|what_heard|chase_emails|mail_thread|recording_notes|teacher_comments)\.py$|jarvis/references/|"
                       r"(?:workspace/)?[.]jarvis_shortcuts[.]json$|jarvis/mac/(?:apple_apps|shortcuts|airdrop|notes_app)\.py$|"
-                      r"tests/conftest\.py$|jarvis/(?:codex_worker|errand_hands|errand_door|skill_post|quick_ask|hud/static/quick|handwriting|paper_scan|paper_work|unsubscribe|unsubscribe_headers|sign_it|sign_work|phone_files|phone_outbox|phone_doctor|folder_rules|downloads_fs|ask_my_files|document_index|draw_pictures|small_print|photo_model|photo_finder|programs|present_with_me|proof|recorded_voice|voice_recording|voice_worker|group_projects|run_out|run_out_file|bills|mind_map|own_port|updates|release_updates|release|supervisor|certificates|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|discord_call|discord_voice|phone_button|phone_car|phone_watch|phone_remote|phone_hands|own_hand|other_computer|hud/(?:__init__|bar)|known|pipeline_files|tricks|shown|friends|friend_talk|friend_tricks|friend_plans|friend_help|friend_line|friend_beam|watch_together|walkie|watch_step|watch_players|game_server|minecraft_files|minecraft_keeper|cloud|reactions|busy_replies|hand_in|fixes|faults|fix_rules|fix_guard|repairs|fix_pc|fix_windows|fix_mac|rehearsal|trials|self_test|gadgets|gadget_page|gadget_apps|app_page|app_face|rewind|rewind_eyes|screen_share|quiet_hours|guard|guard_camera|scan|backups|clean_slate|clean_junk|backup_places|backup_store|scan|app_catalogue|app_installer|app_manager|app_running|mods|mod_sites|mod_games|mod_files|changed_back|game_settings|new_pc|new_pc_settings|privacy_sweep|privacy_switches|mac/privacy|wifi_devices|wifi_look|wifi_names|scam_check|scam_facts|scam_files)(?:\.py$|/)|jarvis/(?:toddle_hand_in|hud/static/gadgets)\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
+                      r"tests/conftest\.py$|jarvis/(?:codex_worker|errand_hands|errand_door|skill_post|quick_ask|hud/static/quick|handwriting|paper_scan|paper_work|unsubscribe|unsubscribe_headers|sign_it|sign_work|phone_files|phone_outbox|phone_doctor|folder_rules|downloads_fs|ask_my_files|document_index|draw_pictures|small_print|photo_model|photo_finder|programs|present_with_me|proof|recorded_voice|voice_recording|voice_worker|group_projects|run_out|run_out_file|bills|mind_map|own_port|updates|release_updates|release|supervisor|certificates|start|removal|github|changes|reports|report_writer|suggestions|in_public|plain_words|secrets_out|always_allow|phone|discord_call|discord_voice|phone_button|phone_car|phone_watch|phone_remote|phone_hands|own_hand|other_computer|hud/(?:__init__|bar)|known|pipeline_files|tricks|shown|friends|friend_talk|friend_tricks|friend_plans|friend_help|friend_line|friend_beam|watch_together|walkie|watch_step|watch_players|game_server|minecraft_files|minecraft_keeper|cloud|reactions|busy_replies|hands_free|hands_free_words|closed_box|hand_in|fixes|faults|fix_rules|fix_guard|repairs|fix_pc|fix_windows|fix_mac|rehearsal|trials|self_test|gadgets|gadget_page|gadget_apps|app_page|app_face|rewind|rewind_eyes|screen_share|quiet_hours|guest|guest_proof|guard|guard_camera|scan|backups|clean_slate|clean_junk|backup_places|backup_store|scan|app_catalogue|app_installer|app_manager|app_running|mods|mod_sites|mod_games|mod_files|changed_back|game_settings|new_pc|new_pc_settings|privacy_sweep|privacy_switches|mac/privacy|wifi_devices|wifi_look|wifi_names|scam_check|scam_facts|scam_files)(?:\.py$|/)|jarvis/(?:toddle_hand_in|hud/static/(?:guest|gadgets))\.js$|jarvis/(?:changes_tests\.txt|welcome/)", re.I)
 _TEXT = {".py", ".js", ".css", ".html", ".yaml", ".yml", ".md", ".json", ".txt", ".svg"}
 
 _SELF = r"(?:yourself|you|jarvis|your(?: own)? (?:code|program(?:ming)?|source(?: code)?))"
@@ -548,7 +550,7 @@ class Changes(Background):
                 if job.get("step") == "offer":  # what was made is still good
                     job.update(state="asking", told=False, trouble=kind or "other")
                 else:
-                    job.update(state="failed", told=False, ended=self.now().isoformat(timespec="seconds"), why=kind or "other", said=in_public.told(str(e), self.reports._names())[:200] if kind == "nothing" and str(e) != kind else "")
+                    job.update(state="failed", told=False, ended=self.now().isoformat(timespec="seconds"), why=kind or failures.kind(e), said=in_public.told(str(e), self.reports._names())[:200] if kind == "nothing" and str(e) != kind else "")
                 self._save()
         if gone or job["state"] == "failed":
             self._clear(job)
@@ -569,7 +571,7 @@ class Changes(Background):
 
     # ---------- showing it ----------
     def _why(self, job: dict) -> str:
-        why = WHY.get(job.get("why"), "something went wrong on the way").format(service=job.get("by") or self.service())
+        why = WHY.get(job.get("why"), failures.reason(job.get("why"))).format(service=job.get("by") or self.service())
         return f"I couldn't make that change, {self.user}: {why}.{' ' + job['said'] if job.get('said') else ''}"
 
     def _tell(self, job: dict) -> str:
@@ -711,13 +713,25 @@ class Changes(Background):
 
 def _told_by(copy: Path) -> dict:
     """What the model wrote down about it."""
+    from . import model_answers
+
     at = copy / TOLD
     try:
-        got = json.loads(at.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        got = {}
-    at.unlink(missing_ok=True)
-    return got if isinstance(got, dict) else {}
+        if at.is_symlink() or at.stat().st_size > model_answers.MAX_JSON:
+            raise model_answers.OddAnswer()
+        got = model_answers.read(at.read_text(encoding="utf-8"), {
+            "properties": {key: {"type": "string"} for key in ("title", "wrong", "summary", "cannot")},
+            "additionalProperties": False})
+        if not (got.get("cannot") or got.get("title") and got.get("summary")):
+            raise model_answers.OddAnswer()
+        for value in got.values():
+            if value:
+                model_answers.words(value)
+        return got
+    except (OSError, UnicodeError, model_answers.OddAnswer):
+        raise Trouble("nothing", model_answers.SORRY) from None
+    finally:
+        at.unlink(missing_ok=True)
 
 
 def make_changes(cfg, services, reports) -> Changes | None:

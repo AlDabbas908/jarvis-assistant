@@ -20,6 +20,7 @@ Claude and ChatGPT sign-ins and uses some of both plans.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -1074,11 +1075,22 @@ def named(world: dict):
     return lambda text: re.sub("|".join(map(re.escape, sorted(world, key=len, reverse=True))), lambda m: world[m[0]], text) if world else text
 
 
-def make(folder: Path, only: str, ask=None, world=None):
+class _Screen(live_screen.Drawn):
+    """Most conversations never ask for a screenshot. Draw it on the first look."""
+    def __init__(self):
+        self.title = live_screen.CASES[0][1]
+
+    @functools.cached_property
+    def img(self):
+        return live_screen.draw(*live_screen.CASES[0][1:4])
+
+
+def make(folder: Path, only: str, ask=None, world=None, *, cfg=None):
     n = named(world or {})
     (folder / "notes.md").write_text(n("# About me\n\n- I sign my emails as Mohammed Alsalem.\n\n# Teachers\n\n- Ms Dina AbuTaleb: "
                                      "economics\n\n# Classmates\n\n- Abbas Hourani\n- Omar Daoud\n- Omar Hijazi\n"), encoding="utf-8")
-    cfg = load_config(ROOT / "config.yaml")
+    if cfg is None:
+        cfg = load_config(ROOT / "config.yaml")
     cfg.raw["user_real_name"] = n("Mohammed")
     cfg.raw.setdefault("codex", {})["workspace"] = str(folder)
     cfg.raw.setdefault("pipelines", {})["file"] = str(folder / "pipelines.json")
@@ -1169,8 +1181,7 @@ def make(folder: Path, only: str, ask=None, world=None):
 
         brain.clips.app = NvidiaApp(folder / "none.exe")
     if brain.screen_help:  # never his real screen
-        case = live_screen.CASES[0]
-        brain.screen_help.eyes = live_screen.Drawn(live_screen.draw(*case[1:4]), case[1])
+        brain.screen_help.eyes = _Screen()
     if hands.messages.chats.ask is None:  # Brain does this for the messages it makes itself
         route = cfg.routes["chat"]
         hands.messages.chats.ask = lambda prompt, schema: brain.services.ask(route, brain.services.choose(route)[0], prompt, sandbox="read-only", output_schema=schema).text
@@ -1193,6 +1204,10 @@ def make(folder: Path, only: str, ask=None, world=None):
 
     hands.busy = make_busy_replies(cfg, hands, keep=False)
     brain._use_busy_replies(hands.busy)
+    from jarvis.hands_free import make_hands_free
+
+    hands.hands_free = make_hands_free(cfg, hands, keep=False)
+    brain._use_hands_free(hands.hands_free)
     import test_ia  # drafts of his own, and friends' beside them
 
     (folder / "his").mkdir()

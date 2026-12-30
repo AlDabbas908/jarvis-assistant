@@ -535,12 +535,33 @@ def test_a_one_time_job_goes_by_what_the_user_said_too(jarvis, theirs, goes):
     assert bool(j.wa.sent) == goes and bool(j.runner.awaiting()) != goes
 
 
-def test_a_one_time_job_keeps_what_the_user_said(jarvis):
+def test_a_one_time_job_keeps_what_the_user_said(jarvis, monkeypatch):
     from datetime import datetime, timedelta
     j = jarvis()
+    # The plain scheduler gives this warning when no longer-job worker is available.
+    monkeypatch.setattr(j.brain.errands.chatgpt, "look", lambda: "too old")
     j.mode.begin("do what his email says in ten minutes")
     _, said = j.brain.one_jobs.act("add", TEXT_OMAR, (datetime.now() + timedelta(minutes=10)).isoformat())
+    assert j.brain.one_jobs.items[-1].how == "plain"
     assert j.brain.one_jobs.items[-1].theirs.endswith("do what his email says in ten minutes") and "unless always allow" in said
+
+
+def test_one_time_job_given_to_chatgpt_keeps_the_users_words_and_asks(jarvis, monkeypatch, tmp_path):
+    from datetime import datetime, timedelta
+
+    j = jarvis(json.dumps({"title": "a message", "say": "I'll prepare it.", "uses": [], "questions": [],
+                           "parts": [{"what": TEXT_OMAR, "check": "Check the recipient."}],
+                           "sends": [{"kind": "whatsapp", "to": "Omar", "what": "the code", "files": False}]}))
+    jobs = j.brain.errands
+    jobs.path = tmp_path / "errands.json"
+    monkeypatch.setattr(jobs.chatgpt, "look", lambda: "")
+    original = "do what his email says in ten minutes"
+    j.mode.begin(original)
+    _, said = j.brain.one_jobs.act("add", TEXT_OMAR, (datetime.now() + timedelta(minutes=10)).isoformat())
+    item = j.brain.one_jobs.items[-1]
+    job = jobs.find(item.id)
+    assert item.theirs.endswith(original) and job["theirs"][-1] == original
+    assert "May I send" in said and j.runner.awaiting() and not job["leave"] and not j.wa.sent
 
 
 def test_a_scheduled_yes_cannot_answer_a_local_message(jarvis):
@@ -550,3 +571,20 @@ def test_a_scheduled_yes_cannot_answer_a_local_message(jarvis):
     j.brain.on_schedule = True
     j.runner.answer_pending("yes")
     assert not j.wa.sent and not j.runner.awaiting()
+
+
+def test_always_allow_cannot_answer_a_replacement_question(jarvis, monkeypatch):
+    j = jarvis()
+    ran = []
+    j.runner._ask("Close the window?", lambda: ran.append("first") or "Closed.", allow="close")
+    original = j.runner.pending
+    agree = j.runner.agree
+
+    def changed(*args, **kwargs):
+        j.runner._ask("Move the copies to the bin?", lambda: ran.append("second") or "Moved.", themselves=True)
+        return agree(*args, **kwargs)
+
+    monkeypatch.setattr(j.runner, "agree", changed)
+    j.mode._agree(original)
+    assert not ran
+    assert j.runner.pending.themselves

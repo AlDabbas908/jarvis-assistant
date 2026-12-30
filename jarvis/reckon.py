@@ -7,6 +7,7 @@ import random
 import re
 from datetime import date, datetime, timedelta
 
+from . import clock
 from .request_words import after_preface
 from .reminders import _CLOCK, _ONES, _TENS, _WEEKDAYS, read_clock, say_length
 
@@ -182,25 +183,12 @@ def _sum(t: str) -> str | None:
     return f"{_say(a + b if op in ('plus', 'add') else a - b if op in ('minus', 'take away') else a * b)}."
 
 
-def _next(today: date, day: int, month: int | None) -> date | None:
-    """The next time that date comes round, today included."""
-    for i in range(14 if month is None else 9):
-        y, mo = (today.year + (today.month - 1 + i) // 12, (today.month - 1 + i) % 12 + 1) if month is None else (today.year + i, month)
-        try:
-            d = date(y, mo, day)
-        except ValueError:
-            continue
-        if d >= today:
-            return d
-    return None
-
-
 def _named(said: str, today: date, weekend: int) -> date | None:
     said = said.removeprefix("the ")
     if said == "weekend":
         return today + timedelta(days=(weekend - today.weekday()) % 7)
     month, day = (12, 24 if "eve" in said else 25) if "christmas" in said else (12, 31) if said.endswith("eve") else (1, 1)
-    return _next(today, day, month)
+    return clock.next_date(today, day, month)
 
 
 def _date_in(m: re.Match, today: date, weekend: int = 4) -> date | None:
@@ -210,7 +198,7 @@ def _date_in(m: re.Match, today: date, weekend: int = 4) -> date | None:
     if g.get("w"):
         return today + timedelta(days=(_WEEKDAYS.index(g["w"]) - today.weekday()) % 7 or 7)
     day, month = g.get("d") or g.get("d2"), g.get("m") or g.get("m2")
-    return _next(today, int(day), _MONTHS.index(month) + 1 if month else None) if day else None
+    return clock.next_date(today, int(day), _MONTHS.index(month) + 1 if month else None) if day else None
 
 
 def _full(d: date) -> str:
@@ -226,7 +214,7 @@ def by_chance(text: str) -> bool:
 
 def answer(text: str, user: str = "sir", now: datetime | None = None, weekend: int = 4) -> str | None:
     """weekend: the day it starts, 0 being Monday."""
-    now = now or datetime.now()
+    now = now or clock.now()
     today, t = now.date(), _tidy(text)
     if not t or len(t.split()) > 14:
         return None
@@ -241,17 +229,17 @@ def answer(text: str, user: str = "sir", now: datetime | None = None, weekend: i
     if m:
         if m["next"] == "next ":
             return None  # which one is "next Friday"?
-        d = today + timedelta(days=1) if m["tom"] or m["tom2"] else today - timedelta(days=1) if m["yes"] or m["yes2"] else _date_in(m, today)
+        d = clock.tomorrow(now) if m["tom"] or m["tom2"] else today - timedelta(days=1) if m["yes"] or m["yes2"] else _date_in(m, today)
         return f"{_full(d)}."
     m = _LONG_TO.fullmatch(t)
     if m and (not m["c"].isdigit() or "days" not in t):
         hour, minute, exact = read_clock(m["c"])
         if hour > 23 or minute > 59:
             return None
-        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        while at <= now:
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+        while clock.local(at).timestamp() <= now.timestamp():
             at += timedelta(days=1) if exact else timedelta(hours=12)
-        return f"{say_length(at - now).capitalize()}, {user}."
+        return f"{say_length(clock.elapsed(clock.local(at), now)).capitalize()}, {user}."
     m = _DAYS_TO.fullmatch(t)
     if m:
         d = _date_in(m, today, weekend)

@@ -897,10 +897,9 @@ Unused fields are "", 0 or false. Reply with JSON only."""
 
 
 def _parse(reply: str) -> dict:
-    m = re.search(r"\{.*\}", reply or "", re.DOTALL)
-    d = json.loads(m[0]) if m else {}
-    if d.get("sees") not in STEP["properties"]["sees"]["enum"]:
-        raise ValueError("no answer that makes sense")
+    from .model_answers import read
+
+    d = read(reply, STEP)
     return {"sees": d["sees"], "what": str(d.get("what") or "").strip()[:200], "covered": d.get("covered") is True, "do": d.get("do") if d.get("do") in ("press", "type") else "none",
             "x": int(d.get("x") or 0), "y": int(d.get("y") or 0), "label": str(d.get("label") or "").strip()[:80], "text": str(d.get("text") or "")}
 

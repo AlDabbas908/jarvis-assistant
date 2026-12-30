@@ -323,6 +323,7 @@ class DoublePhotos:
 
         hands = self.brain.actions
         hands._ask(question, confirmed, themselves=True)
+        hands.bind_message()
         hands.pending.adjust = adjust
         return question
 

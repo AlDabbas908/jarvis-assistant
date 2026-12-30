@@ -37,6 +37,18 @@ def _tell(noticed, event: str, data: dict):
         print(f"[faults] {e.__class__.__name__}: {e}")
 
 
+def _private(log, event, data):
+    """At the mic this runs before dispatch. Never pass a private traceback to the fault learner."""
+    from .off_record import command, private
+
+    record = getattr(log, "record", None)
+    if record and event == "heard" and command(str(data.get("text") or "")):
+        return True
+    return private() or (record and record.on and event in ("heard", "command", "exchange", "transcribe", "crash",
+                                                           "phone", "guard", "always_allow")
+                         and data.get("source") != "schedule")
+
+
 class NullLog:
     """Stands in when debug logging is off."""
     enabled = False
@@ -44,6 +56,8 @@ class NullLog:
     noticed = staticmethod(lambda event, data: None)  # told of everything that is written, for faults.py
 
     def write(self, event: str, **data):
+        if _private(self, event, data):
+            return
         _tell(self.noticed, event, data)
 
     def error(self, event: str, exc: BaseException, **data):
@@ -52,7 +66,7 @@ class NullLog:
     def _files(self) -> list:
         return []
 
-    def scrub(self, concerns) -> int:
+    def scrub(self, concerns, *, details=False) -> int:
         return 0
 
 
@@ -76,10 +90,15 @@ class ConversationLog:
     # ---------- writing ----------
     def write(self, event: str, **data):
         """Append one event. Never raises: a full disk mustn't stop Jarvis talking."""
-        _tell(self.noticed, event, data)
+        if _private(self, event, data):
+            if event not in ("guard", "phone", "always_allow", "crash"):
+                return
+            data = {"private": True}
+        else:
+            _tell(self.noticed, event, data)
         if not self.enabled:
             return
-        record = {"ts": datetime.now().isoformat(timespec="milliseconds"), "session": self.session,
+        record = {"ts": datetime.now().isoformat(timespec="microseconds"), "session": self.session,
                   "event": event, **_clean({k: v for k, v in data.items() if v is not None})}
         line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
         with self._lock:
@@ -130,7 +149,7 @@ class ConversationLog:
                     pass
         return sorted(found)
 
-    def scrub(self, concerns) -> int:
+    def scrub(self, concerns, *, details=False) -> int:
         """Take the words out of every entry for which concerns(entry) is true. What kind of request it was, and how long it took, stay.
         How many there were."""
         gone = 0
@@ -143,8 +162,8 @@ class ConversationLog:
                             e = json.loads(line)
                         except ValueError:
                             continue
-                        if isinstance(e, dict) and _worded(e) and concerns(e):
-                            lines[i] = json.dumps({k: v for k, v in e.items() if k in _KEPT and not isinstance(v, (dict, list))} | {"text": FORGOTTEN}, ensure_ascii=False)
+                        if isinstance(e, dict) and (details or _worded(e)) and concerns(e):
+                            lines[i] = json.dumps({k: v for k, v in e.items() if k in ({"ts", "session", "event"} if details else _KEPT) and not isinstance(v, (dict, list))} | {"text": FORGOTTEN}, ensure_ascii=False)
                             changed += 1
                     if changed:
                         new = path.with_name(path.name + ".new")
@@ -152,6 +171,8 @@ class ConversationLog:
                         new.replace(path)
                         gone += changed
                 except OSError as e:
+                    if details:
+                        raise
                     print(f"({path.name} couldn't be changed: {e})")
         return gone
 

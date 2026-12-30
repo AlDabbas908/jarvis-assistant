@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from http.client import HTTPException, HTTPSConnection
 
+from .. import slow_internet
 from ..actions.pc import ActionError
 from . import osa
 
@@ -29,16 +30,21 @@ def cover(track) -> bytes:
         # Neither an arbitrary address supplied by another app nor a redirect. No search, title or account.
         match = re.fullmatch(r"https://i\.scdn\.co(/image/[a-fA-F0-9]{40})", art)
         if match:
-            client = HTTPSConnection("i.scdn.co", timeout=3)
-            try:
-                client.request("GET", match[1])
-                reply = client.getresponse()
-                if reply.status == 200:
-                    picture = reply.read(LIMIT)
-                    if len(picture) < LIMIT and picture.startswith((b"\xff\xd8", b"\x89PNG")):
-                        return picture
-            finally:
-                client.close()
+            return slow_internet.lookup(lambda: _picture(match[1]), 3)
     except (ActionError, ValueError, HTTPException, OSError):
         pass  # the player can be closed between getting the name and asking for the cover
     return b""
+
+
+def _picture(path):
+    client = HTTPSConnection("i.scdn.co", timeout=3)
+    try:
+        client.request("GET", path)
+        reply = client.getresponse()
+        if reply.status == 200:
+            picture = slow_internet.body(reply, LIMIT)
+            if len(picture) < LIMIT and picture.startswith((b"\xff\xd8", b"\x89PNG")):
+                return picture
+        return b""
+    finally:
+        client.close()

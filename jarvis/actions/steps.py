@@ -126,7 +126,7 @@ def found(done: list, missed: list) -> str:
         else:
             said = framed(cut(hidden(said) if a.tool == "own_job" else said, MOST_FOUND))
         lines.append(f"- {describe(a)}: {said}")
-    lines += [f"- {describe(m.a)}: NOT DONE. {m.why}".rstrip() for m in missed if m.a is not None]
+    lines += [f"- {describe(m.a)}: NOT DONE. {hidden(m.why)}".rstrip() for m in missed if m.a is not None]
     return "\n".join(lines)
 
 
@@ -160,7 +160,7 @@ def _why(m: Missed) -> str:
     """The reason, with the step in front if the reason alone doesn't say which it was."""
     said = m.why.lower()
     about = [w for w in re.findall(r"\w{3,}", f"{m.a.target} {m.a.to} {m.a.subject}".lower())]
-    return m.why if any(w in said for w in about) else f"I couldn't {label(m.a)}. {m.why}"
+    return m.why if not said.startswith("i don't know why") and any(w in said for w in about) else f"I couldn't {label(m.a)}. {m.why}"
 
 
 def tell(plan, done: bool, alone: bool) -> str:

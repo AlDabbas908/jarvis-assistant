@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .request_words import after_preface
 from . import cut_off, later, phone_outbox
 from .actions.pc import ActionError, NotSent
 from .actions.yes_no import confirm_reply
@@ -28,7 +29,7 @@ from .secrets_out import without_secrets
 
 HOUR = 3600
 _BACK = r"(?:(?:when|once|as soon as) (?:the )?(?:internet|connection|wi ?fi)(?: is|'s| comes) back|when (?:we're|you're|we are|you are) (?:back )?online)"
-_KEEP = re.compile(rf"(?:please )?(?:do|keep|save|try|ask|send) (?:it|that|that one)(?: again)? {_BACK}(?: please)?")
+_KEEP = re.compile(rf"(?:please )?(?:do|keep|save|try|ask|send) (?:it|that|that one)(?: again)? (?:for )?{_BACK}(?: please)?")
 _LIST = re.compile(r"(?:what (?:are you (?:keeping|saving)|have you (?:kept|saved)) for (?:when the internet is back|later)|what(?:'s| is) waiting for (?:the )?internet|list (?:my )?offline requests)")
 _WORKS = re.compile(r"what (?:still works|works (?:offline|without (?:the )?internet)|can you (?:still do|do offline|do without (?:the )?internet))(?: on this computer| here| offline)?")
 _FORGET = re.compile(r"forget (?:that one|that|the (first|second|third|last) one|(?:number )?(\d+))")
@@ -228,7 +229,7 @@ class OfflineLater:
         return self.keep(Request(uuid.uuid4().hex, words, self.now(), message))
 
     def handle(self, text):
-        t = normalize(text)
+        t = normalize(after_preface(text))
         if _WORKS.fullmatch(t):
             return self.works()
         if (_KEEP.fullmatch(t) or _LIST.fullmatch(t) or self._recent and _FORGET.fullmatch(t)) and not self.brain.at_unlocked_computer():

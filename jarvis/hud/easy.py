@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import threading
 
+from ..request_words import after_preface
 from ..config import save_settings
 
 CHOICES = {"captions": (False, True), "text_size": (100, 125, 150, 200), "contrast": ("auto", "normal", "more"),
@@ -85,6 +86,8 @@ class Easy:
     def command(self, t: str) -> str | None:
         """What to say, if `t` (normalize()d) is about one of these. None if it isn't."""
         t = re.sub(r"(?: (?:please|now|for me|jarvis|again))+$", "", re.sub(r"^(?:(?:please|can you|could you|would you) )+", "", t))
+        t = after_preface(t)
+        t = re.sub(rf"^({_YOURS}) make (?:it|them) ", r"\1 ", t)
         if m := SIZED.fullmatch(t):
             size = min(SIZES, key=lambda s: abs(s - int(m[1])))
             return self._done(f"My text is at {size} percent.", text_size=size)

@@ -22,6 +22,7 @@ import urllib.parse
 from contextlib import suppress
 from dataclasses import dataclass, field
 
+from . import failures
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .ask_video import aloud
@@ -335,7 +336,8 @@ class WatchTogether:
             r.msg = self.talk.friends.send(friend, KIND, {"do": "offer", "id": r.id, "tube": r.tube, "title": r.title, "at": round(r.at, 1), "asked": round(self.wall())})
         except (NotSent, OSError) as e:
             self._end(r, "")
-            raise ActionError(f"{str(e).rstrip('.') if isinstance(e, NotSent) else 'That did not work'}, {self.user}, so nobody was asked.") from e
+            why = str(e) if isinstance(e, NotSent) else failures.caught(e, "message")
+            raise ActionError(f"Nobody was asked, {self.user}. {why}") from e
         self.known.add(friend["id"])
         self.talk._did(f"asked {friend['name']} to watch a video together")
         return f"Asked, {self.user}. It starts once {friend['name']} is there, {'on my screen' if r.tube else 'where you have it open'}. Say, stop watching together, to take it back."

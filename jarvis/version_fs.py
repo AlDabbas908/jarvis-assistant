@@ -108,18 +108,10 @@ def present(path, *, retry=False):
 
 def closed(path, *, absent=False):
     """Office can have a document open without holding a handle to it."""
-    locks = {"~$" + path.name, ".~lock." + path.name + "#"}
-    if path.suffix.lower() in {".doc", ".docx", ".docm", ".rtf"}:
-        locks.update("~$" + path.name[i:] for i in (1, 2))
+    from .file_io import check_lock
+
     try:
-        for name in locks:
-            if len(name.encode("utf-16-le")) > 510:
-                continue
-            try:
-                path.with_name(name).lstat()
-            except FileNotFoundError:
-                continue
-            raise Unsafe("Close the file first, then ask me again.")
+        check_lock(path)
         if not absent:
             fs.available(path)
     except OSError:

@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
+from . import file_io
 from .conversation import shown
 from .file_work import CantDo, publish
 from .files import TYPES, words_in
@@ -43,9 +43,14 @@ def source(files, target, kinds):
     if len(paths) != 1:
         raise CantDo(PICK)
     path = Path(os.path.abspath(paths[0]))
-    if path.suffix.lower() not in kinds or path.is_symlink() or not path.is_file():
+    if path.suffix.lower() not in kinds or path.is_symlink():
         raise CantDo(PICK)
-    return path
+    try:
+        if not file_io.ready(path).is_file():
+            raise CantDo(PICK)
+        return path
+    except OSError as e:
+        raise CantDo(file_io.message(e)) from e
 
 
 @contextmanager
@@ -53,9 +58,7 @@ def output(folder, name, *, save=None):
     """A complete file or nothing. The caller checks for stop and source changes before leaving the block."""
     folder.mkdir(parents=True, exist_ok=True)
     dst = _free(folder, name)
-    with tempfile.NamedTemporaryFile(dir=folder, suffix=dst.suffix, delete_on_close=False) as f:
-        f.close()
-        part = Path(f.name)
+    with file_io.temporary(dst) as part:
         yield part, dst
         (save or publish)(part, dst)
 

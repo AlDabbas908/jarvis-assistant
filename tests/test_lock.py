@@ -231,7 +231,7 @@ def job(title, detail="Looking · Step 2 of 5", state="running", kind="errand", 
 
 
 def busy(hud, *jobs):
-    hud.stage.helpers = NS(visible=True, snapshot=lambda: list(jobs))
+    hud.stage.helpers = NS(visible=True, snapshot=lambda: list(jobs), company=lambda: [{"kind": "hands", "title": "Omar"}])  # that one is only on his own display
     hud.lock._work_at = 0
     return hud.lock.scene()
 

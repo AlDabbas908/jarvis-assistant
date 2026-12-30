@@ -404,3 +404,16 @@ def test_bin_failure_keeps_every_original(photos, tmp_path, monkeypatch):
     monkeypatch.setattr(moves.bin, "recycle", unavailable)
     result = run(tmp_path, plan)
     assert len(result.left) == 2 and not result.done and len(list(photos.iterdir())) == 3
+
+
+def test_queued_yes_cannot_bin_photos_from_a_new_review(photos, tmp_path, monkeypatch):
+    from together import queued_answer
+
+    review(photos, tmp_path)
+    b = desk(tmp_path)
+    trash = pretend_bin(tmp_path, monkeypatch)
+    complete(b)
+    early = queued_answer(b)
+    assert "2 photos" in b.instant(ALL).text
+    early()
+    assert not list(trash.iterdir()) and len(list(photos.iterdir())) == 3

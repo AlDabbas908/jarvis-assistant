@@ -74,6 +74,7 @@ class Job:
     text: str = ""      # what it is about
     window: int = 0
     title: str = ""
+    field_stamp: int | None = None
 
 
 def parse(said: str) -> Job | None:
@@ -97,7 +98,7 @@ class Selection:
         self._last: Job | None = None   # the text follow-ups are about
         self._last_at = 0.0
         self.placed = False  # whether the last change went into the document
-        self._changed: tuple | None = None  # (window, title, when) of the last change put in place
+        self._changed: tuple | None = None  # (window, title, when, field stamp) of the last change
         self.read_long = lambda text, title: None  # reads a long text aloud (aloud.py): what to say, or None to just say the text
         self._lock = threading.Lock()
 
@@ -134,6 +135,12 @@ class Selection:
                 job.text = self.desk.copied()
             elif not off_limits(program):
                 job.text = self.desk.selected()
+                if job.kind == "change" and hasattr(self.desk, "keyboard_field"):
+                    from .keyboard_field import focused
+
+                    field = focused(self.desk)
+                    if field.selected == job.text and field.front == (job.window, job.title, program):
+                        job.field_stamp = field.stamp
         except (ActionError, OSError) as e:
             print(f"(couldn't read the highlighted text: {e})")
         if not job.text.strip():
@@ -219,7 +226,7 @@ class Selection:
             self._last, self._last_at = Job("ask", job.copied, False, text=new, title=job.title), self.clock()
         self.placed = placed
         if placed:
-            self._changed = (job.window, job.title, self.clock())
+            self._changed = (job.window, job.title, self.clock(), job.field_stamp)
             return f"Done, {self.user}. Say \"undo that\" if you preferred the original.", new
         where = "it's on your clipboard to paste" if waiting else "you'll have to take it from my display"
         return f"It's ready, {self.user}. I couldn't put it in place, so {where}.", new
@@ -227,7 +234,9 @@ class Selection:
     def _leave(self, new: str) -> bool:
         """On the clipboard instead, for the user to paste."""
         try:
-            self.desk.put_on_clipboard(new)
+            from .copied import changing
+            with changing(self.desk):
+                self.desk.put_on_clipboard(new)
             return True
         except (ActionError, OSError) as e:
             print(f"(couldn't use the clipboard: {e})")
@@ -236,8 +245,28 @@ class Selection:
     def _replace(self, job: Job, new: str) -> bool:
         """Paste over the highlighted text. False if it isn't highlighted any more, or can't be edited."""
         try:
-            if self.desk.front()[0] != job.window or self.desk.selected() != job.text:
+            target = job.window, job.title
+            if self.desk.front()[:2] != target or self.desk.selected() != job.text or self.desk.front()[:2] != target:
                 return False
+            if hasattr(self.desk, "keyboard_field"):
+                from .keyboard_field import CHANGED, focused
+
+                if job.field_stamp is None:
+                    return False
+                box = focused(self.desk)
+                if box.stamp != job.field_stamp:
+                    return False
+
+                def check():
+                    if self.desk.copied() != new or focused(self.desk).stamp != job.field_stamp:
+                        raise ActionError(CHANGED)
+
+                self.desk.paste(new, check=check)
+                after = focused(self.desk)
+                if not after.same_box(box) or after.value != box.before + new + box.after:
+                    return False
+                job.title, job.field_stamp = after.front[1], after.stamp
+                return True
             self.desk.paste(new)
             # A page that can't be edited ignores the paste, and the old text is still highlighted.
             return self.desk.front()[0] == job.window and self.desk.selected() != job.text
@@ -252,9 +281,17 @@ class Selection:
 
         if not _UNDO.fullmatch(normalize(said)):
             return None
-        window, title, _ = self._changed
-        if self.desk.front()[0] != window:
+        window, title, _, stamp = self._changed
+        if self.desk.front()[:2] != (window, title):
             return f"Click back into {title or 'that window'} first, {self.user}, then say it again."
+        if stamp is not None:
+            from .keyboard_field import CHANGED, focused
+
+            try:
+                if focused(self.desk).stamp != stamp:
+                    return CHANGED
+            except (ActionError, OSError):
+                return CHANGED
         self._changed = None
         self.desk.undo()
         return f"Back as it was, {self.user}."

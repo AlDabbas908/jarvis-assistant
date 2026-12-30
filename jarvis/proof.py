@@ -91,7 +91,7 @@ def errand(job, body, deeds):
                 r.update(state="Unchecked", reason="A file is missing or empty.")
             r["proof"] = " · ".join(filter(None, [r["proof"], *(f["proof"] for f in files)]))
     for s in job["sent"]:
-        why = {"waiting": "Waiting for a connection.", "failed": "Sending failed."}.get(s["got"], "No receipt. Check before resending.")
+        why = {"waiting": "Waiting for a connection.", "failed": "Sending failed. Check the chat before resending."}.get(s["got"], "No receipt. Check before resending.")
         rows.append(row(f"{s['kind'].capitalize()} to {s['name']}", "Checked", "Sent", s["at"]) if s["got"] == "sent"
                     else row(f"{s['kind'].capitalize()} to {s['name']}", "Unchecked", why))
     for t in job["tray"]:

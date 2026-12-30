@@ -10,7 +10,8 @@ import io
 import re
 from pathlib import Path
 
-from .common import BODY, HEAD, Look, clean, lines, look, number, plain, right_to_left, width
+from .. import file_io
+from .common import BODY, HEAD, Look, clean, lines, look, number, plain, right_to_left, starts_rtl, width
 
 WIDE, HIGH = 13.333, 7.5          # inches
 LEFT, RIGHT = 0.8, 12.533
@@ -269,15 +270,22 @@ class _Deck:
         from ..hud.blocks import runs
 
         p.space_before, p.line_spacing = Pt(before), 1.0
-        p.alignment = {"middle": PP_ALIGN.CENTER, "end": PP_ALIGN.LEFT if self.rtl else PP_ALIGN.RIGHT}.get(align, PP_ALIGN.RIGHT if self.rtl else PP_ALIGN.LEFT)
-        if self.rtl:
-            p._p.get_or_add_pPr().set("rtl", "1")
+        rtl = starts_rtl(str(words), self.rtl)
+        p.alignment = {"middle": PP_ALIGN.CENTER, "end": PP_ALIGN.LEFT if self.rtl else PP_ALIGN.RIGHT}.get(align, PP_ALIGN.RIGHT if rtl else PP_ALIGN.LEFT)
+        if rtl or self.rtl:
+            p._p.get_or_add_pPr().set("rtl", str(int(rtl)))
         for piece, how in runs(clean(re.sub(r"\s+", " ", str(words)))):
             if not piece:
                 continue
             r = p.add_run()
             r.text = piece
             r.font.size, r.font.name = Pt(size), font
+            if re.search(r"[\u0600-\u06ff]", piece):
+                from pptx.oxml.xmlchemy import OxmlElement
+
+                cs = OxmlElement("a:cs")
+                cs.set("typeface", "Arial")
+                r._r.get_or_add_rPr().append(cs)
             r.font.bold, r.font.italic = bool(bold or how == "b"), True if how == "i" else None
             if colour:
                 r.font.color.rgb = RGBColor.from_string(colour)
@@ -300,7 +308,13 @@ class _Deck:
             w = min(room, 10.6)
             self._text(s, LEFT, 6.98, w, 0.3, [(plain(source), 10.5, self.c.grey, False, BODY, 0)], anchor="middle")
         if notes.strip():
-            s.notes_slide.notes_text_frame.text = clean(notes).strip()
+            frame = s.notes_slide.notes_text_frame
+            frame.text = clean(notes).strip()
+            for p in frame.paragraphs:
+                if starts_rtl(p.text):
+                    props = p._p.get_or_add_pPr()
+                    props.set("rtl", "1")
+                    props.set("algn", "r")
         return s
 
     def _page_number(self, s):
@@ -449,7 +463,7 @@ class _Deck:
             t = shape.table
             pr = t._tbl.tblPr
             pr.set("bandRow", "0")
-            if self.rtl:
+            if self.rtl or right_to_left(" ".join(head)):
                 pr.set("rtl", "1")
             style = pr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}tableStyleId")
             style.text = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"  # no style of its own
@@ -667,7 +681,7 @@ def check(d: dict) -> dict | None:
         series = []
         for x in g.get("series") or []:
             values = [number(v) for v in x.get("values") or []]
-            values = [v * 100 if v is not None and str(said).rstrip().endswith("%") else v for v, said in zip(values, x.get("values") or [])]
+            values = [v * 100 if v is not None and str(said).rstrip().endswith(("%", "٪")) else v for v, said in zip(values, x.get("values") or [])]
             if len(values) == len(names) and all(v is not None for v in values):
                 series.append({"name": plain(x.get("name")), "values": values})
         if len(names) < 2 or not series:
@@ -715,5 +729,6 @@ def build(made: dict, to: Path, *, colours: str = "", pictures: dict | None = No
         deck.sources([s for s in sources if s.get("title")])
     about = deck.p.core_properties
     about.title, about.author, about.last_modified_by = clean(made["title"])[:250], "", ""
-    deck.p.save(str(to))
+    with file_io.staged(to, replace=True) as part:
+        deck.p.save(str(part))
     return {"slides": len(deck.p.slides)}

@@ -23,6 +23,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from . import known_as
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain
@@ -30,7 +31,7 @@ from .alerts import _NO_MESSAGE, _and, _each
 from .chats import LONGEST, _dot, _quote
 from .conversation import whole
 from .later import read_when, say
-from .messages import _fold, _or, named, pick
+from .messages import _fold, _or, pick, same_contact
 from .own_chrome import ChromeError
 from .reminders import _SPAN, span
 from .whatsapp import NotThere
@@ -176,8 +177,8 @@ class BusyReplies:
             busy = d.get("busy")
             busy = {"kind": busy["kind"] if busy["kind"] in DOING else "busy", "until": datetime.fromisoformat(busy["until"]).isoformat(), "said": bool(busy["said"])} if busy else None
             self.sent, self.untold, self.people, self.busy, self.name, self.plain = sent, untold, people, busy, str(d.get("name", "")), bool(d.get("plain", True))
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:  # nobody is answered then: he can't tell who was allowed, or answered already
-            print(f"(busy replies: off, as the file couldn't be read: {e.__class__.__name__})")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True)
 
     def _save(self):
         """Raises OSError if it can't: nothing is sent then, as it could be sent twice."""
@@ -472,7 +473,7 @@ class BusyReplies:
         with self._lock:
             if not self.people:
                 return "I don't answer anyone for you."
-            gone = [p for p in self.people if not who or any(named(p["name"], w) for w in _each(who))]
+            gone = [p for p in self.people if not who or any(same_contact(p["name"], w) for w in _each(who))]
             if not gone:
                 return f"I don't answer {who} for you. It's only {_and([p['name'] for p in self.people])}." if sure else None
             self.people = [p for p in self.people if p not in gone]
@@ -585,8 +586,8 @@ class BusyReplies:
         return "ask", self._offer(rows, when)
 
     def _find(self, who: str) -> list[dict]:
-        queries = self.chats._queries(who)
-        _, found, _ = self.chats.whatsapp.look(queries, named)
+        queries = self.chats._queries(who, strict=True)
+        _, found, _ = self.chats.whatsapp.look(queries, same_contact)
         found = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or found
         people = [r for r in found if not r["group"]]
         if not people:

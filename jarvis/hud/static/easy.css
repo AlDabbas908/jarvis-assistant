@@ -3,7 +3,7 @@
 
 /* what he says, as he says it: a row of its own above the request box, so that it covers nothing and nothing moves when it fills */
 .captioned body:has(#said:not([hidden])) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
-#said { position: relative; z-index: 62; display: grid; place-items: center; min-height: 3.3em; margin: 0; padding: 8px var(--gap) 0; font-size: clamp(22px, 1.65vw, 34px); line-height: 1.35; text-align: center; pointer-events: none; }
+#said { position: relative; z-index: 62; display: grid; place-items: center; min-height: min(3.3em, 26vh); max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; align-items: safe center; margin: 0; padding: 8px var(--gap) 0; font-size: clamp(22px, 1.65vw, 34px); line-height: 1.35; text-align: center; scrollbar-width: thin; }
 #said > span { max-width: 46em; padding: .28em .8em; border-radius: 4px; background: rgba(3, 5, 10, .92); text-wrap: balance; unicode-bidi: plaintext; }
 #said:not(:has(#said-text:not(:empty))) > span { visibility: hidden; }
 #said-who { color: var(--theme); font-weight: 600; } #said-who:not(:empty)::after { content: ": "; }
@@ -45,11 +45,11 @@
 :is([data-text="150"], [data-text="200"]) .state { margin-top: clamp(30px, 6vh, 66px); } :is([data-text="150"], [data-text="200"]) .showing .state { margin-top: clamp(24px, 4.5vh, 50px); }
 :is([data-text="150"], [data-text="200"]) .self .caption { min-height: 0; } :is([data-text="150"], [data-text="200"]) .answer { max-height: 5.6em; }
 :is([data-text="150"], [data-text="200"]) .setting:not([data-kind="switch"]) { grid-template-columns: minmax(0, 1fr); justify-items: start; } :is([data-text="150"], [data-text="200"]) .pick { flex-wrap: wrap; } :is([data-text="150"], [data-text="200"]) .setting :is(select, input:not([type="range"]), .slide) { width: min(100%, 420px); }
-:is([data-text="150"], [data-text="200"]) .set-nav button { padding: 5px 8px; } [data-text="200"] .set { grid-template-columns: minmax(130px, 230px) minmax(0, 1fr); gap: 20px; }
+:is([data-text="150"], [data-text="200"]) .set-nav button { padding: 5px 8px; }
 @media (max-height: 850px) { [data-text="200"] .core-spot { width: min(60%, 24vh); } :is([data-text="150"], [data-text="200"]) .showing .core-spot { width: min(56%, 17vh); } :is([data-text="150"], [data-text="200"]).captioned .showing .core-spot { width: min(50%, 11vh); }
   :is([data-text="150"], [data-text="200"]) .showing .self .answer { max-height: 4.2em; } :is([data-text="150"], [data-text="200"]) .showing .state { margin-top: 18px; }
   [data-text="150"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .replay, .rewound, .pics, .proj, .preview, .gadget)) { min-height: 0; max-height: 46vh; } [data-text="200"] .stage[data-count] .panel .body:not(:has(.solid-hold, .film, .replay, .rewound, .pics, .proj, .preview, .gadget)) { min-height: 0; max-height: 34vh; }
-  [data-text="200"] #said { min-height: 2.4em; } [data-text="200"] .shelf { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: thin; } [data-text="200"] .shelf button { flex: none; } }
+  [data-text="200"] #said { min-height: min(2.4em, 26vh); } }
 [data-text="200"] .scene.showing.flanked { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 5fr); column-gap: 28px; }
 
 /* stronger contrast: words nearly white, lines that can be seen, nothing faint and nothing see-through behind text */
@@ -74,3 +74,38 @@
   .track i, .span i { forced-color-adjust: none; }
 }
 .typed .confirm span { display: none; }  /* "or say it" */
+
+/* A second row of large controls must leave the answer and the panels usable. */
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .shelf { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .shelf button { flex: none; }
+:is([data-text="150"], [data-text="200"]) .top { column-gap: 12px; }
+:is([data-text="150"], [data-text="200"]) .date { display: none; }
+:is([data-text="150"], [data-text="200"]) .top .mute span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is([data-text="150"], [data-text="200"]) .self .caption:has(p:not(:empty), #again:not([hidden])) { min-height: min(4.5em, 22vh); }
+:is([data-text="150"], [data-text="200"]) .need-top { padding-right: 42px; }
+:is([data-text="150"], [data-text="200"]) .agenda li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+@media (max-width: 1600px), (max-height: 900px) {
+  :is([data-text="125"], [data-text="150"], [data-text="200"]) .foot { flex-wrap: nowrap; gap: 12px; padding-block: 8px; }
+  :is([data-text="125"], [data-text="150"], [data-text="200"]) .foot .ask { flex: 1 0 38%; }
+  :is([data-text="150"], [data-text="200"]) .scene .core-spot { max-width: 20vh; }
+}
+@media (max-width: 900px) {
+  :is([data-text="125"], [data-text="150"], [data-text="200"]) .foot { flex-wrap: wrap; }
+  :is([data-text="125"], [data-text="150"], [data-text="200"]) .shelf { justify-content: start; }
+  [data-text="200"] .scene.showing.flanked { grid-template-columns: minmax(0, 1fr); }
+}
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .centre .foot { position: static; translate: none; width: min(92vw, 620px); margin: 4px auto; }
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .centre :is(#wall-middle, .scene.showing .stage) { margin-bottom: 0; }
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .centre .tile:not(.slim) { flex-shrink: 0; max-height: max(14em, 42vh); }
+:is([data-text="125"], [data-text="150"], [data-text="200"]) .centre .tile[data-tile="day"] { min-height: 22em; }
+:is([data-text="150"], [data-text="200"]) .state p:empty { display: none; }
+:is([data-text="150"], [data-text="200"]) .top .song { position: static; flex: 1 1 160px; min-width: 0; max-width: 360px; padding: 0; background: none; border: none; }
+:is([data-text="150"], [data-text="200"]) .top .cover { width: 46px; height: 46px; }
+:is([data-text="150"], [data-text="200"]) .top .song :is(.song-on, .song-album, .song-time, .wave) { display: none; }
+:is([data-text="150"], [data-text="200"]) .has-song .scene:not(.showing) .today { max-height: calc(100% - var(--fall)); margin-bottom: 0; }
+
+/* A large label orbiting a small light can run into the top edge or his words. */
+@media (max-height: 850px) {
+  :is([data-text="150"], [data-text="200"]) .using { left: 50% !important; top: 100% !important; transform: translateX(-50%); }
+  :is([data-text="150"], [data-text="200"]) #core-spot:has(.using:not(:empty)) + .state { margin-top: 1.5em !important; }
+}

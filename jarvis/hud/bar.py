@@ -76,6 +76,8 @@ class Bar:
 
     def blocked(self, check_screen=True):
         h, b = self.hud, self.hud.brain
+        if getattr(getattr(b, "guest", None), "on", False):
+            return "Guest mode"
         if getattr(getattr(b, "guard", None), "guarding", False):
             return "Guarding the computer"
         if h.lock.up or check_screen and locked():
@@ -98,8 +100,8 @@ class Bar:
                 coming.append((datetime.fromisoformat(e["start"]), e["title"]))
         reminders = getattr(self.hud.brain, "reminders", None)
         for r in reminders.coming() if reminders else ():
-            coming.append((datetime.fromisoformat(r.due), r.what or r.kind))
-        self._next = next((f"{at:%H:%M}  {unkept(line(title))}" for at, title in sorted(coming, key=lambda pair: pair[0])
+            coming.append((r.at, r.what or r.kind))
+        self._next = next((f"{at:%H:%M}  {unkept(line(title))}" for at, title in sorted(coming, key=lambda pair: pair[0].timestamp())
                            if at.date() == now.date() and at.timestamp() >= now.timestamp()), "")
         self._needs = len(self.hud.needs()["items"])
         self._today = time.monotonic() + 15

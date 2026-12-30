@@ -51,20 +51,22 @@ def _file(b, name, here):
         return [(source.name, source.text)], ""
 
 
-def _page(page):
+def open_page(page, *, whole=False):
+    """Visible words from the same open page, a problem, and whether the reader stopped early."""
     url = bare(page._fresh_address()) if page else ""
     if not url:
-        return [], "Open the web page in front of you first."
+        return [], "Open the web page in front of you first.", False
     if not allowed(url.partition("?")[0]):
-        return [], "I leave private pages alone."
+        return [], "I leave private pages alone.", False
     got = page.read()
     if not got or bare(page._fresh_address()) != url:
-        return [], "I couldn't read the same page all the way through. Keep it open and try again."
-    title, lines, _ = got
+        return [], "I couldn't read the same page all the way through. Keep it open and try again.", False
+    title, lines, cut = got
     # A signed-in page can carry private details in its query string.
     site = urlsplit(url).hostname or ""
     name = " · ".join(s for s in (title, site) if s) or "Open page"
-    return [(name, "\n".join(x.text for x in lines if x.shown))], ""
+    words = "\n".join(x.text + (x.rest if whole else "") for x in lines if x.shown)
+    return [(name, words)], "", cut
 
 
 def _link(b, url):
@@ -100,7 +102,7 @@ def material(b, src):
                 return [(f"Highlighted text · {title or program}", desk.selected())], ""
         return [], "Highlight the text in a document on this computer first."
     if _PAGE.fullmatch(src):
-        return _page(b.ask_page) if here else ([], "Ask me at the computer with the page open.")
+        return open_page(b.ask_page)[:2] if here else ([], "Ask me at the computer with the page open.")
     if re.fullmatch(r"https?://[^\s<>]+", src, re.I):
         return _link(b, src)
     file = _FILE.fullmatch(src)

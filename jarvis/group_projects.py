@@ -20,6 +20,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from .conversation import unkept_lists
 from . import corrections
 from .actions.pc import ActionError
@@ -227,12 +228,8 @@ class GroupProjects:
             self.take_in(json.loads(file.read_text(encoding="utf-8")).get("kept") or {} if file else {}, save=False)
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, AttributeError) as e:
-            print(f"(group projects: {file.name} couldn't be read: {e})")
-            try:  # the user's own, so it is put aside, not written over
-                file.replace(file.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError, OverflowError):
+            unreadable.keep(file, move=True, ending=".unreadable")
 
     # ---------- what is kept ----------
     def shareable(self) -> dict[str, dict]:

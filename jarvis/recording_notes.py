@@ -6,12 +6,14 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from . import media_transcript as media
 from . import reminders, working_on
 from .actions.pc import ActionError
 from .my_notes import documents
 from .background import Background
 from .codex_backend import CodexError
+from .model_answers import OddAnswer
 from .conversation import unkept
 from .file_work import CantDo
 from .media_jobs import _same
@@ -318,8 +320,7 @@ class Recordings(Background):
             if self._closing or job not in self.jobs:
                 return
             reason = str(e) if isinstance(e, CantDo) else "I couldn't read that recording or save the result."
-            if getattr(e, "errno", None) == 28:
-                reason = "The disk is full. Free some space and try again."
+            reason = file_io.message(e, reason)
             if isinstance(e, ImportError):
                 reason = "I need PyAV with FFmpeg on this computer to read that file."
             job.pop("rows", None)
@@ -348,8 +349,11 @@ def make_recordings(cfg, services, files, runner, worker=Recordings):
     ask = services.ask_fn({"claude": {"model": "opus", "effort": "medium"}, **section}, worker.NAME)
 
     def writer(prompt, **kw):
-        return ask(prompt, model=section.get("model", "gpt-6.3-astra"), effort="medium", sandbox="read-only",
-                   no_tools=True, personalize=False, **kw)
+        try:
+            return ask(prompt, model=section.get("model", "gpt-6.3-astra"), effort="medium", sandbox="read-only",
+                       no_tools=True, personalize=False, **kw)
+        except OddAnswer:
+            return None  # finish keeps the transcript and reports the notes as incomplete
 
     workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
     return worker(files, runner, writer, path=workspace / f".jarvis_{worker.NAME}.json",

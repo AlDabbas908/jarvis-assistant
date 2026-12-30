@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+from . import failures
 from .actions.apps import obsidian_has
 from .config import Config, Route
 from .files import OPENABLE
@@ -174,7 +175,7 @@ class VaultAnswers:
             self.start(f"obsidian://open?path={quote(str(path), safe='')}" if in_obsidian else str(path))
         except Exception as e:
             self.log["error"] = str(e)
-            return f"I couldn't open {name_of(p)}: {e}"
+            return f"I couldn't open that note. {failures.caught(e)}"
         page = f" It's on {p.place}." if re.match(r"page|slide", p.place) else ""
         return f"Opening {name_of(p)}.{page}"
 

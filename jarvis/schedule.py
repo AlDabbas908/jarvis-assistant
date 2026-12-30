@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
+from . import clock as times
 from .reminders import _CLOCK, _ONES, _SPAN, _TENS, _WEEKDAYS, _number, read_clock, say_length, span
 
 AWAKE = (7, 23)          # something that goes on all day ("every hour") keeps to these hours
@@ -47,6 +48,7 @@ class Rule:
     minutes: int = 0                            # or every so many minutes, through the day
     start: str = ""                             # not before this date
     until: str = ""                             # nor after this one
+    midnight: bool = False                      # "Friday at midnight" belongs to Friday, rings at Saturday 00:00
 
 
 def digits(t: str) -> str:
@@ -133,7 +135,8 @@ def read(said: str, now: datetime, weekend: int = FRIDAY, waking: bool = False) 
     if len(rule.days) < 7 and not rule.every and part == "night" and "00:00" < rule.at[0] and rule.at[-1] < "05:00":
         rule.days = sorted((d + 1) % 7 for d in rule.days)  # "Friday night at 1" is after midnight
     elif ("midnight" in rest or part == "night") and len(rule.days) < 7 and not rule.every:
-        rule.at = [("23:59" if a == "00:00" else a) for a in rule.at]  # "Friday at midnight" is the end of Friday
+        rule.midnight = "00:00" in rule.at
+        rule.at = sorted(("23:59" if a == "00:00" else a) for a in rule.at)  # "Friday at midnight" is the end of Friday
     if rule.every or rule.weeks > 1:
         rule.start = rule.start or now.date().isoformat()
         first = following(Rule(at=rule.at, days=rule.days or list(range(7)), start=rule.start), now)
@@ -154,11 +157,14 @@ def adjust(rule: Rule, said: str, now: datetime, weekend: int = FRIDAY, waking: 
         if not part and len(at) == 1 and not read_clock(m["t"])[2]:  # "make it 7" for one at 8 PM is 7 PM
             hour = int(at[0][:2]) % 12
             at = [f"{hour + (12 if old >= 12 else 0):02d}{at[0][2:]}"]
-        return Rule(**{**vars(rule), "at": at})
+        midnight = "midnight" in m["t"] and len(rule.days) < 7 and not rule.every and not rule.month
+        if midnight:
+            at = sorted("23:59" if a == "00:00" else a for a in at)
+        return Rule(**{**vars(rule), "at": at, "midnight": midnight})
     said = re.sub(rf"^(?={_WD}s?\b)", "every ", said)
     new = read(said, now, weekend, waking)
     if new and rule.at and not new.minutes and not re.search(rf"{_TIME}|{_PART}|nightly", said):
-        new.at = list(rule.at)
+        new.at, new.midnight = list(rule.at), rule.midnight
         if new.weeks > 1 or new.every:
             new = _restarted(new, now)
     return new
@@ -185,12 +191,13 @@ def _on(rule: Rule, day: date) -> bool:
     return day.weekday() in rule.days
 
 
-def following(rule: Rule, after: datetime) -> datetime | None:
-    """The first time after `after`, or None if it is over."""
+def following(rule: Rule, after: datetime, *, ringing: bool = False) -> datetime | None:
+    """The first time after `after`, or None if it is over. Keep the end-of-day
+    label on the day it belongs to, but ring at the end of that last minute."""
     if rule.minutes:
-        due = (after + timedelta(minutes=rule.minutes)).replace(second=0, microsecond=0)
+        due = times.local(times.fixed(after, timedelta(minutes=rule.minutes)))
         if not AWAKE[0] <= due.hour < AWAKE[1]:
-            due = due.replace(hour=AWAKE[0], minute=0) + timedelta(days=due.hour >= AWAKE[1])
+            due = due.replace(hour=AWAKE[0], minute=0, second=0, microsecond=0) + timedelta(days=due.hour >= AWAKE[1])
         if rule.start and due.date().isoformat() < rule.start:
             due = datetime.fromisoformat(rule.start).replace(hour=AWAKE[0])
         return None if rule.until and due.date().isoformat() > rule.until else due
@@ -201,7 +208,11 @@ def following(rule: Rule, after: datetime) -> datetime | None:
         if _on(rule, day):
             for at in rule.at:
                 due = datetime.combine(day, datetime.strptime(at, "%H:%M").time())
-                if due > after:
+                if ringing and rule.midnight and at == "23:59":
+                    due += timedelta(minutes=1)
+                # A missing minute belongs to the first valid time after the gap.
+                # An ambiguous minute belongs to the first occurrence only.
+                if times.local(due).timestamp() > after.timestamp():
                     return due
         day += timedelta(days=1)
     return None

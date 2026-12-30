@@ -105,13 +105,18 @@ class Needs:
             old = (self.now() - timedelta(days=30)).date().isoformat()
             self._gone = {**{k: d for k, d in self._gone.items() if d > old}, key: self.now().date().isoformat()}
             self._last = (-1e9, [])
-            if self.path:
-                try:
-                    self.path.parent.mkdir(parents=True, exist_ok=True)
-                    self.path.write_text(json.dumps(self._gone, ensure_ascii=False), encoding="utf-8")
-                except OSError as e:
-                    print(f"[needs] not saved: {e}")
+            self._save()
+            from .deed_changes import dismissed
+            dismissed(self.brain, key, self._gone[key])
             return True
+
+    def _save(self):
+        if self.path:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(self._gone, ensure_ascii=False), encoding="utf-8")
+            except OSError as e:
+                print(f"[needs] not saved: {e}")
 
     # ---------- waiting for the user's word ----------
     def _waiting(self) -> list[dict]:

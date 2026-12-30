@@ -182,17 +182,24 @@ def _windows_rename(src: Path, dest: Path, expected: Stamp, *, replace_locked=Fa
             raise ctypes.WinError(ctypes.get_last_error())
 
 
-def rename(src: Path, dest: Path, expected: Stamp, source_key, target_key, *, trash=False):
+def rename(src: Path, dest: Path, expected: Stamp, source_key, target_key, *, trash=False, drive_root=False):
     """An exclusive rename, including when someone claims the name after the plan went up."""
     if source_key[0] != expected.device or target_key[0] != expected.device:
         raise OSError("another disk")
-    with guard(src.parent, source_key, trash=trash) as a, guard(dest.parent, target_key) as b:
+    # Only an explicitly requested Windows disk root may have the hidden/system flag at the destination.
+    hidden_root = drive_root and sys.platform == "win32" and dest.is_absolute() and dest.parent == Path(dest.anchor)
+    with guard(src.parent, source_key, trash=trash) as a, guard(dest.parent, target_key, trash=hidden_root) as b:
         if sys.platform == "win32":
             return _windows_rename(src, dest, expected)
         available(src)
         if stamp(src, os.stat(src.name, dir_fd=a, follow_symlinks=False)) != expected:
             raise OSError("file changed")
-        libc = ctypes.CDLL(None, use_errno=True)
-        move, exclusive = (libc.renameatx_np, 4) if sys.platform == "darwin" else (libc.renameat2, 1)
-        if move(a, os.fsencode(src.name), b, os.fsencode(dest.name), exclusive):
-            raise OSError(ctypes.get_errno(), "couldn't rename")
+        exclusive_rename(src.name, dest.name, a, b)
+
+
+def exclusive_rename(src, dest, a, b):
+    """POSIX rename without replacement, including on drives without hard links."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    move, exclusive = (libc.renameatx_np, 4) if sys.platform == "darwin" else (libc.renameat2, 1)
+    if move(a, os.fsencode(src), b, os.fsencode(dest), exclusive):
+        raise OSError(ctypes.get_errno(), "couldn't rename")

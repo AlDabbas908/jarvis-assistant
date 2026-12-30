@@ -8,7 +8,8 @@ from dataclasses import replace
 from .actions.outlook import Outlook, _setup_problem
 from .actions.pc import ActionError, WhichOne
 from .conversation import hidden, unkept
-from .gmail_web import ChooseAccount, Gmail
+from .gmail_web import ChooseAccount, Gmail, UNSURE
+from . import slow_internet
 from .last_moment import Leaving
 from .phone_outbox import private_question
 from .second_look import Going
@@ -36,6 +37,8 @@ def _source(said):
 class Mailboxes:
     def __init__(self, runner, gmail: Gmail):
         self.runner, self.gmail = runner, gmail
+        if gmail:
+            gmail.uncertain = lambda check: slow_internet.unsure(runner, "Sent in Gmail", check) or UNSURE
 
     @property
     def outlook(self):
@@ -175,7 +178,8 @@ class Mailboxes:
             return self._choose(f"Which Gmail account, {names}?", accounts, lambda owner: self.act(a, owner))
         except WhichOne as choice:
             people = [(address, address) for address, _ in choice.people[:3]]
-            return self._choose(str(choice), people, lambda to: self.act(replace(a, to=to), g.selected))
+            owner = chosen or g.selected
+            return self._choose(str(choice), people, lambda to: self.act(replace(a, to=to), owner))
 
     @property
     def has_calendar(self):

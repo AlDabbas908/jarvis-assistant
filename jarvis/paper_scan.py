@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from . import file_io
 from .request_words import after_preface
 from . import paper_work
 from .actions import ActionError
@@ -478,7 +479,9 @@ class PaperScans:
                     except CantDo:     # it has appeared since
                         continue
         except OSError as e:
-            raise ActionError(f"I couldn't save it, {self.user}: {e.strerror or e}. I still have the pages, so say save the scan to try again.") from e
+            if isinstance(e, (NotADirectoryError, FileExistsError)):
+                raise ActionError("That isn't a folder and I still have the pages, so choose a different folder.") from e
+            raise ActionError(file_io.message(e, "I still have the pages, so say save the scan to try again.")) from e
         with self._lock:
             if self.draft is draft:
                 self.forget()

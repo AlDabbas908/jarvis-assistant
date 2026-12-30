@@ -24,7 +24,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
-VERSION = 1             # a change to what is stored: raise it and the index is made afresh
+from . import arabic_names, file_io
+
+VERSION = 2             # a change to what is stored: raise it and the index is made afresh
 PASSAGE = 1100          # characters in each
 MAX_TEXT, MAX_DOCUMENT = 8_000_000, 120_000_000  # bytes: a book in Markdown; a file with pictures in it
 MAX_PAGES = 600
@@ -63,7 +65,7 @@ class Passage:
 
 def words_of(text: str) -> list[str]:
     """What a request is about: its words without the ones every request has."""
-    said = re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower().replace("’", "'"))
+    said = re.findall(r"[^\W_]+(?:'[^\W_]+)?", arabic_names.spelling(text).lower().replace("’", "'"))
     said = [w.removesuffix("'s") for w in said]
     return list(dict.fromkeys(w for w in said if w not in _STOP and (len(w) > 1 or w.isdigit())))
 
@@ -209,6 +211,7 @@ def read(path: Path) -> tuple[str, list[tuple[str, str]]]:
 
 
 def _pdf(path: Path) -> list[tuple[str, str]]:
+    from .pdf_text import page_text
     import pypdfium2 as pdfium
 
     pdf = pdfium.PdfDocument(path)
@@ -217,7 +220,7 @@ def _pdf(path: Path) -> list[tuple[str, str]]:
         for i in range(min(len(pdf), MAX_PAGES)):
             page = pdf[i]
             words = page.get_textpage()
-            out.append((f"page {i + 1}", words.get_text_bounded().replace("\r\n", "\n")))
+            out.append((f"page {i + 1}", page_text(page, words)))
             words.close()
             page.close()
         return out
@@ -300,7 +303,7 @@ class Library:
                     CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, size INTEGER, changed REAL, vault TEXT, title TEXT, kind TEXT);
                     CREATE TABLE spans (id INTEGER PRIMARY KEY, file INTEGER, print TEXT);
                     CREATE INDEX by_file ON spans(file); CREATE INDEX by_print ON spans(print);
-                    CREATE VIRTUAL TABLE words USING fts5(title, place, body, tokenize='porter unicode61 remove_diacritics 2'); COMMIT;""")
+                    CREATE VIRTUAL TABLE words USING fts5(title, place, body, labels, variants, tokenize='porter unicode61 remove_diacritics 2'); COMMIT;""")
                 db.execute("INSERT OR REPLACE INTO about VALUES ('made for', ?)", (stands_for,))
             db.execute("CREATE TABLE IF NOT EXISTS links (file INTEGER PRIMARY KEY, names TEXT)")  # came later: an index without it is still good
         return db
@@ -374,7 +377,8 @@ class Library:
     @staticmethod
     def _ranked(db, words, vault, kinds) -> list[Passage]:
         found: dict[int, Passage] = {}
-        quoted = [f'"{w}"' for w in (x.replace('"', "") for x in words)]
+        quoted = [f'"{arabic_names.key(w)}"' for w in (x.replace('"', "") for x in words)]
+        words = [arabic_names.key(w) for w in words]
         # Books are looked through apart, or their sheer length would crowd the notes out.
         groups = [g for g in ([k for k in kinds if k != "book"], [k for k in kinds if k == "book"]) if g]
         for joined in dict.fromkeys((" AND ".join(quoted), " OR ".join(quoted))):
@@ -389,7 +393,7 @@ class Library:
                 for i, s, title, place, body, v, kind, path in rows:
                     if i in found:
                         continue
-                    everything = f"{title} {place} {body}".lower()
+                    everything = arabic_names.key(f"{title} {place} {body}")
                     had = sum(w[:max(4, len(w) - 3)] in everything for w in words) / len(words)
                     score = -s * WEIGHT[kind] * had ** 2 * (0.4 if _LISTS.match(title) else 0.9 if _COPY.search(title) else 1)
                     if len(words) > 1 and " ".join(words) in everything:
@@ -472,6 +476,12 @@ class Library:
                             order = (path.suffix.lower() not in TEXT, KINDS.index(kind), size)
                             todo.append((order, path, size, changed, vault, kind, copy, mine))
             for _, path, size, changed, vault, kind, copy, mine in sorted(todo, key=lambda t: t[0]):
+                try:
+                    file_io.ready(copy or path, wait=0)  # background indexing never downloads a vault
+                except OSError as e:
+                    tell(path, file_io.message(e))
+                    done["failed"] += 1
+                    continue  # leave the existing index alone and try again next time
                 if path.suffix.lower() == PDF and not copy:  # noted first: one that crashes the reader isn't tried again
                     self._put(db, path, size, changed, vault, kind, [])
                 try:
@@ -525,7 +535,9 @@ class Library:
                 if not keep_copies and db.execute("SELECT 1 FROM spans WHERE print = ?", (mark,)).fetchone():
                     continue  # the same words in another copy
                 at = db.execute("INSERT INTO spans (file, print) VALUES (?,?)", (i, mark)).lastrowid
-                db.execute("INSERT INTO words (rowid, title, place, body) VALUES (?,?,?,?)", (at, title, place, text))
+                # Additional search terms only. Passages and titles always come back verbatim.
+                db.execute("INSERT INTO words (rowid, title, place, body, labels, variants) VALUES (?,?,?,?,?,?)",
+                           (at, title, place, text, arabic_names.variants(title + " " + place), arabic_names.variants(text)))
             db.execute("COMMIT")
         except BaseException:
             db.execute("ROLLBACK")

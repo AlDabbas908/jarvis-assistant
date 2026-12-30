@@ -134,8 +134,10 @@ def child(code, mode, seconds):
     modules = sorted(set(sys.modules) - base)
     result = dict(import_ms=(imported - start) * 1000, ready_ms=(ready - start) * 1000,
                   import_modules=len(imports), ready_modules=len(modules))
+    names = {"imported": sorted(imports), "ready": modules}
     if mode == "modules":
-        return {"imported": sorted(imports), "ready": modules}
+        return names
+    result.update(names)
     result["start"] = memory()
     if mode == "heap":
         result["heap_ready"] = heap()
@@ -219,7 +221,9 @@ def metrics(row):
     for phase in ("start", "after"):
         out.update({phase + "_" + k: n for k, n in row[phase].items()})
     turns = row["turns"]
+    # Include the first local answer separately so deferring work to it is visible.
     local = [r["words_ms"] for r in turns if not r["calls"]]
+    out["first_local_ms"] = local[0]
     model = [r for r in turns if r["calls"]]
     for name, values in (("local_words_ms", local), ("first_model_ms", [r["calls"][0]["ms"] for r in model]),
                          ("model_words_ms", [r["words_ms"] for r in model])):
@@ -241,7 +245,7 @@ def main():
     parser.add_argument("checkout", nargs="+", type=Path)
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--idle", type=float, default=3)
-    parser.add_argument("--json", type=Path, help="All samples, including the individual sentences and calls")
+    parser.add_argument("--json", type=Path, help="All samples, including module names, individual sentences and calls")
     parser.add_argument("--profiles", type=Path, help="Collect separate import, CPU and allocation profiles")
     args = parser.parse_args()
     if args.runs < 1 or args.idle <= 0:

@@ -195,3 +195,55 @@ def test_a_file_that_arrives_during_the_download_is_never_replaced(tmp_path, mon
     monkeypatch.setattr(files, "_come", download)
     files.fetch(page, dict(id="m", photo=photo, file="Receipt.pdf", mine=True), tmp_path)
     assert path.read_bytes() == b"mine"
+
+
+def test_a_lost_file_send_click_is_uncertain_and_must_not_be_retried(monkeypatch):
+    from jarvis import whatsapp
+
+    class Page:
+        previews = iter([None, {"x": 1, "y": 2, "count": 1}])
+
+        def eval(self, expression):
+            assert expression == whatsapp.PREVIEW
+            return next(self.previews, {"x": 1, "y": 2, "count": 1})
+
+        def call(self, command, **kw):
+            if kw["type"] == "mouseReleased":
+                raise whatsapp.PageError("connection lost")
+
+    monkeypatch.setattr(whatsapp, "attach", lambda page, file: True)
+    app = whatsapp.WhatsApp(None, sleep=lambda _: None)
+    assert app._drop_in(Page(), "Notes.docx", {}) == ""
+
+
+def test_a_moving_send_button_never_gets_a_file_click(monkeypatch):
+    from jarvis import whatsapp
+
+    class Page:
+        count = 0
+        clicked = []
+
+        def eval(self, expression):
+            self.count += 1
+            return None if self.count == 1 else {"x": self.count, "y": 2, "count": 1}
+
+        def call(self, command, **kw):
+            self.clicked.append(command)
+
+    monkeypatch.setattr(whatsapp, "FILE_SECONDS", 0.01)
+    monkeypatch.setattr(whatsapp, "attach", lambda page, file: True)
+    app = whatsapp.WhatsApp(None, sleep=lambda _: None)
+    monkeypatch.setattr(app, "_gone", lambda *args: "sent")
+    with pytest.raises(ChromeError):
+        app._drop_in(Page(), "Notes.docx", {})
+    assert not Page.clicked
+
+
+def test_a_queued_choice_cannot_open_a_different_whatsapp_chat(tmp_path, monkeypatch):
+    from test_messages import chat
+
+    r, app = hands(tmp_path, monkeypatch, chat("Mina Dawn"), chat("Mina Dale"), has=["Notes.docx"])
+    assert "Which" in ask(r, "notes", to="Mina")
+    r.received_at = 0
+    r.answer_pending("the first one")
+    assert not app.opened

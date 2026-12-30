@@ -9,6 +9,7 @@ import uuid
 from datetime import date
 from pathlib import Path
 
+from . import file_io
 from .request_words import after_preface
 from . import study_store
 from .actions.runner import plain
@@ -125,11 +126,23 @@ class Flashcards:
         cards = _cards(got.get("cards"), sources, count)
         if not cards:
             return "I couldn't make any questions with a source from that material."
-        deck = dict(id=uuid.uuid4().hex, title=_line(got.get("title"), 80) or sources[0]["source"][:80], cards=cards)
+        return self._start_deck(_line(got.get("title"), 80) or sources[0]["source"][:80], cards)
+
+    def study_words(self, title, entries):
+        """Already checked against their sources. No second model or quiz question limit."""
+        self.card, self.round = None, []
+        cards = [dict(question=term, answer=meaning, source=source, step=0, due="") for term, meaning, source in entries]
+        return self._start_deck(title[:80], cards)
+
+    def _start_deck(self, title, cards):
+        deck = dict(id=uuid.uuid4().hex, title=title, cards=cards)
         try:
             self._save([*self.decks, deck])
         except OSError:
             return "I couldn't save these flashcards. Your earlier decks are unchanged."
+        from .deed_changes import remember_cards
+
+        remember_cards(self, deck)
         return self._begin([(deck, c) for c in cards], f"I made {len(cards)} flashcard{'s' if len(cards) != 1 else ''}.")
 
     def _begin(self, pairs, said):
@@ -141,7 +154,7 @@ class Flashcards:
         self.until = time.monotonic() + OPEN_SECONDS
         words = c["answer" if self.back else "question"]
         self.card = dict(kind="flashcard", key="flashcards", private=True, title=self.deck["title"],
-                         text=f"{words}\n\nSource: {c['source']}", face=words, source=c["source"], back=self.back,
+                         text=unkept(f"{words}\n\nSource: {c['source']}"), face=words, source=c["source"], back=self.back,
                          position=f"{self.at + 1} of {len(self.round)}")
         return unkept(words)
 
@@ -163,7 +176,7 @@ class Flashcards:
         if right is not None:
             if not self.back:
                 return "Flip the card to check the answer first."
-            _, c = self.round[self.at]
+            deck, c = self.round[self.at]
             before = c.copy()
             schedule(c, float(right), self.today())
             try:
@@ -171,6 +184,9 @@ class Flashcards:
             except OSError:
                 c.update(before)
                 return "I couldn't save that result. Try again."
+            if before != c:
+                from .deed_changes import remember_cards
+                remember_cards(self, deck, card=c, before=before)
             if not right:
                 self.missed += 1
                 said = f"I'll bring that one back {back_on(c, self.today())}. "
@@ -193,13 +209,14 @@ class Flashcards:
         try:
             folder.mkdir(parents=True, exist_ok=True)
             path = free(folder, f"Anki - {deck['title']}", ".txt")
-            with path.open("x", encoding="utf-8", newline="") as f:
+            with file_io.writing(path, encoding="utf-8", newline="") as f:
                 f.write("#separator:tab\n#html:false\n")
                 writer = csv.writer(f, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_ALL)
                 for c in deck["cards"]:
                     writer.writerow([c["question"], f"{c['answer']}  (Source: {c['source']})"])
-        except OSError:
-            return "I couldn't save the Anki file. Your cards are still here."
+        except OSError as e:
+            return file_io.message(e)
+        self.brain.deeds.finished("exported a flashcard deck", [path], self.brain.deeds.group)
         self.card = dict(title="Import into Anki", text=f"{path}\n\nIn Anki choose File → Import and use Basic, with Front and Back.", private=True)
         return f"I saved {unkept(path.name)} in the Flashcards folder in my workspace. Use File, Import in Anki."
 

@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
+from .request_words import pattern
 from .reminders import _CLOCK, _NUM, _SPAN, _UNIT, Reminder, span, tidy, when
 
 LONGEST = timedelta(hours=8)
@@ -104,25 +106,25 @@ def parse_start(text: str, now: datetime) -> Start | None:
     """What session `text` asks for, or None if it doesn't ask for one."""
     t = " " + tidy(re.sub(r"\b(until|till?|til)\b", "until at", text, flags=re.I))
     t = t.replace("half hour", "half an hour")
-    t = re.sub(rf" ({_NUM}) and a half (hours?)", r" \1 \2 and a half", t)
-    pomodoro = re.search(r" pomodoro(?: session)?\b", t)
+    t = pattern(rf" ({_NUM}) and a half (hours?)").sub(r" \1 \2 and a half", t)
+    pomodoro = pattern(r" pomodoro(?: session)?\b").search(t)
     if pomodoro:
         t = t.replace(pomodoro[0], " focus session")
     breaks = None
-    m = re.search(rf" (?:with(?: an?| some)? )(?P<each>{_SPAN}) breaks?(?: in between)?$|"
-                  r" (?P<none>(?:with )?no breaks|without (?:any |a )?breaks?)$| with breaks$", t)
+    m = pattern(rf" (?:with(?: an?| some)? )(?P<each>{_SPAN}) breaks?(?: in between)?$|"
+                  r" (?P<none>(?:with )?no breaks|without (?:any |a )?breaks?)$| with breaks$").search(t)
     if m:
         breaks = timedelta(0) if m["none"] else span(m["each"]) if m["each"] else None
         t = t[:m.start()]
     length = None
-    m = re.search(rf" until (at {_CLOCK})$", t)
+    m = pattern(rf" until (at {_CLOCK})$").search(t)
     if m:
         ends = when(m[1], now)
         if not ends:
             return None
         length, t = ends - now, t[:m.start()]
     else:
-        m = re.search(rf"(?: for| of)?(?: an?| another| the next)? (?P<span>{_SPAN})(?: long)?(?= |$)", t)
+        m = pattern(rf"(?: for| of)?(?: an?| another| the next)? (?P<span>{_SPAN})(?: long)?(?= |$)").search(t)
         if m:
             length, t = span(m["span"]), t[:m.start()] + t[m.end():]
     t = t.strip()
@@ -131,8 +133,8 @@ def parse_start(text: str, now: datetime) -> Start | None:
     if length is not None and not timedelta(minutes=1) <= length <= LONGEST:
         return None
 
-    m = re.fullmatch(rf"(?P<verb>{_WANT}?{_VERB} )?{_ART}(?P<a>(?:[\w ]+? )??)(?P<kind>{_KIND} )?session"
-                     rf"(?:(?P<link> (?:on|for|of|in))? (?P<b>[\w ]+))?", t)
+    m = pattern(rf"(?P<verb>{_WANT}?{_VERB} )?{_ART}(?P<a>(?:[\w ]+? )??)(?P<kind>{_KIND} )?session"
+                     rf"(?:(?P<link> (?:on|for|of|in))? (?P<b>[\w ]+))?").fullmatch(t)
     must_know = bool(m and m["b"] and not m["link"])
     if m:
         if not m["verb"] and length is None:
@@ -141,7 +143,7 @@ def parse_start(text: str, now: datetime) -> Start | None:
         if not said and not asked and length is None:
             return None  # "start a session"
     else:
-        m = re.fullmatch(rf"(?P<want>(?:{_WANT}|start |begin )*){_STUDY}(?: (?:on|for))?(?: (?P<b>[\w ]+))?", t)
+        m = pattern(rf"(?P<want>(?:{_WANT}|start |begin )*){_STUDY}(?: (?:on|for))?(?: (?P<b>[\w ]+))?").fullmatch(t)
         if m and (length is not None or re.search(r"(let's|let us|start|begin) $", m["want"])):
             said, asked = m["b"] or "", True
         else:  # "let's do an hour of chemistry"
@@ -193,12 +195,8 @@ class Focus:
                 [datetime.fromisoformat(c[k]) for k in ("began", "ends", "seen")]
                 c["stages"][0][1], c["subject"], c["left"], c["worked"]
             self.log, self.current = log, c
-        except (OSError, ValueError, TypeError, KeyError, IndexError) as e:
-            print(f"(study sessions couldn't be read: {e})")
-            try:  # keep it: it may be weeks of hours
-                self.path.replace(self.path.with_name(self.path.name + ".bad"))
-            except OSError:
-                pass
+        except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, OverflowError):
+            unreadable.keep(self.path, move=True)
 
     def _save(self):
         self._saved = time.monotonic()
@@ -374,8 +372,8 @@ class Focus:
 
     def _control(self, t: str) -> str | None:
         c = self.current
-        if re.fullmatch(rf"(?:stop|end|finish|cancel|quit|close){_THE}{_SESSION}(?: early)?|"
-                        rf"(?:i'm |i am |we're )?(?:done|finished|stop)(?: with)?{_THE}(?: {_STUDY}|{_SESSION})(?: for (?:today|now))?", t):
+        if pattern(rf"(?:stop|end|finish|cancel|quit|close){_THE}{_SESSION}(?: early)?|"
+                        rf"(?:i'm |i am |we're )?(?:done|finished|stop)(?: with)?{_THE}(?: {_STUDY}|{_SESSION})(?: for (?:today|now))?").fullmatch(t):
             name = re.search(r"(?:the|my|this|that|our) ([\w ]+?) session", t)
             if name and not c and not subject_name(name[1])[1] and not re.fullmatch(_KIND, name[1]):
                 return None  # some other kind of session
@@ -477,18 +475,18 @@ class Focus:
         return sorted(totals.items(), key=lambda x: -x[1])
 
     def _report(self, t: str) -> str | None:
-        m = re.search(rf" (?:in |for )?{_PERIOD}\b", t)
+        m = pattern(rf" (?:in |for )?{_PERIOD}\b").search(t)
         period = m[1] if m else "this week"
         if period in ("so far", "in total", "overall", "altogether"):
             period = "this week" if period == "so far" else "altogether"
         t = re.sub(rf" (?:in |for )?{_PERIOD}\b", "", t)
-        m = (re.fullmatch(r"how (?:long|much|much time|many hours)(?: did| have| had) i (?:been )?(?P<study>study|studied|studying|revised?|revising|focus(?:ed)?)"
-                          r"(?: (?:for|on|in))?(?: (?P<s>[\w ]+))?", t)
-             or re.fullmatch(r"how (?:long|much|much time|many hours)(?: did| have| had) i (?:spend|spent|put|done|do)(?: in)?(?: (?P<study>studying|revising|of studying|of study))?"
-                             r"(?: (?:for|on|into|of))?(?: (?P<s>[\w ]+))?", t)
-             or re.fullmatch(r"how (?:much|many hours of|much time on) (?P<s>[\w ]+?) (?:did|have|had) i (?:been )?(?P<study>study|studied|studying|revised?|do|done)", t)
-             or re.fullmatch(r"(?:what's|what is|what are|show me|tell me|give me|how are|how's)?(?: my)? ?(?P<study>study|studying|revision) (?:time|times|total|totals|hours|report|summary|stats)(?: for (?P<s>[\w ]+))?", t)
-             or re.fullmatch(r"what (?:did|have) i (?P<study>study|studied|revised?)(?P<s>)", t))
+        m = (pattern(r"how (?:long|much|much time|many hours)(?: did| have| had) i (?:been )?(?P<study>study|studied|studying|revised?|revising|focus(?:ed)?)"
+                          r"(?: (?:for|on|in))?(?: (?P<s>[\w ]+))?").fullmatch(t)
+             or pattern(r"how (?:long|much|much time|many hours)(?: did| have| had) i (?:spend|spent|put|done|do)(?: in)?(?: (?P<study>studying|revising|of studying|of study))?"
+                             r"(?: (?:for|on|into|of))?(?: (?P<s>[\w ]+))?").fullmatch(t)
+             or pattern(r"how (?:much|many hours of|much time on) (?P<s>[\w ]+?) (?:did|have|had) i (?:been )?(?P<study>study|studied|studying|revised?|do|done)").fullmatch(t)
+             or pattern(r"(?:what's|what is|what are|show me|tell me|give me|how are|how's)?(?: my)? ?(?P<study>study|studying|revision) (?:time|times|total|totals|hours|report|summary|stats)(?: for (?P<s>[\w ]+))?").fullmatch(t)
+             or pattern(r"what (?:did|have) i (?P<study>study|studied|revised?)(?P<s>)").fullmatch(t))
         if not m or not (m["study"] or m["s"]):
             return None
         log = self._between(period)

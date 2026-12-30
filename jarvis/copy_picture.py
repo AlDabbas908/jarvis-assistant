@@ -5,7 +5,7 @@ import re
 import threading
 from itertools import zip_longest
 
-from . import copied, picture_reader as pr
+from . import copied, model_answers, picture_reader as pr
 from .actions.pc import ActionError
 from .conversation import shown, unkept
 from .personality import normalize
@@ -23,7 +23,7 @@ _CODE = re.compile(r"(?:serial(?: number)?|s/n|(?:error )?code)\s*[:#=\-]?\s*([\
 _PHONE = re.compile(r"(?<!\w)\+?\d(?:[ ()./-]*\d){8,14}(?!\w)")
 _ERROR = re.compile(r"\b(?:error\w*|exception|failed|failure|cannot|can't|denied|warning|fault)\b|خطأ", re.I)
 _SCHEMA = {"type": "object", "additionalProperties": False, "required": ["text", "unsure"],
-           "properties": {"text": {"type": "string"}, "unsure": {"type": "boolean"}}}
+           "properties": {"text": model_answers.TRANSCRIPTION, "unsure": {"type": "boolean"}}}
 
 
 def part(text, what):
@@ -126,7 +126,7 @@ class CopyPicture:
             return self._copy(whole, what, spell, warning, not (item.phone or item.pointed))
         except ActionError as e:
             return str(e)
-        except pr.ERRORS:
+        except pr.errors():
             return "I couldn't read that picture here. Select a PNG or JPEG and try again."
 
     def _copy(self, whole, what, spell, warning, remember=True):
@@ -136,7 +136,9 @@ class CopyPicture:
         desk = getattr(self.b.selection, "desk", None) or make_desk(self.b.actions.pc)
         if not desk:
             return "I can't reach the clipboard here."
-        desk.put_on_clipboard(value, passing=True)  # both systems exclude this from copied.py and clipboard history
+        from .copied import changing
+        with changing(desk):
+            desk.put_on_clipboard(value, passing=True)  # both systems exclude this from copied.py and clipboard history
         if remember:
             self.recent = whole, what, warning
             self.timer = threading.Timer(60, self.forget)
@@ -164,7 +166,7 @@ class CopyPicture:
                     return "I still couldn't read any text. I left the clipboard alone."
                 warning = " I couldn't verify every character." if result["unsure"] or what.endswith("code") or what.startswith("serial") else ""
                 return self._copy(whole, what, spell, warning, not (item.phone or item.pointed))
-            except pr.ERRORS:
+            except pr.errors():
                 return "I couldn't get a reading. I left the clipboard alone."
 
         if "screen" not in b.cfg.routes and not b.photos:

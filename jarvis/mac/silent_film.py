@@ -180,8 +180,9 @@ def capture(recorder, take, desk, sign, folder, limit):
             raise ActionError("I couldn't save a playable recording. Check Screen Recording for Terminal.")
         path.chmod(0o600)
         saved = recording_files.new_file(folder, source=path)
-        recorder.files.saved(saved, round(take.seconds))
-        return ("I stopped at the ten-minute limit. " if take.seconds >= limit else "") + SAVED
+    # The temporary hard link is gone, so the saved movie now has its final change time.
+    recorder.files.saved(saved, round(take.seconds))
+    return ("I stopped at the ten-minute limit. " if take.seconds >= limit else "") + SAVED
 
 
 if __name__ == "__main__":

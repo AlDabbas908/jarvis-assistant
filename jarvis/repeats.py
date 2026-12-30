@@ -22,7 +22,9 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import unreadable
 from .commands import classify
+from . import clock
 from .conversation import unkept
 from .reminders import Reminder, _was, _yours, minutes_past, say_when, tidy
 from .wake_up import described, film
@@ -106,14 +108,25 @@ class Job:
 
     @property
     def at(self) -> datetime | None:
-        return datetime.fromisoformat(self.due) if self.due else None
+        return clock.read(self.due) if self.due else None
 
     def after(self, when: datetime) -> datetime | None:
         """The first time after `when`, but for the days to be left out."""
-        due = following(self.rule, when)
+        due = following(self.rule, when, ringing=True)
         while due and {due.date().isoformat(), due.isoformat()} & set(self.skip.split()):
-            due = following(self.rule, due)
-        return due
+            due = following(self.rule, due, ringing=True)
+        return clock.fixed(due) if due and self.rule.minutes else due
+
+    def catch_up(self, now: datetime):
+        """After sleep, consider the latest occurrence, including one due right now.
+        Never replay a backlog. Go no further back than the longest missed-job window."""
+        due = self.at
+        if self.rule.minutes and clock.elapsed(now, due) < timedelta(minutes=self.rule.minutes):
+            return
+        start = max(due, now - ASK_WITHIN)
+        while (nxt := self.after(start)) and clock.local(nxt).timestamp() <= now.timestamp():
+            self.due = nxt.isoformat()
+            start = clock.local(nxt)
 
 
 @dataclass
@@ -127,7 +140,7 @@ class NotUnderstood(ValueError):
 
 
 class Repeats:
-    def __init__(self, path: Path | None = None, user: str = "sir", now=datetime.now, weekend=lambda: FRIDAY):
+    def __init__(self, path: Path | None = None, user: str = "sir", now=clock.now, weekend=lambda: FRIDAY):
         self.path, self.user, self.now, self.weekend = path, user, now, weekend
         self.items: list[Job] = []
         self.on = None                    # the job being done now
@@ -164,17 +177,32 @@ class Repeats:
 
     # ---------- what is kept ----------
     def _load(self):
-        try:
-            for d in json.loads(self.path.read_text(encoding="utf-8")) if self.path and self.path.exists() else []:
-                job = self._from(d)
-                if job.at:
-                    self.items.append(job)
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
-            print(f"(repeating jobs: {self.path.name} couldn't be read: {e})")
-            try:  # it is the user's own list, so it is put aside, not written over
-                self.path.replace(self.path.with_suffix(".unreadable"))
-            except OSError:
-                pass
+        self.items, self.unreadable = unreadable.read_list(self.path, self._read, recover=lambda j: j.kind in ("alarm", "reminder"))
+        if self.unreadable and self.items:
+            self._save()
+
+    @classmethod
+    def _read(cls, row):
+        job = cls._from(row)
+        if not job.id or not job.at or job.at.tzinfo is not None or row.get("kind") not in ("reminder", "alarm", "do"):
+            raise ValueError
+        if not all(isinstance(s, str) for s in (job.id, job.what, job.skip, job.home, job.theirs)) or type(job.paused) is not bool:
+            raise ValueError
+        if job.kind == "do" and ("paused" not in row or job.restored is not False):
+            raise ValueError  # a missing pause is not permission, and backups only restore bells
+        rule = job.rule
+        if type(rule.minutes) is not int or rule.minutes < 0 or type(job.ignored) is not int:
+            raise ValueError
+        if not isinstance(rule.at, list) or not isinstance(rule.days, list) or not (rule.minutes or rule.at):
+            raise ValueError
+        if type(rule.weeks) is not int or rule.weeks < 1 or type(rule.every) is not int or rule.every < 0:
+            raise ValueError
+        if any(type(day) is not int or day not in range(7) for day in rule.days):
+            raise ValueError
+        for at in rule.at:
+            datetime.strptime(at, "%H:%M")
+        job.after(job.at)  # malformed dates or rules would otherwise kill the scheduler on its first tick
+        return job
 
     @staticmethod
     def _from(d: dict) -> Job:
@@ -354,7 +382,7 @@ class Repeats:
             return f"Every {SHORTEST} minutes is as often as I can do something, {self.user}."
         if kind == "do" and classify(what) in ("quit", "stop", "end"):
             return f"I can't do that one by myself, {self.user}, as there'd be nobody left to do the rest."
-        due = following(rule, self.now())
+        due = Job("", "", rule).after(self.now())
         if not due:
             return f"That's over already, {self.user}, so I haven't set it."
         if any(j.rule == rule and j.kind == kind and j.what.lower() == what.lower() for j in self.items):
@@ -365,6 +393,7 @@ class Repeats:
         alone = not self.items
         self.items.append(job)
         self._touch(job)
+        due = job.at
         if is_once(rule):
             said = f"{_cap(say_when(due, self.now()))}, I'll {_lower(_said_back(what))}." if re.match(rf"{_DO}\b", what, re.I) else f"{_cap(say_when(due, self.now()))}, I'll see to this: {_lower(_said_back(what))}."
             return said + (f" I'll ask you before anything goes{self._unless()}." if sends(what) else "")
@@ -388,6 +417,8 @@ class Repeats:
             return said, next((j.id for j in self.items if j.id not in before), "")
 
     def _first(self, due: datetime) -> str:
+        if self.now().hour < clock.SMALL_HOURS:
+            return "on " + clock.named(due.date())
         days = (due.date() - self.now().date()).days
         return "today" if days == 0 else "tomorrow" if days == 1 else f"{due:%A}" if days < 7 else f"on {due.day} {due:%B}"
 
@@ -583,14 +614,14 @@ class Repeats:
             self.items = [j for j in self.items if j.due]
             said = f"Back on, {self.user}." + (f" Next {say_when(found[0].at, now)}." if len(found) == 1 and found[0].due else "")
         elif verb == "skip":
-            day = {"today": now.date(), "tomorrow": now.date() + timedelta(days=1)}.get(more)
+            day = {"today": now.date(), "tomorrow": clock.tomorrow(now)}.get(more)
             if day:
                 start = datetime.combine(day, datetime.min.time()) - timedelta(seconds=1)
-                found = [j for j in found if (at := following(j.rule, max(start, now))) and at.date() == day]
+                found = [j for j in found if (at := following(j.rule, max(start, now), ringing=True)) and at.date() == day]
                 if not found:
                     return f"There's nothing like that set for {more}, {self.user}."
             for j in found:
-                out = day.isoformat() if day else max(j.at, following(j.rule, now) or now).isoformat() if j.at else ""
+                out = day.isoformat() if day else max(j.at, following(j.rule, now, ringing=True) or now).isoformat() if j.at else ""
                 j.skip = " ".join(sorted({out, *(d for d in j.skip.split() if d >= now.date().isoformat())}))
                 j.due = _iso(j.after(now if day else max(j.at, now)))
             self.items = [j for j in self.items if j.due]
@@ -627,6 +658,7 @@ class Repeats:
         if what:
             job.theirs = self.own_words()
         self._touch(job)
+        due = job.at
         if is_once(rule):
             return f"Changed, {self.user}: {self._short(job, 20)}, {say_when(due, self.now())}."
         return f"Changed, {self.user}. {_cap(in_words(rule))}: {self._short(job, 20)}. Next is {self._first(due)}." + (
@@ -636,7 +668,7 @@ class Repeats:
         if not found:
             return f"No repeating {kind}s, {self.user}." + (" Say something like: every Sunday at 6, check my email." if kind == "job" and not self.items else "")
         now = self.now()
-        found = sorted(found, key=lambda j: j.due)
+        found = sorted(found, key=lambda j: j.at.timestamp() if j.at else float("inf"))
         next_ = lambda j: ("paused" if j.paused else f"next {say_when(j.at, now)}") + (f", on {self.where(j.home)}" if j.kind == "do" and self.where(j.home) else "")
         if len(found) > 1:
             self.card = {"title": "What I do by myself", "text": "\n".join(f"- **{_cap(in_words(j.rule))}**: {self._called(j)} ({next_(j)})" for j in found)}
@@ -720,9 +752,10 @@ class Repeats:
                 said = self._reminding(job, now, False)
                 self.say(said, False) if job.kind == "alarm" else self.remind(said)
         for job in list(self.items):
-            if job.paused or not job.at or job.at > now or job not in self.items:
+            if job.paused or not job.at or job.at.timestamp() > now.timestamp() or job not in self.items:
                 continue
-            late = now - job.at
+            job.catch_up(now)
+            late = clock.elapsed(now, job.at)
             if job.kind == "do" and self.where(job.home):  # done there, whether or not that one is on
                 self._advance(job)
                 continue
@@ -771,13 +804,14 @@ class Repeats:
     @staticmethod
     def _worth(job: Job, due: datetime, most: timedelta) -> timedelta:
         """How late it can still be done or said: not once the next one is nearer."""
-        after = following(job.rule, due)
-        return min(most, (after - due) / 2) if after else most
+        after = following(job.rule, due, ringing=True)
+        return min(most, clock.elapsed(clock.local(after), due) / 2) if after else most
 
     def _advance(self, job: Job):
         with self._lock:
             self._held.discard(job.id)
-            job.due = _iso(job.after(self.now()))
+            # Keep an interval on its original cadence, even if a tick is late.
+            job.due = _iso(job.after(job.at if job.rule.minutes else self.now()))
             if not job.due:
                 self.items = [j for j in self.items if j is not job]
             self._save()
@@ -811,7 +845,7 @@ class Repeats:
         """Have it done. The next time is set first, so one that brings him down isn't done again as he starts."""
         with self._lock:
             job.last, job.ignored = self.now().isoformat(), 0
-            if job.at and job.at <= self.now() or not job.at and is_once(job.rule):
+            if job.at and job.at.timestamp() <= self.now().timestamp() or not job.at and is_once(job.rule):
                 self._advance(job)
             else:
                 self._save()
@@ -881,9 +915,9 @@ class Repeats:
             except Exception as e:
                 print(f"[repeats] {e.__class__.__name__}: {e}")
             now = self.now()
-            nxt = min((j.at for j in list(self.items) if j.at and not j.paused and j.at > now), default=None)
+            nxt = min((j.at for j in list(self.items) if j.at and not j.paused and j.at.timestamp() > now.timestamp()), key=datetime.timestamp, default=None)
             # At least every 20 s: the PC may have slept, or they may be back.
-            wait = 20.0 if nxt is None else min(20.0, max(0.05, (nxt - now).total_seconds()))
+            wait = 20.0 if nxt is None else min(20.0, max(0.05, clock.elapsed(nxt, now).total_seconds()))
             self._wake.wait(min(wait, 3.0) if held else wait)
 
     def close(self):

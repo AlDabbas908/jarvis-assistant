@@ -24,6 +24,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
+from . import file_io
 from . import backup_places as where, corrections, version_fs as fs
 from .actions.pc import ActionError
 from .actions.runner import ANOTHER_STEP, confirm_reply
@@ -425,11 +427,11 @@ class Backups:
                 except (fs.Unsafe, Trouble) as e:
                     out.left.append((path, str(e)[:1].lower() + str(e)[1:].rstrip(".")))
                     continue
-                except OSError:
+                except OSError as e:
                     if not shelf.there():
                         out.trouble, out.there = f"{self._place[:1].upper()}{self._place[1:]} went away while I was copying.", False
                         break
-                    out.left.append((path, "it's open or I may not read it"))
+                    out.left.append((path, file_io.message(e, "it's open or I may not read it")))
                     continue
                 with self._guard:
                     if self.kept["place"] is not place:
@@ -524,7 +526,8 @@ class Backups:
             except Exception as e:
                 print(f"[backups] {e.__class__.__name__}: {e}")
                 if report and self.ready:
-                    self.ready(lambda: "Something went wrong while I was making the copies, so don't count on them yet. Ask me \"are my files backed up?\" in a while.")
+                    why = failures.caught(e)
+                    self.ready(lambda: f"Don't count on those copies yet. {why}")
 
     def _outcome(self, out: Outcome) -> str:
         if not out.there and not out.trouble:
@@ -534,6 +537,8 @@ class Backups:
             said += f" The rest isn't copied. {out.trouble}"
         elif out.left:
             path, why = out.left[0]
+            if not out.copied and why in file_io.MESSAGES.values():
+                return why
             more = f", and {len(out.left) - 1} more" if len(out.left) > 1 else ""
             said += f" I couldn't copy {path.name}{more}: {why}."
         return said.strip()
@@ -695,7 +700,7 @@ class Backups:
         self.busy = True
         deeds, group = self.brain.deeds, self.brain.deeds.group
         complete, released = threading.Event(), threading.Event()
-        result = Answer("Something went wrong with the backups, and I've changed nothing.")
+        result = Answer("I haven't heard back from the backup yet. Check again in a minute.")
 
         def finish(later=False) -> str:
             self.busy = False
@@ -719,8 +724,11 @@ class Backups:
                 result = Answer(str(e))
             except fs.Paused:
                 result = Answer("I'll leave that until you've finished your game.")
+            except OSError as e:
+                result = Answer(file_io.message(e))
             except Exception as e:
-                print(f"[backups] {e.__class__.__name__}: {e}")
+                result = Answer(failures.caught(e))
+                print(f"[backups] {e.__class__.__name__}")
             finally:
                 complete.set()
             if not released.wait(30) or later and not self.ready:

@@ -219,3 +219,31 @@ def test_a_linked_computer_cannot_open_the_private_password_box(jarvis, here, mo
     assert not prompts and not jarvis.file_jobs.made
     assert "unlocked computer" in say(jarvis, "put a password on it")
     assert not jarvis.actions.awaiting()
+
+
+def test_no_queued_yes_to_losing_a_signature(jarvis, here):
+    src = booklet(here / "Signed.pdf", signed=True)
+    pick(jarvis, src)
+    yes = together.queued_answer(jarvis)
+    assert "lose the signature" in say(jarvis, "turn page 2")
+    yes()
+    assert list(here.iterdir()) == [src]
+
+
+def test_no_queued_yes_to_the_private_password_box(jarvis, here, monkeypatch):
+    pick(jarvis, booklet(here / "Notes.pdf"))
+    prompts = []
+    monkeypatch.setattr(pdf_pages, "_box", lambda prompt: prompts.append(prompt) or "")
+    yes = together.queued_answer(jarvis)
+    assert "private box" in say(jarvis, "put a password on it")
+    yes()
+    assert not prompts
+
+
+def test_no_queued_choice_to_keep_or_omit_a_page(jarvis, here):
+    src = booklet(here / "Notes.pdf")
+    pick(jarvis, src)
+    keep = together.queued_answer(jarvis, "keep")
+    assert "leave out" in say(jarvis, "take page 3 out")
+    keep()
+    assert list(here.iterdir()) == [src]

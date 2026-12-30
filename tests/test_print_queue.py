@@ -172,8 +172,11 @@ def test_excel_export_never_touches_an_open_workbook(tmp_path, monkeypatch):
                           "win32process": NS(GetWindowThreadProcessId=lambda h: (10, 7)), "pywintypes": NS(error=OSError, com_error=ValueError)}.items():
         monkeypatch.setitem(sys.modules, name, standin)
     monkeypatch.setattr(psutil, "process_iter", lambda *a: [])
-    monkeypatch.setattr(file_work, "_until_ctrl_is_up", lambda: seen.append("keys"))
+    keys = []
+    user = NS(GetAsyncKeyState=lambda key: keys.append(key) or seen.append("keys") or 0)
+    monkeypatch.setattr(q.ctypes, "windll", NS(user32=user), raising=False)
     file_work._windows_office(src, dst, False)
+    assert keys == [0x11]  # Ctrl is up before launching Office
     assert excel.AutomationSecurity == 3 and not excel.EnableEvents and not excel.DisplayAlerts
     assert seen == ["keys", (0, str(dst)), ("close", False), "quit"]
     client.DispatchEx = lambda name: None

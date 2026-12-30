@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from .conversation import shown, unkept
 from .mac import IS_MAC
 from .personality import normalize
@@ -606,10 +607,10 @@ class Rewind:
             folder.mkdir(parents=True, exist_ok=True)
             name = f"Screen {datetime.fromtimestamp(f.at):%Y-%m-%d %H.%M.%S}"
             path = next(p for n in range(1, 1000) if not (p := folder / f"{name}{f' ({n})' if n > 1 else ''}.jpg").exists())
-            with path.open("xb") as out:
-                out.write(f.data)
-        except (OSError, StopIteration):
-            return f"I couldn't save it, {self.user}. Check that there's room in your Pictures."
+            file_io.write(path, f.data)
+        except (OSError, StopIteration) as e:
+            return file_io.message(e)
+        self.saved_picture = path
         self.did("saved a picture of your screen from earlier")
         return f"Saved in your Pictures, {self.user}, in Screen rewind. That one stays until you delete it."
 

@@ -22,6 +22,7 @@ tiempo clima lluvia llueve llover frio calor musica cancion canciones volumen pa
 casa trabajo escuela colegio clase deberes tarea examen amigo amiga padre madre mama papa hermano hermana noticias pagina ventana foto palabra pregunta nombre problema ayuda ayudame pasa significa hablame habla hablar espanol ingles
 """
 PHRASES = {
+    "what went wrong": "¿Por qué no funcionó?|¿Qué salió mal?",
     "yes": "sí|si|claro|claro que sí|por supuesto|vale|de acuerdo|dale|correcto|exacto|eso es|sí por favor|sí claro|está bien|sí adelante|adelante|confirmo",
     "yes, send it": "envíalo|envíala|mándalo|mándala|sí envíalo|sí mándalo|sí envíala|sí mándala|envíelo|mándelo|sí envíelo|sí mándelo|vale envíalo|dale mándalo",
     "no, don't send it": "no lo envíes|no la envíes|no lo mandes|no la mandes|no no lo envíes|no no lo mandes|no lo envíe|no lo mande",

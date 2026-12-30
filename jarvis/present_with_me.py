@@ -14,6 +14,7 @@ from .actions.powerpoint import BLACK, FRONT, RUNNING, WHITE, PowerPoint, activi
 from .actions.runner import plain
 from .conversation import shown, unkept
 from .mac import IS_MAC
+from .teleprompter import Teleprompter
 
 START_SECONDS = 45
 _ORDERS = {"next slide": "next", "go back": "back", "black screen": "black", "end the show": "end",
@@ -110,6 +111,7 @@ class LiveShow:
         connect = connect or PowerPoint
         self.brain, self.connect, self.clock, self.last_input = brain, connect, clock, last_input
         self.active, self.closed = threading.Event(), threading.Event()
+        self.prompter = Teleprompter(brain, self.active)  # same exclusive microphone, wake and phone guards
         self.auto = self.current = None
         self.slides = []
 
@@ -165,7 +167,7 @@ class LiveShow:
     def start(self, length, start=None, chosen=None):
         b = self.brain
         if not self.enabled:
-            return "Live presentations are off in config.yaml."
+            return "Live presentations are off. Turn them on in my settings."
         if worker := getattr(self, "worker", None):
             worker.join(1)  # it answers just before it has ended
             if worker.is_alive():
@@ -354,6 +356,8 @@ class LiveShow:
 
     def hear(self, text, seen=None):
         """Pass only an action and a slide number to the presentation thread. Don't retain speech."""
+        if self.prompter.speech is not None:
+            return self.prompter.hear(text)
         seen = seen or self.current
         if not self.on or not seen:
             return
@@ -377,6 +381,8 @@ class LiveShow:
     def listen(self, mic, transcribe, bus, shutdown):
         from .voice_in import record_utterance
 
+        if self.prompter.speech is not None:
+            return self.prompter.listen(mic, transcribe, bus, shutdown)
         seen = self.current
         if not seen or bus.muted["mic"]:
             time.sleep(.08)
@@ -392,5 +398,7 @@ class LiveShow:
 
     def close(self):
         self.closed.set()
+        if self.prompter.speech is not None:
+            return self.prompter.close()
         if self.on:
             self.worker.join(2)

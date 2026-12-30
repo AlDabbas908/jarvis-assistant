@@ -11,11 +11,11 @@ from jarvis.actions.pc import ActionError, WhichOne
 from jarvis.conversation import Conversation, hidden, shown
 from jarvis.gmail_web import CHANGED, REFUSED, SIGN_IN, UNSURE, ChooseAccount, Gmail
 from jarvis.own_chrome import OwnChrome, PageError
-from test_web_mail import CHROME, needs_chrome
+from test_web_mail import mail_browser, needs_chrome
 
 
 @pytest.fixture
-def gmail(tmp_path):
+def gmail(tmp_path, monkeypatch):
     page = Path(__file__).with_name("gmail_site.html").read_bytes()
     pressed, windows, stray = [], [], []
 
@@ -38,12 +38,13 @@ def gmail(tmp_path):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    chrome = OwnChrome(tmp_path / "chrome", chrome=CHROME, flags=["--no-sandbox", "--disable-background-networking"])
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+    chrome = mail_browser(tmp_path, monkeypatch)
     chrome.open = windows.append
-    app = Gmail(chrome, site=f"http://127.0.0.1:{server.server_port}", load_seconds=1.5, send_seconds=1.2, settle=0.07)
+    app = Gmail(chrome, sleep=chrome.clock.sleep, site=f"http://127.0.0.1:{server.server_port}", load_seconds=1.5, send_seconds=1.2, settle=0.07)
     app.mode, app.pressed, app.windows = "", pressed, windows
     yield app
+    chrome.let_go()
     server.shutdown()
     server.server_close()
     assert not stray
@@ -384,3 +385,54 @@ def test_read_it_follows_the_announced_address_even_when_two_senders_share_a_nam
         assert key in alerts.words(mails)
         assert f"{key}@example.test" in r.quick("read it")
     assert not alerts.due()
+
+
+def test_choosing_a_recipient_cannot_switch_the_sending_account(gmail, monkeypatch):
+    from jarvis.actions.runner import Action
+    from jarvis.gmail_web import Account, Draft
+
+    r = hands_only(gmail)
+    gmail.selected = original = Account(0, "nia@example.test")
+
+    def prepare(to, subject, body, chosen, reply):
+        if to == "Mina":
+            raise WhichOne(to, [("dale@example.test", "Mina Dale"), ("vale@example.test", "Mina Vale")])
+        gmail.draft = Draft(chosen, to, subject, body)
+        return gmail.draft
+
+    monkeypatch.setattr(gmail, "prepare", prepare)
+    r.mailboxes.act(Action("email_draft", to="Mina", text="Tea?"))
+    gmail.selected = Account(1, "nico@example.test")
+    r.answer_pending("first")
+    assert gmail.draft.owner == original and r.pending.sending
+
+
+def test_verify_all_matching_sent_rows_before_reporting_an_uncertain_send(gmail, monkeypatch):
+    from jarvis.gmail_web import Account, Draft
+
+    draft = Draft(Account(0, "nia@example.test"), "mino@example.test", "Tea", "Tomorrow")
+    at = datetime.now()
+    rows = [dict(subject=draft.subject, address=draft.to, at=at.isoformat(), id=i, last=i) for i in ("a", "b")]
+    monkeypatch.setattr(gmail, "_rows", lambda *args: rows)
+
+    def opened(page, owner, row, route):
+        return {"from": owner.account, "to": [draft.to], "text": "Today" if row["id"] == "a" else draft.body, "id": row["id"]}
+
+    monkeypatch.setattr(gmail, "_open", opened)
+    assert gmail._sent(None, draft, {}, at)
+
+
+def test_a_failed_read_drops_the_previous_gmail_reply_target(gmail, monkeypatch):
+    from contextlib import nullcontext
+    from jarvis.gmail_web import Account
+
+    owner = Account(0, "nia@example.test")
+    gmail._remember("ok")
+    row = dict(id="a", who="Mina", address="mina@example.test", subject="Tea", at=datetime.now().isoformat())
+    monkeypatch.setattr(gmail, "_page", lambda chosen: nullcontext((None, owner)))
+    monkeypatch.setattr(gmail, "_find", lambda page, owner, query: ([row] if query == "Mina" else [], "inbox"))
+    monkeypatch.setattr(gmail, "_open", lambda *args: {"id": "a", "from": row["address"], "text": "Tomorrow"})
+    gmail.read("Mina")
+    assert gmail.recently_read
+    gmail.read("Tari")
+    assert not gmail.recently_read

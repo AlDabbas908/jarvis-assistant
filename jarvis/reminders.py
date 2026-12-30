@@ -11,10 +11,11 @@ import json
 import re
 import threading
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from .request_words import after_preface
+from . import arabic_names, clock as times, unreadable
+from .request_words import after_preface, pattern
 from .commands import ONE_MORE
 from .conversation import hidden
 from .personality import normalize
@@ -44,7 +45,7 @@ _WHERE = r" on (?:my |the )?(?:other )?(?:i?phone|mac(?: ?book)?(?: air| pro)?|(
 # Dates this file doesn't work out. If one is left in what to remind about, the model decides.
 _OTHER_DATES = re.compile(r"\b((on|next|this|every|each) \w*(day|week|month|weekend|year)s?|(mon|tues|wednes|thurs|fri|satur|sun)day|(?:on|by|until|till|from|before|after) (?:the )?\d{1,2}(?:st|nd|rd|th)|"
                           r"january|february|march|april|june|july|august|september|october|november|december|"
-                          r"daily|weekly|every|(?:next|last|each)$|at \d.*|in \d+ .*|weekend|days?|weeks?|months?|years?)\b")
+                          r"daily|weekly|every(?! page\b)|(?:next|last|each)$|at \d.*|in \d+ .*|weekend|days?|weeks?|months?|years?)\b")
 
 
 @dataclass
@@ -53,10 +54,19 @@ class Reminder:
     kind: str         # timer, alarm or reminder, or one another part of Jarvis looks after (see speak)
     what: str = ""    # "call your mum", or a timer's name ("pasta")
 
+    instant: str = field(default="", kw_only=True, compare=False)  # with offset for a wait or a specified moment
+    # Coming adds its recurrence as the fourth positional argument.
+    private: bool = field(default=False, kw_only=True)  # stays here, even across a restart
     restored: bool = field(default=False, kw_only=True)
 
     def spoken(self, text):
         return unkept(text) if self.restored else text
+
+    @classmethod
+    def timed(cls, at: datetime, kind: str, what: str = "", *, restored: bool = False, private: bool = False) -> Reminder:
+        if not at.tzinfo and at.fold:
+            at = times.fixed(at)  # ISO without an offset loses the second occurrence
+        return cls(at.replace(tzinfo=None).isoformat(), kind, what, restored=restored, private=private, instant=at.isoformat() if at.tzinfo else "")
 
     @property
     def place(self) -> str:
@@ -64,7 +74,35 @@ class Reminder:
 
     @property
     def at(self) -> datetime | None:
-        return None if self.place else datetime.fromisoformat(self.due)
+        return None if self.place else times.read(self.instant or self.due)
+
+    def order(self) -> float:
+        return self.at.timestamp() if not self.place else float("inf")
+
+    def queued(self) -> Reminder:
+        return self
+
+
+@dataclass
+class _Wait(Reminder):
+    """The parser's forward-looking clock label can be ambiguous when an hour repeats.
+    Queue the instant instead, even when its local clock reading looks earlier."""
+    @property
+    def at(self) -> datetime:
+        return datetime.fromisoformat(self.due)
+
+    def queued(self) -> Reminder:
+        return Reminder.timed(datetime.fromisoformat(self.instant), self.kind, self.what, private=self.private, restored=self.restored)
+
+
+def _wait(now: datetime, length: timedelta, kind: str, what: str = "") -> Reminder | None:
+    if not length:
+        return None
+    end = times.fixed(now, length)
+    label = times.local(end)
+    if label <= now:
+        return _Wait((now + length).isoformat(), kind, what, instant=end.isoformat())
+    return Reminder.timed(end, kind, what)
 
 
 # "To do that", "to call him": what it is about was said before, so these words alone would remind nobody of anything.
@@ -77,29 +115,27 @@ def tidy(text: str) -> str:
     t = re.sub(r"\b([ap])\.\s?m\b\.?", r"\1m", t)
     t = re.sub(r"(\d)[.:](\d\d)\b(?! ?(?:%|percent|minutes?|hours?|seconds?))", r"\1:\2", t)
     t = re.sub(r"(\d)-(minute|hour|second)", r"\1 \2", t).replace("-", " ")
-    t = re.sub(r"[^\w\s':.]|\.(?!\d)|:(?!\d)", " ", t)
+    t = re.sub(rf"[^\w\s':.{arabic_names.MARKS}]|\.(?!\d)|:(?!\d)", " ", t)
     t = re.sub(r"\s+", " ", t).strip()
     t = re.sub(r"^((hey|ok|okay|jarvis|please|and|can you|could you|will you|would you) )+", "", t)
     t = re.sub(r"( (please|jarvis|thanks|thank you|sir))+$", "", t)
     # "at six" -> "at 6", "half past seven" -> "half past 7", "at six thirty" -> "at 6:30"
     hours = "|".join(list(_ONES)[1:13])
     # "at like four ish", "around half three": near enough is that time, and "half three" is half past
-    t = re.sub(rf"\b((?:half|quarter)(?: past| to)? |at )?({hours}|\d{{1,2}}(?::\d\d)?) ?ish\b", r"\1\2", t)
+    t = pattern(rf"\b((?:half|quarter)(?: past| to)? |at )?({hours}|\d{{1,2}}(?::\d\d)?) ?ish\b").sub(r"\1\2", t)
     near = rf"(?:(?:half|quarter)(?: past| to)? )?(?:{hours}|\d{{1,2}})\b(?! {_UNIT})"
-    t = re.sub(rf"\bat (?:(?:like|about|around|roughly|say|maybe|or something) )+(?={near})", "at ", t)
-    t = re.sub(rf"\b(?:at )?around (?={near})|\babout (?={near}(?: ?[ap]m| o'clock|$))", "at ", t)
-    t = re.sub(rf"\b(at|for) half ({hours}|\d{{1,2}})\b", r"\1 half past \2", t)
+    t = pattern(rf"\bat (?:(?:like|about|around|roughly|say|maybe|or something) )+(?={near})").sub("at ", t)
+    t = pattern(rf"\b(?:at )?around (?={near})|\babout (?={near}(?: ?[ap]m| o'clock|$))").sub("at ", t)
+    t = pattern(rf"\b(at|for) half ({hours}|\d{{1,2}})\b").sub(r"\1 half past \2", t)
     minutes = {"fifteen": 15, "thirty": 30, "forty five": 45, "twenty": 20, "ten": 10, "forty": 40, "fifty": 50}
-    t = re.sub(rf"\b(at|past|to|for|up at) ({hours}) ({'|'.join(minutes)})\b(?! {_UNIT})",
-               lambda m: f"{m[1]} {_ONES[m[2]]}:{minutes[m[3]]:02d}", t)
-    t = re.sub(rf"\b(at|past|quarter to|alarm for) ({hours})\b(?! {_UNIT})", lambda m: f"{m[1]} {_ONES[m[2]]}", t)
-    t = re.sub(rf"^((?:remind me|set (?:me )?a reminder)(?: (?!(?:to|that|about|for)\b)\S+)*?){_WHERE}(?= )", r"\1", t)
-    t = re.sub(rf"^((?:remind me|set (?:me )?a reminder)\b.* {_WHEN}){_WHERE}$", r"\1", t)
+    t = pattern(rf"\b(at|past|to|for|up at) ({hours}) ({'|'.join(minutes)})\b(?! {_UNIT})").sub(lambda m: f"{m[1]} {_ONES[m[2]]}:{minutes[m[3]]:02d}", t)
+    t = pattern(rf"\b(at|past|quarter to|alarm for) ({hours})\b(?! {_UNIT})").sub(lambda m: f"{m[1]} {_ONES[m[2]]}", t)
+    t = pattern(rf"^((?:remind me|set (?:me )?a reminder)(?: (?!(?:to|that|about|for)\b)\S+)*?){_WHERE}(?= )").sub(r"\1", t)
+    t = pattern(rf"^((?:remind me|set (?:me )?a reminder)\b.* {_WHEN}){_WHERE}$").sub(r"\1", t)
     # "at 7 in the morning" -> "at 7 am"
     t = re.sub(r"\b(at|for) 12 at night\b", r"\1 midnight", t)
     t = re.sub(r"\bto 12 at night\b", "to 12 pm", t)
-    return re.sub(r"\b((?:at|for|to|past) (\d{1,2})(?::\d\d)?) (?:in the (morning|afternoon|evening)|at (night))\b",
-                  lambda m: f"{m[1]} {'am' if m[3] == 'morning' or m[4] and int(m[2]) in (12, 1, 2, 3, 4) else 'pm'}", t)
+    return pattern(r"\b((?:at|for|to|past) (\d{1,2})(?::\d\d)?) (?:in the (morning|afternoon|evening)|at (night))\b").sub(lambda m: f"{m[1]} {'am' if m[3] == 'morning' or m[4] and int(m[2]) in (12, 1, 2, 3, 4) else 'pm'}", t)
 
 
 def _number(said: str) -> float:
@@ -152,23 +188,44 @@ def when(said: str, now: datetime, waking: bool = False) -> datetime | None:
     waking: it's an alarm, so "at 7" is 7 in the morning."""
     if said.startswith("in "):
         s = span(said[3:])
-        due = (now.astimezone(timezone.utc) + s).astimezone().replace(tzinfo=None, fold=0)  # eight hours, also in the night the clocks change
-        return (due if due > now else now + s) if s else None
+        return times.local(times.fixed(now, s)) if s else None
     day = re.search(_DAY, said)
     day = day.group(0) if day else ""
     named = next((i for i, d in enumerate(_WEEKDAYS) if d in day), None)
     later = "tomorrow" in day or named is not None
-    base = now + timedelta(days=(named - now.weekday()) % 7 if named is not None else 1 if later else 0)
+    base = now + timedelta(days=(named - now.weekday()) % 7) if named is not None else now
+    if "tomorrow" in day:
+        base = datetime.combine(times.tomorrow(now), now.time())
     date = None if day else re.search(_DATE, re.sub(rf"\bat {_CLOCK}", "", said))
     if date:
         day, later, base = date[0], True, _on_date(date[0], now)
         if base is None:
             return None
+
+    def next_reading(due):
+        # A new request can still catch the second 1:30 after the first has passed.
+        if due.timestamp() <= now.timestamp() < due.replace(fold=1).timestamp():
+            return due.replace(fold=1)
+        return due
+
+    def upcoming(due):
+        due = next_reading(due)
+        if times.local(due).timestamp() > now.timestamp():
+            return due
+        if named is not None:
+            return due + timedelta(days=7)
+        if "tomorrow" in day:
+            return due + timedelta(days=1)
+        if date:
+            return _on_date(day, due + timedelta(days=1))
+        return None
+
     clock = re.search(rf"at ({_CLOCK})", said)
+    base = base.replace(fold=0)
     if not clock:  # just a day
         hour = 19 if re.search("evening|tonight|night", day) else 15 if "afternoon" in day else 9
         due = base.replace(hour=hour, minute=0, second=0, microsecond=0)
-        return due if due > now else due + timedelta(days=7) if named is not None else None
+        return upcoming(due)
     c = clock.group(1)
     hour, minute, exact = read_clock(c)
     if hour > 23 or minute > 59:
@@ -185,9 +242,10 @@ def when(said: str, now: datetime, waking: bool = False) -> datetime | None:
         if not exact and hour < 7:  # "tomorrow at 3" is the afternoon
             due += timedelta(hours=12)
         due += timedelta(days=1 if "midnight" in c else 0)
-        return due if due > now else None if date else due + timedelta(days=7)
+        return upcoming(due)
     step = timedelta(days=1) if exact else timedelta(hours=12)
-    while due <= now:  # "at 7" is the next 7 o'clock, morning or evening
+    due = next_reading(due)
+    while times.local(due).timestamp() <= now.timestamp():  # "at 7" is the next 7 o'clock, morning or evening
         due += step
     if not exact and not day and 1 <= due.hour < 6 and 6 <= now.hour < 20:  # "at four", said at six in the evening, is tomorrow afternoon. Later on, "at one" may well be tonight
         due += timedelta(hours=12)
@@ -198,16 +256,8 @@ def _on_date(said: str, now: datetime) -> datetime | None:
     """The next day that is "the 28th", "28 december" or "december the 28th"."""
     day = int(re.search(r"\d{1,2}", said)[0])
     month = next((i for i, m in enumerate(_MONTHS, 1) if m in said), None)
-    for ahead in range(24):
-        year, at = now.year + (now.month - 1 + ahead) // 12, (now.month - 1 + ahead) % 12 + 1
-        if month in (None, at):
-            try:
-                on = now.replace(year=year, month=at, day=day)
-            except ValueError:  # the 31st, in a month of 30 days
-                continue
-            if on >= now:
-                return on
-    return None
+    on = times.next_date(now.date(), day, month)
+    return datetime.combine(on, now.time()) if on else None
 
 
 def minutes_past(t: str) -> str:
@@ -216,7 +266,7 @@ def minutes_past(t: str) -> str:
         minute, hour = round(_number(m[2])), round(_number(m[4]))
         return f"{m[1]} {hour}:{minute:02d}" if m[3] == "past" else f"{m[1]} {hour - 1 or 12}:{60 - minute}"
     hours = "|".join(list(_ONES)[1:13])
-    said = re.sub(rf"\b(at|for) (5|10|20|25|five|ten|twenty(?: five)?)(?: minutes?)? (past|to) (1[0-2]|[1-9]|{hours})\b(?!:| {_UNIT})", clock, t)
+    said = pattern(rf"\b(at|for) (5|10|20|25|five|ten|twenty(?: five)?)(?: minutes?)? (past|to) (1[0-2]|[1-9]|{hours})\b(?!:| {_UNIT})").sub(clock, t)
     return tidy(said) if said != t else t
 
 
@@ -230,7 +280,13 @@ def _yours(what: str) -> str:
 def _as_said(what: str, text: str) -> str:
     """`what` with the capitals it had in `text` ("email Ms Dina")."""
     at = text.lower().find(what)
-    return text[at:at + len(what)] if at >= 0 else what
+    if at >= 0:
+        return text[at:at + len(what)]
+    if arabic_names.arabic(what):  # tidy dropped punctuation from a mixed name, e.g. "تقرير (Lab ٢)"
+        match = re.search(r"[\s()\[\],-]+".join(map(re.escape, what.split())) + r"[)\]]*", text, re.I)
+        if match:
+            return match[0]
+    return what
 
 
 def at_place(t: str) -> Reminder | None:
@@ -254,8 +310,11 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
     plain, style = film(text)  # "wake me up like Tony Stark at 7" (wake_up.py)
     if style:
         r = "when?" if re.fullmatch(r"wake me(?: up)?|(?:set |put on |make )?(?:an |my |a )?alarm", tidy(plain)) else parse(re.sub(r"\ba alarm", "an alarm", plain), now)
-        return Reminder(r.due, r.kind, style) if isinstance(r, Reminder) and r.kind == "alarm" else r if r == "when?" else None
-    t = minutes_past(tidy(text))
+        if isinstance(r, Reminder) and r.kind == "alarm":
+            r.what = style
+            return r
+        return r if r == "when?" else None
+    t = minutes_past(tidy(after_preface(text)))
     if found := at_place(after_preface(t)):
         return found
     if not any(word in t for word in ("timer", "alarm", "wake me", "remind")):
@@ -267,7 +326,7 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
         if re.search(rf"\b(?:timer|set|start|make|create|give|put|open|remind|close|play)\b|{_SPAN}", m["name"] or ""):
             return None  # "open my notes and set a timer for ten minutes", or two timers at once
         length = span(m["span"])
-        return Reminder((now + length).isoformat(), "timer", (m["name"] or "").strip()) if length else None
+        return _wait(now, length, "timer", (m["name"] or "").strip())
     if re.fullmatch(r"(?:set|start|put on|make|create)(?: me)? (?:a |another )?timer", t):
         return "when?"
     m = re.fullmatch(rf"(?:set |put on |make )?(?:me )?(?:an |my )?alarm (?:for|at) (?P<clock>{_CLOCK})(?: (?P<day>{_DAY}))?|"
@@ -275,9 +334,14 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
                      rf"wake me(?: up)? (?P<wake>{_WHEN})", t)
     if m:
         said = m["rel"] or m["wake"] or f"{m['day'] or ''} at {m['clock']}".strip()
+        if said.startswith("in "):
+            return _wait(now, span(said[3:]), "alarm")
         due = when(said, now, waking=True)
-        return Reminder(due.isoformat(), "alarm") if due else None
+        return Reminder.timed(due, "alarm") if due else None
     t = re.sub(rf"^((?:set (?:me )?a )?reminder) for (?=(?:{_DAY}|{_CLOCK})\b(?! {_UNIT}))", lambda m: f"{m[1]} " if re.match(_DAY, t[m.end():]) else f"{m[1]} at ", t)
+    # A wait can precede the verb too. Leave the message and any second
+    # request to the same ownership and ambiguity checks below.
+    t = re.sub(rf"^(in {_SPAN}) remind me ", r"remind me \1 ", t)
     if re.match(r"(?:remind|set|reminder)\b", t):
         t = re.sub(r"\bin the morning\b", "this morning" if now.hour < 5 else "tomorrow morning", t)
     m = (re.fullmatch(rf"(?:remind me|set (?:me )?a reminder|reminder) (?P<w>{_WHEN}) (?P<how>to |that |about |for )?(?P<what>.+)", t)
@@ -289,9 +353,12 @@ def parse(text: str, now: datetime) -> Reminder | str | None:
         if m.end("w") == len(t) and re.search(rf"{'|'.join(_WEEKDAYS)}|{_DATE}$", m["w"]) and " at " not in f" {m['w']}" and (
                 (m["how"] or "").strip() != "to" or not m["w"].startswith("on ") or re.search(r"\b(?:due|is|are|for|by)\b", m["what"])):
             return None
-        due = when(m["w"], now)
         about = "about " if (m["how"] or "").strip() in ("about", "for") else ""
-        return Reminder(due.isoformat(), "reminder", about + _yours(_as_said(m["what"], text))) if due else None
+        what = about + _yours(_as_said(m["what"], text))
+        if m["w"].startswith("in "):
+            return _wait(now, span(m["w"][3:]), "reminder", what)
+        due = when(m["w"], now)
+        return Reminder.timed(due, "reminder", what) if due else None
     if re.fullmatch(rf"(?:remind me|set (?:me )?a reminder) {_WHEN}", t):
         return "what?"
     m = re.fullmatch(r"(?:remind me|set (?:me )?a reminder)(?: (?:to|that|about|for) (?P<what>.+))?", t)
@@ -316,6 +383,8 @@ def say_length(d: timedelta) -> str:
 def say_when(due: datetime, now: datetime) -> str:
     clock = due.strftime("%I:%M %p").lstrip("0").replace(":00 ", " ")
     days = (due.date() - now.date()).days
+    if now.hour < times.SMALL_HOURS and days in (0, 1):
+        return f"at {clock} on {times.named(due.date())}"
     return f"at {clock}" + ("" if days == 0 else " tomorrow" if days == 1 else
                             f" on {due.strftime('%A')}" if 1 < days < 7 else f" on {due.day} {due.strftime('%B')}")
 
@@ -327,7 +396,7 @@ def _was(due: datetime, now: datetime) -> str:
 
 
 class Reminders:
-    def __init__(self, path: Path | None = None, user: str = "sir", now=datetime.now):
+    def __init__(self, path: Path | None = None, user: str = "sir", now=times.now):
         self.path, self.user, self.now = path, user, now
         self._lock = threading.Lock()
         self._changed = threading.Event()
@@ -342,18 +411,26 @@ class Reminders:
         self._just: tuple[Reminder, datetime] | None = None  # the one just set or read out, for "make it two hours" and "cancel that", until something else is said
         self._newest: Reminder | None = None  # the same, for the planner, which may hear "make it nine" some time later
         self.places = None  # the connected iPhone, if any
+        self.runner = None
         self._waiting = ""  # "remind me to call mum": the time is still to come
         self._for: tuple[str, datetime] | None = None  # "remind me at 5": what it is about is, and when that was said
-        if path and path.exists():
-            try:
-                self.items = [r for r in (Reminder(**d) for d in json.loads(path.read_text(encoding="utf-8"))) if r.place in WORDS or r.at]
-            except (OSError, ValueError, TypeError) as e:
-                self.items = []
-                print(f"(reminders: {path.name} couldn't be read: {e})")
-                try:  # the user's own, so it is put aside, not written over
-                    path.replace(path.with_suffix(".unreadable"))
-                except OSError:
-                    pass
+        self.items, self.unreadable = unreadable.read_list(path, self._read, recover=lambda r: r.kind != "power")
+        if self.unreadable and self.items:
+            self._save()
+
+    @staticmethod
+    def _read(row):
+        r = Reminder(**row)
+        if not all(isinstance(s, str) for s in (r.due, r.kind, r.what, r.instant)) or not r.kind or type(r.restored) is not bool or type(r.private) is not bool:
+            raise ValueError
+        if r.kind == "place":
+            if r.due not in WORDS or r.instant:
+                raise ValueError
+        else:
+            if datetime.fromisoformat(r.due).tzinfo or (r.instant and not datetime.fromisoformat(r.instant).tzinfo):
+                raise ValueError
+            r.order()  # require a representable local time before adding it to the queue
+        return r
 
     def _save(self):
         if self.path:
@@ -367,40 +444,40 @@ class Reminders:
 
     def add(self, r: Reminder):
         with self._lock:
-            self.items = sorted([*self.items, r], key=lambda x: x.due)
+            self.items = sorted([*self.items, r.queued()], key=Reminder.order)
             self._save()
         self._changed.set()
 
     def replace(self, kind: str, new: list[Reminder]):
         """Swap all of one kind for these."""
         with self._lock:
-            self.items = sorted([*(r for r in self.items if r.kind != kind), *new], key=lambda x: x.due)
+            self.items = sorted([*(r for r in self.items if r.kind != kind), *new], key=Reminder.order)
             self._save()
         self._changed.set()
 
     def take_in(self, new: list[Reminder], out):
         """Changes made on the user's other computer: these are added, once the ones out(r) is true of are gone."""
         with self._lock:
-            self.items = sorted([*(r for r in self.items if not out(r)), *new], key=lambda x: x.due)
+            self.items = sorted([*(r for r in self.items if not out(r)), *new], key=Reminder.order)
             self._save()
         self._changed.set()
 
     def add_at(self, due: str, what: str, kind: str = "", seconds: int = 0) -> str:
         """For the model's `reminder` action. kind: timer (for so many seconds) or alarm, else a reminder. Raises ValueError if the time is no good."""
         kind = kind.strip().lower()
-        at = self.now() + timedelta(seconds=seconds) if kind == "timer" and seconds > 0 else datetime.fromisoformat(due.strip()).replace(tzinfo=None)
-        if at <= self.now():
+        at = times.fixed(self.now(), timedelta(seconds=seconds)) if kind == "timer" and seconds > 0 else datetime.fromisoformat(due.strip())
+        if times.local(at).timestamp() <= self.now().timestamp():
             raise ValueError("in the past")
         if kind in ("timer", "alarm"):
             name = re.sub(r"\s*\b(?:timer|alarm)\b\s*", " ", what, flags=re.I).strip(" .").lower()
-            return self._set(Reminder(at.isoformat(), kind, name if kind == "timer" else ""), self.now())
-        self._newest = Reminder(at.isoformat(), "reminder", what.strip().rstrip("."))
+            return self._set(Reminder.timed(at, kind, name if kind == "timer" else ""), self.now())
+        self._newest = Reminder.timed(at, "reminder", what.strip().rstrip("."))
         self.add(self._newest)
-        return f"I'll remind you {say_when(at, self.now())}."
+        return f"I'll remind you {say_when(self._newest.at, self.now())}."
 
     def coming(self) -> list[Reminder]:
         """These and the next time of each that repeats, soonest first."""
-        return sorted([*(r for r in self.items if not r.place), *self.others()], key=lambda r: r.due)
+        return sorted([*(r for r in self.items if not r.private and not r.place), *self.others()], key=Reminder.order)
 
     # ---------- talking about them ----------
     def handle(self, text: str) -> str | None:
@@ -408,7 +485,7 @@ class Reminders:
         now, waiting, self._waiting = self.now(), self._waiting, ""
         timed, self._for = self._for, None
         just, self._just = self._just, None
-        if just and now - just[1] < timedelta(minutes=2) and any(x is just[0] for x in self.items):
+        if just and times.elapsed(now, just[1]) < timedelta(minutes=2) and any(x is just[0] for x in self.items):
             if re.fullmatch(r"(?:(?:actually|no|sorry|wait) )*(?:cancel|delete|remove|scrap) (?:it|that|this)(?: one| reminder| timer| alarm)?", tidy(text)):
                 if just[0].place and getattr(self.places, "brain", None):
                     return self._confirm_cancel([just[0]], now)
@@ -422,7 +499,7 @@ class Reminders:
                 with self._lock:
                     self.items = [x for x in self.items if x is not just[0]]
                 return self._set(r, now)
-        if timed and now - timed[1] < timedelta(minutes=2):
+        if timed and times.elapsed(now, timed[1]) < timedelta(minutes=2):
             r = self._about(timed[0], text, now)
             if r:
                 return self._set(r, now)
@@ -441,7 +518,7 @@ class Reminders:
             return f"For how long, {self.user}?" if re.search(r"timer$", self._waiting, re.I) else f"At what time, {self.user}?" if film(self._waiting)[1] else f"When should I remind you, {self.user}?"
         if isinstance(r, Reminder):
             return self._set(r, now)
-        return self._more_time(tidy(text), now) or self._cancel(text, now) or self._status(text, now)
+        return self._more_time(tidy(text), now) or self.private_ones(text) or self._cancel(text, now) or self._status(text, now)
 
     @staticmethod
     def _instead(just: tuple[Reminder, datetime], text: str, now: datetime) -> Reminder | None:
@@ -456,9 +533,13 @@ class Reminders:
             hour, minute, exact = read_clock(clock)
             if not exact and hour <= 12:
                 hour = min((hour % 12, hour % 12 + 12), key=lambda h: (h < 5, abs(h - r.at.hour), (h >= 12) != (r.at.hour >= 12)))
-            return Reminder(r.at.replace(hour=hour, minute=minute).isoformat(), r.kind, r.what, restored=r.restored) if hour < 24 and minute < 60 else None
-        due = at + span(m["span"]) if m["span"] else when(m["when"] or m["when2"] or f"at {clock}", now, waking=r.kind == "alarm")
-        return Reminder(due.isoformat(), r.kind, r.what, restored=r.restored) if due and due > now else None
+            return Reminder(r.at.replace(hour=hour, minute=minute).isoformat(), r.kind, r.what, restored=r.restored, private=r.private) if hour < 24 and minute < 60 else None
+        said = m["when"] or m["when2"] or f"at {clock}"
+        if m["span"] or said.startswith("in "):
+            due = times.fixed(at if m["span"] else now, span(m["span"] or said[3:]))
+        else:
+            due = when(said, now, waking=r.kind == "alarm")
+        return Reminder.timed(due, r.kind, r.what, restored=r.restored, private=r.private) if due and due.timestamp() > now.timestamp() else None
 
     @staticmethod
     def _about(asked: str, text: str, now: datetime) -> Reminder | None:
@@ -479,28 +560,28 @@ class Reminders:
         """ "Add five minutes to the timer", and "snooze" for one that has just gone off."""
         m = re.fullmatch(rf"(?:add|put) (?:another )?(?P<span>{_SPAN})(?: more)? (?:to|on) (?:the |my )?(?:(?P<name>[\w ]+?) )?timer|"
                          rf"extend (?:the |my )?(?:(?P<name2>[\w ]+?) )?timer by (?P<span2>{_SPAN})", t)
-        rang = self._rang and now - self._rang[1] <= timedelta(minutes=10)  # then it is a snooze
+        rang = self._rang and times.elapsed(now, self._rang[1]) <= timedelta(minutes=10)  # then it is a snooze
         if not m and not rang and len(self._of("timer")) == 1:  # with one going, it can only be that one
             m = re.fullmatch(rf"(?:add|put on|give me|give it)(?: another)? (?P<span>{_SPAN})(?: more| longer| extra)?(?P<name>)(?P<name2>)(?P<span2>)", re.sub(r"\b(?:more|extra) (?=min|sec|hour)", "", t))
         if m:
             name, more = m["name"] or m["name2"] or "", span(m["span"] or m["span2"])
-            found = [r for r in self._of("timer") if name in r.what.lower()]
+            found = [r for r in self._of("timer") if arabic_names.key(name) in arabic_names.key(r.what)]
             if len(found) != 1:
                 return f"There's no {name + ' ' if name else ''}timer running, {self.user}." if not found else \
                     f"Which timer: {self._list(found, now)}?"
             r = found[0]
             with self._lock:
-                longer = Reminder((r.at + more).isoformat(), r.kind, r.what, restored=r.restored)
-                self.items = sorted([*(x for x in self.items if x is not r), longer], key=lambda x: x.due)
+                longer = Reminder.timed(times.fixed(r.at, more), r.kind, r.what, restored=r.restored, private=r.private)
+                self.items = sorted([*(x for x in self.items if x is not r), longer], key=Reminder.order)
                 self._save()
             self._changed.set()
             self._newest = longer
-            return f"Done. {say_length(longer.at - now).capitalize()} left."
+            return f"Done. {say_length(times.elapsed(longer.at, now)).capitalize()} left."
         if not self._rang:
             return None
         m = re.fullmatch(rf"snooze(?: (?:it|that|the alarm|the reminder))?(?: for)?(?: (?P<span>{_SPAN}))?|(?:give me |just |let me (?:sleep |lie in |have )?(?:for )?|i need )*(?:(?P<n>{_NUM}) more (?P<u>{_UNIT})|another (?P<span3>{_SPAN}))|"
                          rf"(?:remind|wake) me(?: up)? again in (?P<span2>{_SPAN})", t)
-        if not m or not self._rang or now - self._rang[1] > timedelta(minutes=10):
+        if not m or not self._rang or times.elapsed(now, self._rang[1]) > timedelta(minutes=10):
             return None
         r, self._rang = self._rang[0], None
         length = span(m["span"] or m["span2"] or m["span3"] or (f"{m['n']} {m['u']}" if m["n"] else "10 minutes"))
@@ -509,7 +590,7 @@ class Reminders:
 
     def snooze(self, r: Reminder, length: timedelta = timedelta(minutes=10)) -> bool:
         """The one that has just rung, once more in a while."""
-        self.add(Reminder((self.now() + length).isoformat(), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what, restored=r.restored))
+        self.add(Reminder.timed(times.fixed(self.now(), length), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what, restored=r.restored, private=r.private))
         if self._rang and self._rang[0] is r:
             self._rang = None
         self.put_off(r)
@@ -517,24 +598,25 @@ class Reminders:
 
     def rang_now(self, kind: str, due: datetime, what: str):
         """This has just been said, by another part of Jarvis: "five more minutes" is about it."""
-        self._rang = (Reminder(due.isoformat(), kind, what), self.now())
+        self._rang = (Reminder(due.isoformat(), kind, what), times.fixed(self.now()))
 
     def _set(self, r: Reminder, now: datetime) -> str:
+        r = r.queued()
         if r.place:
             missing = self.places.missing(r.place) if self.places else "Connect your iPhone and set up places first."
             if missing:
                 return missing
             self.add(r)
-            self._just = (r, now)
+            self._just = (r, times.fixed(now))
             return f"I'll remind you when {WORDS[r.place]}: {r.what}."
         if r.kind == "alarm" and is_film(r.what):  # one alarm for that time is enough
             with self._lock:
-                self.items = [x for x in self.items if x.kind != "alarm" or x.at != r.at]
+                self.items = [x for x in self.items if x.kind != "alarm" or x.order() != r.order()]
         self.add(r)
-        self._just, self._newest = (r, now), r
+        self._just, self._newest = (r, times.fixed(now)), r
         if r.kind == "timer":
-            return f"{say_length(r.at - now).capitalize()}, starting now." if not r.what else \
-                f"{r.spoken(r.what.capitalize())} timer set for {say_length(r.at - now)}."
+            return f"{say_length(times.elapsed(r.at, now)).capitalize()}, starting now." if not r.what else \
+                f"{r.spoken(r.what.capitalize())} timer set for {say_length(times.elapsed(r.at, now))}."
         if r.kind == "alarm":
             return f"I'll wake you {say_when(r.at, now)}{described(r.what)}, {self.user}.{' Leave me running for it.' if is_film(r.what) else ''}"
         if r.what.startswith("about "):
@@ -544,16 +626,46 @@ class Reminders:
 
     def once(self, kind: str) -> list[Reminder]:
         """The ones of this kind that come once, soonest first, which is all of those kept here."""
-        return sorted(self._of(kind), key=lambda r: r.due)
+        return sorted(self._of(kind), key=Reminder.order)
+
+    def cancel_private_request(self, group):
+        """Only the live item can match. Restart, replacement or expiry breaks the link."""
+        with self._lock:
+            matches = [x for x in self.items if x.private and getattr(x, "_request", None) == group]
+            if not group or len(matches) != 1 or matches[0].order() <= self.now().timestamp():
+                return False
+            self.items = [x for x in self.items if x is not matches[0]]
+            self._save()
+        self._changed.set()
+        return True
+
+    def private_ones(self, text: str) -> str | None:
+        """Those set off the record: they can be counted and cancelled, and never named. None if it is about the others."""
+        t = tidy(text)
+        m = re.fullmatch(r"(?:please )?(?P<do>cancel|stop|delete|remove|turn off|what|which|how many|do i have|are there)(?: (?:the|my|all|all my|all the|any))?(?P<own> private)? "
+                         r"(?P<kind>timer|alarm|reminder)s?(?: (?:do i have|are (?:set|running|there)|have i set))?(?: please)?", t)
+        if not m:
+            return None
+        with self._lock:
+            found = [r for r in self.items if r.private and r.kind == m["kind"]]
+            if not found or not m["own"] and self._of(m["kind"]):
+                return "There's no private one set." if m["own"] else None
+            name = f"private {m['kind']}{'s' if len(found) > 1 else ''}"
+            if m["do"] not in ("cancel", "stop", "delete", "remove", "turn off"):
+                return f"You have {len(found)} {name}. I don't say what {'they are' if len(found) > 1 else 'it is'} for. Say cancel my {name} to drop {'them' if len(found) > 1 else 'it'}."
+            self.items = [r for r in self.items if not any(r is f for f in found)]
+            self._save()
+        self._changed.set()
+        return f"Your {name} {'are' if len(found) > 1 else 'is'} cancelled."
 
     def _of(self, kind: str) -> list[Reminder]:
-        return [r for r in self.items if r.kind == kind] if kind else [r for r in self.items if r.kind in ("timer", "alarm", "reminder")]
+        return [r for r in self.items if not r.private and r.kind in ((kind,) if kind else ("timer", "alarm", "reminder"))]
 
     def about(self) -> str:
         """What is set, for the planner's prompt, or ""."""
         now = self.now()
-        return "\n".join(f"- {r.kind}: {('film alarm' if r.kind == 'alarm' and is_film(r.what) else hidden(r.what)) or '(no name)'}, " + (f"{say_length(r.at - now)} left" if r.kind == "timer" else f"{r.at:%A %Y-%m-%dT%H:%M}")
-                         + (", the one just set or talked about" if self._newest is r else "") for r in sorted(self._of(""), key=lambda r: r.due)[:20] if not r.restored)
+        return "\n".join(f"- {r.kind}: {('film alarm' if r.kind == 'alarm' and is_film(r.what) else hidden(r.what)) or '(no name)'}, " + (f"{say_length(times.elapsed(r.at, now))} left" if r.kind == "timer" else f"{r.at:%A %Y-%m-%dT%H:%M}")
+                         + (", the one just set or talked about" if self._newest is r else "") for r in sorted(self._of(""), key=Reminder.order)[:20] if not r.restored and not r.private)
 
     def change(self, do: str, which: str, due: str = "", seconds: int = 0, words: str = "") -> str:
         """For the model's `reminder_change` action. do: cancel, change or list. which: last, all, timers, alarms, reminders, or words that are in it.
@@ -569,8 +681,8 @@ class Reminders:
         elif which == "last":
             found = [r for r in found if r is self._newest] or found
         elif which != "all":
-            wanted = set(re.findall(r"\w+", which)) - {"the", "my", "a", "an", "to", "about", "one", "timer", "alarm", "reminder", "your"}
-            score = lambda r: len(wanted & set(re.findall(r"\w+", f"{r.what} {r.kind}".lower())))
+            wanted = set(re.findall(r"\w+", arabic_names.key(which))) - {"the", "my", "a", "an", "to", "about", "one", "timer", "alarm", "reminder", "your"}
+            score = lambda r: len(wanted & set(re.findall(r"\w+", arabic_names.key(f"{r.what} {r.kind}"))))
             best = max(map(score, found), default=0)
             found = [r for r in found if best and score(r) == best]
         if not found:
@@ -579,6 +691,8 @@ class Reminders:
         if len(found) > 1 and not (many and do == "cancel"):
             raise ValueError(f"Which one: {self._list(found, now)}?")
         if do == "cancel":
+            if arabic_names.arabic(arabic_names.key(which)) or any(arabic_names.arabic(r.what) for r in found):
+                return self._confirm_cancel(found, now)
             with self._lock:
                 self.items = [r for r in self.items if not any(r is f for f in found)]
                 self._save()
@@ -588,22 +702,23 @@ class Reminders:
             return found[0].spoken(f"The {found[0].kind} {'to ' + found[0].what if found[0].kind == 'reminder' and not found[0].what.startswith('about ') else found[0].what} is cancelled.".replace("  ", " "))
         r = found[0]
         try:
-            at = r.at + timedelta(seconds=seconds) if seconds else datetime.fromisoformat(due.strip()).replace(tzinfo=None) if due.strip() else r.at
+            at = times.fixed(r.at, timedelta(seconds=seconds)) if seconds else datetime.fromisoformat(due.strip() or r.instant or r.due)
         except ValueError:
             raise ValueError(f"I didn't catch the new time, {self.user}.") from None
-        if at <= now:
+        if times.local(at).timestamp() <= now.timestamp():
             raise ValueError(f"That time has gone by already, {self.user}.")
-        new = Reminder(at.isoformat(), r.kind, words.strip().rstrip(".") or r.what, restored=r.restored)
+        new = Reminder.timed(at, r.kind, words.strip().rstrip(".") or r.what, restored=r.restored, private=r.private)
         with self._lock:
             self.items = [x for x in self.items if x is not r]
         self.add(new)
         self._newest = new
-        return f"{say_length(at - now).capitalize()} left." if r.kind == "timer" else f"I'll wake you {say_when(at, now)}." if r.kind == "alarm" else f"Changed. I'll remind you {say_when(at, now)}: {new.spoken(new.what)}."
+        at = new.at
+        return f"{say_length(times.elapsed(at, now)).capitalize()} left." if r.kind == "timer" else f"I'll wake you {say_when(at, now)}." if r.kind == "alarm" else f"Changed. I'll remind you {say_when(at, now)}: {new.spoken(new.what)}."
 
     def _cancel(self, text: str, now: datetime) -> str | None:
         m = re.fullmatch(r"(?:cancel|stop|delete|clear|remove|turn off|forget)(?P<all> all)?(?: of)?(?: the| my| that| those)?"
                          r"(?: (?P<name>[\w ]+?))? (?P<kind>timer|alarm|reminder|one)(?P<many>s)?", re.sub(
-                             r"^(.*?)(?: the| my| that)? reminder (?:about|to) (.+)$", lambda m: f"{m[1]} {re.sub(r'^(?:my|the) ', '', m[2])} reminder", tidy(text)))
+                             r"^(.*?)(?: the| my| that)? reminder (?:about|to) (.+)$", lambda m: f"{m[1]} {re.sub(r'^(?:my|the) ', '', m[2])} reminder", arabic_names.spelling(tidy(text))))
         if not m:
             return None
         if re.search(r"\b(?:timer|alarm|reminder)s?\b", m["name"] or ""):
@@ -615,7 +730,7 @@ class Reminders:
         if m["kind"] == "reminder" or one:
             found += self._of("place")
         if m["name"]:
-            found = [r for r in found if m["name"] in f"{r.what} {r.kind} {r.place}".lower()]
+            found = [r for r in found if arabic_names.key(m["name"]) in arabic_names.key(f"{r.what} {r.kind} {r.place}")]
         if one:
             if len(found) != 1:
                 return None  # some other "one", or it takes more understanding
@@ -624,10 +739,11 @@ class Reminders:
             return f"There's no {(m['name'] + ' ') if m['name'] else ''}{m['kind']} set, {self.user}."
         if len(found) > 1 and not (m["all"] or m["many"]):
             return f"You have {len(found)} {m['kind']}s: {self._list(found, now)}. Say cancel all {m['kind']}s, or name one."
-        if any(r.place for r in found) and getattr(self.places, "brain", None):
+        if (any(r.place for r in found) and getattr(self.places, "brain", None)
+                or arabic_names.arabic(arabic_names.key(m["name"] or "")) or any(arabic_names.arabic(r.what) for r in found)):
             return self._confirm_cancel(found, now)
         with self._lock:
-            self.items = [r for r in self.items if r not in found]
+            self.items = [r for r in self.items if all(r is not f for f in found)]
             self._save()
         self._changed.set()
         return f"{m['kind'].capitalize()} cancelled." if len(found) == 1 else f"All {len(found)} {m['kind']}s cancelled."
@@ -643,7 +759,14 @@ class Reminders:
             return "Cancelled."
 
         which = "this reminder" if len(found) == 1 else f"these {len(found)} reminders"
-        return self.places.confirm_cancel(f"Cancel {which}? {self._list(found, now)}.", remove)
+        question = f"Cancel {which}? {self._list(found, now)}."
+        if getattr(self.places, "brain", None):
+            return self.places.confirm_cancel(question, remove)
+        if not self.runner:
+            return "I can't check that with you here. Nothing cancelled."
+        question = self.runner._ask(question, remove, themselves=True)
+        self.runner.bind_message()
+        return question
 
     def _status(self, text: str, now: datetime) -> str | None:
         t = normalize(text)
@@ -663,9 +786,9 @@ class Reminders:
         if not found:
             return f"No {m.group(1)}s set, {self.user}."
         if len(found) == 1 and any(r is found[0] for r in self.items):
-            self._just = (found[0], now)
+            self._just = (found[0], times.fixed(now))
         if len(found) == 1 and found[0].kind == "timer":
-            return f"{say_length(found[0].at - now).capitalize()} left, {self.user}."
+            return f"{say_length(times.elapsed(found[0].at, now)).capitalize()} left, {self.user}."
         return f"You have {len(found)}: {self._list(found, now)}."
 
     @staticmethod
@@ -674,7 +797,7 @@ class Reminders:
             if r.kind == "place":
                 return f"when {WORDS[r.place]}"
             if r.kind == "timer":
-                return f"{say_length(r.at - now)} left"
+                return f"{say_length(times.elapsed(r.at, now))} left"
             return getattr(r, "every", "") or say_when(r.at, now)
         return "; ".join(f"{('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.spoken(r.what) if r.what else r.kind)}, {timing(r)}" for r in found[:6])
 
@@ -686,11 +809,11 @@ class Reminders:
             if found:
                 self.items = [r for r in self.items if r.place != word]
                 self._save()
-        return [f"A reminder: {r.what}." for r in found]
+        return [f"A reminder: {r.spoken(r.what)}." for r in found]
 
     def take_due(self) -> list[Reminder]:
         now = self.now()
-        mine = [r for r in list(self.items) if not r.place and r.at <= now and self.turn(r) == "now"]  # outside the lock: turn has one of its own
+        mine = [r for r in list(self.items) if not r.place and r.at.timestamp() <= now.timestamp() and self.turn(r) == "now"]  # outside the lock: turn has one of its own
         with self._lock:
             due = [r for r in self.items if any(r is m for m in mine)]
             if due:
@@ -703,9 +826,9 @@ class Reminders:
     def announcement(self, r: Reminder) -> str:
         if r.kind not in ("timer", "alarm", "reminder"):
             return self.speak[r.kind](r) if r.kind in self.speak else ""
-        self._rang = (r, self.now())
+        self._rang = (r, times.fixed(self.now()))
         what = r.spoken(r.what.removeprefix("about "))
-        late = self.now() - r.at > timedelta(minutes=2)  # it came due while Jarvis was closed
+        late = times.elapsed(self.now(), r.at) > timedelta(minutes=2)  # it came due while Jarvis was closed
         if late:
             missed = {"timer": f"your {r.spoken(r.what) + ' ' if r.what else ''}timer ran out", "alarm": "your alarm was due"}.get(
                 r.kind, f"I was to remind you: {what}")
@@ -721,17 +844,17 @@ class Reminders:
         while True:
             for r in self.take_due():
                 try:
-                    if r.kind == "alarm" and self.now() - r.at < timedelta(minutes=2) and self.film(r.what, r.at):
+                    if not r.private and r.kind == "alarm" and times.elapsed(self.now(), r.at) < timedelta(minutes=2) and self.film(r.what, r.at):
                         continue
                     said = self.announcement(r)
                     if said:
-                        announce(said, r.kind == "alarm" and self.now() - r.at < timedelta(minutes=2),
-                                 timer=r.kind == "timer", reminder=r.kind == "reminder")
+                        announce(said, r.kind == "alarm" and times.elapsed(self.now(), r.at) < timedelta(minutes=2),
+                                 timer=r.kind == "timer", reminder=r.kind == "reminder", **({"private": True} if r.private else {}))
                 except Exception as e:
                     print(f"[reminder] {e.__class__.__name__}: {e}")
             self._changed.clear()
-            nxt = min((r.at for r in list(self.items) if not r.place), default=None)
+            nxt = min((r.at for r in list(self.items) if not r.place), key=datetime.timestamp, default=None)
             # Wake at least every 30 s: the PC may have slept, or its clock been changed.
-            left = 30.0 if nxt is None else (nxt - self.now()).total_seconds()
+            left = 30.0 if nxt is None else times.elapsed(nxt, self.now()).total_seconds()
             wait = min(30.0, max(0.05, left)) if left > -1 else 1.0  # still there though it was due: the other computer may say it
             self._changed.wait(wait)

@@ -44,13 +44,14 @@ def live(tmp_path=None, on=True, stage=True, minutes=20):
     seen = {"now": None}
     r = Rewind(types.SimpleNamespace(see=lambda: seen["now"]), file=tmp_path and tmp_path / ".jarvis_rewind.json", folder=lambda: tmp_path, clock=clock)
     r.seen, r.begin = seen, lambda: None  # no thread: the tests look
-    r.stage = Stage(Bus(), load_config()) if stage else None
+    r.stage = Stage(Bus()) if stage else None
     if on:
         r.turn(True)
         for n in range(minutes, 0, -1):
             clock.t = NOON - n * 60
+            page = drawn(f"Page {n} of the essay")
             for _ in range(6):
-                seen["now"] = drawn(f"Page {n} of the essay"), "Essay - Word" if n > 5 else "Moles - Google Chrome"
+                seen["now"] = page.copy(), "Essay - Word" if n > 5 else "Moles - Google Chrome"
                 r.look()
                 clock.t += 10
         clock.t = NOON

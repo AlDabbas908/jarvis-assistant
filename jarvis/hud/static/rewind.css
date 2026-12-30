@@ -9,5 +9,6 @@
 .gone .rw-shot img { display: none; } .gone .rw-shot span { display: block; }
 .rw-line { display: flex; align-items: end; gap: 14px; margin-top: 18px; }
 .rw-line label { flex: 1; display: grid; justify-items: center; gap: 6px; min-width: 0; } .rw-line b { font-size: 22px; font-weight: 500; }
-.rw-line input { width: 100%; margin: 0; accent-color: var(--theme); cursor: pointer; }
+.rw-line input { width: 100%; min-height: 24px; margin: 0; accent-color: var(--theme); cursor: pointer; }
 .rw-ends { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--soft); font-size: 14px; } .rw-ends small { font-size: 14px; }
+@media (pointer: coarse) { .rw-line input { min-height: 44px; } }

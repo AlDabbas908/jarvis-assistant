@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 from . import IS_MAC, airdrop, notes_app
 from .shortcuts import Shortcuts
@@ -75,9 +76,12 @@ class AppleApps:
     def _guard(self, do):
         b = self.brain
         computer = b.actions.last_moment.source == "computer"
+        asked_at = time.monotonic()
 
         def go():
-            if not self.direct() or computer != (b.actions.last_moment.source == "computer"):
+            received = b.actions.received_at
+            if (not self.direct() or computer != (b.actions.last_moment.source == "computer") or
+                    received is not None and received < asked_at):
                 return "Ask me again yourself from the same computer."
             return do()
         return go

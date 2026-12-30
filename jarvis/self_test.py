@@ -30,6 +30,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import failures
 from . import online
 from .faults import without_words
 from .morning_check import _and
@@ -467,7 +468,7 @@ class SelfTest:
                 self._failed += 1
                 if self._asked or self._failed > 1:  # no more of it tonight
                     if self._asked:
-                        self._news = f"I couldn't finish trying myself out, {self.user}. Something in me went wrong on the way.", []
+                        self._news = f"I couldn't finish trying myself out, {self.user}. {failures.caught(e)}", []
                     self.night, self._part, self._asked, self._failed = self._tonight(), None, False, 0
                 self._put_off()
 

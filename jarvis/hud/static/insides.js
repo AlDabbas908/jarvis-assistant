@@ -214,8 +214,8 @@ Object.defineProperties(Insides, Object.getOwnPropertyDescriptors({
     const heard = (text) => `“${text.length > 60 ? `${text.slice(0, 58).trimEnd()}…` : text}”`;
     switch (ev.event) {
       case "heard": for (const p of Insides.PARTS) if (!["ears", "words"].includes(p.key)) delete this.said[p.key]; this.routed = false; this.queue = []; this.hit("words", heard(ev.text)); break;
-      case "state": if (ev.state === "transcribing") this.hit("words"); if (ev.state === "routing") this.hit("judgement"); if (ev.state === "error") this.said.mind = "Something went wrong"; break;
-      case "error": this.hit("mind", "Something went wrong"); break;
+      case "state": if (ev.state === "transcribing") this.hit("words"); if (ev.state === "routing") this.hit("judgement"); if (ev.state === "error") this.said.mind = "Stopped. Check the last reply."; break;
+      case "error": this.hit("mind", ev.said || "Stopped. Check the last reply."); break;
       case "route": if (["instant", "cache"].includes(ev.model)) break; this.routed = true; this.hit("judgement", `Gave it to ${modelNamed(ev.model)}`); this.hit("mind", modelNamed(ev.model)); break;
       case "recalled": this.hit("memory", "What I know about you"); break;
       case "reply":

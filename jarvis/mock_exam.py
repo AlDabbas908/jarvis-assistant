@@ -7,8 +7,9 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+from . import file_io
 from .request_words import after_preface
-from . import past_papers as pp
+from . import model_answers, past_papers as pp
 from . import study_store
 from .secrets_out import without_secrets
 from .actions.runner import plain
@@ -27,6 +28,11 @@ _NUMBER = re.compile(r"(?<!\S)(?:question\s*|q)?(\d{1,3})\s*([.):])(?!\d)\s*", r
 SET = pp._object(questions=pp._list(topic=pp._TEXT, question=pp._TEXT, points={"type": "array", "items": pp._TEXT}))
 GRADE = pp._object(questions=pp._list(question=pp._TEXT, unsure=pp._TEXT,
                                     points=pp._list(point=pp._INT, earned=pp._BOOL, written=pp._TEXT, why=pp._TEXT)))
+
+
+# A grade without a note of uncertainty still needs the full marks and evidence.
+_row = GRADE["properties"]["questions"]["items"]
+GRADE["properties"]["questions"]["items"] = model_answers.Schema(_row, {**_row, "required": ["question", "points"]})
 
 
 def request(text):
@@ -99,6 +105,8 @@ class _PrivateMaterial(Exception):
 
 
 class MockExam:
+    deeds = None
+
     def __init__(self, quiz, focus, photos, workspace: Path):
         self.quiz, self.focus, self.photos = quiz, focus, photos
         self.path = workspace / ".jarvis_mock_exam.json"
@@ -215,10 +223,14 @@ class MockExam:
             for file, lines in ((path, body), (scheme, key_lines)):
                 build(dict(title=file.stem, subtitle=OWN, body="\n\n".join(lines)), Path(scratch) / file.name)
             for file in (path, scheme):
-                with file.open("xb") as out:
-                    out.write((Path(scratch) / file.name).read_bytes())
+                file_io.write(file, (Path(scratch) / file.name).read_bytes())
         paper = dict(name=path.stem, topic=topic, questions=questions)
         self._original = study_store.save(self.path, self._original, paper)
+        if self.deeds:
+            from .deed_changes import _fingerprint
+            self.deeds.finished("saved a mock exam and mark scheme", [path, scheme], self.deeds.group)
+            self.deeds.did("set a mock exam", {"do": "mock_exam", "was": self.paper, "left": _fingerprint(paper)},
+                           kept=not self.paper)
         return paper, "\n\n".join(body), path
 
     def _read(self, text, ask):

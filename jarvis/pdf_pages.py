@@ -6,7 +6,9 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
+from . import file_io
 from .file_work import CantDo, publish
+from .pdf_work import identity, signed
 from .other_computer import _free, safe_name
 
 
@@ -60,7 +62,7 @@ def _signed(reader) -> bool:
     form = root.get("/AcroForm")
     if root.get("/Perms") or form and int(form.get_object().get("/SigFlags", 0)) & 1:
         return True
-    return any(f.get("/FT") == "/Sig" and f.get("/V") for f in (reader.get_fields() or {}).values())
+    return signed(reader)
 
 
 def _parts(change: str, count: int):
@@ -84,7 +86,27 @@ def _parts(change: str, count: int):
             group = pages[start:start + step]
             yield _label(start + 1, group.stop), group, f"I split it every {step} page{'s' * (step != 1)}"
         return
-    if action in ("lock", "unlock"):
+    if action == "stamp":
+        kind, which = words[:2]
+        if kind not in ("draft", "draft-ar", "footer", "numbers", "numbers-ar"):
+            raise CantDo("I didn't understand that PDF stamp")
+        if which in ("odd", "even"):
+            pages = pages[int(which == "even")::2]
+        else:
+            selected = set()
+            for group in which.split(","):
+                start, _, stop = group.partition("-")
+                first = position(start)
+                last = position(stop) if stop else first
+                if first > last:
+                    raise CantDo("Give me the lower page number first")
+                selected.update(range(first - 1, last))
+            pages = sorted(selected)
+        if not pages:
+            raise CantDo("There are no matching pages in that PDF")
+        name = "numbered" if kind.startswith("numbers") else "stamped"
+        said = f"I {name} {len(pages)} page{'s' * (len(pages) != 1)}"
+    elif action in ("lock", "unlock"):
         name, said = ("protected", "I put an AES-256 password on the copy") if action == "lock" else ("unlocked", "I took the password off the copy")
     elif action in ("odd", "even"):
         pages = pages[int(action == "even")::2]
@@ -121,9 +143,13 @@ def _label(first, last):
 def _write(reader, change, pages, part):
     from pypdf import PdfWriter
 
-    if change in ("lock", "unlock") or change.startswith("turn "):
+    if change in ("lock", "unlock") or change.startswith(("turn ", "stamp ")):
         writer = PdfWriter(clone_from=reader)
-        if change == "lock":
+        if change.startswith("stamp "):
+            from .pdf_stamps import stamp
+
+            stamp(reader, writer, change, pages)
+        elif change == "lock":
             writer.encrypt(_password(True), algorithm="AES-256")
         elif change.startswith("turn "):
             _, page, degrees = change.split()
@@ -136,13 +162,19 @@ def _write(reader, change, pages, part):
         writer.write(f)
 
 
-def make(src: Path, change: str, agreed: bool) -> dict:
+def make(src: Path, change: str, agreed: bool, expected=None) -> dict:
     """Stage the whole split first. Publish only complete files, without replacing any name."""
     from pypdf import PdfReader
 
     try:
+        before = identity(file_io.ready(src))
+        if expected is not None and before != expected:
+            raise file_io.Problem("changed")
         reader = PdfReader(src)
+        stamping = change.startswith("stamp ")
         if reader.is_encrypted:
+            if stamping:
+                raise CantDo("That PDF is locked, so I've left it alone")
             if change != "unlock":
                 raise CantDo("That PDF is locked. Ask me to take the password off a copy first")
             if not reader.decrypt(_password(False)):
@@ -150,16 +182,25 @@ def make(src: Path, change: str, agreed: bool) -> dict:
         elif change == "unlock":
             raise CantDo("That PDF has no password to take off")
         signed = _signed(reader)
+        if stamping:
+            from .pdf_work import signed as has_signature
+
+            if signed or has_signature(reader, check_widgets=True):
+                raise CantDo("That PDF is signed. A stamp would break the signature, so I've left it alone")
         if signed and not agreed:
             return {"confirm_signature": True}
         count = len(reader.pages)
         copies, ready, trouble = [], [], ""
         with tempfile.TemporaryDirectory(dir=src.parent, prefix=".jarvis-") as folder:
             for label, pages, said in _parts(change, count):
+                if change.startswith("stamp footer ") and len(change.split()) == 3:
+                    return {"need_name": True}
                 part = Path(folder) / f"{len(ready)}.pdf"
                 _write(reader, change, pages, part)
                 name = safe_name(f"{src.stem[:100]} ({label}).pdf")
-                ready.append((part, name, len(pages), part.stat().st_size))
+                ready.append((part, name, count if stamping else len(pages), part.stat().st_size))
+            if identity(src) != before:
+                raise file_io.Problem("changed")
             for part, name, n, size in ready:
                 try:
                     dst = _free(src.parent, name)
@@ -167,23 +208,19 @@ def make(src: Path, change: str, agreed: bool) -> dict:
                 except (OSError, CantDo) as e:
                     if isinstance(e, CantDo):
                         trouble = "Someone saved a file with the same name."
-                    elif e.errno == 28:
-                        trouble = "The disk is full."
                     else:
-                        trouble = "I couldn't save the next file in that folder."
+                        trouble = file_io.message(e, "I couldn't save the next file in that folder.")
                     if not copies:
                         raise CantDo(trouble) from None
                     break
                 copies.append({"name": dst.name, "pages": n, "size": size})
         return {"copies": copies, "total": len(ready), "did": said, "signed": signed, "trouble": trouble}
-    except PermissionError:
-        raise CantDo("I couldn't read or save the PDF. If it's open in Acrobat, close it and try again") from None
     except (CantDo, MemoryError):
         raise
     except OSError as e:
-        if e.errno == 28:
-            raise CantDo("The disk is full") from None
-        raise CantDo("I couldn't read or save the PDF in that folder") from None
+        if file_io.reason(e) == "locked":
+            raise CantDo("The PDF is locked, so close it in Acrobat.") from None
+        raise CantDo(file_io.message(e)) from None
     except Exception:
         # Neither PDF strings nor details of a password error belong in the log.
         raise CantDo("I couldn't read or save that PDF. It may be damaged or use an unsupported format") from None

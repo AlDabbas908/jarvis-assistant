@@ -2,7 +2,7 @@
 
 It runs as a program of its own, so that a damaged file can't take Jarvis down with it, and because the PDF library
 mustn't be used from two threads at once:
-    python -m jarvis.file_work   with {"job": "join", "shrink", "pages" or "edit", ...} on its input, and the outcome as JSON on its output
+    python -m jarvis.file_work   with {"job": "join", "shrink", "pages", "word" or "edit", ...} on its input, and the outcome as JSON on its output
 It only writes new files. What it was given is only read.
 """
 from __future__ import annotations
@@ -20,6 +20,8 @@ import zipfile
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
+
+from . import file_io
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PICTURES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
@@ -448,10 +450,7 @@ def _mac_office(src: Path, dst: Path, slides: bool):
 def publish(part: Path, dst: Path):
     """Claim a new name atomically, even if somebody else saved a file while we were encoding."""
     try:
-        if sys.platform == "win32":
-            part.rename(dst)
-        else:
-            os.link(part, dst)  # rename on a Mac would overwrite it. The temporary link goes in finally.
+        file_io.publish(part, dst)
     except FileExistsError as e:
         raise CantDo(f"There's a file called {dst.name} there already") from e
 
@@ -461,6 +460,10 @@ def edit(asked, dst, progress):
 
     paths = [Path(p) for p in asked["files"]]
     try:
+        if asked.get("job") == "collage":
+            from .collage_grid import make
+
+            return make(paths, dst, asked["collage"], progress)
         if asked.get("job") in ("clean", "compare"):
             from . import clean_recording, clean_sound
 
@@ -493,28 +496,42 @@ def edit(asked, dst, progress):
 
 
 def _single(asked, progress):
-    dst, part = Path(asked["to"]), None
-    try:
-        with tempfile.NamedTemporaryFile(dir=dst.parent, prefix=".jarvis-", suffix=dst.suffix, delete=False) as f:
-            part = Path(f.name)
+    for path in asked["files"]:
+        file_io.ready(path)
+    dst = Path(asked["to"])
+    with file_io.temporary(dst) as part:
         if asked["job"] == "for_print":
             from .print_pages import for_print
 
             done = for_print(Path(asked["files"][0]), part, asked["first"], asked["last"])
-        elif asked["job"] in ("edit", "clean", "compare"):
+        elif asked["job"] in ("edit", "clean", "compare", "collage"):
             done = edit(asked, part, progress)
         elif asked["job"] == "join":
             done = join([Path(p) for p in asked["files"]], part)
+        elif asked["job"] == "word":
+            from .pdf_to_word import convert
+
+            from .pdf_work import identity
+
+            src = Path(asked["files"][0])
+            before = identity(src)
+            if before != asked.get("expected", before):
+                raise file_io.Problem("changed")
+            done = convert(src, part)
+            if identity(src) != before:
+                raise file_io.Problem("changed")
         else:
             done = shrink(Path(asked["files"][0]), part, asked.get("limit"))
             if done["size"] >= os.path.getsize(asked["files"][0]) * 0.95:
                 done["same"] = True
-        if not done.get("same"):
-            publish(part, dst)
+        if not done.get("same") and (asked["job"] != "collage" or "preview" in done):
+            try:
+                publish(part, dst)
+            except CantDo:
+                if asked["job"] == "word":
+                    raise CantDo("Another file already has that name, so I left it alone") from None
+                raise
         return done
-    finally:
-        if part:
-            part.unlink(missing_ok=True)
 
 
 def main():
@@ -537,15 +554,13 @@ def main():
         if asked["job"] == "pages":
             from .pdf_pages import make
 
-            done = make(Path(asked["files"][0]), asked["change"], asked.get("agreed", False))
+            done = make(Path(asked["files"][0]), asked["change"], asked.get("agreed", False), asked.get("expected"))
         else:
             done = _single(asked, progress)
     except CantDo as e:
-        done = {"error": str(e)}
-    except PermissionError:
-        done = {"error": f"I'm not allowed to save anything in {Path(asked['to']).parent.name}"}
+        done = {"error": file_io.message(e, str(e))}
     except OSError as e:
-        done = {"error": "The disk is full" if e.errno == 28 else f"I couldn't read or save the file: {e.strerror or e}"}
+        done = {"error": file_io.message(e)}
     except MemoryError:
         done = {"error": "It's too big for me to work on"}
     sys.stdout.flush()  # what was printed on the way comes first: the outcome is the last line

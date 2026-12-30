@@ -190,3 +190,20 @@ def test_after_a_hand_over_nothing_more_goes_to_the_same_person_unasked(out):
     s.handle("use my humanizer skill on my essay")
     finish(s)
     assert s.jobs[-1]["handed"] and "To Omar: I'm late" in s.gpt.prompts[0] and "in other words either" in s.gpt.prompts[0]
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_made_file_keeps_a_previous_draft_or_link_in_the_job_folder(out, tmp_path, linked):
+    skill = out().other
+    folder = tmp_path / "job"
+    folder.mkdir()
+    original = tmp_path / "first.docx" if linked else folder / "Essay.docx"
+    original.write_bytes(b"before")
+    if linked:
+        (folder / "Essay.docx").symlink_to(original)
+    made = tmp_path / "Essay.docx"
+    made.write_bytes(b"after")
+    skill.errands.brain.maker = SimpleNamespace(make=lambda *a, **k: {"files": [str(made)]})
+    result = skill._make({"folder": str(folder)}, {}, lambda stop: None)
+    assert original.read_bytes() == b"before"
+    assert "Essay 2.docx" in result and (folder / "Essay 2.docx").read_bytes() == b"after"

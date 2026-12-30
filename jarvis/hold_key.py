@@ -125,6 +125,8 @@ class HoldToType:
         self.mic, self.hear, self.put, self.may, self.show, self.say, self.hush, self.log = mic, hear, put, may, show, say, hush, log
         self.level, self.nothing = level, nothing
         self.on = False
+        self.curtain = lambda: 0
+        self.allowed = lambda: True  # rechecked when a recording or transcription finishes
         self._frames: list[np.ndarray] = []
         self._writing = threading.Lock()  # one after the other, in the order they were said
 
@@ -134,7 +136,8 @@ class HoldToType:
             self.level(min(1.0, float(np.abs(frame.astype(np.float32)).mean()) / 4000))
 
     def start(self) -> bool:
-        if self.may():
+        self._started = self.curtain()
+        if self.may() or not self.allowed():
             return False
         self._frames = list(self.mic.recent())  # they began to talk as they pressed it
         self.on, self.mic.aside = True, self._collect
@@ -153,15 +156,18 @@ class HoldToType:
         self.on, self.mic.aside = False, None
         frames, self._frames = self._frames, []
         self.show(False)
-        threading.Thread(target=self._write, args=(frames,), daemon=True).start()
+        threading.Thread(target=self._write, args=(frames, self._started), daemon=True).start()
 
-    def _write(self, frames: list[np.ndarray]):
+    def _write(self, frames: list[np.ndarray], started=None):
+        def allowed():
+            return self.allowed() and (started is None or started == self.curtain())
+
         with self._writing:
             try:
-                if len(frames) * 0.08 < SHORTEST or not any(f.any() for f in frames):
+                if not allowed() or len(frames) * 0.08 < SHORTEST or not any(f.any() for f in frames):
                     return self.nothing()
                 text = self.hear(np.concatenate(frames).astype(np.float32) / 32768.0)
-                if not text:
+                if not text or not allowed():
                     return self.nothing()
                 typed, problem = self.put(text)
                 if self.log:

@@ -9,6 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
+from .. import clock
 from ..actions.outlook import NOT_DONE, Outlook, _when
 from ..actions.pc import ActionError
 from ..web_mail import OnTheWeb
@@ -20,7 +21,7 @@ ANSWER_WAIT = 20  # seconds for the user to answer macOS's own question
 
 
 def _local(when: datetime) -> datetime:
-    return when.astimezone().replace(tzinfo=None) if when.tzinfo else when
+    return clock.local(when)
 
 
 class _Event:
@@ -67,7 +68,9 @@ class _Event:
     @Duration.setter
     def Duration(self, minutes: int):
         # macOS counts the day an all-day event ends on, so it mustn't be the next one.
-        self._e.setEndDate_(self._store.date(self.Start + timedelta(minutes=int(minutes) - self.AllDayEvent)))
+        length = timedelta(minutes=int(minutes) - self.AllDayEvent)
+        end = self.Start + length if self.AllDayEvent else clock.local(clock.fixed(self.Start, length))
+        self._e.setEndDate_(self._store.date(end))
 
     def Save(self):
         self._store.save(self._e)
@@ -126,7 +129,7 @@ class _Store:
     def between(self, start: datetime, end: datetime) -> list[_Event]:
         self.store.refreshSourcesIfNecessary()
         rows = self.store.eventsMatchingPredicate_(self.store.predicateForEventsWithStartDate_endDate_calendars_(self.date(start), self.date(end), None))
-        return sorted((_Event(self, e) for e in rows or []), key=lambda e: e.Start)
+        return sorted((_Event(self, e) for e in rows or []), key=lambda e: e.Start.timestamp())
 
     def new(self) -> _Event:
         e = self.kit.EKEvent.eventWithEventStore_(self.store)
@@ -236,7 +239,7 @@ class MacCalendar(OnTheWeb, Outlook):
         import re
 
         found = [e for e in self._days().between(start, end)
-                 if e.Start < end and e.End > start and all(re.search(rf"\b{re.escape(w)}", e.Subject.lower()) for w in words)]
+                 if e.Start.timestamp() < end.timestamp() and e.End.timestamp() > start.timestamp() and all(re.search(rf"\b{re.escape(w)}", e.Subject.lower()) for w in words)]
         return found[:most]
 
     def _made(self, subject: str, when: datetime, minutes: int, location: str, all_day: bool = False, until: datetime | None = None) -> _Event:

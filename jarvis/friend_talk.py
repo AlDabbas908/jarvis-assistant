@@ -29,6 +29,7 @@ from .actions.runner import Action, confirm_reply, plain, quick_actions, revises
 from .actions.yes_no import half_heard
 from .alerts import _and
 from .chats import _dot, _quote
+from . import model_answers
 from .codex_backend import CodexError
 from .conversation import unkept
 from .friends import MARK, NotSent as NotGone, clean_name
@@ -661,8 +662,7 @@ class FriendTalk:
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
             got = self.ask(prompt, schema)
-            got = json.loads(got[got.index("{"):got.rindex("}") + 1])
-            return got if isinstance(got, dict) else None
+            return model_answers.read(got, schema)
         except (CodexError, ActionError, ValueError, TypeError) as e:
             print(f"[friends] no answer from a model: {e.__class__.__name__}")
             return None

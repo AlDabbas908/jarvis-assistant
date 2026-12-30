@@ -323,6 +323,7 @@ class ChaseEmails:
             return action(valid)
 
         asked = runner._ask(question, confirmed, **kwargs)
+        runner.bind_message()
         pending = runner.pending
         pending.adjust = heard
         return asked
@@ -489,7 +490,6 @@ class ChaseEmails:
         asked = self._confirm(question, lambda valid: self._send(w, body, valid), about="A follow-up in the original email conversation.",
                                  sending=True, leaving=lambda: Leaving(app="email"),
                                  going=Going("email", (m.who, m.address), body, m.reply_subject))
-        self.runner.bind_message()
         pending = self.runner.pending
         pending.question = question
         if pending.concerns:  # _pointed_out forwards warnings to the planner on "yes, but..."

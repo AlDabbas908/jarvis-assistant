@@ -1,0 +1,2523 @@
+# Reviewed guest access. Each row gives the policy, count and entry or call site.
+# See guest-mode-review.md for gates, exceptions, verification and tests.
+# owner = no guest dispatch or data. proof = visit-bound owner return.
+# public = isolated guest dispatch or limited public fields. alarm = anonymous ring only.
+# running = existing authorised worker only. held = no owner delivery in the room.
+# curtain = only static code or guest view. setup = before normal use.
+owner 1 action button/black_out add
+owner 1 action button/black_out page
+owner 1 action button/black_out seen
+owner 1 action button/black_out toggle
+owner 1 action button/gadgets broke
+owner 1 action button/gadgets cancel
+owner 1 action button/gadgets list
+owner 1 action button/gadgets make
+owner 1 action button/gadgets save
+owner 1 action button/guard close
+owner 1 action button/guard set
+owner 1 action button/guard try
+proof 1 action button/guest back
+public 1 action button/guest to
+proof 1 action button/guest try
+proof 1 action button/guest verify
+owner 1 action button/hands_free open
+owner 1 action button/hands_free pause
+owner 1 action button/hands_free resume
+owner 1 action button/hands_free show
+owner 1 action button/hands_free stop
+owner 1 action button/hud/__init__ close
+owner 1 action button/hud/__init__ focus
+owner 1 action button/hud/__init__ forget
+owner 1 action button/hud/__init__ hide
+owner 1 action button/hud/__init__ open
+owner 1 action button/hud/__init__ show
+owner 1 action button/hud/__init__ stop_party
+owner 1 action button/hud/__init__ tick
+owner 1 action button/hud/__init__ turn
+owner 1 action button/hud/window full
+owner 1 action button/hud/window leave
+owner 1 action button/hud/window minimise
+owner 1 action button/palace cancel
+owner 1 action button/palace close
+owner 1 action button/palace delete
+owner 1 action button/palace list
+owner 1 action button/palace make
+owner 1 action button/palace open
+owner 1 action button/palace status
+owner 1 action button/palace test
+owner 1 action button/palace walk
+owner 1 action button/phone allow
+owner 1 action button/phone make
+owner 1 action button/phone open
+owner 1 action button/phone start
+owner 1 action button/phone_buttons add
+owner 1 action button/phone_buttons move
+owner 1 action button/phone_buttons rename
+owner 1 action button/phone_remote allow
+owner 1 action button/phone_remote away
+owner 1 action button/phone_remote click
+owner 1 action button/phone_remote close
+owner 1 action button/phone_remote code
+owner 1 action button/phone_remote down
+owner 1 action button/phone_remote hands
+owner 1 action button/phone_remote key
+owner 1 action button/phone_remote look
+owner 1 action button/phone_remote make
+owner 1 action button/phone_remote media
+owner 1 action button/phone_remote move
+owner 1 action button/phone_remote open
+owner 1 action button/phone_remote scroll
+owner 1 action button/phone_remote text
+owner 1 action button/phone_remote up
+owner 1 action button/phone_remote without
+owner 1 action button/pictures again
+owner 1 action button/pictures all
+owner 1 action button/pictures bigger
+owner 1 action button/pictures close
+owner 1 action button/pictures failed
+owner 1 action button/pictures loading
+owner 1 action button/pictures next
+owner 1 action button/pictures off
+owner 1 action button/pictures on
+owner 1 action button/pictures over
+owner 1 action button/pictures pause
+owner 1 action button/pictures pick
+owner 1 action button/pictures play
+owner 1 action button/pictures rate
+owner 1 action button/pictures ready
+owner 1 action button/pictures rewind
+owner 1 action button/pictures seek
+owner 1 action button/replays again
+owner 1 action button/replays all
+owner 1 action button/replays arrived
+owner 1 action button/replays close
+owner 1 action button/replays failed
+owner 1 action button/replays kind
+owner 1 action button/replays next
+owner 1 action button/replays normal
+owner 1 action button/replays nth
+owner 1 action button/replays off
+owner 1 action button/replays on
+owner 1 action button/replays pause
+owner 1 action button/replays pick
+owner 1 action button/replays play
+owner 1 action button/replays reload
+owner 1 action button/replays slow
+owner 1 action button/rewind find
+owner 1 action button/rewind forget
+owner 1 action button/rewind number
+owner 1 action button/rewind off
+owner 1 action button/rewind on
+owner 1 action button/rewind status
+owner 1 action button/thread_page open
+owner 1 action button/thread_page pause
+owner 1 action button/thread_page resume
+owner 1 action button/thread_page say
+owner 1 action button/thread_page show
+owner 1 action button/thread_page stop
+owner 1 action button/video_captions back
+owner 1 action button/video_captions burn
+owner 1 action button/video_captions edit
+owner 1 action button/video_captions next
+owner 1 action button/video_captions srt
+owner 1 action button/video_captions translate
+owner 1 action desktop always-allow
+public 1 action desktop ask
+owner 1 action desktop banner
+owner 1 action desktop black-out
+owner 1 action desktop card
+owner 1 action desktop centre
+owner 1 action desktop easy
+owner 1 action desktop entrance
+owner 1 action desktop file-review
+owner 1 action desktop gadget
+owner 1 action desktop guard
+proof 1 action desktop guest
+public 1 action desktop hands
+owner 1 action desktop helpers
+owner 1 action desktop known
+owner 1 action desktop missed
+public 1 action desktop mute
+owner 1 action desktop needs
+owner 1 action desktop paper
+owner 1 action desktop photo-review
+owner 1 action desktop pictures
+owner 1 action desktop place
+owner 1 action desktop quick
+owner 1 action desktop remote
+owner 1 action desktop replay
+owner 1 action desktop rewind
+owner 1 action desktop room
+owner 1 action desktop settings
+owner 1 action desktop stage
+owner 1 action desktop stop-recording
+owner 1 action desktop subtitles
+public 1 action desktop talk
+owner 1 action desktop thread
+owner 1 action desktop undo
+owner 1 action desktop video-captions
+owner 1 action desktop walkie
+owner 1 action desktop week
+public 1 action desktop window
+owner 1 action guide airdrop
+owner 1 action guide aloud
+owner 1 action guide always
+owner 1 action guide always_allow
+owner 1 action guide another_way
+owner 1 action guide answers
+owner 1 action guide app_menus
+owner 1 action guide app_shortcuts
+owner 1 action guide apple_mail
+owner 1 action guide apple_notes
+owner 1 action guide apps
+owner 1 action guide arabic
+owner 1 action guide arabic_names
+owner 1 action guide ask_group
+owner 1 action guide ask_my_files
+owner 1 action guide ask_page
+owner 1 action guide ask_video
+owner 1 action guide backups
+owner 1 action guide bills
+owner 1 action guide black_out
+owner 1 action guide briefing
+owner 1 action guide busy_replies
+owner 1 action guide calendar
+owner 1 action guide call_notes
+owner 1 action guide captions
+owner 1 action guide car
+owner 1 action guide centre
+owner 1 action guide changes
+owner 1 action guide character
+owner 1 action guide chase_emails
+owner 1 action guide check_references
+owner 1 action guide chess
+owner 1 action guide circle
+owner 1 action guide cite
+owner 1 action guide clean_recording
+owner 1 action guide clean_slate
+owner 1 action guide clean_table
+owner 1 action guide clip
+owner 1 action guide clip_to_gif
+owner 1 action guide clock_travel
+owner 1 action guide cloud
+owner 1 action guide collect_sources
+owner 1 action guide compare_documents
+owner 1 action guide compare_folders
+owner 1 action guide control
+owner 1 action guide copied
+owner 1 action guide copy_picture
+owner 1 action guide corrections
+owner 1 action guide council
+owner 1 action guide cut_off
+owner 1 action guide deals
+owner 1 action guide debate
+owner 1 action guide design_3d
+owner 1 action guide desktop_look
+owner 1 action guide desktop_tidy
+owner 1 action guide diary
+owner 1 action guide dictation
+owner 1 action guide dictations
+owner 1 action guide discord_call
+owner 1 action guide display
+owner 1 action guide dj
+owner 1 action guide double_files
+owner 1 action guide double_photos
+owner 1 action guide downloads
+owner 1 action guide draw_pictures
+owner 1 action guide dream_world
+owner 1 action guide easy
+owner 1 action guide edit_media
+owner 1 action guide edith
+owner 1 action guide email
+owner 1 action guide email_alerts
+owner 1 action guide email_attach
+owner 1 action guide email_save
+owner 1 action guide email_tidy
+owner 1 action guide errands
+owner 1 action guide essay
+owner 1 action guide exam_season
+owner 1 action guide explain_later
+owner 1 action guide figure
+owner 1 action guide file_job
+owner 1 action guide file_move
+owner 1 action guide files
+owner 1 action guide find_time
+owner 1 action guide finish_this
+owner 1 action guide fix_pc
+owner 1 action guide fixes
+owner 1 action guide flashcards
+owner 1 action guide folder_rules
+owner 1 action guide follow
+owner 1 action guide free
+owner 1 action guide friday
+owner 1 action guide friend_beam
+owner 1 action guide friend_help
+owner 1 action guide friend_plans
+owner 1 action guide friends
+owner 1 action guide fullscreen
+owner 1 action guide gadget_apps
+owner 1 action guide game_mode
+owner 1 action guide game_server
+owner 1 action guide game_tuner
+owner 1 action guide games
+owner 1 action guide gestures
+owner 1 action guide get_answer
+owner 1 action guide github
+owner 1 action guide globe
+owner 1 action guide gmail
+owner 1 action guide group_projects
+owner 1 action guide guard
+public 1 action guide guest
+owner 1 action guide habits
+owner 1 action guide had_open
+owner 1 action guide hand_in
+owner 1 action guide hands_free
+owner 1 action guide handwriting
+owner 1 action guide headsup
+owner 1 action guide health
+owner 1 action guide heavens
+owner 1 action guide held_place
+owner 1 action guide helpers
+owner 1 action guide holo_table
+owner 1 action guide house_party
+owner 1 action guide hum_it
+owner 1 action guide ia
+owner 1 action guide ia_plan
+owner 1 action guide ia_thread
+owner 1 action guide inbox
+owner 1 action guide inbox_sort
+owner 1 action guide insides
+owner 1 action guide interpreting
+owner 1 action guide job_report
+owner 1 action guide join_tables
+owner 1 action guide keep_awake
+owner 1 action guide known
+owner 1 action guide lab_results
+owner 1 action guide last_failure
+owner 1 action guide leaving
+owner 1 action guide legion
+owner 1 action guide lesson
+owner 1 action guide light_colours
+owner 1 action guide lights
+owner 1 action guide little_tool
+owner 1 action guide live_show
+owner 1 action guide lock
+owner 1 action guide look
+owner 1 action guide look_back
+owner 1 action guide lyrics
+owner 1 action guide mac_contacts
+owner 1 action guide mac_focus
+owner 1 action guide mac_notifications
+owner 1 action guide mac_texts
+owner 1 action guide make_file
+owner 1 action guide make_playlist
+owner 1 action guide make_vault
+owner 1 action guide marks
+owner 1 action guide match
+owner 1 action guide memory
+owner 1 action guide memory_palace
+owner 1 action guide message
+owner 1 action guide mind_map
+owner 1 action guide missed
+owner 1 action guide missions
+owner 1 action guide mock_exam
+owner 1 action guide model_3d
+owner 1 action guide mods
+owner 1 action guide mood
+owner 1 action guide morning_check
+owner 1 action guide move_to_other
+owner 1 action guide my_day
+owner 1 action guide my_notes
+owner 1 action guide my_voice
+owner 1 action guide needle
+owner 1 action guide needs
+owner 1 action guide new_pc
+owner 1 action guide notes
+owner 1 action guide off_record
+owner 1 action guide offline_later
+owner 1 action guide one_jobs
+owner 1 action guide open
+owner 1 action guide orb
+owner 1 action guide orders
+owner 1 action guide other_computer
+owner 1 action guide own_monitor
+owner 1 action guide own_sound
+owner 1 action guide pacing
+owner 1 action guide page_watch
+owner 1 action guide paper
+owner 1 action guide paper_scan
+owner 1 action guide party
+owner 1 action guide past
+owner 1 action guide past_paper
+owner 1 action guide pdf_marks
+owner 1 action guide pdf_pages
+owner 1 action guide pdf_stamps
+owner 1 action guide pdf_to_word
+owner 1 action guide people
+owner 1 action guide phone
+owner 1 action guide phone_alerts
+owner 1 action guide phone_buttons
+owner 1 action guide phone_files
+owner 1 action guide phone_network
+owner 1 action guide phone_outbox
+owner 1 action guide phone_places
+owner 1 action guide phone_remote
+owner 1 action guide phone_share
+owner 1 action guide photo
+owner 1 action guide photo_collage
+owner 1 action guide photo_finder
+owner 1 action guide physics_lab
+owner 1 action guide pictures
+owner 1 action guide planes
+owner 1 action guide play
+owner 1 action guide plugins
+owner 1 action guide podcast
+owner 1 action guide power
+owner 1 action guide present
+owner 1 action guide printing
+owner 1 action guide privacy_sweep
+owner 1 action guide project_screen
+owner 1 action guide projects
+owner 1 action guide queue_watch
+owner 1 action guide quick_ask
+owner 1 action guide quiz
+owner 1 action guide reactions
+owner 1 action guide recheck
+owner 1 action guide recorded_voice
+owner 1 action guide recording
+owner 1 action guide recording_notes
+owner 1 action guide recycle_bin
+owner 1 action guide reel
+owner 1 action guide reminders
+owner 1 action guide repeats
+owner 1 action guide replay
+owner 1 action guide reply_ideas
+owner 1 action guide reply_owed
+owner 1 action guide reports
+owner 1 action guide research
+owner 1 action guide reusable_texts
+owner 1 action guide rewind
+owner 1 action guide room_ears
+owner 1 action guide routine_files
+owner 1 action guide routines
+owner 1 action guide run_out
+owner 1 action guide same_letter
+owner 1 action guide saved
+owner 1 action guide scam_check
+owner 1 action guide scan
+owner 1 action guide school_bag
+owner 1 action guide screen_job
+owner 1 action guide screen_share
+owner 1 action guide screen_watch
+owner 1 action guide screenshots
+owner 1 action guide second_look
+owner 1 action guide selection
+owner 1 action guide self_backup
+owner 1 action guide self_test
+owner 1 action guide send_later
+owner 1 action guide send_voice
+owner 1 action guide settings
+owner 1 action guide setup
+owner 1 action guide sharing
+owner 1 action guide shortcuts
+owner 1 action guide show
+owner 1 action guide show_first
+owner 1 action guide show_how
+owner 1 action guide shown
+owner 1 action guide sign_it
+owner 1 action guide sketch
+owner 1 action guide skills
+owner 1 action guide slow_internet
+owner 1 action guide small_print
+owner 1 action guide song
+owner 1 action guide sound
+owner 1 action guide sound_devices
+owner 1 action guide speaker_notes
+owner 1 action guide speaking_partner
+owner 1 action guide spending
+owner 1 action guide spreadsheet
+owner 1 action guide stars
+owner 1 action guide study
+owner 1 action guide study_mode
+owner 1 action guide style
+owner 1 action guide subtitles
+owner 1 action guide sums
+owner 1 action guide tab_cleaner
+owner 1 action guide table_from_picture
+owner 1 action guide taste
+owner 1 action guide teach_skill
+owner 1 action guide teacher_comments
+owner 1 action guide teleprompter
+owner 1 action guide the_rest
+owner 1 action guide timeline
+owner 1 action guide toddle
+owner 1 action guide top_bar
+owner 1 action guide trackers
+owner 1 action guide translate_document
+owner 1 action guide trips
+owner 1 action guide trouble
+owner 1 action guide ultron
+owner 1 action guide undo
+owner 1 action guide unsubscribe
+owner 1 action guide updates
+owner 1 action guide usage
+owner 1 action guide vault
+owner 1 action guide versions
+owner 1 action guide video_captions
+owner 1 action guide vision
+owner 1 action guide volume
+owner 1 action guide wake_up
+owner 1 action guide walk
+owner 1 action guide walkie
+owner 1 action guide wallpaper
+owner 1 action guide watch
+owner 1 action guide watch_together
+owner 1 action guide weather
+owner 1 action guide week
+owner 1 action guide welcome_back
+owner 1 action guide went_wrong
+owner 1 action guide what_changed
+owner 1 action guide what_colour
+owner 1 action guide what_heard
+owner 1 action guide whatsapp
+owner 1 action guide whatsapp_alerts
+owner 1 action guide whatsapp_file
+owner 1 action guide whatsapp_voice
+owner 1 action guide where_was_i
+owner 1 action guide whiteboard
+owner 1 action guide wifi_devices
+owner 1 action guide windows
+owner 1 action guide word_count
+owner 1 action guide word_edit
+owner 1 action guide word_list
+owner 1 action guide wrap_up
+owner 1 action guide wrong_keyboard
+owner 1 action guide youtube
+owner 1 action instant agreed
+owner 1 action instant always_allow
+owner 1 action instant another_way
+owner 1 action instant app_menus
+owner 1 action instant app_shortcuts
+owner 1 action instant apps
+owner 1 action instant ask_group
+owner 1 action instant ask_my_files
+owner 1 action instant ask_page
+owner 1 action instant ask_video
+owner 1 action instant backups
+owner 1 action instant bills
+owner 1 action instant black_out
+owner 1 action instant board
+owner 1 action instant briefing
+owner 1 action instant busy_replies
+owner 1 action instant cache
+owner 1 action instant call_notes
+owner 1 action instant cast
+owner 1 action instant character
+owner 1 action instant chase_emails
+owner 1 action instant check_references
+owner 1 action instant chess
+owner 1 action instant circle
+owner 1 action instant cite
+owner 1 action instant clean_recording
+owner 1 action instant clean_slate
+owner 1 action instant clean_table
+owner 1 action instant clip
+owner 1 action instant collect_sources
+owner 1 action instant compare_documents
+owner 1 action instant compare_folders
+owner 1 action instant confirmation
+owner 1 action instant copied
+owner 1 action instant copy_picture
+owner 1 action instant correction
+owner 1 action instant council
+owner 1 action instant deals
+owner 1 action instant debate
+owner 1 action instant deeds
+owner 1 action instant design_3d
+owner 1 action instant diary
+owner 1 action instant dictation
+owner 1 action instant dictations
+owner 1 action instant discord_call
+owner 1 action instant display
+owner 1 action instant double_files
+owner 1 action instant double_photos
+owner 1 action instant downloads
+owner 1 action instant draw_pictures
+owner 1 action instant dream_world
+owner 1 action instant errand
+owner 1 action instant essay
+owner 1 action instant exam_season
+owner 1 action instant file
+owner 1 action instant file_job
+owner 1 action instant file_move
+owner 1 action instant finish_this
+owner 1 action instant fix
+owner 1 action instant fix_pc
+owner 1 action instant folder_rule
+owner 1 action instant follow
+owner 1 action instant friend_beam
+owner 1 action instant friend_help
+owner 1 action instant friend_plan
+owner 1 action instant friends
+owner 1 action instant game_server
+owner 1 action instant game_tuner
+owner 1 action instant gaming
+owner 1 action instant gestures
+owner 1 action instant glasses
+owner 1 action instant group_projects
+owner 1 action instant guard
+public 1 action instant guest
+owner 1 action instant guide
+owner 1 action instant habits
+owner 1 action instant had_open
+owner 1 action instant hands_free
+owner 1 action instant handwriting
+owner 1 action instant headsup
+owner 1 action instant heavens
+owner 1 action instant held_place
+owner 1 action instant helpers
+owner 1 action instant holo_table
+owner 1 action instant house_party
+owner 1 action instant hum_it
+owner 1 action instant ia
+owner 1 action instant important_mail
+owner 1 action instant insides
+owner 1 action instant instant_answer
+owner 1 action instant interpreting
+owner 1 action instant join_tables
+owner 1 action instant known
+owner 1 action instant lab_results
+owner 1 action instant language
+owner 1 action instant last_failure
+owner 1 action instant leave
+owner 1 action instant left_out
+owner 1 action instant legion
+owner 1 action instant lesson
+owner 1 action instant little_tool
+owner 1 action instant live_show
+owner 1 action instant look_back
+owner 1 action instant mac_contacts
+owner 1 action instant make_file
+owner 1 action instant make_vault
+owner 1 action instant match
+owner 1 action instant memory
+owner 1 action instant memory_palace
+owner 1 action instant mind_map
+owner 1 action instant missed
+owner 1 action instant mission
+owner 1 action instant mock_exam
+owner 1 action instant mods
+owner 1 action instant mood
+owner 1 action instant move_to_other
+owner 1 action instant my_day
+owner 1 action instant my_note
+owner 1 action instant my_voice
+owner 1 action instant needle
+owner 1 action instant needs
+owner 1 action instant needs_chatgpt
+owner 1 action instant new_pc
+owner 1 action instant newsletter
+owner 1 action instant note_added
+owner 1 action instant off_record
+owner 1 action instant offline_later
+owner 1 action instant one_job
+owner 1 action instant orders
+owner 1 action instant other_computer
+owner 1 action instant own_monitor
+owner 1 action instant own_sound
+owner 1 action instant pacing
+owner 1 action instant page_watch
+owner 1 action instant paper
+owner 1 action instant paper_scan
+owner 1 action instant partner
+owner 1 action instant past
+owner 1 action instant past_papers
+owner 1 action instant pdf_marks
+owner 1 action instant phone_buttons
+owner 1 action instant phone_files
+owner 1 action instant phone_remote
+owner 1 action instant photo
+owner 1 action instant photo_collage
+owner 1 action instant photo_finder
+owner 1 action instant physics_lab
+owner 1 action instant pictures
+owner 1 action instant pipeline
+owner 1 action instant pipeline_command
+owner 1 action instant pipeline_file
+owner 1 action instant planes
+owner 1 action instant podcast
+owner 1 action instant presenting
+owner 1 action instant printing
+owner 1 action instant privacy_sweep
+owner 1 action instant project_screen
+owner 1 action instant quick_command
+owner 1 action instant quiz
+owner 1 action instant reaction
+owner 1 action instant reading
+owner 1 action instant recheck
+owner 1 action instant recorded_voice
+owner 1 action instant recording
+owner 1 action instant recording_notes
+owner 1 action instant reel
+owner 1 action instant repeat
+owner 1 action instant replay
+owner 1 action instant research
+owner 1 action instant reusable_texts
+owner 1 action instant rewind
+owner 1 action instant room_ears
+owner 1 action instant run_out
+owner 1 action instant same_letter
+owner 1 action instant saved
+owner 1 action instant scam_check
+owner 1 action instant schedule
+owner 1 action instant school_bag
+owner 1 action instant screen
+owner 1 action instant screen_share
+owner 1 action instant screen_watch
+owner 1 action instant screenshots
+owner 1 action instant selection
+owner 1 action instant self_backup
+owner 1 action instant send_later
+owner 1 action instant send_voice
+owner 1 action instant settings
+owner 1 action instant sharing
+owner 1 action instant show
+owner 1 action instant show_first
+owner 1 action instant show_how
+owner 1 action instant sketch
+owner 1 action instant small_print
+owner 1 action instant sorry
+owner 1 action instant sound_devices
+owner 1 action instant spending
+owner 1 action instant spreadsheet
+owner 1 action instant study
+owner 1 action instant style
+owner 1 action instant subtitles
+owner 1 action instant suggestion
+owner 1 action instant tab_cleaner
+owner 1 action instant table_from_picture
+owner 1 action instant taste
+owner 1 action instant teach_skill
+owner 1 action instant teacher_comments
+owner 1 action instant teleprompter
+owner 1 action instant the_rest
+owner 1 action instant their
+owner 1 action instant timeline
+owner 1 action instant trackers
+owner 1 action instant trip
+owner 1 action instant trouble
+owner 1 action instant unsubscribe
+owner 1 action instant usage
+owner 1 action instant vault
+owner 1 action instant version
+owner 1 action instant versions
+owner 1 action instant video_captions
+owner 1 action instant wake_up
+owner 1 action instant walk
+owner 1 action instant walkie
+owner 1 action instant watch_together
+owner 1 action instant week
+owner 1 action instant welcome_back
+owner 1 action instant went_wrong
+owner 1 action instant what_changed
+owner 1 action instant what_colour
+owner 1 action instant what_heard
+owner 1 action instant whatsapp_file
+owner 1 action instant which_ai
+owner 1 action instant wifi_devices
+owner 1 action instant windows
+owner 1 action instant word_count
+owner 1 action instant word_edit
+owner 1 action instant word_list
+owner 1 action instant wrap_up
+owner 1 action instant wrong_keyboard
+running 1 action job calendar_free
+running 1 action job desktop_look
+running 1 action job group_project
+running 1 action job ia
+running 1 action job make_playlist
+running 1 action job my_note
+running 1 action job open
+running 1 action job orders
+running 1 action job pc_health
+running 1 action job project_ask
+running 1 action job saved_check
+running 1 action job show_card
+running 1 action job track
+running 1 action job watch_page
+running 1 action job_target desktop_look.dark
+running 1 action job_target desktop_look.light
+running 1 action job_target group_project.show
+running 1 action job_target ia.all
+running 1 action job_target ia.due
+running 1 action job_target ia.progress
+running 1 action job_target make_playlist.new
+running 1 action job_target my_note.read
+running 1 action job_target orders.cost
+running 1 action job_target orders.parcels
+running 1 action job_target orders.subscriptions
+running 1 action job_target track.add
+running 1 action job_target track.done
+running 1 action job_target track.due
+running 1 action job_target track.new
+running 1 action job_target track.next
+running 1 action job_target track.show
+running 1 action job_target track.status
+running 1 action job_target track.step
+running 1 action job_target track.tick
+owner 1 action phone again
+owner 1 action phone alerts
+owner 1 action phone arrived
+owner 1 action phone away
+owner 1 action phone button
+owner 1 action phone buttons
+owner 1 action phone episode
+proof 1 action phone guest
+owner 1 action phone lesson
+owner 1 action phone look
+owner 1 action phone outbox
+owner 1 action phone pair
+owner 1 action phone piece
+owner 1 action phone place
+owner 1 action phone press
+owner 1 action phone remote
+owner 1 action phone say
+owner 1 action phone scan
+owner 1 action phone share
+owner 1 action phone signature
+owner 1 action phone skip
+owner 1 action phone stop
+owner 1 action phone table/back
+owner 1 action phone table/throw
+owner 1 action setting always.come_back
+owner 1 action setting always.window
+owner 1 action setting always.with_computer
+owner 1 action setting arabic.enabled
+owner 1 action setting backups.enabled
+owner 1 action setting backups.limit_gb
+owner 1 action setting backups.remind_days
+owner 1 action setting claude.enabled
+owner 1 action setting codex.enabled
+owner 1 action setting copied.enabled
+owner 1 action setting council.on_decisions
+owner 1 action setting debate.level
+owner 1 action setting debug_log.enabled
+owner 1 action setting diary.write
+owner 1 action setting discord_calls.enabled
+owner 1 action setting fixes.nights
+owner 1 action setting game_mode.enabled
+owner 1 action setting guard.photo
+owner 1 action setting guide
+owner 1 action setting guide.tips
+owner 1 action setting habits.enabled
+owner 1 action setting headsup.event_minutes
+owner 1 action setting headsup.events
+owner 1 action setting headsup.quiet_from
+owner 1 action setting headsup.quiet_until
+owner 1 action setting headsup.schoolwork
+owner 1 action setting health.warnings
+owner 1 action setting hud.city
+owner 1 action setting hud.colour
+owner 1 action setting hud.easy.captions
+owner 1 action setting hud.easy.contrast
+owner 1 action setting hud.easy.movement
+owner 1 action setting hud.easy.text_size
+owner 1 action setting hud.entrance
+owner 1 action setting hud.form
+owner 1 action setting hud.fullscreen
+owner 1 action setting hud.home
+owner 1 action setting hud.music
+owner 1 action setting hud.now_playing
+owner 1 action setting hud.orb
+owner 1 action setting hud.orb_corner
+owner 1 action setting hud.show_work
+owner 1 action setting hud.sounds
+owner 1 action setting hud.stars
+owner 1 action setting hud.start_in
+owner 1 action setting hud.top_bar
+owner 1 action setting hud.units
+owner 1 action setting hud.wallpaper
+owner 1 action setting interpreting.enabled
+owner 1 action setting known
+owner 1 action setting known_as
+owner 1 action setting languages
+owner 1 action setting mac_notifications.show
+owner 1 action setting mac_notifications.words
+owner 1 action setting marks.enabled
+owner 1 action setting memory.learn
+owner 1 action setting messages.discord
+owner 1 action setting messages.second_look
+owner 1 action setting messages.undo_seconds
+owner 1 action setting messages.whatsapp
+owner 1 action setting mood.enabled
+owner 1 action setting mood.quiet_at_night
+owner 1 action setting morning_check.at
+owner 1 action setting morning_check.enabled
+owner 1 action setting my_voice.enabled
+owner 1 action setting own_character.calls
+owner 1 action setting own_character.colour
+owner 1 action setting own_character.delete
+owner 1 action setting own_character.effect
+owner 1 action setting own_character.look
+owner 1 action setting own_character.make
+owner 1 action setting own_character.manner
+owner 1 action setting own_character.name
+owner 1 action setting own_character.pace
+owner 1 action setting own_character.pitch
+owner 1 action setting own_character.trait
+owner 1 action setting own_character.voice
+owner 1 action setting past_conversations.enabled
+owner 1 action setting personality.humour
+owner 1 action setting phone
+owner 1 action setting phone.alert_text
+owner 1 action setting phone.car_voice
+owner 1 action setting presenting.level
+owner 1 action setting quick.key
+owner 1 action setting quick.speak_typed
+owner 1 action setting quick.windows_key
+owner 1 action setting quiz.level
+owner 1 action setting recorded_voice
+owner 1 action setting restart
+owner 1 action setting reusable_texts.enabled
+owner 1 action setting rewind.on
+owner 1 action setting room_ears.bell
+owner 1 action setting room_ears.name
+owner 1 action setting self_test.enabled
+owner 1 action setting setup
+owner 1 action setting sound.music_to_speaker
+owner 1 action setting speaking_partner.enabled
+owner 1 action setting starts_as
+owner 1 action setting subtitles.model
+owner 1 action setting suggestions.enabled
+owner 1 action setting toddle.enabled
+owner 1 action setting toddle.hand_in
+owner 1 action setting update
+owner 1 action setting updates.remind
+owner 1 action setting updates.remind_days
+owner 1 action setting user_name
+owner 1 action setting user_real_name
+owner 1 action setting versions.enabled
+owner 1 action setting versions.limit_mb
+owner 1 action setting voice.barge_in
+owner 1 action setting voice.barge_in_mode
+owner 1 action setting voice.conversation_seconds
+owner 1 action setting voice.input_mode
+owner 1 action setting voice.kokoro_voice
+owner 1 action setting voice.listen_while_thinking
+owner 1 action setting voice.microphone
+owner 1 action setting voice.notice_the_end
+owner 1 action setting voice.silence_seconds
+owner 1 action setting voice.speaker
+owner 1 action setting voice.speech_speed
+owner 1 action setting voice.wake_on_name
+owner 1 action setting voice.wake_on_name_last
+owner 1 action setting voice.whisper_model
+owner 1 action setting welcome_back.enabled
+owner 1 action setting whats_open.enabled
+owner 1 action setting wifi_devices.tell
+running 1 action step act
+running 1 action step ask_user
+running 1 action step board
+running 1 action step calculate
+running 1 action step find_files
+running 1 action step jarvis
+running 1 action step list_folder
+running 1 action step look
+running 1 action step make_file
+running 1 action step progress
+running 1 action step read_file
+running 1 action step read_skill
+running 1 action step search_web
+running 1 action step send
+running 1 action step write_file
+owner 1 action tool arrange_windows
+owner 1 action tool briefing
+owner 1 action tool busy_replies
+owner 1 action tool calendar
+owner 1 action tool calendar_add
+owner 1 action tool calendar_change
+owner 1 action tool calendar_delete
+owner 1 action tool calendar_find
+owner 1 action tool calendar_free
+owner 1 action tool close_app
+owner 1 action tool close_window
+owner 1 action tool design_3d
+owner 1 action tool desktop_look
+owner 1 action tool display
+owner 1 action tool do_later
+owner 1 action tool dream_world
+owner 1 action tool edit_media
+owner 1 action tool email_alerts
+owner 1 action tool email_attach
+owner 1 action tool email_delete
+owner 1 action tool email_draft
+owner 1 action tool email_read
+owner 1 action tool email_reply
+owner 1 action tool email_save
+owner 1 action tool email_search
+owner 1 action tool email_send
+owner 1 action tool email_show
+owner 1 action tool email_status
+owner 1 action tool email_unread
+owner 1 action tool errand
+owner 1 action tool file_job
+owner 1 action tool file_move
+owner 1 action tool find_cheaper
+owner 1 action tool find_time
+owner 1 action tool fix_pc
+owner 1 action tool full_control
+owner 1 action tool game
+owner 1 action tool get_answer
+owner 1 action tool globe
+owner 1 action tool group_project
+owner 1 action tool hand_in
+owner 1 action tool hands_free
+owner 1 action tool ia
+owner 1 action tool inbox_sort
+owner 1 action tool keep_awake
+owner 1 action tool leave
+owner 1 action tool lights
+owner 1 action tool little_tool
+owner 1 action tool lock_pc
+owner 1 action tool make_file
+owner 1 action tool make_playlist
+owner 1 action tool make_vault
+owner 1 action tool media
+owner 1 action tool memory_palace
+owner 1 action tool message
+owner 1 action tool mission
+owner 1 action tool model_3d
+owner 1 action tool my_note
+owner 1 action tool newspaper
+owner 1 action tool one_job
+owner 1 action tool open
+owner 1 action tool open_file
+owner 1 action tool open_url
+owner 1 action tool orders
+owner 1 action tool other_computer
+owner 1 action tool own_chrome
+owner 1 action tool own_feature
+owner 1 action tool own_job
+owner 1 action tool own_sound
+owner 1 action tool own_version
+owner 1 action tool pc_health
+owner 1 action tool person_brief
+owner 1 action tool physics_lab
+owner 1 action tool pictures
+owner 1 action tool play_music
+owner 1 action tool podcast
+owner 1 action tool power
+owner 1 action tool press_keys
+owner 1 action tool project_ask
+owner 1 action tool project_send
+owner 1 action tool read_aloud
+owner 1 action tool recycle_bin
+owner 1 action tool reminder
+owner 1 action tool reminder_change
+owner 1 action tool repeat
+owner 1 action tool reply_ideas
+owner 1 action tool reply_owed
+owner 1 action tool research
+owner 1 action tool saved_check
+owner 1 action tool school
+owner 1 action tool screenshot
+owner 1 action tool search_web
+owner 1 action tool search_youtube
+owner 1 action tool send_later
+owner 1 action tool show_card
+owner 1 action tool show_desktop
+owner 1 action tool shown_task
+owner 1 action tool sound_output
+owner 1 action tool split_bill
+owner 1 action tool spotify
+owner 1 action tool study
+owner 1 action tool switch_to
+owner 1 action tool take_back
+owner 1 action tool take_correction
+owner 1 action tool track
+owner 1 action tool trip
+owner 1 action tool type_text
+owner 1 action tool use_plugin
+owner 1 action tool use_screen
+owner 1 action tool use_skill
+owner 1 action tool volume
+owner 1 action tool watch_page
+owner 1 action tool watch_screen
+owner 1 action tool what_i_did
+owner 1 action tool whatsapp_alerts
+owner 1 action tool whatsapp_file
+owner 1 action tool whatsapp_read
+owner 1 action tool when_happens
+owner 1 action undo apple_note
+owner 1 action undo awake
+owner 1 action undo backups
+owner 1 action undo bills
+owner 1 action undo calendar_add
+owner 1 action undo calendar_change
+owner 1 action undo calendar_delete
+owner 1 action undo captions
+owner 1 action undo centre
+owner 1 action undo character
+owner 1 action undo clean_slate
+owner 1 action undo clipboard
+owner 1 action undo copied
+owner 1 action undo correction
+owner 1 action undo ctrl_z
+owner 1 action undo deals_job
+owner 1 action undo design_job
+owner 1 action undo designs
+owner 1 action undo desktop
+owner 1 action undo diary_line
+owner 1 action undo dismissed
+owner 1 action undo double_files
+owner 1 action undo double_photos
+owner 1 action undo downloads
+owner 1 action undo draft
+owner 1 action undo easy
+owner 1 action undo edit_media
+owner 1 action undo email_restore
+owner 1 action undo errand_job
+owner 1 action undo essay
+owner 1 action undo exam_season
+owner 1 action undo explanation
+owner 1 action undo files
+owner 1 action undo finish_form
+owner 1 action undo flashcards
+owner 1 action undo forget_playlist
+owner 1 action undo gadget_apps
+owner 1 action undo gadget_data
+owner 1 action undo gadget_job
+owner 1 action undo gadgets
+owner 1 action undo game_tuner
+owner 1 action undo group_projects
+owner 1 action undo headsup
+owner 1 action undo held_place
+owner 1 action undo helpers
+owner 1 action undo house_party
+owner 1 action undo ia
+owner 1 action undo ia_plan
+owner 1 action undo inbox
+owner 1 action undo later
+owner 1 action undo layout
+owner 1 action undo leave
+owner 1 action undo legion_job
+owner 1 action undo lights
+owner 1 action undo look
+owner 1 action undo made
+owner 1 action undo mail_alerts
+owner 1 action undo making_job
+owner 1 action undo match
+owner 1 action undo memory
+owner 1 action undo mission
+owner 1 action undo mock_exam
+owner 1 action undo mode_off
+owner 1 action undo mods
+owner 1 action undo moved
+owner 1 action undo my_note
+owner 1 action undo new_pc
+owner 1 action undo note
+owner 1 action undo one_job
+owner 1 action undo open
+owner 1 action undo orders
+owner 1 action undo own_sound
+owner 1 action undo page_watch
+owner 1 action undo palace
+owner 1 action undo palace_job
+owner 1 action undo paper_topics
+owner 1 action undo party
+owner 1 action undo pc_change
+owner 1 action undo pdf_marks
+owner 1 action undo phone_buttons
+owner 1 action undo phone_file
+owner 1 action undo place
+owner 1 action undo playlist_songs
+owner 1 action undo plugin_job
+owner 1 action undo podcast_job
+owner 1 action undo print_queue
+owner 1 action undo privacy
+owner 1 action undo reaction
+owner 1 action undo reminders
+owner 1 action undo renamed
+owner 1 action undo repair
+owner 1 action undo repeat
+owner 1 action undo research
+owner 1 action undo restore_recording
+owner 1 action undo routine
+owner 1 action undo run_out
+owner 1 action undo saved_text
+owner 1 action undo scam_job
+owner 1 action undo school_bag
+owner 1 action undo screen_watch
+owner 1 action undo screenshot
+owner 1 action undo screenshots
+owner 1 action undo selection
+owner 1 action undo self_backup
+owner 1 action undo session
+owner 1 action undo settings
+owner 1 action undo shown
+owner 1 action undo shuffle
+owner 1 action undo skill_job
+owner 1 action undo skill_phrase
+owner 1 action undo sound
+owner 1 action undo spending
+owner 1 action undo spotify_volume
+owner 1 action undo spreadsheet
+owner 1 action undo tabs
+owner 1 action undo taught_skill
+owner 1 action undo the_rest
+owner 1 action undo trackers
+owner 1 action undo trip
+owner 1 action undo unlike
+owner 1 action undo vault_job
+owner 1 action undo versions
+owner 1 action undo volume
+owner 1 action undo walk
+owner 1 action undo welcome_back
+owner 1 action undo whatsapp_alerts
+owner 1 action undo wifi_name
+owner 1 action undo windows
+owner 1 action undo word_edit
+owner 1 action undo wrong_keyboard
+running 1 action worker Changes
+running 1 action worker Check
+running 1 action worker Deals
+running 1 action worker Errands
+running 1 action worker Fixes
+running 1 action worker Gadgets
+running 1 action worker Legion
+running 1 action worker Lessons
+running 1 action worker Maker
+running 1 action worker NewPC
+running 1 action worker Palaces
+running 1 action worker Plugins
+running 1 action worker Podcasts
+running 1 action worker Recordings
+running 1 action worker Reels
+running 1 action worker Replays
+running 1 action worker Research
+running 1 action worker ScamCheck
+running 1 action worker Skills
+running 1 action worker VaultMaker
+running 1 action worker VideoCaptions
+running 1 action worker Workshop
+curtain 1 card aloud.py Aloud.tell kind reading
+curtain 1 card backups.py Backups._offer_back key backups
+curtain 1 card backups.py Backups._sum key backups
+curtain 1 card backups.py Backups._which key backups
+curtain 1 card bills.py Bills._as_card key bills
+curtain 1 card brain.py Brain._worth_a_look kind briefing
+curtain 1 card briefing.py Briefing.give kind briefing
+curtain 1 card changes.py Changes._card key change
+curtain 1 card chess.py Chess.card kind chess
+curtain 1 card collect_sources.py Sources._show key sources
+curtain 1 card collect_sources.py Sources._show kind sources
+curtain 1 card copied.py Copied._listing key copied
+curtain 1 card diary.py Diary._put_up key diary
+curtain 1 card downloads_card.py _card key tidy-downloads
+curtain 1 card exam_season.py ExamSeason._put_up key exam-season
+curtain 1 card fixes.py Fixes._card key fix
+curtain 1 card flashcards.py Flashcards._next key flashcards
+curtain 1 card flashcards.py Flashcards._show key flashcards
+curtain 1 card flashcards.py Flashcards._show kind flashcard
+curtain 1 card gadgets.py Gadgets._card kind gadget
+curtain 1 card had_open.py HadOpen._listing key had_open
+curtain 1 card hands_free.py HandsFree.lights kind hands
+curtain 1 card handwriting.py Handwriting.card kind handwriting
+curtain 1 card hud/lock.py LockScreen._cover kind card
+curtain 6 card hud/lock.py LockScreen._panel kind card
+curtain 1 card hud/lock.py LockScreen._panel kind steps
+curtain 1 card hud/lock.py LockScreen._panel kind timers
+curtain 1 card hud/lock.py LockScreen._panel kind weather
+curtain 1 card hud/lock.py LockScreen._project kind steps
+curtain 1 card hud/lock.py LockScreen._thread kind steps
+curtain 1 card hud/stage.py Stage.reading key reading
+curtain 1 card ia_plan.py WeeklyPlan._show key ia-plan
+curtain 1 card lab_results/display.py card key lab_results
+curtain 1 card lab_results/display.py card kind lab_results
+curtain 1 card lessons.py Lessons._as_card kind call_notes
+curtain 1 card making/speaker_notes.py write kind speaker_notes
+curtain 1 card making/translate.py translate kind translation
+curtain 1 card making/write.py _Job.form kind form
+curtain 1 card making/write.py _each kind bar
+curtain 1 card mind_map.py MindMaps._drawn kind mindmap
+curtain 1 card missed.py Missed._find key missed
+curtain 1 card missed.py Missed._find kind missed
+curtain 1 card my_day.py MyDay._card key my_day
+curtain 1 card needs.py Needs._message kind yes
+curtain 1 card needs.py Needs._people kind reply
+curtain 1 card needs.py Needs._run_out kind work
+curtain 1 card needs.py Needs._schoolwork kind ia
+curtain 1 card needs.py Needs._team kind work
+curtain 1 card needs.py Needs._tracked kind work
+curtain 1 card needs.py Needs._waiting kind yes
+curtain 1 card page_watch.py PageWatch._settle kind found
+curtain 1 card paper_scan.py PaperScans.card kind scanned
+curtain 1 card project_room.py Room._card kind project
+curtain 1 card project_room.py Room._preview_card kind preview
+curtain 1 card proof.py card kind proof
+curtain 1 card recording_notes.py Recordings._tell key recording_notes
+curtain 1 card recording_notes.py Recordings._tell kind sources
+curtain 1 card references/check.py _card key reference_check
+curtain 1 card references/check.py _card kind sources
+curtain 1 card replays.py Replays.page kind replay
+curtain 1 card reusable_texts.py Texts._list key reusable_texts
+curtain 1 card reusable_texts.py Texts._list kind reusable_texts
+curtain 1 card screenshot_brain.py Screenshots._show key screenshots
+curtain 1 card self_test.py SelfTest._card kind note
+curtain 1 card sketch.py - kind drawing
+curtain 1 card spending_card.py Report.card key spending
+curtain 1 card spending_card.py Report.card kind spending
+curtain 1 card trials.py _documents kind none
+curtain 1 card trials.py _documents kind points
+curtain 1 card version_diff.py compare key versions
+curtain 1 card versions.py _card key versions
+curtain 1 card video_captions.py VideoCaptions._tell kind voice
+curtain 1 card walk.py Walk._card key walk
+curtain 1 card walk.py Walk._card kind walk
+curtain 1 card week.py Week._card key week
+curtain 1 card week.py Week._card kind note
+curtain 1 card week.py Week._end kind end
+curtain 1 card went_wrong.py WentWrong.handle key went_wrong
+curtain 1 card went_wrong.py WentWrong.handle kind went_wrong
+curtain 1 card what_heard.py WhatHeard.handle key what_heard
+curtain 1 card whiteboard/__init__.py - kind graph
+curtain 1 card whiteboard/__init__.py Drawing.card kind board
+curtain 1 card workshop.py Workshop._card kind design
+owner 2 confirmation actions/nvidia.py NvidiaApp.ask _ask
+owner 1 confirmation actions/power.py Power.ask_now _ask
+owner 1 confirmation actions/power.py Power.do _ask
+owner 6 confirmation actions/runner.py ActionRunner._carry_out _ask
+owner 1 confirmation actions/runner.py ActionRunner._change_event _ask
+owner 1 confirmation actions/runner.py ActionRunner._did_you_mean _ask
+owner 1 confirmation actions/runner.py ActionRunner._find_event _ask
+owner 2 confirmation actions/runner.py ActionRunner._finished _ask
+owner 2 confirmation actions/runner.py ActionRunner._lights _ask
+owner 1 confirmation actions/runner.py ActionRunner._maybe_send _ask
+owner 1 confirmation actions/runner.py ActionRunner._might_send _ask
+owner 1 confirmation actions/runner.py ActionRunner._never_opened _ask
+owner 1 confirmation actions/runner.py ActionRunner._own_version _ask
+owner 1 confirmation actions/runner.py ActionRunner._pc_health _ask
+owner 1 confirmation actions/runner.py ActionRunner._recycle_bin _ask
+owner 1 confirmation actions/runner.py ActionRunner._send_open _ask
+owner 1 confirmation actions/runner.py ActionRunner._use_screen _ask
+owner 1 confirmation actions/runner.py ActionRunner._which_address _ask
+owner 2 confirmation actions/runner.py ActionRunner._which_profile _ask
+owner 1 confirmation alerts.py Alerts._add _ask
+owner 1 confirmation aloud.py Aloud.handle _ask
+owner 3 confirmation app_manager.py AppManager._offer _ask
+owner 1 confirmation app_manager.py AppManager._which _ask
+owner 2 confirmation app_manager.py AppManager._yes_to _ask
+owner 1 confirmation app_menus.py AppMenus._find _ask
+owner 1 confirmation app_menus.py AppMenus._offer _ask
+owner 1 confirmation ask_group.py GroupQuestions._offer _ask
+owner 1 confirmation ask_group.py GroupQuestions._prepare _ask
+owner 1 confirmation ask_my_files.py FileAnswers.handle _ask
+owner 1 confirmation backups.py Backups._ask _ask
+owner 1 confirmation backups.py Backups._work.finish _ask
+owner 1 confirmation backups.py Backups.speak_up _ask
+owner 1 confirmation bills.py Bills._ask_remove _ask
+owner 1 confirmation bills.py Bills._detail _ask
+owner 1 confirmation black_out.py BlackOut._ask _ask
+owner 1 confirmation black_out.py BlackOut._preview _ask
+owner 1 confirmation black_out.py BlackOut.handle _ask
+owner 1 confirmation brain.py Brain._about_fixes _ask
+owner 1 confirmation brain.py Brain._about_gadgets _ask
+owner 1 confirmation brain.py Brain._about_rewind.ask _ask
+owner 1 confirmation brain.py Brain._answer _ask
+owner 1 confirmation brain.py Brain._answer.yes _ask
+owner 1 confirmation brain.py Brain._ask_about_job _ask
+owner 1 confirmation brain.py Brain._ask_about_notes _ask
+owner 1 confirmation brain.py Brain._ask_about_paper _ask
+owner 1 confirmation brain.py Brain._ask_if_meant _ask
+owner 1 confirmation brain.py Brain._dates_from_photo _ask
+owner 1 confirmation brain.py Brain._draw _ask
+owner 1 confirmation brain.py Brain._from_notes _ask
+owner 1 confirmation brain.py Brain._from_the_past _ask
+owner 1 confirmation brain.py Brain._look _ask
+owner 1 confirmation brain.py Brain._phone_fix _ask
+owner 1 confirmation brain.py Brain._pipeline_file _ask
+owner 1 confirmation brain.py Brain._show_how _ask
+owner 1 confirmation busy_replies.py BusyReplies._question _ask
+owner 1 confirmation call_notes.py offer _ask
+owner 2 confirmation changed.py Changed._offer _ask
+owner 1 confirmation changed.py Changed._put_back _ask
+owner 1 confirmation changed.py Changed._stop _ask
+owner 1 confirmation chase_emails.py ChaseEmails._confirm _ask
+owner 1 confirmation chase_emails.py ChaseEmails._question _ask
+owner 1 confirmation chat_files.py _FileSender._ask _ask
+owner 1 confirmation chat_files.py _find _ask
+owner 1 confirmation chat_files.py _open _ask
+owner 1 confirmation chat_files.py _sure _ask
+owner 2 confirmation chat_files.py _this _ask
+owner 1 confirmation chats.py Chats._chat _ask
+owner 1 confirmation chats.py Chats._one _ask
+owner 1 confirmation clean_recording.py Cleanup._ask _ask
+owner 1 confirmation clean_recording.py Cleanup.handle _ask
+owner 2 confirmation clean_recording.py Cleanup.offer _ask
+owner 1 confirmation clean_slate.py CleanSlate._review _ask
+owner 1 confirmation clips.py _Sender._ask _ask
+owner 1 confirmation clips.py send_clip _ask
+owner 1 confirmation cloud.py Cloud.offer _ask
+owner 1 confirmation codex_server.py CodexServer.__call__ _ask
+owner 1 confirmation collect_sources.py Sources._ask _ask
+owner 2 confirmation collect_sources.py Sources.handle _ask
+owner 1 confirmation compare_documents.py CompareDocuments._ask _ask
+owner 1 confirmation compare_documents.py CompareDocuments._start _ask
+owner 1 confirmation compare_documents.py CompareDocuments._start.finish _ask
+owner 1 confirmation compare_folders.py CompareFolders._ask _ask
+owner 1 confirmation compare_folders.py CompareFolders.handle _ask
+owner 1 confirmation conversation.py Conversation.look_back _ask
+owner 1 confirmation copy_picture.py CopyPicture._offer _ask
+owner 1 confirmation deeds.py Deeds._ask _ask
+owner 1 confirmation deeds.py Deeds._by_mouse _ask
+owner 1 confirmation deeds.py Deeds.ask_undo _ask
+owner 2 confirmation deeds.py Deeds.undo _ask
+owner 3 confirmation deeds.py Deeds.undo_last _ask
+owner 1 confirmation deeds.py Deeds.undo_named _ask
+owner 3 confirmation deeds.py Deeds.undo_several _ask
+owner 1 confirmation discord_call.py DiscordCall._answer_one.ask _ask
+owner 1 confirmation double_files.py DoubleFiles._ask _ask
+owner 1 confirmation double_files.py DoubleFiles.handle _ask
+owner 1 confirmation double_photos.py DoublePhotos._ask _ask
+owner 1 confirmation double_photos.py DoublePhotos.handle _ask
+owner 1 confirmation downloads.py Downloads._ask _ask
+owner 2 confirmation downloads.py Downloads._next _ask
+owner 1 confirmation downloads.py Downloads._review _ask
+owner 1 confirmation draw_pictures.py Drawings._confirm _ask
+owner 1 confirmation errand_post.py _WithFiles._ask _ask
+owner 2 confirmation errands.py Errands._next _ask
+owner 2 confirmation essay.py Essay._prepare _ask
+owner 1 confirmation file_moves.py FileMoves._ask _ask
+owner 1 confirmation file_moves.py FileMoves._delete _ask
+owner 1 confirmation file_moves.py FileMoves._move _ask
+owner 1 confirmation file_moves.py FileMoves.act _ask
+owner 1 confirmation files.py Files._about_the_last _ask
+owner 1 confirmation files.py Files._answer _ask
+owner 2 confirmation files.py Files._find _ask
+owner 1 confirmation files.py Files.choose_for _ask
+owner 1 confirmation fix_pc.py PcFixer._harder _ask
+owner 1 confirmation fix_pc.py PcFixer._offer _ask
+owner 1 confirmation fix_windows.py WindowsSide.adapters _ask
+owner 1 confirmation fix_windows.py WindowsSide.app _ask
+owner 1 confirmation fix_windows.py WindowsSide.devices _ask
+owner 1 confirmation fix_windows.py WindowsSide.has_bluetooth _ask
+owner 1 confirmation fix_windows.py WindowsSide.radio_on _ask
+owner 1 confirmation fix_windows.py WindowsSide.radios _ask
+owner 1 confirmation fix_windows.py WindowsSide.screens _ask
+owner 1 confirmation folder_rules.py FolderRules._offer _ask
+owner 1 confirmation friend_beam.py FriendBeam._bring _ask
+owner 1 confirmation friend_beam.py FriendBeam.due _ask
+owner 1 confirmation friend_plans.py FriendPlans._offer_ask _ask
+owner 1 confirmation friend_talk.py FriendTalk._invite_on_whatsapp _ask
+owner 1 confirmation friend_talk.py FriendTalk._question _ask
+owner 1 confirmation friend_tricks.py FriendTricks.due _ask
+owner 1 confirmation game_server.py GameServer._accept.join _ask
+owner 1 confirmation game_server.py GameServer._agree _ask
+owner 1 confirmation game_server.py GameServer._find_me _ask
+owner 1 confirmation game_server.py GameServer._restore _ask
+owner 1 confirmation game_server.py GameServer._update _ask
+owner 1 confirmation game_server.py GameServer.due _ask
+owner 1 confirmation game_tuner.py GameTuner._ask _ask
+owner 1 confirmation game_tuner.py GameTuner._ask_windows _ask
+owner 1 confirmation game_tuner.py GameTuner._offer _ask
+owner 1 confirmation gather.py Gather._choose _ask
+owner 1 confirmation gather.py Gather._next _ask
+owner 1 confirmation gather.py Gather._others _ask
+owner 1 confirmation gather.py Gather._report _ask
+owner 3 confirmation gather.py Gather._settled _ask
+owner 1 confirmation gather.py Gather._start _ask
+owner 1 confirmation get_answer.py Answers._offer _ask
+owner 1 confirmation get_answer.py Answers._pick _ask
+owner 2 confirmation hand_in.py HandIn._ask _ask
+owner 1 confirmation hand_in.py HandIn._which _ask
+owner 1 confirmation hand_in.py HandIn._which.answer _ask
+owner 1 confirmation hand_in.py HandIn.start _ask
+owner 1 confirmation hands_free.py HandsFree._bring_up _ask
+owner 1 confirmation hands_free.py HandsFree._question _ask
+owner 1 confirmation house_party.py HouseParty._begin _ask
+owner 2 confirmation house_party.py HouseParty._finish _ask
+owner 1 confirmation inbox.py Inbox._arm _ask
+owner 1 confirmation lab_results/__init__.py Results._ask _ask
+owner 1 confirmation lab_results/__init__.py Results._input _ask
+owner 1 confirmation lab_results/__init__.py Results._more _ask
+owner 1 confirmation lab_results/__init__.py Results._next _ask
+owner 1 confirmation lab_results/__init__.py Results._preview _ask
+owner 1 confirmation lab_results/__init__.py Results._show _ask
+owner 2 confirmation lab_results/__init__.py Results.handle _ask
+owner 1 confirmation later.py Later._ask_about _ask
+owner 1 confirmation later.py Later._on _ask
+owner 1 confirmation later.py Later._reword _ask
+owner 1 confirmation later.py Later._which _ask
+owner 1 confirmation lessons.py Lessons._ask_to_throw _ask
+owner 1 confirmation mac/apple_apps.py AppleApps.ask _ask
+owner 1 confirmation mac/calendar.py _Store.__init__ _ask
+owner 1 confirmation mac/mail.py AppleMail.ask_person _ask
+owner 1 confirmation mac/mail.py AppleMail.ask_words _ask
+owner 2 confirmation mac/mail.py AppleMail.confirm _ask
+owner 1 confirmation mac_contacts.py MacContacts._choose _ask
+owner 1 confirmation mailboxes.py Mailboxes._choose _ask
+owner 1 confirmation mailboxes.py Mailboxes._confirm _ask
+owner 1 confirmation main.py _put_himself_right.say _ask
+owner 1 confirmation main.py _remind_of_updates.say _ask
+owner 1 confirmation main.py _tune_games.tell _ask
+owner 1 confirmation maker.py Maker._queue _ask
+owner 2 confirmation match_day.py MatchDay._control _ask
+owner 1 confirmation match_day.py MatchDay.handle _ask
+owner 1 confirmation media_jobs.py MediaJobs._prepare _ask
+owner 1 confirmation messages.py Messages._apple_ask _ask
+owner 1 confirmation messages.py Messages._ask _ask
+owner 2 confirmation messages.py Messages._check _ask
+owner 3 confirmation messages.py Messages._discord _ask
+owner 1 confirmation messages.py Messages._discord.check _ask
+owner 1 confirmation messages.py Messages._for_later _ask
+owner 1 confirmation messages.py Messages._link _ask
+owner 1 confirmation messages.py Messages._number _ask
+owner 1 confirmation messages.py Messages._reply _ask
+owner 1 confirmation messages.py Messages._thrown_away _ask
+owner 1 confirmation messages.py Messages._to _ask
+owner 1 confirmation messages.py Messages._which _ask
+owner 1 confirmation messages.py Messages.act _ask
+owner 1 confirmation messages.py Messages.read_texts _ask
+owner 1 confirmation mods.py Mods._ask _ask
+owner 1 confirmation mods.py Mods._work.said _ask
+owner 1 confirmation move_to_other.py MoveToOther._review _ask
+owner 1 confirmation my_notes.py MyNotes._do _ask
+owner 1 confirmation my_notes.py MyNotes._noted _ask
+owner 3 confirmation my_notes.py MyNotes._take _ask
+owner 1 confirmation needle.py Needle._named _ask
+owner 2 confirmation needle.py Needle.handle _ask
+owner 1 confirmation new_pc.py NewPC._ask _ask
+owner 1 confirmation new_pc.py NewPC._do_forget _ask
+owner 1 confirmation new_pc.py NewPC._revise _ask
+owner 1 confirmation new_pc.py NewPC._set_up _ask
+owner 1 confirmation off_record.py OffRecord._ask _ask
+owner 2 confirmation off_record.py OffRecord._private _ask
+owner 1 confirmation off_record.py OffRecord._screen.ask _ask
+owner 1 confirmation off_record.py OffRecord._switch _ask
+owner 1 confirmation offline_later.py OfflineLater._ask.install _ask
+owner 1 confirmation offline_later.py OfflineLater.handle _ask
+owner 1 confirmation offline_later.py OfflineLater.step _ask
+owner 1 confirmation other_computer.py OtherComputer.answer _ask
+owner 1 confirmation other_computer.py OtherComputer.handle _ask
+owner 4 confirmation page_watch.py _condition _ask
+owner 3 confirmation page_watch.py asked _ask
+owner 1 confirmation palace.py Palaces.delete _ask
+owner 1 confirmation paper.py Paper.act _ask
+owner 1 confirmation pdf_jobs.py PdfJobs._mark _ask
+owner 1 confirmation pdf_jobs.py PdfJobs.handle _ask
+owner 1 confirmation pdf_page_jobs.py act _ask
+owner 1 confirmation pdf_page_jobs.py act.ask _ask
+owner 1 confirmation pdf_page_jobs.py act.run _ask
+owner 1 confirmation pdf_page_jobs.py act.run.ask _ask
+owner 1 confirmation people.py People._brief _ask
+owner 1 confirmation people.py People._question _ask
+owner 1 confirmation phone_buttons.py Buttons.handle _ask
+owner 1 confirmation phone_files.py PhoneFiles._ask _ask
+owner 3 confirmation phone_files.py PhoneFiles.handle _ask
+owner 1 confirmation phone_places.py Places.confirm_cancel _ask
+owner 1 confirmation phone_share.py about _ask
+owner 1 confirmation photo_finder.py PhotoFinder.handle _ask
+owner 1 confirmation photo_finder.py PhotoFinder.selected _ask
+owner 1 confirmation photo_finder.py PhotoFinder.show _ask
+owner 1 confirmation present_with_me.py LiveShow._choose _ask
+owner 1 confirmation print_jobs.py PrintJobs._ask _ask
+owner 1 confirmation print_jobs.py PrintJobs._choose _ask
+owner 2 confirmation print_jobs.py PrintJobs._find _ask
+owner 1 confirmation print_jobs.py PrintJobs._printer _ask
+owner 1 confirmation privacy_sweep.py PrivacySweep._all_off _ask
+owner 1 confirmation privacy_sweep.py PrivacySweep._ask _ask
+owner 1 confirmation privacy_sweep.py PrivacySweep._ask_if_meant _ask
+owner 2 confirmation privacy_sweep.py PrivacySweep._change _ask
+owner 1 confirmation privacy_sweep.py PrivacySweep._look _ask
+owner 4 confirmation privacy_sweep.py PrivacySweep._on _ask
+owner 1 confirmation privacy_sweep.py PrivacySweep._shared_off _ask
+owner 2 confirmation quick_ask.py Quick._post _ask
+owner 1 confirmation quiet_hours.py QuietHours.now _ask
+owner 1 confirmation quiet_hours.py QuietHours.set _ask
+owner 2 confirmation quiz.py Quiz._answered_here _ask
+owner 2 confirmation quiz.py Quiz._judge _ask
+owner 1 confirmation quiz.py Quiz._mark _ask
+owner 1 confirmation quiz.py Quiz._start _ask
+owner 1 confirmation quiz.py Quiz.back _ask
+owner 1 confirmation quiz.py Quiz.begin _ask
+owner 1 confirmation quiz.py Quiz.handle _ask
+owner 1 confirmation reactions.py Reactions._ready_whatsapp _ask
+owner 1 confirmation reactions.py Reactions.add _ask
+owner 1 confirmation recheck.py Recheck.answer.check _ask
+owner 1 confirmation recheck.py _compare _ask
+owner 1 confirmation recording.py Recorder._mac_target _ask
+owner 1 confirmation recording_files.py Recordings.handle _ask
+owner 1 confirmation recording_notes.py offer _ask
+owner 1 confirmation references/check.py Check._fix _ask
+owner 1 confirmation reminders.py Reminders._confirm_cancel _ask
+owner 1 confirmation replies.py Replies._for_chat _ask
+owner 1 confirmation replies.py Replies._ideas _ask
+owner 1 confirmation replies.py Replies._offer _ask
+owner 1 confirmation replies.py Replies._present _ask
+owner 1 confirmation replies.py Replies._suggest _ask
+owner 1 confirmation replies.py Replies._which _ask
+owner 1 confirmation reusable_texts.py Texts._ask _ask
+owner 1 confirmation reusable_texts.py Texts._dictate _ask
+owner 2 confirmation reusable_texts.py Texts._prepare.offer _ask
+owner 1 confirmation reusable_texts.py Texts._use _ask
+owner 1 confirmation reusable_texts.py Texts._use.fill _ask
+owner 2 confirmation reusable_texts.py Texts.handle _ask
+owner 1 confirmation reviewed_job.py _stop.ask _ask
+owner 1 confirmation reviewed_job.py start _ask
+owner 1 confirmation same_letter.py SameLetter._ask _ask
+owner 1 confirmation same_letter.py SameLetter._choose _ask
+owner 1 confirmation same_letter.py SameLetter._preview _ask
+owner 1 confirmation screenshot_brain.py Screenshots._ask _ask
+owner 1 confirmation screenshot_brain.py Screenshots._look_through _ask
+owner 1 confirmation screenshot_brain.py Screenshots._offer _ask
+owner 2 confirmation screenshot_brain.py Screenshots._request _ask
+owner 1 confirmation self_backup.py SelfBackup._ask _ask
+owner 1 confirmation self_backup.py SelfBackup._confirm _ask
+owner 2 confirmation self_backup.py SelfBackup._place _ask
+owner 1 confirmation self_backup.py SelfBackup.handle _ask
+owner 1 confirmation self_backup.py SelfBackup.offer.ask _ask
+owner 1 confirmation self_backup.py SelfBackup.run_trick _ask
+owner 2 confirmation shared.py Shared._begin _ask
+owner 1 confirmation shared.py Shared._sure _ask
+owner 1 confirmation shared.py Shared.offer _ask
+owner 1 confirmation sign_it.py SignIt._confirm_removal _ask
+owner 1 confirmation sign_it.py SignIt._offer _ask
+owner 1 confirmation sign_it.py SignIt._which _ask
+owner 1 confirmation skills.py Skills._do _ask
+owner 1 confirmation slow_internet.py unsure _ask
+owner 1 confirmation spending.py Spending._permit _ask
+owner 1 confirmation spending.py Spending.handle _ask
+owner 1 confirmation spreadsheet.py Spreadsheet.confirm _ask
+owner 1 confirmation supervisor.py _open_already _ask
+owner 1 confirmation supervisor.py _show _ask
+owner 1 confirmation syncthing.py Syncthing.common _ask
+owner 1 confirmation syncthing.py Syncthing.drop _ask
+owner 1 confirmation syncthing.py Syncthing.me _ask
+owner 1 confirmation syncthing.py Syncthing.offered _ask
+owner 2 confirmation syncthing.py Syncthing.others _ask
+owner 1 confirmation syncthing.py Syncthing.scan _ask
+owner 2 confirmation syncthing.py Syncthing.share _ask
+owner 1 confirmation syncthing.py Syncthing.with_whom _ask
+owner 1 confirmation tab_cleaner.py TabCleaner._ask _ask
+owner 1 confirmation tab_cleaner.py TabCleaner._review _ask
+owner 1 confirmation tab_cleaner.py TabCleaner._scan _ask
+owner 1 confirmation table_from_picture.py PictureTables._open _ask
+owner 1 confirmation table_from_picture.py PictureTables.handle _ask
+owner 1 confirmation teacher_comments.py Review._ask _ask
+owner 1 confirmation teacher_comments.py Review._preview _ask
+owner 3 confirmation teacher_comments.py Review._read _ask
+owner 9 confirmation teacher_comments.py Review._step _ask
+owner 1 confirmation teacher_comments.py Review._undo _ask
+owner 1 confirmation teacher_comments.py Review.suggest.propose _ask
+owner 1 confirmation the_rest.py TheRest._ask _ask
+owner 1 confirmation the_rest.py TheRest._offer _ask
+owner 1 confirmation the_rest.py TheRest.propose _ask
+owner 1 confirmation the_rest_screen.py click _ask
+owner 1 confirmation trips.py Trips.handle _ask
+owner 1 confirmation unsubscribe_review.py Review.show _ask
+owner 1 confirmation usage.py BigJobs.confirm _ask
+owner 1 confirmation vault_maker.py VaultMaker._sort _ask
+owner 1 confirmation vault_maker.py VaultMaker._write _ask
+owner 1 confirmation versions.py Versions._ask _ask
+owner 1 confirmation versions.py Versions._work.finish _ask
+owner 1 confirmation voice_messages.py VoiceMessages._find.which _ask
+owner 1 confirmation voice_messages.py VoiceMessages._open _ask
+owner 1 confirmation voice_messages.py VoiceMessages._permission _ask
+owner 1 confirmation voice_recording.py VoiceRecording.handle _ask
+owner 1 confirmation voice_send.py VoiceSender._ask _ask
+owner 1 confirmation voice_send.py VoiceSender._review _ask
+owner 1 confirmation voice_send.py VoiceSender._who _ask
+owner 1 confirmation walk_sources.py Sources._repair _ask
+owner 1 confirmation walk_sources.py Sources.advise _ask
+owner 1 confirmation walk_sources.py Sources.prepare _ask
+owner 1 confirmation walkie.py Walkie.due _ask
+owner 1 confirmation walkie.py Walkie.handle _ask
+owner 1 confirmation watch_together.py WatchTogether._bring _ask
+owner 1 confirmation watch_together.py WatchTogether.due _ask
+owner 1 confirmation went_wrong.py WentWrong._offer _ask
+owner 1 confirmation whats_open.py OfficePlace.front _ask
+owner 1 confirmation whats_open.py OfficePlace.go_to _ask
+owner 1 confirmation wifi_devices.py WifiDevices._may_be_home _ask
+owner 1 confirmation word_edit.py Editor.handle _ask
+owner 1 confirmation workbook_tables.py TableJob.choose _ask
+owner 1 confirmation wrong_keyboard.py Keyboard._ask _ask
+owner 1 confirmation wrong_keyboard.py Keyboard.fix _ask
+owner 1 confirmation wrong_keyboard.py Keyboard.offer _ask
+held 1 delivery actions/runner.py ActionRunner._carry_out tell
+held 1 delivery actions/runner.py ActionRunner._finished tell
+held 1 delivery actions/runner.py ActionRunner._maybe_send say
+held 1 delivery actions/runner.py ActionRunner._run tell
+held 1 delivery actions/runner.py ActionRunner._send_open say
+held 1 delivery actions/runner.py ActionRunner._then_the_rest tell
+held 2 delivery alerts.py Alerts._speak say
+held 2 delivery aloud.py Aloud._go tell
+held 1 delivery aloud.py Aloud.pause tell
+held 1 delivery aloud.py Narrator._finish say
+held 1 delivery aloud.py Narrator._stretch say
+held 1 delivery aloud.py Narrator._stretch.began tell
+held 1 delivery app_icon.py refresh say
+held 1 delivery arabic_voice.py ArabicVoice._load speak
+held 1 delivery arabic_voice.py _fetch tell
+held 2 delivery ask_video.py AskVideo._go aloud
+held 1 delivery background.py Background._aloud announce
+held 1 delivery background.py Background._until say
+held 1 delivery background.py Background.tell announce
+held 1 delivery background.py Background.watch.loop tell
+held 2 delivery between.py Between._get.run tell
+held 1 delivery between_room.py Room.deal say
+held 1 delivery between_room.py Room.listen say
+held 2 delivery between_room.py Room.run say
+held 1 delivery between_room.py Room.talk say
+held 1 delivery brain.py Brain._act announce
+held 1 delivery brain.py Brain._contact_reply aloud
+held 1 delivery brain.py Brain._from_photo tell
+held 1 delivery brain.py Brain._make_room.link announce "one of the user's Claude projects answered"
+held 1 delivery brain.py Brain._pipeline announce
+held 1 delivery brain.py Brain._scanned_paper tell
+held 1 delivery brain.py Brain._sketched say
+held 1 delivery brain.py _Ahead.answer say
+held 1 delivery briefing.py Briefing._speak say
+held 1 delivery briefing.py Briefing.give say
+held 1 delivery busy_replies.py BusyReplies.words say
+held 1 delivery changes.py Changes._sent announce
+held 1 delivery changes.py Changes.tell tell
+held 1 delivery chase_emails.py ChaseEmails._start say
+held 2 delivery chase_emails.py ChaseEmails._update say
+held 1 delivery chess.py Chess._turn aloud
+held 1 delivery chess.py Chess._undo aloud
+held 2 delivery clean_recording.py Cleanup.offer announce
+held 1 delivery clean_slate.py CleanSlate._go tell
+held 3 delivery clean_sound.py preview tell
+held 1 delivery cloud.py Cloud.status say
+held 1 delivery codex_server.py AppServer.__init__ notify
+held 1 delivery compare_folders.py CompareFolders.handle say
+held 1 delivery compare_folders.py Progress.__call__ say
+held 1 delivery council.py perform say
+held 1 delivery cut_off.py Doing.handle tell
+held 1 delivery deeds.py Deeds.handle tell
+held 1 delivery discord_call.py DiscordCall._join tell
+held 1 delivery discord_call.py DiscordCall._speak say
+held 1 delivery discord_call.py DiscordCall.leave tell
+held 1 delivery dream.py Tour.give say
+held 2 delivery errands.py Errands._aloud announce
+held 1 delivery errands.py Errands._news tell
+held 1 delivery errands.py Errands._phone announce
+held 1 delivery errands.py Errands._settled tell
+held 1 delivery errands.py Errands.add tell
+held 5 delivery errands.py Errands.tell announce
+held 1 delivery errands.py Errands.tell tell
+held 1 delivery errands.py Errands.tell_it tell
+held 1 delivery file_jobs.py FileJobs._in_background announce
+held 1 delivery file_moves.py FileMoves._soon.work announce
+held 1 delivery fixes.py Fixes._offer say
+held 3 delivery fixes.py Fixes.tell say
+held 1 delivery focus.py Focus.run announce
+held 3 delivery friend_beam.py FriendBeam._get say
+held 1 delivery friend_beam.py FriendBeam._give say
+held 1 delivery friend_beam.py FriendBeam._one_in tell
+held 2 delivery friend_beam.py FriendBeam._pour say
+held 2 delivery friend_beam.py _awake tell
+held 1 delivery friend_talk.py FriendTalk.look say
+held 3 delivery game_tuner.py GameTuner._closed_now tell
+held 5 delivery game_tuner.py GameTuner._look tell
+held 1 delivery game_tuner.py GameTuner._offer tell
+held 1 delivery game_tuner.py GameTuner._say tell
+held 1 delivery gaming.py GameMode._tell_news say
+held 1 delivery gaming.py GameMode.handle say
+held 1 delivery get_answer.py Answers._list say
+held 1 delivery get_answer.py Answers._news say
+held 2 delivery get_answer.py Answers._offer say
+held 1 delivery habits.py Habits.step say
+held 3 delivery hands/camera.py Watch._look say
+held 5 delivery hands/camera.py main tell
+held 2 delivery hands/camera.py main tell f'{e.__class__.__name__}: {e}'
+held 1 delivery hands/camera.py main tell str(e)
+held 1 delivery hands_free.py HandsFree._bring_up say
+held 1 delivery hands_free.py HandsFree._enough say
+held 1 delivery hands_free.py HandsFree._lapsed say
+held 1 delivery hands_free.py HandsFree.bring buzz
+held 1 delivery hands_free.py HandsFree.bring say
+held 1 delivery hands_free.py _by say
+held 1 delivery headsup.py HeadsUp.run.loop announce why
+held 1 delivery health.py Health._storage.tell announce
+held 1 delivery health.py Health.run.loop announce
+held 1 delivery hold_key.py HoldToType._write say
+held 1 delivery house_party.py HouseParty._begin tell
+held 2 delivery house_party.py HouseParty._finish tell
+held 1 delivery house_party.py HouseParty._start_music tell
+held 2 delivery hud/__init__.py HudSpeaker._say say
+held 1 delivery hud/__init__.py HudSpeaker.say aloud
+held 2 delivery hud/captions.py listen tell
+held 1 delivery hud/overlay.py windows.happened say
+held 4 delivery hud/stage.py Stage.watch_screen say
+held 1 delivery hum_it.py HumTracks._job.run tell
+held 1 delivery hum_it.py HumTracks._play.run tell
+held 2 delivery interpreter.py Speaker.say say
+held 2 delivery keep_awake.py KeepAwake._windows tell
+held 1 delivery last_moment.py LastMoment.hold say
+held 3 delivery later.py Later._add say
+held 2 delivery later.py Later._ask_about tell
+held 2 delivery later.py Later._listed say
+held 2 delivery later.py Later._move say
+held 1 delivery later.py Later._on say
+held 1 delivery later.py Later._overdue_there tell
+held 1 delivery later.py Later._tell_news tell
+held 1 delivery later.py Later._time say
+held 1 delivery later.py Later._which say
+held 1 delivery leaving.py Leaving.run.loop announce 'it is nearly time to leave'
+held 1 delivery lessons.py Lessons.tell tell
+held 1 delivery lights.py Lights._tell announce
+held 1 delivery mac/hearing.py Music._find tell
+held 1 delivery mac/hearing.py Music._listen tell
+held 1 delivery mac/watching.py MacLook.start tell
+held 1 delivery mail_alerts.py MailAlerts._speak say
+held 1 delivery main.py _add say
+held 1 delivery main.py _announce_screen.on_start say
+held 1 delivery main.py _announce_sending say
+held 1 delivery main.py _back_again say
+held 1 delivery main.py _be_shown.changed say
+held 1 delivery main.py _be_shown.say announce 'he stopped watching the user show him something'
+held 1 delivery main.py _brief_aloud say
+held 1 delivery main.py _brief_aloud.say say
+held 1 delivery main.py _by_hand.wave say
+held 2 delivery main.py _can_be_stopped.say say
+held 1 delivery main.py _carefully say
+held 1 delivery main.py _carry_voices announce 'the walkie-talkie'
+held 1 delivery main.py _carry_voices.changed say
+held 1 delivery main.py _catch_lines announce 'hearing this PC for missed lines'
+held 1 delivery main.py _change_places say
+held 1 delivery main.py _check_mornings.say announce 'whether what he relies on still works'
+held 1 delivery main.py _clean_slate announce 'the clean slate'
+held 1 delivery main.py _come_into_calls announce "the user's Discord call"
+held 1 delivery main.py _cover_screen announce 'sharing the screen'
+held 4 delivery main.py _fill_silence say
+held 1 delivery main.py _follow.greet say
+held 1 delivery main.py _follow_match.say announce 'a football match'
+held 1 delivery main.py _give say
+held 3 delivery main.py _give_answer say
+held 1 delivery main.py _guard.say announce 'guarding the computer'
+public 1 delivery main.py _guest_turn speak
+held 1 delivery main.py _hands_free announce 'hands-free on WhatsApp'
+held 1 delivery main.py _hands_free.say announce 'hands-free on WhatsApp'
+held 1 delivery main.py _hear_the_room.tell announce 'what he heard in the room'
+held 1 delivery main.py _hold_to_type.say say
+held 1 delivery main.py _house_party announce 'the house party'
+held 1 delivery main.py _interpret_for_two announce 'the language the user wanted to practise'
+held 1 delivery main.py _interpret_for_two announce 'what the user wanted to have interpreted'
+held 1 delivery main.py _keep_projects.tell announce
+held 1 delivery main.py _keep_screen announce 'screen rewind'
+held 1 delivery main.py _mic_allowed say
+held 1 delivery main.py _open_the_line announce "the user's phone was connected"
+held 2 delivery main.py _ordinary_turn say
+held 1 delivery main.py _ordinary_turn.still_looking say
+held 7 delivery main.py _phone_answers.answer say
+held 4 delivery main.py _phone_answers.interpret say
+held 1 delivery main.py _phone_answers.say say
+held 2 delivery main.py _private_turn _say_private
+held 1 delivery main.py _put_himself_right.say announce 'he worked on an error of his own'
+held 1 delivery main.py _reach_friends.say announce "from a friend's Jarvis"
+held 1 delivery main.py _react announce 'something the user was waiting for has happened'
+held 1 delivery main.py _react.power announce 'the user wanted the PC off once something had happened'
+held 1 delivery main.py _remind_of_updates.say announce 'there is a newer version of him'
+held 5 delivery main.py _respond say
+held 1 delivery main.py _run announce "one of the user's Claude projects answered"
+held 1 delivery main.py _run announce 'a game is open during a study session'
+held 1 delivery main.py _run announce 'a screen recording'
+held 1 delivery main.py _run announce 'an interrupted voice recording'
+held 1 delivery main.py _run announce 'hearing Spotify'
+held 1 delivery main.py _run announce 'news kept while the user was playing a game'
+held 1 delivery main.py _run announce 'reading saved files'
+held 1 delivery main.py _run announce 'the Mac menu bar'
+held 1 delivery main.py _run announce 'your print job'
+held 1 delivery main.py _run_one_jobs announce 'a job the user had set for a time'
+held 1 delivery main.py _run_one_jobs.say announce 'a job the user had set for a time'
+held 2 delivery main.py _run_repeats announce 'a repeating job'
+held 1 delivery main.py _run_week.turn announce "it is time for the user's week in thirty seconds"
+held 1 delivery main.py _say_private say
+held 1 delivery main.py _send_later announce 'a message the user had set to go later'
+held 1 delivery main.py _show_steps.say announce 'the next step of what the user asked to be shown'
+held 1 delivery main.py _speak_stream say
+held 1 delivery main.py _spot_habits.say announce "a habit of the user's he noticed"
+held 1 delivery main.py _subtitle announce 'the subtitles'
+held 1 delivery main.py _tell_cut_off.look announce 'he had stopped by himself'
+held 1 delivery main.py _tell_cut_off.look tell
+held 1 delivery main.py _tell_jobs announce 'a photo collage'
+# _FILE_NEWS includes videos, file copies and archives. Keep their names out of history.
+held 1 delivery main.py _tell_jobs announce _FILE_NEWS
+held 1 delivery main.py _tell_jobs announce 'the voice the user recorded'
+held 1 delivery main.py _tell_jobs say
+held 2 delivery main.py _tell_jobs.comparison announce 'a cleaned recording'
+held 1 delivery main.py _tell_jobs.say announce 'a reference check'
+held 1 delivery main.py _tell_jobs.say announce f'news of {what} the user asked for'
+held 3 delivery main.py _tell_jobs.say announce f'your {subject}'
+held 1 delivery main.py _tell_jobs.say announce what
+held 1 delivery main.py _tell_jobs.track_ready announce 'your hummed track'
+held 1 delivery main.py _try_himself_out.say announce 'he tried himself out'
+held 1 delivery main.py _tune_games.tell announce "how the user's game runs"
+held 2 delivery main.py _voice_messages.deliver say
+held 1 delivery main.py _wake_like_a_film announce
+held 1 delivery main.py _wake_like_a_film announce 'waking the user, as they asked'
+held 1 delivery main.py _warn_of_no_copy.offer announce 'files without a second copy'
+held 1 delivery main.py _watch_email_replies announce 'a check for an email reply'
+held 1 delivery main.py _watch_hands announce 'the camera for hand gestures'
+held 1 delivery main.py _watch_health.say announce 'about how the PC is doing'
+held 1 delivery main.py _watch_internet announce 'a request kept offline'
+held 1 delivery main.py _watch_internet announce 'the internet is back'
+held 1 delivery main.py _watch_internet.do tell
+held 1 delivery main.py _watch_internet.present announce 'a request kept offline'
+held 1 delivery main.py _watch_lights announce "the lights didn't switch"
+held 1 delivery main.py _watch_marks announce "marks and feedback on the user's school work"
+held 2 delivery main.py _watch_messages say
+held 1 delivery main.py _watch_messages.say announce why
+held 1 delivery main.py _watch_mic announce 'the microphone gives only silence'
+held 1 delivery main.py _watch_orders announce "the user's parcels and subscriptions"
+held 1 delivery main.py _watch_orders announce 'your receipts'
+held 1 delivery main.py _watch_pages.say announce why
+held 1 delivery main.py _watch_record.watch announce 'off the record ended'
+held 1 delivery main.py _watch_record.watch announce 'starting privacy status'
+held 1 delivery main.py _watch_reports announce 'something the user reported on GitHub'
+held 1 delivery main.py _watch_run_out announce "something of the user's runs out soon"
+held 1 delivery main.py _watch_screen announce why
+held 1 delivery main.py _watch_screen.buzz announce why
+held 1 delivery main.py _watch_usage.run announce 'how your plan is lasting'
+held 1 delivery main.py _watch_wifi.say announce WHY
+held 1 delivery main.py _welcome say
+held 1 delivery main.py _work_together.tell announce "what the user's other computer was asked to do"
+held 1 delivery main.py _work_together.wait_line say
+held 1 delivery main.py announcer.announce announce why
+held 2 delivery main.py announcer.announce.ring _say_private
+held 2 delivery main.py announcer.once say
+held 2 delivery main.py finish say
+held 3 delivery main.py handle_command say
+held 1 delivery main.py run_voice announce 'the mind map they were talking through'
+held 1 delivery main.py run_voice announce 'the talk they practise seems to be over'
+held 15 delivery main.py run_voice say
+held 1 delivery main.py run_voice.interpret say
+held 1 delivery main.py run_voice.interpret.say say
+held 1 delivery main.py run_voice.mic_changed say
+held 1 delivery main.py run_voice.say_line say
+held 1 delivery main.py run_voice.say_typing say
+held 1 delivery marks.py Marks._speak say
+held 1 delivery match_day.py MatchDay._call say
+held 1 delivery media_jobs.py MediaJobs._remember announce
+held 2 delivery media_jobs.py MediaJobs._work announce
+held 1 delivery messages.py Messages._apple say
+held 1 delivery messages.py Messages._for_later say
+held 2 delivery mic_watch.py MicWatch.look say
+held 1 delivery mind_map.py MindMaps._over tell
+held 1 delivery mind_map.py MindMaps.check tell
+held 2 delivery minecraft_keeper.py Door._where tell
+held 3 delivery minecraft_keeper.py Server._copy tell
+held 1 delivery minecraft_keeper.py Server._let tell
+held 1 delivery minecraft_keeper.py Server._read tell
+held 4 delivery minecraft_keeper.py Server.run tell
+held 4 delivery minecraft_keeper.py join tell
+held 1 delivery minecraft_keeper.py main tell
+held 2 delivery missed.py Missed._listen tell
+held 1 delivery morning_check.py MorningCheck.step say
+held 1 delivery move_to_other.py MoveToOther.check_later announce
+held 1 delivery offline_later.py OfflineLater._ask tell
+held 3 delivery offline_later.py OfflineLater._send tell
+held 2 delivery offline_later.py OfflineLater.step tell
+held 1 delivery on_watch.py OnWatch._tell buzz
+held 1 delivery on_watch.py OnWatch._tell say
+held 1 delivery on_watch.py _when say
+held 1 delivery one_job.py OneJobs.__init__ say
+held 1 delivery one_job.py OneJobs._how_it_went say
+held 1 delivery one_job.py OneJobs._offer say
+held 1 delivery one_job.py OneJobs._run say
+held 1 delivery one_job.py OneJobs._tell say
+held 2 delivery one_job.py at_time say
+held 1 delivery orders.py Orders._speak say
+held 2 delivery other_computer.py OtherComputer._copy tell
+held 1 delivery other_computer.py OtherComputer._later announce
+held 1 delivery page_watch.py PageWatch._speak say
+held 1 delivery palace.py Walk.give say
+held 1 delivery paper.py Paper.ready say
+held 2 delivery paper_work.py pdf tell
+held 2 delivery partner.py Partner._get.run tell
+held 1 delivery partner.py Said.give say
+held 1 delivery people.py People._event say
+held 2 delivery people.py People._from_himself say
+held 1 delivery phone.py Phone.near tell
+held 1 delivery phone.py PhoneSpeaker.say say
+held 1 delivery phone_remote.py Remote.handle tell
+held 1 delivery plugins.py Plugins._may tell
+held 1 delivery presenting.py Coach.check tell
+held 1 delivery print_jobs.py PrintJobs.watch announce
+held 1 delivery project_room.py Room._build.work announce "a message to a Claude project didn't go"
+held 1 delivery project_room.py Room._build.work announce 'a message to a Claude project may not have gone'
+held 1 delivery project_room.py Room._draw announce 'a preview the user asked for'
+held 1 delivery project_room.py Room._read announce f'the {name} project has been read'
+held 1 delivery projects.py Projects._answer announce
+held 3 delivery projects.py Projects._watch.work announce
+held 1 delivery projects.py Projects.look_for_links.work announce
+held 1 delivery quiz.py Quiz._start say
+held 1 delivery reactions.py Reactions._speak say
+held 1 delivery recording.py Recorder.__init__ announce
+held 1 delivery recording.py Recorder._run announce
+held 1 delivery recording_files.py Recordings._shrink announce
+held 1 delivery recovery.py Recovery._back say
+held 1 delivery recovery.py Recovery.poll say
+held 1 delivery reels.py Reels.tell tell
+held 4 delivery rehearsal.py main tell
+held 1 delivery reminders.py Reminders.run announce
+held 1 delivery repeats.py Repeats.__init__ say
+held 1 delivery repeats.py Repeats._chase say
+held 1 delivery repeats.py Repeats._offer say
+held 1 delivery repeats.py Repeats._tell_unheard say
+held 2 delivery repeats.py Repeats.step say
+held 4 delivery replays.py Replays.show say
+held 1 delivery replays.py Replays.show.say say
+held 1 delivery replays.py Replays.tell tell
+held 1 delivery reports.py Reports.run.loop say
+held 1 delivery reports.py Reports.sign_in.wait say
+held 1 delivery reviewed_job.py _stop announce
+held 1 delivery reviewed_job.py work announce
+held 1 delivery rewind.py Rewind._ready tell
+held 2 delivery room_ears.py RoomEars._give_up tell
+held 2 delivery room_ears.py RoomEars._load tell
+held 1 delivery room_ears.py RoomEars._rung tell
+held 1 delivery run_out.py RunOut.run.loop say
+held 1 delivery scan.py Scanner.handle tell
+held 1 delivery scan_shape.py measure say
+held 1 delivery scan_shape.py outlines say
+held 2 delivery scan_shape.py places say
+held 3 delivery scan_shape.py scan say
+held 1 delivery screen_share.py ScreenShare._say say
+held 1 delivery screen_share.py ScreenShare.aloud aloud
+held 1 delivery screenshot_brain.py Screenshots._start.work notify
+held 1 delivery self_test.py SelfTest.step say
+held 1 delivery services.py Services.ask say
+held 1 delivery settings.py _rewind tell
+held 2 delivery show.py Show._line say
+held 3 delivery show.py Show.give say
+held 2 delivery show_how.py ShowHow._watch say
+held 1 delivery shown.py Shown._ran_out announce
+held 1 delivery slow_internet.py _Exchange.notice tell
+held 1 delivery solids.py Tour.give say
+held 2 delivery song_panel.py SongPanel.hear tell
+held 1 delivery spending.py Spending._done tell
+held 1 delivery spending.py Spending._show aloud
+held 1 delivery start.py main tell
+held 3 delivery subtitle_ears.py load tell
+held 1 delivery subtitle_ears.py main tell
+held 1 delivery subtitle_ears.py main tell f'{e.__class__.__name__}: {e}'[:300]
+held 1 delivery subtitle_ears.py main.hear_the_pc tell f'{e.__class__.__name__}: {e}'[:300]
+held 1 delivery subtitle_ears.py work tell
+held 1 delivery subtitles.py Subtitles._read tell
+held 2 delivery subtitles.py Subtitles.take tell
+held 1 delivery teleprompter.py Teleprompter._run say
+held 1 delivery toddle.py Toddle.answer say
+held 1 delivery update_reminders.py UpdateReminders.step say
+held 2 delivery vault_index.py Library.update tell
+held 1 delivery version_watch.py Watcher.start.work say
+held 1 delivery vision.py Tags._one tell
+held 2 delivery vision.py Vision.handle tell
+held 1 delivery vision.py Vision.wear tell
+held 1 delivery voice_note.py MicrophoneNote.review say
+held 1 delivery voice_out.py StreamingSpeaker._in_recorded say
+held 1 delivery voice_out.py StreamingSpeaker.sample say
+held 1 delivery voice_out.py SystemSpeaker._speak say
+held 1 delivery voice_out.py _compare say
+held 1 delivery voice_recording.py VoiceRecording._finish tell
+held 1 delivery wake_up.py WakeUp._run say
+held 1 delivery walk.py Walk._advice.ask tell
+held 1 delivery walk.py Walk._prepare tell
+held 1 delivery walk.py Walk.check tell
+held 1 delivery walk_voice.py attach announce 'walkthrough'
+held 1 delivery walkie.py Walkie._beat say
+held 1 delivery walkie.py Walkie._live say
+held 1 delivery walkie.py Walkie._play say
+held 1 delivery walkie.py Walkie._receive say
+held 1 delivery walkie.py Walkie._run_turn say
+held 1 delivery walkie.py Walkie._tell say
+held 1 delivery watch_players.py OwnPlayer._tell tell
+held 1 delivery watch_together.py WatchTogether._asks aloud
+held 1 delivery watch_together.py WatchTogether._beat say
+held 1 delivery watch_together.py WatchTogether._end.tell say
+held 2 delivery watch_together.py WatchTogether._over_the_line say
+held 1 delivery watch_together.py WatchTogether._place_in_tab tell
+held 1 delivery watch_together.py WatchTogether._steps aloud
+held 1 delivery watch_together.py WatchTogether._steps.send say
+held 1 delivery watch_together.py WatchTogether.close say
+held 1 delivery week.py Week.show say
+setup 1 delivery welcome/flow.py Setup._arrive tell
+setup 1 delivery welcome/flow.py Setup._changed tell
+setup 1 delivery welcome/flow.py Setup._lead tell
+setup 1 delivery welcome/flow.py Setup.do tell
+setup 1 delivery welcome/sound.py Sound._load_voice tell
+setup 1 delivery welcome/sound.py Sound._tell say
+setup 1 delivery welcome/sound.py Sound.hush tell
+held 1 delivery welcome_back.py WelcomeBack._return announce 'news on returning'
+held 2 delivery whatsapp.py WhatsApp.watch tell
+held 1 delivery whiteboard/__init__.py Drawing.give say
+held 1 delivery whiteboard/__init__.py _with_figures.put aloud
+held 1 delivery wifi_devices.py WifiDevices._after_a_look tell
+held 1 delivery wifi_devices.py WifiDevices._after_a_look.job tell
+held 1 delivery wifi_devices.py WifiDevices.speak_up say
+held 2 delivery working_on.py claude say
+held 3 delivery working_on.py codex say
+held 1 delivery working_on.py say tell
+held 1 delivery working_on.py trouble say
+curtain 1 display actions/runner.py ActionRunner._answered_by_deeds put_up
+curtain 24 display actions/runner.py ActionRunner._carry_out put_up
+curtain 1 display actions/runner.py ActionRunner._light_help put_up
+curtain 1 display actions/runner.py ActionRunner._own_version put_up
+curtain 1 display actions/runner.py ActionRunner._pc_health put_up
+curtain 1 display app_manager.py AppManager._shown put_up
+curtain 1 display app_manager.py AppManager.offer put_up
+curtain 1 display ask_group.py GroupQuestions._board put_up
+curtain 1 display backup_store.py Shelf.give_back publish
+curtain 1 display backup_store.py Shelf.keep publish
+curtain 1 display backups.py Backups._work.finish put_up
+curtain 1 display between_room.py Room.deal publish state
+curtain 1 display between_room.py Room.listen publish mic
+curtain 2 display between_room.py Room.listen publish state
+curtain 1 display black_out.py BlackOut._preview put_up black_out
+curtain 1 display black_out.py Review.save publish
+curtain 1 display brain.py Brain._about_always put_up
+curtain 1 display brain.py Brain._about_always_allow put_up
+curtain 1 display brain.py Brain._about_fixes put_up
+curtain 1 display brain.py Brain._answer.yes put_up
+curtain 1 display brain.py Brain._ask_if_meant.go put_up
+curtain 1 display brain.py Brain._own_changed publish character
+curtain 1 display brain.py Brain._own_feature put_up
+curtain 1 display brain.py Brain._pipeline_file put_up
+curtain 1 display brain.py Brain._show_line put_up
+curtain 1 display brain.py Brain._swap_tricks put_up
+curtain 1 display brain.py Brain._take_up put_up
+curtain 1 display centre.py Centre._read_mail.read publish centre
+curtain 1 display centre.py Centre.saw publish centre
+curtain 1 display changed.py Changed._show put_up
+curtain 1 display changes.py Changes._sent put_up change
+curtain 1 display changes.py Changes._show_offer put_up
+curtain 1 display chats.py Chats._show put_up
+curtain 1 display chess.py Chess._show put_up
+curtain 1 display clean_slate.py CleanSlate._show put_up
+curtain 1 display clean_slate.py CleanSlate.fireworks publish fireworks
+curtain 1 display closed_box.py write publish
+curtain 1 display collect_sources.py Sources.handle project
+curtain 1 display compare_documents.py CompareDocuments._ask put_up
+curtain 1 display compare_documents.py CompareDocuments._show put_up
+curtain 1 display compare_folders.py CompareFolders._ask put_up
+curtain 1 display compare_folders.py CompareFolders._show put_up
+curtain 1 display council.py perform publish council
+curtain 1 display council.py perform.show publish council
+curtain 1 display council.py perform.show publish partial
+curtain 1 display deed_changes.py caption_back put_up
+curtain 1 display double_files.py DoubleFiles._show put_up
+curtain 1 display double_photos.py DoublePhotos._show put_up
+curtain 1 display downloads.py Downloads._show put_up
+curtain 1 display draw_pictures.py Drawings.draw put_up
+curtain 1 display dream.py Dreams._put_up put_up
+curtain 1 display dream.py Dreams.listed put_up
+curtain 1 display essay_layout.py Layout.save publish
+curtain 1 display file_io.py staged publish
+curtain 1 display file_moves.py FileMoves._delete put_up
+curtain 1 display file_moves.py FileMoves._look put_up
+curtain 1 display file_work.py _single publish
+curtain 1 display file_work.py publish publish
+curtain 1 display files.py Files._ask put_up
+curtain 1 display follow.py Follow._set publish away
+curtain 1 display follow.py Follow.came publish away
+curtain 1 display forget_talk.py Selection.screens publish known
+curtain 1 display friend_plans.py FriendPlans._show put_up
+curtain 1 display friend_tricks.py FriendTricks._ask put_up
+curtain 1 display gadgets.py Gadgets._add put_up
+curtain 1 display gadgets.py Gadgets._add renew
+curtain 2 display gadgets.py Gadgets._job_card renew
+curtain 1 display gadgets.py Gadgets._put_up put_up
+curtain 2 display gadgets.py Gadgets._renew renew
+curtain 1 display gadgets.py Gadgets.from_page renew
+curtain 1 display game_tuner.py GameTuner._show put_up
+curtain 1 display game_tuner.py GameTuner._table put_up
+curtain 1 display gather.py Gather._show put_up
+curtain 1 display globe.py Globe._put_up put_up
+curtain 1 display globe.py Globe._show_news put_up
+curtain 1 display guard.py Guard._who put_up touched
+curtain 1 display guest.py GuestMode._finish put_up guest
+curtain 1 display hand_in.py HandIn._ask put_up
+curtain 1 display hands_free.py HandsFree._changed renew
+curtain 1 display hands_free.py HandsFree.show put_up
+curtain 1 display heavens.py Heavens._show put_up
+curtain 1 display helpers.py Helpers.attach publish helpers
+curtain 1 display helpers.py Helpers.stop renew
+curtain 1 display hud/__init__.py EventBus.mute publish mute
+curtain 1 display hud/__init__.py EventBus.offer_week publish week
+curtain 1 display hud/__init__.py Hud.show_known publish known
+curtain 1 display hud/__init__.py HudSpeaker.__init__ publish voice_level
+curtain 1 display hud/__init__.py HudSpeaker.__init__.caption publish caption
+curtain 2 display hud/__init__.py HudSpeaker._say publish mic
+curtain 1 display hud/__init__.py HudSpeaker._say publish partial
+curtain 2 display hud/__init__.py HudSpeaker._say publish state
+curtain 2 display hud/__init__.py HudSpeaker._say publish voice
+curtain 1 display hud/__init__.py HudSpeaker.resume publish mic
+curtain 1 display hud/__init__.py HudSpeaker.resume publish state
+curtain 1 display hud/easy.py Easy.command publish easy
+curtain 1 display hud/easy.py Easy.set publish easy
+curtain 1 display hud/lock.py LockScreen._changed publish lock
+curtain 1 display hud/quick_windows.py Box.tick publish reply
+curtain 1 display hud/quick_windows.py Box.tick publish settings
+curtain 1 display hud/stage.py Stage._changed publish stage
+curtain 2 display hud/stage.py Stage._show_result put_up
+curtain 1 display hud/stage.py Stage._show_result put_up email
+curtain 2 display hud/stage.py Stage.answered put_up
+curtain 1 display hud/stage.py Stage.present project
+curtain 1 display hud/stage.py Stage.reading put_up reading
+curtain 1 display hud/stage.py Stage.recalled publish recalled
+curtain 2 display hud/stage.py Stage.sharing project
+curtain 1 display hud/stage.py Stage.show_lyrics put_up
+curtain 1 display hud/wallpaper.py Wallpaper._draw publish wallpaper
+curtain 1 display hud/window.py AppWindow._tell publish window
+curtain 1 display hud/window.py AppWindow.fill publish window
+curtain 1 display hud/window.py AppWindow.move publish window
+curtain 1 display hum_it.py HumTracks._save publish
+curtain 1 display inbox.py Inbox._put_up put_up inbox
+curtain 1 display interpreter.py Bus.publish publish
+curtain 1 display lab/__init__.py Lab._put_up put_up
+curtain 1 display lab/__init__.py Lab.listed put_up
+curtain 2 display last_moment.py LastMoment.hold publish leaving
+curtain 1 display lyrics.py Lyrics._tell publish lyrics
+curtain 1 display main.py _Answer.show publish doing
+curtain 1 display main.py _Overheard.publish publish
+curtain 1 display main.py _add publish reply
+curtain 2 display main.py _add publish state
+curtain 1 display main.py _announce_screen.on_start publish state
+curtain 1 display main.py _back_again publish reply
+curtain 1 display main.py _back_again put_up
+curtain 1 display main.py _be_shown.changed publish watching
+curtain 1 display main.py _be_shown.say put_up
+curtain 1 display main.py _brief_aloud publish state
+curtain 1 display main.py _carefully publish error
+curtain 1 display main.py _carefully publish state
+curtain 1 display main.py _carry_voices.changed publish walkie
+curtain 1 display main.py _catch_lines.changed publish missed
+curtain 1 display main.py _change_places publish character
+curtain 1 display main.py _change_places publish partial
+curtain 2 display main.py _change_places publish state
+curtain 1 display main.py _change_version publish state
+curtain 1 display main.py _deliver publish state
+curtain 1 display main.py _finish_streamed publish reply
+curtain 1 display main.py _finish_streamed publish state
+curtain 1 display main.py _follow_match publish match
+curtain 1 display main.py _give publish route
+curtain 1 display main.py _give_answer publish partial
+curtain 1 display main.py _give_answer publish reply
+curtain 2 display main.py _give_answer publish state
+public 1 display main.py _guest_turn publish reply
+public 1 display main.py _guest_turn publish state
+curtain 1 display main.py _hear_the_room publish room
+curtain 1 display main.py _hold_to_type.make_hold publish quick_level
+curtain 2 display main.py _hold_to_type.show publish mic
+curtain 1 display main.py _interpret_for_two publish between
+curtain 1 display main.py _keep_screen.changed publish rewind
+curtain 1 display main.py _keep_screen.changed publish settings
+curtain 1 display main.py _left publish reply
+curtain 1 display main.py _left publish state
+curtain 1 display main.py _level_reporter.report publish level
+curtain 1 display main.py _listen_in publish lesson
+curtain 1 display main.py _ordinary_turn publish error
+curtain 2 display main.py _ordinary_turn publish state
+curtain 1 display main.py _ordinary_turn put_up
+curtain 1 display main.py _ordinary_turn.still_looking publish doing
+curtain 1 display main.py _phone_answers.answer publish reply
+curtain 1 display main.py _phone_answers.say publish heard
+curtain 1 display main.py _phone_answers.say publish reply
+curtain 1 display main.py _put_himself_right.say put_up
+curtain 1 display main.py _remind_of_updates.say put_up
+curtain 1 display main.py _respond publish error
+curtain 1 display main.py _respond publish heard
+curtain 2 display main.py _respond publish route
+curtain 6 display main.py _respond publish state
+curtain 1 display main.py _run publish always_allow
+curtain 1 display main.py _run publish character
+curtain 1 display main.py _run publish game
+curtain 1 display main.py _run publish mic
+curtain 1 display main.py _run publish recording
+curtain 1 display main.py _run publish settings
+curtain 1 display main.py _run publish state
+curtain 1 display main.py _run_one_jobs.say put_up
+curtain 1 display main.py _run_week.turn publish reply
+curtain 1 display main.py _run_week.turn publish state
+curtain 1 display main.py _say_private publish private_reply
+curtain 1 display main.py _say_private publish reply
+curtain 2 display main.py _say_private publish state
+curtain 2 display main.py _serve_typed_requests publish heard
+curtain 1 display main.py _serve_typed_requests publish reply
+curtain 1 display main.py _show_week put_up
+curtain 1 display main.py _speak_stream publish state
+curtain 1 display main.py _speak_stream.pieces publish partial
+curtain 1 display main.py _subtitle publish subtitles
+curtain 1 display main.py _tell_cut_off.look put_up
+curtain 3 display main.py _tell_jobs.say put_up
+curtain 1 display main.py _tell_jobs.track_ready put_up
+curtain 1 display main.py _told_to_close.stop publish state
+curtain 1 display main.py _try_himself_out.say put_up
+curtain 1 display main.py _voice_messages.deliver publish reply
+curtain 1 display main.py _wake_like_a_film publish wake
+curtain 1 display main.py _watch_hands publish hands
+curtain 1 display main.py _watch_health.say put_up
+curtain 1 display main.py _watch_internet publish error
+curtain 1 display main.py _welcome publish reply
+curtain 1 display main.py _welcome put_up
+curtain 1 display main.py _work_together.tell put_up
+curtain 1 display main.py _work_together.wait_line publish state
+alarm 2 display main.py announcer.announce publish alert
+alarm 2 display main.py announcer.once publish alert
+curtain 2 display main.py announcer.once publish reply
+curtain 1 display main.py announcer.once publish state
+curtain 2 display main.py finish publish state
+curtain 4 display main.py handle_command publish heard
+curtain 1 display main.py handle_command publish partial
+curtain 2 display main.py handle_command publish reply
+curtain 1 display main.py handle_command publish state
+curtain 2 display main.py listen_for_undo.listen publish mic
+curtain 4 display main.py run_voice publish heard
+curtain 7 display main.py run_voice publish mic
+curtain 4 display main.py run_voice publish reply
+curtain 20 display main.py run_voice publish state
+curtain 1 display main.py run_voice.goes_on publish mic
+curtain 1 display main.py run_voice.interpret publish mic
+curtain 1 display main.py run_voice.interpret.say publish reply
+curtain 1 display main.py run_voice.interpret.say publish state
+curtain 1 display main.py run_voice.pick_up_again publish state
+curtain 1 display main.py run_voice.say_line publish reply
+curtain 1 display main.py run_voice.say_line publish state
+curtain 1 display main.py run_voice.say_typing publish state
+curtain 2 display main.py run_voice.standing_by publish mic
+curtain 1 display main.py run_voice.stop_listening publish mic
+curtain 1 display making/form.py fill publish
+curtain 1 display making/speaker_notes.py write publish
+curtain 1 display making/translate.py translate publish
+curtain 1 display match_day.py MatchDay._changed publish
+curtain 1 display match_day.py MatchDay.step publish
+curtain 1 display media_jobs.py MediaJobs._remember put_up
+curtain 1 display media_jobs.py MediaJobs._work publish
+curtain 2 display mind_map.py MindMaps.save publish
+curtain 1 display minecraft_files.py _publish publish
+curtain 1 display missions.py Missions._look_at renew
+curtain 1 display missions.py Missions._on_the_map renew
+curtain 1 display missions.py Missions.refresh renew
+curtain 1 display missions.py Missions.show put_up
+curtain 1 display mods.py Mods._work.said put_up
+curtain 1 display move_to_other.py MoveToOther._review put_up
+curtain 1 display music_pulse.py MusicPulse._follow publish music
+curtain 1 display off_record.py OffRecord.bind.changed publish off_record
+curtain 1 display other_computer.py OtherComputer._do_file publish
+curtain 1 display other_computer.py OtherComputer._send publish
+curtain 1 display palace.py Palaces._put_up put_up
+curtain 1 display paper_scan.py PaperScans.save publish
+curtain 1 display pdf_pages.py make publish
+curtain 1 display people.py People._birthdays put_up
+curtain 1 display people.py People._show put_up person
+curtain 1 display phone.py Phone.let_in put_up phone
+curtain 1 display phone_doctor.py Check.show put_up phone
+curtain 1 display phone_remote.py Remote.new_code put_up remote
+curtain 1 display phone_remote.py Remote.show publish remote
+curtain 1 display pictures.py Pictures._put_up put_up
+curtain 1 display pictures.py Pictures._show_video put_up
+curtain 1 display pictures.py Pictures.from_page put_up
+curtain 1 display planes.py Planes._show put_up
+curtain 1 display podcast.py Recording.close publish
+curtain 1 display privacy_sweep.py PrivacySweep._card put_up
+curtain 1 display project_room.py Room._build.work renew
+curtain 1 display project_room.py Room._draw renew
+curtain 1 display project_room.py Room._how_to_link put_up
+curtain 1 display project_room.py Room._open_all put_up
+curtain 1 display project_room.py Room._put_up put_up
+curtain 1 display project_room.py Room._renew renew
+curtain 1 display project_room.py Room._show put_up
+curtain 1 display project_room.py Room.draw put_up
+curtain 1 display quick_ask.py Quick.done publish quick_done
+curtain 1 display quick_ask.py Quick.failed publish error
+curtain 1 display quick_ask.py Quick.show publish quick_open
+curtain 1 display quiet_hours.py MacFocus._setup put_up
+curtain 1 display recording_files.py new_file publish
+curtain 1 display replays.py Replays._put_up put_up
+curtain 1 display replies.py Replies._show put_up
+curtain 1 display reports.py Reports._about_sign_in put_up github
+curtain 1 display reports.py Reports._news put_up report
+curtain 1 display reports.py Reports._show put_up report
+curtain 1 display reports.py Reports._there_already put_up report
+curtain 1 display reports.py Reports.look put_up
+curtain 1 display reports.py Reports.sign_in put_up github
+curtain 1 display reports.py Reports.sign_in.wait put_up github
+curtain 1 display rewind.py Rewind._put put_up
+curtain 1 display same_letter.py SameLetter._show put_up
+curtain 1 display screenshot_brain.py Screenshots._show put_up
+curtain 1 display settings.py _start_in publish window
+curtain 1 display show.py Show.give publish mic
+curtain 1 display show.py Show.give publish reply
+curtain 2 display show.py Show.give publish state
+curtain 1 display show.py Show.hold publish alert
+curtain 1 display sign_it.py SignIt._show put_up
+curtain 1 display sign_it.py SignIt._written publish
+curtain 1 display solids.py Solids._put_up put_up
+curtain 2 display song_panel.py SongPanel.hear publish song
+curtain 1 display spending.py Spending._work put_up
+curtain 1 display spending.py Spending.restore put_up
+curtain 1 display suggestions.py Suggestions._answer put_up
+curtain 1 display tab_cleaner.py TabCleaner._card put_up
+curtain 1 display table_reader.py _rules project
+curtain 1 display the_rest.py TheRest._show put_up the_rest
+curtain 1 display the_rest_files.py _copy publish
+curtain 1 display thread_page.py ThreadPage.refresh renew
+curtain 1 display thread_page.py ThreadPage.show put_up
+curtain 1 display timeline.py handle put_up timeline
+curtain 1 display trials.py _hud put_up
+curtain 1 display trips.py Trips.evening_before put_up
+curtain 1 display undo_warning.py before_yes publish reply
+curtain 1 display unsubscribe_review.py Review.report put_up unsubscribe
+curtain 1 display unsubscribe_review.py Review.show put_up unsubscribe
+curtain 1 display versions.py Versions._work.finish put_up
+curtain 1 display video_captions.py VideoCaptions._export.save publish
+curtain 1 display video_captions.py VideoCaptions.from_page put_up
+curtain 1 display voice_messages.py VoiceMessages._show put_up
+curtain 1 display week.py Week.show publish week
+curtain 1 display week.py Week.show.go publish week
+curtain 1 display went_wrong.py WentWrong._offer.yes put_up went_wrong
+curtain 1 display went_wrong.py WentWrong.handle put_up went_wrong
+curtain 1 display whatsapp_files.py _photo publish
+curtain 1 display whatsapp_files.py fetch publish
+curtain 1 display wifi_devices.py WifiDevices._card put_up
+curtain 1 display word_comments.py File._write publish
+curtain 1 display workshop.py Workshop._add put_up
+curtain 1 display workshop.py Workshop._job_card renew
+curtain 1 display workshop.py Workshop._put_up put_up
+curtain 1 display workshop.py Workshop._renew renew
+curtain 1 display workshop.py Workshop.finished renew
+alarm 1 event alert
+owner 1 event away to
+public 1 event easy captions text_size contrast movement keys
+public 1 event hands on live
+public 1 event level value
+public 1 event mic mode
+public 1 event mute mic voice until
+owner 1 event off_record on
+owner 1 event recording on label paused countdown voice seconds
+public 1 event state state
+public 1 event voice on
+public 1 event voice_level value
+public 1 event wallpaper screen draw
+public 1 event window do can full
+curtain 1 page hud/static/atlas.js
+curtain 1 page hud/static/between.js
+curtain 1 page hud/static/board.js
+curtain 1 page hud/static/centre.js
+curtain 1 page hud/static/chess.js
+curtain 1 page hud/static/core.js
+curtain 1 page hud/static/council.js
+curtain 1 page hud/static/deep.js
+curtain 1 page hud/static/demo.js
+curtain 1 page hud/static/easy.js
+curtain 1 page hud/static/figure.js
+curtain 1 page hud/static/fireworks.js
+curtain 1 page hud/static/forecast.js
+curtain 1 page hud/static/friday.js
+curtain 1 page hud/static/gadgets.js
+curtain 1 page hud/static/globe.js
+curtain 1 page hud/static/guard.js
+proof 1 page hud/static/guest.js
+curtain 1 page hud/static/heavens.js
+curtain 1 page hud/static/helpers.js
+curtain 1 page hud/static/holo.js
+curtain 1 page hud/static/home.js
+curtain 1 page hud/static/house_party.js
+curtain 1 page hud/static/hud.js
+curtain 1 page hud/static/index.html
+curtain 1 page hud/static/insides.js
+curtain 1 page hud/static/known.js
+curtain 1 page hud/static/lab.js
+curtain 1 page hud/static/lyrics.js
+curtain 1 page hud/static/markdown.js
+curtain 1 page hud/static/match.js
+curtain 1 page hud/static/mindmap.js
+curtain 1 page hud/static/mission.js
+curtain 1 page hud/static/needs.js
+curtain 1 page hud/static/own.js
+curtain 1 page hud/static/palace.js
+curtain 1 page hud/static/panels.js
+curtain 1 page hud/static/paper.js
+curtain 1 page hud/static/party.js
+curtain 1 page hud/static/party_light.js
+curtain 1 page hud/static/party_music.js
+curtain 1 page hud/static/phone/buttons.js
+curtain 1 page hud/static/phone/index.html
+curtain 1 page hud/static/phone/lesson.js
+curtain 1 page hud/static/phone/mic.js
+curtain 1 page hud/static/phone/outbox.js
+curtain 1 page hud/static/phone/party.js
+curtain 1 page hud/static/phone/phone.js
+curtain 1 page hud/static/phone/remote.js
+curtain 1 page hud/static/phone/scan.js
+curtain 1 page hud/static/phone/sketch.js
+curtain 1 page hud/static/phone/sw.js
+curtain 1 page hud/static/phone/table.js
+curtain 1 page hud/static/phone/track.js
+curtain 1 page hud/static/phone/vision.js
+curtain 1 page hud/static/pictures.js
+curtain 1 page hud/static/place.js
+curtain 1 page hud/static/place_draw.js
+curtain 1 page hud/static/place_move.js
+curtain 1 page hud/static/planes.js
+curtain 1 page hud/static/power.js
+curtain 1 page hud/static/projects.js
+curtain 1 page hud/static/quick/index.html
+curtain 1 page hud/static/quick/quick.js
+curtain 1 page hud/static/replay.js
+curtain 1 page hud/static/rewind.js
+curtain 1 page hud/static/settings.js
+curtain 1 page hud/static/show.js
+curtain 1 page hud/static/sky.js
+curtain 1 page hud/static/solid.js
+curtain 1 page hud/static/style.js
+curtain 1 page hud/static/sunrise.js
+curtain 1 page hud/static/thread.js
+curtain 1 page hud/static/ultron.js
+curtain 1 page hud/static/walk.js
+curtain 1 page hud/static/wallpaper.js
+curtain 1 page hud/static/week.js
+curtain 1 page hud/static/window.js
+curtain 1 page hud/static/workshop.js
+curtain 1 page mac/app/Jarvis.swift
+curtain 1 page mac/app/LittleApp.swift
+curtain 1 page toddle.js
+curtain 1 page toddle_hand_in.js
+setup 1 page welcome/page/index.html
+setup 1 page welcome/page/setup.js
+curtain 1 panel hud/static/index.html guard
+proof 1 panel hud/static/index.html guest
+curtain 1 panel hud/static/index.html helper-info
+curtain 1 panel hud/static/index.html house
+curtain 1 panel hud/static/index.html keys
+curtain 1 panel hud/static/index.html scene
+curtain 1 panel hud/static/index.html song
+curtain 1 panel hud/static/index.html stage
+curtain 1 panel hud/static/index.html used
+curtain 1 panel hud/static/index.html wall-left
+curtain 1 panel hud/static/index.html wall-middle
+curtain 1 panel hud/static/index.html wall-right
+curtain 1 panel hud/static/phone/index.html buttons
+curtain 1 panel hud/static/phone/index.html car
+curtain 1 panel hud/static/phone/index.html day
+curtain 1 panel hud/static/phone/index.html ep
+curtain 1 panel hud/static/phone/index.html lesson
+curtain 1 panel hud/static/phone/index.html outbox
+curtain 1 panel hud/static/phone/index.html pair
+curtain 1 panel hud/static/phone/index.html place
+curtain 1 panel hud/static/phone/index.html press
+curtain 1 panel hud/static/phone/index.html setup
+curtain 1 panel hud/static/phone/index.html share
+curtain 1 panel hud/static/phone/index.html shortcuts
+curtain 1 panel hud/static/phone/index.html shot
+curtain 1 panel hud/static/phone/index.html table
+curtain 1 panel hud/static/phone/index.html talk
+curtain 1 panel hud/static/phone/index.html vision
+curtain 1 panel hud/static/phone/index.html watch
+curtain 1 panel hud/static/quick/index.html card
+curtain 1 panel hud/static/quick/index.html chat
+curtain 1 panel hud/static/quick/index.html confirm
+curtain 1 panel hud/static/quick/index.html recent
+curtain 1 panel hud/static/quick/index.html undo
+setup 1 panel welcome/page/index.html main

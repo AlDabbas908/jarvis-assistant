@@ -8,6 +8,9 @@ from collections import deque
 from fractions import Fraction
 from pathlib import Path
 
+from .actions.pc import ActionError
+from .downloads_fs import stamp
+
 FPS = 30
 RATE = 16_000  # the mono microphone in voice_in.py
 RESERVE = 256 * 1024**2
@@ -73,14 +76,26 @@ class Movie:
 
     def __init__(self, path: Path, voice: Voice | None):
         self.path, self.voice = path, voice
+        if not path.exists():
+            path.touch(mode=0o600, exist_ok=False)
+        self.slot = stamp(path)
         self.out = self.video = self.audio = self.last = None
         self.ticks = 0
+
+    def in_place(self):
+        try:
+            current = stamp(self.path)
+            return current[:2] == self.slot[:2] if self.out or self.ticks else current == self.slot
+        except OSError:
+            return False
 
     def _start(self, width, height, gpu):
         import av
 
         # Write the header with the first fragment so AAC priming doesn't stretch the first picture by 64 ms.
         options = {"movflags": "frag_keyframe+delay_moov+default_base_moof", "frag_duration": "500000", "flush_packets": "1"}
+        if not self.in_place():
+            raise ActionError("The recording file changed. I left it alone.")
         self.out = av.open(str(self.path), "w", format="mp4", options=options)
         codec, settings = ("h264_nvenc", {"preset": "p4", "tune": "ll"}) if gpu else ("libx264", {"preset": "veryfast", "tune": "zerolatency"})
         self.video = self.out.add_stream(codec, rate=FPS, options=settings)
@@ -177,7 +192,11 @@ def finish(path: Path) -> bool:
     """Put the index first for sharing. Never risk the playable original for this second, lossless pass."""
     import av
 
-    if not room(path.parent, path.stat().st_size):
+    try:
+        original = stamp(path)
+    except OSError:
+        raise ActionError("I couldn't verify the recording file.") from None
+    if not room(path.parent, original.size):
         return False
     with tempfile.NamedTemporaryFile(prefix=path.stem, suffix=".finishing", dir=path.parent, delete=False) as temp:
         part = Path(temp.name)
@@ -194,6 +213,11 @@ def finish(path: Path) -> bool:
                     out.mux(packet)
         if not frames:
             return False
+        try:
+            if stamp(path) != original:
+                raise ActionError("The recording changed while I was saving it. I left the file alone.")
+        except OSError:
+            raise ActionError("I couldn't verify the recording file.") from None
         os.replace(part, path)
         return True
     finally:

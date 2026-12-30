@@ -508,3 +508,17 @@ def test_named_school_draft_and_default_rules(tmp_path):
     assert "Calibri 12" in reply.text and "spacing" in reply.text and "margins" in reply.text
     assert len(list(path.parent.glob("*.docx"))) == 2 and not opened
     assert not b.essay.rules
+
+
+@pytest.mark.parametrize("name,reply", [("Nia Dalen", "yes"), ("", "use Nia Dalen")])
+def test_a_queued_answer_cannot_decide_headings_or_a_header(tmp_path, name, reply):
+    from together import queued_answer
+
+    path = uncertain(tmp_path)
+    b, _ = front(path)
+    b.cfg.raw["user_real_name"] = name
+    answer = queued_answer(b, reply)
+    b.instant("Set this out properly, name in the header")
+    assert b.actions.awaiting()
+    answer()
+    assert list(tmp_path.glob("*.docx")) == [path]

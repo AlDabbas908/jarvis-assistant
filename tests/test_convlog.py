@@ -107,7 +107,7 @@ def test_errors_are_logged_with_traceback_and_spoken(tmp_path):
     jmain.respond(brain, sp, "tell me something about the history of rome in detail")
     [rec] = lines(tmp_path)
     assert "usage limit" in rec["error"] and "Traceback" in rec["traceback"]
-    assert "couldn't reach ChatGPT" in sp.said[-1]
+    assert sp.said[-1] == "I got no answer from ChatGPT. I don't know why. I'll wait. Try again in a minute."
 
 
 def test_unexpected_bugs_are_logged_not_silent(tmp_path):
@@ -118,7 +118,7 @@ def test_unexpected_bugs_are_logged_not_silent(tmp_path):
     jmain.respond(brain, sp, "tell me something about the history of rome in detail")
     [rec] = lines(tmp_path)
     assert rec["error"] == "ValueError: boom" and "ValueError" in rec["traceback"]
-    assert "went wrong" in sp.said[-1]
+    assert sp.said[-1] == "I don't know why. I'll wait. Check what finished before asking again."
 
 
 def test_a_new_part_starts_past_the_size_limit(tmp_path):

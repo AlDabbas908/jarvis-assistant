@@ -26,14 +26,17 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
-from . import downloads, downloads_bin
+from . import failures
+from . import downloads, downloads_bin, file_io
 from . import downloads_fs as fs
 from .actions.pc import ActionError
 from .actions.runner import Action, plain, tidy
+from .actions.yes_no import unrelated_yes
 from .commands import ANOTHER_STEP
+from .conversation import unkept
 from .downloads_card import say_names
 from .downloads_plan import KINDS
-from .file_jobs import _HERE, _KIND, _N, _NOT_FILES, _THESE, MOST, FileJobs, _and, _bare, _big, _file, _in_common, _in_order, _Job, _name, taken
+from .file_jobs import _HERE, _IT, _KIND, _N, _NOT_FILES, _THESE, MOST, FileJobs, _and, _bare, _big, _file, _in_common, _in_order, _Job, _name, taken
 from .files import PAPERS, SAID, TYPES, _dates, _fits, usual_folders, words_in
 from .mac import IS_MAC
 from .other_computer import _free, safe_name
@@ -297,18 +300,18 @@ def _same_place(e: OSError) -> bool:
 
 def _copy_file(a: Path, b: Path):
     """b is only there once it is whole."""
-    part = b.with_name(f"{_PART}{os.getpid()} {threading.get_ident()}")
-    try:
+    file_io.ready(a)
+    source = _mark(a)
+    with file_io.staged(b) as part:
         shutil.copy2(a, part)
         filecmp.clear_cache()
-        if not filecmp.cmp(a, part, shallow=False):
-            raise OSError(f"{a.name} came out different")
-        if os.path.lexists(b):
-            raise FileExistsError(b)
-        os.rename(part, b)
-    finally:
-        if part.exists():
-            _remove(part)
+        if not filecmp.cmp(a, part, shallow=False) or _mark(a) != source:
+            raise file_io.Problem("changed")
+        expected = part.lstat()
+    actual = b.lstat()
+    if not os.path.samestat(expected, actual) or (expected.st_size, expected.st_mtime_ns) != (actual.st_size, actual.st_mtime_ns):
+        raise file_io.Problem("changed")
+    return source, _mark(b)
 
 
 def _remove(p: Path):
@@ -332,31 +335,37 @@ def carry(a: Path, b: Path):
     if os.path.lexists(b):
         raise FileExistsError(errno.EEXIST, "already there", str(b))
     try:
-        os.rename(a, b)
+        if not a.is_dir() and not a.is_symlink():
+            file_io.check_lock(a)
+        file_io.claim(a, b)
     except OSError as e:
         if not _same_place(e):
             raise
         if a.is_dir():
             raise Across() from e
-        _copy_file(a, b)
+        source, copied = _copy_file(a, b)
+        if _mark(a) != source or _mark(b) != copied:
+            raise file_io.Problem("changed")
         try:
             _remove(a)
         except OSError:
-            _remove(b)  # it is in use, so it stays where it was
+            if _mark(a) == source and _mark(b) == copied:
+                _remove(b)  # it is in use, so it stays where it was
             raise
 
 
 def copy(a: Path, b: Path):
     if not a.is_dir():
         return _copy_file(a, b)
-    part = b.with_name(f"{_PART}{os.getpid()} {threading.get_ident()}")
+    part = Path(tempfile.mkdtemp(dir=b.parent, prefix=_PART))
+    created = part.lstat()
     try:
-        shutil.copytree(a, part, symlinks=True)
-        if os.path.lexists(b):
-            raise FileExistsError(b)
-        os.rename(part, b)
+        shutil.copytree(a, part, symlinks=True, dirs_exist_ok=True, copy_function=lambda src, dst: _copy_file(Path(src), Path(dst)))
+        if not os.path.samestat(created, part.lstat()):
+            raise file_io.Problem("changed")
+        file_io.claim(part, b)
     finally:
-        if part.is_dir():
+        if part.is_dir() and os.path.samestat(created, part.lstat()):
             shutil.rmtree(part, ignore_errors=True)
 
 
@@ -378,17 +387,31 @@ def weight(p: Path) -> tuple[int, int]:
 def _mark(p: Path) -> list:
     """What a file or folder is, to see that it is still the same one."""
     st = p.lstat()
-    return [st.st_dev, st.st_ino, 0 if stat.S_ISDIR(st.st_mode) else st.st_size, 0 if stat.S_ISDIR(st.st_mode) else st.st_mtime_ns]
+    if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not fs.protected(p.name, st):
+        return list(fs.stamp(p, st))  # includes change time even on Windows
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
-def _to_bin(p: Path) -> Path | None:
+def _bin_mark(p: Path):
+    # Editing a child leaves the directory's own timestamp untouched.
+    if p.is_dir():
+        from . import deed_files
+
+        tree = deed_files.marks([(p, None)])
+        if not tree:
+            raise OSError("unverified folder")
+        return tree
+    return _mark(p)
+
+
+def _to_bin(p: Path, mark=None) -> Path | None:
     """Into the bin, or OSError with the file where it was. Gives where it is now, if that can be told."""
-    mark = _mark(p)
+    mark = mark or _bin_mark(p)
     try:
         before = fs.stamp(p) if not p.is_dir() else None
     except OSError:
         before = None
-    now = downloads_bin.recycle(p, lambda: _mark(p) == mark)
+    now = downloads_bin.recycle(p, lambda: _bin_mark(p) == mark)
     if now is None and before:
         try:
             now, _ = _bin_look()(p.parent, {"mark": before, "trash": None}, {})
@@ -431,9 +454,10 @@ def _mark_it(folder: Path, web: bytes):
 
 def unpack(p: Path, to: Path) -> tuple[Path, int]:
     """Everything in a zip, in one new folder in `to`. Nothing in it can land anywhere else. (that folder, how many files)"""
-    part = to / f"{_PART}{os.getpid()} {threading.get_ident()}"
+    part = Path(tempfile.mkdtemp(dir=to, prefix=_PART))
+    created = part.lstat()
     try:
-        with zipfile.ZipFile(p) as z:
+        with zipfile.ZipFile(file_io.ready(p)) as z:
             items = []
             for i in z.infolist():
                 parts = [safe_name(x) for x in PurePosixPath(i.filename.replace("\\", "/")).parts if x not in ("/", ".", "..")]
@@ -450,7 +474,6 @@ def unpack(p: Path, to: Path) -> tuple[Path, int]:
                 raise ActionError(f"There isn't enough room on the disk for what's in {p.name}. It needs {_big(size)}.")
             if not items:
                 raise ActionError(f"{p.name} is empty.")
-            part.mkdir()
             for i, parts in items:
                 at = part.joinpath(*parts)
                 if i.is_dir():
@@ -469,7 +492,9 @@ def unpack(p: Path, to: Path) -> tuple[Path, int]:
         inside = list(part.iterdir())
         one = inside[0] if len(inside) == 1 and inside[0].is_dir() else None  # it holds just the one folder already
         home = _free(to, one.name if one else safe_name(p.stem))
-        os.rename(one or part, home)
+        if not os.path.samestat(created, part.lstat()):
+            raise file_io.Problem("changed")
+        file_io.claim(one or part, home)
         return home, len(files)
     except ActionError:  # which is a RuntimeError, as a locked zip's is
         raise
@@ -478,34 +503,31 @@ def unpack(p: Path, to: Path) -> tuple[Path, int]:
     except subprocess.SubprocessError as e:
         raise ActionError(f"I couldn't mark what's in {p.name} as downloaded, so I've left it zipped.") from e
     finally:
-        if part.is_dir():
+        if part.is_dir() and os.path.samestat(created, part.lstat()):
             shutil.rmtree(part, ignore_errors=True)
 
 
 def pack(paths: list[Path], to: Path) -> int:
-    part = to.with_name(f"{_PART}{os.getpid()} {threading.get_ident()}")
+    def failed(error):
+        raise error  # os.walk would silently omit an unreadable or disconnected folder
+
     n = 0
-    try:
-        with zipfile.ZipFile(part, "x", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+    with file_io.staged(to) as part:
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
             for p in paths:
                 if not p.is_dir():
-                    z.write(p, p.name)
+                    z.write(file_io.ready(p), p.name)
                     n += 1
                     continue
-                for at, dirs, files in os.walk(p):
+                for at, dirs, files in os.walk(p, onerror=failed):
                     here = Path(at)
                     dirs[:] = sorted(d for d in dirs if not (here / d).is_symlink())
                     if not files and not dirs:
                         z.write(here, here.relative_to(p.parent).as_posix())
                     for f in sorted(files):
                         if f != ".DS_Store" and not (here / f).is_symlink():
-                            z.write(here / f, (here / f).relative_to(p.parent).as_posix())
+                            z.write(file_io.ready(here / f), (here / f).relative_to(p.parent).as_posix())
                             n += 1
-        if os.path.lexists(to):
-            raise FileExistsError(to)
-        os.rename(part, to)
-    finally:
-        part.unlink(missing_ok=True)
     return n
 
 
@@ -587,6 +609,8 @@ class FileMoves:
         a, sure = got
         if not sure and a.text in ("move", "copy") and (_NOT_THERE.search(a.to) or self._makes_sound(a.to)):
             return None  # "move it to 8", "put this on the JBL", though files are selected
+        if a.text in ("move", "copy") and _IT.fullmatch(a.target) and _a_folder(a.to) and self.files and self.files.candidates():
+            return a
         if sure or self.jobs._selected() or a.text in ("move", "copy") and self._there() and re.fullmatch(_THERE, a.to, re.I):
             return a
         return None  # "put this in the bag"
@@ -654,6 +678,11 @@ class FileMoves:
         paths = _in_order([Path(os.path.abspath(p)) for p in dict.fromkeys(map(str, paths))])
         if not paths:
             raise ActionError("There are no files there.")
+        try:
+            for path in paths:
+                path.lstat()
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from e
         if len(paths) > MOST * 10:
             raise ActionError(f"That's {len(paths)} files. I do up to {MOST * 10} at a time.")
         if how == "size":
@@ -730,6 +759,16 @@ class FileMoves:
 
     def _which(self, what: str, use) -> str:
         """use(paths), once it is clear which are meant. That can take a "Which one?"."""
+        if self.files and _IT.fullmatch(what) and self.files.candidates():
+            from .quick_ask import current
+            if not current.get():
+                def checked(paths):
+                    return use(self.jobs._of_kind(paths, what))
+                just = self.files.just_found()
+                if not just:
+                    return self.files.choose_for(self.hands, checked)
+                if not just.folder and just in self.files.candidates():
+                    return self.files.chosen(just, checked)
         if re.fullmatch(r"(?:this|the open|the current) folder|the folder i(?:'m| am) in", what, re.I):
             chosen = [Path(p) for p in self.jobs._selected() if os.path.isdir(p)]
             return use(chosen or [self._place("this folder")])
@@ -746,11 +785,16 @@ class FileMoves:
             if re.fullmatch(_HERE_NOW, place, re.I) or _a_folder(place):
                 folder = self._place(place)
                 got = self._of(folder, of)
-                return use(got) if got else self.jobs._find(what, use)
+                if got:
+                    return use(got)
+                break
         folder = _THE_FOLDER.fullmatch(what)
         if folder or re.fullmatch(rf"(?:my|the) (?:{'|'.join(_USUAL)})", what, re.I):
             return use([self._place(what)])
-        return self.jobs._find(what, use)
+        said = self.jobs._find(what, use)
+        if self.files and self.files.waiting():
+            return self.files.choose_for(self.hands, use, lead=said.removesuffix("Which one?").strip())
+        return said
 
     def _of(self, folder: Path, of: str) -> list[Path]:
         """What is loose in a folder and fits: "everything", "all the screenshots", "the physics PDFs older than a month", "the Petra folder"."""
@@ -845,7 +889,7 @@ class FileMoves:
     def _soon(self, bytes_: int, run, lead: str) -> str:
         """run(alone) now, or in the background if it takes a while. It says what came of it."""
         if bytes_ < SLOW:
-            return run(False)
+            return unkept(run(False))
         if not self._busy.acquire(blocking=False):
             raise ActionError("I'm still busy with the last big one. Ask me again once that's done.")
 
@@ -856,7 +900,7 @@ class FileMoves:
                 said = str(e)
             except Exception as e:
                 print(f"(file move: {e.__class__.__name__}: {e})")
-                said = f"That didn't work, {self.user}. Your own files are as they were."
+                said = failures.caught(e)
             finally:
                 self._busy.release()
             self.jobs.announce(said)
@@ -956,6 +1000,74 @@ class FileMoves:
         made = [str(self._mkdir(to))] if new else []
         return self._soon(size, lambda alone: self._put_now(todo, to, copying, opens, made, alone), "I'm copying it now" if copying else "I'm moving it now")
 
+    def copy_compared(self, source, target, plan, group, tick):
+        """Copy a confirmed set of individual files, preserving their subfolders and never replacing a name."""
+        from . import folder_diff, version_fs
+        from .deeds_kept import made_how
+
+        done, made = {}, {}
+        folders = dict(target.dirs.values())
+        try:
+            source.check(source.root)
+            target.check(target.root)
+            if sum(f.mark.size for f, _, _ in plan) > shutil.disk_usage(target.root).free - 50 * 10**6:
+                return "There isn't enough room for those copies."
+            for file, dest, previous in plan:
+                tick()
+                may(file.path, "copy")
+                self._may_fill(dest.parent)
+                may(dest)
+                source.check(file.path.parent)
+                if version_fs.mark(file.path, inside=True) != file.mark or os.path.lexists(dest):
+                    raise OSError("file changed")
+                if previous and version_fs.mark(previous.path, inside=True) != previous.mark:
+                    raise OSError("older file changed")
+                folder = target.root
+                for part in dest.parent.relative_to(target.root).parts:
+                    if folder_diff.folder_key(folder) != folders[folder]:
+                        raise OSError("folder changed")
+                    child = fs.child(folder, part)
+                    if child not in folders:
+                        with fs.guard(folder, folders[folder], trash=folder_diff.drive_root(folder)):
+                            child.mkdir()
+                            folders[child] = made[str(child)] = folder_diff.folder_key(child)
+                    folder = child
+                key = folders[folder]
+                with fs.guard(folder, key, trash=folder_diff.drive_root(folder)), tempfile.TemporaryDirectory(dir=folder) as tmp:
+                    with version_fs.staged_copy(Path(tmp), file.path, file.mark, tick) as (part, digest, mark):
+                        if file.digest and digest != file.digest:
+                            raise OSError("file changed")
+                        _mark_it(Path(tmp), _from_the_web(file.path))
+                        os.utime(part, ns=(file.mark.modified,) * 2)
+                        file_io.sync(part)  # include quarantine and times before the guarded rename
+                        ready = fs.stamp(part)
+                        if ready[:3] != mark[:3] or folder_diff.folder_key(folder) != key:
+                            raise OSError("copy changed")
+                        tick()
+                        fs.rename(part, dest, ready, fs.directory(Path(tmp)), key, drive_root=folder_diff.drive_root(folder))
+                        done[dest] = (key, ready[:-1], digest)
+                        # On FAT a rename across directories can change the file number.
+                        actual = version_fs.mark(dest, inside=True)
+                        if not actual.same_file(ready):
+                            if version_fs.digest(dest, actual, check=tick) != digest:
+                                raise OSError("output changed")
+                            done[dest] = (key, actual[:-1], digest)
+                tick("copied")
+            said = "Done."
+        except version_fs.Paused:
+            said = "Stopped copying."
+        except (ActionError, OSError, ValueError, version_fs.Unsafe, subprocess.SubprocessError):
+            said = "I stopped because a file or folder changed or couldn't be used."
+        if not done:
+            self._unmake(list(made))
+            return said + " Nothing was copied."
+        how = made_how(self.deeds.brain, done, made, compared=list(done.values()))
+        self.deeds.did(f"copied {len(done):,} file{'s' if len(done) != 1 else ''} after comparing folders", how, group=group,
+                       back="The copies are out of the way. Your originals are untouched.")
+        if self.files:
+            self.files.index.invalidate()
+        return f"{said} I copied {len(done):,} of {len(plan):,} without replacing anything. Say “undo that” to take the copies back."
+
     def for_rule(self, path, mark, root_key, target, target_key, action, name, made):
         """Publish one result under a free name. No cross-drive move, viewer or selected files."""
         from .deeds_kept import made_how
@@ -969,7 +1081,7 @@ class FileMoves:
             fs.rename(path, dest, mark, root_key, target_key)
             how = {"do": "moved", "moves": [[str(dest), str(path)]], "made": made, "rule_file": list(mark[:-1]),
                    "rule_folders": [list(target_key), list(root_key)]}
-            what = f"moved {path.name} to {target.name}" if action != "rename" else f"renamed {path.name} to {dest.name}"
+            what = f"moved {unkept(path.name)} to {unkept(target.name)}" if action != "rename" else f"renamed {unkept(path.name)} to {unkept(dest.name)}"
             back = "It's back where it was."
         else:
             # Keep partial output out of the watched folder. Even a name claimed during conversion wins.
@@ -985,7 +1097,7 @@ class FileMoves:
                 fs.rename(staged, dest, output, fs.directory(Path(tmp)), target_key)
             how = made_how(self.deeds.brain, [dest], made)
             how["rule_output"] = list(output[:-1])
-            what = f"made {dest.name} in {target.name}"
+            what = f"made {unkept(dest.name)} in {unkept(target.name)}"
             back = "The new file is out of the way. Your original is untouched."
         # A rule is a separate undo step even when someone is speaking at the same time.
         self.deeds.did(what, how, back=back, group=uuid.uuid4().hex[:8])
@@ -995,6 +1107,7 @@ class FileMoves:
 
     def _put_now(self, paths, to, copying, opens, made, alone=False) -> str:
         done, left, across = [], [], False
+        failure = None
         for p in paths:
             try:
                 new = _free(to, p.name)
@@ -1005,19 +1118,20 @@ class FileMoves:
                 left.append(p)
             except (OSError, shutil.Error) as e:
                 print(f"(couldn't {'copy' if copying else 'move'} a file: {e.__class__.__name__})")
+                failure = failure or e
                 left.append(p)
         if across and not done:
             self._unmake(made)
             raise ActionError(f"That's on another drive, and I don't move a whole folder across in case something goes wrong halfway. Ask me to copy {self._called(left[0])} there instead.")
         if not done:
             self._unmake(made)
-            raise ActionError(f"I couldn't {'copy' if copying else 'move'} {say_names([p.name for p in left])}. If it's open, close it and ask me again.")
+            raise ActionError(file_io.message(failure))
         self._remember(to)
         news = [new for _, new in done]
         if len(news) == 1 and self.files and not news[0].is_dir():
             self.files.found(_file(news[0]))
         one = len(done) == 1
-        what = f"{'copied' if copying else 'moved'} {done[0][0].name if one else self._many(news)} to {to.name or to}"
+        what = f"{'copied' if copying else 'moved'} {unkept(done[0][0].name) if one else self._many(news)} to {unkept(to.name or str(to))}"
         if copying:
             from .deeds_kept import made_how
 
@@ -1099,22 +1213,46 @@ class FileMoves:
     def _delete(self, paths: list[Path]) -> str:
         for p in paths:
             may(p, "delete")
-        marks = {p: _mark(p) for p in paths}
+        try:
+            marks = {p: _bin_mark(p) for p in paths}
+        except OSError:
+            raise ActionError("I couldn't verify everything in that selection. Select the local files you want to delete and ask me again.") from None
         one = len(paths) == 1
         inside = weight(paths[0])[1] if one and paths[0].is_dir() else 0
         if not one and self.stage:
-            self.stage.put_up(f"To the {BIN}", "\n".join(f"- `{re.sub('`', ' ', p.name)}`{' (a folder)' if p.is_dir() else ''}" for p in paths[:60]) + (f"\n- *and {len(paths) - 60} more*" if len(paths) > 60 else ""), private=True)
+            listed = "\n".join(f"- `{re.sub('`', ' ', p.name)}`{' (a folder)' if p.is_dir() else ''}" for p in paths[:60])
+            self.stage.put_up(f"To the {BIN}", unkept(listed) + (f"\n- *and {len(paths) - 60} more*" if len(paths) > 60 else ""), private=True)
         what = f"{self._called(paths[0])}{f', with {inside} files in it,' if inside > 1 else ''}" if one else f"{'these' if len(paths) < 100 else 'all'} {self._many(paths)}, {say_names([p.name for p in paths])},"
-        question = f"Put {what} in the {BIN}?"
-        return self._ask(question, lambda: self._bin(paths, marks), f"what goes in the {BIN}")
+        question = f"Put {unkept(what)} in the {BIN}?"
+        asked = self._ask(question, lambda: self._bin(paths, marks), f"what goes in the {BIN}")
+        just = self.files.just_found() if one and self.files else None
+        if just and Path(just.path) == paths[0] and len(choices := self.files.candidates()) > 1:
+            from .messages import position
+            from .right_name import other_said
+
+            def change(text):
+                if other_said(text) == "":
+                    left = [f for f in choices if f != just]
+                    if len(left) == 1:
+                        return lambda: self.files.chosen(left[0], self._delete)
+                    return lambda: self.files.choose_for(self.hands, self._delete, choices)
+                if (i := position(text)) is not None:
+                    if i < len(choices):
+                        return lambda: self.files.chosen(choices[i], self._delete)
+                    return lambda: self.files.choose_for(self.hands, self._delete, choices)
+            self.hands.pending.answer = change
+        self.hands.bind_message()
+        self.hands.pending.themselves = True
+        self.hands.pending.adjust = lambda text: self.hands.yes_or_no() if unrelated_yes(text) else None
+        return asked
 
     def _bin(self, paths: list[Path], marks: dict) -> str:
         done, lost, left = [], 0, []
         for p in paths:
             try:
-                if _mark(p) != marks[p]:
+                if _bin_mark(p) != marks[p]:
                     raise OSError("it has changed since the question")
-                now = _to_bin(p)
+                now = _to_bin(p, marks[p])
             except OSError as e:
                 print(f"(couldn't put a file in the bin: {e.__class__.__name__})")
                 left.append(p)
@@ -1128,7 +1266,7 @@ class FileMoves:
             raise ActionError(f"I couldn't put {say_names([p.name for p in left])} in the {BIN}, so {'it is' if len(left) == 1 else 'they are'} still there. {'It' if len(left) == 1 else 'They'} may be open, or on a drive with no {BIN}.")
         moves = [marks[p] for p in done if isinstance(marks[p][0], str)]
         one = len(done) == 1
-        self._done(f"put {done[0].name if one else f'{len(done)} things'} in the {BIN}", {"do": "moved", "moves": moves, "made": [], "bin": True} if moves and not lost else None,
+        self._done(f"put {unkept(done[0].name) if one else f'{len(done)} things'} in the {BIN}", {"do": "moved", "moves": moves, "made": [], "bin": True} if moves and not lost else None,
                    back="It's back where it was." if one else "They're back where they were.", why=f"I can't tell where the {BIN} keeps {'it' if one else 'all of them'}. Open it and choose Restore")
         trouble = f" I couldn't delete {say_names([p.name for p in left])}." if left else ""
         return f"Done, {self.user}. {'It is' if one else f'All {len(done)} are' if not left else f'{len(done)} are'} in the {BIN}.{trouble}".replace("It is", "It's")
@@ -1148,10 +1286,10 @@ class FileMoves:
             try:
                 n = pack(paths, to)
             except OSError as e:
-                raise ActionError(f"I couldn't zip {Path(e.filename).name if e.filename else 'them'}. If it's open, close it and ask me again.") from e
+                raise ActionError(file_io.message(e)) from e
             from .deeds_kept import files_how
 
-            self._done(f"zipped {n} files into {to.name}", files_how(self.deeds.brain, [to]) if self.deeds else None, back="The zip is out of the way, and your files are as they were.", alone=alone)
+            self._done(f"zipped {n} files into {unkept(to.name)}", files_how(self.deeds.brain, [to]) if self.deeds else None, back="The zip is out of the way, and your files are as they were.", alone=alone)
             if self.files:
                 self.files.found(_file(to))
             return f"Done, {self.user}. {n} file{'s' * (n != 1)} in one zip called {_file(to).said}, {self._in(to.parent)}, {_big(to.stat().st_size)}."
@@ -1171,13 +1309,13 @@ class FileMoves:
                 try:
                     folder, some = unpack(p, at)
                 except OSError as e:
-                    raise ActionError(f"I couldn't unzip {p.name}.") from e
+                    raise ActionError(file_io.message(e)) from e
                 out.append(folder)
                 n += some
             from .deeds_kept import made_how
 
             self._remember(out[0])
-            self._done(f"unzipped {_and([p.name for p in zips])}", made_how(self.deeds.brain, out) if self.deeds else None, back="What came out of it is out of the way, and the zip is as it was.", alone=alone)
+            self._done(f"unzipped {unkept(_and([p.name for p in zips]))}", made_how(self.deeds.brain, out) if self.deeds else None, back="What came out of it is out of the way, and the zip is as it was.", alone=alone)
             if opens and self.jobs.opener and not alone:
                 self.jobs.opener(str(out[0]))
             return f"Done, {self.user}. {n} file{'s' * (n != 1)}, in {'a folder' if len(out) == 1 else 'folders'} called {_and([o.name for o in out])}, {self._in(out[0].parent)}."

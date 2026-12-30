@@ -23,9 +23,11 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 
+from . import arabic_names, clock, file_io
 from .actions.pc import ActionError
 from .actions.runner import plain
 from .commands import ANOTHER_STEP
+from .conversation import shown, unkept
 from .mac import IS_MAC
 
 IS_WINDOWS = sys.platform == "win32"
@@ -84,14 +86,17 @@ _PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_]+")
 
 def _plainest(word: str) -> str:
     w = _SHORT.get(word.lower(), word.lower())
-    if w.isdecimal():  # not "₂", which int() won't take
-        return str(int(w))
+    if w.isdecimal():  # normalize decimal digits without parsing an unbounded integer
+        return "".join(str(unicodedata.decimal(c)) for c in w).lstrip("0") or "0"
     return w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
 
 
-def words_in(name: str) -> list[str]:
+def words_in(name: str, *, literal=False) -> list[str]:
     """ "chem_unit4Notes" -> ["chemistry", "unit", "4", "note"]"""
-    return [_plainest(p) for p in _PARTS.findall(unicodedata.normalize("NFC", name))]  # a Mac can write "é" as an e and an accent
+    name = unicodedata.normalize("NFC", name)  # e and an accent on a Mac
+    if literal:  # Did the user themselves name this file? A search key cannot establish that.
+        return [_plainest(p) for p in _PARTS.findall(name)]
+    return [_plainest(arabic_names.key(p)) for p in _PARTS.findall(arabic_names.spelling(name))]
 
 
 @dataclass
@@ -101,6 +106,25 @@ class File:
     created: float
     folder: bool = False
     code: bool = False  # inside a coding project
+
+    review: tuple | None = field(default=None, compare=False)
+
+    def listed(self):
+        """Snapshot only the handful of choices, without changing an earlier list."""
+        if self.review is not None:
+            return self
+        from .file_moves import _mark
+        try:
+            return replace(self, review=tuple(_mark(Path(self.path))))
+        except OSError:
+            return replace(self, review=())
+
+    def unchanged(self):
+        from .file_moves import _mark
+        try:
+            return self.review is None or self.review == tuple(_mark(Path(self.path)))
+        except OSError:
+            return False
 
     @cached_property
     def name(self) -> str:
@@ -120,7 +144,7 @@ class File:
 
     @cached_property
     def run_together(self) -> str:
-        return re.sub(r"[\W_]+", "", self.stem.lower())
+        return re.sub(r"[\W_]+", "", arabic_names.key(self.stem))
 
     @cached_property
     def within(self) -> set[str]:
@@ -424,7 +448,7 @@ def parse(text: str, now: datetime, known=lambda what: None, told: bool = False)
     if re.search(r"\bscreen ?shots?\b", what):
         want.kind, what = "picture", re.sub(r"\bscreen ?shots?\b", "screenshot", what)
     what = _NUMBER_ONE.sub(r"\1 1", what)
-    said = [w for w in re.findall(r"[^\W_]+", re.sub(r"'s?\b", "", what)) if w not in _STOP]
+    said = [w for w in re.findall(r"[^\W_]+", re.sub(r"'s?\b", "", arabic_names.spelling(what))) if w not in _STOP]
     found = [w for s in said for w in words_in(s)]
     want.order = found
     want.soft = [w for w in found if w in SOFT]
@@ -445,6 +469,9 @@ def parse(text: str, now: datetime, known=lambda what: None, told: bool = False)
         return None  # "find a PDF about the Cold War" isn't one of theirs; "open a Word document" is a new one
     if re.search(r"\bnew\b", what) and not want.did and (not named or want.kind in ("document", "word", "sheet", "slides")):
         return None
+    if arabic_names.arabic(what) and named and verb in ("find", "locate", "where", "search for"):
+        want.sure = exact
+        return want  # still require a real match, as for "open"
     if verb != "open" and not exact and not writing:
         return None  # "find my phone"
     if verb != "open" and not (mine or want.did or want.latest or want.since) and (want.kind in ON_THE_WEB or not exact):
@@ -483,12 +510,14 @@ def score(want: Want, f: File) -> float:
     if not all(fits):
         return 0.0
     for before, n in zip(want.order, want.order[1:]):  # "paper 1" isn't in "paper 2 TZ1"
-        if n.isdigit() and int(n) < 1000 and before in f.words and (before, n) not in zip(f.words, f.words[1:]):
+        if n.isdecimal() and len(n) <= 3 and before in f.words and (before, n) not in zip(f.words, f.words[1:]):
             return 0.0
     if want.soft:
         fits += [_fits(w, f, True) for w in want.soft]
     covered = sum(1 for w in f.words if w in want.words or w in want.soft) / (len(f.words) or 1)
     just_that = covered == 1 and (f.folder or len(want.words) > 1 or not want.kind)
+    if arabic_names.arabic(" ".join(want.words)) and want.asked.casefold() in (f.stem.casefold(), f.name.casefold()):
+        return 2.0  # exact spelling ahead of a namesake, even when the latter is newer
     return sum(fits) / len(fits) + 0.15 * covered + 0.2 * just_that
 
 
@@ -561,6 +590,7 @@ _NTH = {**{w: i for i, w in enumerate("first second third fourth fifth sixth sev
         **{w: i for i, w in enumerate("one two three four five six seven eight".split())}, **{str(i + 1): i for i in range(8)},
         "last": -1, "latest": "new", "newest": "new", "most recent": "new", "newer": "new", "oldest": "old", "older": "old"}
 _PICK = re.compile(rf"(?:open |show me |i (?:mean|meant|want) |it's |just |yes |yeah |um )*(?P<the>the )?(?P<number>number |option )?(?P<nth>{'|'.join(_NTH)})(?: one| file| option)?")
+_CORRECT = re.compile(r"^(?:(?:no|nope|actually|sorry|wait|i meant|i mean)[ ,]+)+")
 _WRONG = re.compile(r"(?:(?:no|nope|sorry|wait)[ ,.]+)*(?:not (?:that|this)(?: one| file)?|(?:that's |it's |that is |that was )?(?:the )?wrong (?:one|file|document|pdf)|"
                     r"that's not (?:it|the one|the right one)|(?:i meant |open )?the other one)")
 _ITS_FOLDER = re.compile(r"(?:show me|open|show) (?:where (?:it is|it's saved|that is|is it)|(?:its|the) folder(?: (?:it's|it is) in)?|it in (?:its|the) folder|it in (?:file )?explorer)")
@@ -578,7 +608,7 @@ class Files:
         self._choices: list[File] = []       # what "the second one" picks from
         self._asked_at = datetime.min
         self._last: File | None = None       # the one just opened or found...
-        self._others: list[File] = []        # ...and what else it might have been
+        self._shown: list[File] = []         # keep the order, even after picking one and changing back
         self._last_at = datetime.min
         self._use = None                     # what to do with the file asked about, instead of opening it
         self._verb = "read"                  # and what that is called
@@ -586,6 +616,8 @@ class Files:
     # ---------- talking ----------
     def handle(self, text: str, known=lambda what: None) -> str | None:
         self.log = {}
+        if shown(text) != text:
+            return None
         said = re.sub(r"[?!.,]+$", "", plain(text).lower().replace("’", "'"))
         answer = self._answer(said, text) if self.waiting() else None
         answer = answer or self._about_the_last(said)
@@ -632,8 +664,12 @@ class Files:
 
     def found(self, f: File):
         """Something else has just told the user about this file, so "open it" is about it."""
+        self._use = None
         self._remember(f, ())
         self._waiting_for([])
+
+    def _recent(self, at):
+        return at != datetime.min and 0 <= clock.elapsed(self.now(), at).total_seconds() < ANSWER_SECONDS
 
     def just_found(self) -> File | None:
         """The file just opened or talked about."""
@@ -642,32 +678,98 @@ class Files:
         if shared := shared_file.get():
             st = shared.stat()
             return File(str(shared), st.st_mtime, _created(st))
-        return self._last if (self.now() - self._last_at).total_seconds() < ANSWER_SECONDS else None
+        return self._last if self._recent(self._last_at) else None
 
     def waiting(self) -> bool:
-        return bool(self._choices) and (self.now() - self._asked_at).total_seconds() < ANSWER_SECONDS
+        return bool(self._choices) and self._recent(self._asked_at)
+
+    def candidates(self) -> list[File]:
+        """The most recent set, including the one chosen. A new list has no 'it' yet."""
+        return self._shown if self._recent(self._last_at) else []
+
+    def snapshot(self):
+        """Only the selection and its original deadline. Never bring back an operation."""
+        if self.candidates() and not self._use:
+            return self._last_at, self._last, self._shown, self._choices
+
+    def revisit(self, snapshot=None):
+        self.moved_on()
+        self._last, self._shown = None, []
+        if snapshot and self._recent(snapshot[0]):
+            self._last_at, self._last, self._shown, self._choices = snapshot
+            self._asked_at = self._last_at
+
+    def choose_for(self, runner, use, choices=None, lead="") -> str:
+        """A file operation must belong to this question alone. Never leave its callback on a list
+        where a later 'yes' or 'the second one' could run it after the conversation moved on."""
+        choices = choices or self.candidates()
+        self.moved_on()
+        self._last = None
+
+        def answer(text):
+            said = plain(text).lower().strip(" .?!")
+            if _OPEN.fullmatch(said):
+                self._waiting_for(choices)  # "open the first" starts a fresh request, with no move attached
+                return None
+            if _NO.fullmatch(said):
+                return None
+            if _YES.fullmatch(said) or _WRONG.fullmatch(said) or re.search(r"\b(?:or|not|don't|except)\b", said):
+                return lambda: self.choose_for(runner, use, choices)
+            fits = self._picked(choices, said, text)
+            if fits is None:
+                return None
+            if len(fits) != 1:
+                return lambda: self.choose_for(runner, use, choices)
+            return lambda: self.chosen(fits[0], use)
+
+        question = runner._ask("Which file?", None)
+        runner.pending.needs, runner.pending.answer = True, answer
+        runner.bind_message()
+        return f"{unkept(lead)} {question}" if lead else question
+
+    def chosen(self, f: File, use):
+        try:
+            same = f in self.candidates() and f.unchanged() and os.path.isfile(f.path) and os.stat(f.path).st_mtime == f.modified
+        except OSError:
+            same = False
+        if not same:
+            return "That file changed or is no longer on the list. Please ask again."
+        self._last, self._last_at = f, clock.fixed(self.now())
+        return use([Path(f.path)])
 
     def moved_on(self):
         """The user started something else before saying which, so what comes next isn't about these."""
-        self._choices = []
+        self._choices, self._use = [], None
 
     def decline(self) -> str | None:
         """ "Never mind" to "Which one?". None if nothing was asked."""
-        waiting, self._choices = self.waiting(), []
+        waiting = self.waiting()
+        self.moved_on()
         return f"Very well, {self.user}." if waiting else None
 
     def _answer(self, said: str, text: str) -> str | None:
         choices = self._choices
         if _NO.fullmatch(said):
             return self.decline()
-        if _YES.fullmatch(said):
+        if _YES.fullmatch(said) or _WRONG.fullmatch(said) and len(choices) > 1:
             return self._open(choices[0]) if len(choices) == 1 else "Which one? You can say the first, or part of its name."
-        m = _PICK.fullmatch(said)
+        fits = self._picked(choices, said, text)
+        if fits is None:
+            return None
+        if not fits:
+            return f"There are only {len(choices)}. Which one?"
+        if len(fits) == 1:
+            return self._open(fits[0])
+        return self._ask(fits, "That still leaves")
+
+    def _picked(self, choices, said, text):
+        """Return matches without doing anything. [] means a number outside the list."""
+        m = _PICK.fullmatch(_CORRECT.sub("", said))
         if m and not (m["the"] and m["nth"] == "one"):  # "the one" isn't "number one"
             nth = _NTH[m["nth"]]
             if isinstance(nth, str):
-                return self._open((max if nth == "new" else min)(choices, key=lambda f: f.modified))
-            return self._open(choices[nth]) if nth < len(choices) else f"There are only {len(choices)}. Which one?"
+                return [(max if nth == "new" else min)(choices, key=lambda f: f.modified)]
+            return [choices[nth]] if nth < len(choices) else []
         if _NOT_AN_ANSWER.match(said) or len(said.split()) > 9 or _ELSEWHERE.search(said):
             return None
         again = _OPEN.fullmatch(said)
@@ -682,21 +784,25 @@ class Files:
         fits = [f for f in choices if scores.get(f.path, 0) > max(0, top - 0.3)]
         if not fits or (again and len(fits) == len(choices)):
             return None  # asking for something else
-        if len(fits) == 1:
-            return self._open(fits[0])
-        return self._ask(fits, "That still leaves")
+        return fits
 
     def _about_the_last(self, said: str) -> str | None:
         f = self._last
-        if not f or (self.now() - self._last_at).total_seconds() > ANSWER_SECONDS:
+        if not f or not self._recent(self._last_at):
             return None
         if _ITS_FOLDER.fullmatch(said):
             return self._do(self.reveal, f, f"Here it is, {self._place(f)}.")
         if _WHERE_IT_IS.fullmatch(said):
-            return f"It's {self._place(f)}."
-        if _WRONG.fullmatch(said) and self._others:
-            others, self._others = self._others, []
+            return f"It's {unkept(self._place(f))}."
+        if _WRONG.fullmatch(said) and len(self._shown) > 1:
+            others = [o for o in self._shown if o != f]
+            self._last = None  # the rejected one must never be 'it'
             return self._offer(others[0], "There's also") if len(others) == 1 else self._ask(others, "Sorry. There are")
+        if len(self._shown) > 1 and _CORRECT.match(said) and _PICK.fullmatch(_CORRECT.sub("", said, count=1)):
+            self._waiting_for(self._shown)
+            return self._answer(said, said)
+        if said in ("open that file", "open it"):
+            return self._open(f)
         return None
 
     # ---------- finding ----------
@@ -707,11 +813,14 @@ class Files:
         self.log = {"files": len(files), "fit": len(fits), "want": {k: str(v) for k, v in vars(want).items() if v and k != "asked"}}
         dated = [f for f in fits if _in_time(want, f)]
         if not fits or (want.how == "list" and not dated):
+            if want.sure or want.how == "list":
+                self._last, self._shown = None, []
             if want.how == "list":
                 return f"Nothing that I can see{f', {want.when}' if want.when else ''}, {self.user}."
             return f"I couldn't find {self._described(want)} in your folders, {self.user}." if want.sure else None
         if not dated:
-            newest = max(fits, key=lambda f: _age(want, f))
+            newest = max(fits, key=lambda f: _age(want, f)).listed()
+            self._last, self._shown, self._last_at = None, [newest], clock.fixed(self.now())
             return self._offer(newest, f"I found nothing like that from {want.when}. The nearest is")
         if want.how == "list":
             return self._ask(dated, "", "Say which to open one.")
@@ -739,8 +848,9 @@ class Files:
         f, others = best[0], [o for o in dated if o is not best[0]][:SHOWN]
         if want.how == "where":
             self._remember(f, others)
-            self._waiting_for([f])
-            return f"{f.said} is {self._place(f)}, {f.kind()} {self._from(f)}. Shall I {self._verb if self._use else 'open'} it?"
+            self._waiting_for([self._last])
+            return f"{unkept(f.said)} is {unkept(self._place(f))}, {f.kind()} {self._from(f)}. Shall I {self._verb if self._use else 'open'} it?"
+        self._shown = []
         return self._open(f, others)
 
     def _fitting(self, want: Want, files: list[File]) -> list[File]:
@@ -768,50 +878,68 @@ class Files:
 
     # ---------- what comes of it ----------
     def _open(self, f: File, others=()) -> str:
-        others = list(others) or [o for o in self._choices if o is not f]
         self._choices = []
-        if not os.path.exists(f.path):
-            return f"{f.said} isn't there any more, {self.user}."
-        self._remember(f, others)
+        try:
+            if self._use or not f.folder and f.ext in OPENABLE:
+                # Opening a workbook in Excel can simply bring its existing window forward.
+                file_io.ready(f.path, check_office=bool(self._use))
+            else:
+                Path(f.path).stat()
+        except FileNotFoundError:
+            self._last, self._use = None, None
+            return f"{unkept(f.said)} isn't there any more, {self.user}."
+        except OSError as e:
+            self._last, self._use = None, None
+            return file_io.message(e)
+        if not f.unchanged():
+            self._last, self._use = None, None
+            return "That file changed. Please ask again."
+        if others or f not in self._shown:
+            self._remember(f, others)
+        else:
+            self._last, self._last_at = f, clock.fixed(self.now())
         if self._use:
             use, self._use = self._use, None
-            self.log["file"] = f.path
+            self.log["file"] = True
             return use(f)
         if not f.folder and f.ext not in OPENABLE:
             return self._do(self.reveal, f, f"I've shown you {f.said} in its folder. I leave starting that kind of file to you.")
         return self._do(self.opener, f, f"Opening {f.said}{' folder' if f.folder and 'folder' not in f.said.lower() else ''}.")
 
     def _do(self, act, f: File, said: str) -> str:
-        self.log["file"] = f.path
+        self.log["file"] = True
         try:
             act(f.path)
         except (ActionError, OSError) as e:
-            self.log["error"] = str(e)
-            return str(e) if isinstance(e, ActionError) else f"Windows wouldn't open {f.said}."
-        return said
+            why = file_io.message(e, str(e)) if isinstance(e, ActionError) else file_io.message(e)
+            self.log["error"] = type(e).__name__
+            return unkept(why)
+        return unkept(said)
 
     def _remember(self, f: File, others):
-        self._last, self._others, self._last_at = f, list(others), self.now()
+        f = f.listed()
+        self._last, self._shown, self._last_at = f, [f, *(o.listed() for o in others)], clock.fixed(self.now())
 
     def _waiting_for(self, files: list[File]):
-        self._choices, self._asked_at = files, self.now()
+        self._choices, self._asked_at = files, clock.fixed(self.now())
 
     def _offer(self, f: File, lead: str) -> str:
         self._waiting_for([f])
-        return f"{lead} {f.said}, {f.kind()} {self._from(f)}. Shall I {self._verb if self._use else 'open'} it?"
+        return f"{lead} {unkept(f.said)}, {f.kind()} {self._from(f)}. Shall I {self._verb if self._use else 'open'} it?"
 
     def _ask(self, files: list[File], lead: str = "I found", end: str = "Which one?") -> str:
-        shown = files[:SHOWN]
+        shown = [f.listed() for f in files[:SHOWN]]
+        self._last, self._shown, self._last_at = None, shown, clock.fixed(self.now())
         self._waiting_for(shown)
         alike = len({f.said.lower() for f in shown[:SPOKEN]}) < len(shown[:SPOKEN])
         each = [f"{f.said}, {f.kind()} {self._from(f)}" + (f" {self._place(f)}" if alike else "") for f in shown[:SPOKEN]]
         listed = each[0] if len(each) == 1 else "; ".join(each[:-1]) + f"; {'or' if lead else 'and'} {each[-1]}"
         if self.stage:
-            self.stage.put_up("Which file?" if lead else "Your files", "\n".join(
-                f"{i}. **{f.name}**, {self._from(f)}, {self._place(f)}" for i, f in enumerate(shown, 1)))
+            self.stage.put_up("Which file?" if lead else "Your files", unkept("\n".join(
+                f"{i}. **{f.name}**, {self._from(f)}, {self._place(f)}" for i, f in enumerate(shown, 1))))
         many = "" if lead else " file" if len(files) == 1 else " files"
         count = f"{len(files)}{many}{'. The newest are' if len(files) > SPOKEN else ':'} "
-        return f"{lead} {count}{listed}. {end}".strip()
+        return f"{lead} {count}{unkept(listed)}. {end}".strip()
 
     def _described(self, want: Want) -> str:
         return "the " + re.sub(r"\bpdf", "PDF", want.asked) if len(want.asked) < 60 else "that"

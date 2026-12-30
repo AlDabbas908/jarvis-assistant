@@ -87,7 +87,7 @@ _PREVIEW = re.compile(r"(suggest |send |report )?what( exactly)?|what (exactly )
 # Failures an improvement to Jarvis wouldn't help with: a usage limit, being signed out, a slow answer.
 _NOT_HIS_FAULT = {"offline", "down", "limit", "login", "missing", "timeout"}
 # What these answer with is read out of the user's mailbox or calendar, so it stays out of the report.
-_PRIVATE = {"email_unread", "email_search", "email_read", "calendar", "whatsapp_read", "whatsapp_file", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "busy_replies"}
+_PRIVATE = {"email_unread", "email_search", "email_read", "calendar", "whatsapp_read", "whatsapp_file", "reply_owed", "reply_ideas", "inbox_sort", "person_brief", "find_time", "get_answer", "busy_replies", "hands_free"}
 
 
 def going_round(reply: str) -> bool:

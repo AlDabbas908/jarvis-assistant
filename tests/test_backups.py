@@ -275,6 +275,16 @@ def test_a_copy_that_cannot_take_its_name_leaves_the_old_one(tmp_path, monkeypat
             raise PermissionError("held")
         real(a, b)
     monkeypatch.setattr(os, "replace", held)
+    # Exercise the same failure for exclusive publication, including systems without os.replace here.
+    from jarvis import file_io
+    claim = file_io.claim
+
+    def held_claim(a, b):
+        if str(a).endswith(".part"):
+            raise PermissionError("held")
+        claim(a, b)
+
+    monkeypatch.setattr(file_io, "claim", held_claim)
     with pytest.raises(PermissionError):
         shelf.keep(source, "essay.txt", r, NOW)
     assert shelf.sound(r) and not [f for f in shelf.older.rglob("*") if f.is_file()]
@@ -574,3 +584,37 @@ def test_incomplete_backup_destination_needs_a_new_choice(desk):
     desk.b._save()
     again = Backups(desk.brain, now=lambda: desk.at, places=lambda: [])
     assert not again.kept["place"] and not again.wanted()
+
+
+@pytest.mark.parametrize("race", ["current", "older"])
+def test_backup_publication_and_rollback_never_replace_a_new_arrival(tmp_path, monkeypatch, race):
+    from jarvis import file_io
+
+    (tmp_path / "stick").mkdir()
+    source = tmp_path / "essay.txt"
+    source.write_bytes(b"one")
+    shelf, _ = Shelf.at(tmp_path / "stick", "PC", tmp_path)
+    first = shelf.keep(source, source.name, None, NOW)
+    source.write_bytes(b"two")
+    dest = shelf.files / source.name
+    older = shelf.older / f"essay ({NOW:%Y-%m-%d %H%M%S}).txt"
+    publish, make = file_io.publish, shelf._make
+
+    def clash(part, path, **kw):
+        dest.write_bytes(b"another program")
+        return publish(part, path, **kw)
+
+    def claimed(folder):
+        make(folder)
+        if folder == shelf.older:
+            older.write_bytes(b"another program")
+
+    if race == "current":
+        monkeypatch.setattr(file_io, "publish", clash)
+    else:
+        monkeypatch.setattr(shelf, "_make", claimed)
+    with pytest.raises(OSError):
+        shelf.keep(source, source.name, first, NOW + timedelta(days=1))
+    assert (dest if race == "current" else older).read_bytes() == b"another program"
+    assert (older if race == "current" else dest).read_bytes() == b"one"
+    assert source.read_bytes() == b"two"

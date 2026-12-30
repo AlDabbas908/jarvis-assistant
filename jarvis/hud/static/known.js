@@ -86,7 +86,7 @@ const Known = (() => {
   function kind(k) {
     const unfolded = open.has(k.key), id = `known-list-${k.key}`, result = said.get(k.key);
     const title = [el("h3", {}, k.title), el("p", {}, k.what)];
-    const count = k.trouble ? "Couldn't read it" : k.off && k.there ? "Switched off, kept from before" : k.count ? many(k.count, k.unit) : "";
+    const count = k.trouble ? "Couldn't read it. Open for details." : k.off && k.there ? "Switched off, kept from before" : k.count ? many(k.count, k.unit) : "";
     return el("div", { className: "known-kind" },
       el("div", { className: "known-line" },
         k.list && k.there ? el("button", { type: "button", className: "known-name", "aria-expanded": String(unfolded), "aria-controls": id, on: () => unfold(k) }, ...title) : el("div", {}, ...title),
@@ -157,7 +157,7 @@ const Known = (() => {
     busy = false;
     if (!box || box !== mine) return;
     asking = null;
-    if (typeof got.said !== "string") got.said = "I couldn't delete that.";
+    if (typeof got.said !== "string") got.said = "I couldn't delete that. Check what's still listed.";
     if (what.ids && got.ok) said.delete(key); else said.set(key, got);
     try {  // one thing can take others with it: a fact, the conversation it came from
       page = await ask("/api/known");

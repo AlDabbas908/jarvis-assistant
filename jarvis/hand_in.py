@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .actions.runner import Action
 from .last_moment import Leaving
@@ -149,8 +150,8 @@ class HandIn:
         name = os.path.basename(path)
         try:
             about = os.stat(path)
-        except OSError:
-            raise ActionError(f"I can't open {name} any more, so nothing has been handed in.") from None
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from None
         ext = os.path.splitext(name)[1][1:].lower()
         if not os.path.isfile(path) or ext in NOT_WORK or name.startswith("~$"):
             raise ActionError(f"{name} is only a link or a program, not your work itself. Save it as a PDF or a Word file, then ask me again.")
@@ -160,7 +161,13 @@ class HandIn:
             raise ActionError(f"{name} is too big for me to hand in, at {_size(about.st_size)}.")
         if self.unsaved(path):
             raise ActionError(f"{name} is open with changes that aren't saved. Save it, then ask me again, so that the right version goes in.")
-        return about
+        try:
+            now = file_io.ready(path).stat()
+            if not os.path.samestat(now, about) or (now.st_size, now.st_mtime_ns) != (about.st_size, about.st_mtime_ns):
+                raise file_io.Problem("changed")
+            return about
+        except OSError as e:
+            raise ActionError(file_io.message(e)) from None
 
     # ---------- the piece of work ----------
     def _lists(self) -> list[dict]:

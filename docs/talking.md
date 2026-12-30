@@ -105,6 +105,25 @@ In a longer request the model usually makes up for a misheard word.
   and until it is there he answers in English. It runs on your computer and is free: [Cohere Transcribe 2.0 Nano](https://huggingface.co/whisperian/cohere-transcribe-2.0-nano-onnx) hears them, and
   Kokoro, [Piper](https://huggingface.co/rhasspy/piper-voices) and, for Arabic, [tiny-voca](https://huggingface.co/oddadmix/tiny-voca-neural-levantine-code-switching) speak them.
 
+### Arabic names and files
+
+Say “open تقرير الفيزياء” and then “send it to محمد”. Right after opening a file, Jarvis can
+offer that file on WhatsApp. He reads back the file and recipient before sending. If he
+finds a different spelling, he checks who you mean first. Choosing a name leaves the send
+question waiting for your own yes.
+
+- “Open تقرير الفيزياء (Lab 2)” can find “تَقْرير الفـيزياء (Lab ٢)”. Searches ignore vowel
+  marks and stretched letters, and compare forms of alef, ي and ى, ة and ه, and 2, ٢ and ۲.
+  The original spelling stays in your files, contacts and reminders.
+- Try “remind me to call مُحمّد at 6” or “which file mentions Muhammad?”. The local
+  comparison recognises a short list of common spellings, including Mohammed and Muhammad
+  for محمد. For other names use the spelling on the contact or file.
+- The usual `files` and `messages` settings apply even with Arabic speech off. Searching inside
+  documents still needs your permission. Existing document and notes indexes rebuild with the
+  extra search terms on the computer.
+- Word, PowerPoint and Excel keep mixed text in reading order. Word handles PDF export from
+  a document. Jarvis and the phone page follow the direction of the text.
+
 ### NVIDIA GPU (much faster)
 
 With an RTX card, run `install_gpu.bat` once (after the [setup](install.md#setup-about-10-minutes)). It needs only an
@@ -287,6 +306,13 @@ look stays as it is until you ask.
   and "move normally" put his usual look back even then.
 
 They are on his settings screen too, under "Easier to see", and kept in `settings.yaml` under `hud: easy:`.
+
+### Small screens and large text
+
+Say “Make your text 200 percent” to enlarge the words on his page and in the quick box. “Normal text size” goes back.
+This works alongside the scale you set in Windows. When space is tight, the sound and window buttons show their icons.
+Scroll inside a card to read the rest or reach its buttons. With large text, scroll sideways along the row of panel
+buttons or use Tab. On a narrow iPad, the day and jobs share one column beside the conversation.
 
 ## Interpreting between two people
 

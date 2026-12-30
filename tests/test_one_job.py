@@ -155,7 +155,7 @@ def test_what_was_found_is_told_and_what_failed_too(tmp_path):
     w.set("at 1 tonight, open Chrome")
     w.reply = None
     w.at(27, 1, 0)
-    assert w.at(27, 8, 0).said[-1] == "I couldn't open Chrome at 1 AM, sir. Something went wrong with it."
+    assert w.at(27, 8, 0).said[-1] == "I couldn't open Chrome at 1 AM, sir. I don't know why. I'll wait. Check what finished before asking again."
 
 
 def test_a_longer_one_waits_in_its_own_queue_until_then(tmp_path):

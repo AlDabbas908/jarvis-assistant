@@ -6,7 +6,6 @@ markers and references in place, including other comments on those same words.
 from __future__ import annotations
 
 import copy
-import os
 import tempfile
 import zipfile
 from collections import defaultdict
@@ -16,7 +15,7 @@ from pathlib import Path
 
 from lxml import etree as xml
 
-from . import word_edit, wordfile
+from . import file_io, word_edit, wordfile
 from .actions.pc import ActionError
 from .file_work import publish
 from .making.finish import WORD, _W
@@ -294,7 +293,7 @@ class File:
         self.source = self.path = Path(path)
         if self.path.suffix.lower() != WORD:
             raise ActionError(_ONLY)
-        self.original = self.stamp = source_stamp(self.path)
+        self.original = self.stamp = source_stamp(file_io.ready(self.path))
         if not self.stamp or not self.path.stat().st_mode & 0o222:
             raise ActionError(_LOCKED)
         self.changes = []
@@ -337,7 +336,7 @@ class File:
             if first:
                 publish(part, to)
             else:
-                os.replace(part, to)
+                file_io.copy(part, to, replace=True)
         self.path, self.stamp = to, source_stamp(to)
         self.comments, self.changes = comments, changes
 

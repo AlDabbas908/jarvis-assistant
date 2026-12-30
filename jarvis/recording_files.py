@@ -1,6 +1,7 @@
 """A recording is kept in Videos or Movies. Only its own file, unchanged since it was saved, can be shared or binned."""
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import threading
@@ -8,9 +9,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import clips, clip_video
+from . import clip_video, clips, file_io
 from .actions.pc import ActionError
 from .conversation import unkept
+from .downloads_fs import stamp as file_version
 from .mac import IS_MAC
 from .messages import app_named
 
@@ -30,13 +32,15 @@ def local(brain):
                 or brain.actions and brain.actions.last_moment.source not in ("", "voice", "typed"))
 
 
-def new_file(folder: Path, *, source: Path | None = None) -> Path:
-    stem = f"Screen recording {datetime.now():%Y-%m-%d %H-%M-%S}"
+def new_file(folder: Path, *, source: Path | None = None, staging=False) -> Path:
+    # The capture guard accepts only ordinary, non-hidden files. Leave interrupted fragments recoverable.
+    label = "Screen recording in progress" if staging else "Screen recording"
+    stem = f"{label} {datetime.now():%Y-%m-%d %H-%M-%S}"
     for n in range(100):
         path = folder / (stem + (f" ({n})" if n else "") + (source.suffix if source else ".mp4"))
         try:
             if source:
-                path.hardlink_to(source)  # completed native movie, never replace another file
+                file_io.publish(source, path)  # completed movie, never replace another file
             else:
                 path.touch(mode=0o600, exist_ok=False)
             return path
@@ -124,6 +128,7 @@ class Recording(clips.Clip):
         super().__init__(path, "", seconds, time.time())
         self.what = what
         self.stamp = _stamp(path)
+        self.version = self._version(path)
         self.copy = self.small_stamp = None
 
     @property
@@ -151,10 +156,16 @@ class Recording(clips.Clip):
 
         p.adjust, p.run, p.allow = check, go, ""
 
+    def _version(self, path):
+        try:
+            return file_version(path)
+        except OSError:
+            raise ActionError(f"That {self.what} has changed or is no longer available.") from None
+
     def check(self):
         if not self.path.is_file():
             raise ActionError(f"That {self.what} isn't there any more.")
-        if _stamp(self.path) != self.stamp or self.path.is_symlink():
+        if self._version(self.path) != self.version:
             raise ActionError(f"That {self.what} has changed since I saved it, so I've left it.")
 
     def forget_copy(self):
@@ -165,7 +176,7 @@ class Recording(clips.Clip):
     def attachment(self) -> Path:
         if self.small is None:
             return self.path
-        if not self.small.is_file() or self.small.is_symlink() or _stamp(self.small) != self.small_stamp:
+        if not self.small.is_file() or self.small.is_symlink() or self._version(self.small) != self.small_stamp:
             raise ActionError("The smaller copy has changed, so I didn't send it.")
         return self.small
 
@@ -218,7 +229,7 @@ class Recordings:
             if edit:
                 video = self._here()
                 if not self.brain.file_jobs:
-                    return "Video editing is off in config.yaml."
+                    return "Video editing is off. Turn it on in my settings."
                 return self.brain.file_jobs.edits.cut_recording(video, edit[0].text)
         if explicit:
             said = _WHICH.sub("the clip", said)
@@ -227,7 +238,8 @@ class Recordings:
             if not self.brain.actions:
                 return "I can't move files just now."
             where = "Trash" if IS_MAC else "the Recycle Bin"
-            question = self.brain.actions._ask(f"Shall I put your screen recording in {where}?", lambda: self._delete(video))
+            warning = "I can't undo that in Finder. " if IS_MAC else ""
+            question = self.brain.actions._ask(f"{warning}Shall I put your screen recording in {where}?", lambda: self._delete(video))
             self.brain.actions.bind_message()  # an earlier answer cannot authorize moving this file to Trash
             video.protect(self.brain.actions)
             return question
@@ -267,7 +279,7 @@ class Recordings:
 
     def undo(self, how):
         path = Path(how["path"])
-        if path.exists():
+        if os.path.lexists(path):
             raise ActionError("There's already a file there, so I've left it alone.")
         try:
             restore(path, how["item"])
@@ -285,6 +297,8 @@ class Recordings:
             return "I'm still making a smaller copy."
         if video.path.stat().st_size <= self.limit * 1_000_000 or (video.small and video.small.is_file()):
             return self._offer(video, who, app)
+        if video.what == "GIF":
+            return "That GIF is over your sending limit. Try a shorter stretch."
         self.preparing = threading.Thread(target=self._shrink, args=(video, who, app), name="smaller recording", daemon=True)
         self.preparing.start()
         return f"I'll make a smaller copy of {video.called} and ask before sending it."
@@ -302,7 +316,7 @@ class Recordings:
                     raise ValueError("too large")
             else:
                 clip_video.shrink_quietly(video.path, small, self.limit)
-            video.small, video.small_stamp = small, _stamp(small)
+            video.small, video.small_stamp = small, video._version(small)
             if self.last is not video:
                 video.forget_copy()
                 said = "There's a newer file now, so I left the old one unsent."

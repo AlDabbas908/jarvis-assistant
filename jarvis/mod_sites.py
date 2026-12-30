@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import slow_internet
 from .actions.pc import ActionError
 from .my_games import words
 
@@ -123,12 +124,12 @@ def fetch(url: str, to: Path | None = None, most: int = 30 << 20, body: bytes | 
     if host_of(url) not in HOSTS:
         raise ActionError("That file isn't on a mod site I trust, so I've left it.")
     ask = urllib.request.Request(url, body, {"User-Agent": "jarvis-voice", **({"Content-Type": "application/json"} if body else {})})
+    if to is None:
+        data = slow_internet.fetch(ask, WAIT, most + 1, opener=_open, query=True, html=True)
+        if len(data) > most:
+            raise ActionError("That site sent far more than it should, so I've left it.")
+        return data
     with _open.open(ask, timeout=WAIT) as r:
-        if to is None:
-            data = r.read(most + 1)
-            if len(data) > most:
-                raise ActionError("That site sent far more than it should, so I've left it.")
-            return data
         size = 0
         with to.open("wb") as f:
             while part := r.read(1 << 18):

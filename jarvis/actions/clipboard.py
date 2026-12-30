@@ -152,16 +152,20 @@ class Desk:
 
     def _paste(self, data: dict[int, bytes], wait: float = PASTE_WAIT, window=None, *, check=None):
         before = self._save()
+        written = None
         try:
-            self._write(data, passing=True)
+            written = self._write(data, passing=True)
             if window is not None and self.front() != window:
                 raise ActionError("The window changed before I could paste.")
             if check:
                 check()  # verify the field and the clipboard at the last possible moment
+            if written is not None and self.count() != written:
+                raise ActionError("The clipboard changed before I could paste.")
             self.pc.press("ctrl+v")
             time.sleep(wait)
         finally:
-            self._restore(before)
+            if written is None or self.count() == written:
+                self._restore(before)
 
     def paste_file(self, file, press):
         """Paste a file, as if it had been copied in a folder. press(): press the paste key where it goes. The clipboard is left as it was."""
@@ -292,6 +296,7 @@ class Desk:
                     self.k.GlobalFree(handle)
                     if fmt == CF_UNICODETEXT:
                         raise ActionError("Windows refused the text.")
+            return self.count()
 
 
 def html_format(html: str) -> bytes:

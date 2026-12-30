@@ -38,7 +38,7 @@ const PANEL = {
     const steps = t.steps.map((s) => {
       const moves = s.moves.length ? `<ol class="moves">${s.moves.slice(-4).map((m) => `<li>${esc(m)}</li>`).join("")}</ol>` : "";
       return `<li class="step" data-state="${esc(s.state)}">${svg(STEP_ICON[s.state] || STEP_ICON.todo)}<div><b>${esc(s.label)}</b>` +
-        `${s.note && (s.state === "failed" || !s.moves.length) ? `<p>${esc(s.note)}</p>` : ""}${moves}</div></li>`;
+        `${s.note && (s.state === "failed" || !s.moves.length) ? `<p>${esc(s.note)}${s.state === "failed" && s.next ? " " + esc(s.next) : ""}</p>` : ""}${moves}</div></li>`;
     }).join("");
     const ask = t.state === "waiting" ? `<div class="confirm"><p>${esc(t.question)}</p><div><button class="btn yes" data-say="${esc(t.yes || "yes")}">${t.yes === "send it" ? "Send it" : "Yes"}</button>` +
       `<button class="btn" data-say="cancel">No</button><span>or say it</span></div></div>` : "";
@@ -64,6 +64,11 @@ const PANEL = {
     const turn = n < 2 ? "" : `<button class="turn" type="button" data-turn="-1" aria-label="Previous card"${at > 0 ? "" : " disabled"}>${svg('<path d="M14.5 6l-6 6 6 6"/>')}</button>` +
       `<span class="fig">${at + 1} of ${n}</span><button class="turn" type="button" data-turn="1" aria-label="Next card"${at < n - 1 ? "" : " disabled"}>${svg('<path d="M9.5 6l6 6-6 6"/>')}</button>`;
     const copy = turn + '<button class="btn" data-copy>Copy</button>';
+    if (c.kind === "what_colour") {
+      const [name, hex, rgb] = c.text.split("\n");
+      const patch = /^#[0-9A-F]{6}$/.test(hex) ? `<span aria-hidden="true" style="background-color:${hex}"></span>` : "";
+      return { title: c.title, tool: turn, html: `<div class="md swatch">${patch}<div><b>${esc(name)}</b><br><code>${esc(hex)}</code><br>${esc(rgb)}</div></div>` };
+    }
     if (c.kind === "proof") {
       const undo = id => id ? `<button class="btn" type="button" data-say="undo job ${esc(id)}">Undo</button>` : "";
       const proofs = [];
@@ -95,11 +100,11 @@ const PANEL = {
       return { title: c.title, tool: turn, html: `<div class="md">${notes.join("<hr>")}</div>` };
     }
     if (c.kind === "email") {
-      return { title: c.title, tool: turn, html: `<dl class="mail"><dt>To</dt><dd>${esc(c.to || "")}</dd><dt>Subject</dt><dd>${esc(c.title)}</dd></dl><div class="letter">${esc(c.text)}</div>` };
+      return { title: c.title, tool: turn, html: `<dl class="mail"><dt>To</dt><dd dir="auto">${esc(c.to || "")}</dd><dt>Subject</dt><dd dir="auto">${esc(c.title)}</dd></dl><div class="letter">${esc(c.text)}</div>` };
     }
     if (c.kind === "inbox") {
       const part = (name, rows) => rows.length ? `<section><h3>${name}</h3>${rows.join("")}</section>` : "";
-      const line = (r) => `<p dir="auto"><b>${esc(r.who)}</b> ${esc(r.what)}</p>`;
+      const line = (r) => `<p dir="auto"><b><bdi>${esc(r.who)}</bdi></b> ${esc(r.what)}</p>`;
       return { title: c.title, tool: turn, key: c.key, html: `<div class="inbox">${c.note ? `<p class="done">${esc(c.note)}</p>` : ""}` +
         part(c.replies.length === 1 ? "The reply I'd send" : `The ${c.replies.length} replies I'd send`, c.replies.map((r) => `<div class="reply"><small dir="auto">To ${esc(r.to)}</small><b dir="auto">${esc(r.about)}</b><div class="letter" dir="auto">${esc(r.text)}</div></div>`)) +
         part("Needs you", c.yours.map(line)) + part(`Newsletters I'd put away`, c.away.map(line)) + (c.note || c.replies.length + c.yours.length + c.away.length ? "" : '<p class="empty">Nothing needs you.</p>') + "</div>" };
@@ -131,6 +136,10 @@ const PANEL = {
       return { title: c.title, tool: turn, key: c.key, html: `<figure class="signing" data-preview="${esc(c.preview)}"><img src="${url}" alt="The page with your signature on it"><div><img src="${url}&amp;near=1" alt="Your signature, close up"><figcaption dir="auto">${esc(c.name)}</figcaption>
         <p>Nothing is saved yet. Say “a bit higher”, “bigger” or “on page 2” to move it.</p><button class="btn" data-say="save the signed copy">Save a signed copy</button> <button class="btn" data-say="no">Leave it</button></div></figure>` };
     }
+    if (c.kind === "file-review") {
+      return { title: c.title, tool: turn, key: c.review, html: '<div class="file-review">Preparing the list…</div>',
+        after: (body) => reviewFiles(body, c.review) };
+    }
     if (c.kind === "photo-review") {
       return { title: c.title, tool: turn, key: c.review, html: '<div class="photo-review">Preparing local previews…</div>',
         after: (body) => reviewPhotos(body, c.review) };
@@ -160,6 +169,15 @@ const PANEL = {
     if (c.kind === "project") return Projects.card(c, turn);
     if (c.kind === "gadget") return Gadget.card(c, turn);
     if (c.kind === "preview") return Projects.preview(c, turn);
+    if (c.kind === "compare_folders") {
+      const { paths, rows, same, page, pages } = JSON.parse(c.text);
+      const heading = paths.map((path, i) => `<th scope="col"><b>${i ? "There" : "Here"}</b><br><bdi>${esc(path)}</bdi></th>`).join("");
+      const cell = ([label, count, names]) => `<td><small>${esc(label)} · ${count}</small>${names.map(n => `<div><bdi>${esc(n)}</bdi></div>`).join("") || "—"}</td>`;
+      const body = rows.map(row => `<tr>${row.map(cell).join("")}</tr>`).join("");
+      const more = pages > 1 ? ` · Page ${page} of ${pages} · Say “next folder page” or “previous folder page”` : "";
+      const html = `<p>The same · <b>${same}</b>${more}</p><table><thead><tr>${heading}</tr></thead><tbody>${body}</tbody></table>`;
+      return { title: c.title, tool: turn, html: `<div class="md comparison">${html}</div>` };
+    }
     if (c.kind === "compare_documents") {
       // Quotes and names are literal text. Never run the Markdown or action parsers over them.
       const { names, summary, rows } = JSON.parse(c.text);
@@ -171,6 +189,9 @@ const PANEL = {
       }).join("");
       const table = `<table><thead><tr>${heading}</tr></thead><tbody>${body}</tbody></table>`;
       return { title: c.title, tool: turn, follow: ".here", html: `<div class="md comparison"><p>${esc(summary)}</p>${table}</div>` };
+    }
+    if (c.kind === "timeline") {
+      return { title: c.title, tool: turn, html: `<div class="md"><img style="width:100%" src="${esc(c.figures[0])}" alt="Timeline"></div>` };
     }
     if (c.kind === "lab_results") {
       const graph = c.figures.map((p) => `<img style="width:100%" src="${esc(p)}" alt="Measured points and fitted lines">`).join("");
@@ -208,7 +229,7 @@ const PANEL = {
   log() {
     return {
       title: "Conversation",
-      html: data.log.length ? `<div class="talk">${data.log.map((e) => `<div class="${e.kind}"><small>${esc(e.who)}${e.meta ? `, ${esc(e.meta)}` : ""}</small><p>${esc(e.text)}</p></div>`).join("")}</div>`
+      html: data.log.length ? `<div class="talk">${data.log.map((e) => `<div class="${e.kind}"><small>${esc(e.who)}${e.meta ? `, ${esc(e.meta)}` : ""}</small><p dir="auto">${esc(e.text)}</p></div>`).join("")}</div>`
         : '<p class="empty">Nothing said yet.</p>', bottom: true,
     };
   },
@@ -220,7 +241,7 @@ const PANEL = {
     const t = data.lists.timers;
     return {
       title: "Reminders",
-      html: t.length ? `<div class="rows">${t.map((r) => `<div class="row"><b>${esc(timerName(r))}</b><span class="fig" data-due="${esc(r.due)}">${left(r.due)}</span></div>`).join("")}</div>`
+      html: t.length ? `<div class="rows">${t.map((r) => `<div class="row"><b dir="auto">${esc(timerName(r))}</b><span class="fig" data-due="${esc(r.due)}">${left(r.due)}</span></div>`).join("")}</div>`
         : '<p class="empty">Nothing set. Try “set a timer for ten minutes”.</p>',
     };
   },
@@ -294,7 +315,7 @@ function renderStage() {
   });
   threads();
   if (was.width) glide(self, { left: was.left + (was.width - self.offsetWidth) / 2, top: was.top });
-  box.classList.toggle("flowing", fresh.length > 0);
+  box.classList.toggle("flowing", fresh.length > 0 && !still.matches && box.scrollHeight <= box.clientHeight);  // let large panels scroll even as they open
   clearTimeout(box.flow); box.flow = setTimeout(() => box.classList.remove("flowing"), 900);
   for (const el of box.children) if (!fresh.includes(el) && were.has(el.dataset.panel)) glide(el, were.get(el.dataset.panel));
   fresh.forEach((el, i) => emerge(el, i * 90));
@@ -307,7 +328,7 @@ function drawPanel(name, el = document.querySelector(`.panel[data-panel="${name}
   const p = PANEL[name](hud.stage), key = JSON.stringify(p);
   if (drawn[name] === key) return p.after?.(el.querySelector(".body"));  // the same drawing, further on
   drawn[name] = key;
-  el.querySelector("h2").textContent = p.title; el.setAttribute("aria-label", p.title);
+  el.querySelector("h2").dir = "auto"; el.querySelector("h2").textContent = p.title; el.setAttribute("aria-label", p.title);
   el.querySelector("small").textContent = p.side || "";
   const body = el.querySelector(".body"), held = body.contains(document.activeElement) && document.activeElement.dataset.hold;
   Easy.keep(el, () => {
@@ -368,6 +389,42 @@ function captionEditor(c, turn) {
       }
     };
   }};
+}
+
+/* The stage and card history only have a token. Paths are display text in this window alone. */
+async function reviewFiles(body, key) {
+  const box = body.querySelector(".file-review");
+  if (!box || box.dataset.key) return;
+  box.dataset.key = key;
+  if (WALL || DEMO) { box.textContent = "Open the review in Jarvis’s window."; return; }
+  const unavailable = () => { box.textContent = "This list has changed. Say “show the file review” here."; };
+  try {
+    const page = await get("/api/file-review?key=" + encodeURIComponent(key));
+    if (!box.isConnected || hud.stage.card?.review !== key) return;
+    const button = (action, name, off) => `<button type="button" class="btn" data-review="${action}"${off ? " disabled" : ""}>${name}</button>`;
+    const rows = page.items.map((f, i) => {
+      const status = f.selected ? "Move to bin" : f.last ? "Keep · last copy" : "Keep";
+      const why = f.suggested ? `<strong>Suggested keeper · ${esc(page.why)}</strong>` : "";
+      return `<label><input type="checkbox" data-number="${i}"${f.selected ? " checked" : ""}${f.last ? " disabled" : ""}>` +
+        `<span>${i + 1} · ${status} · ${esc(page.size)} ${why}<bdi dir="ltr">${esc(f.path)}</bdi></span></label>`;
+    }).join("");
+    const end = page.offset + page.items.length;
+    const more = page.count > page.items.length ? `<nav>${button("back", "Earlier copies", !page.offset)}` +
+      `${page.offset + 1}–${end} of ${page.count}${button("more", "More copies", end >= page.count)}</nav>` : "";
+    box.innerHTML = `<nav><b>Set ${page.at + 1} of ${page.total} · ${page.count} identical files</b>` +
+      button("previous", "Previous", !page.at) + button("next", "Next set", page.at + 1 >= page.total) +
+      `</nav>Tick the copies to move. Leave at least one in each set.${rows}${more}` +
+      `<nav><b>${page.selected} selected · ${esc(page.amount)}</b><button type="button" class="btn yes" data-say="review selected files"${page.selected ? "" : " disabled"}>Review selected files</button></nav>`;
+    async function choose(action, n) {
+      box.querySelectorAll("button, input").forEach(el => { el.disabled = true; });
+      try {
+        const response = await post("/api/file-review", { key, do: action, n });
+        if (!(await response.json()).ok) unavailable();
+      } catch { unavailable(); }
+    }
+    box.onchange = ({ target }) => choose(target.checked ? "tick" : "untick", +target.dataset.number);
+    box.onclick = ({ target }) => { if (target.dataset.review) choose(target.dataset.review); };
+  } catch { unavailable(); }
 }
 
 // Only the local window requests pixels. Neither the event stream nor card history contains the document.

@@ -442,3 +442,12 @@ def test_named_airdrop_uses_which_file_but_still_waits(desk, tmp_path, monkeypat
     assert asked == ["my padel report"] and not desk.opened
     desk.say("yes")
     assert desk.opened == [file]
+
+
+def test_a_queued_yes_cannot_approve_a_mac_shortcut(desk):
+    from together import queued_answer
+
+    yes = queued_answer(desk.brain)
+    assert "Homework" in desk.say("run my Homework shortcut")
+    yes()
+    assert not desk.runs and not desk.brain.apple_apps.shortcuts.approvals()

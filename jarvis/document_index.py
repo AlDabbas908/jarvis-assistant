@@ -11,7 +11,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import files, vault_index
+from . import arabic_names, files, vault_index
 from .downloads_fs import protected
 from .making import sources
 from .secrets_out import without_secrets
@@ -124,10 +124,10 @@ class Documents(vault_index.Library):
         # The topic must occur in the passage itself. A matching filename alone proves nothing.
         words = vault_index.words_of(topic)
         if not words:
-            words = re.findall(r"[^\W_]+", topic.lower())
+            words = re.findall(r"[^\W_]+", arabic_names.spelling(topic).lower())
         if not words:
             return []
-        query = [f'body:"{w}"' for w in words] + [f'"{w}"' for w in vault_index.words_of(title)]
+        query = [f'{{body variants}}:"{arabic_names.key(w)}"' for w in words] + [f'"{arabic_names.key(w)}"' for w in vault_index.words_of(title)]
         found = []
         try:
             with closing(self._open()) as db:

@@ -368,7 +368,7 @@ class Week:
                 out["notes"] = n
         deeds = getattr(b, "deeds", None)
         if deeds:
-            all_of_it = [d for d in deeds.items if not d.undone]
+            all_of_it = [d for d in deeds.items if not d.undone and not getattr(d, "private", False)]
             whole = len(deeds.items) < MOST - 5 or deeds.items[0].when < start  # else the oldest were dropped to make room
             mine = [d for d in all_of_it if within(d.at)]
             if mine and whole and start > now - timedelta(days=14):

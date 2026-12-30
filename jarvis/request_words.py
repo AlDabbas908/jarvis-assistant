@@ -1,10 +1,20 @@
 """Reuse the cleaned forms of one spoken sentence while its local handlers run. Nothing survives the request."""
 import re
 from contextlib import contextmanager
-from functools import wraps
+from functools import lru_cache, wraps
 from threading import local
 
 _current = local()
+
+
+@lru_cache(maxsize=256)
+def pattern(source: str, flags=0) -> re.Pattern:
+    """Compile fixed grammars on first use. Only pass constants, never the user's words.
+
+    A turn now tries more expressions than re keeps between turns. Keep the large,
+    often repeated ones here so a simple question doesn't compile them all again.
+    """
+    return re.compile(source, flags)
 
 
 @contextmanager

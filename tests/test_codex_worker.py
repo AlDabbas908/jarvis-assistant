@@ -209,3 +209,16 @@ def test_a_picture_goes_along_and_the_plan_can_run_out(tmp_path, monkeypatch):
         assert "input_image" in stub.results()["mine"]
     finally:
         stub.close()
+
+
+@pytest.mark.parametrize("call_id", [None, "", []])
+def test_a_tool_use_without_a_valid_call_id_is_declined(call_id):
+    from jarvis.codex_worker import Alone
+
+    server = object.__new__(Alone)
+    calls, replies = [], []
+    server.alive, server.thread, server._one, server._seen = True, "local", threading.Lock(), set()
+    server.use = lambda *args: (calls.append(args) or "done", ())
+    server._send = replies.append
+    server._asked({"id": 1, "params": {"threadId": "local", "callId": call_id, "tool": "look", "arguments": {}}})
+    assert not calls and replies[0]["result"]["success"] is False

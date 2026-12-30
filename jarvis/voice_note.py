@@ -115,6 +115,8 @@ class MicrophoneNote:
 
     def check(self):
         b = self.brain
+        if getattr(getattr(b, "guest", None), "on", False):
+            raise ActionError("I can't record or play that in guest mode. Nothing was sent.")
         if self.bus.muted["mic"]:
             raise ActionError("Your microphone is muted. Nothing was sent.")
         if not self.mic.there:

@@ -14,6 +14,7 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from .actions.pc import ActionError
 from .conversation import unkept
 from .orders import MOST_USED, _ADDRESS, _NoMailbox, _host
@@ -308,8 +309,8 @@ class Spending:
             self._done(token, "I couldn't verify that mailbox through your ChatGPT mail plugin.")
         except ImportError:
             self._done(token, "I need XlsxWriter to make a spreadsheet on this computer.")
-        except Exception:
-            self._done(token, "I couldn't save that spreadsheet." if q.sheet else _FAILED)
+        except Exception as e:
+            self._done(token, file_io.message(e, "I couldn't save that spreadsheet.") if q.sheet else _FAILED)
 
     def _done(self, token, words):
         if token == self._token and self._private() and not self.orders._stop.is_set():

@@ -113,10 +113,12 @@ class PhoneButton:
             return allowed()
         lines = phone.turn(text, None, True, may, ahead=float("inf"), mark=mark)
         said, sound, rate, done = "", [], getattr(phone.speaker.inner, "sample_rate", 24000), False
+        private = False
         for raw in lines:
             e = json.loads(raw) if raw.strip() else {}
             done = bool(e.get("done"))
             if e.get("said", {}).get("who") in ("him", "fault"):
+                private |= bool(e["said"].get("private"))
                 said = e["said"]["text"]
             if "sound" in e:
                 sound.append(e["sound"])
@@ -140,7 +142,7 @@ class PhoneButton:
                 print(f"(phone: no voice for the button: {e})")
                 heard = []
         out = {"say": said or f"Done, {phone.user}."}
-        if heard:
+        if heard and not private:
             self._voices[mark] = as_wav(np.concatenate(heard), rate)
             out["voice"] = "yes"
         if done and (re.search(r"\?\s*$", said) or self.asks()):

@@ -16,13 +16,14 @@ import re
 import threading
 import time
 
+from . import arabic_names
 from .request_words import after_preface
 from .actions.pc import ActionError
 from .actions.runner import Action, normalize, plain
 from .aloud_text import no_emoji
 from .codex_backend import CodexError
 from .conversation import CUT, cut, fit, hidden, unkept, whole
-from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pick_person
+from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pick_person, same_contact
 from .own_chrome import ChromeError
 from .voice_messages import VoiceMessages, duration
 from .voice_requests import request as voice_request
@@ -70,7 +71,7 @@ def _wordy(m: dict) -> bool:
 # ---------- understanding ----------
 _WA = r"(?:what'?s ?app|what'?s up|whats ?up)"
 _MSG = rf"(?:(?:{_WA} )?(?:messages?|texts?|chats?)|{_WA}s?(?: (?:messages?|texts?|chats?))?)"
-_WHO = r"(?P<who>[\w][\w .'&-]{0,40}?)"
+_WHO = rf"(?P<who>[\w][\w{arabic_names.MARKS}() .'&-]{{0,40}}?)"
 _ME = r"(?: (?:to )?me| back| back to me)?"
 _ON = rf"(?: (?P<app>on {_WA}))?"
 _NEW = [re.compile(p, re.I) for p in (
@@ -366,7 +367,7 @@ class Chats:
 
     def _known(self, who: str) -> bool:
         """Someone he may well mean without saying WhatsApp. Teachers write email."""
-        return who[:1].isupper() and not re.match(r"(?:ms|mrs|mr|miss|sir|dr)\b", who, re.I) and bool(self.messages.contacts.find(who))
+        return (who[:1].isupper() or arabic_names.arabic(who)) and not re.match(r"(?:ms|mrs|mr|miss|sir|dr)\b", who, re.I) and bool(self.messages.contacts.find(who))
 
     def _reading(self) -> str:
         return self.about if time.time() - self.at < TALK and self.at > getattr(self.runner, "drafted_at", 0) else ""
@@ -476,12 +477,16 @@ class Chats:
     def _preview(r: dict, kind: str) -> bool:
         return kind == "last" and not r["mine"] and bool(r["last"]) and not r.get("long")
 
-    def _queries(self, who: str) -> list[str]:
+    def _queries(self, who: str, *, strict=False) -> list[str]:
         """What to search WhatsApp for."""
         known = self.messages.contacts.find(who)
+        if strict:  # granting access or replying automatically requires the actual contact name
+            known = [p for p in known if same_contact(p.name, who)]
         person = known[0] if len(known) == 1 and not self.messages.right.has("whatsapp", who) else None
         name = _spoken(person.name if person else who) or [who]
-        return [person.whatsapp] if person and person.whatsapp else [" ".join(name)] + ([name[0]] if len(name) > 1 else [])
+        if person and person.whatsapp:
+            return [person.whatsapp]
+        return [" ".join(name)] + ([name[0]] if len(name) > 1 and not (strict and arabic_names.arabic(who)) else [])
 
     def find(self, who: str, kind: str = "") -> tuple[list[dict], list[dict] | None]:
         """The chats `who` may mean, and if it is just one with nothing new in it, its messages."""
@@ -503,6 +508,8 @@ class Chats:
                 return found[0]
             return None
         # `enough` is asked once the chat is open, when it is known whose it is.
+        # Search alternate spellings of the whole name before a first-name fallback.
+        queries = arabic_names.searches(queries[0]) + queries[1:]
         _, found, messages = self.whatsapp.look(queries, named, opens, self._enough(kind))
         return those(found), messages
 

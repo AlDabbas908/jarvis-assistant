@@ -28,6 +28,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import failures
+from . import file_io
 from .request_words import after_preface
 from . import call_notes, downloads_fs
 from .background import Background
@@ -394,7 +396,11 @@ class Lessons(Background):
         self.hear = hear
         mic.add_tap(self._tap)
 
+    private = staticmethod(lambda: False)
+
     def _tap(self, frame):
+        if self.private():
+            return
         listener = self._listener or getattr(self.guest, "listener", None)  # on the audio thread: only pass it on
         if listener and not (self.in_call and self.muted_mic()):
             listener.tap(frame)
@@ -940,11 +946,14 @@ class Lessons(Background):
                 return  # thrown away, or a late result after the transcript closed
             try:
                 self.words.mkdir(parents=True, exist_ok=True)
-                with self._words_file(job).open("a", encoding="utf-8") as f:
-                    stamp = f"{int(at) // 60:02}:{int(at) % 60:02}"
-                    if job.get("call"):
-                        stamp += f".{int(at * 1000) % 1000:03}"
-                    f.write(f"[{stamp}] {_one_line(text)}\n")
+                path = self._words_file(job)
+                stamp = f"{int(at) // 60:02}:{int(at) % 60:02}"
+                if job.get("call"):
+                    stamp += f".{int(at * 1000) % 1000:03}"
+                with file_io.writing(path, replace=True) as f:
+                    if path.exists():
+                        f.write(path.read_bytes())
+                    f.write(f"[{stamp}] {_one_line(text)}\n".encode("utf-8"))
             except OSError as e:
                 print(f"[lesson] couldn't write down what was said: {e}")
 
@@ -1008,9 +1017,9 @@ class Lessons(Background):
             job["title"] = _one_line(got.get("title"))[:80] or "Lesson"
             job["homework"] = [_one_line(h) for h in got.get("homework") or [] if _one_line(h)][:10]
             job["file"] = str(self._write(job, page(job, got)))  # an OSError leaves the words, to try again
+            self._delete_words(job)  # a completed job must not still expose a temporary transcript
             job.update(state="done", ended=self.now().isoformat(timespec="seconds"))
             self._save()
-        self._delete_words(job)
         self.did("wrote up your lesson" if job.get("phone") else f"wrote up your {job['subject'] + ' ' if job['subject'] else ''}lesson on {job['title']}", [job["file"]])
 
     def _write_call(self, job, said):
@@ -1035,9 +1044,9 @@ class Lessons(Background):
             path = self._write(job, notes)
             job["file"] = str(path)
             job["page_stamp"] = list(downloads_fs.stamp(path))
+            self._delete_words(job)
             job.update(state="done", ended=self.now().isoformat(timespec="seconds"), dates=events)
             self._save()
-            self._delete_words(job)
         self.did("wrote your call notes", [job["file"]])
 
     def _prompt(self, job: dict, said: str) -> str:
@@ -1071,8 +1080,7 @@ What was heard is between the <lesson> tags, with the minutes and seconds at the
             downloads_fs.directory(folder)
         while True:
             try:
-                with path.open("x", encoding="utf-8") as out:
-                    out.write(text)
+                file_io.write(path, text)
                 return path
             except FileExistsError:
                 path, n = folder / f"{name} {n}.md", n + 1
@@ -1082,13 +1090,19 @@ What was heard is between the <lesson> tags, with the minutes and seconds at the
         with self._lock:
             if job not in self.jobs or self._closing:
                 return
-            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=getattr(e, "kind", "") or "other")
+            why = file_io.reason(e) or failures.kind(e)
+            if why == "little":
+                # Finish discarding the temporary transcript before reporting completion.
+                self._delete_words(job)
+            job.update(state="failed", ended=self.now().isoformat(timespec="seconds"), why=why)
             self._save()
-        if job["why"] == "little":
-            self._delete_words(job)
 
     # ---------- speaking up ----------
     def _tell(self, job: dict) -> str:
+        if job["state"] == "failed" and job.get("why") in file_io.MESSAGES:
+            job["told"] = True
+            self._save()
+            return file_io.MESSAGES[job["why"]]
         if job.get("call"):
             job["told"] = True
             saved = job.pop("dates", [])
@@ -1116,7 +1130,7 @@ What was heard is between the <lesson> tags, with the minutes and seconds at the
                 return f"I stopped writing up your {lesson}, {self.user}. Say try the lesson notes again."
             if job.get("why") == "little":
                 return f"I hardly heard anything of your {lesson}, {self.user}, so there's nothing to write up."
-            why = {"limit": "the plan's limit was reached", "login": "I've been signed out", "timeout": "it took too long"}.get(job.get("why"), "something went wrong on the way")
+            why = {"limit": "the plan's limit was reached", "login": "I've been signed out", "timeout": "it took too long"}.get(job.get("why"), failures.reason(job.get("why")))
             return f"I couldn't write up your {lesson}, {self.user}: {why}. I've kept the words. Say try the lesson notes again."
         self.card = self._as_card(job)
         n = len(job.get("homework") or [])

@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import file_io
 from . import version_fs as fs
 from .files import BACKUP_FOLDER
 
@@ -47,7 +48,7 @@ class Full(Trouble):
 
 def _long(path: Path) -> str:
     """Windows stops at 260 characters otherwise, and a copy lies deeper than what it is of."""
-    return "\\\\?\\" + str(path) if sys.platform == "win32" and len(str(path)) > 230 else str(path)
+    return "\\\\?\\" + str(path) if sys.platform == "win32" and len(str(path)) > 230 and not str(path).startswith("\\\\?\\") else str(path)
 
 
 def _hash(path: Path, check=lambda: None) -> str:
@@ -102,10 +103,10 @@ class Shelf:
                 shelf.id = uuid.uuid4().hex
                 try:
                     shelf._make(shelf.folder)
-                    (shelf.folder / "Read me.txt").write_text(_READ_ME, encoding="utf-8")
+                    file_io.write(shelf.folder / "Read me.txt", _READ_ME)
                     shelf.write({}, computer, home)
                 except OSError as e:
-                    raise Trouble("I can't write there. It may be full or read-only.") from e
+                    raise Trouble(file_io.message(e)) from e
                 return shelf, {}
             kept = shelf.read()
             if kept and kept["home"] == str(home) and kept["computer"] == computer:
@@ -221,10 +222,10 @@ class Shelf:
                 aside = self._aside(dest, rel, record, now)
                 older.append(aside)
             try:
-                os.replace(_long(part), _long(dest))
+                file_io.publish(_long(part), _long(dest))
             except OSError:
                 if aside:
-                    os.replace(_long(self.older / aside["rel"]), _long(dest))
+                    file_io.claim(Path(_long(self.older / aside["rel"])), Path(_long(dest)))
                 raise
         except OSError as e:
             if e.errno == errno.ENOSPC or getattr(e, "winerror", 0) in (39, 112):
@@ -258,7 +259,7 @@ class Shelf:
         self._make((self.older / to).parent)
         # What the record says it was, so one that went bad since is noticed when it is wanted.
         fingerprint = record["hash"] if record and record["size"] == st.st_size else _hash(dest)
-        os.replace(_long(dest), _long(self.older / to))
+        file_io.claim(Path(_long(dest)), Path(_long(self.older / to)))
         return {"rel": to, "size": st.st_size, "hash": fingerprint, "at": at}
 
     def sound(self, record: dict, check=lambda: None) -> bool:
@@ -290,29 +291,23 @@ class Shelf:
             raise Trouble("I have no copy of it from that far back.")
         for copy, path in choices:
             to = _free(target, copy)
-            made = False
             try:
-                with open(_long(path), "rb") as src, open(_long(to), "xb") as out:
-                    made, h = True, hashlib.sha256()
+                opened = open(_long(path), "rb")
+            except FileNotFoundError:
+                continue  # try the next older copy
+            with opened as src, file_io.temporary(Path(_long(to))) as part:
+                h = hashlib.sha256()
+                with part.open("wb") as out:
                     while block := src.read(fs.CHUNK):
                         check()
                         h.update(block)
                         out.write(block)
-                    out.flush()
-                    os.fsync(out.fileno())
-                if h.hexdigest() == copy["hash"] == _hash(to, check):
-                    if copy is record:
-                        os.utime(_long(to), ns=(record["mtime"], record["mtime"]))
-                    return to, copy
-            except FileNotFoundError:
-                if made:
-                    raise
-                continue  # that copy has been taken away: an older one may be there
-            except BaseException:
-                if made:
-                    os.unlink(_long(to))
-                raise
-            os.unlink(_long(to))  # damaged
+                if h.hexdigest() != copy["hash"] or _hash(part, check) != copy["hash"]:
+                    continue
+                if copy is record:
+                    os.utime(part, ns=(record["mtime"], record["mtime"]))
+                file_io.publish(part, _long(to))
+                return to, copy
         raise Trouble("The copies I have of it are damaged or gone, so I've put nothing back.")
 
 

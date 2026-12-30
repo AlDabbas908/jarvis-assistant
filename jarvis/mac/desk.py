@@ -90,16 +90,20 @@ class MacDesk:
     def _paste(self, items: list[dict], wait: float = PASTE_WAIT, window=None, *, check=None):
         native.ax()
         before = native.clip_save(MAX_SAVED)
+        written = None
         try:
-            native.clip_write([{**item, native.PASSING: b""} for item in items])
+            written = native.clip_write([{**item, native.PASSING: b""} for item in items])
             if window is not None and self.front() != window:
                 raise ActionError("The window changed before I could paste.")
             if check:
                 check()  # verify the field and the clipboard at the last possible moment
+            if written is not None and self.count() != written:
+                raise ActionError("The clipboard changed before I could paste.")
             self.pc.press("cmd+v")
             time.sleep(wait)
         finally:
-            self._restore(before)
+            if written is None or self.count() == written:
+                self._restore(before)
 
     def undo(self):
         self.pc.press("cmd+z")
