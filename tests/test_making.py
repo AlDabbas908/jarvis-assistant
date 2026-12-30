@@ -675,3 +675,9 @@ def test_stop_is_at_once_even_in_the_middle_of_a_question(tmp_path):
 
 def test_labels_under_each_other_stay_so():
     assert document.parse("**Date:** today\n**Present:** Dana, Sam\n\nSome words\nthat go on")[0]["text"] == "**Date:** today\n**Present:** Dana, Sam"
+
+
+def test_a_pages_code_is_no_part_of_the_words():
+    """30 December 2026: a style sheet stood under the recommendation in a real document."""
+    said = document.parse("Baseline is best.\n\n<style>\n@page { size: A4; }\n\ntd { padding: 7pt; }\n</style>\n\n<div align=\"center\">H<sub>2</sub>O</div>\n<!-- a note -->\n\n| Club | Price |\n|---|---|\n| Baseline<br>Khalda | 15.00\\* |\n\n5 < 7 and x<y>z, `<div>` stays\n\n```\n<style>a</style>\n```")
+    assert [b.get("text") or b.get("rows") for b in said] == ["Baseline is best.", "H2O", [["Baseline Khalda", "15.00*"]], "5 < 7 and x<y>z, `<div>` stays", "<style>a</style>"]

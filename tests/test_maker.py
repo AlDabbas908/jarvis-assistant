@@ -271,3 +271,22 @@ def test_yesterdays_is_not_it(tmp_path):
     clock[0] += timedelta(days=1)
     it._mine = False
     assert it.handle("make it shorter") is None and it.handle("open it") is None
+
+
+def test_the_pages_of_a_document_are_counted_by_word_where_it_is(tmp_path):
+    import shutil
+
+    import pypdfium2 as pdfium
+
+    from jarvis.maker import pages
+
+    doc, two = tmp_path / "clubs.docx", tmp_path / "two.pdf"
+    doc.write_text("x")
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(595, 842), pdf.new_page(595, 842)
+    pdf.save(two)
+    assert pages(two) == 2
+    assert pages(doc, lambda path, to: shutil.copy(two, to) and "") == 2
+    assert pages(doc, lambda path, to: "I need Word") == 0 == pages(tmp_path / "sums.xlsx")
+    two.write_text("no pdf")
+    assert pages(two) == 0

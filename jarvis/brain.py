@@ -528,8 +528,10 @@ class Brain:
         if self.errands:
             actions.errands, self.errands.brain, self.errands.unplugged = self.errands, self, on_battery
             if self.skills:
+                from .skill_on_chatgpt import OnChatGPT
                 from .skill_post import SkillPost
 
+                self.skills.other = OnChatGPT(self.errands, self.errands.home)
                 self.skills.post = SkillPost(self.errands.post)  # what a skill has to send on WhatsApp goes the same way
             self.errands.about_user = self._what_i_know
             self.errands.files_named = self._files_named
@@ -5561,7 +5563,8 @@ class Brain:
         from .files import usual_folders
 
         vaults = (self.cfg.raw.get("vaults") or {}).get("folders") or []
-        return [p for p in (*usual_folders(), *(Path(str(v)).expanduser() for v in vaults if isinstance(v, str))) if p.is_dir()]
+        more = (self.cfg.raw.get("files") or {}).get("folders") or []  # "more places to look", their own setting
+        return [p for p in (*usual_folders(), *(Path(str(v)).expanduser() for v in (*vaults, *more) if isinstance(v, str))) if p.is_dir()]
 
     def _errand_job(self, text: str):
         """The action for "research padel rackets in the cloud" (cloud.py) or "write me an economics IA and grade it" (ia_thread.py), or None."""

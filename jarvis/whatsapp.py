@@ -12,12 +12,14 @@ on it early. It is left at the list with no chat open (`_leave`), or what came i
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sys
 import threading
 import time
+from collections import deque
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -32,6 +34,7 @@ LOAD_SECONDS = 75   # the first time after linking, it fetches the chats
 GONE_SECONDS = 25   # for the message to leave the PC
 LAST_FEW = 5        # for just the latest message, in either direction
 READ_SECONDS = 25   # for going back through a chat
+DRAFT_DAYS = 14     # for his own words left in a box to be known again
 UNFOLD = 6          # looks at a long message that shows no more of itself, before it is taken as it is
 FILE_SECONDS = 20   # for WhatsApp to show a file before it is sent
 FILE_GONE_SECONDS = 150  # and for that to be uploaded
@@ -52,7 +55,30 @@ _STATUS = r"""
   };
   const words = e => { const c = e.cloneNode(true); c.querySelectorAll('img[alt]').forEach(i => i.replaceWith(i.alt)); return c.textContent; };
 """
-STATE = "(() => {" + _STATUS + r"""
+# The chat a message is in, like 1234@lid: from its id (true_1234@lid_3EB0...), or, where the page only has the end of that, from the message
+# WhatsApp's page keeps on its bubble: on the real page (2026-12-30) data-id is only the end, and eight parents up is a msg with id.id and id.remote. "" if neither says so, and then nothing pinned to one chat goes.
+_PEER = r"""
+  // The message behind a bubble, as the page keeps it, or null.
+  const kept = e => {
+    const id = e.dataset.id;
+    let f = e[Object.keys(e).find(k => k.startsWith('__reactFiber'))];
+    for (let i = 0; f && i < 25; i++, f = f.return) {
+      const p = f.memoizedProps || {};
+      for (const m of [p.msg, p.message, p.data && p.data.msg])
+        if (m && m.id && m.id.remote && (m.id.id === id || m.id._serialized === id)) return m;
+    }
+    return null;
+  };
+  const peer = e => {
+    const id = e.dataset.id, said = id.match(/^(?:true|false)_([^_]+)_/);
+    if (said) return said[1];
+    const m = kept(e), of = m && m.id.remote;
+    if (!of) return '';
+    const whole = typeof of === 'string' ? of : of._serialized || (of.user && of.server ? `${of.user}@${of.server}` : String(of));
+    return /^[\w.:-]+@[a-z.]+$/.test(whole) ? whole : '';
+  };
+"""
+STATE = "(() => {" + _STATUS + _PEER + r"""
   const flat = s => (s || '').replace(/[\s\u200b\ufeff]+/g, '');
   const box = document.querySelector('#main footer [contenteditable="true"]') || document.querySelector('footer [contenteditable="true"]');
   const dialog = [...document.querySelectorAll('[role=dialog], [data-animate-modal-popup]')].map(e => e.innerText).join(' ');
@@ -61,7 +87,7 @@ STATE = "(() => {" + _STATUS + r"""
               || /log in with phone number|scan to log in|scan the qr code/i.test(document.body.innerText.slice(0, 1500))),
     nobody: /(phone number|number).{0,60}(invalid|isn.t on whatsapp|not on whatsapp)/i.test(dialog),
     box: box ? box.innerText : null, flat: box ? flat(box.innerText) : '', focused: !!box && box.contains(document.activeElement),
-    messages: [...document.querySelectorAll('#main [data-id]')].slice(-40).map(e => ({id: e.dataset.id, text: flat(words(e)), status: status(e)})),
+    messages: [...document.querySelectorAll('#main [data-id]')].slice(-40).map(e => ({id: e.dataset.id, chat: peer(e), text: flat(words(e)), status: status(e)})),
   };
 })()"""
 FOCUS = r"""(() => { const b = document.querySelector('#main footer [contenteditable="true"]') || document.querySelector('footer [contenteditable="true"]');
@@ -86,6 +112,7 @@ _LEFT = r"""
   const chat = row => { let f = row[Object.keys(row).find(k => k.startsWith('__reactFiber'))];
     for (let i = 0; f && i < 12; i++, f = f.return) { const m = String(f.key || '').match(/[\w.:-]+@(?:g\.us|c\.us|lid|newsletter|broadcast)\b/); if (m) return m[0]; } return ''; };
   const isGroup = row => /@g\.us$/.test(chat(row)) || !!row.querySelector('[data-icon*="group" i]') || [...row.querySelectorAll('svg title')].some(i => /group/i.test(i.textContent));
+  const SURE = 560;  // letters: the longest seen whole there (2026-12-30). It isn't known whether the list has all of a longer one
   // What the list shows of a chat: "Name, 5:44 PM", then its last message, whole in the title, and how many are new.
   const about = ({row, name, id}) => {
     const clean = s => s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
@@ -101,7 +128,7 @@ _LEFT = r"""
     const other = !titled[1] && badge && end !== cells[0] ? end.cloneNode(true) : null;  // new, with no title of its own, such as a file
     if (other) other.querySelectorAll('[aria-label], svg').forEach(e => e.remove());
     const preview = last ? clean(last.title) : other ? clean(text(other)) : '', note = voice(row, preview);
-    return {name, id, group: isGroup(row), at, last: note.voice ? 'a voice message' : preview, ...note, who: said ? said[1].trim() : '',
+    return {name, id, group: isGroup(row), at, last: note.voice ? 'a voice message' : preview, ...(preview.length > SURE ? {long: true} : {}), ...note, who: said ? said[1].trim() : '',
       unread: badge ? +(badge[1] || 1) : digits ? +digits[1] : 0, mine: !!status(row), muted: marks.some(s => /^muted/i.test(s)) || icons(row).includes('ic-notifications-off')};
   };
   const rows = (groups = false) => {
@@ -161,7 +188,22 @@ OPEN = "(title => {" + _LEFT + r"""
           group: !!document.querySelector('#main [data-id*="@g.us"], #main header [data-icon*="group" i]') || /group info/i.test(head ? head.innerText : '')}; })"""
 # The messages of the open chat. The page keeps only what is near the screen filled in, so the rest come as null
 # (see _messages). label: who wrote it, which only the first of a run says.
-_CHAT = "((limit) => {" + _STATUS + VOICE + r"""
+_CHAT = "((limit) => {" + _STATUS + VOICE + _PEER + r"""
+  // All of a folded one, without unfolding it: what the page keeps of it, if that begins as the bubble does. "" if not, and then "Read more" is pressed.
+  // Somebody named in it is only a number there, so such a one is unfolded too.
+  const letters = s => (s || '').replace(/[^\p{L}\p{N}]+/gu, '');
+  const LINE = /^\s*(?:\d{1,3}[.)]|[-*\u2022])\s+/gm;  // of a list: the page draws one without its numbers, and with its lines run together
+  const unmarked = s => s.replace(/(^|[\s("'])([*_~])(\S(?:[^\n]*?\S)?)\2(?=$|[\s.,;:!?)"'])/gm, '$1$3').trim();
+  const all = (m, shown) => {
+    const msg = kept(m), body = msg && [msg.caption, msg.body].find(s => typeof s === 'string' && [s, s.replace(LINE, '')].some(s => letters(s).startsWith(letters(shown).slice(0, 200))));
+    return body && letters(shown).length >= 40 && letters(body).length >= letters(shown).length && !/@\d{6,}/.test(body) ? unmarked(body) : '';
+  };
+  // A list that isn't folded, as it was written, if that and nothing else is what the bubble shows.
+  const listed = (m, shown) => {
+    const msg = kept(m), digits = s => (s.match(/\p{N}/gu) || []).join(''), bare = s => letters(s).replace(/\p{N}/gu, '');
+    const body = msg && [msg.caption, msg.body].find(s => typeof s === 'string' && s.match(LINE) && bare(s) === bare(shown) && [digits(s), digits(s.replace(LINE, ''))].includes(digits(shown)));
+    return body && !/@\d{6,}/.test(body) ? unmarked(body) : shown;
+  };
   const parts = new Intl.DateTimeFormat(navigator.language).formatToParts(new Date(2020, 10, 22));
   const day_first = parts.find(p => p.type === 'day' || p.type === 'month').type === 'day';
   const KINDS = [[/document/, 'a document'], [/video|gif/, 'a video'], [/sticker/, 'a sticker'], [/image|media|album/, 'a photo'],
@@ -169,7 +211,6 @@ _CHAT = "((limit) => {" + _STATUS + VOICE + r"""
   return [...document.querySelectorAll('#main [data-id]')].filter(m => !quoted(m)).slice(-limit).map(m => {
     if (!m.innerText.trim() && !m.querySelector('[data-testid], [data-icon], svg, audio')) return [m.dataset.id, null];
     const more = m.querySelector('.read-more-button') || [...m.querySelectorAll('[role="button"], button')].find(e => /^read more$/i.test(e.textContent.trim()));
-    if (more) more.click();  // more of a long one, there the next time this is asked: a very long one takes a few
     const label = [...m.querySelectorAll('[aria-label]')].filter(e => !quoted(e)).map(e => e.getAttribute('aria-label').trim()).find(s => /^[^:]{1,60}:$/.test(s));
     const pre = ownParts(m, '[data-pre-plain-text]')[0], sent = pre && pre.dataset.prePlainText.match(/^\[(.+?)\]\s*(.+?):\s*$/);
     const body = [...m.querySelectorAll('.selectable-text.copyable-text, [data-testid~="selectable-text"]')].filter(e => !quoted(e))
@@ -179,6 +220,10 @@ _CHAT = "((limit) => {" + _STATUS + VOICE + r"""
     const note = voice(m);
     const file = {};  // whatsapp_files.py takes these
     let kind = note.voice ? 'a voice message' : (KINDS.find(k => k[0].test(ids)) || [])[1] || '', said = body.map(words).join(' ').trim();
+    if (!more && said) said = listed(m, said);
+    const full = more ? all(m, said) : '';
+    if (full) said = full;
+    else if (more) more.click();  // more of a long one, there the next time this is asked: a very long one takes a few
     if (kind === 'a document') {  // its name comes after a letter for its icon
       const parts = ((m.querySelector('[data-testid="document-thumb-details"]') || {}).innerText || '').split('\n').map(s => s.trim());
       file.file = parts.find(s => /\.\w{2,5}$/.test(s)) || parts.find(s => s.length > 2) || 'document';
@@ -186,7 +231,7 @@ _CHAT = "((limit) => {" + _STATUS + VOICE + r"""
     }
     if (kind === 'a photo') file.photo = true;
     if (!said && !kind) said = m.innerText.split('\n').map(s => s.trim()).filter(s => s && !clock.test(s)).join(' ').slice(0, 200);  // "Missed voice call"
-    return [m.dataset.id, {label: label ? label.slice(0, -1).replace(/^~\s?/, '') : sent && !own ? sent[2] : '', own, long: !!more, ...note, ...file,
+    return [m.dataset.id, {label: label ? label.slice(0, -1).replace(/^~\s?/, '') : sent && !own ? sent[2] : '', own, long: !!more && !full, ...note, ...file,
       outgoing: m.dataset.id.startsWith('true_') || !!m.closest('.message-out') || !!m.querySelector('.message-out'),
       incoming: m.dataset.id.startsWith('false_') || !!m.closest('.message-in') || !!m.querySelector('.message-in'),
       day_first, at: sent ? sent[1] : (m.innerText.split('\n').map(s => s.trim()).filter(s => clock.test(s)).pop() || ''),
@@ -261,10 +306,18 @@ def _no_bullets(s: str) -> str:
     return _plain(s).replace("\u2022", "")
 
 
+def _bare(s: str) -> str:
+    return _flat("\n".join(_ANY_MARKS.sub("", line) for line in s.splitlines()))
+
+
+def _print_of(name: str, text: str) -> str:
+    """A fingerprint of a message to somebody, the same however WhatsApp draws its lists."""
+    return hashlib.sha256(f"{name}\0{_bare(text)}".encode()).hexdigest()
+
+
 def _his(box: str, text: str) -> bool:
     """Whether all there is in the box comes from that text: as far as it got, whatever marks WhatsApp put in front of its lines, or in there twice."""
-    bare = lambda s: _flat("\n".join(_ANY_MARKS.sub("", line) for line in s.splitlines()))
-    box, text = bare(box), bare(text)
+    box, text = _bare(box), _bare(text)
     return bool(text) and (text + text).startswith(box)
 
 
@@ -283,6 +336,16 @@ def _in_box(box: str, text: str) -> bool:
 def _plain(s: str) -> str:
     """Without the marks the chat shows another way, as *bold*."""
     return "".join(c for c in _flat(s) if c not in "*_~`\ufe0f")
+
+
+def _peers(messages) -> set[str]:
+    """Whose chat these messages of STATE are in."""
+    return {c for m in messages if (c := m.get("chat") or (m["id"].split("_")[1] if m["id"].startswith(("true_", "false_")) else ""))}
+
+
+def _only(messages, direct: str) -> bool:
+    """Whether they are all in that one chat. The list's rows have "chat-" in front of its id, and the messages haven't."""
+    return _peers(messages) == {direct.removeprefix("chat-")}
 
 
 def last_few(ids) -> bool:
@@ -309,10 +372,13 @@ class ChatName(str):
 
 class WhatsApp:
     def __init__(self, chrome, site: str = SITE, sleep=time.sleep, load_seconds: float = LOAD_SECONDS, gone_seconds: float = GONE_SECONDS,
-                 arrive_seconds: float = ARRIVE_SECONDS):
+                 arrive_seconds: float = ARRIVE_SECONDS, drafts: Path | None = None):
+        """drafts: where a fingerprint of what he types is kept until it has gone, so that he knows his own words again if they were left in a box."""
+        self.drafts = drafts
         self.chrome, self.site, self.sleep = chrome, site, sleep
         self.load_seconds, self.gone_seconds, self.arrive_seconds = load_seconds, gone_seconds, arrive_seconds
         self._throw_away = "", "", 0.0     # what the user let him clear out of a chat's box, and when
+        self.wrote: deque[str] = deque(maxlen=20)  # what was sent for the user lately, to tell it from what they typed themselves (hands_free.py). In memory only
         self._readying = threading.Lock()  # held while get_ready starts on the page
 
     def link(self):
@@ -492,6 +558,27 @@ class WhatsApp:
             take()  # the end of the chat came first
             return [(m, got[m["id"]]) for m in wanted]
 
+    def take(self, chat: dict, ids: list[str], folder) -> dict[str, Path | None]:
+        """Save the files of just these messages of one chat, found by its id, in `folder`: where each is now, or None if it couldn't be had."""
+        from . import whatsapp_files
+
+        with self._list_page() as page:
+            self._search(page, chat["name"])
+            now = [r for r in page.eval(LIST) if r["id"] == chat["id"] and r["name"] == chat["name"]]
+            if not chat["id"] or len(now) != 1 or now[0]["group"]:
+                raise NotThere("That chat isn't as it was, so I took nothing.")
+            got = {}
+
+            def collect(messages):
+                for m in messages:
+                    if m["id"] in ids and m["id"] not in got and (m.get("file") or m.get("photo")):
+                        page.eval(f"{SHOW}({json.dumps(m['id'])})")
+                        self.sleep(0.3)
+                        got[m["id"]] = whatsapp_files.fetch(page, m, folder)
+                return len(got) == len(set(ids))
+            self._messages(page, chat, None, collect)
+            return {i: got.get(i) for i in ids}
+
     def _messages(self, page, chat: dict, enough, collect=None) -> list[dict]:
         self._open(page, chat["name"], chat["id"], chat["group"], reading=True)
         with _timed("read"):
@@ -645,15 +732,67 @@ class WhatsApp:
             mine = not now["flat"]  # the box was empty, so what is in it from here on is his own
             try:
                 if mine:
+                    self._writing(name, text)
                     self._type(page, text)
                 before = self._ready(page, text)
                 if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                     raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
-                return self._enter(page, text, before, direct=direct, name=name, still=still)
-            except Exception:  # nothing was sent: _enter raises none once it has pressed Enter
-                if mine:
-                    self._take_back(page, name, text)
+                self.wrote.append(text)
+                got = self._enter(page, text, before, direct=direct, name=name, still=still)
+                if not got and self._unsent(page, name, text):
+                    raise ChromeError("WhatsApp didn't take the message, so nothing was sent.")
+            except Exception:  # nothing was sent: _enter raises none once it has pressed Enter, and _unsent none at all
+                if mine and self._take_back(page, name, text):
+                    self._writing(name, text, gone=True)
                 raise
+            if got or self._is_empty(page, name):
+                self._writing(name, text, gone=True)
+            return got
+
+    def _is_empty(self, page, name: str) -> bool:
+        """Whether nothing is left in that chat's box."""
+        try:
+            return page.eval(f"{OPEN}({json.dumps(name)})")["right"] and not page.eval(STATE)["flat"]
+        except Exception as e:  # it has gone all the same
+            print(f"[whatsapp] {e.__class__.__name__}")
+            return False
+
+    def _unsent(self, page, name: str, text: str) -> bool:
+        """Whether a message that was nowhere in the chat after Enter is still in its box, whole: then it surely hasn't gone."""
+        try:
+            now, head = page.eval(STATE), page.eval(f"{OPEN}({json.dumps(name)})")
+            return bool(now["flat"]) and head["right"] and not head["group"] and _in_box(now["box"] or "", text)
+        except Exception as e:  # it may have gone
+            print(f"[whatsapp] {e.__class__.__name__}")
+            return False
+
+    def _drafts(self) -> dict[str, float]:
+        try:
+            kept = json.loads(self.drafts.read_text(encoding="utf-8")) if self.drafts else {}
+            return {k: at for k, at in kept.items() if isinstance(at, (int, float)) and time.time() - at < DRAFT_DAYS * 86400}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def _writing(self, name: str, text: str, gone: bool = False):
+        """Before he types it, and once it is out of the box again. If it can't be written down, he only won't know those words again."""
+        if not self.drafts:
+            return
+        try:
+            left = {k: at for k, at in self._drafts().items() if k != _print_of(name, text)} | ({} if gone else {_print_of(name, text): time.time()})
+            new = self.drafts.with_suffix(".new")
+            new.parent.mkdir(parents=True, exist_ok=True)
+            new.write_text(json.dumps(dict(list(left.items())[-20:])), encoding="utf-8")
+            new.replace(self.drafts)
+        except OSError as e:
+            print(f"[whatsapp] {e.__class__.__name__}")
+
+    def _own_leftover(self, page, name: str, box: str) -> bool:
+        """Whether the box held just what he had written for that very person before, whole, and is empty now."""
+        if _print_of(name, box) not in self._drafts() or not self._take_back(page, name, box):
+            return False
+        print("[whatsapp] Cleared what I had left in the box myself.")
+        self._writing(name, box, gone=True)
+        return True
 
     def may_clear(self, left: HalfWritten | None):
         """The user has agreed that these very words in that chat's box are thrown away, the next time something is sent there. None: no longer."""
@@ -664,7 +803,8 @@ class WhatsApp:
         now = page.eval(STATE)
         if now["flat"] and (not text or not _in_box(now["box"], text)):
             (who, words, at), self._throw_away = self._throw_away, ("", "", 0.0)
-            if (who, words) != (name, now["box"]) or time.monotonic() - at > 120 or not self._take_back(page, name, words):
+            agreed = (who, words) == (name, now["box"]) and time.monotonic() - at <= 120 and self._take_back(page, name, words)
+            if not agreed and not self._own_leftover(page, name, now["box"]):
                 raise HalfWritten(name, now["box"])
             now = page.eval(STATE)
         return now
@@ -700,17 +840,17 @@ class WhatsApp:
             before = self._ready(page, "")
             return self._drop_in(page, file, before, self._number_chat(page, phone), recording=recording, phone=phone)
 
-    def send_file_to(self, name: str, file, still=None, *, recording: float = 0) -> str:
-        """The same, to someone `find` found, by exactly the name WhatsApp shows."""
+    def send_file_to(self, name: str, file, still=None, *, recording: float = 0, direct: str = "") -> str:
+        """The same, to someone `find` found, by exactly the name WhatsApp shows. direct: pin it to that one chat, as in `send_to`."""
         with self._list_page() as page:
             self._search(page, name)
             with _timed("open"):
-                self._select(page, name, still)
+                self._select(page, name, still, direct)
                 self._opened(page, name, again=lambda: self._select(page, name, still))
             before = self._box_free(page, name)
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
-            return self._drop_in(page, file, before, name, recording=recording)
+            return self._drop_in(page, file, before, name, recording=recording, direct=direct, still=still)
 
     @staticmethod
     def _number_chat(page, phone):
@@ -730,7 +870,18 @@ class WhatsApp:
             if not now["right"] or now["group"]:
                 raise ChromeError("The WhatsApp chat changed, so nothing was sent.")
 
-    def _drop_in(self, page, file, before: dict, name: str = "", *, recording=0, phone="") -> str:
+    @staticmethod
+    def _pinned(page, name, direct, still=None):
+        """Right before something goes to one very chat: that it is that one which is open, by the messages in it, and that it is still to go."""
+        if still:
+            rows = [r for r in page.eval(LIST) if r["id"] == direct and not r["group"] and r["name"] == name]
+            if len(rows) != 1 or not still(rows[0]):
+                raise NotThere("The conversation changed. Nothing was sent.")
+        head = page.eval(f"{OPEN}({json.dumps(name)})")
+        if not head["exact"] or head["group"] or not _only(page.eval(STATE)["messages"], direct):
+            raise NotThere("The chat changed. Nothing was sent.")
+
+    def _drop_in(self, page, file, before: dict, name: str = "", *, recording=0, phone="", direct="", still=None) -> str:
         """Choose the file for the open chat, or drop it there where that can't be done, wait for WhatsApp to show it, and press its send button."""
         def audio(button=None):
             return outgoing(page, _STATUS, self.site, phone, name, Path(file).name, recording, button)
@@ -761,6 +912,8 @@ class WhatsApp:
                 raise ChromeError("I couldn't verify the recording and recipient.")
         os.fspath(file)  # chat_files checks the original again after WhatsApp built the preview
         self._same_chat(page, name)
+        if direct:
+            self._pinned(page, name, direct, still)
         for kind in ("mousePressed", "mouseReleased"):
             page.call("Input.dispatchMouseEvent", type=kind, x=send["x"], y=send["y"], button="left", clickCount=1)
         if recording:
@@ -980,8 +1133,7 @@ class WhatsApp:
                 if len(rows) != 1 or not still(rows[0]):
                     raise NotThere("The conversation changed. Nothing was sent.")
             head = page.eval(f"{OPEN}({json.dumps(name)})")
-            peers = {m["id"].split("_")[1] for m in before["messages"] if m["id"].startswith(("true_", "false_"))}
-            if not head["exact"] or head["group"] or peers != {direct}:  # the words were looked at above
+            if not head["exact"] or head["group"] or not _only(before["messages"], direct) or not before["focused"]:  # the words were looked at above
                 raise NotThere("The chat or the words changed. Nothing was sent.")
         else:
             self._same_chat(page, name)
@@ -1024,7 +1176,7 @@ class WhatsApp:
             # Below the ones that were there, as older ones may be added above. Only the user's own have a status.
             last = max((i for i, m in enumerate(messages) if m["id"] in old), default=-1)
             if direct:
-                fresh = {m["id"] for m in messages[last + 1:] if last >= 0 and m["id"].startswith(f"true_{direct}_")}
+                fresh = {m["id"] for m in messages[last + 1:] if last >= 0 and not m["id"].startswith("false_") and _only([m], direct)}
                 now = next((m["own"] for k, m in reversed(page.eval(CHAT)) if k in fresh and m and m["own"] and _no_bullets(m["text"]) in _begins(text, None)), got)
             else:
                 now = next((m["status"] for m in reversed(messages[last + 1:]) if m["status"] and any(s in _no_bullets(m["text"]) for s in starts)), got)

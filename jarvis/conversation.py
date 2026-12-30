@@ -66,6 +66,20 @@ def cut(text: str, most: int, note: str = CUT) -> str:
     return f"{kept}{_CLOSE if kept.rfind(_OPEN) > kept.rfind(_CLOSE) else ''} {note}"
 
 
+def whole(m: dict) -> str:
+    """What a chat message says, all of it, or as much as WhatsApp showed and that there is more. Everything that hands a message on takes it from here: never a slice of m["text"]."""
+    return f"{m['text']} {CUT}" if m.get("long") else m["text"]
+
+
+def fit(texts, most: int = 60_000, least: int = 300) -> list[str]:
+    """These, oldest first, for a prompt that can't take any amount. The newest stay whole; once there is no more room the older ones are cut short, and say so."""
+    out, room = [], most
+    for i, text in enumerate(reversed(list(texts))):
+        out.append(cut(text, most if not i else max(room, least)))
+        room -= len(out[-1])
+    return out[::-1]
+
+
 def unkept(text: str) -> str:
     return f"{_OPEN}{shown(text)}{_CLOSE}"
 

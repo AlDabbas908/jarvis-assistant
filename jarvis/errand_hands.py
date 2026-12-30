@@ -5,7 +5,7 @@ needs is here: finding and reading the user's files, writing plain ones in the j
 read. What Jarvis does himself (sending, their email, files that are made) comes from errands.py, just as Claude gets it.
 
 - ONE GATE: every step goes through Hands.use, which asks why_not() first. A tool that isn't on the list, or a file out of reach, goes no further.
-- READING stays in the user's own folder, away from hidden files, programs' own data, and whatever looks like a password or a key, by its name
+- READING stays in the user's own folder, and whatever folder or file elsewhere they named in full themselves, away from hidden files, programs' own data, and whatever looks like a password or a key, by its name
   or by what is in it. A shortcut or a link counts as the place it leads to.
 - WRITING is only ever a new plain file in the job's folder. Nothing of the user's is changed, moved or deleted.
 - LOOKING UP is done by another model that sees only the question, never the job. A question can't carry a key, an address of a person or a long number out,
@@ -46,6 +46,10 @@ FOUND = {
 }
 
 
+_FULL = re.compile(r"(?<![\w.])[a-z]:[\\/][^\n\"<>|*?]+" if os.name == "nt" else r"(?<![\w.:/~\\])/\w[^\n\"<>|*?]+", re.I)
+_SYSTEM = {"windows", "program files", "program files (x86)", "programdata", "system volume information", "$recycle.bin", "users", "home", "root", "etc", "usr", "var", "bin", "sbin", "lib", "dev", "proc", "sys", "boot", "library", "system", "applications"}
+
+
 class No(ValueError):
     """Why something isn't done, as ChatGPT is told."""
 
@@ -53,6 +57,26 @@ class No(ValueError):
 def links_in(text: str) -> set[str]:
     """Every web address in it, a bare name like shop.example too."""
     return {_same(m[0]) for m in _LINK.finditer(re.sub("[\u3002\uff0e\uff61]", ".", text or ""))}
+
+
+def named_in_full(text: str, home: Path) -> list[Path]:
+    """The folders and files outside `home` whose whole path the user gave, as in "sum up C:\\Clubs\\my notes and write a page". In their own folder the
+    usual rules hold, and a whole drive, the system's folders, somebody else's and what looks private are left shut."""
+    from .phone_files import private
+
+    out, home = [], Path(home).resolve()
+    for m in _FULL.finditer(text or ""):
+        said = m[0][:400]
+        for cut in [len(said), *(b.start() for b in reversed(list(re.finditer(r"[\s,;:.!?)'’”\]]", said))))]:  # the longest that is there: names have spaces in them
+            try:
+                at = Path(said[:cut].rstrip()).resolve(strict=True)
+            except (OSError, ValueError, RuntimeError):
+                continue
+            inside = at.parts[1:]
+            if inside and inside[0].lower() not in _SYSTEM and not at.is_relative_to(home) and not home.is_relative_to(at) and not any(private(p) for p in inside) and at not in out:
+                out.append(at)
+            break
+    return out[:20]
 
 
 def _shaped(given, takes: dict, what: str = "That"):
@@ -116,15 +140,18 @@ def reckon(sum_: str) -> float:
 
 
 class Hands:
-    def __init__(self, *, folder: Path, home: Path, tools: dict, do, look_up=None, find=None, given: str = "", changes: bool = True, press: bool = False, places=(), skills: Path | None = None):
+    def __init__(self, *, folder: Path, home: Path, tools: dict, do, look_up=None, find=None, given: str = "", changes: bool = True, press: bool = False, places=(), skills: dict | None = None, made=lambda: ()):
         """tools, do: what errands.py offers for this job, and what does it. look_up(question) -> {"answer", "sources"}, with only sources that were really found.
-        find(name) -> paths. given: the user's own words, whose web addresses may be opened. changes: False for whoever only checks.
-        places: folders of theirs outside `home`. skills: where their own skills are."""
+        find(name) -> paths. given: the user's own words, whose web addresses and full paths may be opened. changes: False for whoever only checks.
+        places: folders of theirs outside `home`. skills: name -> the folder of each skill of theirs it may read, all there are when None.
+        made() -> the files that Jarvis made for this job, wherever they are kept."""
         self.folder, self.home, self.do, self.look_up, self.find, self.changes, self.press = Path(folder).resolve(), Path(home).resolve(), do, look_up, find, changes, press
+        places = [*places, *named_in_full(given, self.home)]
         self.roots = sorted({self.home, *(Path(p).resolve() for p in places)}, key=lambda r: -len(r.parts))  # the nearest first
         self.spelled = {self.folder, *self.roots, *(Path(os.path.abspath(p)) for p in (folder, home, *places))}  # the same, as they may be written
+        self.made = made
         self.known, self.looked = links_in(given), 0
-        self.skills = self._skills(skills or self.home / ".claude" / "skills")
+        self.skills = self._skills(self._all_skills() if skills is None else skills)
         self.theirs = dict(tools)
         if "make_file" in self.theirs:  # looking up goes through search_web, which has its own check
             about, takes = self.theirs["make_file"]
@@ -184,10 +211,11 @@ class Hands:
             asked = Path(said)
             asked = self.home / asked.relative_to("~") if asked.parts[:1] == ("~",) else asked
             spelled = Path(os.path.normpath(self.folder / asked))
-            if not any(spelled == r or spelled.is_relative_to(r) for r in self.spelled):  # before it is looked at: only looking can already reach another computer
+            made = {Path(os.path.abspath(f)) for f in self.made()}
+            if spelled not in made and not any(spelled == r or spelled.is_relative_to(r) for r in self.spelled):  # before it is looked at: only looking can already reach another computer
                 raise No("That is outside the user's own files. Leave it to them.")
             real = spelled.resolve(strict=True)
-            if real == self.folder or real.is_relative_to(self.folder):
+            if real == self.folder or real.is_relative_to(self.folder) or spelled in made and not spelled.is_symlink():
                 rest = None
             else:
                 root = next((r for r in self.roots if real == r or real.is_relative_to(r)), None)
@@ -331,16 +359,21 @@ class Hands:
         return f"Written: {to}"
 
     # ---------- the user's own skills ----------
+    def _all_skills(self) -> dict[str, Path]:
+        from .skill_on_chatgpt import folders
+
+        return {at.name: at for n, at in folders(self.home).items() if ":" not in n}
+
     @staticmethod
-    def _skills(folder: Path) -> dict[str, tuple[Path, str]]:
+    def _skills(there: dict[str, Path]) -> dict[str, tuple[Path, str]]:
         """name -> (its folder, what it is for). Only to be read: how its author wants something done."""
         out = {}
-        try:
-            for f in sorted(folder.glob("*/SKILL.md"))[:60]:
-                about = re.search(r"^description:\s*(.+)$", f.read_text(encoding="utf-8", errors="replace")[:4000], re.M)
-                out[f.parent.name] = (f.parent, (about[1].strip(" \"'") if about else "")[:160])
-        except OSError:
-            pass
+        for name, at in list(there.items())[:60]:
+            try:
+                about = re.search(r"^description:\s*(.+)$", (at / "SKILL.md").read_text(encoding="utf-8", errors="replace")[:4000], re.M)
+            except OSError:
+                continue
+            out[name] = (at, (about[1].strip(" \"'") if about else "")[:160])
         return out
 
     def _read_skill(self, a: dict) -> str:

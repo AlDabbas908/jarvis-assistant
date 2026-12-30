@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from test_errands import ANSWER, RACKETS, Claude, Clock, Mail, all_done, errands, ok, wait
 
+from jarvis import job_plan
 from jarvis.actions.pc import ActionError
 from jarvis.claude_backend import ClaudeError
 from jarvis.codex_backend import CodexError
@@ -25,11 +26,15 @@ class ChatGPT:
     def look(self):
         return self.unfit
 
+    def ready(self):
+        return not self.unfit
+
     def work(self, prompt, *, use, on_start=None, on_message=None, **kw):
         self.prompts.append(prompt)
         self.kw.append(kw)
         on_start(lambda: None)
-        on_message({})
+        if on_message:
+            on_message({})
         go = self.goes.pop(0)
         if isinstance(go, Exception):
             raise go
@@ -165,19 +170,35 @@ def test_with_both_plans_out_it_waits_for_the_first_to_be_back(tmp_path):
     assert "Your Claude and ChatGPT plans are both used up for now" in said and "8:01 PM" in said
 
 
-def test_a_message_that_may_have_gone_is_not_written_again_by_the_other(tmp_path):
+def test_a_message_that_may_have_gone_does_not_go_again_from_the_other(tmp_path):
+    """Cut off halfway through sending: the other goes on, and what it writes to the same person goes nowhere by itself."""
     def go(t, prompt):
         for n in (1, 2):
             t("progress", part=n, state="done")
         t("progress", part=3, state="doing")
         t("send", kind="email", to="dad", subject="Rackets", text="Hi Dad,\nhere it is.")
         raise ClaudeError("limit", "limit")
-    gpt, clock = ChatGPT(), Clock()
-    e = both(tmp_path, Claude(go), gpt, RACKETS, clock=clock)
+
+    def on(t, prompt):
+        assert "Never do one of these again" in prompt and "here it is" in prompt
+        on.said = [t("send", kind="email", to="dad", subject="Rackets", text=text) for text in ("Hi Dad,\nhere it is.", "Hello Dad,\nthe rackets are in here.")]
+        return all_done_there(t, prompt)
+    gpt = ChatGPT(on, ok(1, 2, 3))
+    e = both(tmp_path, Claude(go), gpt, RACKETS)
+    e._always = lambda *a: True  # even if he may always write to him
     e.act("start", "rackets")
     e.runner.answer_pending("yes")
-    job = wait(e, "waiting")
-    assert job["put_off"] == "limit" and job["on"] == CLAUDE and not gpt.prompts and len(e.runner.outlook.sent) == 1
+    job = wait(e)
+    assert job["on"] == CHATGPT and job["handed"] and len(e.runner.outlook.sent) == 1 and len(job["tray"]) == 1
+    assert "handed over already" in on.said[0] and "once the user says yes" in on.said[1]
+
+
+def test_a_step_that_sends_stays_with_the_one_that_began_it_while_that_one_can(tmp_path):
+    e = both(tmp_path, Claude(), ChatGPT())
+    job = {"parts": [{"state": "doing", "touched": True}], "on": CHATGPT, "uses": []}
+    assert e.pick(job) == CHATGPT
+    e.services._resting[(CHATGPT, "")] = time.time() + 900
+    assert e.pick(job) == CLAUDE
 
 
 def test_what_was_sent_is_told_to_whoever_goes_on(tmp_path):
@@ -195,12 +216,218 @@ def test_what_was_sent_is_told_to_whoever_goes_on(tmp_path):
 
 
 @pytest.mark.parametrize("needs", ["website", "programs"])
-def test_what_only_claude_has_hands_for_waits_for_claude(tmp_path, needs):
-    gpt = ChatGPT()
-    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), gpt, {**ALONE, "uses": [needs]})
+def test_chatgpt_does_what_it_can_and_the_rest_waits_for_claude(tmp_path, needs):
+    def go(t, prompt):
+        assert "gets the state claude" in prompt
+        t("progress", part=1, state="done", note="three found")
+        go.said = [t("progress", part=2, state="claude"), t("progress", part=2, state="claude", note="the table is ready, put it in the form"), t("progress", part=3, state="done", note="fine")]
+        return ANSWER
+
+    def rest(t, prompt):
+        assert "the table is ready, put it in the form" in prompt and "Still open: 2." in prompt and "[done]" in prompt and "left to Claude" not in prompt
+        t("progress", part=2, state="done", note="filled in")
+        return ANSWER
+    gpt, clock, plans = ChatGPT(go), Clock(), Plans()
+    plans.back = {CLAUDE: (clock.t + timedelta(hours=2)).timestamp()}
+    c = Claude(ClaudeError("limit", "limit"), ClaudeError("limit", "limit"), rest, ok(1, 2, 3))
+    e = both(tmp_path, c, gpt, {**ALONE, "uses": [needs]}, plans, clock=clock)
     e.act("start", "rackets")
-    assert wait(e, "waiting")["put_off"] == "limit" and not gpt.prompts
-    assert "Your Claude plan is used up" in e.handle("how's the job going?")
+    job = wait(e, "waiting")
+    assert "exactly what is left" in go.said[0] and go.said[1] == "Written down. Still open: 3." and len(gpt.prompts) == 1
+    assert job["put_off"] == "limit" and [p["state"] for p in job["parts"]] == ["done", "todo", "done"]
+    assert "which only Claude can use" in e.handle("how's the job going?")
+    said = []
+    e.announce = lambda text, card=None, **kw: said.append(text)
+    e.tell()
+    assert "which only Claude can use, sir, so" in said[0] and "waits" in said[0]
+    job.update(uses=[], said_off=False)
+    before, clock.t = clock.t, clock.t.replace(hour=5)  # they are up, so the reason is given at night too
+    e.tell()
+    assert "what is left of it is more than ChatGPT can do here" in said[1]
+    e.announce, clock.t = None, before
+    job["details"] = "| Club | 15 |"
+    assert "| Club | 15 |" in e.about()  # "what did it find?" while it waits
+    job["say"] = "The Vertex costs least."
+    assert e.handle("What did the job find?") == "It isn't finished, sir, but this is what it has so far. The Vertex costs least."
+    e._due()
+    assert job["put_off"] == "limit"  # ChatGPT is there, and there is nothing in it for that one
+    plans._resting.clear()
+    clock.t += timedelta(hours=2, minutes=2)
+    e._due()
+    job = wait(e)
+    assert job["state"] == "done" and not any(p.get("claude") for p in job["parts"]) and all(p["checked"] for p in job["parts"])
+
+
+def test_a_part_is_left_to_claude_only_when_there_is_a_claude(tmp_path):
+    def go(t, prompt):
+        assert "gets the state claude" not in prompt
+        go.said = t("progress", part=1, state="claude", note="x")
+        return all_done_there(t, prompt)
+    gpt = ChatGPT(go, ok(1, 2, 3))
+    e = both(tmp_path, None, gpt)
+    e.act("start", "rackets")
+    wait(e)
+    assert go.said.startswith("! state has to be one of")
+
+
+# ---------- "use ChatGPT for it" ----------
+@pytest.mark.parametrize("say", [lambda e: e.act("change", "use ChatGPT Astra")[1], lambda e: e.act("add", "Use Astra and do it")[1], lambda e: e.act("resume", "use ChatGPT")[1],
+                                 lambda e: e.handle("I said use ChatGPT Astra."), lambda e: e.handle("Do the job with ChatGPT")])
+def test_told_to_use_chatgpt_a_waiting_job_goes_on_there_at_once(tmp_path, say):
+    """30 December 2026: "I said use ChatGPT Astra" was only passed on to Claude, whose limit was hit."""
+    gpt, clock = ChatGPT(all_done_there, ok(1, 2, 3)), Clock()
+    gpt.unfit = "too old"
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), gpt, clock=clock)
+    e.act("start", "rackets")
+    job = wait(e, "waiting")
+    said = say(e)
+    assert said.startswith("ChatGPT can't take jobs here: too old, ") and "I'll go on by myself" in said and not job["news"]  # why, not only that Claude is out
+    assert "and ChatGPT can't take jobs here: too old" in e.handle("how's the job going?")
+    gpt.unfit = ""
+    assert say(e).startswith("ChatGPT goes on with ")
+    assert wait(e)["on"] == CHATGPT and len(job["parts"]) == 3 and not job.get("changes")
+
+
+def test_a_job_that_waits_goes_on_by_itself_once_the_other_can(tmp_path):
+    gpt = ChatGPT(all_done_there, ok(1, 2, 3), unfit="too old")
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), gpt, clock=Clock())
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    e._due()
+    assert e.jobs[0]["put_off"] == "limit"
+    gpt.unfit = ""
+    e._due()
+    assert wait(e)["on"] == CHATGPT
+
+
+def test_a_job_at_work_is_moved_and_what_else_they_say_is_passed_on(tmp_path):
+    import threading
+
+    begun, stopped = threading.Event(), threading.Event()
+
+    def long(t, prompt):
+        t("progress", part=1, state="done", note="three found")
+        begun.set()
+        stopped.wait(5)
+        raise ClaudeError("stopped")
+    c = Claude(long)
+    work = c.work
+    c.work = lambda *a, on_start=None, **kw: (on_start(stopped.set), work(*a, on_start=lambda s: None, **kw))[1]
+    gpt = ChatGPT(all_done_there, ok(1, 2, 3))
+    e = both(tmp_path, c, gpt)
+    e.act("start", "rackets")
+    assert begun.wait(5)
+    assert e.act("change", "use ChatGPT and leave out the Nox")[1] == "ChatGPT goes on with the racket table, sir. The rest I've passed on."
+    job = wait(e)
+    assert job["on"] == CHATGPT and "leave out the Nox" in gpt.prompts[0] and "three found" in gpt.prompts[0] and not job["strikes"]
+    assert job["changes"] == ["and leave out the Nox"]
+
+
+def test_the_wait_is_told_once_however_often_it_is_tried(tmp_path):
+    """ChatGPT's too old Codex is looked at again every half hour, and with both used up the other is tried now and then."""
+    clock, gpt = Clock(), ChatGPT(*[CodexError("limit", "limit") for _ in range(3)])
+    e, said = both(tmp_path, Claude(*[ClaudeError("limit", "limit") for _ in range(4)]), gpt, clock=clock), []
+    e.announce = lambda text, card=None, **kw: said.append(text)
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    e.tell()
+    for _ in range(2):
+        e.services._resting.pop((CHATGPT, ""), None)
+        e.jobs[0]["on"] = CLAUDE
+        e._due()
+        wait(e, "waiting")
+        e.tell()
+    assert len(gpt.prompts) == 3 and len([s for s in said if "used up" in s]) == 1
+
+
+def test_one_that_would_not_do_is_looked_at_before_the_job_is_sent_there(tmp_path):
+    gpt, looks = ChatGPT(), []
+    gpt.look, gpt.ready = lambda: looks.append(1) or "too old", lambda: False
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), gpt, clock=Clock())
+    gpt.unfit = "too old"
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    gpt.unfit = ""  # it lapses
+    e._due()
+    e._readying.join(5)
+    assert looks and not gpt.prompts and e.jobs[0]["put_off"] == "limit"
+
+
+def test_carry_on_with_chatgpt_starts_a_paused_one(tmp_path):
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), ChatGPT(all_done_there, ok(1, 2, 3), unfit="too old"), clock=Clock())
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    e.pause()
+    e.chatgpt.unfit = ""
+    assert "when you say" not in e.act("resume", "carry on with ChatGPT")[1]
+    assert wait(e)["on"] == CHATGPT
+
+
+def test_only_a_switch_is_no_change_however_the_planner_puts_it(tmp_path):
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), ChatGPT(all_done_there, ok(1, 2, 3)), clock=Clock())
+    e.act("start", "rackets")
+    e.runner.heard = "I said use ChatGPT Astra."
+    assert e.act("change", "Use ChatGPT Astra to finish the racket table")[1] == "ChatGPT goes on with the racket table, sir."
+    assert not e.jobs[0].get("changes") and wait(e)["state"] == "done"
+
+
+def test_a_change_that_names_one_that_cannot_says_both(tmp_path):
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), ChatGPT(unfit="too old"), clock=Clock())
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    said = e.act("change", "make it shorter and use ChatGPT")[1]
+    assert "too old" in said and "The rest I've passed on" in said and e.jobs[0]["changes"] == ["make it shorter"]
+
+
+def test_told_to_use_claude_it_waits_for_claude(tmp_path):
+    gpt = ChatGPT()
+    e = both(tmp_path, Claude(ClaudeError("limit", "limit")), gpt, clock=Clock())
+    gpt.unfit = "too old"
+    e.act("start", "rackets")
+    wait(e, "waiting")
+    gpt.unfit = ""
+    e.services._resting.clear()
+    e.claude.goes = [ClaudeError("limit", "limit")]
+    assert e.move(CLAUDE).startswith("Claude goes on with ")
+    wait(e, "waiting")
+    e._due()
+    assert e.jobs[0]["put_off"] == "limit" and not gpt.prompts
+    assert "Claude has its plan used up for now" in e.move(CLAUDE)
+
+
+def test_said_at_the_start_it_begins_there(tmp_path):
+    gpt = ChatGPT(all_done_there, ok(1, 2, 3))
+    e = both(tmp_path, Claude(), gpt)
+    e.runner.heard = "Use Astra and do it"
+    e.act("start", "find three rackets")
+    assert wait(e)["on"] == CHATGPT
+
+
+@pytest.mark.parametrize("text, on, more", [
+    ("Use Astra and do it", CHATGPT, ""), ("I said use ChatGPT Astra.", CHATGPT, ""), ("No, use ChatGPT for the job", CHATGPT, ""), ("do it with Claude instead", CLAUDE, ""), ("switch the job to ChatGPT", CHATGPT, ""),
+    ("carry on with the job on ChatGPT", CHATGPT, ""), ("don't use Claude", CHATGPT, ""), ("use ChatGPT, not Claude", CHATGPT, ""), ("use Claude instead of ChatGPT", CLAUDE, ""), ("let astra do it", CHATGPT, ""),
+    ("why don't you use ChatGPT for it", CHATGPT, ""), ("why not use ChatGPT", CHATGPT, ""), ("give it to ChatGPT", CHATGPT, ""), ("switch back to Claude", CLAUDE, ""), ("I said ChatGPT", CHATGPT, ""), ("stop using Claude", CHATGPT, ""),
+    ("use ChatGPT because Claude's plan is used up", CHATGPT, ""), ("don't wait, use ChatGPT", CHATGPT, ""), ("let ChatGPT take over", CHATGPT, ""), ("make it shorter and use ChatGPT", CHATGPT, "make it shorter"),
+    ("research rackets and make a table, using ChatGPT", CHATGPT, "research rackets and make a table, using ChatGPT"), ("use ChatGPT Astra 6.3 and make the table longer", CHATGPT, "and make the table longer")])
+def test_which_one_they_want(text, on, more):
+    assert (job_plan.wanted(text, new=True), job_plan.rest(text)) == (on, more)
+
+
+@pytest.mark.parametrize("text", ["make slides on ChatGPT", "write an essay about how companies use ChatGPT", "find out how to use Claude", "write an essay on Claude Monet", "ask Omar if he uses ChatGPT", "make a deck comparing Claude and ChatGPT",
+                                  "open my chat with Claude", "use my ChatGPT export for the figures", "write a report on Claude", "use solar power as the topic", "look up who made ChatGPT", "start with the sonnet", "add a part comparing it with Claude",
+                                  "use the sonnet instead of the poem", "use the fable as the main text", "add a slide on what you can do with ChatGPT", "say that it was made using Claude", "use ChatGPT as an example", "write a prompt I can use with ChatGPT",
+                                  "research and use Codex docs"])
+def test_what_a_job_is_about_names_none(text):
+    assert job_plan.wanted(text) == "" and job_plan.rest(text) == text
+
+
+def test_what_stops_a_job_is_in_the_log(tmp_path):
+    e, seen = both(tmp_path, Claude(ClaudeError("limit", "limit")), None, clock=Clock()), []
+    e.log = lambda **what: seen.append(what)
+    e.act("start", "rackets")
+    job = wait(e, "waiting")
+    e.stop(job)
+    assert seen[-1] == {"job": job["id"], "did": "stopped", "was": "waiting", "on": CLAUDE}
 
 
 def test_only_chatgpt_from_now_on_is_kept_to(tmp_path):

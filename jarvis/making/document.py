@@ -22,9 +22,19 @@ _CITED = re.compile(r"\[(\d{1,2})((?:, ?\d{1,2})*)\]")
 _MARKED = re.compile(rf"{_CITED.pattern}|\ue000(?P<link>\d+)\ue001")
 
 
+_CODE = re.compile(r"(```.*?(?:```|\Z)|`[^`\n]+`)", re.S)
+_HTML = re.compile(r"<(style|script)\b[^>]*>.*?(?:</\1\s*>|\Z)|<!--.*?(?:-->|\Z)|</?(?:div|span|p|br|hr|center|font|section|article|header|footer|body|html|head|u|b|i|em|strong|sub|sup|small|big|mark|col|colgroup)(?:\s[^<>]*)?/?>", re.S | re.I)
+
+
+def _no_html(text: str) -> str:
+    """A model may dress its markdown with a page's code, which would stand in the document as words. What is shown as code on purpose stays."""
+    bare = lambda s: re.sub(r"\\([*_#~])", r"\1", _HTML.sub(lambda m: " " if re.match(r"<br", m[0], re.I) else "", s))
+    return "".join(s if n % 2 else bare(s) for n, s in enumerate(_CODE.split(text)))
+
+
 def parse(text: str, as_typed: bool = False) -> list[dict]:
     """The markdown as blocks: h (level), p, li (deep, n, on), quote, table, bars, line, code. as_typed: a line that ends stays ended, as in an address."""
-    rows, out, i = clean(text).replace("\r", "").split("\n"), [], 0
+    rows, out, i = _no_html(clean(text).replace("\r", "")).split("\n"), [], 0
     cells = lambda line: [c.strip().replace("\0", "|") for c in re.sub(r"^\||\|$", "", line.strip().replace("\\|", "\0")).split("|")]
     while i < len(rows):
         line, after = rows[i], rows[i + 1] if i + 1 < len(rows) else ""

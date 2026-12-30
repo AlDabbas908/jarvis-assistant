@@ -1095,6 +1095,7 @@ OTHER_HOSTS = {
     **dict.fromkeys(("schemas.microsoft.com", "schemas.openxmlformats.org", "www.w3.org"), "a name inside a file format"),
     **dict.fromkeys(("learn.microsoft.com", "support.microsoft.com", "openrgb.org", "example.com", "www.adsb.lol", "adsb.fi"), "mentioned, or opened in the browser as help"),
     **dict.fromkeys(("files.pythonhosted.org", "media.githubusercontent.com", "huggingface.co"), "where his voices and models are fetched from, once"),
+    "registry.npmjs.org": "where a newer Codex for the longer jobs on ChatGPT is fetched from, only when there is none on the computer that will do",
     "libraries.minecraft.net": "where Minecraft's own launcher gets its parts, which he only checks a profile against",
     **dict.fromkeys(("classroom.google.com", "drive.google.com", "mail.google.com", "maps.google.com", "translate.google.com", "www.amazon.com", "www.facebook.com", "www.google.com", "www.instagram.com",
                      "www.linkedin.com", "www.netflix.com", "www.reddit.com", "www.tiktok.com", "www.twitch.tv", "www.wikipedia.org", "x.com"), "opened in the user's browser, when they say so"),

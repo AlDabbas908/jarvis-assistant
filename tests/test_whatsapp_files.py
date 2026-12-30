@@ -4,6 +4,7 @@ from test_messages import CHROME, browser, site  # noqa: F401
 
 from jarvis import whatsapp_files
 from jarvis.own_chrome import ChromeError
+from jarvis.whatsapp import NotThere
 from jarvis.whatsapp_files import PartlyGone, choose, send_with
 
 CHAT = {"id": "4@lid", "name": "Omar", "group": False, "unread": 0, "at": "5:44 PM"}
@@ -34,6 +35,47 @@ def test_a_file_goes_in_through_the_paperclip(tmp_path, site):  # noqa: F811
         (tmp_path / name).write_bytes(b"x" * 50)
         assert w.send_file_to("Abbas Khalil", tmp_path / name) == "delivered"
     assert site[1] == [("Abbas Khalil", "file Essay.docx 50 by Document"), ("Abbas Khalil", "file Clip.mp4 50 by Photos & videos")]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_takes_just_the_files_of_those_messages(tmp_path, site, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(whatsapp_files, "STARTS", 2)
+    w, to = browser(tmp_path, site[0] + "/files"), tmp_path / "to"
+    got = w.take(CHAT, ["d2", "p2", "d4", "gone"], to)
+    assert got["d2"].read_text() == "inside Physics notes.pdf" and got["p2"].read_bytes().startswith(b"\x89PNG") and got["d4"] is None and got["gone"] is None
+    assert sorted(p.name for p in to.iterdir()) == ["Photo from Omar.png", "Physics notes.pdf"]
+    with pytest.raises(NotThere):
+        w.take({**CHAT, "id": "5@lid"}, ["d2"], to)
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_what_is_pinned_to_a_chat_goes_only_there(tmp_path, site):  # noqa: F811
+    (tmp_path / "Report.docx").write_bytes(b"x" * 50)
+    name, id, text = "Omar Daoud", "chat-10@lid", "Jarvis: two things:\n\n• one 50% off\n• two"
+    w = browser(tmp_path, site[0] + "/pinned")
+    assert w.send_to(name, text, lambda row: True, direct=id) == "delivered"
+    assert w.send_file_to(name, tmp_path / "Report.docx", lambda row: True, direct=id) == "delivered"
+    assert [n for n, _ in site[1]] == [name] * 2 and "".join(site[1][0][1].split()) == "".join(text.split())
+    site[1].clear()
+    for go in (lambda **k: w.send_to(name, text, **k), lambda **k: w.send_file_to(name, tmp_path / "Report.docx", **k)):
+        with pytest.raises(NotThere):
+            go(direct="chat-11@lid")
+        with pytest.raises(NotThere):  # it stopped being wanted after the chat was opened
+            asked = iter([True, False])
+            go(direct=id, still=lambda row: next(asked))
+    assert not site[1]
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+@pytest.mark.parametrize("page", ["strayed", "list"])  # another chat of that name is open, or nothing says whose it is
+def test_nothing_pinned_goes_to_a_chat_that_cannot_be_told(tmp_path, site, page):  # noqa: F811
+    (tmp_path / "Report.docx").write_bytes(b"x" * 50)
+    w, id = browser(tmp_path, f"{site[0]}/{page}"), "chat-10@lid" if page == "strayed" else "10@lid"
+    with pytest.raises(NotThere):
+        w.send_file_to("Omar Daoud", tmp_path / "Report.docx", direct=id)
+    with pytest.raises(NotThere):
+        browser(tmp_path / "2", f"{site[0]}/{page}").send_to("Omar Daoud", "Jarvis: hello", direct=id)
+    assert not site[1]
 
 
 def m(id, file="", mine=False, photo=False):

@@ -172,9 +172,10 @@ def test_excel_export_never_touches_an_open_workbook(tmp_path, monkeypatch):
                           "win32process": NS(GetWindowThreadProcessId=lambda h: (10, 7)), "pywintypes": NS(error=OSError, com_error=ValueError)}.items():
         monkeypatch.setitem(sys.modules, name, standin)
     monkeypatch.setattr(psutil, "process_iter", lambda *a: [])
+    monkeypatch.setattr(file_work, "_until_ctrl_is_up", lambda: seen.append("keys"))
     file_work._windows_office(src, dst, False)
     assert excel.AutomationSecurity == 3 and not excel.EnableEvents and not excel.DisplayAlerts
-    assert seen == [(0, str(dst)), ("close", False), "quit"]
+    assert seen == ["keys", (0, str(dst)), ("close", False), "quit"]
     client.DispatchEx = lambda name: None
     with pytest.raises(CantDo, match="need Excel"):
         file_work._windows_office(src, dst, False)

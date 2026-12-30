@@ -137,6 +137,8 @@ class SkillPost:
         yeses = sum(_asked_for([q], who["name"]) or _asked_for([q], to) for q in job.get("yeses", ()))  # to questions about sending them something
         before = [g for g in job.get("sent", ()) if g["key"] == who["key"] and (set(g["files"]) & set(prints) or {n.lower() for n in g["names"]} & {n.lower() for n in names}
                                                                                 or not files and g["text"] == text)]
+        if job.get("handed"):  # whoever goes on with it now didn't write what went, and may have put the same in other words
+            before = [g for g in job.get("sent", ()) if g["key"] == who["key"]]
         if before and yeses <= max(g["yeses"] for g in before):
             self._refuse(job, who["key"], f"That, or a part of it, went to {who['name']} already, or may have, and doesn't go twice unless they say so.", save, lock)
         found = self.post.runner.look_over(Going("WhatsApp", tuple(dict.fromkeys((who["name"], to))), text, "", tuple(map(str, files)), tuple(names)))

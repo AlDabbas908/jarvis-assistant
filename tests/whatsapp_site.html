@@ -1,6 +1,6 @@
 <!doctype html><title>WhatsApp</title>
 <!-- A stand-in for WhatsApp Web: enough of its page for whatsapp.py. The number picks what happens,
-     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /lists, /swallows, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /clip (a file only goes in through the paperclip), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled), /sliding (as /news, and once a search is cleared the rows slide to their places from under one another, as on the real page on 2026-12-29).
+     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /lists, /swallows, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /clip (a file only goes in through the paperclip), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled), /pinned (as the list, and its messages know whose chat they are in), /strayed (they are in another), /sliding (as /news, and once a search is cleared the rows slide to their places from under one another, as on the real page on 2026-12-29).
      Its rows, bubbles and ticks are drawn as on the real page on 2026-12-22. -->
 <body><div id="app">Loading</div>
 <script>
@@ -16,6 +16,12 @@ setTimeout(() => {
 
 const tick = (word, icon) => `<span aria-label=" ${word} "><svg width="16"><title>${icon}</title></svg></span>`;
 
+// What WhatsApp's page keeps on a bubble, whose data-id is only the end of the message's id. /pinned, and /strayed, where the open chat is another of that name.
+const PINNED = kind === "pinned" || kind === "strayed";
+function ofChat(title) {
+  for (const e of document.querySelectorAll("#chat [data-id]"))
+    e.__reactFiber$x1 = {memoizedProps: {}, return: {memoizedProps: {msg: {id: {id: e.dataset.id, remote: {_serialized: kind === "strayed" ? "9@lid" : `${title.length}@lid`}}}}}};
+}
 function chat(to, title, draft) {
   document.getElementById("main")?.remove();
   app.querySelector("#start")?.remove();
@@ -26,7 +32,8 @@ function chat(to, title, draft) {
     <footer><div contenteditable="true" id="box"></div></footer></div>`);
   if (kind === "news" || kind === "sliding") document.getElementById("chat").innerHTML = NEWS_CHAT;
   if (kind === "owed") document.getElementById("chat").innerHTML = `<div data-id="X${title}">${text_(title, "For " + title)}</div></div>`;
-  if (kind === "long" || kind === "folded" || kind === "stays_folded") longChat(document.getElementById("chat"));
+  if (kind === "long" || kind === "folded" || kind === "stays_folded" || kind === "keeps_all") longChat(document.getElementById("chat"));
+  if (PINNED) new MutationObserver(() => ofChat(title)).observe(document.getElementById("chat"), {childList: true}), ofChat(title);
   if (kind === "files") filesChat(document.getElementById("chat"));
   if (kind === "voices") voiceChat(document.getElementById("chat"), title);
   if (kind === "lists" || kind === "swallows") listBox(document.getElementById("box"));
@@ -193,7 +200,7 @@ const NEWS_CHAT = `<div data-id="A0">${text_("Abbas", "Old one")}</div></div><di
 // empty, a long one is cut short, only the first of a run says who wrote it, and it holds no more than 30 at a time: the
 // newest go when older ones come. /folded: with many long ones, as seen on 2026-12-30. Each press of "Read more" shows some
 // more of it and pushes what is below away, and one that is emptied as it is far from the screen is folded again.
-// /stays_folded: no press does anything.
+// /stays_folded: no press does anything. /keeps_all: nor here, but the page has the whole message behind the bubble, as the real one does.
 function longChat(box) {
   let from = 60, to = 60;
   box.innerHTML = ""; box.style = "height:400px;overflow-y:scroll";
@@ -203,7 +210,7 @@ function longChat(box) {
     if (many && i > 38 && i % 3 === 0) return `<div data-testid="msg-container">${first ? `<span aria-label="${who}:"></span>` : ""}<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i} ${"long ".repeat([20, 200, 400][e.presses || 0])}${long ? "…" : "the end"}</span>${long ? '<div role="button" tabindex="0" data-testid="caption-read-more-button">Read more</div>' : ""}</div></div>`;
     return `<div data-testid="msg-container">${first ? `<span aria-label="${who}:"></span>` : ""}` + (i === 34 ? '<div data-testid="audio-play"></div>5:44 PM' :
       i === 35 ? '<div data-testid="document-thumb"></div><div data-testid="document-thumb-details">W<br>Chem IA.docx<br>12 pages</div>' :
-      `<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i}${i === 25 ? " " + "long ".repeat(long ? 5 : 50) : ""}</span></div>`) +
+      `<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i}${i === 40 && kind === "keeps_all" ? "<ol><li>first</li><li>second</li></ol>" : i === 25 ? " " + "long ".repeat(long ? 5 : 50) : ""}</span></div>`) +
       `${long ? '<div role="button" class="read-more-button">Read more</div>' : ""}</div>${who === "You" ? tick("Read", "wds-ic-read") : ""}`;
   };
   const fill = () => { const b = box.getBoundingClientRect();
@@ -212,7 +219,8 @@ function longChat(box) {
       if (!near) { e.innerHTML = ""; e.presses = 0; } } };
   const press = e => { const m = e.querySelector('[data-testid="caption-read-more-button"]'); if (m && kind === "folded") m.onclick = () => setTimeout(() => {
     e.presses = (e.presses || 0) + 1; e.innerHTML = inside(+e.dataset.id); e.style.height = e.presses * 300 + "px"; press(e); fill(); }, 30); };
-  const add = first => { for (; from > first;) { from--; const e = document.createElement("div"); e.dataset.id = from; e.style.height = "60px"; box.prepend(e); } };
+  const add = first => { for (; from > first;) { from--; const e = document.createElement("div"); e.dataset.id = from; e.style.height = "60px"; box.prepend(e);
+    if (kind === "keeps_all") e.__reactFiber$x1 = {return: {memoizedProps: {msg: {id: {id: e.dataset.id, remote: "1@lid"}, body: from === 40 ? "Number 40\n1. first\n2. second" : `Number ${from}\n1. ${"long ".repeat(400)}*the end*`}}}}; } };
   add(48); box.scrollTop = 1e6; fill();
   box.addEventListener("scroll", () => { if (box.scrollTop === 0 && from > 0) setTimeout(() => { const h = box.scrollHeight; add(Math.max(0, from - 12)); box.scrollTop = box.scrollHeight - h;
       for (; to - from > 30; to--) box.lastElementChild.remove(); fill(); }, 200); fill(); });
@@ -237,7 +245,7 @@ function list() {
     "Groups in common": [["Abbas padel"]], Messages: [["Abbas Hourani 🎾"], ["Omar Daoud"]],
   };
   if (kind === "filed") NEWS.splice(0, NEWS.length, ["Abbas", "5:44 PM", "Lab report 2.docx", 1]);
-  if (["news", "filed", "long", "folded", "stays_folded", "arriving", "owed", "sliding"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (["news", "filed", "long", "folded", "stays_folded", "keeps_all", "arriving", "owed", "sliding"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   if (kind === "files") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = [["Omar", "", ["Omar", "5:44 PM", "Photo", 0]]]; }
   if (kind === "voices") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = VOICES.map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   const field = kind !== "old" ? '<input type="text" role="textbox" aria-label="Search or start a new chat">' : '<div contenteditable="true" role="textbox" data-tab="3"></div>';
@@ -255,7 +263,7 @@ function list() {
       for (const [n, icon, news] of found) {
         grid.insertAdjacentHTML("beforeend", news ? `<div role="row">${newsRow(news)}</div>` : `<div role="row"><div role="gridcell">${icon ? `<svg><title>${icon}</title></svg>` : ""}<span title="${n}" dir="auto">${n}</span> <span title="Abbas said hi">Abbas said hi</span></div></div>`);
         // WhatsApp's page is made with React, which keeps what each row is for on the row.
-        grid.lastElementChild.__reactFiber$x1 = {key: null, return: {key: `${n.length}${head === "Contacts" ? found.indexOf(found.find(p => p[0] === n)) + "" + grid.children.length : ""}@${isGroup(n) ? "g.us" : "lid"}`, return: null}};
+        grid.lastElementChild.__reactFiber$x1 = {key: null, return: {key: `${PINNED ? "chat-" : ""}${n.length}${head === "Contacts" ? found.indexOf(found.find(p => p[0] === n)) + "" + grid.children.length : ""}@${isGroup(n) ? "g.us" : "lid"}`, return: null}};
         // As WhatsApp does, it opens on the mouse going down, not on a click made by a script.
         grid.lastElementChild.addEventListener("mousedown", e => e.isTrusted && setTimeout(() => chat(n, kind === "wrong" ? "Mum" : n, kind === "draft" ? "half a thought" : ""), 200));
       }

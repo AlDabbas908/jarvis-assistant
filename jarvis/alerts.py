@@ -20,8 +20,8 @@ from pathlib import Path
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
 from .aloud_text import no_emoji
-from .chats import LONGEST, _dot, _quote
-from .conversation import unkept
+from .chats import LONGEST, _dot, _short
+from .conversation import unkept, whole
 from .messages import _fold, _or, _spoken, named, pick
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
@@ -276,7 +276,7 @@ class Alerts:
                 w = self._waiting.setdefault(r["id"], {"row": r, "texts": [], "count": 0, "at": 0.0, "batch": object()})
                 w["row"], w["at"] = r, self.clock()
                 w["count"] += max(1, more)
-                w["texts"].append(r["last"])
+                w["texts"].append(whole({**r, "text": r["last"]}))
             self._seen, self._live, self.rows = seen, True, rows
         for w in self.also:
             w.saw(rows)
@@ -368,7 +368,7 @@ class Alerts:
         gist = gist if of == tuple(texts) else ""  # another came since
         texts = texts if gist else texts[-3:]
         whose = f"{r['who']} in {r['name']}" if r["group"] and r["who"] and w["count"] == 1 else r["name"]
-        said = " ".join(_dot(_quote(t, LONGEST)) for t in texts)
+        said = " ".join(_dot(_short(t, LONGEST)) for t in texts)
         if gist:
             last = "" if len(texts) == w["count"] else " The last one:" if len(texts) == 1 else f" The last {len(texts)}:"
             many = f"{w['count']} new in {whose} on WhatsApp." if r["group"] else f"{whose} sent {w['count']} on WhatsApp."

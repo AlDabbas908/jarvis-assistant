@@ -27,9 +27,9 @@ from .actions.pc import ActionError, NotSent
 from .actions.runner import Action, confirm_reply, plain, quick_actions, revises
 from .actions.yes_no import half_heard
 from .alerts import _and, _each
-from .chats import _dot, _quote
+from .chats import _dot, _short
 from .codex_backend import CodexError
-from .conversation import hidden, unkept
+from .conversation import fit, hidden, unkept, whole
 from .last_moment import Leaving
 from .messages import _GOT, _VAGUE, Person, _fold, _or, _spoken, _words, apart, named, pick_person
 from .reminders import _CLOCK, _SPAN, span, tidy
@@ -365,8 +365,8 @@ class Guest:
 
     def lines(self) -> list[str]:
         if self.talk:
-            return [f"{'User' if m['mine'] else self.name}: {' '.join(m['text'].split())[:700]}" for m in self.talk[-20:]]
-        return ([f"({self.missing} earlier ones can't be seen.)"] if self.missing else []) + [f"{self.name}: {' '.join(t.split())[:700]}" for t in self.fresh[-10:]]
+            return fit(f"{'User' if m['mine'] else self.name}: {' '.join(whole(m).split())}" for m in self.talk[-20:])
+        return ([f"({self.missing} earlier ones can't be seen.)"] if self.missing else []) + fit(f"{self.name}: {' '.join(t.split())}" for t in self.fresh[-10:])
 
     def is_(self, row: dict) -> bool:
         if self.id and row["id"]:
@@ -811,7 +811,7 @@ class Gather:
             p.latest = _mark(r)
             return
         p.latest, p.at, p.new, p.talk = _mark(r), self.clock(), True, []
-        p.fresh.append(r["last"])
+        p.fresh.append(whole({**r, "text": r["last"]}))
 
     def due(self, quiet=lambda: False) -> str | None:
         """What to tell the user by himself: that everyone has answered, that a chat has to be opened for it, or that someone still
@@ -919,7 +919,7 @@ class Gather:
             p = shut[0]
             question = f"To read all of it I'd have to open the chat, which shows {p.name} you've read it. Shall I?"
             self.runner._ask(question, lambda: self._try(lambda: self._open_chat(g, p))[1], about=f"Opening the WhatsApp chat with {p.name}, to see when they can do {g.name}.")
-            return " ".join([*said, f"{p.name} sent {p.unread} about {g.name}, and I can only see {'the last' if len(p.fresh) == 1 else 'some'}: {_dot(_quote(p.fresh[-1], 200))} {question}"])
+            return " ".join([*said, f"{p.name} sent {p.unread} about {g.name}, and I can only see {'the last' if len(p.fresh) == 1 else 'some'}: {_dot(_short(p.fresh[-1], 200))} {question}"])
         if self._to_go(g):  # cut short before everyone was asked
             return self._next(g, " ".join(said) + " ")
         return " ".join(said) if wait else self._settled(g, ahead, " ".join(said))

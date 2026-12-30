@@ -96,6 +96,10 @@ class Background:
         """Whose plan or sign-in it stopped at, by name."""
         return job.get("whose") or self.plan()
 
+    def _because(self, job: dict) -> str:
+        """Why the other plan doesn't take it over, for the middle of that sentence."""
+        return ""
+
     def _subject(self, job: dict) -> str:
         """What a job is called in the middle of a sentence."""
         return "what you asked for"
@@ -301,7 +305,7 @@ class Background:
                         j["said_off"] = True  # once is enough for all that wait for it
                 self._save()
         if off:
-            self.announce(f"Your Claude plan is used up for now, {self.user}, so {self._subject(off)} waits. I'll carry on with it by myself {self._until(off)}.", card=None)
+            self.announce(f"Your Claude plan is used up for now, {self.user}, so {self._subject(off)} waits{self._because(off)}. I'll carry on with it by myself {self._until(off)}.", card=None)
             return
         if not job:
             return

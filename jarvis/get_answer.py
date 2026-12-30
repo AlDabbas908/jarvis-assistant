@@ -30,7 +30,7 @@ from .actions.yes_no import half_heard
 from .chats import _sayable
 from .codex_backend import CodexError
 from .commands import ANOTHER_STEP
-from .conversation import hidden, unkept
+from .conversation import fit, hidden, unkept, whole
 from .gather import _object, _same
 from .last_moment import Leaving
 from .later import say
@@ -232,8 +232,8 @@ class Question:
 
     def lines(self) -> list[str]:
         if self.talk:
-            return [f"{'User' if m['mine'] else self.name}: {' '.join(m['text'].split())[:700]}" for m in self.talk[-25:]]
-        return [f"{self.name}: {' '.join(t.split())[:700]}" for t in self.fresh[-10:]]
+            return fit(f"{'User' if m['mine'] else self.name}: {' '.join(whole(m).split())}" for m in self.talk[-25:])
+        return fit(f"{self.name}: {' '.join(t.split())}" for t in self.fresh[-10:])
 
 
 def _hash(s: str) -> str:
@@ -545,7 +545,7 @@ class Answers:
             q.seen = q.latest
             return
         q.at, q.new, q.tries, q.talk, q.unread = self.clock(), True, 0, [], bool(r["unread"])
-        q.fresh.append(r["last"])
+        q.fresh.append(whole({**r, "text": r["last"]}))
 
     def holds(self, row: dict) -> bool:
         """Whether this chat's news is still being looked at here, so that the heads-ups don't read out what is about to be told."""

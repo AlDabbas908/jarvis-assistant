@@ -28,6 +28,7 @@ from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply, plain
 from .alerts import _NO_MESSAGE, _and, _each
 from .chats import LONGEST, _dot, _quote
+from .conversation import whole
 from .later import read_when, say
 from .messages import _fold, _or, named, pick
 from .own_chrome import ChromeError
@@ -298,8 +299,8 @@ class BusyReplies:
                 w = self._wrote.setdefault(r["id"], {"mark": None, "at": 0.0, "texts": [], "tries": 0})
                 if w["mark"] != mark:
                     w.update(mark=mark, at=self.clock())
-                    if w["texts"][-1:] != [r["last"]]:
-                        w["texts"].append(r["last"])
+                    if w["texts"][-1:] != [said := whole({**r, "text": r["last"]})]:
+                        w["texts"].append(said)
                 w["row"] = r
 
     def holds(self, row: dict) -> bool:

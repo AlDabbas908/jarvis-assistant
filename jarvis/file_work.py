@@ -327,6 +327,17 @@ def office_pdf(src: Path, dst: Path, slides: bool):
         raise CantDo(f"I couldn't make a PDF of {src.name}. It may be protected")
 
 
+def _until_ctrl_is_up(held=None, most: float = 60.0):
+    """Office that is started while Ctrl is held asks on their screen whether it should start in safe mode."""
+    if held is None:
+        import ctypes
+
+        held = lambda: ctypes.windll.user32.GetAsyncKeyState(0x11) & 0x8000
+    until = time.monotonic() + most
+    while held() and time.monotonic() < until:
+        time.sleep(0.1)
+
+
 def _windows_office(src: Path, dst: Path, slides: bool):
     """With an Office program of his own, out of sight, that never touches what the user has open."""
     import psutil
@@ -356,6 +367,7 @@ def _windows_office(src: Path, dst: Path, slides: bool):
     app = None
     watch.start()
     try:
+        _until_ctrl_is_up()
         app = win32com.client.DispatchEx(f"{name}.Application")
         try:
             _, pid = win32process.GetWindowThreadProcessId(app.HWND)

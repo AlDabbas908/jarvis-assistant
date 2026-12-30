@@ -3,22 +3,15 @@ does it.
 
 ## New in this version
 
-- **Black out private details:** say "black out my address in this PDF" or "hide the names in this picture". You check the marks on screen, and he saves a new copy with those parts really gone.
-- **See the plan first:** say "show me first" before a job, or ask "how would you do that?". Drop or reorder the steps, then say "go".
-- **Back himself up:** "back yourself up" puts what he knows about you in one file locked with your password, every Sunday if you like. He can put back just the parts you choose, also on a new computer.
-- **Buttons on your phone:** put up to eight of your own requests on his phone page. Say "put 'lock my PC' on my phone".
-- **Move to your other computer:** "move what I'm doing to my other computer" takes your open pages and saved documents along, if your two computers are linked.
+- **Jobs go on when Claude's limit is hit:** long jobs and skills move over to ChatGPT, if you have both. You can also say "use ChatGPT for it". What only Claude can do waits for Claude.
+- **Long WhatsApp messages in answers:** he now goes by the whole message when he answers, looks something up or does a job. Some places used only the first part. If he couldn't get all of one, he says so.
 
-On a Mac:
++ **From 1.7.0, if you missed it:** black out private details, "show me first" before a job, a locked backup of what he knows, buttons on your phone, and moving your work to your other computer.
++ **On a Mac since 1.7.0:** Apple Mail, editing in Word and Excel by voice, and the live wallpaper.
 
-- **Apple Mail:** he checks, finds and answers email in Mail when you don't use Gmail or Outlook with him, and reads each one back before it goes.
-- **Word and Excel on a Mac:** edit a passage in Word or cells in a saved Excel workbook by voice, as on Windows.
-- **Live wallpaper:** "be my wallpaper" now works on a Mac too. He pauses when a window covers him and on battery.
-
-+ **From 1.6.1, if you missed it:** files and long messages on WhatsApp go whole, your "yes" reaches the job that asked, and a slow answer is fine.
-
-Mail, Word and Excel on a Mac, the phone buttons and moving to another computer passed their tests but haven't been tried on real ones
-yet. Tell him "report a problem" if something goes wrong. Always look over a blacked-out copy before you send it.
+For jobs on ChatGPT he needs a recent Codex, OpenAI's own program. If yours is too old, he uses the one in the ChatGPT app or fetches one
+from OpenAI's page on npm once, about 160 MB, and leaves yours alone. Jobs on ChatGPT haven't been tried on a Mac yet. Tell him "report a
+problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

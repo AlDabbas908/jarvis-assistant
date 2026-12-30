@@ -257,6 +257,20 @@ def test_an_earlier_try_at_a_file_is_put_away_and_nothing_else_is(tmp_path):
     assert (Path(job["folder"]) / "earlier tries/one.docx").read_text() == "one" and str(made / "one.docx") not in job["files"]
 
 
+def test_it_is_told_how_many_pages_its_document_has(tmp_path):
+    said, f = [], tmp_path / "clubs.docx"
+    f.write_text("x")
+
+    def uses(t, prompt):
+        said.append(t("make_file", request="clubs", kind="document"))
+        return all_done(t, prompt)
+    e = errands(tmp_path, Claude(uses, ok(1, 2, 3)), {**RACKETS, "sends": []})
+    e.brain, e.pages = SimpleNamespace(maker=SimpleNamespace(make=lambda *a, **kw: {"files": [str(f)], "say": "Made.", "missing": []})), lambda path: 1
+    e.act("start", "rackets")
+    wait(e)
+    assert "clubs.docx comes to 1 page." in said[0] and "leave them there" in said[0]
+
+
 def test_a_file_that_already_went_is_not_put_away(tmp_path):
     f = tmp_path / "table.docx"
     f.write_text("x")
@@ -1212,3 +1226,17 @@ def test_a_job_needs_no_email(tmp_path):
     with pytest.raises(ActionError, match="no email"):
         e._look({"uses": ["email"]}, {"what": "email_unread"})
     assert "email" not in e.post.ways()
+
+
+def test_what_a_job_found_is_asked_of_the_job(tmp_path):
+    e = errands(tmp_path, Claude(all_done, ok(1, 2, 3)), {**RACKETS, "sends": []})
+    e.act("start", "rackets")
+    wait(e)
+    for said in ("What did the job find?", "so what did the job find out", "what came of the job", "what were the results of the job?"):
+        assert "I have finished" in e.handle(said) or e.jobs[0]["title"] in e.handle(said), said
+    assert e.handle("what did the essay find") is None
+
+
+def test_sir_is_said_once(tmp_path):
+    e = errands(tmp_path, Claude())
+    assert e._bare("Sir, the prices are right. It all checks out, sir. Ask Sirine.") == "The prices are right. It all checks out. Ask Sirine." and e._bare(None) == ""

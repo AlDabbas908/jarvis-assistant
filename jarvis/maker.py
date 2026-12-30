@@ -11,6 +11,8 @@ make() is the same work for another part of him that has a bigger job in hand (i
 from __future__ import annotations
 
 import re
+import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -678,6 +680,30 @@ def make_maker(cfg, services, files=None, opener=None, selected=lambda: [], rese
     return Maker(writer, path=cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_making.json", user=str(cfg.raw.get("user_name", "sir")), files=files, opener=opener, selected=selected,
                  research=last_research, talk=talk, used=lambda: min(services.used(s) for s in there), plan=" or ".join(there), pdf=_office_pdf,
                  quiet_from=quiet.get("quiet_from", "23:00"), quiet_until=quiet.get("quiet_until", "07:00"))
+
+
+def pages(path: Path, pdf=None) -> int:
+    """How many pages a Word document prints on, by Word itself out of sight, or 0 where that can't be known. On a Mac Word would come up in front of them."""
+    if path.suffix.lower() not in (".docx", ".pdf") or pdf is None and path.suffix.lower() == ".docx" and sys.platform != "win32":
+        return 0
+    try:
+        import pypdfium2 as pdfium
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+            to = path
+            if path.suffix.lower() == ".docx":
+                to = Path(scratch) / "pages.pdf"
+                if problem := (pdf or _office_pdf)(path, to):
+                    print(f"[maker] its pages weren't counted: {problem}")
+                    return 0
+            there = pdfium.PdfDocument(to)
+            try:
+                return len(there)
+            finally:
+                there.close()
+    except Exception as e:  # only a help: the document is there all the same
+        print(f"[maker] its pages weren't counted: {type(e).__name__}")
+        return 0
 
 
 def _office_pdf(path: Path, to: Path) -> str:

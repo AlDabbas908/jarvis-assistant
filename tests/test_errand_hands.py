@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from jarvis.errand_hands import LOOK_UPS, Hands, No, links_in, reckon
+from jarvis.errand_hands import LOOK_UPS, Hands, No, links_in, named_in_full, reckon
 
 THEIRS = {"send": ("Send", {"properties": {}, "required": []}), "progress": ("Progress", {"properties": {}, "required": []})}  # the shape of files is checked all the same
 
@@ -52,6 +52,38 @@ def test_what_is_private_or_elsewhere_stays_shut_whichever_way_it_is_asked(home,
         refused(h, "send", kind="email", to="dad", text="x", files=[path])
         refused(h, "progress", part=1, state="done", files=[path])
     assert not h.done
+
+
+def test_a_folder_they_named_in_full_is_open_too(home):
+    clubs, drive = home.parent / "Clubs at school", home.parent
+    clubs.mkdir()
+    (clubs / "chess.md").write_text("Chess meets on Sunday.")
+    (clubs / "my passwords.txt").write_text("x")
+    said = f"Read the notes in {clubs}, and write me one page."
+    refused(hands(home), "read_file", path=str(clubs / "chess.md"))
+    h = hands(home, given=said)
+    assert "Sunday" in h.use("read_file", {"path": str(clubs / "chess.md")})[0]
+    assert "chess.md" in h.use("list_folder", {"folder": str(clubs)})[0]
+    refused(h, "read_file", path=str(clubs / "my passwords.txt"))
+    refused(h, "read_file", path=str(drive / "elsewhere.txt"))
+    assert "Sunday" in hands(home, given=f"Sum up {clubs / 'chess.md'}.").use("read_file", {"path": str(clubs / "chess.md")})[0]
+
+
+def test_it_can_read_back_what_was_made_for_the_job_wherever_that_is_kept(home):
+    made, other = home.parent / "made/table.md", home.parent / "made/other.md"
+    made.parent.mkdir()
+    made.write_text("three clubs")
+    other.write_text("x")
+    h = hands(home, made=lambda: [str(made)])
+    assert "three clubs" in h.use("read_file", {"path": str(made)})[0]
+    refused(h, "read_file", path=str(other))
+    refused(h, "list_folder", folder=str(made.parent))
+
+
+def test_naming_it_opens_nothing_of_the_system_nor_private_nor_all_there_is(home):
+    (home.parent / ".keys").mkdir()
+    for said in (home.parent, home, home / ".ssh", home / "Jarvis/workspace", home.parent / ".keys", "/", "/etc", "/etc/passwd", "C:\\", "C:\\Windows"):
+        assert named_in_full(f"look in {said} please", home) == [], said
 
 
 def test_a_private_name_is_not_even_listed(home):

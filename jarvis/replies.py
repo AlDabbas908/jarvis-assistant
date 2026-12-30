@@ -24,7 +24,7 @@ from .actions.yes_no import half_heard
 from .busy_replies import automatic
 from .chats import LONGEST, _day, _dot, _quote
 from .codex_backend import CodexError
-from .conversation import cut, hidden, unkept
+from .conversation import cut, fit, hidden, unkept, whole
 from .messages import _NTH, _SAYING, _or, _words, _worded, named, pick, pick_person
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
@@ -170,7 +170,7 @@ class Talk:
     def lines(self) -> list[str]:
         if self.app == "email":
             return [f"Subject: {' '.join(self.mail['subject'].split())}", cut(" ".join(self.mail["body"].split()), WHOLE) or "(empty)"]
-        out = [f"[{m['at']}] {'User' if m['mine'] else m['who'] or self.name}: {cut(' '.join(m['text'].split()), WHOLE)}" for m in self.said[-CONTEXT:]]
+        out = fit(f"[{m['at']}] {'User' if m['mine'] else m['who'] or self.name}: {' '.join(whole(m).split())}" for m in self.said[-CONTEXT:])
         return ([f"({self.unread} new messages. Only the last can be seen.)"] if self.unread > 1 else []) + out
 
     def about(self) -> str:
@@ -326,7 +326,7 @@ class Replies:
         m = re.fullmatch(r"(\d+):(\d\d)(?:\s?([ap])m)?", r["at"].strip().lower())
         if m:
             at = at.replace(hour=int(m[1]) % 12 + 12 * (m[3] == "p") if m[3] else int(m[1]) % 24, minute=int(m[2]) % 60)
-        said = [m for m in messages or [{"mine": r["mine"], "who": r["who"], "at": r["at"], "text": r["last"]}] if not (m["mine"] and automatic(m["text"]))]
+        said = [m for m in messages or [{"mine": r["mine"], "who": r["who"], "at": r["at"], "text": r["last"], "long": r.get("long")}] if not (m["mine"] and automatic(m["text"]))]
         return Talk("whatsapp", r["name"], said, r["group"], r["unread"], when, at)
 
     @staticmethod

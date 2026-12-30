@@ -493,3 +493,12 @@ def test_the_program_of_its_own(here):
     assert run_work({"job": "join", "files": [str(a), str(b)], "to": str(here / "out.pdf")}, 60)["pages"] == 2
     assert "damaged" in run_work({"job": "shrink", "files": [str((here / "c.pdf", (here / "c.pdf").write_bytes(b"x"))[0])], "to": str(here / "d.pdf")}, 60)["error"]
     assert names(here) == ["a.pdf", "c.pdf", "out.pdf", "ب.pdf"]
+
+
+def test_office_is_not_started_while_ctrl_is_held():
+    from jarvis.file_work import _until_ctrl_is_up
+
+    held = [True, True, False]
+    _until_ctrl_is_up(lambda: held.pop(0))
+    assert not held
+    _until_ctrl_is_up(lambda: True, most=0)  # it doesn't wait for ever
