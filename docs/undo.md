@@ -306,6 +306,7 @@ Undo works newest first, with one group per request, click or worker. A changed 
 | --- | --- | --- | --- | --- |
 | desktop | ask talk quick thread hands helpers | delegate | Use the selected command or job. | hud threads |
 | desktop | undo | delegate | Ask about the exact receipt. | deeds |
+| desktop | leaving | temporary | Acknowledge the visible Undo button for this warning. The full stop period still has to run unless the user says to send immediately. | send_warning guest |
 | desktop | always-allow black-out guard known remote room | protected | Permission, privacy or device settings retain their original checks. | hud guard known |
 | desktop | centre | centre | Restore checked panel positions and visibility. | centre undo_roundtrips |
 | desktop | banner entrance missed pictures replay stage subtitles week window | temporary | Transient view, player or navigation. | hud |

@@ -606,9 +606,10 @@ $("core-spot").addEventListener("click", () => {
   if (hud.click === "talk") DEMO ? SCENES.listening() : post("/api/talk", {}).catch(() => linked(false));
 });
 /* A message is about to go (jarvis/last_moment.py), and there is no strip over the other windows to say so (ev.page). */
-let leavingTimer;
+let leavingTimer, leavingNotice;
 function setLeaving(ev) {
   clearTimeout(leavingTimer);
+  leavingNotice = ev.notice;
   const box = $("leaving");
   box.hidden = !(ev.on && ev.page);
   if (box.hidden) {
@@ -619,9 +620,20 @@ function setLeaving(ev) {
   $("leaving-words").textContent = ev.words ? `“${ev.words}”` : ev.app;
   $("leaving-undo").disabled = false;
   $("leaving-left").getAnimations().forEach((a) => a.cancel());
-  // The deadline still passes if the browser suspends the animation or the server disconnects.
-  leavingTimer = setTimeout(() => setLeaving({ on: false }), ev.seconds * 1000);
-  $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" });
+  function start() {
+    // A paused animation or a disconnected server must not leave private text behind.
+    clearTimeout(leavingTimer);
+    leavingTimer = setTimeout(() => setLeaving({ on: false }), ev.seconds * 1000);
+    $("leaving-left").animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ev.seconds * 1000, fill: "forwards" });
+  }
+  if (!ev.notice) return start();
+  leavingTimer = setTimeout(() => setLeaving({ on: false }), (ev.seconds + 3) * 1000);
+  // Give the browser a paint between laying out Undo and acknowledging it.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (ev.notice !== leavingNotice || document.hidden || WALL || DEMO || !$("leaving-undo").getClientRects().length) return;
+    start();
+    post("/api/leaving", { notice: ev.notice }).catch(() => linked(false));
+  }));
 }
 function undoLeaving() {
   $("leaving-undo").disabled = true;

@@ -1636,11 +1636,13 @@ Reply with JSON only."""
             raise ActionError("Nothing of it goes to anyone before the last marking. If this part is only for sending, put it down as waiting: it is opened again after that.")
         if job.get("ia") and any(ia_thread.another_draft(job, f) for f in files):
             raise ActionError(f"That isn't the draft they get. Send draft {ia_thread.to_read(job)}.")
+        from .errand_post import same_chat
+
         with self._sending:
             if any(s["kind"] == kind and s["key"] == who["key"] and s["text"] == item["text"] for s in job["sent"]) or \
                     any(t["whom"]["key"] == who["key"] and t["text"] == item["text"] for t in job["tray"]):
                 return "That one is handed over already."
-            grant = next((g for g in job["grants"] if g["kind"] == kind and g["whom"] and g["whom"]["key"] == who["key"] and not g["used"]), None)
+            grant = next((g for g in job["grants"] if g["kind"] == kind and g["whom"] and g["whom"]["key"] == who["key"] and same_chat(g["whom"], who) and not g["used"]), None)
             free = grant if grant and job["leave"] else None
             asks = kind == "whatsapp" and files and not (grant and grant.get("files") and all(Path(f).resolve().is_relative_to(Path(job["folder"]).resolve()) for f in files))  # their yes was to a message
             may = not asks and (free or not job.get("handed") and self._always(job, item)) and not self._looks_wrong(item)  # else the user is asked, whatever else he may send

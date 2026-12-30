@@ -172,7 +172,7 @@ class HandsFree:
     @staticmethod
     def _new(name: str, id: str, by: str, at: datetime, until: datetime | None) -> dict:
         """by: what he is called, and calls himself, in this chat."""
-        return {"name": name, "id": id, "as": by, "since": _iso(at), "until": _iso(until) if until else "", "paused": False, "first": True, "upto": "", "mark": "", "open": "", "sent": [],
+        return {"name": name, "id": id, "as": by, "since": _iso(at), "until": _iso(until) if until else "", "paused": False, "resuming": "", "first": True, "upto": "", "mark": "", "open": "", "sent": [],
                 "replies": [], "jobs": [], "firsts": [], "silent": 0, "loose": 0, "looked": "", "quota": "", "out_told": "", "log": [], "files": [], "dates": [], "work": [], "asks": [], "out": [], "news": [], "for_user": 0}
 
     def _load(self):
@@ -206,6 +206,8 @@ class HandsFree:
             unreadable.keep(self.path, move=True)
             return
         for p in self.people:
+            if p["resuming"] and self._on(p):
+                self._from_now(p, back=p["resuming"] == "tell")
             p["out"] = [x for x in p["out"] if not x["first"] and p["since"]]  # it may be hours old by now
             for job in p["work"]:
                 if job["state"] in ("waiting", "doing"):
@@ -386,7 +388,7 @@ class HandsFree:
             late = p["paused"] or timing.elapsed(self.now(), _deadline(p["until"])) > timedelta(minutes=10)  # nothing goes while he is paused, or hours afterwards as the computer was off
             self._over(p, "" if late else "That's my time here up, so I won't answer any more for now.")
         if p["out"] and (p["since"] == "" or self._on(p) or p["out"][0].get("last")) and self.clock() >= self._wait.get(p["id"], 0) and \
-                not (self._due.get(p["id"]) or {}).get("held"):  # what is ready while he is paused waits, and then until he has looked for a "Jarvis, stop"
+                not p["resuming"]:  # what is ready while he is paused waits, and then until he has looked for a "Jarvis, stop"
             self._go(p)
         if not self._on(p):
             return
@@ -410,17 +412,22 @@ class HandsFree:
         try:
             with self._turn:
                 messages = self.chats.whatsapp.read(row, lambda ids: upto in ids or len(ids) >= (40 if upto else 8))
+                if due.get("held") and not messages:
+                    raise ChromeError("No messages to check after the pause.")
         except ChromeError as e:
             print(f"[hands-free] not opened: {e.__class__.__name__}")
             with self._lock:
                 due["tries"] = due.get("tries", 0) + 1
                 self._wait[p["id"]] = self.clock() + RETRY
-                if due["tries"] >= TRIES and self._due.get(p["id"]) is due:
-                    del self._due[p["id"]]
+                if due["tries"] == TRIES and self._due.get(p["id"]) is due:
+                    if not due.get("held"):
+                        del self._due[p["id"]]
                     self._news(p, f"{p['name']} wrote on WhatsApp and I couldn't open the chat, so something they asked me may be unanswered.", soon=True)
                     self._keep()
             return
         with self._lock:
+            if p["resuming"] and self._due.get(p["id"]) is not due:
+                return  # a new pause or a newer row needs its own check
             if self._due.get(p["id"]) is due:
                 del self._due[p["id"]]
             if not self._on(p) or not messages:
@@ -431,13 +438,17 @@ class HandsFree:
             if between:  # though the list may never have shown it
                 self._talking[p["id"]], p["open"] = self.now(), ""
             if due.get("held"):  # what came while he was paused: only "Jarvis, stop" still counts
-                last = max((i for i, m in enumerate(messages) if m["mine"] and self._his(p, m["text"], m.get("file"))), default=-1)
+                # The pause notice itself can arrive after their stop.
+                notice = f"{p['as']}: {PAUSED}"
+                last = max((i for i, m in enumerate(messages) if m["mine"] and m["text"] != notice
+                            and self._his(p, m["text"], m.get("file"))), default=-1)
                 stop = [m["text"] for m in messages[last + 1:] if to_him(_typed(m), p["as"]) and command(_typed(m), p["as"]) == "stop"]
                 if stop:
                     return self._stopped(p, stop)
                 p["for_user"] += len(new + others)
                 self._words[p["id"]] = [*self._words.get(p["id"], []), *map(whole, new + others)][-3:]
                 new, others, own = [], [], []
+                p["resuming"] = ""
                 if due.get("back"):
                     self._before_the_rest(p, RESUMED)
             p["upto"] = messages[-1]["id"]
@@ -725,7 +736,7 @@ class HandsFree:
         """Send the next one. This is the one place from which anything goes to them."""
         with self._turn:
             with self._lock:
-                if not p["out"] or not any(p is x for x in self.people):
+                if p["resuming"] or not p["out"] or not any(p is x for x in self.people):
                     return
                 item = p["out"].pop(0)
                 body = f"{p['as']}: {item['text']}"
@@ -748,7 +759,7 @@ class HandsFree:
             def still(row: dict) -> bool:
                 """Asked with the list just before the chat is opened, and again right before it goes."""
                 with self._lock:
-                    if row["id"] != p["id"] or not any(p is x for x in self.people) or not (goodbye or self._on(p)):
+                    if row["id"] != p["id"] or p["resuming"] or not any(p is x for x in self.people) or not (goodbye or self._on(p)):
                         return False
                     if item["file"] and (not item.get("mark") or _file_mark(item["file"]) != item["mark"]):
                         raise ActionError("The file changed.")
@@ -1220,7 +1231,7 @@ class HandsFree:
         """The friend hears of both, so that they don't write to somebody who won't answer."""
         if not p["since"] or p["paused"] == hold:
             return
-        p["paused"], p["open"] = hold, ""
+        p["paused"], p["open"], p["resuming"] = hold, "", ""
         self._due.pop(p["id"], None)
         unsaid = [x for x in p["out"] if x.get("last")]  # paused and resumed before it went: then there is nothing to say
         p["out"] = [x for x in p["out"] if not x.get("last")]
@@ -1236,6 +1247,7 @@ class HandsFree:
 
     def _from_now(self, p: dict, back: bool = False):
         """What came while he was paused stays unanswered, and is only looked through for "Jarvis, stop"."""
+        p["resuming"] = "tell" if back else "quiet"  # keep the check across restarts, without storing a chat preview
         row = next((r for r in (self.alerts.rows if self.alerts else None) or () if r["id"] == p["id"]), None) or \
             {"name": p["name"], "id": p["id"], "group": False, "unread": 10**6, "last": "", "at": "", "mine": False}
         self._due[p["id"]] = {"row": row, "at": self.clock() - LISTEN, "since": self.now(), "called": False, "held": True, "back": back}
@@ -1250,6 +1262,7 @@ class HandsFree:
         with self._lock:
             if not p["since"]:
                 return
+            p["resuming"] = ""
             p["since"], p["until"], p["paused"], p["open"], p["out"] = "", "", False, "", []
             self._due.pop(p["id"], None)
             self._things.pop(p["id"], None)

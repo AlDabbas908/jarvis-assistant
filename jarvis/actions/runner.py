@@ -1178,7 +1178,7 @@ class ActionRunner:
         return source in ("", "unsure") or source != asked_from or received < asked_at or locked or time.time() > p.expires
 
     def _refuse_message(self, p):
-        self._drop_pending()
+        self._drop_pending(keep_draft=True)
         if p.message_source[0] == "local":
             return "Nothing sent. Ask again at this computer once it's unlocked."
         return "Nothing sent. Ask again on the same device with the computer unlocked."
@@ -3473,8 +3473,10 @@ class ActionRunner:
             if at and d["to"]:
                 return self._maybe_send(f"The email to {d['to']}{about} is written. Shall I send it?", at)
             if not d["to"]:
-                return "ask", self._ask(f"The email{about} needs someone to send it to. Add them, then say send it.",
-                                        self._send_draft, sending=True, leaving=self._email_leaving)
+                question = self._ask(f"The email{about} needs someone to send it to. Add them, then say send it.",
+                                     self._send_draft, sending=True, leaving=self._email_leaving)
+                self.bind_message()
+                return "ask", question
             return self._maybe_send(f"The email to {d['to']}{about} is {'written' if getattr(ol, 'out_of_sight', False) else 'open'} and not sent. Shall I send it?")
         if at:
             return None
@@ -3570,6 +3572,7 @@ class ActionRunner:
             asked = "ask", self._ask(msg, (lambda: later.add_email(at)) if at else self._send_draft, sending=True, leaving=None if at else self._email_leaving,
                                     allow="email" if "Shall I send it" in msg and not show else "", detail=self._email_whole(d),
                                     going=self._email_going(d, at))
+            self.bind_message()
             self.pending.keep = later.add_email if later else None
             if getattr(getattr(self.outlook, "mail", None), "uses_contacts", False):
                 self.pending.allow, self.pending.keep = "", None

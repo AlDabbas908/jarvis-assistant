@@ -607,3 +607,46 @@ def test_guest_mute_never_writes_an_owner_undo_record(visit):
         assert b.deeds.items == before
     finally:
         hud.stop()
+
+
+def test_pin_replaced_during_verification_cannot_end_the_visit(visit, monkeypatch):
+    from jarvis.guard import sealed_pin
+
+    b = visit.brain
+    replacement = sealed_pin("6214")
+
+    def check(pin, expected):
+        b.guard.pin = replacement
+        return pin == ("6214" if expected is replacement else RIGHT["pin"])
+
+    monkeypatch.setattr(guest_proof, "pin", check)
+    assert not b.guest.from_page(RIGHT)["ok"] and b.guest.on
+    assert b.guest.from_page({"do": "try", "pin": "6214"})["ok"] and not b.guest.on
+
+
+def test_phone_disconnected_while_waiting_to_end_the_visit(home, tmp_path, monkeypatch):
+    from test_phone import Card, ask, connected, line
+
+    b = home.brain
+    phone = b.phone = line(tmp_path)
+    phone.stage = Card()
+    try:
+        first = connected(phone)
+        second = {"Authorization": "Bearer " + phone.let_in(phone.new_code(), "iPad")}
+        guest = b.guest = GuestMode(b)
+        assert guest.start() == START
+        visit = {"visit": guest.visit}
+        end = guest.by_phone
+
+        def delayed(*args, **kwargs):
+            phone.disconnect("phone")
+            return end(*args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(guest, "by_phone", delayed)
+            ask(phone, "POST", "/api/guest", visit, **first)
+        assert guest.on
+        assert json.loads(ask(phone, "POST", "/api/guest", visit, **second)[1])["ok"]
+        assert not guest.on
+    finally:
+        phone.close()

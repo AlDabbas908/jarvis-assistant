@@ -268,10 +268,12 @@ class PartlyGone(ChromeError):
     """Some of it has been sent, and the rest hasn't."""
 
 
-def send_with(whatsapp, phone: str, name: str, text: str, files, still=None) -> str:
+def send_with(whatsapp, phone: str, name: str, text: str, files, still=None, *, direct="") -> str:
     """The files, one by one, and then the words, to a number or to the chat of that name. How far the last of it got, as WhatsApp.send
     says. Raises what that raises when nothing has gone, and PartlyGone when some of it has."""
     gone, sure = [], {"still": still} if still else {}  # still: whether the chat by that name is the right one
+    if direct:
+        sure["direct"] = direct
     for file in files:
         try:
             got = whatsapp.send_file(phone, file) if phone else whatsapp.send_file_to(name, file, **sure)
@@ -313,6 +315,8 @@ def send_recording(whatsapp, person, folder: Path, data: bytes) -> str:
     try:
         if person["phone"]:
             return whatsapp.send_file(person["phone"], path, recording=seconds)
+        if chat := person.get("chat_id"):
+            return whatsapp.send_file_to(person["whatsapp"], path, lambda r: r["id"] == chat, recording=seconds)
         return whatsapp.send_file_to(person["whatsapp"], path, recording=seconds)
     finally:
         path.unlink(missing_ok=True)

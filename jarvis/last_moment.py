@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
-LEAST_AFTER_HIS_LINE = 3.0  # seconds left once he has finished saying whom it goes to
+WAIT_FOR_DISPLAY = 1.5  # then give the full warning aloud instead
 MOST_OVER = 9.0             # however long someone goes on talking, it isn't held up longer than this
 
 
@@ -84,16 +84,39 @@ class LastMoment:
 
         if private():
             leaving = Leaving(app=leaving.app)  # keep the stop window without replaying the message
+        drawn = threading.Event()
+        pages = self.bus and self.bus.pages
+        if not pages:
+            drawn.set()
         with self._lock:
+            if self._over is not None:
+                return False
+            self._drawn = drawn
             self._over, self._undone, self._leaving = threading.Event(), False, leaving
-        over, until = self._over, time.monotonic() + self.seconds
+        over = self._over
         try:
             if self.bus:
-                there = bool(self.strip and self.strip.leaving(leaving, self.seconds))
+                notice = self.bus.expect_warning(drawn) if pages else None
+                there = self.strip and self.strip.leaving(leaving, self.seconds, notice)
+                if there and pages:
+                    there = drawn.wait(.35)  # a pipe write alone says nothing about the strip
                 self.bus.publish("leaving", on=True, who=leaving.who, words=leaving.words, app=leaving.app, seconds=self.seconds, page=not there)
-            if self.say:
-                self.say(leaving.line)
-                until = max(until, time.monotonic() + min(LEAST_AFTER_HIS_LINE, self.seconds))
+            visible = not pages or drawn.wait(WAIT_FOR_DISPLAY)
+            if not over.is_set():
+                spoken = False
+                if self.say:
+                    line = leaving.line
+                    if not visible:
+                        line += f" You have {self.seconds:g} seconds to say undo."
+                    spoken = self.say(line) is not False
+                if not drawn.is_set():
+                    # With the microphone open they can still say "undo", and they said yes a moment ago.
+                    if spoken or self.source == "voice" and self.listen:
+                        self.bus.shown(notice)  # stop offering it to late pages
+                        drawn.set()
+                    else:
+                        self.undo()
+            until = time.monotonic() + self.seconds
             left = lambda: until - time.monotonic()
             if self.source == "voice" and self.listen and not over.is_set():
                 self.listen(left, until + MOST_OVER, self)
@@ -123,20 +146,22 @@ class LastMoment:
                 return False
             self._undone = True
             self._over.set()
+            self._drawn.set()
             return True
 
     def go(self) -> bool:
         """ "Yes, send it", again: no need to wait any longer."""
         with self._lock:
-            if self.source == "quick" or self._over is None or self._undone:
+            if self.source == "quick" or self._over is None or self._undone or not self._drawn.is_set():
                 return False
             self._over.set()
+            self._drawn.set()
             return True
 
     def heard(self, text: str) -> str:
         """Something said or typed meanwhile. "undo" or "go" if that settled it, "change" if it stopped it and has to be done as
         well ("no, make it six"), and "" if it is about something else."""
-        from .actions.runner import confirm_reply, revises
+        from .actions.runner import confirm_reply, revises, says_hand_in, says_send
         from .actions.yes_no import HANDING_IN
         from .later import sending_at
 
@@ -152,7 +177,9 @@ class LastMoment:
             if not self.undo():
                 return ""
             return "change" if changes else "undo"
-        return "go" if answer == "yes" and self.go() else ""
+        # The microphone is open to everyone during Undo. A bare yes needn't be for us.
+        explicit = says_hand_in if handing else says_send
+        return "go" if answer == "yes" and explicit(text) and self.go() else ""
 
 
 def make_last_moment(cfg) -> LastMoment:

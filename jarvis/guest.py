@@ -253,10 +253,10 @@ class GuestMode:
                     if hasattr(speaker, "resume"):
                         speaker.resume()
 
-    def by_phone(self, visit):
+    def by_phone(self, visit, allowed=lambda: True):
         """Only called by the authenticated page handler, never by words or a local POST."""
         with self._lock:
-            return self._finish() if self.on and visit == self.visit else {"ok": False}
+            return self._finish() if self.on and visit == self.visit and allowed() else {"ok": False}
 
     def from_page(self, sent, visit=None):
         with self._lock:
@@ -279,7 +279,9 @@ class GuestMode:
                 if self.wrong >= TRIES:
                     self.wrong, self.pin_from = 0, self.now() + WAIT
                 self._save(True)
-                if isinstance(pin, str) and PIN.fullmatch(pin) and guest_proof.pin(pin, guard.pin):
+                expected = guard.pin
+                if (isinstance(pin, str) and PIN.fullmatch(pin) and guest_proof.pin(pin, expected)
+                        and guard is self.brain.guard and expected == guard.pin):
                     return self._finish()
             failed = {"ok": False, "said": "I couldn't verify that. Guest mode is still on."}
             if do != "verify" or not self.device or self._verifying:

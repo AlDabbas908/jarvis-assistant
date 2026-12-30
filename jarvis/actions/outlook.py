@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 import shutil
 import tempfile
@@ -158,6 +159,7 @@ class Sending:
     folders: dict = field(default_factory=dict)  # "sent"/"outbox" -> [(folder id, store id)]
     before: dict = field(default_factory=dict)  # "sent"/"outbox" -> ids, missing if it couldn't be read
     state: str = "unknown"  # sent, outbox or unknown
+    recipients: str = field(default="", repr=False, compare=False)
     follow_up: Sent | None = None  # private, never quote the recipient or subject in a prompt
 
 
@@ -1401,6 +1403,25 @@ class Outlook:
         self.discard_draft()
         return None
 
+    @staticmethod
+    def _recipients(mail) -> str:
+        """Display names can stay the same when an address or a copy recipient changes."""
+        people = []
+        for i in range(1, mail.Recipients.Count + 1):
+            person = mail.Recipients.Item(i)
+            if not person.Resolved:
+                return ""  # the user still has to fill in the address
+            # One of the user's own groups has no address, only its name.
+            address = getattr(person, "Address", "") or _address(person.AddressEntry) or getattr(person, "Name", "") or ""
+            people.append((getattr(person, "Type", 1), address.lower()))
+        copies = [" ".join((getattr(mail, k, "") or "").split()) for k in ("CC", "BCC")]
+        return hashlib.sha256(json.dumps((sorted(people), copies)).encode()).hexdigest() if people else ""
+
+    def _same_people(self, mail, drafted):
+        if drafted and drafted.recipients and self._recipients(mail) != drafted.recipients:
+            self.discard_draft()
+            raise NotSent("The recipients changed in Outlook. Check the draft and ask me again.", again=False)
+
     def send_draft(self) -> str:
         if not self.has_draft:
             raise ActionError("There's no draft waiting to be sent.")
@@ -1425,6 +1446,7 @@ class Outlook:
             raise
         except Exception as e:
             return self._already_gone(drafted, e)
+        self._same_people(mail, drafted)
         self._acting()
         self._see_changes(mail if mail is self._shown else None)
         earlier = self._last
@@ -1491,6 +1513,22 @@ class Outlook:
         body = (mail.Body or "") + ("\0" + mail.HTMLBody if mail.BodyFormat == 2 else "")
         return {"addresses": recipients, "body_hash": hashlib.sha256(body.encode()).hexdigest()}
 
+    def _delivery_mark(self, mail) -> str:
+        """Bind a delayed send to the draft without keeping another copy of its contents."""
+        files = getattr(mail, "Attachments", None)
+        attached = []
+        for i in range(1, files.Count + 1) if files is not None else ():
+            part = files.Item(i)
+            attached.append(part.FileName)
+        # Outlook writes the HTML, the spaces and the sizes its own way once a draft is saved and opened again, so what is said counts, and where links lead.
+        links = sorted({html.unescape(a) for a in re.findall(r"""href\s*=\s*["']?(https?:[^"'\s>]+)""", (mail.HTMLBody or "") if mail.BodyFormat == 2 else "", re.I)})
+        data = (self._recipients(mail), *(" ".join((s or "").split()) for s in (mail.Subject, mail.Body)), links, attached)
+        return hashlib.sha256(json.dumps(data).encode()).hexdigest()
+
+    def _check_delivery(self, mail, kept):
+        if "delivery" in kept and self._delivery_mark(mail) != kept["delivery"]:
+            raise NotSent("The email changed in Drafts. Please review it in Outlook before sending.", again=False)
+
     def _put_by(self, offline=False) -> dict:
         mail = self._still_open() if self._draft is self._shown else self._draft
         if mail is None:
@@ -1498,6 +1536,7 @@ class Outlook:
         bad = self._resolve(mail)
         if bad or not mail.Recipients.Count:
             raise ActionError(f"I can't find {' or '.join(bad)}, so nothing is set. What is their address?" if bad else "That email needs someone to send it to first.")
+        self._same_people(mail, self._drafted)
         mail.Save()
         exact = self._exact(mail) if offline else None
         body = self._own_words(mail.Body or "")
@@ -1508,6 +1547,8 @@ class Outlook:
             kept.pop("all")
             kept.pop("reply_of")
             kept["exact"] = exact
+        else:
+            kept["delivery"] = self._delivery_mark(mail)
         self.discard_draft()
         self._shown = self._kept = None
         self._files = []
@@ -1578,6 +1619,7 @@ class Outlook:
         if any(flat(a) != flat(b) for a, b in ((mail.To, kept["to"]), (mail.Subject, kept["subject"]), (mail.Body, kept["all"]))):
             raise NotSent("It has been changed in your Drafts since, so it's yours to look at and send from there.", again=False)
         bad = self._resolve(mail)
+        self._check_delivery(mail, kept)
         if bad:
             raise NotSent(f"Outlook can't find {' or '.join(bad)} any more.", again=False)
         return mail
@@ -1605,6 +1647,8 @@ class Outlook:
             sending = self._prepare(mail)
         except Exception as e:
             raise NotSent(LOST) from e
+        # Collecting Sent Items can take time while Outlook is still editable.
+        self._check_delivery(mail, kept)
         self._acting()
         try:
             mail.Send()
@@ -1668,7 +1712,8 @@ class Outlook:
             self._put_on(mail, Path(path))
         self._acting()
         mail.Save()
-        return {"kept": [mail.EntryID, mail.Parent.StoreID], "to": mail.To or "", "subject": mail.Subject or "", "all": mail.Body or "", "body": body, "reply_of": reply_of}
+        return {"kept": [mail.EntryID, mail.Parent.StoreID], "to": mail.To or "", "subject": mail.Subject or "", "all": mail.Body or "",
+                "body": body, "reply_of": reply_of, "delivery": self._delivery_mark(mail)}
 
     def take_back(self, kept: dict):
         """Make it the email being written again, to be changed in place."""
@@ -1680,7 +1725,7 @@ class Outlook:
 
     # ---------- did it go? ----------
     def _prepare(self, mail) -> Sending:
-        s = Sending(mail.To or "", mail.Subject or "")
+        s = Sending(mail.To or "", mail.Subject or "", recipients=self._recipients(mail))
         for place, which in (("sent", SENT), ("outbox", OUTBOX)):
             try:
                 folders = [self._folder(which)]

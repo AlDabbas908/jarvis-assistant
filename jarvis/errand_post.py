@@ -51,8 +51,14 @@ class _Carries:
     def send(self, phone: str, text: str) -> str:
         return send_with(self._whatsapp, phone, "", text, self._files)
 
-    def send_to(self, name: str, text: str, still=None) -> str:
-        return send_with(self._whatsapp, "", name, text, self._files, still)
+    def send_to(self, name: str, text: str, still=None, *, direct="") -> str:
+        return send_with(self._whatsapp, "", name, text, self._files, still, direct=direct)
+
+
+def same_chat(one: dict, other: dict) -> bool:
+    """Whether two people `whom` told apart by name alone can be one: not if both have a chat of their own. It isn't always known."""
+    a, b = (w["to"].get("chat_id") if isinstance(w.get("to"), dict) else "" for w in (one, other))
+    return not a or not b or a == b
 
 
 class Post:

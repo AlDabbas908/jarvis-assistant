@@ -66,7 +66,9 @@ def _off_wallpaper(card):
 class EventBus:
     """Fan-out of events to every open HUD page."""
 
-    def __init__(self):
+    def __init__(self, *, pages=False):
+        self.pages = pages  # a live HUD has asynchronous displays, not just synchronous taps
+        self._notice = self._warning = self._drawn = None
         self._clients: dict[queue.Queue, tuple | set] = {}  # and the events each has no use for
         self._boxes = {}
         self._behind: set[queue.Queue] = set()  # those that are the wallpaper: it hears what goes on, but nobody is looking at a page
@@ -104,6 +106,8 @@ class EventBus:
                 self._boxes[q] = quick
             if self.showcase and "stage" not in without:
                 q.put_nowait({"event": "stage", **self.showcase})
+            if self._warning and not self.showcase and not behind and "leaving" not in without:
+                q.put_nowait(self._warning)
             if behind:
                 self._behind.add(q)
         return q
@@ -151,6 +155,23 @@ class EventBus:
                 return  # muted afresh, or switched on by hand, at that very moment
         self.mute(what, False)
 
+    def expect_warning(self, drawn):
+        with self._lock:
+            self._notice, self._drawn = uuid.uuid4().hex, drawn
+            return self._notice
+
+    def shown(self, notice):
+        """A page or the floating process has painted this particular Undo button."""
+        with self._lock:
+            if not notice or notice != self._notice or self.showcase:
+                return False
+            self._drawn.set()
+            self._clear_warning()
+            return True
+
+    def _clear_warning(self):
+        self._notice = self._warning = self._drawn = None
+
     def offer_week(self, film: dict, wait: float) -> bool:
         """Offer the user's week (week.py) to whichever page is in sight. False if none takes it."""
         self._film, self._taken = uuid.uuid4().hex, threading.Event()
@@ -179,6 +200,7 @@ class EventBus:
             changed = bool((picture.get("show") or {}).get("guest")) != bool(((before or {}).get("show") or {}).get("guest"))
             new = changed or cue == "ready" or cue == "sharing" and before is None
             if new:
+                self._clear_warning()
                 self.show_number += 1
             if cue == "ready":
                 self.log.clear()
@@ -265,6 +287,11 @@ class EventBus:
         picture = self.showcase
         guest = isinstance(picture, dict) and (picture.get("show") or {}).get("guest")
         msg = {"event": event, "time": time.time(), **(data if event in _LEVELS or guest else known_as.shown(data))}
+        if event == "leaving":
+            if not data.get("on"):
+                self._clear_warning()
+            elif self._notice and data.get("page") and not self.showcase:
+                self._warning = msg = dict(msg, notice=self._notice)
         for q, without in self._clients.items():
             if only and self._boxes.get(q) != only or event == "partial" and data.get("private") and q in self._behind:
                 continue
@@ -528,6 +555,7 @@ class Hud:
     def start(self, open_window: bool = True, returning: bool = False, quiet_app: bool = False):
         """returning: only away for an update, so the page is probably still open."""
         hud = self
+        self.bus.pages = True
         h = self.cfg.raw.get("hud") or {}
         in_bar = h.get("start_in") == "top_bar" and h.get("top_bar", True) and self.window.app()
         if not quiet_app and not in_bar and not returning and (self.cfg.raw.get("hud") or {}).get("entrance", True) and self.bus.character == "jarvis":  # it is Jarvis who is put together in it
@@ -769,7 +797,7 @@ class Hud:
                     return self._json({"ok": False}, 409)
                 if visit != getattr(guest, "visit", "") or guest and self.path not in ("/api/guest", "/api/ask", "/api/talk", "/api/mute", "/api/hands", "/api/window"):
                     return self._json({"ok": False}, 409)
-                if self.path not in ("/api/guest", "/api/quick", "/api/banner", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/file-review", "/api/photo-review", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/video-captions", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place", "/api/black-out"):
+                if self.path not in ("/api/guest", "/api/quick", "/api/banner", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/file-review", "/api/photo-review", "/api/pictures", "/api/replay", "/api/undo", "/api/leaving", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/video-captions", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place", "/api/black-out"):
                     return self._send(404, b"not found", "text/plain")
                 try:
                     sent = json.loads(body or b"{}")
@@ -968,6 +996,8 @@ class Hud:
                         return self._json({"ok": ok})
                     except (ValueError, TypeError):
                         return self._json({"ok": False}, 400)
+                if self.path == "/api/leaving":
+                    return self._json({"ok": hud.bus.shown(sent.get("notice"))})
                 if self.path == "/api/undo":  # the message that is about to go
                     actions = getattr(hud.brain, "actions", None)
                     return self._json({"ok": bool(actions and actions.last_moment.undo())})

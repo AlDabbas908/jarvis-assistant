@@ -136,6 +136,7 @@ proof 1 action desktop guest
 public 1 action desktop hands
 owner 1 action desktop helpers
 owner 1 action desktop known
+owner 1 action desktop leaving
 owner 1 action desktop missed
 public 1 action desktop mute
 owner 1 action desktop needs

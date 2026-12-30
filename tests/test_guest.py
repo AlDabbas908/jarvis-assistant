@@ -327,7 +327,7 @@ HUD_GET = {
 }
 HUD_POST = {
     "guest": api("guest ask talk mute hands window"),
-    "conflict": api("always-allow banner card centre easy entrance gadget guard helpers known missed needs paper black-out file-review photo-review pictures place "
+    "conflict": api("always-allow banner card centre easy entrance gadget guard helpers known leaving missed needs paper black-out file-review photo-review pictures place "
                     "quick remote replay rewind room settings stage stop-recording subtitles thread undo video-captions walkie week"),
 }
 PHONE_GET = {

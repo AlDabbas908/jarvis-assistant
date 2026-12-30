@@ -1047,13 +1047,14 @@ class Messages:
                 raise ActionError(f"There is more than one {name} on WhatsApp. Please give me their number.")
             if len(found) > 1:
                 raise WhichOne(name, [(n, n) for n in found])
-            person = replace(person, whatsapp=found[0])
+            person = replace(person, whatsapp=str(found[0]), chat_id=getattr(found[0], "chat_id", ""))
         shown = person.whatsapp or person.name
         if arabic_names.different(name, shown) and name != person.name:
             raise WhichOne(name, [(person.name, person.name)])
         if not known and arabic_names.different(name, shown):
             raise WhichOne(name, [(shown, shown)])
-        return {"name": person.name, "phone": person.phone, "whatsapp": person.whatsapp}
+        return {"name": person.name, "phone": person.phone, "whatsapp": person.whatsapp,
+                **({"chat_id": person.chat_id} if person.chat_id else {})}
 
     @staticmethod
     def as_person(kept: dict) -> Person:
@@ -1077,7 +1078,7 @@ class Messages:
             raise NotSent(f"I no longer have which {person.name} it was for.", again=False)
         try:
             if files:
-                got = send_with(self.whatsapp, person.phone, person.whatsapp, text, files)
+                got = send_with(self.whatsapp, person.phone, person.whatsapp, text, files, (lambda r: r["id"] == person.chat_id) if person.chat_id else None)
             else:
                 got = self._deliver(person, text)
         except PartlyGone:

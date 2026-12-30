@@ -753,7 +753,7 @@ class Phone:
             with self._lock:
                 self._n += 1
                 line = {"n": self._n, "who": kind, "text": str(data.get("text") or data.get("said") or data.get("message") or ""), "at": self.clock()}
-                if kind == "him" and (number := shown(self.pending(), data.get("as_asked", line["text"]))):
+                if kind == "him" and (number := shown(self.pending(), data.get("as_asked", line["text"]), data.get("log_text"))):
                     line["question"] = number
                 # An unkept reply belongs to this turn, never to another page’s catch-up history.
                 saved = {**line, "text": data["log_text"]} if "log_text" in data else line
@@ -1218,7 +1218,7 @@ class Phone:
                     return self._json(*(({"ok": False, "error": "guest mode"}, 409) if self._kept_out() else ({"error": "not connected"}, 401)))
                 if path == "/api/guest":
                     # after both from_user (including Origin) and the page key check, never a shortcut
-                    result = phone.guest.by_phone(sent.get("visit")) if phone.guest else {"ok": False}
+                    result = phone.guest.by_phone(sent.get("visit"), self._known) if phone.guest else {"ok": False}
                     if result["ok"]:
                         self.visit_change = phone.guest.changed  # the authorised transition itself
                     return self._json(result)

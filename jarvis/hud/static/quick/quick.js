@@ -107,13 +107,20 @@ function question(e) {
     expires = setTimeout(() => question(), Math.max(0,e.expires*1000 - Date.now()));
   }
 }
+let leavingNotice;
 function leaving(e) {
+  leavingNotice = e.notice;
   clearInterval(count);
   el("undo").hidden = !e.on;
   el("leaving").textContent = "";
   if (!e.on) { if (e.undone) aside("Undone"); return; }
   el("leaving").textContent = [e.app,e.who,e.words].filter(Boolean).join(" · ");
-  const until = performance.now() + e.seconds * 1000;
+  let until = performance.now() + e.seconds * 1000;
+  if (e.notice) requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (e.notice !== leavingNotice || document.hidden || !shown || !el("stopSend").getClientRects().length) return;
+    until = performance.now() + e.seconds * 1000;
+    fetch("/api/leaving", {method:"POST", body:JSON.stringify({notice:e.notice})}).catch(() => {});
+  }));
   const tick = () => {
     const left = Math.ceil((until - performance.now()) / 1000);
     if (left <= 0) return leaving({on:false});

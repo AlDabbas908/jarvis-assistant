@@ -46,8 +46,8 @@ def private_question(pending, words):
     pending.readback = pending.question, hashlib.sha256(visible(words).encode()).digest()
 
 
-def shown(pending, words):
-    from .conversation import shown as visible
+def shown(pending, words, kept=None):
+    from .conversation import hidden, shown as visible
 
     if not pending or pending.parked or not pending.question:
         return ""
@@ -55,8 +55,8 @@ def shown(pending, words):
     if readback := getattr(pending, "readback", None):
         if not context or readback != (pending.question, hashlib.sha256(words.encode()).digest()):
             return ""
-    elif visible(pending.question) not in words:
-        return ""
+    elif visible(pending.question) not in words or kept is not None and hidden(pending.question) not in kept:
+        return ""  # quoted, unkept words alone cannot stand in for his question
     if context and isinstance(context[0], str):
         pending.numbered = True
     pending.on_page = pending.question, secrets.token_hex(16)

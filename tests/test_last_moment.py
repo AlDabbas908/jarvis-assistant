@@ -270,3 +270,15 @@ def test_every_way_of_saying_no_stops_it(whatsapp, said):
     done = answer(r)
     assert r.last_moment.heard(said) == "undo"
     assert "Nothing was sent" in done() and not wa.sent
+
+
+@pytest.mark.parametrize("answer_from", ["phone A", "phone B", "unsure", "linked", "schedule"])
+def test_an_outlook_yes_belongs_to_the_device_that_asked(answer_from):
+    ol = Outlook()
+    r = ready(seconds=0, outlook=ol)
+    r.message_turn = lambda: ("phone A", time.monotonic())
+    r.run(Plan(actions=[Action("email_draft", to="Luma", subject="Notes", text="At six")]))
+    r.message_turn = lambda: (answer_from, time.monotonic())
+    r.answer_pending("yes")
+    assert ol.sent == (["Notes"] if answer_from == "phone A" else [])
+    assert ol.has_draft == (answer_from != "phone A")

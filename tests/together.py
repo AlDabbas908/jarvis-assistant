@@ -1197,6 +1197,13 @@ def library_requests(brain):
 # Route and local handler on 1.3.0 (67ff92d9). Include the example that
 # has since been reworded and the neighbours of the Apple Messages request.
 EARLIER_ROUTES = (
+    # Keep a message or reminder intact even if its words sound like answers or commands.
+    ("Send Mira a WhatsApp saying wait for me", "pc", "message"),
+    ("Message Mira on WhatsApp yes send it", "pc", None),
+    ("Remind me to send the email at six", "reminders", "reminder"),
+    ("Remind me to stop sharing my screen at six", "reminders", "reminder"),
+    ("Send Mira a WhatsApp saying are you back yet", "pc", "message"),
+    ("Remind me to pause WhatsApp at noon", "reminders", "reminder"),
     # Direct file and screen commands, and similar words addressed to somebody else.
     ("Take out page 3 of this PDF", "pc", "file_job"),
     ("Make this a GIF", "pc", "edit_media"),

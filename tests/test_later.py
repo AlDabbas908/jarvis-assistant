@@ -884,3 +884,34 @@ def test_a_synced_record_cannot_make_itself_a_local_send(tmp_path):
     entry = d.later.shareable("desk")[item.id]
     d.later.take_in({"fa12": {**entry, "text": "Send this instead"}}, "desk")
     assert d.later.items == [item]
+
+
+@pytest.mark.parametrize("change", ["same", "address", "cc", "bcc", "attachment", "html"])
+def test_scheduled_outlook_checks_the_delivery_even_when_to_and_plain_text_match(post, change):
+    from types import SimpleNamespace
+
+    written(post)
+    post.tell("send it at 6")
+    mail = post.office.folders[ol.DRAFTS].mails[-1]
+    if change == "address":
+        mail.Recipients.Item = lambda i: SimpleNamespace(Resolved=True, Name=mail.To, Address="luma@example.test")
+    if change in ("cc", "bcc"):
+        setattr(mail, change.upper(), "luma@example.test")
+    if change == "attachment":
+        mail.Attachments = SimpleNamespace(Count=1, Item=lambda i: SimpleNamespace(FileName="Private.txt", Size=10))
+    if change == "html":
+        mail.BodyFormat, mail.HTMLBody = 2, '<a href="https://invalid.example">Lab</a>'
+    post.go(hours=3, minutes=1)
+    assert bool(post.mails()) == (change == "same")
+
+
+def test_outlook_may_tidy_a_draft_it_saved(post):
+    """The same email opened again, as Outlook lays it out: other spaces and other HTML around the same words."""
+    written(post)
+    post.tell("send it at 6")
+    mail = post.office.folders[ol.DRAFTS].mails[-1]
+    mail.Body = mail.Body.replace("\n", " \r\n") + "\r\n"
+    if mail.BodyFormat == 2:
+        mail.HTMLBody = "<div>" + mail.HTMLBody + "</div>"
+    post.go(hours=3, minutes=1)
+    assert post.mails()

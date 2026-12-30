@@ -530,3 +530,20 @@ def test_one_put_by_for_later_is_learned_from_too(office, mailer):
     mailer.keep_for_later()
     b.actions.left_by_hand()
     assert len(b.taste.waiting) == 1
+
+
+@pytest.mark.parametrize("change", ["same", "address", "cc", "bcc"])
+def test_outlook_rechecks_the_people_at_send_time(office, mailer, change):
+    mailer.draft("Luma Ray", "Meeting", "At six")
+    mail = office.windows[0]
+    if change == "same":
+        mail.Body = "At seven"
+        assert mailer.send_draft() == "Sent to Luma Ray."
+        return
+    if change == "address":
+        mail.Recipients.Item = lambda i: types.SimpleNamespace(Resolved=True, Name=mail.To, Address="niva@example.test")
+    else:
+        setattr(mail, change.upper(), "niva@example.test")
+    with pytest.raises(ol.ActionError, match="changed"):
+        mailer.send_draft()
+    assert not mail.Sent and not office.folders[ol.SENT].mails

@@ -705,10 +705,17 @@ def _can_be_stopped(brain: Brain, source: str, speaker):
     share = _shared_screen(brain)
 
     def say(line: str):
-        if share and not getattr(speaker, "far", False):
-            with share.free_to_say():  # not whom it goes to
-                return speaker.say(line if share.ears else LEAVING)
-        speaker.say(in_character(line))
+        from .hud import HudSpeaker
+
+        started = []
+        with share.free_to_say() if share and not getattr(speaker, "far", False) else nullcontext():
+            words = (line if share.ears else LEAVING) if share else in_character(line)
+            if isinstance(speaker, HudSpeaker):
+                speaker.say(words, began=started.append)
+                return (bool(started) and not speaker.bus.muted["voice"] and not getattr(speaker, "lost", False)
+                        and not getattr(speaker, "last_interrupted", False))
+            speaker.say(words)
+            return not isinstance(speaker, SilentSpeaker)
     moment.source, moment.say = source, speaker and say
 
 
@@ -749,6 +756,7 @@ def _float(hud, brain: Brain):
 def listen_for_undo(mic, transcribe, bus, barge=None, speaker=None, noisy=lambda: False, quickly=lambda text: text):
     """What the voice loop does in the seconds before a message goes: hears "undo", "wait" or "no". Returns that (see LastMoment.listen),
     and a list in which what was said about anything else is left, for the loop to take as the next request."""
+    from .actions.yes_no import confirm_reply
     from .voice_in import is_echo, record_utterance
 
     left_over: list = []
@@ -783,6 +791,8 @@ def listen_for_undo(mic, transcribe, bus, barge=None, speaker=None, noisy=lambda
             if not getattr(bus, "off_record", False):
                 print(f"You: {for_log(text)}")
             meant = moment.heard(text)
+            if not meant and confirm_reply(text, sending=True) == "yes":
+                continue  # neither hurry this one nor save a stray yes for the next question
             if meant in ("", "change"):
                 left_over.append(audio)
             if meant or left_over:

@@ -844,7 +844,7 @@ class WhatsApp:
             self._search(page, name)
             with _timed("open"):
                 self._select(page, name, still, direct)
-                self._opened(page, name, again=lambda: self._select(page, name, still))
+                self._opened(page, name, again=lambda: self._select(page, name, still, direct))
             before = self._box_free(page, name)
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")

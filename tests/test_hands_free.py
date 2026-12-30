@@ -1542,3 +1542,40 @@ def test_off_for_everybody_while_it_is_not_ready(tmp_path, monkeypatch):
     runner = SimpleNamespace(alerts=SimpleNamespace(also=[]))
     monkeypatch.setattr(hands_free, "READY", False)
     assert hands_free.make_hands_free(cfg, runner) is None and not runner.alerts.also
+
+
+@pytest.mark.parametrize("obstacle", ["restart", "unavailable", "empty", "none"])
+@pytest.mark.parametrize("stop", [True, False])
+def test_recheck_the_pause_before_any_waiting_answer_even_after_a_restart(tmp_path, obstacle, stop):
+    s = Setup(tmp_path)
+    s.h._put(s.p, "The notes are ready.")
+    s.h.handle("pause hands-free")
+    s.writes("Jarvis, stop" if stop else "See you later.")
+    assert len(s.sent) == 1 and "paused" in s.sent[0]
+    s.h.handle("resume hands-free")
+    if obstacle == "restart":
+        s.start()
+    if obstacle in ("unavailable", "empty"):
+        def missing(*args):
+            if obstacle == "empty":
+                return []
+            raise ChromeError("offline")
+        read, s.app.read = s.app.read, missing
+        for _ in range(6):
+            s.go(seconds=600)
+        assert len(s.sent) == 1
+        s.app.read = read
+    s.go(seconds=600)
+    assert any("notes are ready" in t for t in s.sent) is not stop
+    assert bool(s.h.active()) is not stop
+
+
+def test_pause_notice_does_not_cover_a_stop_received_while_it_was_going(tmp_path):
+    s = Setup(tmp_path)
+    s.h._put(s.p, "The notes are ready.")
+    s.h.handle("pause hands-free")
+    s.writes("Jarvis, stop")
+    s.app.messages.append(s.msg(s.sent[0], mine=True))
+    s.h.handle("resume hands-free")
+    s.go()
+    assert not s.h.active() and not any("notes are ready" in t for t in s.sent)

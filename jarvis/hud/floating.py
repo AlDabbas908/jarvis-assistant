@@ -62,10 +62,10 @@ class Floating:
                     self._send({"leaving": {"app": "recording", "who": "", "words": "", "seconds": seconds}}) and
                     self.recording_shown.wait(5))
 
-    def leaving(self, leaving, seconds: float) -> bool:
+    def leaving(self, leaving, seconds: float, notice=None) -> bool:
         """Show that something is about to go. False if that can't be shown here now."""
         return bool(self.available and not self.game() and
-                    self._send({"leaving": {"who": leaving.who, "words": leaving.words[:200], "app": leaving.app, "seconds": seconds}}))
+                    self._send({"leaving": {"notice": notice, "who": leaving.who, "words": leaving.words[:200], "app": leaving.app, "seconds": seconds}}))
 
     def left(self):
         self.recording_shown.clear()
@@ -150,6 +150,8 @@ class Floating:
         for line in proc.stdout:
             if line.strip() == b"recording":
                 self.recording_shown.set()
+            elif line.startswith(b"shown "):
+                self.bus.shown(line[6:].strip().decode("ascii", "replace"))
             elif line.strip() == b"stop recording":
                 self.stop_recording.set()
             elif line.strip() == b"undo":
@@ -330,9 +332,13 @@ def main():
         except queue.Empty:
             pass
         screen.pump(show.draw() if show.busy() else 0.0)
-        if show.leaving and show.leaving["app"] == "recording" and not show.leaving.get("shown"):
+        if show.leaving and not show.leaving.get("shown"):
             show.leaving["shown"] = True
-            print("recording", flush=True)
+            if show.leaving["app"] == "recording":
+                print("recording", flush=True)
+            elif show.leaving.get("notice"):
+                show.since = time.monotonic()
+                print("shown", show.leaving["notice"], flush=True)
 
 
 if __name__ == "__main__":

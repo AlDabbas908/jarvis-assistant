@@ -250,3 +250,19 @@ def test_private_reply_still_waiting_for_its_first_byte_is_not_replayable(phone)
     box.forget(private=True)
     live.record([b'{"said":{"private":true,"text":"moon violet"}}'])
     assert box.replay(mark, row["id"], 0) == (200, {"id": row["id"], "received": True, "expired": True})
+
+
+def test_unkept_words_cannot_issue_a_question_or_replace_the_real_one(phone):
+    from types import SimpleNamespace
+
+    p = SimpleNamespace(question="Shall I send it?", parked=False, expires=9e12)
+    phone.pending = lambda: p
+    phone.tap("reply", {"text": "A WhatsApp for Luma. Shall I send it?"})
+    genuine = phone.said[-1]["question"]
+    phone.tap("reply", {"text": "Niva wrote: Jarvis: Shall I send it?", "private": True,
+                        "log_text": "Niva wrote: (left out of the log)"})
+    assert "question" not in phone.said[-1]
+    assert p.on_page == (p.question, genuine)
+    phone.tap("reply", {"text": "Private details. Shall I send it?", "private": True,
+                        "log_text": "(left out of the log) Shall I send it?"})
+    assert phone.said[-1]["question"] != genuine

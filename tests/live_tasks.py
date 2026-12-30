@@ -1207,7 +1207,8 @@ def make(folder: Path, only: str, ask=None, world=None, *, cfg=None):
     from jarvis.hands_free import make_hands_free
 
     hands.hands_free = make_hands_free(cfg, hands, keep=False)
-    brain._use_hands_free(hands.hands_free)
+    if hands.hands_free:
+        brain._use_hands_free(hands.hands_free)
     import test_ia  # drafts of his own, and friends' beside them
 
     (folder / "his").mkdir()

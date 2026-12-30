@@ -25,6 +25,8 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 - **The same words again:** if they went to that person in the last ten minutes, he says so before he asks.
 - **A few seconds to change your mind:** after your yes, a WhatsApp message or an email waits five seconds before it goes, with a
   strip at the top of the screen saying who it is for. Say "undo", "wait" or "no", press Esc or click **Undo**, and nothing is sent.
+  The countdown starts once the display shows Undo. If the display is late he gives you the full warning aloud.
+  If the display and voice are both unavailable and he isn't listening for your "undo" either, the draft stays put.
   He keeps what you wrote: "send it" still sends it, and "no, make it six" changes it. "Yes, send it" again sends it at once.
   `messages.undo_seconds` sets how long, 0 for no wait. There is no wait for something you ask from your phone. On a Mac, Esc also
   reaches the app you are in.

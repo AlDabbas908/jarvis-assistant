@@ -384,7 +384,9 @@ class _WhatsApp:
     def send(self, phone: str, text: str) -> str:
         return self._whatsapp.send_file(phone, self._small())
 
-    def send_to(self, name: str, text: str, still=None) -> str:
+    def send_to(self, name: str, text: str, still=None, *, direct="") -> str:
+        if direct:
+            return self._whatsapp.send_file_to(name, self._small(), still=still, direct=direct)
         if still:
             return self._whatsapp.send_file_to(name, self._small(), still=still)
         return self._whatsapp.send_file_to(name, self._small())
