@@ -21,6 +21,8 @@ from jarvis.workbook_tables import Sheet
 ])
 def test_text_cannot_enable_a_disabled_feature(tmp_path, section, key):
     (tmp_path / "settings.yaml").write_text(f"{section}: {{{key}: 'false'}}")
+    assert read_settings(tmp_path)[section][key] is False  # the word is what the user meant, and never counts as on
+    (tmp_path / "settings.yaml").write_text(f"{section}: {{{key}: 'not for me'}}")
     with pytest.raises(ValueError):
         read_settings(tmp_path)
 

@@ -126,11 +126,11 @@ def test_disabled_features_are_left_out_of_the_guide_and_explained(tmp_path, mon
 
 
 @pytest.mark.parametrize("section,value", [
-    ("look_back", "enabled: 'false'"), ("double_files", "enabled: 'false'"),
-    ("double_files", "exclude: Private"), ("same_letter", "enabled: 'false'"),
-    ("making", "speaker_notes: 'false'"), ("file_jobs", "pdf_to_word: 'false'"),
-    ("compare_folders", "enabled: 'false'"), ("photo_collage", "enabled: 'false'"),
-    ("speed", "retry_odd_answers: 'false'"),
+    ("look_back", "enabled: 'not for me'"), ("double_files", "enabled: 'not for me'"),
+    ("double_files", "exclude: Private"), ("same_letter", "enabled: 'not for me'"),
+    ("making", "speaker_notes: 'not for me'"), ("file_jobs", "pdf_to_word: 'not for me'"),
+    ("compare_folders", "enabled: 'not for me'"), ("photo_collage", "enabled: 'not for me'"),
+    ("speed", "retry_odd_answers: 'not for me'"),
 ])
 def test_broken_overrides_cannot_enable_a_feature_or_drop_exclusions(tmp_path, section, value):
     from jarvis.config import read_settings
@@ -142,6 +142,17 @@ def test_broken_overrides_cannot_enable_a_feature_or_drop_exclusions(tmp_path, s
         read_settings(tmp_path)
     assert path.read_text() == bad
     assert [p.read_text() for p in tmp_path.glob("*.bad")] == [bad]
+
+
+@pytest.mark.parametrize("section,key", [
+    ("look_back", "enabled"), ("double_files", "enabled"), ("same_letter", "enabled"), ("making", "speaker_notes"),
+    ("file_jobs", "pdf_to_word"), ("compare_folders", "enabled"), ("photo_collage", "enabled"), ("speed", "retry_odd_answers"),
+])
+def test_the_word_false_switches_a_feature_off(tmp_path, section, key):
+    from jarvis.config import read_settings
+
+    (tmp_path / "settings.yaml").write_text(f"{section}: {{{key}: 'false'}}")
+    assert read_settings(tmp_path)[section][key] is False
 
 
 def test_whatsapp_cannot_read_the_local_question(tmp_path, monkeypatch):

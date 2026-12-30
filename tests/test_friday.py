@@ -151,6 +151,8 @@ def test_talk_of_the_day_that_woke_her_is_dropped():
 @pytest.mark.parametrize("feature,said", [(f, f.say[0]) for f in FEATURES if f.key != "friday"], ids=lambda x: x if isinstance(x, str) else x.key)
 def test_she_can_do_what_jarvis_can(everything, feature, said):  # noqa: F811
     everything.instant("Hey Friday")
+    if feature.key == "last_failure":  # after some talk he only answers this about a failure of just now
+        everything.went_wrong.remember(("timeout", "", ""))
     left = everything.cast.clean(f"Friday, {said}")
     if feature.key != "ultron":
         assert left == said

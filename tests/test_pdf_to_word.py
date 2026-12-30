@@ -9,6 +9,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as N, NumberObject
 
 import together
+from conftest import in_the_readme
 from test_file_jobs import here, in_process, jarvis, pick, say
 from test_pdf_marks import paper
 from test_table_reader import DATA, pdf, ruled
@@ -368,6 +369,5 @@ def test_word_undo_location_matches_the_instructions(jarvis, here):
     original = src.with_suffix(".docx").read_bytes()
     assert "Undone" in say(jarvis, "undo that")
     assert "undone" in dest.parts and dest.read_bytes() == original and src.exists()
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    instructions = readme.split("### Turn a PDF into Word", 1)[1].split("\n#", 1)[0]
+    instructions = in_the_readme("Turn a PDF into Word")
     assert "`undone`" in instructions and "in the bin" not in instructions

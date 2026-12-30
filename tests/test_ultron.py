@@ -93,6 +93,8 @@ def test_the_pc_is_still_something_else(everything):  # noqa: F811
 @pytest.mark.parametrize("feature,said", [(f, f.say[0]) for f in FEATURES if f.key != "ultron"], ids=lambda x: x if isinstance(x, str) else x.key)
 def test_he_can_do_what_jarvis_can(everything, feature, said):  # noqa: F811
     everything.instant("wake up Ultron")
+    if feature.key == "last_failure":  # after some talk he only answers this about a failure of just now
+        everything.went_wrong.remember(("timeout", "", ""))
     said = everything.cast.clean(f"Ultron, {said}")
     entry = test_guide.understood(everything, said)
     planned = entry["route"] == "pc" and "steps" not in entry and any(n.startswith(("tool:", "local:pipeline")) for n in feature.uses)

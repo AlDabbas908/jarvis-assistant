@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import together
+from conftest import in_the_readme
 from test_deeds import do, jarvis, say  # noqa: F401
 from test_print_jobs import desk, say as print_request  # noqa: F401
 
@@ -508,11 +509,7 @@ def test_an_answer_for_another_action_cannot_approve_batch_undo(jarvis, words):
 
 @pytest.mark.parametrize("heading", ["What do I have twice?", "Tidying Downloads", "Compare two folders or check a USB stick"])
 def test_file_undo_instructions_match_the_actual_window(heading):
-    from pathlib import Path
-
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    section = readme.split("### " + heading + "\n", 1)[1].split("\n### ", 1)[0]
-    assert "24 hours" in section
+    assert "24 hours" in in_the_readme(heading)
 
 
 @pytest.mark.parametrize("when", ["after restart", "after redo", "before redo"])

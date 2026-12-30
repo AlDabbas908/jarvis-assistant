@@ -55,6 +55,15 @@ def hands_free_is_there():
         yield
 
 
+def in_the_readme(heading):
+    """What README.md says under that heading. In the public copy the long README is split into the pages of docs/."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    pages = "\n".join(p.read_text(encoding="utf-8") for p in [root / "README.md", *sorted((root / "docs").glob("*.md"))])
+    return pages.split(f"# {heading}\n", 1)[1].split("\n#", 1)[0]
+
+
 def on_a_busy_computer(test):
     """For a test that measures how fast something is: another test beside it can hold it up, so it may try three times."""
     @functools.wraps(test)
