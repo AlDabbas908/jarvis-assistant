@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from collections import deque
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import quote
 
@@ -833,14 +833,14 @@ class WhatsApp:
 
     def send_file(self, phone: str, file, *, recording: float = 0) -> str:
         """Send a video or another file to a number. The same answers as `send`."""
-        with self._page() as page:
+        with self._page(seconds=45 + FILE_SECONDS + FILE_GONE_SECONDS) as page:
             page.go(f"{self.site}/send?phone={phone}")
             before = self._ready(page, "")
             return self._drop_in(page, file, before, self._number_chat(page, phone), recording=recording, phone=phone)
 
     def send_file_to(self, name: str, file, still=None, *, recording: float = 0, direct: str = "") -> str:
         """The same, to someone `find` found, by exactly the name WhatsApp shows. direct: pin it to that one chat, as in `send_to`."""
-        with self._list_page() as page:
+        with self._list_page(seconds=45 + FILE_SECONDS + FILE_GONE_SECONDS) as page:
             self._search(page, name)
             with _timed("open"):
                 self._select(page, name, still, direct)
@@ -1014,9 +1014,12 @@ class WhatsApp:
             yield page
 
     @contextmanager
-    def _page(self, patient: bool = False, spare: bool = False):
+    def _page(self, patient: bool = False, spare: bool = False, seconds: float = 45):
+        """seconds: the longest that somebody at the computer waits for all of it. Nobody waits for what goes on by itself: the list is watched for
+        hours, and a long chat or a big file takes minutes. There each step has its own limit, in Page.call and here."""
+        limit = slow_internet.application(seconds) if slow_internet.foreground() and not patient else nullcontext()
         try:
-            with slow_internet.application(), self.chrome.page(keep=KEPT, **({"patient": True} if patient else {}), **({"spare": True} if spare else {})) as page:
+            with limit, self.chrome.page(keep=KEPT, **({"patient": True} if patient else {}), **({"spare": True} if spare else {})) as page:
                 if not page.kept:
                     self._size(page)
                 yield page

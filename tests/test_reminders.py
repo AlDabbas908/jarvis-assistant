@@ -81,6 +81,23 @@ def test_asks_when_then_sets_it():
     assert r.handle("what's the weather") is None and r.handle("in ten minutes") is None
 
 
+@pytest.mark.parametrize("said, what", [
+    ("remind me to finish the IA-2 draft at 6", "finish the IA-2 draft"), ("remind me at 5 to call Al-Skylark", "call Al-Skylark"),
+    ("Remind me to check Shop.example tonight at 8", "check Shop.example"), ("remind me to email omar.k@school.example tomorrow", "email omar.k@school.example"),
+    ("remind me to finish my IA-2 at 6", "finish your IA-2"),
+])
+def test_names_keep_their_dots_and_hyphens(said, what):
+    assert parse(said, NOW).what == what
+
+
+@pytest.mark.parametrize("said", ["cancel the IA-2 reminder", "cancel the ia 2 draft reminder", "cancel the reminder to finish the IA-2 draft"])
+def test_a_name_with_a_hyphen_is_found_again(said):
+    r = Reminders(None, now=lambda: NOW)
+    r.handle("remind me to finish the IA-2 draft at 6")
+    r.handle("remind me to call mum at 7")
+    assert r.handle(said) == "Reminder cancelled." and [x.what for x in r.items] == ["call mum"]
+
+
 def test_cancel_and_status():
     r = Reminders(now=lambda: NOW)
     r.handle("set a timer for ten minutes"); r.handle("set a pasta timer for 8 minutes")

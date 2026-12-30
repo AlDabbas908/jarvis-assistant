@@ -1,15 +1,17 @@
 """What Jarvis actually asks over a slow link, including where a second try could do harm."""
 import time
+import urllib.error
 import urllib.request
 from datetime import date
 
 import pytest
 
 import cafe
-from jarvis import (app_catalogue, heavens, leaving, lyrics, minecraft_files, mod_sites, new_pc, news,
+from jarvis import (app_catalogue, heavens, leaving, lyrics, minecraft_files, mod_sites, new_pc, news, online,
                     page_look, pictures, planes, scam_facts, scoreboard, slow_internet as slow, weather)
 
 board = scoreboard._fetch  # conftest blocks the real scoreboard
+really_slow = online.slow  # and the real check of the connection
 
 
 @pytest.fixture
@@ -17,6 +19,7 @@ def line(request, monkeypatch):
     server = cafe.Cafe()
     try:
         server.line(monkeypatch, request.param)
+        monkeypatch.setattr(online, "slow", lambda seconds=2.0: request.param in ("slow", "stall", "dns"))
         monkeypatch.setattr(urllib.request, "urlopen", server.open)
         monkeypatch.setattr(urllib.request, "build_opener", lambda *args: server)
         yield server
@@ -590,3 +593,75 @@ def test_browser_traffic_cannot_extend_the_limit_or_change_the_next_calls_timeou
         with pytest.raises(ChromeError, match="too slow"):
             page.call("Input.insertText")
     assert socket.timeout == 2 and socket.sent == 1
+
+
+def one_request(wait=0.15, **kw):
+    """What he says about it during one request that waits that long."""
+    lines = []
+    with slow.exchange({}, lines.append) as turn:
+        turn.after = 0.03
+        with slow.waiting(**kw):
+            time.sleep(wait)
+    return lines
+
+
+def test_a_model_that_thinks_for_long_is_not_the_internet():
+    assert [one_request(model=True) for _ in range(3)] == [[], [], []]
+
+
+def test_chatgpt_and_claude_wait_as_models(monkeypatch):
+    from types import SimpleNamespace
+
+    from jarvis import services
+
+    lines = []
+    thinking = SimpleNamespace(still_offline=lambda: time.sleep(0.15))
+    with slow.exchange({}, lines.append) as turn:
+        turn.after = 0.03
+        with pytest.raises(AttributeError):  # it has got past the wait, and there is no model here
+            services.Services.ask(thinking, SimpleNamespace(name="chat"), None, "Hello")
+    assert lines == []
+
+
+def test_a_slow_app_on_a_good_connection_is_not_the_internet_either():
+    assert one_request() == [slow.STILL]
+
+
+def test_slow_internet_is_told_once_and_not_at_every_request(monkeypatch):
+    monkeypatch.setattr(online, "slow", lambda seconds=2.0: True)
+    assert one_request(model=True) == [slow.NOTICE]
+    assert [one_request(model=True) for _ in range(3)] == [[], [], []]
+    assert one_request() == [slow.STILL]
+    monkeypatch.setattr(slow, "_said_at", time.monotonic() - slow.AGAIN - 1)
+    assert one_request() == [slow.NOTICE]
+
+
+def test_a_look_up_after_a_long_think_is_still_told_of():
+    lines = []
+    with slow.exchange({}, lines.append) as turn:
+        turn.after = 0.03
+        with slow.waiting(model=True):
+            time.sleep(0.1)
+            assert lines == []
+            with slow.waiting():
+                time.sleep(0.1)
+    assert lines == [slow.STILL]
+
+
+def test_an_answer_during_the_check_is_not_talked_over(monkeypatch):
+    monkeypatch.setattr(online, "slow", lambda seconds=2.0: time.sleep(0.15) or True)
+    lines = one_request(0.08)
+    time.sleep(0.2)
+    assert lines == [] and slow._said_at is None
+
+
+@pytest.mark.parametrize("line, is_slow", [("slow", False), ("stall", True), ("drop", False), ("login", False), ("dns", True)], indirect=["line"])
+def test_the_check_of_the_connection(line, is_slow):
+    assert really_slow(0.5) is is_slow  # "slow" is 0.15 seconds here
+
+
+def test_no_connection_is_not_a_slow_one(monkeypatch):
+    def refused(*args, **kw):
+        raise urllib.error.URLError(ConnectionRefusedError())
+    monkeypatch.setattr(urllib.request, "urlopen", refused)
+    assert really_slow(0.5) is False

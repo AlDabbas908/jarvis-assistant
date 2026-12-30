@@ -127,6 +127,8 @@ def himself_again():
 def the_internet_is_there(monkeypatch):
     """Whether there is internet mustn't depend on where the tests run, nor cost them a second to find out."""
     monkeypatch.setattr("jarvis.online.reachable", lambda seconds=2.0: True)
+    monkeypatch.setattr("jarvis.online.slow", lambda seconds=2.0: False)
+    monkeypatch.setattr("jarvis.slow_internet._said_at", None)
 
 
 @pytest.fixture(autouse=True)

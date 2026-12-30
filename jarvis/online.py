@@ -50,6 +50,34 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # don't visit a hotel's sign-in page
 
 
+_CHECKS = (("https://connectivitycheck.gstatic.com/generate_204", 204, b""),
+           ("http://www.msftconnecttest.com/connecttest.txt", 200, b"Microsoft Connect Test"))
+
+
+def slow(seconds: float = 2.0) -> bool:
+    """Whether neither of two tiny pages, normally here in a fraction of a second, has answered by then. An answer of any kind
+    counts, a refusal or having no connection at all too: that isn't slowness, and is told of elsewhere."""
+    answers = queue.Queue()
+
+    def look(url):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=seconds) as r:
+                r.read(100)
+        except TimeoutError:
+            return
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            if isinstance(getattr(e, "reason", None), TimeoutError):
+                return
+        answers.put(True)
+    for url, _, _ in _CHECKS:
+        threading.Thread(target=look, args=(url,), name="online", daemon=True).start()
+    try:
+        return not answers.get(timeout=seconds)
+    except queue.Empty:
+        print("  -> the internet is slow: neither connection check answered in time")
+        return True
+
+
 def verified(seconds: float = 3.0) -> bool:
     """A known page, whole, including behind a proxy. No cookies, search, model or user data. Either independent check is enough.
     Microsoft's has no certificate of its own name, so it is asked for without: a hotel's sign-in page still isn't those words."""
@@ -63,8 +91,7 @@ def verified(seconds: float = 3.0) -> bool:
         with opener.open(urllib.request.Request(url, headers={"Cache-Control": "no-cache"}), timeout=seconds) as r:
             return r.status == status and r.geturl() == url and r.read(len(expected) + 1) == expected
 
-    for url, status, expected in (("https://connectivitycheck.gstatic.com/generate_204", 204, b""),
-                                  ("http://www.msftconnecttest.com/connecttest.txt", 200, b"Microsoft Connect Test")):
+    for url, status, expected in _CHECKS:
         try:
             if slow_internet.lookup(lambda u=url, s=status, e=expected: matches(u, s, e), seconds, retry=False):
                 return True

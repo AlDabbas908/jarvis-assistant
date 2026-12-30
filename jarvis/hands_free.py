@@ -34,7 +34,7 @@ from . import known_as
 from .actions.pc import ActionError
 from .actions.runner import Action, confirm_reply
 from .actions.yes_no import unrelated_yes
-from .alerts import _NO_MESSAGE, _and, _each
+from .alerts import _NO_MESSAGE, LONGEST_FOR_SOMEBODY, _and, _each
 from .busy_replies import _TYPING, AT_IT, NAMELESS, _named
 from .chats import _dot
 from . import model_answers
@@ -72,6 +72,7 @@ FIRST_HOUR = 8                       # and until midnight, unless they are UP
 LOG, SEEN_FILES = 400, 200
 ALL_OF, ALOUD = 4000, 600            # letters of a request for a skill, which the user has whole before it runs: aloud, or else on the display
 TRIES, RETRY = 3, 40
+BY_MISTAKE = 120                     # seconds: paused and resumed within this, before the friend was told
 KEEP_FILES = timedelta(days=30)
 KEY = "hands_free"
 OUT = "I'm out for now, as I've done a lot today. Try me again in a few hours."
@@ -155,6 +156,11 @@ class HandsFree:
         self._wait: dict[str, float] = {}  # chat id -> when to try again
         self._things: dict[str, list[tuple]] = {}  # files nobody has asked anything about yet, and when they came. In memory only
         self._words: dict[str, list[str]] = {}   # what was for the user and was opened with the rest. In memory only
+        self._held: dict[str, float] = {}  # chat id -> when he was paused there
+        self._fresh: set[str] = set()      # chat ids to look through whatever the list says: after a start, as something may have come, or been left half done, before it
+        self._read_to: dict[str, str] = {}  # chat id -> the last message of what he is answering
+        self._redone: dict[str, int] = {}  # chat id -> how often what they wrote was taken up again
+        self._answering = 0                # the thread that sees to what they wrote
         self._reading: set[str] = set()    # chat ids he is reading or answering this moment
         self.on_jobs = lambda: None        # his display draws lights() again
         self._stoppers: dict[str, object] = {}   # what stops a skill that runs, by its ask
@@ -172,7 +178,7 @@ class HandsFree:
     @staticmethod
     def _new(name: str, id: str, by: str, at: datetime, until: datetime | None) -> dict:
         """by: what he is called, and calls himself, in this chat."""
-        return {"name": name, "id": id, "as": by, "since": _iso(at), "until": _iso(until) if until else "", "paused": False, "resuming": "", "first": True, "upto": "", "mark": "", "open": "", "sent": [],
+        return {"name": name, "id": id, "as": by, "since": _iso(at), "until": _iso(until) if until else "", "paused": False, "resuming": "", "first": True, "upto": "", "doing": [], "mark": "", "open": "", "sent": [],
                 "replies": [], "jobs": [], "firsts": [], "silent": 0, "loose": 0, "looked": "", "quota": "", "out_told": "", "log": [], "files": [], "dates": [], "work": [], "asks": [], "out": [], "news": [], "for_user": 0}
 
     def _load(self):
@@ -206,6 +212,8 @@ class HandsFree:
             unreadable.keep(self.path, move=True)
             return
         for p in self.people:
+            if p["since"]:
+                self._again(p)
             if p["resuming"] and self._on(p):
                 self._from_now(p, back=p["resuming"] == "tell")
             p["out"] = [x for x in p["out"] if not x["first"] and p["since"]]  # it may be hours old by now
@@ -216,6 +224,19 @@ class HandsFree:
             for a in p["asks"]:
                 if a["state"] == "asked":
                     a["state"] = "new"
+
+    def _again(self, p: dict):
+        """Look at the chat once more, from where he was when he began on what isn't answered yet. doing: that place."""
+        if p["doing"] and isinstance(p["doing"][0], str):
+            p["upto"] = p["doing"][0]
+        self._fresh.add(p["id"])
+
+    def _seen_to(self, p: dict):
+        """What they wrote has an answer on the disk, or needs none. Only by the thread that saw to it."""
+        if self._answering == threading.get_ident():
+            if p["doing"]:
+                p["doing"], p["upto"] = [], self._read_to.get(p["id"], p["upto"])  # though a pause and a resume meanwhile had him start over
+            self._redone.pop(p["id"], None)
 
     def _save(self):
         """Raises OSError if it can't: then nothing goes."""
@@ -332,6 +353,13 @@ class HandsFree:
                     continue
                 more, self._unread[p["id"]] = r["unread"] - self._unread.get(p["id"], 0), r["unread"]
                 mark = _mark(r)
+                if p["id"] in self._fresh:
+                    self._fresh.discard(p["id"])
+                    if not due:
+                        p["mark"] = mark
+                        self._due[p["id"]] = {"row": r, "at": self.clock(), "since": self.now(), "called": bool(p["doing"]), "again": True}
+                        continue
+                    due["again"] = True
                 if mark == p["mark"] or not r["last"]:
                     if due:
                         due["row"] = r
@@ -382,6 +410,21 @@ class HandsFree:
             except Exception as e:  # what goes wrong with one of them keeps nobody else waiting
                 print(f"[hands-free] {e.__class__.__name__}")
                 self._wait[p["id"]] = self.clock() + RETRY
+                self._not_done(p)
+
+    def _not_done(self, p: dict):
+        """Something went wrong before what they wrote had an answer: it is taken up again, and if it keeps going wrong the user hears of it."""
+        with self._lock:
+            if not p["doing"] or self._stop.is_set():
+                return
+            self._redone[p["id"]] = self._redone.get(p["id"], 0) + 1
+            if self._redone[p["id"]] >= TRIES:
+                p["doing"] = []
+                del self._redone[p["id"]]
+                self._news(p, f"{p['name']} wrote on WhatsApp and it went wrong three times when I tried to answer, so have a look there and ask them to send it again.", soon=True)
+                return
+            self._again(p)
+        self._look_again()
 
     def _step(self, p: dict):
         if p["until"] and p["since"] and _expired(p["until"], self.now()):
@@ -397,9 +440,16 @@ class HandsFree:
         if due and self.clock() - due["at"] >= (SETTLE if due["called"] else LISTEN) and self.clock() >= self._wait.get(p["id"], 0):
             self._reading.add(p["id"])
             self.on_jobs()
+            self._answering = threading.get_ident()
             try:
                 self._look(p, due)
+                if p["doing"] and not self._stop.is_set() and (self._on(p) or not p["since"]):  # when he is closed or paused in the middle of it, it stays for when he is back
+                    with self._lock:
+                        if p["doing"] and p["upto"] != p["doing"][0]:  # else he is to start over, or the chat didn't open
+                            self._seen_to(p)
+                            self._keep()
             finally:
+                self._answering = 0
                 self._reading.discard(p["id"])
                 self.on_jobs()
         elif not due and not p["out"]:
@@ -418,10 +468,8 @@ class HandsFree:
             print(f"[hands-free] not opened: {e.__class__.__name__}")
             with self._lock:
                 due["tries"] = due.get("tries", 0) + 1
-                self._wait[p["id"]] = self.clock() + RETRY
+                self._wait[p["id"]] = self.clock() + (RETRY if due["tries"] < TRIES else 600 if isinstance(e, NotThere) else LONGEST_FOR_SOMEBODY)  # it goes on: the internet may be back in an hour
                 if due["tries"] == TRIES and self._due.get(p["id"]) is due:
-                    if not due.get("held"):
-                        del self._due[p["id"]]
                     self._news(p, f"{p['name']} wrote on WhatsApp and I couldn't open the chat, so something they asked me may be unanswered.", soon=True)
                     self._keep()
             return
@@ -445,13 +493,21 @@ class HandsFree:
                 stop = [m["text"] for m in messages[last + 1:] if to_him(_typed(m), p["as"]) and command(_typed(m), p["as"]) == "stop"]
                 if stop:
                     return self._stopped(p, stop)
-                p["for_user"] += len(new + others)
-                self._words[p["id"]] = [*self._words.get(p["id"], []), *map(whole, new + others)][-3:]
-                new, others, own = [], [], []
+                during = self._during_a_pause(p, messages, not p["doing"])
+                unread = [m for m in new + others if any(m is x for x in during)]
+                p["for_user"] += len(unread)
+                self._words[p["id"]] = [*self._words.get(p["id"], []), *map(whole, unread)][-3:]
+                new, others, own = ([m for m in some if not any(m is x for x in during)] for some in (new, others, own))  # what came before it, he hadn't got to
                 p["resuming"] = ""
                 if due.get("back"):
                     self._before_the_rest(p, RESUMED)
-            p["upto"] = messages[-1]["id"]
+            elif due.get("again") and (during := self._during_a_pause(p, messages, False)):  # the friend was told that those aren't taken up
+                new, others, own = ([m for m in some if not any(m is x for x in during)] for some in (new, others, own))
+            if due.get("again"):
+                self._once_more(p, messages, new + others + own)
+            if (new or others) and not p["doing"]:
+                p["doing"] = [upto]  # until there is an answer: a restart meanwhile must not lose it
+            p["upto"] = self._read_to[p["id"]] = messages[-1]["id"]
             self._unread[p["id"]] = 0
             aside = [m for m in messages if any(m is x for x in others + own)]
             for m in aside:
@@ -485,6 +541,30 @@ class HandsFree:
             p["replies"].append(_iso(self.now()))
             return self._put(p, "Very well, I'll only answer when you write to me." if what == "quiet" else "With pleasure. I'll write when there's something useful.")
         self._answer(p, new)
+
+    def _during_a_pause(self, p: dict, messages: list[dict], unsure: bool) -> list[dict]:
+        """What was written after he said that he was paused, until he said he was back. unsure: all of it, if the chat doesn't show when that was."""
+        out, paused, seen = [], False, False
+        for m in messages[next((i for i, m in enumerate(messages) if m["id"] == p["upto"]), -1) + 1:]:
+            if m["mine"] and m["text"] in (f"{p['as']}: {PAUSED}", f"{p['as']}: {RESUMED}"):
+                paused = m["text"].endswith(PAUSED)
+                seen = seen or paused
+            elif paused:
+                out.append(m)
+        return out if seen or not unsure else messages
+
+    def _once_more(self, p: dict, messages: list[dict], fresh: list[dict]):
+        """After a restart: what is read again isn't in the talk twice, and the files that lay there are known again."""
+        if p["doing"]:
+            for text in map(whole, fresh):
+                at = next((i for i in range(len(p["log"]) - 1, max(-1, len(p["log"]) - 60), -1) if p["log"][i]["what"] == text and p["log"][i]["who"] != "jarvis"), None)
+                if at is not None:
+                    del p["log"][at]
+        had = {f["name"] for f in p["files"]}
+        known = self._things.get(p["id"], [])
+        lay = [(m, came) for m in messages if not m["mine"] and m.get("file") and m["file"] not in had and not any(m is x for x in fresh) and not any(m["id"] == x["id"] for x, _ in known)
+               and (came := next((_at(x["at"]) for x in reversed(p["log"]) if x["who"] == "aside" and x["what"] == whole(m)), None))]
+        self._things[p["id"]] = [*lay, *known][-50:]
 
     def _for_user(self, p: dict, those: list[dict]):
         """The user hears of these, as opening the chat made them show as read."""
@@ -608,7 +688,7 @@ class HandsFree:
                          f"COULDN'T BE TAKEN OUT OF THE CHAT, so ask them to send it again, or say why you can't work on it if the reason is there: {json.dumps(came, ensure_ascii=False)}\n" if came else "",
                          "You can't listen to voice messages or see videos yet: ask them to write.\n" if any(m.get("voice") or m["text"].startswith("a video") for m in new) else ""])
         got = self._json(self._prompt(p, new, past, state), TALK)
-        if not self._on(p):  # stopped meanwhile
+        if not self._on(p) or self._stop.is_set():  # stopped meanwhile, or he is being closed and takes it up when he is back
             return
         if got is None:
             return self._put(p, "I can't think straight just now. Give me a few minutes and ask me again.")
@@ -730,6 +810,8 @@ class HandsFree:
             if file and not (mark := mark or _file_mark(file)):
                 return self._news(p, f"I couldn't read the file for {p['name']}, so I didn't send it.", soon=True)
             p["out"].append({"text": text, "file": file, **({"mark": mark} if file else {}), "first": first, "last": last, "unasked": unasked, "tries": 0})
+            if not last:  # a word that he is paused answers nothing
+                self._seen_to(p)
             self._keep()
 
     def _go(self, p: dict):
@@ -1237,7 +1319,10 @@ class HandsFree:
         p["out"] = [x for x in p["out"] if not x.get("last")]
         if hold:
             self._before_the_rest(p, PAUSED)
-        else:
+            self._held[p["id"]] = self.clock()
+            return
+        self._again(p)
+        if not unsaid or self.clock() - self._held.get(p["id"], float("-inf")) >= BY_MISTAKE:  # else they never knew, and what they wrote waits for an answer like anything else
             self._from_now(p, back=not unsaid)
 
     def _before_the_rest(self, p: dict, text: str):

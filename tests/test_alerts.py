@@ -482,3 +482,86 @@ def test_something_new_to_wait_for_is_looked_for_at_once_after_whatsapp_failed(t
         a._wake.set()
         t.join(5)
     assert not t.is_alive()
+
+
+def slow_page(monkeypatch, w, step):
+    """A page of WhatsApp's on which every look takes `step` seconds of a made-up clock."""
+    from contextlib import contextmanager
+
+    from jarvis import own_chrome, slow_internet, whatsapp
+
+    clock = [1000.0]
+    monkeypatch.setattr(slow_internet.time, "monotonic", lambda: clock[0])
+    lists = []
+
+    class Page:
+        kept = keep = False
+
+        def eval(self, js):
+            if not slow_internet.remaining(30):  # as own_chrome.Page.call
+                raise own_chrome.ChromeError(slow_internet.FAILED)
+            clock[0] += step
+            return {"linked": True} if js == whatsapp.STATE else lists[-1]
+
+    @contextmanager
+    def page(**how):
+        yield Page()
+    w.chrome = types.SimpleNamespace(page=page, wanted=False)
+    w._size = w._home = w._leave = lambda page: True
+    w._settled = lambda page: lists[-1]
+    return clock, lists
+
+
+def test_the_list_is_watched_for_hours_and_not_for_45_seconds(tmp_path, monkeypatch):
+    from jarvis import whatsapp
+
+    w = whatsapp.WhatsApp(None, sleep=lambda s: None)
+    clock, lists = slow_page(monkeypatch, w, 2.0)
+    lists.append(["old"])
+    got = []
+
+    def stop():
+        if clock[0] > 4600 and len(lists) == 1:
+            lists.append(["old", "new"])
+        return len(got) > 1
+    w.watch(got.append, stop)
+    assert got == [["old"], ["old", "new"]] and clock[0] > 4600
+
+
+def test_only_what_somebody_waits_for_has_to_be_done_in_45_seconds(tmp_path, monkeypatch):
+    from jarvis import slow_internet, whatsapp
+
+    w = whatsapp.WhatsApp(None, sleep=lambda s: None)
+    clock, lists = slow_page(monkeypatch, w, 20.0)
+    lists.append([])
+
+    def looks(n):
+        with w._page() as page:
+            return [page.eval(whatsapp.LIST) for _ in range(n)]
+    assert len(looks(9)) == 9  # by himself: a long chat, or a big file
+    with slow_internet.exchange({}, lambda line: None), pytest.raises(ChromeError, match="too slow"):
+        looks(9)
+
+
+def test_after_a_watch_that_worked_he_looks_again_soon_and_for_somebody_who_writes_always_soon(tmp_path):
+    r, app, a = picker(tmp_path, chat("Omar", "Hi"))
+    want(r, "Omar")
+    waits, works = [], []
+
+    def watch(tell, stop):
+        if works:
+            tell(app.chats)
+        raise ChromeError("offline")
+
+    def wait(seconds):
+        waits.append(seconds)
+        if len(waits) == 7:
+            works.append(1)
+        elif len(waits) == 9:
+            works.clear()
+            a.also = [types.SimpleNamespace(waiting=lambda: True, in_game=lambda: True, saw=lambda rows: None)]
+        elif len(waits) == 14:
+            a._stop.set()
+    app.watch, a._wake = watch, types.SimpleNamespace(wait=wait, clear=lambda: None, set=lambda: None)
+    a._watch()
+    assert waits[:7] == [60, 120, 240, 480, 960, 1800, 1800] and waits[7:9] == [60, 60] and set(waits[9:]) == {30}

@@ -960,7 +960,7 @@ FEATURES = (
       ("local:pacing",), "I budget what's left by day, use lighter models for small tasks and ask before big jobs. I leave safety, sending, money and marking alone.",
       ("services.pacing.enabled",), "pacing", r"(?:daily (?:usage|shares?)|pacing|making (?:my )?usage last)", ("local:usage",)),
     F("slow_internet", "jarvis", "let you know when the internet is slow", ("Are you still connected?", "Do you have an internet connection?"),
-      ("local:trouble",), "I tell you while I'm waiting and try a dropped lookup once more when it's safe. If I'm unsure a message went, I ask about checking it and never send it again by myself.",
+      ("local:trouble",), "I check the connection before I blame it, tell you at most every ten minutes, and try a dropped lookup once more when it's safe. If I'm unsure a message went, I ask about checking it and never send it again by myself.",
       (), "slow_internet", r"slow (?:internet|connection)|(?:the )?internet (?:is )?slow"),
     F("offline_later", "jarvis", "keep a request here until the internet is back", ("What still works?", "Do it when the internet is back", "What are you keeping for later?", "Forget that one"),
       ("local:offline_later",), "After a failed request, say “do it when the internet is back” and I keep your words on this PC. “Forget that one” takes it off the list after your yes.",

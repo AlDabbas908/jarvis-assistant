@@ -3,24 +3,15 @@ does it.
 
 ## New in this version
 
-- **Off the record:** say "off the record", and he keeps nothing of what follows until you are back on. "Forget the last ten minutes" works too.
-- **Guest mode:** say "start guest mode" before a friend talks to him. They get his voice, the time, sums and music keys, and nothing of yours. It doesn't lock the computer.
-- **Undo several things:** "undo the last three" says what he can take back, waits for your yes, and stops where you changed something since.
-- **Why it failed:** ask "why didn't that work?" for the reason and what to try next. He also tells you when the internet is slow.
-- **PDFs:** "turn this PDF into Word" makes a copy you can edit, and "stamp this PDF" adds DRAFT, your name, a date or page numbers.
-- **Files:** "what do I have twice?" finds exact copies, and "compare these two folders" shows what is missing or newer.
-- **Letters and tables:** the same Word letter for everyone in a list, several spreadsheets put together, and a table tidied on a copy.
-- **Talks and studying:** your speech scrolls as you speak, and he makes speaker notes, word lists and timelines from your documents.
-- **Pictures:** a collage of your photos, a GIF from a video, and the name and code of the colour under your mouse.
-- **Shortcuts:** "what are the shortcuts here?" lists the keys for the app in front.
+- **WhatsApp messages told in time:** his heads-ups, such as "tell me when Omar messages me", could stop after 45 seconds and come up to half an hour late. Now he keeps watching.
+- **Slow internet:** he checks the connection before he blames it, and says it at most once every ten minutes. Otherwise he says "I'm still on it."
+- **Names in reminders:** "IA-2", "Al-Masri" and web addresses stay as you said them, and you can cancel a reminder by such a name.
 
-+ **Easier to talk to:** he understands far more loosely worded requests, finds Arabic names in any spelling, and "go back three questions" works.
-+ **Steadier:** clock changes and flights, several things at once, small screens with large text, and a week without a restart.
-+ **Fixed:** a mind map isn't shown half drawn any more, and repeated or mistyped settings are explained instead of stopping him.
++ **From 1.8.0, if you missed it:** off the record, guest mode, undoing several things at once, and "why didn't that work?"
++ **For files since 1.8.0:** a PDF turned into Word, a stamp on a PDF, exact copies found, two folders compared, and letters for everyone in a list.
 
-These were tested on made-up files, chats and accounts. Fingerprint or face checks before guest mode ends, and the newest features with real
-Office, WhatsApp and phones, haven't been tried much yet. Look over a converted or stamped document before you send it. Tell him "report a
-problem" if something goes wrong.
+This version only puts things right. The WhatsApp fix was tested on made-up chats. Look over a converted or stamped document before you send
+it. Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

@@ -135,7 +135,7 @@ class Web:
         name = self.plan()
         return self.services.used(name, model if name == CLAUDE else SOL)
 
-    @slow_internet.waiting()
+    @slow_internet.waiting(model=True)
     def research(self, prompt: str, *, model: str, effort: str, schema: dict, timeout: float, on_message=None, on_start=None, service: str = "") -> dict:
         """model: Claude's. For the other it is SOL, or LUNA while the plan won't have that.
         For an independent answer, service pins it to that plan and the exact model, without personal corrections."""
@@ -426,7 +426,7 @@ class Services:
         meters = list(self.claude.meters.values()) if service == CLAUDE and self.claude else self.meters[service]
         return max((m.resets_at for m in meters if not m.model and m.resets_at and m.now() >= 99), default=None)
 
-    @slow_internet.waiting()
+    @slow_internet.waiting(model=True)
     def ask(self, route: Route, chosen: Route, prompt: str, *, asked: str = "", on_text=None, fallback: bool = True, **kw) -> Answer:
         """Send the prompt to `chosen`, or to the route's other service if that one can't answer."""
         if working_on.left():

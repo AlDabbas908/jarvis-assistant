@@ -162,7 +162,9 @@ See the [guest mode review](guest-mode-review.md) for the entry points, tests an
 
 ## When the internet is slow
 
-On a slow connection, Jarvis says **“The internet is slow, I'm still looking.”** once while you wait.
+When a look-up takes more than three seconds, Jarvis checks the connection. Only if that is slow too does he say
+**“The internet is slow, I'm still looking.”**, at most once every ten minutes. Otherwise he says **“I'm still on it.”**
+ChatGPT or Claude taking a while to think is never put down to the internet.
 Timers and alarms can still speak. Ask **“Are you still connected?”** or **“Do you have an internet connection?”**
 for the usual connection check. If the Wi-Fi needs a sign-in, open a browser and sign in yourself.
 

@@ -18,9 +18,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 
 NOTICE = "The internet is slow, I'm still looking."
+STILL = "I'm still on it."
 FAILED = "The connection is too slow to get an answer just now."
 SIGN_IN = "The network wants you to sign in before I can get through."
 AFTER = 3
+AGAIN = 600  # seconds before another request may be told the internet is slow
 LIMIT = 12
 # getaddrinfo can outlast even the socket timeout. A bad resolver can't start unlimited threads.
 _slots = threading.BoundedSemaphore(16)
@@ -29,6 +31,7 @@ _lock = threading.Lock()
 _deadline = ContextVar("application deadline", default=None)
 _waiting = set()
 _bell = threading.Lock()
+_said_at = None  # when the user was last told, by any request
 
 
 class ReadPool(ThreadPoolExecutor):
@@ -53,17 +56,39 @@ class _Exchange:
         self.active = True
         self.told = False
         self.waits = 0
+        self.looks = 0  # those of them that aren't for a model
+        self.fine = False  # the connection was checked during this request, and it isn't the internet
         self.timer = None
         self.failed = ""
 
     def notice(self):
+        """A long wait alone says nothing about the internet: a model thinks for longer than this, and an app can be slow by
+        itself. So the connection is checked before it is blamed, and it is blamed once in a while, not at every request."""
+        global _said_at
+        from . import online
+
         with _lock:
-            if not self.active or not self.waits or self.told or self.timer is not threading.current_thread():
+            if not self._waited():
+                return
+            lately = _said_at is not None and time.monotonic() - _said_at < AGAIN
+        slow = not lately and not self.fine and online.slow()  # not under a lock: it takes up to two seconds
+        with _lock:
+            if not self._waited():
+                return
+            self.fine = self.fine or not lately and not slow
+            line = NOTICE if slow else STILL if self.looks else ""
+            if not line:  # a model is thinking, which has its own lines (main._fill_silence). A later look-up can still be told of
+                self.timer = None
                 return
             self.told = True
         with _bell:
             if self.active and self.waits and not self.answering and not self.interrupted():
-                self.tell(NOTICE)
+                if slow:
+                    _said_at = time.monotonic()
+                self.tell(line)
+
+    def _waited(self):
+        return self.active and self.waits and not self.told and self.timer is threading.current_thread()
 
 
 @contextmanager
@@ -82,8 +107,9 @@ def exchange(settings, tell, interrupted=lambda: False):
 
 
 @contextmanager
-def waiting():
-    """Also used for operations with their own deadlines and cancellation, e.g. Outlook COM."""
+def waiting(*, model=False):
+    """Also used for operations with their own deadlines and cancellation, e.g. Outlook COM. model: ChatGPT or Claude is
+    thinking, which is only worth a word here when the internet really is slow."""
     turn = _current.get()
     if not turn or not turn.active or turn.answering:
         yield
@@ -92,6 +118,7 @@ def waiting():
         if turn.active and not turn.answering:
             _waiting.add(turn)
         turn.waits += 1
+        turn.looks += not model
         if not turn.timer and not turn.told:
             turn.timer = threading.Timer(turn.after, turn.notice)
             turn.timer.daemon = True
@@ -101,6 +128,7 @@ def waiting():
     finally:
         with _lock:
             turn.waits -= 1
+            turn.looks -= not model
             if not turn.waits:
                 _waiting.discard(turn)
             if not turn.waits and turn.timer:

@@ -1579,3 +1579,158 @@ def test_pause_notice_does_not_cover_a_stop_received_while_it_was_going(tmp_path
     s.h.handle("resume hands-free")
     s.go()
     assert not s.h.active() and not any("notes are ready" in t for t in s.sent)
+
+
+# ---------- nothing is missed ----------
+def test_a_message_noticed_before_a_restart_is_answered_after_it(tmp_path):
+    s = Setup(tmp_path)
+    s.writes("Jarvis, are you there", go=False)
+    s.h._keep()  # the list was seen, the chat wasn't opened yet
+    s.start()
+    s.h.saw(s.app.chats)
+    s.go(13)
+    assert len(s.prompts) == 1 and "are you there" in s.prompts[0] and s.sent == ["Jarvis: At your service."]
+
+
+def test_a_restart_while_he_thinks_does_not_lose_what_they_asked(tmp_path):
+    s = Setup(tmp_path)
+    s.writes("here are my notes", file="notes.docx")
+    n = len(s.prompts)
+
+    def closing():
+        s.h.close()
+        return {"reply": "Too late."}
+    s.answers = [closing]
+    s.writes("Jarvis, what is a mole")
+    assert not s.sent and s.p["doing"]
+    s.start()
+    s.h.saw(s.app.chats)
+    s.go()
+    assert s.sent == ["Jarvis: At your service."] and s.prompts[n + 1].count("what is a mole") == 1 and not s.p["doing"] and "notes.docx" in s.prompts[-1]
+    s.start()
+    s.h.saw(s.app.chats)
+    s.go(13)
+    assert len(s.sent) == 1 and [x["what"] for x in s.p["log"]].count("Jarvis, what is a mole") == 1
+
+
+def test_what_goes_wrong_is_tried_again_and_told_in_the_end(tmp_path):
+    s = Setup(tmp_path)
+    s.answers = [lambda: 1 / 0]
+    s.writes("Jarvis, hello")
+    s.h.saw(s.app.chats)
+    s.go(45)
+    s.go(6)
+    assert s.sent == ["Jarvis: At your service."]
+    s.answers = [lambda: 1 / 0] * 9
+    s.writes("Jarvis, and now")
+    for _ in range(9):
+        s.h.saw(s.app.chats)
+        s.go(50)
+    assert len(s.sent) == 1 and len(s.answers) == 6 and any("went wrong three times" in n for n in map(str, s.p["news"]))
+
+
+def test_a_chat_that_cannot_be_opened_for_long_is_read_later(tmp_path):
+    s = Setup(tmp_path)
+    read = s.app.read
+
+    def offline(*a):
+        raise ChromeError("offline")
+    s.app.read = offline
+    s.writes("Jarvis, hello")
+    for _ in range(5):
+        s.go(700)
+    assert len([n for n in map(str, s.p["news"]) if "couldn't open the chat" in n]) == 1
+    s.app.read = read
+    s.go(700)
+    assert s.sent == ["Jarvis: At your service."]
+
+
+def test_what_was_written_before_a_pause_is_answered_and_what_came_in_it_is_not(tmp_path):
+    from jarvis.hands_free import PAUSED
+
+    s = Setup(tmp_path)
+    s.app.messages.append(s.msg("Jarvis, what is a mole"))  # the list never showed it
+    s.h.handle("pause hands-free")
+    s.go()
+    s.app.messages.append(s.msg(f"Jarvis: {PAUSED}", mine=True))
+    s.writes("Jarvis, a private thing")
+    s.h.handle("resume hands-free")
+    s.go()
+    s.go()
+    assert len(s.prompts) == 1 and "what is a mole" in s.prompts[0] and "private thing" not in s.prompts[0] and "At your service" in s.sent[-1]
+
+
+def test_a_pause_by_mistake_loses_nothing(tmp_path):
+    s = Setup(tmp_path)
+    s.writes("Jarvis, hello", go=False)
+    s.h.handle("pause hands-free")
+    s.h.handle("resume hands-free")
+    s.h.saw(s.app.chats)
+    s.go(13)
+    assert s.sent == ["Jarvis: At your service."]
+
+
+def test_paused_while_he_thinks(tmp_path):
+    from jarvis.hands_free import PAUSED
+
+    s = Setup(tmp_path)
+
+    def paused():
+        s.h.handle("pause hands-free")
+        s.app.messages.append(s.msg(f"Jarvis: {PAUSED}", mine=True))
+        return {"reply": "Not now."}
+    s.answers = [paused]
+    s.writes("Jarvis, hello")
+    s.go()
+    assert len(s.sent) == 1 and s.p["doing"]
+    s.h.handle("resume hands-free")
+    s.go()
+    s.go()
+    assert [x for x in s.sent if "At your service" in x] and not any("Not now" in x for x in s.sent)
+
+
+def test_paused_and_resumed_while_he_thinks_is_answered_once(tmp_path):
+    s = Setup(tmp_path)
+
+    def meanwhile():
+        s.h.handle("pause hands-free")
+        s.h.handle("resume hands-free")
+        return {"reply": "Hello."}
+    s.answers = [meanwhile]
+    s.writes("Jarvis, hello")
+    for _ in range(3):
+        s.h.saw(s.app.chats)
+        s.go(13)
+    assert s.sent == ["Jarvis: Hello."] and sum("hello" in p for p in s.prompts) == 1
+
+
+def test_what_came_in_a_pause_stays_out_though_the_answer_to_the_one_before_goes_wrong(tmp_path):
+    from jarvis.hands_free import PAUSED, RESUMED
+
+    s = Setup(tmp_path)
+    s.app.messages.append(s.msg("Jarvis, what is a mole"))
+    s.h.handle("pause hands-free")
+    s.go()
+    s.app.messages.append(s.msg(f"Jarvis: {PAUSED}", mine=True))
+    s.writes("Jarvis, a private thing")
+    s.answers = [lambda: 1 / 0]
+    s.h.handle("resume hands-free")
+    s.app.messages.append(s.msg(f"Jarvis: {RESUMED}", mine=True))
+    for _ in range(3):
+        s.go(45)
+        s.h.saw(s.app.chats)
+    assert len(s.prompts) == 2 and not any("private thing" in p for p in s.prompts) and "private thing" not in json.dumps(s.p["log"])
+
+
+def test_a_pause_he_could_not_tell_of_loses_nothing_he_had_begun(tmp_path):
+    s = Setup(tmp_path)
+    s.answers = [lambda: 1 / 0]
+    s.writes("Jarvis, hello")
+    s.app.send_to, send = lambda *a, **k: (_ for _ in ()).throw(ChromeError("offline")), s.app.send_to
+    s.h.handle("pause hands-free")
+    s.go(300)
+    s.h.handle("resume hands-free")
+    s.app.send_to = send
+    s.go(45)
+    s.go(45)
+    assert any("At your service" in x for x in s.sent)

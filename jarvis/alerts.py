@@ -31,6 +31,7 @@ SETTLE = 4          # seconds without another one before it is said
 AFTER_OTHERS = 20   # seconds before Chrome is taken back from whatever else needed it
 RETRY = 60          # and after it failed, twice as long each time
 LONGEST_RETRY = 1800
+LONGEST_FOR_SOMEBODY = 30  # while somebody who writes is to get an answer (hands_free.py, busy_replies.py)
 TOGETHER = 60       # chats told about this close together: "reply" could be to either
 TEACH = 2           # how often he says how to reply
 
@@ -411,7 +412,10 @@ class Alerts:
 
     def _shut(self) -> bool:
         """Whether Chrome is closed for a game. Not while somebody who writes during it is to get an answer."""
-        return self.playing() and not any([w.in_game() for w in self.also if hasattr(w, "in_game")])
+        return self.playing() and not self._somebody()
+
+    def _somebody(self) -> bool:
+        return any([w.in_game() for w in self.also if hasattr(w, "in_game")])
 
     def _done(self) -> bool:
         return self._stop.is_set() or not self.on or self._shut()
@@ -419,6 +423,7 @@ class Alerts:
     def _watch(self):
         wait = RETRY
         while not self._stop.is_set():
+            self._live = False
             self._wake.clear()
             if not self.on or self._shut():
                 self._wake.wait(3)
@@ -429,7 +434,9 @@ class Alerts:
                 wait = RETRY
             except Exception as e:  # offline, not linked, or its window is open
                 print(f"[whatsapp heads-ups] {e.__class__.__name__}: {e}")
-                pause, wait = wait, min(wait * 2, LONGEST_RETRY)
+                if self._live:  # it had worked, so this is a new trouble and not the old one going on
+                    wait = RETRY
+                pause, wait = min(wait, LONGEST_FOR_SOMEBODY) if self._somebody() else wait, min(wait * 2, LONGEST_RETRY)
             with self._lock:
                 self._live, self.rows = False, None
             if pause == AFTER_OTHERS:

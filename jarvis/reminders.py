@@ -286,7 +286,9 @@ def _as_said(what: str, text: str) -> str:
         match = re.search(r"[\s()\[\],-]+".join(map(re.escape, what.split())) + r"[)\]]*", text, re.I)
         if match:
             return match[0]
-    return what
+    # tidy made spaces of what joins a name: "IA-2", "Al-Skylark", "shop.example", "omar@school.example"
+    match = re.search(r"(?<!\w)" + r"[\s.@_/-]+".join(map(re.escape, what.split())) + r"(?!\w)", text, re.I)
+    return match[0] if match else what
 
 
 def at_place(t: str) -> Reminder | None:
@@ -730,7 +732,8 @@ class Reminders:
         if m["kind"] == "reminder" or one:
             found += self._of("place")
         if m["name"]:
-            found = [r for r in found if arabic_names.key(m["name"]) in arabic_names.key(f"{r.what} {r.kind} {r.place}")]
+            plain = lambda words: re.sub(r"[\s.@_/-]+", " ", arabic_names.key(words))  # tidy did that to the name, so "IA-2" is asked for as "ia 2"
+            found = [r for r in found if plain(m["name"]) in plain(f"{r.what} {r.kind} {r.place}")]
         if one:
             if len(found) != 1:
                 return None  # some other "one", or it takes more understanding
