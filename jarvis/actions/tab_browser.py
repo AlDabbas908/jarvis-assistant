@@ -233,6 +233,17 @@ class WindowsTabs:
                 current = None
         return current
 
+    def focus(self, tab, url):
+        """Select one of the newly opened tabs only if its address matches. Never type into a page."""
+        live = self.read(tab)
+        if not live or live.url != url:
+            return False
+        strip = self._strip(live)
+        if not strip or not strip.select(live.identity):
+            return False
+        self.desktop.restore_focus(live.window)
+        return True
+
     def close(self, tab):
         # read() visits the tab, checks its exact address and returns to the original.
         if not tab.closable or self.read(tab) != tab:

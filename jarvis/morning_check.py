@@ -329,7 +329,14 @@ def make_checks(cfg, brain) -> list[Check]:
     if getattr(a, "mailboxes", None) and a.mailboxes.gmail.set_up:
         gmail = a.mailboxes.gmail
         found.append(Check("gmail", "Gmail", _web_mail(gmail), 'Say "sign in to Gmail" to open it in my Chrome.', lambda: gmail.set_up))
-    if getattr(outlook, "mail", None):
+    if getattr(outlook, "apple", None):
+        def check_mail():
+            if not outlook.apple or outlook._uses_outlook():
+                _web_mail(outlook.web)()
+            elif not outlook.apple.check(launch=False):  # never opens Mail for this: closed, there's nothing to tell
+                raise Unsure("Mail isn't open")
+        found.append(Check("email", "Your email", check_mail, "Check your Mail accounts and Automation permission, or sign in to Outlook."))
+    elif getattr(outlook, "mail", None):
         found.append(Check("email", "Your email", _web_mail(outlook.mail), 'Say "check my email" and I\'ll open it for you to sign in.'))
     elif hasattr(outlook, "connection"):
         found.append(Check("outlook", "Outlook", _outlook(outlook), "Open Outlook to put that right."))

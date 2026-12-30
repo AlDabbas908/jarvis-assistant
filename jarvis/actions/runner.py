@@ -32,7 +32,7 @@ from .. import later as times  # read when it is used: that module needs this pa
 from ..abilities import INSTEAD
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
-from ..conversation import about_others, earlier_lines, from_email, hidden, shown
+from ..conversation import about_others, earlier_lines, from_email, hidden, shown, unkept
 from ..taste import NoTaste
 from ..right_name import RightNames, check_names, named_instead, other_said, the_other
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
@@ -380,6 +380,7 @@ class Plan:
     round: int = 1     # which plan for the request this is
     plain: bool = False  # read straight out of the user's own words, with no model in between (see always_allow.py)
     or_nothing: bool = False  # if the first step fails, none of the others is done
+    reviewed: bool = False  # the user has heard this exact order. No reshuffling, second plan or carrying on past a failure
     # How it has gone, also across questions in between:
     missed: list = field(default_factory=list)  # a steps.Missed for each step that wasn't done
     done: list = field(default_factory=list)    # (action, what came of it)
@@ -1288,7 +1289,7 @@ class ActionRunner:
             said = p.refused() or said if p.refused else said
             rest = p.rest
             # "No" is to this step; "cancel" is to the lot. Typing and clicking may have relied on it.
-            if rest and not _WHOLE.search(text.lower()) and not any(a.tool in NEEDS_WINDOW for a in rest[0].actions[rest[1]:]):
+            if rest and not rest[0].reviewed and not _WHOLE.search(text.lower()) and not any(a.tool in NEEDS_WINDOW for a in rest[0].actions[rest[1]:]):
                 p.rest = None
                 self._drop_pending()
                 p.rest = rest
@@ -1438,6 +1439,14 @@ class ActionRunner:
                 return [Action("email_show")]
             if found := self.mailboxes.asked(text):
                 return found
+        if getattr(self.outlook, "apple", None) and not (self.mailboxes and self.mailboxes.use_gmail(Action("email_unread"))):
+            found = re.fullmatch(r"find (?:the |my )?mail from ([\w'-]+(?: [\w'-]+){0,2})", said, re.I)
+            if found:
+                return [Action("email_search", "from " + found[1], text="inbox", count=5)]
+            # Only once an account in Mail has been seen: "write to Mum" may well mean WhatsApp.
+            found = re.fullmatch(r"write to ([\w'-]+)", said, re.I) if getattr(self.outlook, "apple_mail", None) else None
+            if found and found[1].lower() not in {"me", "him", "her", "them", "it", "disk"}:
+                return [Action("email_draft", "dictate", to=found[1])]
         if _SEE_IT.fullmatch(said) and self.recent_draft() and not self.draft_sent() and hasattr(self.outlook, "show_draft"):
             return [Action("email_show")]
         if self.mail_alerts is None:
@@ -1577,7 +1586,7 @@ class ActionRunner:
 
     def _leave_rest(self, p: Pending | None) -> str:
         """Keep the steps waiting behind a question that won't be answered, for "do the rest"."""
-        if not (p and p.rest):
+        if not (p and p.rest) or p.rest[0].reviewed:
             return ""
         left, plan = _to_come(p.rest), p.rest[0]
         p.rest = None
@@ -1741,10 +1750,10 @@ class ActionRunner:
             return said
         return go
 
-    def _send_draft(self) -> str:
+    def _send_draft(self, send=None) -> str:
         last = self._last_sent()
         try:
-            said = self.outlook.send_draft()
+            said = (send or self.outlook.send_draft)()
             self.left_by_hand()
             if self.later:
                 self.later.went("email")
@@ -1788,6 +1797,8 @@ class ActionRunner:
     def _as_going(self, d: dict, at: datetime | None) -> Going:
         ol = self.outlook
         head, _, body = self.last_draft.partition("\n\n")
+        if getattr(ol, "apple_mail", None):
+            body = d["body"]
         who = tuple(n for n in (re.sub(r"[<>()\[\]\"]", " ", n).strip(" '") for k in ("to", "cc") for n in re.split(r"[;,]", d.get(k) or "")) if n)
         names, words = tuple(ol.attached()) if hasattr(ol, "attached") else (), own_words(body)
         if not names and "attach" in words.lower() and hasattr(ol, "files_on"):
@@ -2115,7 +2126,7 @@ class ActionRunner:
 
     def _site(self, name: str) -> str | None:
         """The address of a site to open in his own Chrome. Their email is one there, though "open Outlook" means the app."""
-        found, mail = find_website(name), getattr(self.outlook, "mail", None)
+        found, mail = find_website(name), getattr(self.outlook, "web", getattr(self.outlook, "mail", None))
         its = None if found else _MAIL_SITE.fullmatch(name.strip().rstrip("."))
         if not its or not (mail or its["outlook"]):  # with no email on the web here, "my email" may be Gmail
             return found
@@ -2168,6 +2179,8 @@ class ActionRunner:
             self.signer.hear(plan.sign_as, self.heard)  # "always sign my emails Mo", with no email to write
         if not plan.actions:
             return plan.say or "I'm not sure how to do that on this PC."
+        if plan.reviewed:
+            return self._go(plan, start)
         if not start:
             plan.actions = self._aside(plan.actions)
         if self.group_projects and not start:
@@ -2203,7 +2216,7 @@ class ActionRunner:
         return out
 
     def _go(self, plan: Plan, start: int = 0) -> str:
-        if not start and hasattr(self.messages, "together"):
+        if not plan.reviewed and not start and hasattr(self.messages, "together"):
             plan.actions = self.messages.together(plan.actions, plan.tied)
         if plan.actions[start:]:
             self.watch("plan", actions=plan.actions[start:])
@@ -2223,6 +2236,10 @@ class ActionRunner:
         if not start and report and any(a.tool == "open" for a in plan.actions):
             plan.windows = self._windows_now()
         for at in range(start, len(plan.actions)):
+            if plan.reviewed:
+                self._see_opened(plan, came, wait=OPENS_WITHIN)
+                if plan.missed:
+                    break
             a, i = plan.actions[at], at - start  # i: its place on the display
             step = {k: v for k, v in vars(a).items() if v}
             self.trace.append(step)
@@ -2239,6 +2256,8 @@ class ActionRunner:
                 kind, msg = held or self._do(a)
                 if self.pending and self.pending.about == usage.ABOUT and self.pending.question in msg:
                     kind = "ask"
+                if plan.reviewed and kind != "ask" and steps.unfinished(a, msg, self):
+                    raise ActionError(msg)
                 if kind != "ask" and a.tool in ON_SCREEN and self._screen_left and not self._alone:
                     raise ActionError(msg)
             except ActionError as e:
@@ -2263,7 +2282,7 @@ class ActionRunner:
             self.watch("step", i=i, state="waiting" if kind == "ask" else "done", action=a, kind=kind, message=msg)
             if kind == "ask":  # stop and wait for a yes; the other steps come after it
                 self._then(plan, at + 1)
-                if self.pending and any(b.tool == "email_show" for b in plan.actions[at + 1:]):
+                if self.pending and (plan.reviewed or any(b.tool == "email_show" for b in plan.actions[at + 1:])):
                     self.pending.allow = ""  # they want to see it first
                 self._see_opened(plan, came)
                 missed = steps.tell(plan, bool(came), False)
@@ -2288,6 +2307,14 @@ class ActionRunner:
     def _finished(self, plan: Plan, start: int, came: list) -> str:
         """The last step there is so far has had its turn: what to say, and on to what could only be planned now."""
         self._see_opened(plan, came, wait=OPENS_WITHIN)
+        if plan.reviewed and plan.missed:
+            missed = plan.missed[0]
+            n = next(i for i, a in enumerate(plan.actions, 1) if a is missed.a)
+            question = self._ask(f"I stopped at step {n}. Shall I leave it there?", lambda: "I've left it there.")
+            return " ".join(x for x in (_in_words(came), missed.why if not missed.told else "", question) if x)
+        if plan.reviewed and plan.later:
+            question = self._ask("That's the end of the list. Shall I wait for new instructions?", lambda: "I'll wait.")
+            return f"{_in_words(came)} {question}".strip()
         if plan.later and plan.rethink:
             return self._then_the_rest(plan, came)
         earlier = start and all(m.told and m is not self._just_missed for m in plan.missed)
@@ -2539,11 +2566,20 @@ class ActionRunner:
         """Returns (kind, message): kind is done, data (to read out) or ask (needs a yes)."""
         if self.mailboxes and self.mailboxes.use_gmail(a):
             return self.mailboxes.act(a)
+        if getattr(self.outlook, "apple", None) and a.tool.startswith("email_"):
+            self.outlook.wants_outlook = bool(self.mailboxes and self.mailboxes.named(a) == "outlook")
         was = noted.before(self, a)
-        kind, said = self._carry_out(a, picked)
+        try:
+            kind, said = self._carry_out(a, picked)
+        except WhichOne as choice:
+            mail = getattr(self.outlook, "apple_mail", None)
+            if not mail or a.tool not in ("email_draft", "email_read", "email_reply", "email_save"):
+                raise
+            return mail.ask_person(self, a, choice.people)
         if self.mailboxes and a.tool in ("email_unread", "email_read", "email_search", "email_draft", "email_reply") and self.mailboxes.gmail.set_up:
             self.mailboxes.gmail.forget_read()
-            said = "In Outlook. " + said
+            if not getattr(self.outlook, "apple_mail", None):
+                said = "In Outlook. " + said
         noted.write_down(self, a, kind, said, was)
         return kind, said
 
@@ -3006,8 +3042,9 @@ class ActionRunner:
                 self.chrome.open(url, sign_in=only_to_sign_in(url))
             except ChromeError as e:
                 raise ActionError(str(e)) from e
-            if getattr(self.outlook, "mail", None):
-                self.outlook.mail.window_opened(url)
+            web = getattr(self.outlook, "web", getattr(self.outlook, "mail", None))
+            if web:
+                web.window_opened(url)
             return "done", f"Opening {site or 'it'} in my own Chrome. Anything you sign in to there stays signed in."
         if t == "spotify":
             return "data", self._spotify(a)
@@ -3137,13 +3174,22 @@ class ActionRunner:
         # ---------- Outlook ----------
         if ol is None and not (t == "email_alerts" and self.mailboxes):
             raise ActionError("Outlook actions are switched off in my settings.")
-        if t == "email_unread":
-            return "data", from_email(ol.unread(a.count or 5))
-        if t == "email_search":
-            return "data", from_email(ol.search(a.target, a.count or 5, a.text))
-        if t == "email_read":
-            return "data", from_email(ol.read(a.target))
+        if t in ("email_unread", "email_search", "email_read"):
+            if t == "email_unread":
+                result = ol.unread(a.count or 5)
+            elif t == "email_search":
+                result = ol.search(a.target, a.count or 5, a.text)
+            else:
+                result = ol.read(a.target)
+            if getattr(ol, "apple_mail", None):
+                return "data", unkept(result)
+            return "data", ("In Outlook, " if getattr(ol, "apple", None) and not (self.mailboxes and self.mailboxes.gmail.set_up) else "") + from_email(result)
         if t == "email_draft":
+            if a.target == "dictate" and a.to and not a.text and not a.files and getattr(ol, "apple", None):
+                mail = ol._mail()
+                if mail is ol.apple_mail:
+                    return mail.ask_words(self, a)
+                raise ActionError("I couldn't find an account in Mail. Ask me to write an email in Outlook.")
             at = self._when(a.target)
             a.target = re.sub(r"\s*\d{4}-\d\d-\d\d.*", "", a.target)
             again = self.redoing or a.target.strip().lower() == "open"
@@ -3201,10 +3247,12 @@ class ActionRunner:
             return self._maybe_send("It's open on your screen. Shall I send it?" if ol.has_draft else "It's open on your screen.", show=True)
         if t == "email_save":
             whose, saved = ol.save_attachments(a.target, a.to, a.text)
-            noted.saved(self, saved)
+            if not getattr(ol, "apple_mail", None):
+                noted.saved(self, saved)  # a Mail attachment name is also someone else's words
             names = [p.name for p in saved]
             what = names[0] if len(names) == 1 else f"{len(names)} files, {', '.join(names[:-1])} and {names[-1]}," if len(names) < 5 else f"{len(names)} files"
-            return "data", f"Saved {what} to your Downloads, from the email {whose}."
+            msg = f"Saved {what} to your Downloads, from the email {whose}."
+            return "data", unkept(msg) if getattr(ol, "apple_mail", None) else msg
         if t == "when_happens":
             if self.reactions is None:
                 raise ActionError("Doing things when something happens is switched off in my settings.")
@@ -3333,7 +3381,7 @@ class ActionRunner:
             return "data", ol.email_status()  # said twice: don't look for another email to send
         d = ol.open_draft()
         if d:
-            self._wrote(_as_text(d["to"], d["subject"], d["body"]))
+            self._wrote("A draft in Apple Mail" if getattr(ol, "apple_mail", None) else _as_text(d["to"], d["subject"], d["body"]))
             if p := self.errands and self.errands.left_open(d):
                 if at:
                     p = replace(p, run=lambda keep=p.keep: keep(at), leaving=None, question=f"The email to {d['to']} is written. Shall I send it {times.say(at, self.later.now())}?") if p.keep else p
@@ -3427,6 +3475,8 @@ class ActionRunner:
         """at: when it is to go, if not now. show: they want to see it first, so it always waits for their yes."""
         later = self.later if hasattr(self.outlook, "keep_for_later") else None
         if getattr(self.outlook, "has_draft", False):
+            if mail := getattr(self.outlook, "apple_mail", None):
+                return mail.confirm(self, at)
             if at:
                 asks, then = "Shall I send it?", f"Shall I send it {times.say(at, later.now())}?"
                 msg = msg.replace(asks, then) if asks in msg else f"{msg} {then}"

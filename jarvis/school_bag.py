@@ -12,6 +12,7 @@ import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .conversation import unkept_lists
 from . import toddle as school
 from .personality import normalize
 
@@ -131,6 +132,8 @@ class SchoolBag:
                         date.fromisoformat(it["on"])
                 except (KeyError, TypeError, ValueError):
                     continue
+                if v.get("restored") is True:
+                    it["restored"] = True
                 self.items[key] = it
             if save:
                 self._save()
@@ -146,6 +149,7 @@ class SchoolBag:
                 print(f"[school bag] not saved: {e}")
 
     # ---------- what is said ----------
+    @unkept_lists("items")
     def handle(self, text: str) -> str | None:
         """What to say if `text` is about what to take to school, else None."""
         self.card = None
@@ -274,6 +278,7 @@ class SchoolBag:
         order = {_subject(x["subject"]): i for i, x in reversed(list(enumerate(lessons or ())))}
         return sorted(out, key=lambda x: order.get(x[1], 99))
 
+    @unkept_lists("items")
     def to_pack(self, on: date, lessons: list[dict] | None) -> str:
         """For the briefings: "your calculator and your lab coat", or ""."""
         return _and(found) if (found := list(dict.fromkeys(_your(w) for w, _ in self._things(on, lessons)))) else ""

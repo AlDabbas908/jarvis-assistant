@@ -774,6 +774,7 @@ KINDS = (
     K("open", "did", "What you had open", "Files, notes and pages, for a week, to bring them back.", "whats_open", (".jarvis_open.json",), _open_rows, _drop_open, unit="sitting"),
     K("pc_changes", "found", "What changed on this computer", "Programs, drivers and settings that changed in the last two months, and how they are now to compare with: names and versions, on this computer.", "changed", (".jarvis_pc_changes.json",),
       lambda c: [_row(i, words, _day(at)) for i, words, at in c.rows()], lambda c, ids: c.forget(ids), lambda c: c.wipe(), unit="change", note="Nothing on the computer changes. Deleting all of it means I start afresh."),
+    K("move", "did", "Work waiting to move", "The list you asked me to keep here for today, until the linked computer is on.", "move_to_other", (".jarvis_move.json",), wipe=lambda m: m.forget()),
     K("tab_lists", "found", "Saved tab lists", "The titles and addresses you asked me to keep, grouped by subject on this computer.", "tab_cleaner", (".jarvis_tab_lists.json",),
       lambda s: [_row(r["id"], ", ".join(p["title"] for p in r["pages"]), _day(r["at"])) for r in reversed(s.lists())], lambda s, ids: s.forget(ids), unit="list"),
     K("mods", "did", "Mods I put into games", "Which mod, from where, and which files went where, so that I can take it out again, with copies of your saves in workspace/mods.", "mods", (".jarvis_mods.json",),
@@ -791,7 +792,8 @@ KINDS = (
       lambda f: [_row(_id(e["start"]), f"{e['subject'] or 'Studying'}, {_hours(e['seconds'])}", _day(e["start"])) for e in reversed(f.log)], _drop_study, unit="session"),
     K("deeds", "did", "What I did for you",
       "For “undo that” and “what did you do today?”, for two weeks. For PDF copies and recording edits I keep paths and file details, "
-      "never passwords or sound. For a keyboard fix I record only that I did it. The keyboard check and Excel undo copies stay in memory until undo or restart. "
+      "never passwords or sound. For a keyboard fix I record only that I did it. The keyboard check and Excel undo copies, on Windows and Mac, stay in memory until undo, deletion of the entry or restart. "
+      "Word edits on a Mac keep the original passage and its formatting in memory only, until I close or you forget the edit. "
       "Exported tables stay in the folder for finished files.", "deeds", (".jarvis_deeds.json",),
       lambda d: [_row(_id(i.at, i.did), i.did[:1].upper() + i.did[1:], _time(i.at)) for i in reversed(d.items)], _drop_deeds, _wipe_deeds, unit="thing",
       note="Nothing is undone. I only forget that I did it, so I can't take it back any more. "
@@ -805,6 +807,8 @@ KINDS = (
     K("versions", "asked", "Older file versions", "The files and folders I watch and the size of each history. Identical copies share space on this computer.", "versions", ("versions",),
       lambda v: v.rows(), lambda v, ids: v.forget(ids), lambda v: v.forget(), at=lambda b: [b.versions.store.index], unit="history",
       note="Deleting a history also removes its restore undo. Your working files stay where they are."),
+    K("self_backup", "asked", "Sunday backups of Jarvis", "The chosen folder and which three locked files I made there. I never keep the password.",
+      "self_backup", (".jarvis_self_backup.json",), wipe=lambda it: it.forget(), note="Stops Sunday backups and clears restore undo. The locked files stay where you put them."),
     K("backups", "asked", "What I back up", "The files with a second copy, where it is, and what you asked me to add or leave out.", "backups", (".jarvis_backups.json",),
       lambda b: [_row(_id("backup", p), text, _time(at) if at else "") for p, text, at in b.rows()], lambda b, ids: b.forget([p for p, _, _ in b.rows() if _id("backup", p) in ids]), lambda b: b.forget(), unit="file",
       note="The copies themselves are yours and stay in the folder “Jarvis backup”. I leave out what you delete here."),
@@ -881,7 +885,7 @@ KINDS = (
       lambda w: [_row(_id(k), k) for k in w.layouts], _drop_layouts, unit="layout"),
     K("own_monitor", "asked", "My own monitor", "Which one you gave me to work on.", "actions.screen.own", (".jarvis_own_monitor.json",),
       lambda o: [_row("monitor", o.kept.get("said") or o.kept["name"])] if o.kept else [], lambda o, ids: o.forget(), unit="monitor"),
-    K("watches", "asked", "Who and what I watch for", "People whose messages I speak up about, web pages, windows and football matches.", "", (".jarvis_mail_watch.json", ".jarvis_whatsapp.json", ".jarvis_page_watch.json", ".jarvis_screen_watch.json", ".jarvis_match.json"),
+    K("watches", "asked", "Who and what I watch for", "People whose messages I speak up about, IDs of emails already announced (including Apple Mail), web pages, windows and football matches.", "", (".jarvis_mail_watch.json", ".jarvis_whatsapp.json", ".jarvis_page_watch.json", ".jarvis_screen_watch.json", ".jarvis_match.json"),
       _watch_rows, _drop_watches, unit="watch"),
     K("topics", "asked", "What your newspaper follows", "Topics you asked for.", "paper", (".jarvis_paper.json",), lambda p: [_row(_id(t), t) for t in p.kept["topics"]], _drop_topics, unit="topic"),
     K("needle", "asked", "Your needle", "The playlist for “drop my needle”.", "needle", (".jarvis_needle.json",), lambda n: [_row(_id(n.playlist), n.playlist)] if n.playlist else [], _drop_needle, unit="playlist",
@@ -979,6 +983,8 @@ KINDS = (
     K("last_place", "in", "Last place", "The last label your iPhone reported and when. No coordinates.", "phone.places", (".jarvis_last_place.json",),
       lambda p: [_row("last", p.last["word"], _time(datetime.fromtimestamp(p.last["at"]).isoformat()))] if p.last else [],
       None, lambda p: p.forget(), at=_local_place, unit="place"),
+    K("phone_buttons", "in", "Phone buttons", "The names, words and order you chose, and whether I suggested one.", "phone.buttons", (".jarvis_phone_buttons.json",),
+      lambda b: [_row(i, words) for i, words in b.rows()], lambda b, ids: b.drop(ids), unit="item"),
     K("phones", "in", "Your phone and iPad", "Which may talk to me, their shortcut keys, receipt numbers and which place labels work. Recent answers stay in memory for retries. Send to Jarvis saves copies in Downloads, in From my phone.", "phone", (".jarvis_phone.json",), _phone_rows, None, lambda p: p.disconnect(), unit="phone",
       note="No phone can reach me until you connect one again.", ask="Disconnect?", every=False),
 )
@@ -992,6 +998,7 @@ PLAIN = {
     # Windows uses window/Quick for WebView2's browser data. Pinning and attachments live in memory only.
     "app_window.json": "how Jarvis.app should open, including a quiet start in the top bar and a local access key valid for this run. The pinned quick box position is in Mac preferences",
     ".jarvis_offline_sent": "random receipts to prevent a second attempt after a crash",
+    "settings.yaml": "personal settings, including whether to show a job first. No waiting list is saved",
     ".jarvis_app_icon.json": "where his icon was put", ".jarvis_carried.json": "that earlier settings were kept", ".jarvis_briefed": "the day of the last good morning", ".jarvis_captions.json": "a setting", ".jarvis_centre.json": "which panels are where on the command centre", ".jarvis_changes.json": "changes to himself", ".jarvis_fixes.json": "fixes he made in his own code", ".jarvis_faults.json": "which errors came up in his code, and where in it",
     ".jarvis_chess.json": "the game on the board", ".jarvis_citations.json": "which style", ".jarvis_clips.json": "a setting", ".jarvis_gestures.json": "a setting",
     ".jarvis_doing.json": "what he is doing at this moment, until it is done", ".jarvis_morning.json": "which sign-ins worked, and when", ".jarvis_self_test.json": "which of his own features worked, by name",
@@ -1001,7 +1008,7 @@ PLAIN = {
     ".jarvis_microphone.json": "how loud the room is", ".jarvis_needs.json": "what was waved away today", ".jarvis_needle.json": "which playlist the record player starts", ".jarvis_project_messages.json": "whether to ask before a message",
     ".jarvis_reports.json": "reports opened on the public page", ".jarvis_shared.json": "the same things again, for the other computer: they go from it too",
     ".jarvis_station.txt": "the space station's path", ".jarvis_rewind.json": "whether your screen is kept for an hour", ".jarvis_screen_share.json": "that you are sharing your screen, and which windows to put back, until you stop", ".jarvis_subtitles.json": "where the subtitles go, and how large", ".jarvis_toddle_queries.json": "how the school's site is asked", ".jarvis_volumes.json": "volumes",
-    ".jarvis_wake_volume.json": "a volume", ".jarvis_wallpaper.json": "a setting", ".jarvis_welcome_back.json": "a setting", ".jarvis_work.new": "on its way to the other computer",
+    ".jarvis_wake_volume.json": "a volume", ".jarvis_wallpaper.json": "whether he is the wallpaper, on which screens and on battery", ".jarvis_welcome_back.json": "a setting", ".jarvis_work.new": "on its way to the other computer",
     ".jarvis_lessons": "a lesson or call transcript until its notes are written, including while waiting for a retry", ".jarvis_storage.json": "in COMPUTER", ".jarvis_apps.json": "in COMPUTER", ".jarvis_playlists.json": "in COMPUTER",
 }
 
@@ -1021,7 +1028,7 @@ def _has(path: str):
 
 
 LEAVES = (
-    Goes("ChatGPT (OpenAI)", "What you asked, the last few things we said, your notes, what I've picked up about you, what you changed in something I wrote, and what the question is about: an email, a chat, a note, a picture of your screen or pictures from a game clip you have me go through. On a longer job, the files it reads for it. For a wording suggestion on a Word comment, the marked words or your draft fix. For Excel, headings, up to four masked sample rows, row count and column sums. While I interpret, what you both say. When you ask me to mark a PDF by meaning, the text of the pages to search.",
+    Goes("ChatGPT (OpenAI)", "What you asked, the last few things we said, your notes, what I've picked up about you, what you changed in something I wrote, and what the question is about: an email, a chat, a note, a passage you ask me to rewrite in Word, a picture of your screen or pictures from a game clip you have me go through. On a longer job, the files it reads for it. For a wording suggestion on a Word comment, the marked words or your draft fix. For Excel, headings, up to four masked sample rows, row count and column sums. While I interpret, what you both say. When you ask me to mark a PDF by meaning, the text of the pages to search. For blacking out names or other categories, document text with obvious numbers and addresses removed, only after you agree.",
          "When a request needs a model, and a sum once a night in my self-test. When you ask me to check, the other model gets the question first, then both answers. With one plan I look up public questions on the web. It goes through your own ChatGPT account.", ("chatgpt.com",), lambda b: (b.cfg.raw.get("codex") or {}).get("enabled", True)),
     Goes("Claude (Anthropic)", "The same, when Claude is the one answering. Photos and sketches from your phone or iPad usually go here, with a past paper its mark scheme from your files, and what its camera sees while you have it open for me. For a job in the cloud: what you asked for, and the text of files you said yes to, which stay in that conversation until you delete it.", "When a request needs a model, or you want a job done in the cloud. It goes through your own Claude account.",
          ("claude.ai", "code.claude.com"), _has("services.claude")),
@@ -1029,12 +1036,12 @@ LEAVES = (
          lambda b: bool(_at(b, "inbox"))),
     Goes("Your printer", "The pages and settings you chose. The print queue can keep a copy. Microsoft Print to PDF saves a file in Downloads.", "When you ask to print a document.", on=_has("print_jobs")),
     Goes("Gmail in my Chrome", "Your searches and, after your yes, the email you heard read back.", "When you ask. I also check for unread mail for your briefing and alerts once set up.", ("mail.google.com",), _has("actions.mailboxes")),
-    Goes("WhatsApp, Discord, Apple Messages and Outlook", "Messages, emails and files you send, including your approved WhatsApp voice recordings, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "outlook.live.com", "discord.com"),
+    Goes("WhatsApp, Discord, Apple Messages, Outlook and Apple Mail", "Messages, emails and files you send, including your approved WhatsApp voice recordings, to the people you send them to.", "Once you've said yes, or at the time you set.", ("web.whatsapp.com", "outlook.office.com", "outlook.live.com", "discord.com"),
          lambda b: bool(_at(b, "actions.messages") or _at(b, "actions.outlook"))),
     Goes("Discord", "My voice in your call, from a bot of your own, and which voice channel you are in comes back. What is said to me there goes to ChatGPT or Claude for the answer, with nothing of yours beside it. I keep none of it.",
          "From when you have me join a call until I leave it.", ("discord.com", "gateway.discord.gg"), lambda b: bool(_at(b, "discord_call") and b.discord_call.key())),
     Goes("Toddle", "Your sign-in there, as if you opened it yourself, and a file you have me hand in.", "When you ask about school, every hour for new marks, and to warn you before something is due. A file only goes once you've said yes.", ("web.toddleapp.com",), _has("actions.toddle")),
-    Goes("Your other computer", "What the page marks as shared, and the last few things we said when you have me come over there. It goes there through Syncthing, encrypted.", "While your memory is shared.", (), _has("shared.link")),
+    Goes("Your other computer", "What the page marks as shared, the last few things we said when you have me come over there, and the list of open work or copies you ask to move. It goes there through Syncthing, encrypted.", "While your memory is shared.", (), _has("shared.link")),
     Goes("Your own cloud drive", "Second copies of your IA drafts and of what you named. I put them in its folder on this computer, and OneDrive, iCloud, Google Drive or Dropbox uploads them to your account.", "Once you've said yes to it, and then after each change.", (),
          lambda b: ((_at(b, "backups.kept") or {}).get("place") or {}).get("kind") == "cloud"),
     Goes("Your phone", "What we say to each other there, through Tailscale. Alerts pass through Apple or Google, who can't read them.", "While a phone is connected.", ("login.tailscale.com",), _has("phone.phones")),

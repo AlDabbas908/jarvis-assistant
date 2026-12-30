@@ -279,10 +279,10 @@ class Needs:
             who, asks = shown(p["who"]), shown(p.get("asks") or "").strip()
             event = next((e for e in events if _words(who) & _words(e["title"])), None)  # "Padel with Omar"
             timed = p["at"].hour or p["at"].minute
-            out.append({"key": f"reply {who} {p['at'].isoformat()}", "kind": "reply", "title": event["title"] if event else who,
+            out.append({"key": f"reply {p.get('id', who)} {p['at'].isoformat()}", "kind": "reply", "title": event["title"] if event else who,
                         "note": f"{who if event else ''} {asks}".strip()[:1].upper() + f"{who if event else ''} {asks}".strip()[1:] if asks else f"{who + ' is w' if event else 'W'}aiting for a reply on {p['app']}",
                         "when": _in(datetime.fromisoformat(event["start"]) - now) if event else self._since(p["at"]) if timed or p["at"].date() != now.date() else "today",
-                        "hot": False, "due": "", "said": f"{who} is waiting for a reply", "ask": "who needs a reply?", "order": (3, p["at"])})
+                        "hot": False, "due": "", "said": f"{p['who']} is waiting for a reply", "ask": "who needs a reply?", "order": (3, p["at"])})
         return out
 
     # ---------- asked ----------

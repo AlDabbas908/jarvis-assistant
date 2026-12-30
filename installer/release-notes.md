@@ -3,18 +3,22 @@ does it.
 
 ## New in this version
 
-- **Files on WhatsApp:** jobs that use your Claude skills now hand files and messages to Jarvis to send, several at once too. Before, WhatsApp could drop them.
-- **Long WhatsApp messages:** messages with lists go whole and in one piece, and he reads long ones to the end. If something unsent is in the way, he reads it to you and asks first.
-- **Your yes reaches the right job:** "yes", "done" or "it's in my Downloads" answers the job that asked, also some minutes later.
-- **Slow answers are fine:** if you say yes late, he asks once more instead of forgetting what it was for. You can also talk for up to two minutes at a time.
-- **Nothing cut without a word:** long notes, emails and answers have more room, and he says so if something was still too long.
-- **Game mode stays off:** turn it off in a game and it stays off for that game.
+- **Black out private details:** say "black out my address in this PDF" or "hide the names in this picture". You check the marks on screen, and he saves a new copy with those parts really gone.
+- **See the plan first:** say "show me first" before a job, or ask "how would you do that?". Drop or reorder the steps, then say "go".
+- **Back himself up:** "back yourself up" puts what he knows about you in one file locked with your password, every Sunday if you like. He can put back just the parts you choose, also on a new computer.
+- **Buttons on your phone:** put up to eight of your own requests on his phone page. Say "put 'lock my PC' on my phone".
+- **Move to your other computer:** "move what I'm doing to my other computer" takes your open pages and saved documents along, if your two computers are linked.
 
-+ **From 1.6.0, if you missed it:** set out an essay, put a table from a picture in Excel, print by voice, split a PDF, clean up a recording, fix text typed with the wrong keyboard, and ask what still works when the internet is gone.
-+ **On a Mac since 1.6.0:** present with PowerPoint or Keynote, record your screen, and find pictures in Photos.
+On a Mac:
 
-The long talking and the answers to jobs passed their tests but haven't been tried by voice on a real computer yet. Tell him "report a
-problem" if something goes wrong.
+- **Apple Mail:** he checks, finds and answers email in Mail when you don't use Gmail or Outlook with him, and reads each one back before it goes.
+- **Word and Excel on a Mac:** edit a passage in Word or cells in a saved Excel workbook by voice, as on Windows.
+- **Live wallpaper:** "be my wallpaper" now works on a Mac too. He pauses when a window covers him and on battery.
+
++ **From 1.6.1, if you missed it:** files and long messages on WhatsApp go whole, your "yes" reaches the job that asked, and a slow answer is fine.
+
+Mail, Word and Excel on a Mac, the phone buttons and moving to another computer passed their tests but haven't been tried on real ones
+yet. Tell him "report a problem" if something goes wrong. Always look over a blacked-out copy before you send it.
 
 Already have him? Say "update yourself". What is yours stays.
 

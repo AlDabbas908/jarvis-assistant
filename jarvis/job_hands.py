@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 
+from . import reviewed_job  # the narrower set of tools for an errand the user reviewed
 from .actions.pc import ActionError
 from .actions.runner import TOOLS, Action
 

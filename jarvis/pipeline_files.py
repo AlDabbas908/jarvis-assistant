@@ -337,11 +337,14 @@ class PipelineFiles:
         if not lines:
             return f"None yet, {self.user}. Say \"watch me\" and do something once, or add one a friend sent you.", None, None
         card = {"title": "My tricks", "text": "\n".join(f"- **{n}**" + (f": {d}" if d else "") for n, d in lines)}
-        names = [n for n, _ in lines]
+        names = [p.spoken_name() for p in self.pipelines.active() if p.taught] if self.pipelines else []
+        names += [t.name for t in self.shown.items] if self.shown else []
         return f"I know {_and(names[-5:])}, {self.user}." + (f" That's {len(names)} in all, on your display." if len(names) > 5 else ""), card, None
 
     def _give(self, name: str, who: str = ""):
         p = self.pipelines.named(name)
+        if p.restored:
+            return "Please teach me that trick here before sharing it.", None, None
         try:
             text, d = written(p, list(self.names()))
             said, card, self.asks = give(text, ENDING, d["name"], _listed(d["say"], in_words(d["steps"])), who, self.folder(), self.runner, self.user)

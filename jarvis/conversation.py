@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import time
 from collections import deque
+from functools import wraps
 
 KEEP_WORDS = 30          # of the user's earlier requests
 KEEP_SECONDS = 2 * 3600  # after that it's a different conversation
@@ -67,6 +68,25 @@ def cut(text: str, most: int, note: str = CUT) -> str:
 
 def unkept(text: str) -> str:
     return f"{_OPEN}{shown(text)}{_CLOSE}"
+
+
+def unkept_lists(attribute):
+    """A reply can combine, shorten or translate several items. Hide the whole answer
+    when the list can contain imported text, including when answering a removal.
+    """
+    def protect(method):
+        @wraps(method)
+        def answer(self, *args, **kwargs):
+            with self._lock:
+                imported = any(v.get("restored") for v in getattr(self, attribute).values())
+            result = method(self, *args, **kwargs)
+            if not imported or not result:
+                return result
+            if isinstance(result, tuple):  # a group project action returns (kind, answer)
+                return result[0], unkept(result[1])
+            return unkept(result)
+        return answer
+    return protect
 
 
 def shown(text: str) -> str:

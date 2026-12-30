@@ -44,7 +44,11 @@ class Mailboxes:
     def has_outlook(self):
         ol = self.outlook
         if isinstance(ol, OnTheWeb):
-            return bool(ol.mail and (ol.mail._kind() or ol.mail._asked_to_sign_in))
+            web = getattr(ol, "web", ol.mail)
+            if web and (web._kind() or web._asked_to_sign_in):
+                return True
+            # Apple Mail, on a Mac, comes after a Gmail they already use with him.
+            return bool(getattr(ol, "apple", None)) and not self.gmail.set_up and not self.plugin()
         return ol is not None and (not isinstance(ol, Outlook) or _setup_problem() is None)
 
     def plugin(self):
@@ -82,13 +86,17 @@ class Mailboxes:
         a.mailbox = source
         return [a]
 
+    def named(self, a):
+        """The mailbox this request names: "gmail", "outlook" or ""."""
+        return a.mailbox or _source(self.runner.heard)
+
     def use_gmail(self, a):
         """The plugin gets first refusal on Gmail. A configured Outlook remains the default for 'my email'."""
         if not a.tool.startswith("email_") or a.tool == "email_alerts":
             return False
         if a.mailbox == "gmail_alert" and a.tool == "email_read":
             return True
-        source = a.mailbox or _source(self.runner.heard)
+        source = self.named(a)
         if source:
             return source == "gmail"
         if a.tool in ("email_send", "email_status", "email_show"):

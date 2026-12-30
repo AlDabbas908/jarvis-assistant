@@ -710,6 +710,10 @@ class Briefing:
             said = unkept(f"{_capital(_n(len(top), 'email'))} worth a look. " + ". ".join(
                 f"{source(m)}. {m['sender']}, about {_short(m['subject'])}" for m in top))
             lines = [unkept(f"{source(m)}. {line}") for m, line in zip(best, lines)]
+        elif any(m.get("source") == "Mail" for m in best):
+            from .conversation import unkept
+
+            return Section("In Mail, " + unkept(said), [unkept(line) for line in lines], "Mail")
         return Section(said, lines, "Email")
 
     def _reminders(self, got, now, focus) -> Section:

@@ -4,7 +4,8 @@ He is the same page as on his display (?wallpaper=1, see static/wallpaper.js), w
 browser window hung behind the desktop icons (wall_windows.py). It is a browser of its own, apart from the one the user has open, so
 neither can hold the other up. The user's own wallpaper isn't changed: it is there again when he leaves, or if anything goes wrong.
 
-He stops drawing when nobody can see him: in a game, on a lock screen, and when windows cover the desktop. Windows only.
+On a Mac Jarvis.app owns the windows instead. The top bar stream carries their settings and what to draw (mac/wallpaper.py).
+He stops drawing in a game, on a lock screen and when windows cover the desktop.
 """
 from __future__ import annotations
 
@@ -44,12 +45,15 @@ OFF = re.compile(rf"(?:(?:stop|quit) being|don't be|do not be|you're not|(?:get|
 class Wallpaper:
     """windows: wall_windows, or a stand-in. browsers: gives the browsers to try, best first."""
 
-    def __init__(self, bus, folder: Path, url=lambda: "", *, on: bool = False, where: str = "main", show_next: bool = True, browsers=lambda: [], windows=None, open_=subprocess.Popen):
+    def __init__(self, bus, folder: Path, url=lambda: "", *, on: bool = False, where: str = "main", show_next: bool = True, browsers=lambda: [], windows=None, open_=subprocess.Popen,
+                 mac=None, on_battery: bool = False):
         self.bus, self.folder, self.url, self.browsers = bus, Path(folder), url, browsers
         self.on, self.where = on, where if where in WHERE else WHERE[0]
         self.show_next = show_next
         self.windows, self._open = windows, open_
-        self.available = windows is not None or sys.platform == "win32"
+        self.mac, self.on_battery = mac, on_battery  # his AppWindow, or None
+        self._battery_choice = None  # a config default can still change until he is asked
+        self.available = bool(mac.app()) if mac else windows is not None or sys.platform == "win32"
         self.game = lambda: False
         self.lock = None  # a LockScreen (lock.py)
         self.trouble = ""
@@ -63,6 +67,8 @@ class Wallpaper:
         try:
             kept = json.loads(self._file.read_text(encoding="utf-8"))
             self.on, self.where = bool(kept["on"]), kept["where"] if kept["where"] in WHERE else self.where
+            if mac and isinstance(kept.get("battery"), bool):
+                self._battery_choice = self.on_battery = kept["battery"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
         bus.taps.append(self._heard)
@@ -70,6 +76,12 @@ class Wallpaper:
     # ---------- asked for ----------
     def command(self, t: str) -> str | None:
         """ "Be my wallpaper", "stop being my wallpaper". t: normalised. None if it is about something else."""
+        if self.mac and t == "be my wallpaper on battery":
+            return self.turn(True, battery=True)
+        if self.mac and t == "pause my wallpaper on battery":
+            self._battery_choice = self.on_battery = False
+            self._save()
+            return "I'll pause the wallpaper on battery."
         m = OFF.fullmatch(t)
         if m:
             was = self.on
@@ -82,25 +94,43 @@ class Wallpaper:
             return None
         return self.turn(True, "all" if m["all"] else "other" if m["other"] else "main" if m["main"] else "")
 
-    def turn(self, on: bool, where: str = "") -> str:
+    def turn(self, on: bool, where: str = "", *, battery: bool = False) -> str:
         if on and not self.available:
-            return "I can only be the wallpaper on Windows, not on this computer."
-        if on and not self.browsers():
+            if self.mac:
+                return "I need Jarvis.app built with Apple's command line tools to be your wallpaper."
+            return "I can only be the wallpaper on Windows or in Jarvis.app on a Mac."
+        if on and self.mac and not self.mac.by_app:
+            try:
+                if not self.mac.quiet():
+                    return "I couldn't open Jarvis.app for the wallpaper."
+            except OSError:
+                return "I couldn't open Jarvis.app for the wallpaper."
+        if on and not self.mac and not self.browsers():
             return "I need Edge or Chrome to be your wallpaper, and I can't find either."
         there, moved = self.on and not self.trouble, where and where != self.where
         self.on, self.where = on, where or self.where
         self._starts, self.trouble = 0, ""
-        try:
-            self._file.parent.mkdir(parents=True, exist_ok=True)
-            self._file.write_text(json.dumps({"on": self.on, "where": self.where}), encoding="utf-8")
-        except OSError as e:
-            print(f"[wallpaper] can't remember that: {e}")
+        if battery:
+            self._battery_choice = self.on_battery = True
+        self._save()
         self._news.set()
+        if battery:
+            return "I'll be your wallpaper on battery too, unless Low Power Mode is on."
         if on and there and not moved:
             return "I'm there already, behind your icons."
         if on and self.game():
             return "I'll be there when your game is over."
         return "I'll be behind your icons in a moment." if on else "Your own wallpaper's back."
+
+    def _save(self):
+        try:
+            self._file.parent.mkdir(parents=True, exist_ok=True)
+            kept = {"on": self.on, "where": self.where}
+            if self._battery_choice is not None:
+                kept["battery"] = self._battery_choice
+            self._file.write_text(json.dumps(kept), encoding="utf-8")
+        except OSError as e:
+            print(f"[wallpaper] can't remember that: {e}")
 
     def quiet(self, screen: int) -> set:
         """The events his page on this screen isn't sent. While he can't be seen, that is the music too, so nobody listens to it for him."""
@@ -123,7 +153,7 @@ class Wallpaper:
             self._news.set()
 
     def run(self, stop: threading.Event | None = None):
-        if not self.available:
+        if self.mac or not self.available:
             return
         self._windows()
         while not self._closed and not (stop and stop.is_set()):

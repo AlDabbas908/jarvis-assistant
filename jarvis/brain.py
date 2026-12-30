@@ -284,7 +284,7 @@ class Brain:
         from .teacher_comments import Review
 
         self.app_menus = make_app_menus(self)
-        self.word_edit = Editor(self) if actions else None
+        self.word_edit = Editor(self) if actions and (cfg.raw.get("word_edit") or {}).get("enabled", True) else None
         self.teacher_comments = Review(self) if actions and (cfg.raw.get("teacher_comments") or {}).get("enabled", True) else None
         self.essay = Essay(self, keep=made_ask) if actions and (cfg.raw.get("essay") or {}).get("enabled", True) else None
         self.reminders = reminders
@@ -1048,6 +1048,7 @@ class Brain:
         # the languages he is spoken to in besides English
         self.tongues = make_tongues(cfg, lambda options: self.services.ask_fn({**MODELS, **options}, "languages"), notes, lambda: self.history)
         self.shared = None  # the same memory on two computers (shared.py), once main has everything running
+        self.move_to_other = None
         self.other = None  # asking the other one to do things (other_computer.py), likewise
         self.memory = None  # what he has picked up about the user on earlier days (memory.py)
         if made_ask:
@@ -1229,6 +1230,7 @@ class Brain:
             self.mods.page = self._page_for_mods
         self.downloads = Downloads(self)
         from .ask_my_files import FileAnswers
+        from .black_out import BlackOut
         from .photo_finder import PhotoFinder
         from .double_photos import DoublePhotos
         from .screenshot_brain import Screenshots
@@ -1242,15 +1244,18 @@ class Brain:
         self.copy_picture = CopyPicture(self) if (cfg.raw.get("copy_picture") or {}).get("enabled", True) else None
         self.photo_finder = PhotoFinder(self)
         self.double_photos = DoublePhotos(self)
+        self.black_out = BlackOut(self)
         self.versions = Versions(self)
         self.compare_documents = CompareDocuments(self)
         from .backups import Backups
+        from .self_backup import SelfBackup
 
         from .sign_it import make_sign_it
 
         self.sign_it = make_sign_it(cfg, self)  # "sign this PDF": a copy with their signature on it, after they have seen the page
         if self.phone:
             self.phone.signing = self.sign_it
+        self.self_backup = SelfBackup(self)
         self.backups = Backups(self)  # a second copy of the user's IAs and what they name
         if self.file_jobs:
             self.file_jobs.deeds = self.deeds
@@ -1432,6 +1437,9 @@ class Brain:
         self.tongues.join(self.cast)
         from .guide import make_guide
 
+        from .show_first import ShowFirst
+
+        self.show_first = ShowFirst(self) if actions and (cfg.raw.get("show_first") or {}).get("enabled", True) else None
         self.guide = make_guide(cfg, self, keep=made_ask)  # "what can you do?", and now and then a tip
         if self.actions:
             self.actions.in_known_words = self._own_feature
@@ -3165,6 +3173,7 @@ class Brain:
     def use_other(self, other):
         """Have the user's other computer do things, and do what it asks (other_computer.py)."""
         self.other = self.follow.other = other
+        self.move_to_other = None
         if not other:
             return
         other.came, self.follow.mac = self.follow.came, other.shared.mac
@@ -3182,6 +3191,10 @@ class Brain:
 
             other.in_front = make_in_front(self.actions.pc, self.files)
             other.open_page, other.open_file = self.actions.pc.open_url, self.actions.pc._start
+            if (self.cfg.raw.get("move_to_other") or {}).get("enabled", True):
+                from .move_to_other import MoveToOther
+
+                self.move_to_other = other.move = MoveToOther(self, other)
         if self.files:
             other.show_file = self.files.reveal
             hands = self.actions
@@ -3194,6 +3207,9 @@ class Brain:
         what "it" was, is still the same on the other screen."""
         if self.dictation and self.dictation.on or self.noting() or (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))):
             return None
+        if self.move_to_other and not self.quizzing() and (said := self.move_to_other.handle(text)):
+            self.actions.trace = []
+            return self._did(text, said, "move work between linked computers", "move_to_other")
         far = self.away_speaker
         said = self.follow.handle(text, on_phone=bool(far) and not getattr(far, "computer", False), from_computer=bool(getattr(far, "computer", False)))
         if not said:
@@ -3338,6 +3354,8 @@ class Brain:
         if not self.other or (self.dictation and self.dictation.on) or self.noting() or self.quizzing() or \
                 (self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text))) or \
                 (self.projects and (self.projects.understand(text) or self.projects.about(text))):  # "tell the Jarvis project I updated him on the PC and the Mac"
+            return None
+        if self.show_first and self.show_first.before_dispatch(text):
             return None
         both = self.other.for_both(text)
         if both:
@@ -4342,6 +4360,8 @@ class Brain:
                 return self._about_texts(text)
         if (said := self.live_show.handle(text)) is not None:
             return Reply(said, said, Decision("instant", "Live presentation"), "instant", details={"local": "live_show"})
+        if self.show_first and (said := self.show_first.handle(text)):
+            return self._preview(text, said)
         self.voice_recording.begin(text)
         mod = self.mods.agreed if self.mods else None
         deletion = self.diary and self.diary._question
@@ -4351,6 +4371,8 @@ class Brain:
             if self.screen_share.on and self.voice_recording.state in ("asked", "reading"):
                 self.voice_recording.stop()  # the lines to read are behind the curtain now
             return reply
+        if self.move_to_other:
+            self.move_to_other.begin(text)
         if self.tab_cleaner:
             self.tab_cleaner.begin(text)
         if self.clean_slate:
@@ -4400,6 +4422,10 @@ class Brain:
         if not (pending and pending.about == usage.ABOUT and pending.question in said):
             self.actions.moved_on()
         self.actions.trace = []
+
+    def _preview(self, text, said):
+        self.history.append((hidden(text), said))
+        return Reply(said, said, Decision("instant", "showing the steps first"), "instant", details={"local": "show_first"})
 
     def _talk_went_on(self, waiting):
         """He has answered something else, whatever it was, so a later "yes" isn't for the question that waited before it.
@@ -4476,6 +4502,10 @@ class Brain:
         said = self._asks_what(text)
         if said:
             return self._did(text, said, "asked which one you meant", "confirmation")
+        if not self._mid_something() and (said := self.black_out.handle(text)):
+            from .black_out_words import PRIVATE
+
+            return self._did(PRIVATE, said, "a private copy", "black_out")
         if self.new_pc and self.new_pc.asking() and (reply := self._about_new_pc(text)):  # "yes, just the apps" isn't a yes to all of it
             return reply
         if self.voice_sender:
@@ -4487,13 +4517,16 @@ class Brain:
             if said := self.offline_later.handle(text):
                 self.history.append((text, said))
                 return Reply(said, clean_for_speech(said), Decision("instant", "while offline"), "instant", details={"local": "offline_later"})
-        if self.settles(text):  # before anything that a "yes" or "no" could be a request to
+        if self.settles(text) or self.move_to_other and self.move_to_other.answers(text):  # before anything that a "yes" or "no" could be a request to
             review = self.went_wrong and self.went_wrong.answering(self.actions.pending)
             said = self._answer_pending(self.cast.clean(text))
             if said and review:
                 return self._mistakes(text, said)
             if said:
                 return self._did(text, said, "answered your question", "confirmation")
+        if self.actions and getattr(self.phone, "buttons", None) and not (self.dictation and self.dictation.on):
+            if said := self.phone.buttons.handle(self, text):
+                return self._did(text, said, "your phone buttons", "phone_buttons")
         if self.reusable_texts and (reply := self._about_texts(text)):
             return reply
         if reply := self._about_following(text) or self._about_house_party(text) or self._about_guard(text) or self._about_remote(text) or self._about_clean_slate(text):
@@ -4615,6 +4648,8 @@ class Brain:
                 return self._did("(local photo review)", said, "reviewing your photos", "double_photos")
             if not self.quizzing() and not self.noting() and (said := self.photo_finder.handle(text)):
                 return self._did("(local photo search)", said, "your photos", "photo_finder")
+            if said := self.self_backup.handle(text):
+                return self._did(text, said, "my locked backup", "self_backup")
             if reply := self._about_new_pc(text):
                 return reply
             if self.essay and (said := self.essay.handle(text)):
@@ -4623,8 +4658,6 @@ class Brain:
             if self.word_edit:
                 said = self.word_edit.handle(text)
                 if said or self.word_edit.waiting:
-                    if self.word_edit.waiting:
-                        self.actions.moved_on()  # a later yes cannot send an older draft
                     self.actions.trace, self.actions.heard = [], text
                     return self._did(text, said, "editing in Word", "word_edit") if said else None
             if self.tab_cleaner and (said := self.tab_cleaner.handle(text)):
@@ -5242,6 +5275,8 @@ class Brain:
         said = classify(text, self.cfg.raw.get("assistant_name", "Jarvis"))
         if said is None and self.actions and self.actions.asking_to_shut_down() and means_jarvis(text):
             return "quit"  # "Shut down the PC?" "No, just you."
+        if said and self.show_first:
+            self.show_first.clear()
         return said
 
     def _message_turn(self):
@@ -5274,6 +5309,7 @@ class Brain:
             self.actions.moved_on()
             return "I can't take an answer to that from here."
         previous = getattr(self.actions, "pending", None)
+        reviewed = previous and self.show_first and self.show_first.confirming is previous
         said = self._private_choice(self.actions.answer_pending(text), previous)
         if retry and self.actions.pending:
             self.actions.pending.retry, self.actions.pending.allow = True, ""
@@ -5283,6 +5319,8 @@ class Brain:
             self.actions.trace.append({"private_bill": True})
             if self.actions.pending and self.actions.pending.sending:
                 self.actions.pending.about = self.bills.PRIVATE
+        if reviewed:
+            return self.show_first.answered(said)
         if self.pipelines:
             self.pipelines.settle(self.actions.trace, text, self.actions.pending.question if self.actions.awaiting() else None)
         return said
@@ -5385,6 +5423,9 @@ class Brain:
             return self._did(text, said, "about my pipelines", "pipeline_command")
         from .pipeline_files import FROM_A_FILE
 
+        hit = self.pipelines.match(text)
+        if hit and hit[0].restored:
+            return self._did(text, self.self_backup.run_trick(hit[0]), "a restored trick", "self_backup")
         ready = None if self._corrected(text) else self.pipelines.instant_steps(text)
         if not ready:
             return None
@@ -6512,8 +6553,10 @@ class Brain:
         from .actions.runner import confirm_reply
         from .later import sending_at
 
+        if self.show_first and self.show_first.answers(text):
+            return True
         p = self.actions.pending if self.actions and self.actions.awaiting() else None
-        if any(it and it.answers(text) for it in (self.tab_cleaner, self.clean_slate, self.privacy, self.what_heard)) or self.wifi and self.wifi.answers(text):
+        if any(it and it.answers(text) for it in (self.tab_cleaner, self.clean_slate, self.privacy, self.what_heard, self.move_to_other)) or self.wifi and self.wifi.answers(text):
             return True
         if any(x.for_me(text) and self._may_answer(x) for x in self._theirs()):
             return True
@@ -8244,6 +8287,8 @@ class Brain:
         """Start planning `text` while it is still being settled whether it is a job for the PC at all. A plan does nothing by
         itself: _act uses it only if it comes to ask the very same thing, and otherwise it is thrown away.
         wanted: it has just been settled that it is one, so this only saves waiting for what he is saying meanwhile."""
+        if self.show_first and self.show_first.before_dispatch(text):
+            return
         if wanted and self._ahead and self._ahead.text == text:
             return
         self._ahead = None
@@ -8325,6 +8370,8 @@ class Brain:
                 self.actions.trace = []
                 return self._did(text, refusal, "another way", "another_way")
             way = self.ways.again()
+        elif self.show_first and self.show_first.always and self.show_first._source() and not (self.pipelines and self.pipelines.teaching(text)):
+            return self._preview(text, self.show_first.prepare(text, automatic=True))
         known = self._nothing_to_plan(text) if not way and self.actions.changing is None else None
         if known:  # nothing to plan
             if self.offline_later and self.services.offline_since and known.tool in ("whatsapp_read", "school", "hand_in", "make_playlist"):

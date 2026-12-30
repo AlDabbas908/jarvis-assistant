@@ -22,6 +22,7 @@ from .actions.yes_no import confirm_reply
 # The request decides which operation is on offer. A cell can't turn a question into an edit.
 CHANGES = {
     "column": r"(?:add|insert|make|create|put in) (?:a |an |the |new )*(?:\w+ ){0,3}column\b(?! chart)",
+    "bold": r"(?:make (?:this |the )?(?:header|headings?|header row) bold|bold (?:this |the )?(?:header|headings?|header row))(?: in excel| on (?:this |the )?sheet)?$",
     "sort": r"sort\b",
     "filter": r"filter\b",
     "total": r"(?:total\b|(?:add|put in|insert) (?:a |the )?(?:grand )?totals?\b)",
@@ -48,6 +49,8 @@ def request(text, front):
     op = next((k for k, pattern in CHANGES.items() if re.match(pattern, t)), "")
     if op and (changed_mind(text) or re.search(r"\b(?:don'?t|do not|never mind|cancel that|no wait)\b", t)):
         return ""
+    if re.fullmatch(r"how much is (?:this|that|it) in total(?: in excel)?", t):
+        op = "answer"
     if not op and re.match(r"(?:which|what|how|where|when|who|find|calculate|count|compare|sum|average)\b", t):
         if explicit or re.search(r"\b(?:which month did i spend|columns?|rows?|average of|sum of|(?:highest|average) price)\b", t):
             op = "answer"
@@ -156,6 +159,8 @@ def plan(op, raw, rows, top, left):
             return (len(heads), expression, name)
         _number(result(body))
         return (idx[col], expression)
+    if op == "bold":
+        return ()
     if op == "chart":
         return (CHARTS[option],)
     if op == "duplicates":
@@ -188,6 +193,8 @@ def plan(op, raw, rows, top, left):
 
 def describe(op, tables, plans, raw):
     p = json.loads(raw)
+    if op == "bold":
+        return "make the header bold"
     if op == "duplicates":
         n = sum(plan[0] for plan in plans)
         return f"remove {n} duplicate row" + ("s" if n != 1 else "")
@@ -215,7 +222,11 @@ def describe(op, tables, plans, raw):
 
 class Spreadsheet:
     def __init__(self, brain):
-        from .excel_com import Excel
+        from .mac import IS_MAC
+        if IS_MAC:
+            from .mac.excel import MacExcel as Excel
+        else:
+            from .excel_com import Excel
         self.brain = brain
         self.excel = Excel(brain.actions.pc)
 
@@ -287,7 +298,7 @@ class Spreadsheet:
             first = tables[0]
             if op == "answer" and re.fullmatch(r"(?:how many rows(?: are there)?|count (?:the )?rows)(?: in (?:excel|this (?:sheet|table)))?", normalize(text)):
                 return f"{len(first.data):,} data rows." + note
-            raw = ask(prompt(text, op, first.records), SCHEMA) if op != "duplicates" else json.dumps(dict.fromkeys(_FIELDS, ""))
+            raw = ask(prompt(text, op, first.records), SCHEMA) if op not in ("duplicates", "bold") else json.dumps(dict.fromkeys(_FIELDS, ""))
             plans = [plan(op, raw, t.records, t.first - 1, t.left) for t in tables]
             if op == "answer":
                 return f"{unkept(plans[0])}. I checked all {len(first.data):,} rows." + note

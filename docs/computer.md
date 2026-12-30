@@ -118,24 +118,56 @@ thing worked. It stays on this PC for two weeks, in `workspace/.jarvis_deeds.jso
 
 ### Editing in Word by voice
 
-With a document open in front in Word for Windows, say **"move the second paragraph to the end"**, **"cut the last sentence"**
-or **"join paragraphs one and two"**. Word numbers the paragraphs and sentences from the start of the document.
-Moves, cuts and joins stay on the PC. He selects a cut and asks first. If more than one passage fits, he selects one
-and asks about it. Say no and give its number to pick another.
+Bring your document to the front in **Microsoft Word for Windows or Mac**. On a Mac, leave just that one
+document open in Word and close any dialog. Pages doesn't support these edits. The first time, macOS asks
+whether Terminal can control Microsoft Word. If you said no, open **System Settings → Privacy & Security →
+Automation**, turn on **Microsoft Word** under **Terminal**, then restart Jarvis.
 
-**"Make the introduction shorter"** rewrites the first paragraph under Introduction, or the first non-empty paragraph
-without that heading. Try **"reword the paragraph about demand"**, **"shorten the second last sentence"** or
-**"rewrite the paragraph under the third heading"**. Headings are Word heading styles or outline levels. The writing
-model gets the passage, your usual writing preferences and at most a short heading for context. Turn off
-`word_edit.heading_context` to leave the heading out. **"Make this shorter"** still works on your own highlight.
+| Say | What happens |
+| --- | --- |
+| “Move the second paragraph to the end” | Moves the paragraph with its spaces. Word counts paragraphs and sentences from the start of the document. |
+| “Cut the last sentence” | Selects the sentence and asks first. Say no to leave it alone. |
+| “Join paragraphs one and two” | Replaces the break between neighbours with a space. |
+| “Change every colour to color” | Replaces whole words, including “Colour” and “COLOUR”. Leaves “colours” alone. |
+| “Make the introduction shorter” | Rewrites the first paragraph under Introduction, or the first non-empty paragraph if there's no heading. He selects and reads back the result. |
+| “Put that sentence back” or “Put it back” | Reverses the last edit in one request. If the document has changed since, he stops. |
 
-For a long document he keeps the headings, paragraph openings and lengths in memory while it stays the same.
-For a saved local .docx he builds that outline directly from the file. For unsaved changes he uses Word's live XML
-to check for typing and changes of formatting, including before undo. He asks Word for the exact range to edit.
+“Reword the paragraph about friction” works too. When several passages fit, he selects one and asks. Say no
+and give its number to pick another. **“Make this shorter”** still works on your own highlight.
 
-He selects the result, or the spot a cut left. **"Put it back"** uses one Word undo step. If the document has changed
-since, use Word's Undo list yourself. He never saves. He leaves protected documents, tracked changes and documents
-with fields, pictures, equations, notes, tables or other embedded material alone.
+In Word for Windows you can also say **"shorten the second last sentence"** or **"rewrite the paragraph under the third
+heading"**. Headings are Word heading styles or outline levels. A rewrite there also gives the writing model at most a short
+heading for context. Turn off `word_edit.heading_context` to leave the heading out. For a long document he keeps the
+headings, paragraph openings and lengths in memory while it stays the same. For a saved local .docx he builds that outline
+directly from the file. For unsaved changes he uses Word's live XML to check for typing and changes of formatting,
+including before undo. He asks Word for the exact range to edit.
+
+The text is checked locally against the expected result, including the words outside the edit. Only a rewrite
+sends a passage to ChatGPT or Claude, with your writing preferences. The passage and readback stay out of
+the conversation history and debug log. Jarvis never saves the document. Windows uses Word's undo record.
+On Mac he keeps the old words and formatting for the affected ranges in memory so a single request works
+even when Word splits the edit into several steps. Do this before closing Jarvis. To switch off voice edits
+in Word, set `word_edit.enabled` to `false` in `config.yaml`.
+
+Use an editable document with Track Changes off and no outstanding revisions. For safety, he leaves documents
+with tables, fields, pictures, comments or footnotes alone. He also leaves a rewrite or word replacement alone
+if the words to change mix bold, italic or underline.
+
+#### Trying it on a real Mac
+
+1. Use a disposable Word document with four paragraphs, **Introduction**, **“The colour of the sky is blue.” 🪶**,
+   **Colour and colours. Another sentence.** and **لون السماء أزرق.** Set the Arabic paragraph right to left
+   and right aligned. Give the second paragraph a uniform bold font. Keep a copy for comparison.
+2. With just that document open, try the move above. Check the selection, quotes, emoji, paragraph spacing,
+   bold and Arabic direction. Say “put it back” once. Compare every paragraph and its formatting with the copy.
+3. Try the colour change and undo it. Join two paragraphs and undo. Cut the last sentence, first saying no,
+   then yes on a new request. Say “put that sentence back”. Check that the last paragraph mark is still there.
+4. Try shortening the introduction once signed in to just ChatGPT and once with just Claude. Check the readback
+   and selection. Type during a rewrite, move the selection before confirming a cut, then change the font after
+   a successful edit and try undo. Each time Jarvis should leave your own change alone.
+5. Try Pages, no document, two Word documents, a dialog, a read-only copy, protection and Track Changes in turn.
+   Also try a mixed bold and italic passage, a table, a footnote, a comment, a picture and a field separately.
+   Check that each refusal explains why and leaves the text alone. Check the permission denial and recovery above.
 
 ### Going through a teacher’s Word comments
 
@@ -584,6 +616,8 @@ If the invitation is old or damaged, he can finish setup and use a fresh one as 
 
 ### Sort my inbox
 
+With Apple Mail, replies are always read back individually and newsletters stay where they are. The batch actions below apply to Outlook.
+
 - "Sort my inbox" goes through the emails of the last week (at most 40) and puts up one card: replies written for you, word for
   word as they would go, newsletters to put away, and what only you can see to. One "yes" sends those replies and puts those
   newsletters away. For five seconds after it you can still say "undo".
@@ -716,6 +750,42 @@ He looks in the same folders as file search, skipping code projects, vaults, onl
 He reads DOCX, PDF, PPTX, XLSX, XLSM, CSV, TSV, TXT and Markdown with the same limits as when making a document (up to 600 pages, 20,000 rows and 600,000 characters per file).
 Remove **Your document index** from “What do you know about me?” to stop indexing and clear permission. Ask about **“my notes”** as before for a vault.
 
+### A locked backup of Jarvis
+
+Say **“Back yourself up”** at the unlocked computer. Choose an existing folder on the computer, a USB stick or a locally
+available synced drive. Confirm, then type a password twice in the private window. Use at least 16 characters and four
+unrelated words or a mix of letters, numbers and symbols. **Keep the password somewhere safe. Jarvis can't recover it.**
+He never asks you to say it. A sync service may upload the locked file.
+
+Move the single `.jarvis-backup` file to the new computer and say **“Put yourself back from the backup”**. Pick the file,
+type its password, check the computer, date, version and counts, and untick anything to leave out. Jarvis asks before
+merging. He warns about collisions even if he can't tell which copy is newer. Different items stay together. If anything
+changes while you're deciding, ask again. **“Undo that”** takes back the whole restore while Jarvis is still running,
+provided the affected stores haven't changed again. He holds the old state in memory. Restart him to use restored settings.
+If you already share memory between computers, the usual shared items can reach the other computer.
+
+- The file can carry facts, remembered and spoken notes, places, reminders, alarms, repeating reminders, tracked lists,
+  group projects, school bag items, portable tricks, your own character and the personal settings allowed for a new PC.
+  Jarvis checks the shapes he knows and reports skipped entries. Restored facts are available for local recall. Remembered
+  notes from the file are marked in `notes.md` and kept out of prompts and contact selection. Your character keeps its name,
+  appearance and voice. Descriptions and custom lines are saved as data, kept out of prompts and speech. Tell Jarvis
+  how you want the character to act again to give it a new manner. Imported reminders and lists stay out of planner
+  summaries. For a restored group project, give the jobs, recipient and message yourself. Special alarms that can start
+  music stay behind.
+- Say **“Run my movie time trick”** for a restored trick named “movie time”. He reads the steps and asks again on every
+  run. Imported triggers never start a job. Only fixed steps he can check travel, including simple messages and selected
+  deletion actions. Teach a restored trick here before sharing it. Model prompts, examples, key presses, screen automation
+  and attachments stay behind.
+- Sign-ins, browser profiles, phone permissions, approvals, scheduled commands, credentials, executable settings and
+  programs stay on the old machine. He also filters apparent secrets from text. Avoid keeping passwords in ordinary notes,
+  where unlabelled secrets can look like any other words. For installed apps see **“Set this computer up like my old PC”**.
+- Say **“Do it every Sunday”** right after a backup, or **“Back yourself up every Sunday”** to choose the folder.
+  When Jarvis is running and you're at the computer on Sunday, he asks again and you type a password. After a successful
+  write he keeps the last three scheduled copies. Manual backups stay. **“Stop your Sunday backups”** leaves the files
+  where they are. His privacy page also lets you forget the schedule. Set `self_backup.enabled` in `config.yaml` to disable it.
+- Each file holds up to 8 MiB of uncompressed JSON protected by scrypt and AES-256-GCM. The contents are authenticated
+  before parsing. There are no archive paths to extract. Download a cloud-only file to the disk before opening it.
+
 ### Second copies of your files
 
 Older versions are on the same disk as the file. For the day that disk fails, say **“Back up my files”**. Jarvis asks before the first
@@ -841,6 +911,34 @@ and explains that the app search needs a Mac.
    missing work resumes. On a laptop unplug the charger, then reconnect it to test pause and resume.
 7. Confirm deletion of **Your photo index**. Check that the library, ordinary pictures and Desktop copies
    remain intact and the next search asks again. Revoking Photos access in System Settings is separate.
+
+### Blacking out private details in a PDF or picture
+
+Open one local file, select it in Finder or File Explorer, or name it. Try **“Black out my address in this PDF”**,
+**“Hide the names in this picture”**, **“Take the phone numbers out of this before I send it”** or
+**“Black out ‘Leto’ in Parcel.pdf”**. For an exact phrase, use double quotes. This needs the private display on
+the computer, file jobs and `black_out.enabled`. A phone or scheduled request cannot approve it.
+
+Jarvis checks the PDF text and reads the visible pages with Windows OCR or Mac Vision. He looks for addresses,
+phone numbers, email addresses, ID numbers and card numbers here on the computer. For names and other categories
+such as company names he asks separately before showing document text to ChatGPT or Claude. He filters out obvious
+numbers and addresses first. Only exact quotes he finds again in the document can be marked. No model gets the
+file itself. Jarvis keeps no index, remembered words or preview files for this.
+
+- Review the orange marks on the card. Use the page number or **Next marked page** and zoom to check the details.
+  Click to leave a match in place everywhere it occurs (dashed green) or to select it again. Drag to add a black
+  rectangle, including over handwriting. A reader may mark a whole line. Overlapping marks still hide their shared area.
+- Use **Show result** to see the black areas. Say **yes** to save the current selection, or **no** to cancel.
+  A separate PNG or PDF named `Blackout-` followed by a random code goes beside the unchanged original. If that
+  folder syncs to the cloud, the copy will sync too. Jarvis never sends the file for you.
+- Every PDF page becomes a picture. Text can no longer be selected or copied. Form fields, comments, links,
+  attachments, bookmarks, hidden text and revisions are discarded, even on unmarked pages. Pictures lose their
+  location, camera details and thumbnails. Jarvis declines encrypted or signed PDFs, signature fields, animations
+  and multi-frame images. Large jobs can take time. The limits include 500 PDF pages, 128 MiB of input and a
+  separate memory limit for rendered pages.
+- He reopens the result, checks the decoded streams and pixels, and runs the local reader again. A failed check
+  leaves no finished copy. **Look over every page before sending it.** A faint scan, unusual font, handwriting,
+  missing OCR language or different address format can fool the reader twice.
 
 ### Sorting and finding screenshots
 
@@ -1366,12 +1464,12 @@ there, without your mouse and keyboard, while you type, watch or play on the oth
 
 ## Talk to a spreadsheet
 
-In Windows desktop Excel, put the cursor inside a plain table with one row of unique headings. Try “which month did I spend most?”,
+In desktop Excel on Windows or Mac, put the cursor inside a plain table with one row of unique headings. Try “which month did I spend most?”,
 “add a column with the average”, “make a chart of this” and “undo that”. Keep Excel in front. Either Claude or ChatGPT
 gets the headings, up to four sample rows with free text masked, row count and column totals. Jarvis checks the proposed formula against his own
 list of functions and works it out on all the rows here. No macros or arbitrary commands.
 
-He asks before editing. He can add a formula column, sort, filter, total, format, chart, fix unambiguous dates or remove
+He asks before editing. He can add a formula column, sort, filter, total, make the header bold, format, chart, fix unambiguous dates or remove
 identical rows. Sorting and deduplication move plain values within the table, leaving the layout and neighbouring cells in place.
 For “all sheets” each sheet needs one table with matching headings. Protected sheets stay untouched. Use a writable workbook
 with AutoSave off. He never saves. The undo copy lasts in memory while Jarvis is running. Return to the same workbook and sheet
@@ -1390,6 +1488,33 @@ Show hidden rows and clear filters before moving rows. He leaves comments and ha
 add a column, total or filter to a structured Excel table. He checks totals after recalculation and rolls back an
 unexpected change. Removing duplicates can change a formula total, and filtering can change a SUBTOTAL. A typed total
 stays as written. Turn off `actions.spreadsheet` in config.yaml to disable these requests.
+
+### Excel on a Mac
+
+Use Microsoft Excel with a local workbook you have already saved. Keep it in front with one sheet tab selected
+and AutoSave off. Finish editing any cell first. Jarvis leaves Numbers alone. On first use macOS asks whether
+Terminal may control Excel. If permission was denied, open **System Settings → Privacy & Security → Automation**,
+expand **Terminal**, enable **Microsoft Excel** and restart Jarvis.
+
+Try these checks with a spare workbook on a real Mac.
+
+1. Make a table with Item and Price headings, three prices of 8, 3 and 2, and a SUM row of 13. Save it locally.
+   Open another workbook. Bring the first back to the front and select a price.
+2. Ask “how much is that in total?” and “sort this by price”. Decline once, then repeat and agree.
+   Check that the result is 13, the SUM stays at the bottom, and “undo that” restores the original order.
+3. Say “add a column with the average”. Check the formulas in your Excel language and that they stop above
+   the total. Try “make the header bold”, type a new heading, then undo. The new words should remain.
+4. Test filtering, a chart and removing duplicate rows, undoing each in turn. Repeat with a blank line above
+   the total, a built-in table total, and 5,000 rows. Include a text cell starting with an equals sign.
+5. Switch workbooks before agreeing. Also try a protected sheet, editing a cell, a comment, coloured rows,
+   hidden rows and an existing filter. Check that unsafe edits stop. Try a customer called Total and check that
+   deciding whether the row is data still leaves the edit waiting for approval.
+6. Change a sorted value by hand and try undo again. A conflicting change should stop undo. A change outside
+   the affected range should survive. Repeat the voice requests with each model signed in on its own.
+
+Jarvis keeps a copy in memory before writing. “Undo that” checks the workbook, sheet and affected cells or
+formatting and restores just that change. It works without Excel’s own undo history. If Excel stops responding
+during an edit, check the result before saving.
 
 ## Put a table from a picture in Excel
 

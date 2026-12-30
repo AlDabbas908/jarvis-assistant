@@ -20,6 +20,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .conversation import unkept_lists
 from . import corrections
 from .actions.pc import ActionError
 from .actions.runner import Action
@@ -253,6 +254,8 @@ class GroupProjects:
                     else:
                         self.kept[key] = {"list": str(v["list"])[:LONGEST], "name": str(v["name"])[:LONGEST], "who": str(v.get("who") or "")[:LONGEST], "due": day(v, "due"), "own": bool(v.get("own")),
                                           "size": min(max(int(v.get("size") or 2), 1), 3), "stage": min(max(int(v.get("stage") or 0), 0), 3), "done": day(v, "done"), "nudged": day(v, "nudged")}
+                    if v.get("restored") is True:
+                        self.kept[key]["restored"] = True
                 except (KeyError, TypeError, ValueError):
                     continue
             if save:
@@ -347,6 +350,7 @@ class GroupProjects:
         return _day(said[:m.start()], date(int(m[1]), 1, 1)) if m else _day(said, self.now().date())
 
     # ---------- what is said ----------
+    @unkept_lists("kept")
     def handle(self, text: str) -> str | None:
         """What to say if `text` is about a group project and can be done at once, else None. See `asked` for the rest."""
         self.card = None
@@ -554,6 +558,7 @@ class GroupProjects:
                 out.append(a)
         return out
 
+    @unkept_lists("kept")
     def act(self, a: Action) -> tuple[str, str]:
         """A step of a plan: (kind, what to say). Raises ActionError."""
         self.card = None
@@ -631,7 +636,7 @@ class GroupProjects:
     def about(self) -> str:
         """For the planner: what there is. Nobody's name, as a model has no need of them."""
         with self._lock:
-            return "; ".join(f"{self.kept[k]['name']} (with {len(self.kept[k]['people']) or 'no'} others): {', '.join(self.kept[j]['name'] for j in self.jobs(k)[:12]) or 'no jobs yet'}" for k in self.projects()[:6]) or "none yet"
+            return "; ".join(f"{self.kept[k]['name']} (with {len(self.kept[k]['people']) or 'no'} others): {', '.join(self.kept[j]['name'] for j in self.jobs(k)[:12] if not self.kept[j].get('restored')) or 'no jobs yet'}" for k in self.projects()[:6] if not self.kept[k].get("restored")) or "none yet"
 
     # ---------- changing it ----------
     def _new(self, a: Action) -> str:
@@ -792,6 +797,8 @@ class GroupProjects:
         of, names = a.to, _people(a.text)
         with self._lock:
             p = dict(self.kept[of])
+            if p.get("restored"):
+                raise ActionError("Please name the jobs yourself. I keep restored project details out of prompts.")
             people = len(names) or len(p["people"]) + 1
             if people < 2:
                 self._about(of)
@@ -1095,6 +1102,8 @@ class GroupProjects:
                 raise ActionError("That job isn't in your group project any more.")
             if of not in self.kept or who not in self.kept[of]["people"]:
                 raise ActionError(f"{who or 'That person'} isn't in a group project of yours.")
+            if self.kept[of].get("restored") or any(self.kept[k].get("restored") for k in self.jobs(of)):
+                raise ActionError("Please give me the message and recipient yourself for a restored project.")
             text, keys = self.letter(of, who, a.files)
             if not keys or all(self.kept[k]["done"] for k in keys):
                 return "data", f"{who} has nothing left to do."

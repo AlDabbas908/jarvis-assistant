@@ -119,6 +119,7 @@ const PANEL = {
       return { title: c.title, tool: `${turn}<button class="btn" data-say="draw it again">Again</button>`, key: c.key, html: Board.html(c), after: (body) => Board.at(body, c, c.at, !c.over) };
     }
     if (c.kind === "mindmap") return { title: c.title, tool: turn, key: c.key, html: MindMap.html(c), after: (body) => MindMap.at(body, c) };
+    if (c.kind === "black_out") return blackoutReview(c, turn);
     if (c.kind === "media") {
       const url = "/api/edited?key=" + encodeURIComponent(c.preview);
       const image = c.video ? `<video controls muted playsinline preload="none" poster="${url}" src="${url}&amp;video=1" aria-label="Edited video"></video>`
@@ -367,4 +368,126 @@ function captionEditor(c, turn) {
       }
     };
   }};
+}
+
+// Only the local window requests pixels. Neither the event stream nor card history contains the document.
+function blackoutReview(c, turn) {
+  if (WALL || DEMO) return { title: c.title, html: "" };
+  return {
+    title: c.title, tool: turn, key: c.token,
+    html: `<div class="blackout">
+      <div class="bo-tools">
+        <button class="btn" data-prev aria-label="Previous page">‹</button>
+        <label>Page <input type="number" min="1" max="${c.pages}" value="${c.first + 1}"> / ${c.pages}</label>
+        <button class="btn" data-next aria-label="Next page">›</button>
+        <button class="btn" data-match>Next marked page</button>
+        <button class="btn" data-result>Show result</button><button class="btn" data-zoom>Zoom in</button>
+      </div>
+      <p role="status">Loading preview…</p>
+      <div class="bo-paper"><canvas aria-label="Review the areas to black out"></canvas></div>
+      <p>Drag to add a box. Click a mark to keep or hide that match everywhere. Check each page, then say yes to save a copy or no to cancel.</p>
+      <p>${esc(c.text)}</p>
+    </div>`,
+    after(body) {
+      const box = body.querySelector(".blackout");
+      if (!box || box.dataset.ready) return;
+      box.dataset.ready = "yes";
+      const canvas = box.querySelector("canvas"), ctx = canvas.getContext("2d"), info = box.querySelector('[role="status"]');
+      const input = box.querySelector("input"), prev = box.querySelector("[data-prev]"), next = box.querySelector("[data-next]");
+      const match = box.querySelector("[data-match]");
+      const result = box.querySelector("[data-result]"), zoom = box.querySelector("[data-zoom]");
+      let page = c.first, view, img, busy = false, final = false, start;
+      const tell = async (action, more) => {
+        const response = await post("/api/black-out", { token: c.token, page, do: action, revision: view?.revision, ...more });
+        const data = await response.json();
+        if (!data.ok) throw Error();
+        return data;
+      };
+      const paint = () => {
+        ctx.drawImage(img, 0, 0);
+        ctx.lineWidth = Math.max(1, canvas.width / 420);
+        for (const [, [x,y,r,b], on] of view.marks) {
+          if (final && !on) continue;
+          ctx.fillStyle = final ? "black" : on ? "rgba(253,170,34,.4)" : "rgba(15,160,127,.10)";
+          ctx.fillRect(x, y, r-x, b-y);
+          if (!final) {
+            ctx.strokeStyle = on ? "#b24000" : "#007b68";
+            ctx.setLineDash(on ? [] : [6, 5]);
+            ctx.strokeRect(x, y, r-x, b-y);
+          }
+        }
+      };
+      const load = async (action, more) => {
+        if (busy) return;
+        busy = true;
+        for (const b of box.querySelectorAll("button,input")) b.disabled = true;
+        info.textContent = "Checking marks…";
+        try {
+          view = await tell(action, more);
+          img = new Image();
+          img.src = "data:image/png;base64," + view.image;
+          await img.decode();
+          if (!box.isConnected) return;
+          [canvas.width, canvas.height] = view.size;
+          paint();
+          await tell("seen", { ticket: view.ticket });
+          info.textContent = view.count ? `${view.count} selected in this file · orange will go · dashed green stays` : "Nothing selected. Draw a box to mark an area.";
+          input.value = page + 1;
+          input.disabled = result.disabled = zoom.disabled = busy = false;
+          prev.disabled = page === 0;
+          next.disabled = page === c.pages - 1;
+          match.disabled = !view.marked.some(n => n !== page);
+        } catch {
+          canvas.width = 0;
+          info.textContent = "Preview unavailable or expired. Ask again to start over.";
+        }
+      };
+      const go = n => {
+        if (busy) return;
+        page = Math.min(c.pages - 1, Math.max(0, Math.trunc(n) || 0));
+        load("page");
+      };
+      match.onclick = () => go(view.marked.find(n => n > page) ?? view.marked[0]);
+      prev.onclick = () => go(page - 1);
+      next.onclick = () => go(page + 1);
+      input.onchange = () => go(+input.value - 1);
+      result.onclick = () => {
+        final = !final;
+        result.textContent = final ? "Edit marks" : "Show result";
+        paint();
+      };
+      zoom.onclick = () => { zoom.textContent = canvas.classList.toggle("large") ? "Fit page" : "Zoom in"; };
+      const point = e => {
+        const r = canvas.getBoundingClientRect();
+        return [Math.max(0, Math.min(canvas.width, Math.round((e.clientX-r.left)*canvas.width/r.width))),
+          Math.max(0, Math.min(canvas.height, Math.round((e.clientY-r.top)*canvas.height/r.height)))];
+      };
+      canvas.onpointerdown = e => {
+        if (busy || final || e.button !== 0 || !e.isPrimary) return;
+        canvas.setPointerCapture(e.pointerId);
+        start = point(e);
+      };
+      canvas.onpointermove = e => {
+        if (!start || !e.isPrimary) return;
+        const [x,y] = point(e);
+        paint();
+        ctx.fillStyle = "rgba(0,0,0,.7)";
+        ctx.fillRect(start[0], start[1], x-start[0], y-start[1]);
+      };
+      canvas.onpointercancel = () => { start = null; if (!busy) paint(); };
+      canvas.onpointerup = e => {
+        if (!start || !e.isPrimary) return;
+        const [a,b] = start, [x,y] = point(e);
+        start = null;
+        paint();
+        if (Math.abs(a-x) > 2 && Math.abs(b-y) > 2) {
+          load("add", { box: [Math.min(x,a), Math.min(y,b), Math.max(x,a), Math.max(y,b)] });
+        } else {
+          const hit = view.marks.slice().reverse().find(([, [l,t,r,d]]) => x >= l && x <= r && y >= t && y <= d);
+          if (hit) load("toggle", { group: hit[0] });
+        }
+      };
+      load("page");
+    },
+  };
 }

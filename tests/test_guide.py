@@ -127,6 +127,8 @@ FIRST = {
     "Do it when the internet is back": together.without_internet,
     "What are you keeping for later?": lambda b: together.without_internet(b, kept=True),
     "Forget that one": lambda b: together.without_internet(b, kept=True),
+    "Put 'lock my PC' on my phone": together.with_phone_buttons,
+    "Take that button off": lambda b: together.with_phone_buttons(b, one=True),
     "Make my grade calculator an app": lambda b: with_a_tool(b),
     "Send my grade calculator to a friend": lambda b: with_a_tool(b),
     **{said: lambda b: b.instant("Open my command centre") for said in ("Move the music to the top left", "Make the weather bigger", "Swap my day and the messages", "Close the command centre")},

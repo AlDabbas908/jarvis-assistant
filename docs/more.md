@@ -25,6 +25,40 @@ answer with a family name or company. He shows the answer briefly and reads phon
   with the people you ask about first. You can forget those hints under **Names I misheard**.
   To switch the feature off and forget its names, set `enabled: false` under `mac_contacts` in `config.yaml` and restart.
 
+## Move your open work between a PC and a Mac
+
+Say **“Move what I'm doing to my Mac”** or **“Carry on on my PC”**. If you're already on the Mac, say
+**“Bring back what I had open on the PC”**. Both computers need the feature, the existing private Syncthing
+link and permission to work together. Ask at the computer where you'll review the list.
+
+1. Check the numbered list on your private display. It shows the app, the web address or saved document,
+   the size of each file and which item was in front. Save anything marked unsaved yourself and ask again to include it.
+2. Say **“Leave out number two”**, **“Skip Word”** or **“Leave out the tabs”**. The remaining items are numbered again.
+3. Say **“Yes”** to the final list. A change to the open work invalidates that yes. Nothing closes or saves on the source.
+
+Jarvis opens the pages in order using the destination browser and its own profiles. He tries to select your original
+tab or open the foreground document last. A saved position in a web address travels with it. Where Office reports a
+Word cursor or PowerPoint slide, he tries to return there on Windows. He warns about sign-in and doesn't move cookies.
+He skips private and unrecognised windows (including Safari), password managers, recognised banking and sign-in pages,
+addresses that appear to contain credentials, and his own workspace. On Windows he briefly selects ordinary Chromium
+tabs to check their addresses and restores the selection. Check the list yourself too, especially for confidential sites.
+
+Copies go into a new dated **Work from Windows PC** or **Work from Mac** folder in Downloads. Existing files stay
+untouched. Jarvis checks file types on both computers and leaves out programs, scripts and macro-enabled formats.
+The usual limit is 20 copies and 500 MB total, with up to 500 items in a move. At 25 MB he says the size aloud
+in the same question. Change this threshold with `move_to_other.large_mb` or disable the feature with `move_to_other.enabled`.
+
+Existing two-way Syncthing folders shared with the linked computer open in place. For another shared folder, put the
+same name under `move_to_other.shared_folders` on both machines, with each one's own absolute path. For example, set
+`school: 'C:\Users\Me\OneDrive\School'` on Windows and `school: '~/OneDrive/School'` on the Mac. Only pair folders
+you already sync yourself. If a shared file hasn't arrived, Jarvis leaves it alone.
+
+If the other computer is off, he offers to keep the list locally for today, or remind you if the list is on the sleeping
+computer. It's in `workspace/.jarvis_move.json`, under **Work waiting to move** on the page of what he knows.
+When he tells you it's back, say **“Resume the move”** and review it again. Nothing goes automatically.
+After an interrupted move you can use the same phrase within 15 minutes. Keep both Jarvises running.
+The receiver remembers which items it already opened and skips them on retry.
+
 ## Copy text you can see
 
 Say “Copy the text in this picture” with one image selected or open, or attach a photo on your phone.
@@ -140,6 +174,23 @@ Ask **“What did you get wrong this week?”** or **“What went wrong today?�
 - The review works without ChatGPT or Claude. It stays off the phone and lock screen. Nothing is reported. “Fix yourself at night” is still a separate request.
 
 To turn the review off, set `enabled` to `false` under `went_wrong` in `config.yaml`.
+
+## Show me first
+
+Say **“Show me first, open Word then check my email then open Edge.”** Or say **“What would you do?”** or
+**“How would you do that?”**, then give the job or name a routine you taught him. You can also end a request with
+“but show me first”. Jarvis reads the numbered steps, what would change, what needs your yes, what he still has to
+find out and a rough time estimate. He doesn't open apps, look through your files, draft mail or start a job to draw up the list.
+
+- **“Skip step 3”**, **“leave out the email”** and **“do 2 before 1”** change the list. Listen for the new numbers.
+  If two steps fit, give the number. Say “how would you do that?” to hear it again.
+- **“Go”** starts that list once, in order. A send still needs a separate yes. A missing file or an uncertain
+  recipient stops the work. When a later decision needs a result, Jarvis tells you what he can't settle in advance
+  and leaves that decision to you. Nothing he reads gets to add another step.
+- Only the latest list counts. It expires after ten minutes, another request, switching between the computer and
+  phone, or a restart. Editing doesn't extend the time. A longer job you already started has its usual job history.
+- **“Always show me first”** turns on previews for jobs that change things. **“You don't have to show me”** turns
+  automatic previews off. Only this preference goes in `settings.yaml`. The defaults are under `show_first` in `config.yaml`.
 
 ## Gmail in Jarvis's own Chrome
 

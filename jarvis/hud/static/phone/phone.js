@@ -69,6 +69,7 @@ async function ask(body, by, two = false, question = now.question || "") {  // t
     if (e.solid) sketch.stands(e.solid);
     if (e.marks) ring(e.marks);
     if (e.vision) e.vision === "open" ? vision.open() : vision.close();
+    if (e.suggest && turn === now.asked) phoneButtons.suggest(e.suggest);
     if (e.lesson && turn === now.asked) lesson.offer(e.lesson);
     if (e.scan && turn === now.asked) scan.open(e.name || "");
     if (sees && turn === now.asked) sees.take(e);
@@ -128,6 +129,7 @@ async function look() {
     const fresh = s.said.filter((l) => l.n > now.seen);
     s.said.forEach(add);
     fileCards(s.files || []);
+    phoneButtons.show(s.buttons);
     if ((!day.met || fresh.length) && !shot.pics.length && !seeing()) day.show(!s.said.some((l) => s.now - l.at < DAY_AFTER / 1000) && (!day.met || day.on));
     day.met = true; if (day.on || !day.was || wide.matches) day.look();
     if (["ready", "lost"].includes(now.state)) setTwo(s.between || []);
@@ -719,21 +721,28 @@ $("core").addEventListener("click", () => {
   if (now.state === "thinking") { cancelCurrent(); now.asked++; player.stop(); show("ready"); return episode.release(); }
   listen();
 });
-$("type").addEventListener("submit", (e) => {
-  e.preventDefault(); wakeAudio();
-  const text = $("text").value.trim();
-  if (!text) return;
-  if (ears.on) { ears.stop(false); }
+function sendText(text, question, choice) {
+  if (!text || !kept.key) return false;
+  wakeAudio();
+  if (ears.on) ears.stop(false);
   const plain = !seeing() && !shot.pics.length && !now.two.length && !shot.drawn;
-  const question = now.typingQuestion ?? now.question ?? "";
-  const saved = plain && outbox.keep(text, question);
-  if (plain && !saved && (now.state === "lost" || navigator.onLine === false)) {
-    $("state").textContent = "Couldn't save that here. Keep it in the box until I'm back.";
-    return;
+  if (choice && !plain) {
+    $("state").textContent = "Finish the photo or conversation first.";
+    return false;
   }
+  if (plain && outbox.keep(text, question, choice)) return true;
+  if (plain && (choice || now.state === "lost" || navigator.onLine === false)) {
+    $("state").textContent = "Couldn't save that here. Try again later.";
+    return false;
+  }
+  ask({ text }, "typed", false, question);
+  return true;
+}
+$("type").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!sendText($("text").value.trim(), now.typingQuestion ?? now.question ?? "")) return;
   $("text").value = ""; $("send").hidden = true;
   delete now.typingQuestion;
-  if (!saved) ask({ text }, "typed", false, question);
 });
 $("text").addEventListener("input", () => {
   $("send").hidden = !$("text").value.trim();
@@ -816,7 +825,7 @@ async function turnOnAlerts() {
 }
 
 /* ---------- the shortcuts on an iPhone: one press (jarvis/phone_button.py), Siri in the car (jarvis/phone_car.py), and on a watch (jarvis/phone_watch.py) ---------- */
-const HERE = ["talk", "setup", "press", "car", "watch", "share", "place"];
+const HERE = ["talk", "buttons", "setup", "press", "car", "watch", "share", "place"];
 function steps(id) { HERE.forEach((m) => { $(m).hidden = m !== (id || "talk"); }); document.body.classList.toggle("steps", !!id); }
 const shortcut = (id, ask) => ({
   key: "", seen: "",
@@ -941,10 +950,13 @@ $("press-yes").addEventListener("click", () => setup.open());
 $("press-no").addEventListener("click", () => { setup.no.set(); $("press-offer").hidden = true; });
 $("setup-done").addEventListener("click", () => { setup.from = false; steps(""); look(); });
 
+phoneButtons.start();
+
 /* ---------- being let in ---------- */
 function pairing(why) {
   if (seeing()) vision.close();
   if (typeof remote !== "undefined") remote.close();  // it comes after this
+  phoneButtons.show(null);
   outbox.forget();
   if ($("lesson").open) lesson.close();
   kept.key = null; ears.on && ears.stop(false); player.stop(); now.asked++;

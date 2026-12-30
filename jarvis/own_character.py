@@ -141,7 +141,7 @@ def tidy(d: dict, had: str = "") -> dict | None:
             these = [x.removeprefix("~") for x in these]
         if these:
             kept[kind] = these
-    return {"name": name, "trait": _text(d.get("trait"), TRAIT), "manner": _text(d.get("manner"), MANNER), "calls": address_of(d.get("calls")),
+    return {**({"from_backup": True} if d.get("from_backup") is True else {}), "name": name, "trait": _text(d.get("trait"), TRAIT), "manner": _text(d.get("manner"), MANNER), "calls": address_of(d.get("calls")),
             "look": d.get("look") if d.get("look") in LOOKS else USUAL["look"], "colour": style.colour_of(d.get("colour")) or USUAL["colour"],
             "voice": d.get("voice") if d.get("voice") in VOICES else USUAL["voice"], "effect": d.get("effect") if d.get("effect") in EFFECTS else "none",
             "pitch": _number(d.get("pitch", 1), LOWEST, HIGHEST), "pace": _number(d.get("pace", 1), SLOWEST, FASTEST), "lines": kept}
@@ -219,12 +219,20 @@ def voice_of(d: dict) -> Voice:
 
 
 # ---------- who it is, for cast.py ----------
+def active_design(design):
+    """Keep imported prose visible in settings. Never use it as a prompt or stock speech."""
+    if not design or not design.get("from_backup"):
+        return design
+    return {k: ("" if k in ("trait", "manner", "calls") else {} if k == "lines" else v)
+            for k, v in design.items() if k != "from_backup"}
+
+
 class Character(ByName):
     """As the modules friday and ultron have it, made from a design."""
     LEAD_RATE = 0.0  # what it would say in front of "Opened Spotify." is left to its acks
 
     def __init__(self, design: dict):
-        self.design = d = design
+        self.design, d = design, active_design(design)
         super().__init__(d["name"])
         self.calls_them = d["calls"]
         lines = {kind: self._own(d["lines"].get(kind) or usual) for kind, usual in LINES.items()}

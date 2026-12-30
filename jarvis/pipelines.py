@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .actions.runner import TOOLS, Action, plain, tidy
+from .conversation import unkept
 
 FIELDS = ("target", "text", "to", "subject", "count")
 # Written or dated afresh every time, so never replayed word for word.
@@ -118,6 +119,10 @@ class Pipeline:
     last_error: str = ""
     forgotten: bool = False         # "forget the X pipeline": kept so it isn't learned again
     last_used: float = 0.0
+    restored: bool = False          # from a backup: only by name, with a new question every time
+
+    def spoken_name(self):
+        return unkept(self.name) if self.restored else self.name
 
 
 # ---------- working with steps and phrases ----------
@@ -414,7 +419,7 @@ class Pipelines:
         return next((p for p in self.active() if _same_name(p.name, name)), None)
 
     def _of_kind(self, kind: str) -> Pipeline | None:
-        same = [p for p in self.items if p.kind == kind]
+        same = [p for p in self.items if p.kind == kind and not p.restored]
         return next((p for p in same if not p.forgotten), same[0] if same else None)
 
     def _kind_for(self, ex: dict) -> str:
@@ -434,6 +439,8 @@ class Pipelines:
         """The pipeline this request starts, and the words that fill its slots."""
         with self._lock:
             for p in sorted(self.active(), key=lambda p: (p.taught, p.runs), reverse=True):
+                if p.restored:
+                    continue
                 for t in p.triggers:
                     slots = match_trigger(t, text)
                     if slots is None:
@@ -452,7 +459,7 @@ class Pipelines:
         if not found:
             return None
         p, slots = found
-        if not p.instant or p.failures or slots_in(p.steps) - set(slots):
+        if p.restored or not p.instant or p.failures or slots_in(p.steps) - set(slots):
             return None
         return p, [Action.from_dict(s) for s in fill(p.steps, slots)]
 
@@ -469,11 +476,13 @@ class Pipelines:
         """The user's habits, and the pipelines worth showing the planner for this request."""
         with self._lock:
             hit = self.match(text)
+            if hit and hit[0].restored:
+                hit = None
             words = set(own_words(text)) - SMALL
 
             def closeness(p: Pipeline) -> int:
                 return len(words & (set(own_words(" ".join([p.name, *p.triggers]))) - SMALL))
-            ranked = sorted((p for p in self.active() if (p.taught or p.kind not in HABITS)
+            ranked = sorted((p for p in self.active() if not p.restored and (p.taught or p.kind not in HABITS)
                              and (closeness(p) or (hit and p is hit[0]))),
                             key=lambda p: (bool(hit) and p is hit[0], closeness(p), p.runs), reverse=True)[:limit]
             lines = self.habits()
@@ -783,8 +792,8 @@ class Pipelines:
             with self._lock:
                 p.forgotten = True
                 self._save()
-            self._note("forgotten", name=p.name)
-            return f"Forgotten. I won't use the {p.name} pipeline any more."
+            self._note("forgotten", name="(restored)" if p.restored else p.name)
+            return f"Forgotten. I won't use the {p.spoken_name()} pipeline any more."
         return None
 
     @staticmethod
@@ -821,7 +830,7 @@ class Pipelines:
         if not items:
             return (f"{came or 'No pipelines yet.'} I pick {'more' if came else 'them'} up as you repeat tasks, or you can teach me one: "
                     "say, when I say school time, open Toddle and Outlook.")
-        top = [f"{p.name}{f', used {p.runs} times' if p.runs > 1 else ''}" for p in items[:6]]
+        top = [f"{p.spoken_name()}{f', used {p.runs} times' if p.runs > 1 else ''}" for p in items[:6]]
         more = f", and {len(items) - 6} more" if len(items) > 6 else ""
         return f"I know {len(items)} pipeline{'s' if len(items) != 1 else ''}: " + "; ".join(top) + more + "." + (f" {came}" if came else "")
 

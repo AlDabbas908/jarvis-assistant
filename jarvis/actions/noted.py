@@ -258,6 +258,11 @@ def _handed_in(hands, a, said, was):
 
 # ---------- email and calendar ----------
 def _draft(hands, a, said, was):
+    if getattr(hands.outlook, "apple_mail", None):
+        if hands.outlook.has_draft:
+            hands.deeds.let_go("draft", "I only keep hold of the last one I wrote")
+            hands.deeds.did("wrote an unsent email in Mail", {"do": "draft"}, back="I've thrown that draft away.", tag="draft", kept=False)
+        return
     if getattr(hands, "_new_draft", True):
         hands.deeds.let_go("draft", "it's in your Drafts, and I only keep hold of the last one I wrote")
     who = hands.right_names.mail_to(a.to.strip()) if a.tool == "email_draft" else ""
@@ -274,7 +279,8 @@ def sent(hands, last_before):
             return
         to, about = f" to {hands.right_names.mail_to(s.to)}" if s.to else "", f" about {_short(s.subject, 60)}" if s.subject else ""
         hands.deeds.supersede("draft")
-        hands.deeds.did(f"sent an email{to}{about}" if s.state == "sent" else f"told Outlook to send an email{to}{about}, though I haven't seen it leave yet",
+        app = "Mail" if getattr(hands.outlook, "apple_mail", None) else "Outlook"
+        hands.deeds.did(f"sent an email{to}{about}" if s.state == "sent" else f"told {app} to send an email{to}{about}, though I haven't seen it leave yet",
                         why="a sent email can't be called back. I can write another to put it right" if s.state == "sent" else
                             "it may have gone already. If it's still in your Outbox, you can delete it there")
     except Exception as e:

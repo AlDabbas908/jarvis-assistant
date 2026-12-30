@@ -105,6 +105,12 @@ class Syncthing:
         me = self.me()
         return [d["deviceID"] for d in there.get("devices") or [] if d["deviceID"] != me]
 
+    def common(self, other: str) -> dict[str, str]:
+        """Existing user folders shared with this device. Only the id is common to the two paths."""
+        return {f["id"]: f["path"] for f in self._ask("config/folders") or []
+                if not f["id"].startswith(OURS) and not f.get("paused") and f.get("type") == "sendreceive"
+                and any(d["deviceID"] == other for d in f.get("devices") or [])}
+
     def scan(self, folder: str):
         """Something in the folder has just changed: pass it on now, rather than when that is noticed."""
         self._ask(f"db/scan?folder={urllib.parse.quote(folder)}", "POST")

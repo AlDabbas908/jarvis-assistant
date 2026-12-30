@@ -29,10 +29,13 @@ def make_runner(cfg, codex=None, services=None) -> ActionRunner | None:
         show = bool(a.get("show_drafts", False))
         if IS_MAC:
             from ..mac.calendar import MacCalendar
+            from ..mac.mail import AppleMail
             from ..own_chrome import own_chrome
             from ..web_mail import WebMail
 
-            outlook = MacCalendar(show=show, mail=WebMail(own_chrome(cfg)) if a.get("email", True) else None)
+            web = WebMail(own_chrome(cfg)) if a.get("email", True) else None
+            apple = AppleMail(a.get("mail_from") or "") if web and a.get("apple_mail", True) else None
+            outlook = MacCalendar(show=show, mail=web, apple=apple)
         else:
             from ..own_chrome import own_chrome
             from ..web_mail import WebMail, WebOutlook, needed

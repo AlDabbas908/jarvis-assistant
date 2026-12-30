@@ -23,28 +23,43 @@ def ask_to_allow(what: str, pane: str) -> str:
             f"switch on {TERMINAL}, then restart me.")
 
 
-def osa(script: str, *args: str, timeout: float = 15, own_handler: bool = False) -> str:
+def osa(script: str, *args: str, timeout: float = 15, own_handler: bool = False, input_text: str | None = None, private: bool = False) -> str:
     """Run a line or more of AppleScript. args reach it as `item 1 of argv` and so on, so nothing said by the
-    user is ever part of the script itself. Set own_handler for a script that declares its own run handler."""
+    user is ever part of the script itself. Set own_handler for a script that declares its own run handler.
+    Large private arguments can go through stdin instead of the process list.
+    private: an error from the app may quote private text. Never print or repeat it."""
     from ..actions.pc import ActionError
 
     if args and not own_handler:
         script = f"on run argv\n{script}\nend run"
     try:
-        p = subprocess.run(["osascript", "-e", script, *args], capture_output=True, text=True, timeout=timeout)
+        extra = {"input": input_text} if input_text is not None else {}
+        p = subprocess.run(["osascript", "-e", script, *args], capture_output=True, text=True, timeout=timeout, **extra)
     except subprocess.TimeoutExpired as e:
+        if private:  # TimeoutExpired includes argv, which can contain an entire email.
+            raise ActionError("Mail didn't answer in time. Check whether macOS is asking for permission.") from None
         raise ActionError("macOS didn't answer. It may be waiting for you to allow something.") from e
     except OSError as e:
         raise ActionError("I can only do that on a Mac.") from e
     if p.returncode == 0:
         return p.stdout.rstrip("\n")
     wrong = p.stderr.strip()
+    if private:
+        if "-1743" in wrong:
+            raise ActionError(f"macOS denied access to Mail. Open System Settings, Privacy and Security, Automation, "
+                              f"then allow {TERMINAL} to control Mail and try again.")
+        raise ActionError("Mail didn't answer. It may be offline or still loading.")
+    if input_text is not None:
+        if "-1743" in wrong:
+            raise ActionError(ask_to_allow("control that app", "Automation"))
+        raise ActionError("macOS wouldn't do that.")
     if "-1743" in wrong:
         app = re.search(r"Not authorized to send Apple events to (.+?)\.", wrong)
         raise ActionError(ask_to_allow(f"control {app[1] if app else 'that app'}", "Automation"))
     if "-25211" in wrong or "-1719" in wrong or "assistive" in wrong:
         raise ActionError(ask_to_allow("use the keyboard and other apps' windows", "Accessibility"))
-    print(f"[mac] {wrong}")
+    if input_text is None:  # errors can repeat private cell contents
+        print(f"[mac] {wrong}")
     raise ActionError("macOS wouldn't do that.")
 
 

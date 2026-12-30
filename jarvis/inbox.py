@@ -179,11 +179,15 @@ class Inbox:
         if got is None:
             raise ActionError("I couldn't sort your inbox just now, so I haven't touched it.")
         card = self._piles(got, mails)
+        if getattr(self.outlook, "apple_mail", None):
+            # Mail has no filing actions. Each reply gets its own full readback and yes.
+            card = replace(card, replies=(), alone=tuple(w.talk for w in card.replies) + card.alone, away=())
         said = f"I went through {_n(len(mails), 'email')} from {since}{', the newest ones' if len(mails) == MOST else ''}."
-        if not (card.replies or card.away or card.yours):
+        if not (card.replies or card.away or card.yours or card.alone):
             self._show(card)
             return "data", f"{said} Nothing needs you, and there's nothing to put away."
-        return self._offer(card, said)
+        kind, summary = self._offer(card, said)
+        return kind, unkept(summary) if getattr(self.outlook, "apple_mail", None) else summary
 
     def _json(self, prompt: str, schema: dict) -> dict | None:
         try:
@@ -344,7 +348,7 @@ class Inbox:
         replies._queue = list(talks)
         for t in talks:
             t.listed = len(talks) > 1
-        return replies._offer("", "Shall I read you the reply?" if len(talks) == 1 else f"Shall I start with {talks[0].name}?")
+        return replies._offer("", "Shall I read you the reply?" if len(talks) == 1 else f"Shall I start with {talks[0].spoken_name}?")
 
     # ---------- changes to the card ----------
     def _adjusted(self, card: Card, question: str, text: str) -> str | None:

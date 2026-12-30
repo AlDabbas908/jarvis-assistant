@@ -267,7 +267,11 @@ class AlwaysAllow:
         job = next((on for k in jobs if (on := getattr(k, "on", None))), None)
         if job is not None:  # what it says to do may have been written by the model that set it
             self.exact, text = _within(text, job.theirs), job.theirs
-        theirs = not self.brain.perhaps_not_me and not (hands and hands.last_moment.source == "computer")
+        from .phone_buttons import pressed
+
+        # A button asks in the user's words, but never grants permission to
+        # answer on their behalf, including jobs that take those words away.
+        theirs = not pressed.get() and not self.brain.perhaps_not_me and not (hands and hands.last_moment.source == "computer")
         self.request = text if theirs and text and not self._about_it(text) else ""
         if self.request and not self.brain.on_schedule and not (self._asks and self._asks[-1][0] == text):
             self._asks.append((text, time.time()))
@@ -296,10 +300,12 @@ class AlwaysAllow:
     def covers(self, kind: str, detail: str = "", words="") -> bool:
         """Whether this one thing may be done unasked, now. detail: what would happen, whole: to whom, and every word of a message.
         words: the user's own request, never a model's version of it. May take a few seconds, as a model is asked."""
+        from .phone_buttons import pressed
+
         words = [words] if isinstance(words, str) else list(words)
         if self.brain.on_schedule and self.brain.actions.last_moment.source == "offline":
             return False
-        if not self.on or kind not in KINDS or not detail.strip() or not any(w.strip() for w in words) or self.ask is None:
+        if pressed.get() or not self.on or kind not in KINDS or not detail.strip() or not any(w.strip() for w in words) or self.ask is None:
             return False
         step = json.dumps(f"[{kind}] {detail}", ensure_ascii=False)
         if len(step) > MOST_TEXT:

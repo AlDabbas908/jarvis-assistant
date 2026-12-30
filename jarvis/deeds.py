@@ -314,6 +314,12 @@ class Deeds:
         redo = self._last_undone and self.now() - self._last_undone[1] < AT_ONCE and self._is_next(self._last_undone[0])
         if redo and _REDO.fullmatch(t):
             return self._redo()
+        if match := re.fullmatch(r"put that (sentence|paragraph) back", t):
+            # This must never undo a different deed, even one in the same request.
+            group = next(iter(self._groups()), [])
+            if len(group) == 1 and (how := group[0].how) and how["do"] == "word_edit" and how.get("unit") == match[1]:
+                return self.undo_last()
+            return f"My last change wasn't to a {match[1]} in Word."
         if _LAST.fullmatch(t):
             versions = getattr(self.brain, "versions", None)
             if versions and versions.busy:

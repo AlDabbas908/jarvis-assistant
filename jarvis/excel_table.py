@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
+import uuid
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
@@ -169,7 +170,7 @@ class Table:
         return self.top + self.data[0]
 
     def allow(self, op):
-        if op == "answer":
+        if op in ("answer", "bold"):
             return
         if self.data[-1] - self.data[0] + 1 != len(self.data):
             raise ActionError("There are subtotals or gaps between groups. I won't mix the groups. Choose one group first.")
@@ -184,6 +185,8 @@ class Table:
         """Only this rectangle can be changed, checked and restored."""
         self.allow(op)
         r, c, h, w = self.first, self.left, len(self.data), len(self.heads)
+        if op == "bold":
+            return self.top + self.header, c, 1, w
         if op == "column":
             return r - 1, c + w, h + 1, 1
         if op == "total":
@@ -230,3 +233,60 @@ class Table:
                     if op in ("duplicates", "dates") or op == "filter" and re.search(r"\bSUBTOTAL\s*\(", f, re.I):
                         continue
                 raise ActionError("A total changed unexpectedly.")
+
+
+def check_move(op, *, filtered, hidden, formulas=False, links=False, comments=False, colours=False):
+    if op in ("sort", "duplicates", "dates", "filter") and (filtered or hidden):
+        raise ActionError("Clear the existing filter and show all rows first.")
+    if op in ("sort", "duplicates", "dates") and (formulas or links):
+        raise ActionError("I can only move visible plain values, without formulas or links.")
+    if op in ("sort", "duplicates"):
+        if comments:
+            raise ActionError("There are comments on that sheet, and they'd end up beside the wrong rows. I left it alone.")
+        if colours:
+            raise ActionError("Some of those rows are coloured by hand, and the colours wouldn't move with them. I left it alone.")
+
+
+def literal(rows):
+    """Never let Excel interpret text from a file as a command, date, number or formula."""
+    return tuple(tuple("'" + v if isinstance(v, str) else v for v in row) for row in rows)
+
+
+def changed_rows(op, plan):
+    rows = plan[1]
+    if op == "duplicates":
+        rows += ((None,) * len(rows[0]),) * plan[0]
+    return rows
+
+
+def transaction(store, copies, sheet):
+    """Preflight every target, retain one ticket for the whole operation, verify after recalculation."""
+    for c in copies:
+        c.check(sheet(c.table.sheet))
+    ticket = uuid.uuid4().hex
+    store[ticket] = copies
+    started = []
+    try:
+        for c in copies:
+            started.append(c)
+            c.apply(sheet(c.table.sheet))
+        for c in copies:
+            c.verify(sheet(c.table.sheet))
+    except Exception as e:
+        incomplete = False
+        for c in reversed(started):
+            try:
+                c.restore(sheet(c.table.sheet))
+            except Exception:
+                incomplete = True
+        for c in started:
+            try:
+                c.verify(sheet(c.table.sheet), original=True)
+            except Exception:
+                incomplete = True
+        del store[ticket]
+        if incomplete:
+            raise ActionError("Excel couldn't restore every sheet. Check the workbook before saving.") from e
+        why = str(e) if isinstance(e, ActionError) else "Excel couldn't do that."
+        raise ActionError(why + " I put the table back.") from e
+    return ticket

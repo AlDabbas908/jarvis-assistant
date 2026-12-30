@@ -854,3 +854,11 @@ body:has(.showing) .song-words { display: none; }
 .photo-pair img { width: 100%; height: clamp(125px, 23vh, 300px); object-fit: contain; background: var(--bg); border-radius: 5px; }
 .photo-pair span { font-size: .88em; color: var(--soft); overflow-wrap: anywhere; }
 .photo-pair input { accent-color: var(--work); vertical-align: middle; margin-right: 6px; width: 18px; height: 18px; }
+
+.blackout { display: grid; gap: 10px; line-height: 1.45; }
+.blackout p { margin: 0; font-size: .92em; }
+.bo-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bo-tools input { width: 4.5em; font: inherit; color: inherit; background: #0003; border: 1px solid #aaa7; border-radius: 4px; padding: 3px; }
+.bo-paper { overflow: auto; min-width: 0; max-height: 54vh; }
+.bo-paper canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 52vh; margin: auto; cursor: crosshair; touch-action: none; }
+.bo-paper canvas.large { width: 190%; max-width: none; max-height: none; }

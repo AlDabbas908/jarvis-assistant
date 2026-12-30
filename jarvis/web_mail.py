@@ -1247,7 +1247,7 @@ class OnTheWeb:
 
     def draft(self, to: str, subject: str, body: str, again: bool = False, show: bool = False) -> str:
         said = self._mail().draft(to, subject, body, again, show or self.show)
-        self.which = self.mail.which
+        self.which = getattr(self.mail, "which", None)
         return said
 
     def reply(self, query: str, body: str, everyone: bool = False, again: bool = False, show: bool = False, id: str = "") -> str:

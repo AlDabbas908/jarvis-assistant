@@ -176,6 +176,7 @@ window.Easy = (() => {
     wear({}); covered();
   });
   return { now, set, wear, told, keep, trap, suggest, typed, byKeys, list,
+    onMotionChange(listener) { calmer.addEventListener("change", listener); },
     get still() { return now.movement === "less" || now.movement === "auto" && calmer.matches; } };
 })();
 /* Whether he, and everything else, keeps still. */

@@ -334,6 +334,7 @@ def test_config_keeps_calendar_separate(tmp_path, monkeypatch, mac):
     cfg = config.load_config()
     cfg.raw["codex"]["workspace"] = str(tmp_path)
     cfg.raw["actions"]["screen"]["enabled"] = False
+    cfg.raw["actions"]["apple_mail"] = False
     monkeypatch.setattr(actions, "IS_MAC", mac)
     monkeypatch.setattr(actions, "IS_WINDOWS", not mac)
     monkeypatch.setattr(web_mail, "needed", lambda chrome: True)

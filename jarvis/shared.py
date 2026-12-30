@@ -211,7 +211,9 @@ class SpokenNotes(Part):
 
     def write(self, changes):
         for at, text in changes.items():
-            self.it.put(at, text)
+            # The other computer can have restored this text from a file. The
+            # shared format contains only the words, so treat them as data here too.
+            self.it.put(at, text, restored=True)
 
 
 class Once(Part):
@@ -224,12 +226,12 @@ class Once(Part):
         return _key(r.kind, r.due, r.what)
 
     def read(self):
-        return {self.key(r): {"due": r.due, "kind": r.kind, "what": r.what} for r in list(self.it.items) if r.kind in self.KINDS}
+        return {self.key(r): {"due": r.due, "kind": r.kind, "what": r.what, **({"restored": True} if r.restored else {})} for r in list(self.it.items) if r.kind in self.KINDS}
 
     def write(self, changes):
         from .reminders import Reminder
 
-        new = [Reminder(str(v["due"]), str(v["kind"]), str(v["what"])) for v in changes.values() if v and v["kind"] in self.KINDS]
+        new = [Reminder(str(v["due"]), str(v["kind"]), str(v["what"]), restored=v.get("restored") is True) for v in changes.values() if v and v["kind"] in self.KINDS]
         self.it.take_in([r for r in new if r.at], lambda r: r.kind in self.KINDS and self.key(r) in changes)
 
 

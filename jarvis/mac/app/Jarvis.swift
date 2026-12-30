@@ -282,6 +282,113 @@ final class QuickBox: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDel
 }
 
 
+// The desktop belongs to Finder. This window goes between its picture and its icons, even if the icons are hidden.
+final class WallpaperWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+}
+
+final class DesktopPage: NSObject, NSWindowDelegate, WKNavigationDelegate {
+    let page: URL
+    let window: WallpaperWindow
+    let web: WKWebView
+    var ready = false, failures = 0
+    var picture: [String: Any]?
+    var sent: NSDictionary?
+
+    init(_ url: URL, frame: NSRect) {
+        page = url
+        window = WallpaperWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        web = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.ignoresMouseEvents = true
+        window.isExcludedFromWindowsMenu = true
+        window.canHide = false
+        window.hasShadow = false
+        window.sharingType = .none
+        // One step above kCGDesktopWindowLevel, still below kCGDesktopIconWindowLevel.
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        #if compiler(>=5.9)
+        if #available(macOS 14.0, *) {
+            window.collectionBehavior.insert(.canJoinAllApplications)  // stay with the desktop in Stage Manager
+        }
+        #endif
+        window.delegate = self
+        window.contentView = web
+        web.navigationDelegate = self
+        web.load(URLRequest(url: page))
+    }
+
+    func update(frame: NSRect, showing: [String: Any]?) {
+        picture = showing
+        if window.frame != frame { window.setFrame(frame, display: false) }
+        draw()
+    }
+
+    func draw() {
+        guard ready else { return }
+        if let data = picture, window.occlusionState.contains(.visible), window.isOnActiveSpace {
+            if sent?.isEqual(to: data) == true { return }
+            sent = data as NSDictionary
+            web.callAsyncJavaScript("Wall.desktop(picture)", arguments: ["picture": data], in: nil, in: .page, completionHandler: nil)
+        } else if sent != nil {
+            sent = nil
+            web.evaluateJavaScript("Wall.desktop(null)")
+        }
+    }
+
+    func windowDidChangeOcclusionState(_ note: Notification) { draw() }
+
+    func dispose() {
+        picture = nil
+        draw()
+        ready = false
+        window.delegate = nil
+        window.orderOut(nil)
+        web.navigationDelegate = nil
+        web.stopLoading()
+        window.contentView = nil
+        window.close()
+    }
+
+    // There is no bridge for the wallpaper to order anything, even from another page on the same port.
+    func webView(_ v: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(action.request.url == page && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
+    }
+    func webView(_ v: WKWebView, didFinish navigation: WKNavigation!) {
+        guard v.url == page else { return }
+        // An offline or incomplete page must never replace the desktop with a blank window.
+        v.evaluateJavaScript("typeof Wall !== 'undefined' && Wall.mac && typeof Wall.desktop === 'function'") { [weak self] ok, _ in
+            guard let desk = self else { return }
+            guard ok as? Bool == true else { desk.retry(); return }
+            desk.ready = true
+            desk.window.orderFrontRegardless()
+            desk.draw()
+        }
+    }
+    func retry() {
+        ready = false
+        sent = nil
+        window.orderOut(nil)
+        failures += 1
+        guard failures <= 3 else { return }  // leave the user's picture alone after repeated failures
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let desktop = self, !desktop.ready else { return }
+            desktop.web.load(URLRequest(url: desktop.page))
+        }
+    }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { retry() }
+    func webView(_ v: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { retry() }
+    func webView(_ v: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { retry() }
+}
+
 final class Window: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -325,6 +432,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")  // no white before the page is there
         window.contentView = web
+        watchDisplays()
         come()
         follow()
         let center = UNUserNotificationCenter.current()
@@ -471,7 +579,74 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
 
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { come(); return false }
-    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { item == nil }
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { !staying }
+
+    // MARK: live wallpaper. Keep these windows separate from the one that can take the keyboard.
+    var desktops: [CGDirectDisplayID: DesktopPage] = [:]
+    var sleeping = false, switchedOut = false
+
+    var staying: Bool { item != nil || scene["wallpaper"] != nil }
+
+    func watchDisplays() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
+            center.addObserver(self, selector: #selector(displayChanged(_:)), name: name, object: nil)
+        }
+    }
+
+    @objc func displayChanged(_ note: Notification) {
+        switch note.name {
+        case NSWorkspace.screensDidSleepNotification: sleeping = true
+        case NSWorkspace.screensDidWakeNotification: sleeping = false
+        case NSWorkspace.sessionDidResignActiveNotification: switchedOut = true
+        case NSWorkspace.sessionDidBecomeActiveNotification: switchedOut = false
+        default: break
+        }
+        wallpaper()
+    }
+
+    func wallpaper() {
+        let screens = NSScreen.screens
+        let data = scene["wallpaper"] as? [String: Any]
+        guard connected, !quitting, let picture = data, let which = picture["where"] as? String,
+              let visible = picture["visible"] as? [[Int]], let first = screens.first,
+              url.scheme == "http", url.host == "127.0.0.1" else {
+            for desk in desktops.values { desk.dispose() }
+            desktops.removeAll()
+            return
+        }
+        let awake = !sleeping && !switchedOut && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        let sharing = screens.contains { screen in
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return true }
+            return CGDisplayIsInMirrorSet(number.uint32Value) != 0
+        }
+        var wanted = Set<CGDirectDisplayID>()
+        for (i, screen) in screens.enumerated() {
+            guard screens.count == 1 || which == "all" || (i == 0) == (which == "main"),
+                  let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { continue }
+            let id = number.uint32Value, frame = screen.frame
+            wanted.insert(id)
+            // mac/native.py reports rectangles from the top of the primary screen, in points.
+            let top = first.frame.maxY
+            let box = [Int(frame.minX), Int(top - frame.maxY), Int(frame.maxX), Int(top - frame.minY)]
+            let draw = awake && visible.contains(box) && CGDisplayIsAsleep(id) == 0
+            guard let page = URL(string: "?wallpaper=\(i + 1)&mac=1&next=0", relativeTo: url)?.absoluteURL else { continue }
+            if let old = desktops[id], old.page != page {
+                old.dispose()
+                desktops[id] = nil
+            }
+            if draw && desktops[id] == nil { desktops[id] = DesktopPage(page, frame: frame) }
+            var show = picture
+            show["still"] = picture["still"] as? Bool == true || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            if sharing { show["next"] = nil }
+            desktops[id]?.update(frame: frame, showing: draw ? show : nil)
+        }
+        for id in desktops.keys.filter({ !wanted.contains($0) }) {
+            desktops.removeValue(forKey: id)?.dispose()
+        }
+    }
 
     // MARK: the top bar. The stream also watches for Jarvis going away.
     var quick: QuickBox?
@@ -513,7 +688,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         while let end = lines.firstIndex(of: 10) {
             let line = lines.prefix(upTo: end)
             lines.removeSubrange(...end)
-            guard !line.isEmpty, let next = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            if line.isEmpty {  // five-second heartbeat. Only one of several displays may have gone to sleep.
+                if scene["wallpaper"] != nil { wallpaper() }
+                continue
+            }
+            guard let next = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
             if !connected { say() }
             connected = true
             lost = nil
@@ -535,6 +714,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     func updateBar(_ next: [String: Any]) {
         scene = next
         putUp(next)
+        wallpaper()
         if let config = next["quick"] as? [String: Any] {
             if quick?.page != url.appendingPathComponent("quick/index.html") || quick?.appKey != appKey {
                 quick?.dispose()
@@ -678,7 +858,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
 
     @objc func closeWindow() {
-        if item == nil { NSApp.terminate(nil); return }
+        if !staying { NSApp.terminate(nil); return }
         coming += 1
         window.orderOut(nil)
         bars()
@@ -689,7 +869,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if item == nil { return true }
+        if !staying { return true }
         closeWindow()
         return false
     }
@@ -720,7 +900,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     func bars() { NSApp.presentationOptions = full && !gone ? [.autoHideDock, .autoHideMenuBar] : [] }
 
     /// Showing or hiding the Dock counts as a change too. A minimised window is left as it is until it is back.
-    func applicationDidChangeScreenParameters(_ note: Notification) { fit() }
+    func applicationDidChangeScreenParameters(_ note: Notification) { fit(); wallpaper() }
     func fit() {
         if full, !window.isMiniaturized, let screen = window.screen ?? NSScreen.main { window.setFrame(screen.frame, display: true) }
     }
@@ -767,7 +947,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         if leaving { _ = sent.wait(timeout: .now() + 1) }
     }
 
-    func applicationWillTerminate(_ note: Notification) { quitting = true; say(true) }
+    func applicationWillTerminate(_ note: Notification) { quitting = true; wallpaper(); say(true) }
     func windowDidBecomeKey(_ note: Notification) { say() }
     func windowDidResignKey(_ note: Notification) { say() }
     func applicationDidHide(_ note: Notification) { bars(); say() }

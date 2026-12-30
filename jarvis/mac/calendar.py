@@ -1,4 +1,4 @@
-"""The calendar on a Mac: whatever accounts the Calendar app has. Email goes through Outlook on the web (web_mail.py).
+"""The calendar on a Mac: whatever accounts the Calendar app has. Email uses Outlook on the web or Mail.app.
 
 It is Outlook's own calendar code (actions/outlook.py) with macOS's events in the place of Outlook's, so
 finding, moving and cancelling an event work and sound the same.
@@ -157,12 +157,59 @@ class _Store:
 class MacCalendar(OnTheWeb, Outlook):
     no_mail, no_delete = NO_MAIL, NO_DELETE
 
-    def __init__(self, timeout: float = 25, show: bool = False, store=None, mail=None):
-        """mail: a WebMail, for everything to do with email."""
-        self.mail = mail
+    def __init__(self, timeout: float = 25, show: bool = False, store=None, mail=None, apple=None):
+        """Use an existing Outlook sign-in first. A Chrome profile alone may just be for WhatsApp."""
+        self.web = self.mail = mail
+        self.apple = apple
+        if self.apple and self._uses_outlook():
+            self.apple = None
+        self.wants_outlook = False  # this request names Outlook, which is then opened to sign in to
+        self._choosing = threading.Lock()
         super().__init__(timeout, show)
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="calendar")
         self._store, self._new_store = store, _Store
+
+    def _uses_outlook(self):
+        web = self.web
+        return bool(web and web.chrome.chrome and (getattr(web, "_asked_to_sign_in", False) or getattr(web, "_kind", lambda: "")()))
+
+    @property
+    def apple_mail(self):
+        """Only offer Mail once we know there's an enabled account."""
+        return self.apple if self.apple and self.mail is self.apple and self.apple.accounts else None
+
+    def _mail(self, launch=True):
+        if self.apple:
+            if not self._choosing.acquire(timeout=1):
+                raise ActionError("I'm still checking Mail.")
+            try:
+                if self.apple is None:
+                    return super()._mail()
+                if self._uses_outlook() and not (self.mail is self.apple and self.apple.has_draft):
+                    self.apple, self.mail = None, self.web
+                elif self.wants_outlook:
+                    self.mail = self.web
+                    return super()._mail()
+                elif self.apple.check(launch):
+                    self.mail = self.apple
+                    return self.mail
+                else:
+                    raise ActionError("I can't see an enabled account in Mail. Check Mail's accounts or sign in to Outlook.")
+            finally:
+                self._choosing.release()
+        return super()._mail()
+
+    def unread_since(self, since, most=40, launch=True):
+        try:
+            launch = launch and not self.apple  # a look in the background never opens Mail
+            return self._mail(launch).unread_since(since, most, launch)
+        except ActionError:
+            return None
+
+    def find_email(self, query=""):
+        if self.apple:
+            raise ActionError("I don't delete email on this Mac.")
+        return super().find_email(query)
 
     def _outlook(self):
         raise ActionError(NO_MAIL)  # only its email needs the real one

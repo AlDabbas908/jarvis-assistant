@@ -29,6 +29,7 @@ import shutil
 import threading
 import time
 import unicodedata
+from functools import partial
 from pathlib import Path
 
 from .actions import power
@@ -55,7 +56,7 @@ ASKING = 110.0        # how long an answer to a question from there is taken for
 UNDO_FOR = 900.0
 OFF_FOR = 24 * 3600.0
 MISSED_FOR = 900.0    # how long "try now" may mean what couldn't be asked there
-KINDS = ("ask", "page", "text", "file", "come", "party", "stop")
+KINDS = ("ask", "page", "text", "file", "come", "party", "stop", "move")
 
 _WORK = re.compile(r"([0-9a-f]{12})\.work\.json")
 _BLOB = re.compile(r"([0-9a-f]{12})\.[0-9a-f]{16}\.blob")
@@ -126,6 +127,21 @@ def _request(text: str) -> str:
     return tidy(t[m.end():]) if m else t
 
 
+_OPEN_WORK = r"(?:what i(?:'m| am) (?:doing|working on)|what i (?:have|had) open|everything i have open|my (?:open (?:work|tabs and files)|work|session))"
+_RESUME = re.compile(r"(?:resume|continue|finish|retry) (?:the|my|that) move")
+
+
+def move_request(t, mac):
+    """Only moving open work. Single files and conversation handoff keep their own words."""
+    them = _PC if mac else _MAC
+    if re.fullmatch(rf"(?:move|transfer|take) {_OPEN_WORK} (?:over )?to {them}|(?:carry on|pick up where i left off)(?: with {_OPEN_WORK})? on {them}", t):
+        return "move"
+    if re.fullmatch(rf"(?:bring(?: back)?|restore|reopen|pick up) {_OPEN_WORK} (?:from|on) {them}(?: here)?", t):
+        return "bring"
+    if _RESUME.fullmatch(t):
+        return "resume"
+
+
 def parse(text: str, mac: bool = False, linked: bool = True) -> Want | None:
     """What `text` wants of the other computer, or None if it isn't about that. mac: whether this one is the Mac."""
     raw = _request(text)
@@ -133,6 +149,8 @@ def parse(text: str, mac: bool = False, linked: bool = True) -> Want | None:
     them, own = (_PC, _OWN_MAC) if mac else (_MAC, _OWN_PC)
     here = rf"(?: (?:over )?(?:to |on(?:to)? )?(?:here|me|this (?:mac|machine|one)|{own}))?"
     opened = rf"{_AND_OPEN}{here}"
+    if move_request(t, mac) in ("move", "bring"):
+        return Want("move")  # never turn this into a file search or a command to be planned there
     if not mac and linked and (a := awake_asked(raw)) and a[2]:  # "turn on keep awake with Vorssaint": that is only on the Mac
         return Want("ask", re.sub(rf"\b{them}", "the computer", raw, flags=re.I))
     if not re.search(rf"\b{them}", t) or (mac and not linked and not _PLAINLY.search(t)) or len(t.split()) > 60:
@@ -304,6 +322,10 @@ class CantDo(Exception):
     """Speakable: why it isn't being done."""
 
 
+class Offline(CantDo):
+    """Linked, but asleep or Jarvis isn't running there."""
+
+
 class OtherComputer:
     def __init__(self, shared, downloads: Path | None = None, clock=time.time):
         """shared: shared.Shared, which knows the other computer and keeps the link."""
@@ -311,6 +333,7 @@ class OtherComputer:
         self.downloads = downloads
         self.log = lambda **what: None
         # Doing what is asked here. Set by main.
+        self.move = None                       # MoveToOther, if enabled here
         self.do = None                         # do(text) -> {"said", "card", "asking", "private"}
         self.busy = lambda: ""                 # why nothing can be done here just now, speakable from there: "is busy with something else"
         self.came = None                       # came(talk, card): he was sent here from there, in the middle of a conversation (follow.py)
@@ -391,6 +414,8 @@ class OtherComputer:
             for k in ("work", "half", "key", "peer", "sure"):
                 self.link.pop(k, None)
             self.shared._save()
+        if self.move:
+            self.move.forget()
         self._out.clear()
         self.clear()
 
@@ -565,6 +590,11 @@ class OtherComputer:
             why = "is still doing the last thing you asked"
         if not why and (m["kind"] in ("ask", "come") or m["kind"] == "party" and m.get("on") is True):
             why = self._not_now(m)
+        if not why and m["kind"] == "move":
+            if not self.move:
+                why = "isn't set up to move your work"
+            elif not self.move.returning(m):
+                why = self.busy()
         self.log(asked=m["kind"], text=m.get("text", "")[:300] if m["kind"] == "ask" else "", refused=why)
         if why:
             self._put("no", re=m["id"], why=why)
@@ -590,7 +620,7 @@ class OtherComputer:
     def _job(self, m: dict):
         self.from_there.on = True
         try:
-            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come, "party": self._do_party}[m["kind"]](m)
+            done = {"ask": self._do_ask, "page": self._do_page, "text": self._do_text, "file": self._do_file, "come": self._do_come, "party": self._do_party, "move": self._do_move}[m["kind"]](m)
         except CantDo as e:
             done = {"said": str(e).rstrip("."), "failed": True}
         except (ActionError, OSError) as e:
@@ -601,6 +631,8 @@ class OtherComputer:
         finally:
             self.from_there.on = False
         self._running.discard(m["id"])
+        if m["kind"] == "move" and (self._them != m["from"] or not self.link.get("work")):
+            return
         if done.get("asking"):
             self._asked_here = m["id"], self.spoken(), self.clock()
             self._text_id = m["id"] if done.get("mac_question") else ""
@@ -638,6 +670,20 @@ class OtherComputer:
         self.party_here(m.get("on") is True)
         return {"said": ""}
 
+    def _do_move(self, m: dict) -> dict:
+        return self.move.receive(m)
+
+    def incoming(self, request, blob, size, until):
+        """Wait for a file while the other computer is still asking for it to come."""
+        there = self.folder / f"{self._them}.{blob}.blob"
+        while not (there.is_file() and there.stat().st_size == size):
+            if self.clock() > until:
+                raise CantDo("the file never arrived")
+            if request not in self._there or self._stop.is_set():
+                raise CantDo("it was called off")
+            time.sleep(0.2)
+        return there
+
     def _do_file(self, m: dict) -> dict:
         """Wait for the files to come, then put them with the downloads."""
         coming = [(safe_name(f["name"]), int(f["size"]), str(f["sha"]), str(f["blob"])) for f in m["files"][:MOST_FILES]]
@@ -649,13 +695,7 @@ class OtherComputer:
         until, put = self.clock() + ARRIVE, []
         try:
             for name, size, sha, blob in coming:
-                there = self.folder / f"{self._them}.{blob}.blob"
-                while not (there.is_file() and there.stat().st_size == size):
-                    if self.clock() > until:
-                        raise CantDo("the file never arrived")
-                    if m["id"] not in self._there or self._stop.is_set():
-                        raise CantDo("it was called off")
-                    time.sleep(0.2)
+                there = self.incoming(m["id"], blob, size, until)
                 part = _free(into, f".{blob}.part")
                 try:
                     if self._copy(there, part) != sha:
@@ -685,13 +725,20 @@ class OtherComputer:
         return {"said": "", "names": names, "shown": shown, "where": into.name}
 
     @staticmethod
-    def _copy(src: Path, dst: Path) -> str:
+    def _copy(src: Path, dst: Path, *, checked_size=None) -> str:
         """Copy a file. Returns its fingerprint."""
+        from .downloads_fs import read_fd
+
         h = hashlib.sha256()
-        with open(src, "rb") as a, open(dst, "wb") as b:
+        checked = checked_size is not None
+        with open(src, "rb", opener=partial(read_fd, in_use=True) if checked else None) as a, open(dst, "xb" if checked else "wb") as b:
             while chunk := a.read(1 << 20):
+                if checked and b.tell() + len(chunk) > checked_size:
+                    raise CantDo("The size changed during the move.")
                 h.update(chunk)
                 b.write(chunk)
+            if checked and b.tell() != checked_size:
+                raise CantDo("The size changed during the move.")
         return h.hexdigest()
 
     # ---------- asking the other ----------
@@ -707,14 +754,14 @@ class OtherComputer:
         there = next((d for d in self.shared.syncthing().others() if d["id"] == link["other"]), None)
         name = them[0].upper() + them[1:]
         if not there or not there["connected"]:
-            raise CantDo(f"{name} is off, asleep or not on the internet, {self.user}, so I haven't done anything.")
+            raise Offline(f"{name} is off, asleep or not on the internet, {self.user}, so I haven't done anything.")
         with self.shared._guard:
             self.shared._look_there()
         beats = [b for b in self.shared.beats.values() if b["beats"]]
         if not beats:
             raise CantDo(f"{name} is on, {self.user}, but I've heard nothing from myself there yet. Say “share your memory” to me on it first.")
         if not any(b["open"] and self.shared.clock() - b["beats"][-1][0] < ALIVE for b in beats):
-            raise CantDo(f"{name} is on, {self.user}, but I'm not running there. Start me on it, and I can.")
+            raise Offline(f"{name} is on, {self.user}, but I'm not running there. Start me on it, and I can.")
         if not link.get("key"):
             raise CantDo(f"I may not do things on {them} from here yet, {self.user}. Say “let my computers work together” to me there, once I'm up to date on it. If you just have, give it a minute.")
         if not self._only_them():
@@ -749,14 +796,21 @@ class OtherComputer:
                 wait_line()
                 first = self._await(id, NO_ANSWER - SAY_SO, "got", "no", "done")
             if not first:
+                if kind == "move" and more.get("op") != "list":
+                    return telling({"lost": True})
                 return f"{self.them[0].upper()}{self.them[1:]} isn't answering, {self.user}. I've called it off, so nothing should happen there later."
             if first["kind"] == "no":
                 return self._turned_down(first.get("why", ""))
+            if kind == "move" and blobs:
+                self.ready()  # still only that peer, even if its acknowledgement took a while
             for tmp, name in blobs:  # only now, as nothing else crosses while they do
                 os.replace(tmp, self.folder / name)
             if blobs:
                 self._scan()
             here_for = ARRIVE if getattr(self.from_there, "on", False) else HERE_FOR  # nobody here to tell later
+            review = kind == "move" and more.get("op") == "list"
+            if review:
+                here_for = 90  # a review belongs to this turn, never an unsolicited question later
             left = here_for - (time.time() - began)
             done = first if first["kind"] == "done" else self._await(id, min(SAY_SO, left), "done")
             if not done and left > SAY_SO:
@@ -765,6 +819,8 @@ class OtherComputer:
                 done = self._await(id, here_for - (time.time() - began), "done")
             if done:
                 return telling(done)
+            if review:
+                return "I couldn't get a list in time. Ask me again when both computers are ready."
             handed_over = True
             threading.Thread(target=self._later, args=(id, telling, blobs), name="waiting for the other computer", daemon=True).start()
             return f"It's on its way to {self.them}, {self.user}. I'll tell you when it's there." if blobs else f"I'm working on it on {self.them}, {self.user}. I'll tell you how it goes."
@@ -785,8 +841,11 @@ class OtherComputer:
 
     def _later(self, id: str, telling, blobs):
         """It takes a while: tell the user when it is done, at a moment that suits."""
+        moving = self._waiting.get(id) == "move"
         try:
             done = self._await(id, MOST_WAIT, "done")
+            if not done and moving:
+                done = {"lost": True}
         finally:
             self._finish(id, blobs)
         if self._stop.is_set():
@@ -896,6 +955,8 @@ class OtherComputer:
 
     def _go(self, want: Want) -> str:
         self.last = {"other": want.kind}
+        if want.kind == "move":
+            return "Ask me directly at one of your linked computers with moving work switched on."
         if want.kind == "folder":
             return f"I can only send files, {self.user}, not a whole folder. Select the files in it, or name one."
         missed, self._missed = self._missed if self._missed and self._just_missed() else None, None
@@ -1180,6 +1241,8 @@ class OtherComputer:
         while not self._stop.wait(LOOK if not self._waiting else LOOK / 2):
             try:
                 self.step()
+                if self.move:
+                    self.move.check_later()
             except Exception as e:
                 print(f"[other computer] {e.__class__.__name__}: {e}")
 

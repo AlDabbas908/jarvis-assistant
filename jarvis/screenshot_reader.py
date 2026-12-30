@@ -186,14 +186,40 @@ if ($env:JARVIS_WHERE) {
   $r.Lines | ForEach-Object { $_.Words | ForEach-Object { $b = $_.BoundingRect; "$([int]$b.X)`t$([int]$b.Y)`t$([int]$b.Width)`t$([int]$b.Height)`t$($_.Text)" } }
   exit
 }
+"""
+_TITLES = r"""
 $r.Lines | ForEach-Object { $tall = 0; $_.Words | ForEach-Object { $tall = [Math]::Max($tall, $_.BoundingRect.Height) }; "$([int]$tall)`t$($_.Text)" }
 """
 
 
-def _windows(data, **more):
-    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _OCR], input=data, env={**os.environ, **more},
+_LINES = r"""
+$r.Lines | ForEach-Object {
+  $words = @($_.Words | ForEach-Object {
+    $b = $_.BoundingRect
+    @{text=$_.Text; x=$b.X; y=$b.Y; w=$b.Width; h=$b.Height}
+  })
+  ConvertTo-Json -InputObject $words -Compress
+}
+"""
+
+
+def _windows(data, what=_TITLES, **more):
+    result = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _OCR + what], input=data, env={**os.environ, **more},
                             capture_output=True, timeout=35, check=True, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
-    return result.stdout.decode("utf-8", "replace")
+    return result.stdout.decode("utf-8-sig", "replace").splitlines()
+
+
+def locate(data, size):
+    """Lines of (word, pixel box), in reading order. An unavailable reader is different from an empty page."""
+    if sys.platform == "darwin":
+        w, h = size  # Vision's origin is at bottom left. Keep the entire line when only a line is known.
+        return _vision(data, size, seen=lambda found: [[(text, (b.origin.x * w, (1 - b.origin.y - b.size.height) * h, (b.origin.x + b.size.width) * w, (1 - b.origin.y) * h))]
+                                                       for b, text in found])
+    if sys.platform == "win32":
+        import json
+        return [[(b["text"], (b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"])) for b in json.loads(row)]
+                for row in _windows(data, _LINES) if row.strip()]
+    raise ValueError("No local text reader")
 
 
 def where(data, width, height):
@@ -202,7 +228,7 @@ def where(data, width, height):
     if sys.platform == "darwin":
         return _vision(data, seen=lambda found: [(text, float(b.origin.x), 1 - float(b.origin.y) - float(b.size.height), float(b.size.width), float(b.size.height)) for b, text in found])
     if sys.platform == "win32":
-        rows = (line.split("\t", 4) for line in _windows(data, JARVIS_WHERE="1").splitlines())
+        rows = (line.split("\t", 4) for line in _windows(data, JARVIS_WHERE="1"))
         return [(r[4], int(r[0]) / width, int(r[1]) / height, int(r[2]) / width, int(r[3]) / height) for r in rows if len(r) == 5 and all(n.lstrip("-").isdigit() for n in r[:4])]
     raise ValueError("No local text reader")
 
@@ -211,7 +237,7 @@ def read(data):
     if sys.platform == "darwin":
         return _vision(data)
     if sys.platform == "win32":
-        lines = (line.partition("\t") for line in _windows(data).splitlines())
+        lines = (line.partition("\t") for line in _windows(data))
         return title_first([(int(tall), text) for tall, tab, text in lines if tab and tall.isdigit()])
     raise ValueError("No local text reader")
 

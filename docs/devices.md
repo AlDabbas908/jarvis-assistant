@@ -136,6 +136,23 @@ Only that paired page can fetch it, for 24 hours, while the computer is reachabl
 the pairing, and sends the file straight from disk. Changing or removing it invalidates the offer. Sign-in and password files,
 hidden files, links and Jarvis’s workspace are left out of the choices.
 
+### Your own phone buttons
+
+Say **“Put ‘lock my PC’ on my phone”** at the computer or on a paired page. To give it a short name, say
+**“Put ‘lock my PC’ on my phone called Night”**. With no quotation marks, “Add a phone button for lock my PC”
+works too. Open **Buttons** above the typing box to add your own words, rename a button, use the arrows to move
+it, or choose **Remove**. Say **“Take that button off”** after adding one, or **“Remove phone button Night”**.
+Jarvis asks before he removes it. You can also see and delete these under **What you know about me**.
+
+The same eight slots appear on your paired phone and iPad. Swipe the row for more. Two taps in quick succession
+count as one. A tap asks in the saved words, just like typing on the phone. All the usual phone restrictions apply.
+Buttons still ask before sending, buying, deleting or shutting down, even with Always allow on. Answer a question
+directly instead of saving a yes or no. The iPhone Action button shortcut works as before.
+
+After three repeats of a routine request like asking the time, Jarvis can offer to make a button once. Tap the
+hint to edit and save it. Counts stay in memory. He keeps your buttons and whether he offered a suggestion on the
+computer. Set `phone.buttons` to `false` to turn these buttons off.
+
 ### When the phone loses connection
 
 “**What if my phone loses connection?**” Leave the page open. After a couple of seconds you’ll see **Still sending**.

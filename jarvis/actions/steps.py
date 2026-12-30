@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from ..conversation import framed
+from ..conversation import framed, hidden
 
 # These only look something up, so they can go before the rest, and a second plan may always use them.
 FINDS = {"email_unread", "email_search", "email_read", "email_status", "calendar", "calendar_find", "calendar_free", "school", "saved_check"}
@@ -188,3 +188,29 @@ def all_but(plan) -> str:
     """At the very end, after questions in between: what was already said not to have worked."""
     left = [label(m.a) for m in plan.missed if m.a is not None]
     return f"That's everything, except that I couldn't {_listed(left)}." if left else ""
+
+
+def same_windows(before, after):
+    """An edit mustn't redirect a keystroke by dropping an opener or putting another app in between."""
+    def follows(actions):
+        last = None
+        for a in actions:
+            if a.tool in _IN_FRONT:
+                yield id(a), last
+            if a.tool in _IN_FRONT | _OPENS:
+                last = a
+
+    original = dict(follows(before))
+    return all(original[a] is last for a, last in follows(after))
+
+
+def unfinished(a, said: str, runner) -> bool:
+    """Some actions report a missing file or a choice in words, without raising ActionError."""
+    if a.tool == "open_file":
+        log = getattr(runner.files, "log", None)
+        if isinstance(log, dict) and (log.get("error") or not log.get("file")):
+            return True
+    if a.tool in ("open_file", "file_job", "file_move", "email_draft", "email_reply", "email_attach",
+                  "email_read", "email_search", "message", "hand_in", "calendar_find", "calendar_change"):
+        return bool(re.match(r"(?:I (?:couldn['’]t|can['’]t|didn['’]t|found no\b)|There (?:is no|are no)|Which |That didn['’]t work)", said, re.I))
+    return False

@@ -12,7 +12,7 @@ self.addEventListener("notificationclick", (e) => {
 
 /* Only the empty page and its static assets. A pairing query is never used as a cache key. */
 const SHELL = "jarvis-phone-1";
-const ASSETS = ["/", "/phone.css", "/phone.js", "/outbox.js", "/lesson.js", "/mic.js", "/icon.png", "/saira.woff2",
+const ASSETS = ["/", "/phone.css", "/phone.js", "/outbox.js", "/buttons.js", "/lesson.js", "/mic.js", "/icon.png", "/saira.woff2",
   "/markdown.js", "/board.js", "/needs.js", "/friday.js", "/own.js", "/holo.js", "/party.js", "/track.js",
   "/vision.js", "/solid.js", "/table.js", "/sketch.js", "/scan.js", "/remote.js", "/vision.css",
   "/party.css", "/table.css", "/sketch.css", "/scan.css", "/remote.css"];

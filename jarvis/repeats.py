@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .commands import classify
+from .conversation import unkept
 from .reminders import Reminder, _was, _yours, minutes_past, say_when, tidy
 from .wake_up import described, film
 from .schedule import FRIDAY, RECURS, SHORTEST, WHEN, Rule, adjust, following, in_words, is_once, once, read
@@ -100,6 +101,8 @@ class Job:
     ignored: int = 0          # offers in a row to do a missed one that got no yes
     theirs: str = ""          # for "do": what the user said when they set it, word for word. `what` may be a model's version of that
     home: str = ""            # the computer it was set on, once the user's two computers share these (shared.py)
+
+    restored: bool = False
 
     @property
     def at(self) -> datetime | None:
@@ -201,14 +204,14 @@ class Repeats:
         self._wake.set()
 
     # ---------- on two computers (shared.py) ----------
-    SHARED = ("what", "rule", "kind", "paused", "skip", "made", "home")
+    SHARED = ("what", "rule", "kind", "paused", "skip", "made", "home", "restored")
 
     def shareable(self, me: str) -> dict[str, dict]:
         """What makes each job what it is. When it is next due is worked out on each computer."""
         with self._lock:
             for j in self.items:
                 j.home = j.home or me
-            return json.loads(json.dumps({j.id: {k: v for k, v in asdict(j).items() if k in self.SHARED} for j in self.items}))
+            return json.loads(json.dumps({j.id: {k: v for k, v in asdict(j).items() if k in self.SHARED and (k != "restored" or v)} for j in self.items}))
 
     def take_in(self, changes: dict[str, dict | None]):
         """Changes made on the other computer: {id: the job, or None}."""
@@ -241,14 +244,15 @@ class Repeats:
     # ---------- told about elsewhere ----------
     def coming(self) -> list[Coming]:
         """The next time of each, like the reminders they are listed with."""
-        return [Coming(j.due, "job" if j.kind == "do" else j.kind, self._called(j) if j.kind == "do" else j.what, in_words(j.rule)) for j in list(self.items) if j.at and not j.paused]
+        return [Coming(j.due, "job" if j.kind == "do" else j.kind, self._called(j) if j.kind == "do" else j.what, in_words(j.rule), restored=j.restored) for j in list(self.items) if j.at and not j.paused]
 
     def about(self) -> str:
         """For the prompts."""
-        if not self.items:
+        trusted = [j for j in self.items if not j.restored]
+        if not trusted:
             return ""
         return "What the user has asked you to do by yourself, again and again or once at a later time (the `repeat` action stops and changes these): " + "; ".join(
-            f"{in_words(j.rule)}: {self._called(j)}{' (paused)' if j.paused else ''}" for j in self.items[:20]) + "."
+            f"{in_words(j.rule)}: {self._called(j)}{' (paused)' if j.paused else ''}" for j in trusted[:20]) + "."
 
     @staticmethod
     def _called(job: Job) -> str:
@@ -256,7 +260,8 @@ class Repeats:
 
     def _short(self, job: Job, most: int = 12) -> str:
         words = self._called(job).split()
-        return " ".join(words[:most]) + ("..." if len(words) > most else "")
+        line = " ".join(words[:most]) + ("..." if len(words) > most else "")
+        return unkept(line) if job.restored else line
 
     # ---------- by voice ----------
     def handle(self, text: str) -> str | None:
@@ -781,6 +786,8 @@ class Repeats:
         if job.kind == "alarm":
             return f"While I was away, {self.user}, your alarm was due, {_was(due, self.now())}." if late else f"It's {due.strftime('%I:%M %p').lstrip('0')}, {self.user}. This is your alarm."
         what = job.what.removeprefix("about ")
+        if job.restored:
+            what = unkept(what)
         return f"While I was away, {self.user}, I was to remind you: {what}, {_was(due, self.now())}." if late else f"A reminder, {self.user}: {what}."
 
     def _offer(self, missed: list[tuple[Job, datetime]]):

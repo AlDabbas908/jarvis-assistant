@@ -359,3 +359,46 @@ def test_a_yes_already_waiting_cannot_cut_a_passage(pair):
     b.actions.received_at = 0
     b.actions.answer_pending("yes")
     assert doc.text == before
+
+
+def test_change_every_is_local_whole_words_in_one_step(pair):
+    b, doc = pair
+    before = doc.text = "Colour, colour and COLOUR.\rDiscolour and colours.\r"
+    assert "3 words" in b.instant("change every colour to color").text
+    assert doc.text == "Color, color and COLOR.\rDiscolour and colours.\r"
+    assert doc.selected == "Color" and doc.undo == [before] and not b.ask.prompts
+    assert "Back as it was" in b.instant("put it back").text
+    assert doc.text == before
+
+
+def test_specific_undo_only_reverses_that_kind_of_edit(pair):
+    b, doc = pair
+    before = doc.text = "One. Two.\r"
+    b.instant("cut the last sentence")
+    ask(b, "yes")
+    assert "wasn't" in b.instant("put that paragraph back").text and doc.undo
+    # Asking about the paragraph was another turn, so he may check first.
+    reply = b.instant("put that sentence back")
+    if b.actions.awaiting():
+        reply = ask(b, "yes")
+    assert "Back as it was" in reply.text and doc.text == before
+
+
+@pytest.mark.parametrize("said", ["change every colour to color", "rewrite paragraph 1"])
+def test_mixed_formatting_is_refused_before_writing_or_asking(pair, monkeypatch, said):
+    b, doc = pair
+    doc.text = "colour and colour.\r"
+    monkeypatch.setattr(Range, "Font", SimpleNamespace(Italic=word_edit._MIXED), raising=False)
+    assert "italic" in b.instant(said).text
+    assert not doc.undo and not b.ask.prompts
+
+
+def test_other_text_must_survive_replacement(pair, monkeypatch):
+    b, doc = pair
+    before = doc.text = "colour\rEnd.\r"
+    def wrong(r, text):
+        doc.text = text + "\rBad.\r"
+
+    monkeypatch.setattr(Range, "Text", Range.Text.setter(wrong))
+    assert "stopped" in b.instant("change every colour to color").text
+    assert doc.text == before and not doc.undo

@@ -177,16 +177,49 @@ say" leaves only who wrote. Messages are read as they arrive and never marked as
 for its emails. He remembers the wall when he restarts, never puts it over a game or a film, and "close the command centre" puts his
 window back where it was. On a Mac the wall is laid out in his window, which you put on the monitor you want.
 
-**As your wallpaper (Windows only):** say "be my wallpaper" and he hangs behind your desktop icons, breathing, turning blue
-while he listens and moving to your music, with what is next today at the top right. Your icons work as before. "Be my wallpaper
-on both screens" (or "on my other screen") puts him there, and "stop being my wallpaper" brings your own picture back, which he
-never changed. He remembers it when he restarts, and leaves the desktop when you shut him down. He stops drawing in a game, on the
-lock screen, and while windows cover the desktop. It takes Edge or Chrome, in a window apart from your own browser, which keeps some
-memory even while he is still. Settings: `hud.wallpaper`, `hud.wallpaper_screen` and `hud.wallpaper_next`. On a Mac he can't.
-
 To see it without talking, open `http://127.0.0.1:7777/?demo=1` while Jarvis is running. Turn the HUD
 off with `hud.enabled: false` or `python -m jarvis --no-hud`. It only listens on your own PC
 (127.0.0.1), and pictures of your screen are kept in memory only while they are shown.
+
+### Jarvis as your wallpaper
+
+Say **“Be my wallpaper”** or turn on **Live wallpaper** under Screen. He breathes behind the icons and turns blue
+when he listens. Say “Be my wallpaper on both screens”, “Be my wallpaper on my other screen” or “Be my wallpaper
+on my main screen”. With one screen he uses that one. **“Stop being my wallpaper”** takes him away.
+Your desktop picture stays in place underneath, even if the app quits unexpectedly. He remembers your choice when
+Jarvis starts again. The defaults are `hud.wallpaper: false` and `hud.wallpaper_screen: main` (also `other` or `all`).
+
+On Windows he needs Edge or Chrome. He uses a separate browser window, moves to your music and shows the next event or
+reminder in the top right unless you set `hud.wallpaper_next: false`. He stops drawing in games, when locked and when covered.
+
+On a Mac he needs macOS 12 or later and Jarvis.app built with Apple’s command line tools. He uses the same local page
+in a window on each chosen display, across Spaces. He takes no clicks or keys and needs no new permission. Close his
+usual window to keep him in the top bar. His wallpaper slows down at rest. Reduce Motion leaves a still picture that
+updates when his state changes. He stops drawing when windows cover the desktop, in full screen, when locked, when the
+display sleeps and in Low Power Mode. He also pauses on battery unless you say **“Be my wallpaper on battery”**.
+Say **“Pause my wallpaper on battery”** to undo that choice. These words override `hud.wallpaper_on_battery: false`.
+
+The Mac wallpaper shows **no words by default**. To include the next event or reminder, set `hud.wallpaper_private: true`
+and leave `hud.wallpaper_next: true`, then restart Jarvis. Mail, messages and the conversation never go to this page.
+Say **“I’m sharing my screen” before sharing**, and “I’m done sharing” afterwards. Jarvis takes the wallpaper down for
+sharing and presentations. macOS does not reliably tell apps about every third-party screen capture. Leave private
+titles off if you share without telling Jarvis.
+
+#### Checking on a Mac
+
+1. From this checkout, check the Swift source with
+   `xcrun swiftc -typecheck -target "$(uname -m)-apple-macos12.0" -framework Cocoa -framework WebKit -framework Carbon jarvis/mac/app/Jarvis.swift`.
+   With Jarvis closed, build with `python -m jarvis.app_icon` in his Python environment and start Jarvis again.
+2. Try both commands with two different-sized displays. Unplug and reconnect one, move between Spaces and check Stage
+   Manager, Mission Control, the window switcher, hidden icons, light and dark appearance and Reduce Motion. Click and
+   drag an icon. Close his window with Vorssaint running, restart Jarvis, then quit the app and check your own picture.
+3. Use a made-up reminder to check privacy before and after opting in and while sharing. Try a game, full screen, lock
+   and wake, battery power and Low Power Mode. Check that he resumes only when all reasons to pause have cleared.
+4. In Activity Monitor choose **View → All Processes, Hierarchically** and the **CPU** tab. Close his usual window and
+   keep other work steady. Measure Jarvis, his Python process and the associated WebKit Web Content and GPU processes.
+   Let them settle for 30 seconds, then average their combined **% CPU** for a minute with the wallpaper off, visible
+   and fully covered by one or several windows. Subtract the off reading. Aim for under 1% extra when covered and
+   under 4% when visible. Repeat with both screens, covering first one and then both.
 
 ### Changing his settings
 

@@ -217,6 +217,8 @@ class ChaseEmails:
         try:
             sent = self.outlook.sent_mail()
         except Exception:
+            if getattr(self.outlook, "apple_mail", None):
+                return "I can't watch for replies in Mail. I haven't started a watch."
             return OFFLINE + " I haven't started a watch."
         if re.fullmatch(_THEM, who) and recent:
             at = recent.at if isinstance(recent.at, datetime) else datetime.fromtimestamp(recent.at)

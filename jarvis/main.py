@@ -22,6 +22,7 @@ from .hud.stage import MAX_CARD
 from .pdf_page_jobs import safe_request
 from .aloud import Narrator
 from .brain import Brain, Reply, clean_for_speech
+from .black_out_words import PRIVATE, for_log
 from .codex_backend import CodexError, find_codex
 from .config import load_config
 from .convlog import Timer, make_log, previous_session
@@ -355,13 +356,16 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
         if performance and not (own or phone or overheard):
             performance.back(brain.stage)
         log = brain.log
-        entry: dict = {"source": source, "text": text}  # one debug-log line per exchange
+        logged = for_log(text)
+        entry: dict = {"source": source, "text": logged}  # one debug-log line per exchange
+        if logged == PRIVATE:
+            misheard = said = None
         if misheard:
             entry["misheard"] = misheard
         if said:
             entry["original"] = said
         clock = Timer()
-        names = None if said or _practising(brain) else getattr(brain, "heard_names", None)
+        names = None if logged == PRIVATE or said or _practising(brain) else getattr(brain, "heard_names", None)
         learned = names.correct(text) if names and not own else None  # "no, Abbas": say so while the answer is on its way
         if learned:
             entry["learned_name"] = names.just_learned
@@ -372,7 +376,7 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
         if names and brain.actions and not own:
             brain.actions.misheard = [w.split()[-1] for w in names.just_learned]
         before = brain.history[-1] if brain.history else None
-        _begun(brain, asked, source)
+        _begun(brain, PRIVATE if logged == PRIVATE else asked, source)
         try:
             if brain.actions:
                 brain.actions.received_at = received
@@ -417,7 +421,7 @@ def respond(brain: Brain, speaker, text: str, bus=NullBus(), source: str = "voic
                 brain.habits.after(entry)
             if own:
                 return entry
-            private_request = entry.get("local") in ("photo_finder", "double_photos", "bills", "lab_results")
+            private_request = entry.get("local") in ("photo_finder", "double_photos", "bills", "lab_results", "black_out")
             if heard_words and private_request:
                 # Keep the turn for cancelling its question, never the query or its raw transcription.
                 heard_words.note(entry["text"], entry["text"], [], spoken=False, began=asked_at)
@@ -581,7 +585,7 @@ def listen_for_undo(mic, transcribe, bus, barge=None, speaker=None, noisy=lambda
             text = quickly(text)  # "undo" in another language
             if not text or _GRUNT.fullmatch(text.strip()) or is_echo(text, getattr(speaker, "recent", ())):
                 continue
-            print(f"You: {text}")
+            print(f"You: {for_log(text)}")
             meant = moment.heard(text)
             if meant in ("", "change"):
                 left_over.append(audio)
@@ -811,8 +815,8 @@ def _give(brain: Brain, quick, text: str, started, speaker, bus, entry: dict, cl
         brain.failed = brain.doing.again() or brain.failed  # "say try again", he says
     if quick.details.get("local") == "ask_my_files":
         quick = replace(quick, text=unkept(quick.text), spoken=unkept(quick.spoken))
-    if quick.details.get("local") in ("photo_finder", "double_photos", "lab_results"):
-        entry["text"] = text = "(lab readings)" if quick.details["local"] == "lab_results" else "(local photo search)"
+    if quick.details.get("local") in ("photo_finder", "double_photos", "lab_results", "black_out"):
+        entry["text"] = text = PRIVATE if quick.details["local"] == "black_out" else "(lab readings)" if quick.details["local"] == "lab_results" else "(local photo search)"
         for name in ("misheard", "original", "plainly", "asked_again", "retry_of", "here_half", "put_as"):
             entry.pop(name, None)
     entry.update(route=quick.decision.route, model=quick.model, reason=quick.decision.reason, **quick.details)
@@ -857,7 +861,7 @@ def _respond(brain: Brain, speaker, text: str, bus, entry: dict, clock, first: s
     from .photo_finder import request as local_photo
     from .double_photos import request as photo_review
     from .lab_results import START as readings
-    heard = "(local photo search)" if local_photo(text) or photo_review(text) else text
+    heard = "(local photo search)" if local_photo(text) or photo_review(text) else for_log(text)
     lab = getattr(brain, "lab_results", None)
     if lab and (readings.match(text) or lab.waiting()):
         heard = "(lab readings)"  # the HUD records the request before we have the reply
@@ -2630,7 +2634,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
             if text and fix_names > 0 and not saving_words:
                 fixed = _put_right(text, audio, brain, transcribe, notes, by_name, dictating)
                 if fixed != text:
-                    print(f"(heard: {text})")
+                    print(f"(heard: {for_log(text)})")
                     heard.update(text=fixed, misheard=text)
                     text = fixed
             if ended:
@@ -2642,7 +2646,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 if again and ended:
                     again = without_last(again)
                 if again and again != text:
-                    print(f"(first heard: {text})")
+                    print(f"(first heard: {for_log(text)})")
                     heard.update(text=again, misheard=heard.get("misheard", text))
                     text = again
             as_heard, quick = text, text if saving_words else brain.tongues.quickly(text)  # "وقف" needn't wait for a model
@@ -2665,7 +2669,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 if any(isinstance(s, PrivateLine) for s in speaker.recent):
                     heard = {"text": "(left out of the log)"}
                 else:
-                    print(f"(heard myself: {text})")
+                    print(f"(heard myself: {for_log(text)})")
             if cut_in and not dictating and brain.confirms(text) and brain.settles(text):
                 echo, unsure = False, not _surely_said(text, audio, brain, transcribe, echo, getattr(barge, "before", ()))
             if cut_in and (echo or not text or _GRUNT.fullmatch(text.strip())):
@@ -2787,7 +2791,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
             false_alarms = 0
             if kitchen and not walking and voice is not None:
                 kitchen.first = getattr(voice, "print", None)
-            print("You: (answer about a saved text)" if saving_words else f"You: {as_heard}")
+            print("You: (answer about a saved text)" if saving_words else f"You: {for_log(as_heard)}")
             if unsure and brain.actions.awaiting():  # nothing is sent, and it isn't taken for a new request
                 log.write("heard", **heard, note="an unclear answer")
                 bus.publish("heard", text=as_heard, source="voice")
@@ -2818,7 +2822,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 text = heard["text"] = got.request  # "Hey Jarvis, ...": typing is over
                 bus.publish("mic", mode="off", why="heard you")
             command = brain.command(text)  # shut down / end conversation / stop: handled here, never sent to a model
-            log.write("heard", **({"note": "answer about a saved text"} if saving_words else heard), command=command)
+            log.write("heard", **({"note": "answer about a saved text"} if saving_words else {k: for_log(v) if k in ("text", "misheard", "english") else v for k, v in heard.items()}), command=command)
             if handle_command(command, text, brain, speaker, bus):
                 if command == "quit":
                     break
@@ -2845,7 +2849,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                 more = done.get("went_on") if isinstance(done, dict) else None
                 if not more:
                     break
-                print(f"You: {more}")
+                print(f"You: {for_log(more)}")
                 command = "stop" if called_off(more) else brain.command(more)
                 if command:
                     break
@@ -3628,7 +3632,7 @@ def _phone_answers(brain, voice, bus, transcribe=None, notes=None):
             if float(brain.cfg.raw.get("name_correction", 0.8) or 0) > 0:
                 fixed = _put_right(text, audio, brain, transcribe, notes)
                 text, misheard = fixed, text if fixed != text else None
-            log.write("heard", text=text, misheard=misheard, source="phone", transcribe_s=clock())
+            log.write("heard", text=for_log(text), misheard=for_log(misheard), source="phone", transcribe_s=clock())
         else:
             text = known_as.heard(text)
         text = _in_english(brain, text)

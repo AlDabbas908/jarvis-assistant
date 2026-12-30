@@ -48,6 +48,7 @@ function frameGap(quiet) {  // milliseconds between frames: he is never still, b
   if (party.on) return party.gap;
   if (core.charge) return 14;
   if (WALL && Wall.plain) return 700;
+  if (Wall.mac) return quiet ? 240 : 80;
   if (core.fell && document.body.classList.contains("dead")) return performance.now() - core.fell > 180000 ? 1000 : 60;  // what is left of him hardly moves
   return quiet ? 30 : 14;  // about 60 a second at most, however fast the monitor is
 }
@@ -56,9 +57,10 @@ function draw(now) {
   if (WALL && Wall.unseen) { Wall.resting = true; return; }
   const fixed = party.on && still.matches, aloud = !fixed && talking(), mic = fixed ? "off" : micMode(), st = hud.state, busy = !fixed && !hud.cut && (st === "thinking" || st === "routing" || st === "transcribing");
   const quiet = ["standby", "idle", "offline"].includes(st) && !aloud && !core.moving && !core.fell && !core.change && !core.enter && core.gone === (hud.away ? 1 : 0) && !Council.up && !Council.on && !Insides.up && !Insides.on && !solid.up() && !Place.up() && !changing() && !filming() && !waking() && !Helpers.flying && core.song < 0.01 && now - core.born > 4000;
-  const gap = frameGap(quiet), due = now - shown >= gap;
+  const gap = frameGap(quiet), due = Wall.mac || now - shown >= gap;
   /* A fast monitor asks for 165 frames a second, and the browser works for each one even if nothing is drawn in it. So sleep until just before the next is due. */
-  if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);
+  if (Wall.mac) Wall.later(gap);
+  else if (due && gap > 20) setTimeout(() => requestAnimationFrame(draw), Math.min(1000, gap - 3)); else requestAnimationFrame(draw);
   if (document.hidden || !due) return;
   const elapsed = (now - (core.last || now)) / 1000, dt = Math.min(0.06, elapsed);
   const leaves = hud.away && !party.on ? 1 : 0;
@@ -78,7 +80,7 @@ function draw(now) {
   core.moving = Math.abs(core.x - bx) + Math.abs(core.r - size) > 1;
   // The party always uses the hologram. Other characters' effects (including flicker) wait outside.
   const end = room ? null : core.enter ? entrance(now, mic === "open" || busy || st === "error" || hud.stage.panels.length) : core.charge ? Power.pose(now) : core.fell ? ENDS[core.exit].scene((now - core.fell) / 1000) : core.change ? fight(now) : council(dt, ease) || rested(t);
-  const reach = end ? end.reach || 4.2 : Holo.REACH, wide = size * 2 * reach, px = Math.min(1760, Math.round(wide * Math.min(devicePixelRatio || 1, 1.5) * (room ? room.detail : 1) / 20) * 20);
+  const reach = end ? end.reach || 4.2 : Holo.REACH, wide = size * 2 * reach, px = Math.min(Wall.mac ? 1200 : 1760, Math.round(wide * Math.min(devicePixelRatio || 1, 1.5) * (room ? room.detail : 1) / 20) * 20);
   if (px > 0 && px !== canvas.width && !core.moving) canvas.width = canvas.height = px;
   canvas.style.transform = `translate(${core.x - core.r * (reach + (end ? end.shift : 0))}px, ${core.y - core.r * reach}px) scale(${core.r * 2 * reach / 1000})`;
 

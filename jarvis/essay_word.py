@@ -19,7 +19,7 @@ def current(brain, path, *, saved=True):
     if not brain.essay._here():
         raise ActionError(_CHANGED)
     try:
-        hwnd, doc, record = brain.word_edit.front()
+        hwnd, doc, record = word_edit.com(brain)
     except ImportError:
         raise ActionError("One-step undo needs Word for Windows. I can set out a saved copy here.")
     if Path(str(doc.FullName)) != path or saved and not doc.Saved:

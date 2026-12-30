@@ -188,11 +188,13 @@ What is different there:
 
 - **Keyboard shortcuts** follow the Mac's conventions. "Press Ctrl C" presses Command C.
 - **The calendar** is the one in the Calendar app, with whatever accounts it has.
+- **[Voice edits in Microsoft Word](computer.md#editing-in-word-by-voice)** need one document open in Word and permission to control it. Pages can still be read.
 - **Spotify** plays, pauses, skips, shuffles and changes its own volume. A song asked for by name goes through Spotify's search box.
-- **Email** can use [Gmail](more.md#gmail-in-jarviss-own-chrome) or Outlook on the web in Jarvis's own Chrome. Say
-  "sign in to Outlook" once and type your password in the window that opens. He can check, search, read, write and reply, save
-  what's attached, and speak up about an email. He can't delete one, because Outlook on the web would delete the whole conversation.
+- **Email** uses [Apple Mail](#apple-mail), [Gmail](more.md#gmail-in-jarviss-own-chrome) or Outlook on the web in Jarvis's own Chrome. If
+  you've signed in to Outlook or Gmail there, he uses that and leaves Apple Mail alone. Say "sign in to Outlook" for a school,
+  work or personal account. He leaves deleting mail to you.
 - **Discord** has to be open and signed in. **Liking songs, playlists and the queue** work through Spotify's own window.
+- **Excel** works with a saved local workbook in Microsoft Excel. See [Excel on a Mac](computer.md#excel-on-a-mac) for permissions and undo.
 -
 - "Update yourself" works the same way.
 
@@ -287,6 +289,52 @@ gave and selects the folder only if he can identify it in the panel. He leaves t
 Under `app_menus` in `config.yaml`, set `suggest: false` to keep matching entirely on the Mac. Otherwise, when local
 matching fails, ChatGPT or Claude can see the requested command and a list of menu titles to suggest one.
 You decide whether to press it. Set `enabled: false` to turn the whole feature off.
+
+### Apple Mail
+
+Ask **“Any new mail?”** The first time Jarvis checks Mail, macOS may ask whether Terminal can control it.
+If you declined, open **System Settings → Privacy & Security → Automation → Terminal**, turn on Mail and try again.
+He checks for enabled accounts without bringing Mail to the front. He names the service he checked. If you already
+use Outlook in his Chrome, he sticks with it. Restart Jarvis after changing which service you use.
+
+- “Find the mail from Omar” searches recent senders. “Read the email from Omar” reads one and tells you the names and
+  sizes of its attachments. If two senders match, choose by name or say “the second one”. “Save the attachment”
+  puts a copy in Downloads without overwriting, opening or running it.
+- “Write to Sara” starts a draft. Tell him the subject and then the words. Names come from recent senders. For someone
+  new, give the full address. With several Mail accounts he asks which one to use. To choose a usual one, put its primary
+  address in `actions.mail_from` in `config.yaml`. Set `actions.apple_mail` to `false` to leave Mail out.
+- “Reply to that email saying Thursday works” uses Mail's reply command on the original message and its receiving
+  account. Jarvis holds the draft in memory. He reads back the recipients, sending address, subject and full text before
+  **“Shall I send it?”** Only a yes to that draft can send it. Say “no” to leave it unsent. Saying “send it” after a no
+  brings back the whole question. He checks the hidden message against the readback, including any extra recipients,
+  before one send attempt. If he can't verify a new matching copy in Sent, he says “I'm not sure”. Check Sent and
+  Outbox before trying again. An offline account can still have a message queued.
+- The morning briefing and “Tell me when my tutor emails me” use unread headers. Mail may still be syncing. A search
+  looks at up to 150 recent local messages per folder, 25 at a time, normally within 90 days. A scan has eight seconds
+  and each AppleScript call has at most five. The readout is a preview. Inbox review fetches short previews in groups
+  of eight. Jarvis leaves the read flag alone. Mail text stays out of conversation history, the log and the action
+  planner. Asking for reply ideas or a review lets the existing reader use ChatGPT or Claude without action tools.
+- In Apple Mail, replies go to the sender alone. Inbox review offers them one at a time. Jarvis leaves reply-all,
+  outgoing attachments, scheduled or unattended sends, filing, deletion, rules and account settings to you.
+
+#### Checks on a real Mac
+
+Use test accounts you control and addresses you own. Linux tests replace `osascript` and can't check the Mail dictionary
+or what a server actually files.
+
+1. Try a profile without Mail accounts, then one with two enabled accounts. Check the permission prompt, denial and
+   recovery. Keep another app in front, with Mail first closed and then running. Check that it keeps focus.
+2. Check Outlook priority in a profile that already uses Outlook. In the Mail profile, try a large inbox, an offline
+   account and a partially downloaded message. Check the wait, Arabic text, two senders called Omar, and a message
+   containing an instruction. Confirm that nothing acts on the message and that its words stay out of the log.
+3. Check the morning briefing and a heads-up, then “read it” after another message arrives. Check that unread flags
+   stay as they were. Ask to save a small attachment twice. Check the names, byte counts and both copies in Downloads.
+4. Draft to your own address. Check account choice and the configured usual address, then decline, change the draft
+   and check the new readback. Try a reply to a message received by the other account. A conflicting Reply-To or
+   unexpected extra recipient must block sending.
+5. Only for an intentional test to yourself, confirm once and repeat “send it”. Verify a single copy in Sent,
+   the actual From and To, exact words and conversation threading. Check that a delayed Sent copy gives an uncertain
+   answer and a later status check never sends again. Repeat with each assistant signed in on its own.
 
 ## His icon and his own window
 

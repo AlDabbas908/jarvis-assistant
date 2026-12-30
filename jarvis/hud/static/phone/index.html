@@ -74,6 +74,10 @@
     </div>
   </section>
   <form id="type">
+    <section id="shortcuts" aria-label="My phone buttons" hidden>
+      <div id="shortcuts-row"></div>
+      <button id="shortcuts-edit" type="button">Buttons</button>
+    </section>
     <section id="outbox" aria-label="Waiting requests" aria-live="polite" hidden></section>
     <button id="camera" type="button" aria-label="Ask about a photo" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5a1.5 1.5 0 0 1 1.5-1.5h2.6L9.2 4.5h5.6L16.4 7H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="12" cy="12.8" r="3.6"/></svg></button>
     <button id="eye" type="button" aria-label="Show Jarvis what you see" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg></button>
@@ -83,6 +87,19 @@
     <button id="send" type="submit" aria-label="Send" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     <button id="quiet" type="button" aria-pressed="false" aria-label="Mute his voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   </form>
+</main>
+
+<main id="buttons" class="steps-for" hidden>
+  <h1>Phone buttons</h1>
+  <p class="note">A tap asks Jarvis in your words. The same buttons appear on your paired phone and iPad.</p>
+  <form id="buttons-form">
+    <label>What to ask<input id="buttons-words" maxlength="240" placeholder="Lock my PC" required></label>
+    <label>Button name<input id="buttons-label" maxlength="32" placeholder="Same as the request"></label>
+    <button id="buttons-add" type="submit">Add button</button>
+  </form>
+  <p id="buttons-status" class="note" role="status"></p>
+  <div id="buttons-list"></div>
+  <button id="buttons-done" type="button">Back to Jarvis</button>
 </main>
 
 <main id="setup" class="steps-for" hidden>
@@ -194,6 +211,7 @@
   <button id="lesson-retry" hidden>Retry upload</button>
   <button id="lesson-mark">Mark</button><button id="lesson-pause">Pause</button><button id="lesson-stop">Stop</button>
 </dialog>
+<script src="/buttons.js"></script>
 <script src="/phone.js"></script>
 <script src="/lesson.js"></script>
 <script src="/party.js"></script>

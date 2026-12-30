@@ -215,12 +215,14 @@ routes:
 actions:
   enabled: true
   route: pc               # the route whose requests become actions
-  spreadsheet: true       # Ask about and edit open Windows Excel tables. He checks for totals and asks before each edit.
-  outlook: true           # needs the classic Outlook desktop app (not "new Outlook")
+  spreadsheet: true       # Ask about and edit open Excel tables on Windows or Mac. On Mac, use a saved local workbook. He checks for totals and asks before each edit.
+  outlook: true           # calendar and mail, including on a Mac
   email: true             # false turns off web email, keeping the calendar
   gmail: true             # "check my Gmail" can use my own Chrome. Sign in there by hand. No background checks before setup.
                           # A connected ChatGPT Gmail plugin takes priority. With both mailboxes, "my email" means Outlook.
-  show_drafts: false      # false = he writes emails out of sight and reads them back; they wait in Drafts for your yes, and "show me
+  apple_mail: true        # Mac only, use Mail when Outlook hasn't already been set up in Jarvis's Chrome
+  mail_from: ""           # usual primary address in Mail, or ask each time if you have several accounts
+  show_drafts: false      # Outlook only. false = he writes emails out of sight and reads them back. They wait for your yes, and "show me
                           # the email" opens one. true = each one opens in a window
   confirm_seconds: 120    # how long a "Shall I send it?" waits for your yes
   # Using the screen: Jarvis looks at the monitor with the window in front and clicks, types and scrolls in any app.
@@ -280,7 +282,10 @@ teacher_comments:
 
 # Word for Windows: "make the introduction shorter", "cut the second last sentence".
 # He keeps an outline in memory while the document stays the same. Cuts and uncertain matches need a yes.
+# "Move the second paragraph to the end", "change every colour to color", "make the introduction shorter".
+# The front document in Microsoft Word on Windows or Mac. Only a rewrite sends the passage to ChatGPT or Claude.
 word_edit:
+  enabled: true
   heading_context: true   # include up to 48 characters of the nearest heading when rewriting a paragraph
 
 # Highlighted text: "explain this", "translate this", "read this to me", "fix the grammar in this".
@@ -485,6 +490,10 @@ files:
   enabled: true
   folders: []             # more places to look, e.g. ["D:/School"]. Your user folder and OneDrive are always included
 
+# Review a PDF or picture on this computer. Only a separate yes lets a model look for names or other categories.
+black_out:
+  enabled: true
+
 # "Sort my screenshots" asks before turning this on. The spoken switch is remembered on this computer.
 # "Find the screenshot with..." needs no sorting: it asks once before reading them where they are.
 screenshot_brain:
@@ -498,6 +507,11 @@ compare_documents:
 versions:
   enabled: true
   limit_mb: 2048          # distinct file contents, shared across all histories
+
+# "Back yourself up" saves one password-locked file. Choose the folder and type the password
+# at the computer. Sunday backups prompt each time and keep the newest three.
+self_backup:
+  enabled: true
 
 # A second copy of your IA drafts and of files or folders you name, on a USB stick or other disk, or in the folder of your own OneDrive,
 # iCloud, Google Drive or Dropbox. He asks before the first one, and warns you when changes have gone too long without a copy.
@@ -601,6 +615,13 @@ sharing:
   enabled: true
   work_together: true     # "open this page on my Mac", "send this file to my PC": each can have the other do things, once you
                           # have said yes to that on both. It goes the same way, sealed so that no other computer can join in
+
+# "Move what I'm doing to my Mac", "carry on on my PC". Review the list, then say yes once.
+move_to_other:
+  enabled: true           # needs sharing and work_together, with both computers already linked
+  large_mb: 25            # say the total aloud in the question from this size up (500 MB maximum)
+  shared_folders: {}      # local paths by matching name on both machines, e.g. school: ~/OneDrive/School
+                          # Syncthing folders shared between the two are recognised automatically
 
 # Messages: "message Abbas on WhatsApp that padel is at six", "tell Omar on Discord I'm on my way". WhatsApp goes through
 # WhatsApp Web in Jarvis's own Chrome: the first time, he shows its code for you to scan with your phone. He sends only
@@ -870,12 +891,18 @@ playlists:
 # your face, finger or passcode each time. Esc here ends it, and so do five minutes without a touch.
 phone:
   enabled: true
+  buttons: true           # up to eight custom requests on your paired phone and iPad pages
   answer_minutes: 30      # keep recent answers in memory for a reconnect (5 to 60 minutes). Receipt numbers last until disconnection
   alert_text: true        # false = an alert only says that he has something for you, whoever may be looking at your phone
   remote: true            # false = no phone may ever work the mouse and keyboard
   share_mb: 100           # per item from Send to Jarvis on iPhone or iPad, once signed. 0 turns sharing off
   places: true            # allow the signed iPhone shortcut to report home, school, left home or car. Briefings need a separate request
   car_voice: true         # false = in the car, Siri reads his answers. For a car in which you don't hear him
+
+# "Show me first, open Word then open Edge". Only the last list waits for "go", for ten minutes at most.
+show_first:
+  enabled: true
+  always: false           # "always show me first" and "you don't have to show me" change this in settings.yaml
 
 # Pipelines: tasks Jarvis has learned from you. Once the same kind of PC or Outlook task has worked
 # a few times he saves how it's done, so next time it's quicker and done your way. Fixed steps then run
@@ -1751,9 +1778,11 @@ hud:
   overlay: true           # a slim strip over other windows while Jarvis has the mouse and the HUD is minimised
   orb: true               # a small Jarvis in the corner, over your other windows, while his own is minimised. Never over a game
   orb_corner: bottom-right  # or bottom-left, top-right, top-left
-  wallpaper: false        # he is your live wallpaper, behind the desktop icons (Windows). "Be my wallpaper" and "stop being my wallpaper" are remembered
+  wallpaper: false        # he is your live wallpaper, behind the desktop icons (Jarvis.app on Mac, Edge or Chrome on Windows). "Be my wallpaper" and "stop being my wallpaper" are remembered
   wallpaper_screen: main  # or other, or all. "Be my wallpaper on both screens" changes it too
-  wallpaper_next: true    # with what is next today at the top right; false = only him
+  wallpaper_next: true    # next event or reminder. On Mac this also needs wallpaper_private
+  wallpaper_private: false  # Mac only. Allow that one title unless sharing. Messages and mail stay off
+  wallpaper_on_battery: false  # Mac only. "Be my wallpaper on battery" or "pause my wallpaper on battery". Low Power Mode always pauses
   panels: []              # panels open from the start, e.g. [weather, log]. Any of: weather, system, models, log, timers, pipelines, guide, needs
   easy:                   # easier to see and use. He changes these himself: "captions on", "bigger text", "more contrast", "move less"
     captions: false       # what he says, written along the bottom of his screen as he says it

@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import corrections, known_as, quick_ask
+from ..mac import IS_MAC
 from ..song_panel import picture_type
 from .bar import Bar
 from .easy import Easy
@@ -56,7 +57,7 @@ _PUBLIC = {"state": ("state",), "voice": ("on",), "mic": ("mode",), "mute": ("mi
 
 def _off_wallpaper(card):
     """The editor and its saved-file notice share a key but have different kinds."""
-    return bool(card and (card.get("kind") in ("spending", "rewind", "reusable_texts", "video-captions", "went_wrong", "lab_results", "newsletters")
+    return bool(card and (card.get("kind") in ("spending", "rewind", "reusable_texts", "video-captions", "went_wrong", "lab_results", "newsletters", "black_out")
                           or card.get("key") in ("video-captions", "group_answers")))
 
 
@@ -328,9 +329,11 @@ class Hud:
         self.floating = self.stage.floating = Floating(self.bus, self.stage, orb=bool(h.get("orb", True)), corner=str(h.get("orb_corner", "bottom-right")),
                                                        name=str(cfg.raw.get("assistant_name", "Jarvis")))  # the small Jarvis over other windows
         folder = cfg.path(cfg.codex.get("workspace", "./workspace")) if hasattr(cfg, "codex") else Path("workspace")
-        self.wallpaper = self.stage.wallpaper = Wallpaper(self.bus, folder / "wallpaper", lambda: self.url, on=bool(h.get("wallpaper", False)),
-                                                          where=str(h.get("wallpaper_screen", "main")).lower(), show_next=bool(h.get("wallpaper_next", True)), browsers=browsers)
         self.window = self.stage.own_window = AppWindow(self.bus, folder / "window", fullscreen=bool(h.get("fullscreen", True)), browsers=browsers)
+        self.wallpaper = self.stage.wallpaper = Wallpaper(
+            self.bus, folder / "wallpaper", lambda: self.url, on=bool(h.get("wallpaper", False)), where=str(h.get("wallpaper_screen", "main")).lower(),
+            show_next=bool(h.get("wallpaper_next", True)), browsers=browsers, mac=self.window if IS_MAC else None,
+            on_battery=h.get("wallpaper_on_battery") is True)
         self.stage.window = self.window.move
         self.centre = self.stage.centre = make_centre(cfg, self.stage, folder)  # his window as a wall of panels
         self.centre.window, self.centre.reopen = self.window, self.reopen
@@ -724,7 +727,7 @@ class Hud:
                 except ValueError:
                     length = 0
                 body = self.rfile.read(length)
-                if self.path not in ("/api/quick", "/api/banner", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/photo-review", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/video-captions", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place"):
+                if self.path not in ("/api/quick", "/api/banner", "/api/ask", "/api/stage", "/api/mute", "/api/card", "/api/talk", "/api/remote", "/api/entrance", "/api/hands", "/api/week", "/api/paper", "/api/needs", "/api/photo-review", "/api/pictures", "/api/replay", "/api/undo", "/api/missed", "/api/subtitles", "/api/room", "/api/walkie", "/api/rewind", "/api/video-captions", "/api/always-allow", "/api/helpers", "/api/thread", "/api/stop-recording", "/api/window", "/api/easy", "/api/settings", "/api/known", "/api/gadget", "/api/centre", "/api/guard", "/api/place", "/api/black-out"):
                     return self._send(404, b"not found", "text/plain")
                 if not self._trusted():
                     return self._send(403, b"forbidden", "text/plain")
@@ -748,6 +751,10 @@ class Hud:
                     return self._json(*hud.banners.post(sent)) if hud.banners else self._json({"ok": False}, 409)
                 if self.path == "/api/quick":
                     return self._json(*hud.quick.post(sent))
+                if self.path == "/api/black-out":
+                    self.show_number = hud.bus.show_number
+                    review = getattr(hud.brain, "black_out", None)
+                    return self._json(review.from_page(sent) if review and not hud.lock.up else {})
                 if self.path == "/api/remote":  # the page can only end it
                     return self._json({"ok": bool(remote and remote.end("his window"))})
                 if self.path == "/api/helpers":
@@ -1049,7 +1056,8 @@ class Hud:
         WINDOWS[url] = self.window
         if self.weather:
             threading.Thread(target=self.weather.latest, daemon=True).start()
-        if (in_bar or quiet_app) and (h.get("top_bar", True) or self.quick.available) and self.window.app():
+        wallpaper = self.wallpaper.mac and self.wallpaper.on and self.wallpaper.available
+        if ((in_bar or quiet_app) and (h.get("top_bar", True) or self.quick.available) or wallpaper and not open_window) and self.window.app():
             self.window.quiet()
         elif open_window and (returning or hud_there()):  # or his window is still open from before, with his wreck in it
             threading.Thread(target=self._open_unless_back, args=(url,), daemon=True).start()

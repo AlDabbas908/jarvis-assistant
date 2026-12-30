@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,6 +19,7 @@ from .commands import ONE_MORE
 from .conversation import hidden
 from .personality import normalize
 from .places import PLACE, WORDS, place_of
+from .conversation import unkept
 from .wake_up import described, film, is_film
 
 _ONES = {w: i for i, w in enumerate(
@@ -51,6 +52,11 @@ class Reminder:
     due: str          # ISO local time, or the fixed label for a place reminder
     kind: str         # timer, alarm or reminder, or one another part of Jarvis looks after (see speak)
     what: str = ""    # "call your mum", or a timer's name ("pasta")
+
+    restored: bool = field(default=False, kw_only=True)
+
+    def spoken(self, text):
+        return unkept(text) if self.restored else text
 
     @property
     def place(self) -> str:
@@ -450,9 +456,9 @@ class Reminders:
             hour, minute, exact = read_clock(clock)
             if not exact and hour <= 12:
                 hour = min((hour % 12, hour % 12 + 12), key=lambda h: (h < 5, abs(h - r.at.hour), (h >= 12) != (r.at.hour >= 12)))
-            return Reminder(r.at.replace(hour=hour, minute=minute).isoformat(), r.kind, r.what) if hour < 24 and minute < 60 else None
+            return Reminder(r.at.replace(hour=hour, minute=minute).isoformat(), r.kind, r.what, restored=r.restored) if hour < 24 and minute < 60 else None
         due = at + span(m["span"]) if m["span"] else when(m["when"] or m["when2"] or f"at {clock}", now, waking=r.kind == "alarm")
-        return Reminder(due.isoformat(), r.kind, r.what) if due and due > now else None
+        return Reminder(due.isoformat(), r.kind, r.what, restored=r.restored) if due and due > now else None
 
     @staticmethod
     def _about(asked: str, text: str, now: datetime) -> Reminder | None:
@@ -484,7 +490,7 @@ class Reminders:
                     f"Which timer: {self._list(found, now)}?"
             r = found[0]
             with self._lock:
-                longer = Reminder((r.at + more).isoformat(), r.kind, r.what)
+                longer = Reminder((r.at + more).isoformat(), r.kind, r.what, restored=r.restored)
                 self.items = sorted([*(x for x in self.items if x is not r), longer], key=lambda x: x.due)
                 self._save()
             self._changed.set()
@@ -503,7 +509,7 @@ class Reminders:
 
     def snooze(self, r: Reminder, length: timedelta = timedelta(minutes=10)) -> bool:
         """The one that has just rung, once more in a while."""
-        self.add(Reminder((self.now() + length).isoformat(), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what))
+        self.add(Reminder((self.now() + length).isoformat(), "alarm" if r.kind == "alarm" else "reminder" if r.what else "timer", r.what, restored=r.restored))
         if self._rang and self._rang[0] is r:
             self._rang = None
         self.put_off(r)
@@ -528,13 +534,13 @@ class Reminders:
         self._just, self._newest = (r, now), r
         if r.kind == "timer":
             return f"{say_length(r.at - now).capitalize()}, starting now." if not r.what else \
-                f"{r.what.capitalize()} timer set for {say_length(r.at - now)}."
+                f"{r.spoken(r.what.capitalize())} timer set for {say_length(r.at - now)}."
         if r.kind == "alarm":
             return f"I'll wake you {say_when(r.at, now)}{described(r.what)}, {self.user}.{' Leave me running for it.' if is_film(r.what) else ''}"
         if r.what.startswith("about "):
-            return f"I'll remind you {r.what} {say_when(r.at, now)}."
-        return f"I'll remind you to {r.what} {say_when(r.at, now)}." if not re.match(r"(you|the|that|your)\b", r.what) else \
-            f"I'll remind you {say_when(r.at, now)}: {r.what}."
+            return f"I'll remind you {r.spoken(r.what)} {say_when(r.at, now)}."
+        return f"I'll remind you to {r.spoken(r.what)} {say_when(r.at, now)}." if not re.match(r"(you|the|that|your)\b", r.what) else \
+            f"I'll remind you {say_when(r.at, now)}: {r.spoken(r.what)}."
 
     def once(self, kind: str) -> list[Reminder]:
         """The ones of this kind that come once, soonest first, which is all of those kept here."""
@@ -547,7 +553,7 @@ class Reminders:
         """What is set, for the planner's prompt, or ""."""
         now = self.now()
         return "\n".join(f"- {r.kind}: {('film alarm' if r.kind == 'alarm' and is_film(r.what) else hidden(r.what)) or '(no name)'}, " + (f"{say_length(r.at - now)} left" if r.kind == "timer" else f"{r.at:%A %Y-%m-%dT%H:%M}")
-                         + (", the one just set or talked about" if self._newest is r else "") for r in sorted(self._of(""), key=lambda r: r.due)[:20])
+                         + (", the one just set or talked about" if self._newest is r else "") for r in sorted(self._of(""), key=lambda r: r.due)[:20] if not r.restored)
 
     def change(self, do: str, which: str, due: str = "", seconds: int = 0, words: str = "") -> str:
         """For the model's `reminder_change` action. do: cancel, change or list. which: last, all, timers, alarms, reminders, or words that are in it.
@@ -579,7 +585,7 @@ class Reminders:
             self._changed.set()
             if len(found) > 1:
                 return f"All {len(found)} cancelled."
-            return f"The {found[0].kind} {'to ' + found[0].what if found[0].kind == 'reminder' and not found[0].what.startswith('about ') else found[0].what} is cancelled.".replace("  ", " ")
+            return found[0].spoken(f"The {found[0].kind} {'to ' + found[0].what if found[0].kind == 'reminder' and not found[0].what.startswith('about ') else found[0].what} is cancelled.".replace("  ", " "))
         r = found[0]
         try:
             at = r.at + timedelta(seconds=seconds) if seconds else datetime.fromisoformat(due.strip()).replace(tzinfo=None) if due.strip() else r.at
@@ -587,12 +593,12 @@ class Reminders:
             raise ValueError(f"I didn't catch the new time, {self.user}.") from None
         if at <= now:
             raise ValueError(f"That time has gone by already, {self.user}.")
-        new = Reminder(at.isoformat(), r.kind, words.strip().rstrip(".") or r.what)
+        new = Reminder(at.isoformat(), r.kind, words.strip().rstrip(".") or r.what, restored=r.restored)
         with self._lock:
             self.items = [x for x in self.items if x is not r]
         self.add(new)
         self._newest = new
-        return f"{say_length(at - now).capitalize()} left." if r.kind == "timer" else f"I'll wake you {say_when(at, now)}." if r.kind == "alarm" else f"Changed. I'll remind you {say_when(at, now)}: {new.what}."
+        return f"{say_length(at - now).capitalize()} left." if r.kind == "timer" else f"I'll wake you {say_when(at, now)}." if r.kind == "alarm" else f"Changed. I'll remind you {say_when(at, now)}: {new.spoken(new.what)}."
 
     def _cancel(self, text: str, now: datetime) -> str | None:
         m = re.fullmatch(r"(?:cancel|stop|delete|clear|remove|turn off|forget)(?P<all> all)?(?: of)?(?: the| my| that| those)?"
@@ -670,7 +676,7 @@ class Reminders:
             if r.kind == "timer":
                 return f"{say_length(r.at - now)} left"
             return getattr(r, "every", "") or say_when(r.at, now)
-        return "; ".join(f"{('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.what or r.kind)}, {timing(r)}" for r in found[:6])
+        return "; ".join(f"{('film alarm' if r.kind == 'alarm' and is_film(r.what) else r.spoken(r.what) if r.what else r.kind)}, {timing(r)}" for r in found[:6])
 
     # ---------- when they come due ----------
     def arrived(self, word: str) -> list[str]:
@@ -698,14 +704,14 @@ class Reminders:
         if r.kind not in ("timer", "alarm", "reminder"):
             return self.speak[r.kind](r) if r.kind in self.speak else ""
         self._rang = (r, self.now())
-        what = r.what.removeprefix("about ")
+        what = r.spoken(r.what.removeprefix("about "))
         late = self.now() - r.at > timedelta(minutes=2)  # it came due while Jarvis was closed
         if late:
-            missed = {"timer": f"your {r.what + ' ' if r.what else ''}timer ran out", "alarm": "your alarm was due"}.get(
+            missed = {"timer": f"your {r.spoken(r.what) + ' ' if r.what else ''}timer ran out", "alarm": "your alarm was due"}.get(
                 r.kind, f"I was to remind you: {what}")
             return f"While I was away, {self.user}, {missed}, {_was(r.at, self.now())}."
         if r.kind == "timer":
-            return f"Time's up, {self.user}. " + (f"Your {r.what} timer is done." if r.what else "Your timer is done.")
+            return f"Time's up, {self.user}. " + (f"Your {r.spoken(r.what)} timer is done." if r.what else "Your timer is done.")
         if r.kind == "alarm":
             return f"It's {r.at.strftime('%I:%M %p').lstrip('0')}, {self.user}. This is your alarm."
         return f"A reminder, {self.user}: {what}."

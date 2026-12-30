@@ -333,7 +333,7 @@ def test_windows_tells_where_each_word_is(monkeypatch):
 
     def reader(data, **env):
         seen.update(env)
-        return "100\t200\t200\t40\tWater\r\nsomething else\r\n"
+        return ["100\t200\t200\t40\tWater", "something else"]
     monkeypatch.setattr(screenshot_reader, "_windows", reader)
     assert screenshot_reader.where(b"x", 1000, 2000) == [("Water", 0.1, 0.1, 0.2, 0.02)] and "JARVIS_WHERE" in seen
 

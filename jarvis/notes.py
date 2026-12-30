@@ -27,6 +27,11 @@ SIGNATURE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:I[ \t]+)?(?:always[ \t]+)?sign
                        re.IGNORECASE | re.MULTILINE)
 
 
+# Lines from a portable file remain readable in notes.md and on the privacy page.
+# Never use them for the planner, a signature or addressing a message.
+FROM_BACKUP = "> [Backup] "
+
+
 class Notes:
     def __init__(self, path: Path, template: Path | None = None):
         self.path = path
@@ -48,7 +53,7 @@ class Notes:
         if mtime != self._mtime:
             self._mtime = mtime
             raw = self.path.read_text(encoding="utf-8", errors="replace")
-            text = clean(raw)
+            text = clean("\n".join(line for line in raw.splitlines() if not line.startswith(FROM_BACKUP)))
             body, self._keep = split_keep(text)
             self._text = body.strip()
             self._names = extract_names(body)

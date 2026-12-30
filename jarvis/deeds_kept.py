@@ -1531,6 +1531,7 @@ HOW = {
     "privacy": _privacy,
     "pc_change": lambda b, h: _changed(b).undo(h),
     "new_pc": _new_pc,
+    "self_backup": lambda b, h: b.self_backup.undo(),
     "walk": lambda b, h: b.walk.undo(h),
     "repair": _repair,
     "helpers": lambda b, h: b.helpers.show(h["was"]),
@@ -1567,7 +1568,7 @@ def flipped(how: dict) -> dict | None:
     do = how["do"]
     if do == "reminders":
         return {**how, "off": how["on"], "on": how["off"]}
-    if do in ("helpers", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "run_out", "bills", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
+    if do in ("helpers", "self_backup", "new_pc", "own_sound", "page_watch", "screen_watch", "shown", "designs", "gadgets", "gadget_apps", "character", "repeat", "one_job", "reaction", "later", "trip", "leave", "place", "orders", "spending", "trackers", "group_projects", "run_out", "bills", "ia", "ia_plan", "exam_season", "headsup", "welcome_back", "layout", "note", "calendar_change", "correction", "backups", "wifi_name") or do == "my_note" and "many" not in how:
         return {**how, "was": how["now"], "now": how["was"]}
     if do == "playlist_songs":
         return {**how, "was": how["now"], "now": how["was"]}

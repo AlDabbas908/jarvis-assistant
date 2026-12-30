@@ -47,10 +47,10 @@ class Form:
     why: str = ""                                     # why it can't be filled in: "damaged", "none" (no blanks), "scan"
 
 
-def _apart(job: dict) -> dict:
+def _apart(job: dict, module="jarvis.making.form") -> dict:
     quiet = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     try:
-        done = subprocess.run([sys.executable, "-m", "jarvis.making.form"], input=json.dumps(job).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        done = subprocess.run([sys.executable, "-m", module], input=json.dumps(job).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               cwd=Path(__file__).resolve().parent.parent.parent, timeout=SECONDS, **quiet).stdout
         return json.loads(done.splitlines()[-1])
     except (subprocess.TimeoutExpired, ValueError, IndexError):

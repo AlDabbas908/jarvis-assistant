@@ -43,14 +43,14 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from .request_words import after_preface
-from . import phone_places
+from . import phone_buttons, phone_places
 from .holo_table import angle
 from .hud import STATIC, TYPES, PageServer
 from .personality import normalize
 from . import phone_share
 from .phone_alerts import PhoneAlerts
 from .phone_button import FILE as SHORTCUT, SHOWN_FOR, PhoneButton, kind, supports
-from .phone_outbox import Answer, Outbox, page_reply, shown
+from .phone_outbox import Answer, Outbox, page_reply, shown, valid_id
 from .phone_car import FILE as CAR_SHORTCUT, NAME as CAR_NAME, Car
 from .phone_files import PhoneFiles
 from .phone_watch import FILE as WATCH_SHORTCUT, NAME as WATCH_NAME, Watch
@@ -69,7 +69,7 @@ LOOK_AGAIN = 300                 # seconds between looks at whether Tailscale st
 NEAR = 20.0                      # seconds an open page waits for news before it asks again
 TURN_WAIT = 120.0  # maximum age of a request still waiting to start
 AHEAD = 5.0                      # seconds of his voice the phone is given in advance
-PAGES = {"/lesson.js": "phone/lesson.js", "/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/outbox.js": "phone/outbox.js", "/mic.js": "phone/mic.js",
+PAGES = {"/buttons.js": "phone/buttons.js", "/lesson.js": "phone/lesson.js", "/": "phone/index.html", "/phone.css": "phone/phone.css", "/phone.js": "phone/phone.js", "/outbox.js": "phone/outbox.js", "/mic.js": "phone/mic.js",
          "/table.js": "phone/table.js", "/table.css": "phone/table.css", "/sketch.js": "phone/sketch.js", "/sketch.css": "phone/sketch.css", "/scan.js": "phone/scan.js", "/scan.css": "phone/scan.css", "/remote.js": "phone/remote.js", "/remote.css": "phone/remote.css", "/party.js": "phone/party.js", "/party.css": "phone/party.css", "/solid.js": "solid.js",
          "/icon.png": "phone/icon.png", "/sw.js": "phone/sw.js", "/markdown.js": "markdown.js", "/board.js": "board.js", "/needs.js": "needs.js", "/holo.js": "holo.js", "/track.js": "phone/track.js", "/vision.js": "phone/vision.js", "/vision.css": "phone/vision.css", "/friday.js": "friday.js", "/own.js": "own.js", "/saira.woff2": "saira.woff2"}
 GUARD = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; "
@@ -392,6 +392,7 @@ class Phone:
         self.watch = Watch(self)              # "Hey Siri, ask Jarvis", on an Apple Watch
         self.files = PhoneFiles(self)
         self.signing = None  # keeps the signature drawn on the page (sign_it.py), set by the brain
+        self.buttons = phone_buttons.Buttons(self)
         self.outbox = Outbox(self)
         self.pending = lambda: None
         self._load()
@@ -668,7 +669,7 @@ class Phone:
         # Never pass it along to a page following the display later.
         if card and card.get("private") and "about" in card and not (fresh and card.get("kind") == "scanned"):
             return None
-        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing", "went_wrong", "reusable_texts") or card.get("key") in (
+        if not card or card.get("local_photos") or card.get("kind") in ("phone", "reading", "spending", "rewind", "signing", "went_wrong", "reusable_texts", "black_out") or card.get("key") in (
                 "phone", "remote", "compare_documents", "recording_notes", "video-captions", "reference_check", "what_heard"):  # connecting one is for this screen, and so is its code
             return None
         if card.get("kind") == "board":
@@ -736,7 +737,7 @@ class Phone:
         elif now is not None and event == "state":
             now.put({"state": data.get("state", ""), **({"stop": True} if data.get("stop") else {})})  # stop: a tap would end it
 
-    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = "", shared: tuple[Path, bool] | None = None, signing_key: str | None = None, question=""):
+    def turn(self, text: str | None, sound: bytes | None, wanted: bool, allowed=lambda: True, ahead: float = AHEAD, photos: list[bytes] = (), driving: bool = False, page: bool = False, live: bool = False, table: str | None = None, sketch: bool = False, plays: bool = False, playing: tuple[str, float] | None = None, sent_s: float = 0.0, two: bool = False, wrist: bool = False, mark: str = "", shared: tuple[Path, bool] | None = None, signing_key: str | None = None, question="", button="", remove=""):
         """Deal with one request, giving what comes of it line by line. A blank line now and then finds out that the phone has gone.
         page: it was asked on his page, which can open the camera. live: with the camera open, and the photo is what it sees.
         table: how the page's table is (holo_table.py, begin). None from what can't be one. sketch: the photo was drawn on the page (sketch.py).
@@ -824,7 +825,11 @@ class Phone:
                         phone_share.as_link.set(shared[1])
                     if page:
                         page_reply.set((question, allowed))
+                        phone_buttons.pressed.set(button)
+                        phone_buttons.removing.set(remove)
                     self.answer(text, None if sound is None else np.frombuffer(sound, dtype="<i2").astype(np.float32) / 32768)
+                    if page and not (button or photos or remove or two) and allowed() and (suggest := self.buttons.suggest(text)):
+                        out.put({"suggest": suggest})
                     if plays and self.episodes and (its_own := self.episodes.go_on()):
                         out.put({"episode": its_own})
                     if self.photos and self.photos.marks and not live:
@@ -1131,6 +1136,9 @@ class Phone:
                             return self._json({"error": "Invalid piece."}, 400)
                     got = phone.lessons.phone(_print_of(self._key()), sent, body if sound else None)
                     return self._json(got, 409 if got.get("error") else 200)
+                if path == "/api/buttons":
+                    status, data = phone.buttons.edit(_print_of(self._key()), sent)
+                    return self._json(data, status)
                 if path == "/api/button":
                     it = phone.share if sent.get("share") else phone.places if sent.get("place") else phone.car if sent.get("car") else phone.watch if sent.get("watch") else phone.button
                     paste = it.new_key(_print_of(self._key())) if it.there() else None
@@ -1218,13 +1226,19 @@ class Phone:
                     return self._json({"error": "nothing to say"}, 400)
                 phone.in_use(self._key())
                 on = re.fullmatch(r"([0-9a-f]{12})@(\d{1,5}(?:\.\d{1,3})?)", self.headers.get("X-Episode", ""))
+                button, remove = request.get("button", ""), request.get("remove", "")
+                if ("button" in request or "remove" in request) and not (queued and resume and (
+                        valid_id(button) and not remove or valid_id(remove) and not button and text == "Take that button off")):
+                    return self._json({"error": "invalid phone button"}, 400)
                 question = legacy if not queued or sent.get("waiting") is False else ""  # what waited on the phone answers nothing
                 if resume:
                     question = request.get("question", "") if request.get("waiting") is False else ""
+                if button:  # a press is always a new request, never an answer: "Cancel padel" pressed twice is no yes to "Cancel padel?"
+                    question = ""
                 lines = phone.turn(text, body if sound else None, self.headers.get("X-Voice") != "off", self._known, photos=photos, page=True, live=len(photos) == 1 and sent.get("live") is True and phone.vision is not None,
                                    table=self.headers.get("X-Table"), sketch=sketch, sent_s=sent_s,
                                    signing_key=self.headers.get("X-Signing"), plays=True, playing=(on[1], float(on[2])) if on else None, two=self.headers.get("X-Two") == "on", mark=mark,
-                                   question=question)
+                                   question=question, button=button, remove=remove)
                 if queued or resume:
                     item = dict(request, text="Media") if upload else request
                     if reply := phone.outbox.accept(mark, item, MOST_TEXT, resume=resume, media=upload):
@@ -1235,6 +1249,11 @@ class Phone:
                     if resume:
                         # Drain the producer independently, even if the first response byte is lost.
                         answer = phone.outbox.answers[mark, token]
+                        if button and (reason := phone.buttons.press(mark, button, text)):
+                            # Keep a receipt for the second tap too, even if it arrives much later on retry.
+                            answer.append({"said": {"n": 0, "who": "tip", "text": reason}})
+                            answer.record([b'{"done": true}'])
+                            return self._replay(answer, token, after)
                         threading.Thread(target=answer.record, args=(lines,), name="phone answer", daemon=True).start()
                         return self._replay(answer, token, after)
                 # Start an accepted turn even if writing the very first byte back fails.
@@ -1332,7 +1351,7 @@ class Phone:
             said = [line for line in self.said if line["n"] > after or after > self._n]
         return {"presenting": bool(self.live_show and self.live_show.on),
                 "lesson": self.lessons.phone_state(mark) if self.lessons else {}, "name": self.name, "said": said, "n": self._n, "now": self.clock(), "busy": self._turn.locked(), "hears": self.can_hear, "between": self.between(), "photos": self.photos is not None, "sketches": self.sketches is not None, "sees": self.vision is not None, "scans": self.scan is not None, "remote": self.remote is not None, "voice": bool(self.speaker and self.speaker.can),
-                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark), "signs": self.signing and ("kept" if self.signing.have() else "none")}
+                "character": getattr(self.bus, "character", "jarvis"), "own": getattr(self.bus, "own", None), "alerts": self.alerts.offered(mark), "files": self.files.cards(mark), "signs": self.signing and ("kept" if self.signing.have() else "none"), "buttons": self.buttons.state(mark)}
 
     def busy_with_one(self) -> bool:
         """Whether the place in an episode is not the page's to say: it is just being asked about."""
@@ -1376,6 +1395,7 @@ def make_phone(cfg, tailscale: Tailscale | None = None) -> Phone | None:
     workspace = cfg.path(cfg.codex.get("workspace", "./workspace"))
     phone = Phone(workspace / ".jarvis_phone.json", cfg.raw.get("user_name", "sir"),
                   cfg.raw.get("assistant_name", "Jarvis"), tailscale, places_path=phone_places.local_record(workspace))
+    phone.buttons.enabled = bool(p.get("buttons", True))
     phone.outbox.minutes = max(5, min(60, int(p.get("answer_minutes", 30))))
     phone.share.limit = max(0, int(p.get("share_mb", phone_share.DEFAULT_MB))) * 1_000_000
     phone.places.enabled = bool(p.get("places", True))

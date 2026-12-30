@@ -237,7 +237,8 @@ class MailAlerts:
                      and (not account or m["address"] == ready[0]["address"])]
             self._waiting = [m for m in self._waiting if m not in mails]
             self.told = [*self.told, *(m["id"] for m in mails)][-KEEP_TOLD:]
-            self._last = (sender, self.clock())
+            mail = getattr(self.outlook, "apple_mail", None)
+            self._last = (mail.announced(mails[-1]) if mail and mails[-1].get("source") == "Mail" else sender, self.clock())
             self._save()
         return mails
 
@@ -246,6 +247,8 @@ class MailAlerts:
         text = f"{mails[0]['sender']} has " + ("emailed you" if len(mails) == 1 else f"sent you {len(mails)} emails")
         if about[-1]:
             text += f"{', about' if len(mails) == 1 else ', the last about'} {unkept(about[-1])}"
+        if mails[0].get("source") == "Mail":
+            text = "In Mail, " + unkept(text)
         if self.taught < TEACH:
             self.taught += 1
             text += ". To hear it, say read it"
@@ -282,7 +285,8 @@ class MailAlerts:
             try:
                 mails = self.due() if self.say else []
                 if mails:
-                    self.say(self.words(mails), "new Gmail" if mails[0].get("gmail") else f"{mails[0]['sender']} emailed the user")
+                    why = "New email in Mail" if mails[0].get("source") == "Mail" else "new Gmail" if mails[0].get("gmail") else f"{mails[0]['sender']} emailed the user"
+                    self.say(self.words(mails), why)
             except Exception as e:
                 print(f"[email heads-ups] {e.__class__.__name__}")
 

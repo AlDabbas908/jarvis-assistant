@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .actions.pc import ActionError
+from .conversation import unkept
 from .actions.runner import confirm_reply
 from .mac import IS_MAC
 from .memory import _ASKING, _TELLING, _about
@@ -101,6 +102,10 @@ _ADD_TO = re.compile(rf"add (?:to|onto) {_WHICH}(?:{_SAYING}|\s+)(?P<body>.+)|ad
 class Note:
     at: str     # "2026-12-23 04:51:07", and what tells it from the others
     text: str
+    restored: bool = False
+
+    def spoken(self, words):
+        return unkept(words) if self.restored else words
 
     @property
     def when(self) -> datetime | None:
@@ -120,7 +125,8 @@ def read_file(raw: str) -> tuple[str, list[Note]]:
             while at in seen:  # the same time twice, put there by hand
                 at, n = f"{m[1]}#{n}", n + 1
             seen.add(at)
-            notes.append(Note(at, m[2]))
+            restored = m[2] == "[from backup]"
+            notes.append(Note(at, "" if restored else m[2], restored))
         elif notes:
             notes[-1].text += "\n" + line
         else:
@@ -131,7 +137,7 @@ def read_file(raw: str) -> tuple[str, list[Note]]:
 
 
 def as_file(top: str, notes: list[Note]) -> str:
-    return "\n\n".join([top or INTRO, *(f"[{n.at.partition('#')[0]}]\n{n.text}" for n in notes)]) + "\n"
+    return "\n\n".join([top or INTRO, *(f"[{n.at.partition('#')[0]}]{' [from backup]' if n.restored else ''}\n{n.text}" for n in notes)]) + "\n"
 
 
 def tidy(said: str) -> str:
@@ -202,7 +208,7 @@ class MyNotes:
         """For deeds.py, which tells from it what a request changed."""
         return {n.at: n.text for n in self.load()[1]}
 
-    def put(self, at: str, text: str | None):
+    def put(self, at: str, text: str | None, *, restored=False):
         """Make one note say this, bring it back, or take it out."""
         with self._lock:
             top, notes = self.load()
@@ -211,8 +217,9 @@ class MyNotes:
                 notes = [n for n in notes if n is not found]
             elif found:
                 found.text = text
+                found.restored |= restored
             else:
-                new = Note(at, text)
+                new = Note(at, text, restored)
                 i = next((i for i, n in enumerate(notes) if n.when and new.when and n.when > new.when), len(notes))
                 notes.insert(i, new)
             self._write(top, notes)
@@ -511,13 +518,13 @@ class MyNotes:
         now, self._rest = found[:SPOKEN], found[SPOKEN:]
         self.card = self._listed(found, "Your notes")
         self._about(now[0])
-        said = " ".join(f"{self._when(n)}: {_end(_short(n.text, 40))}" for n in now)
+        said = " ".join(f"{self._when(n)}: {n.spoken(_end(_short(n.text, 40)))}" for n in now)
         n = len(self._rest)
         return f"{first}{said}" + (f" There {'is' if n == 1 else 'are'} {n} more. Say what else to hear {'it' if n == 1 else 'them'}." if n else "")
 
     def _read(self, note: Note) -> str:
         self._about(note)
-        return f"{self._when(note)}: {_end(' '.join(note.text.split()))}"
+        return f"{self._when(note)}: {note.spoken(_end(' '.join(note.text.split())))}"
 
     def _did_i(self, what: str, when: str) -> str:
         found = self._find(what) if what else self.notes()

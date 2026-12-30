@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 
 from .. import known_as
+from ..conversation import shown, unkept
 from ..mac import IS_MAC
 from ..quick_ask import label
 
@@ -98,17 +99,21 @@ class Bar:
         reminders = getattr(self.hud.brain, "reminders", None)
         for r in reminders.coming() if reminders else ():
             coming.append((datetime.fromisoformat(r.due), r.what or r.kind))
-        self._next = next((f"{at:%H:%M}  {line(title)}" for at, title in sorted(coming, key=lambda pair: pair[0])
-                           if at.date() == now.date() and at.timestamp() >= now.timestamp()), "Nothing else today")
+        self._next = next((f"{at:%H:%M}  {unkept(line(title))}" for at, title in sorted(coming, key=lambda pair: pair[0])
+                           if at.date() == now.date() and at.timestamp() >= now.timestamp()), "")
         self._needs = len(self.hud.needs()["items"])
         self._today = time.monotonic() + 15
 
     def scene(self):
         h, bus = self.hud, self.hud.bus
-        on = (h.cfg.raw.get("hud") or {}).get("top_bar", True)
+        settings = h.cfg.raw.get("hud") or {}
+        on = settings.get("top_bar", True)
+        wall = h.wallpaper
         bare = {"on": bool(on), "returning": self.restarting, "ring": "idle", "state": "Restarting" if self.restarting else "Offline"}
         if bus.state == "offline":
             return bare
+        if wall.mac and wall.on:
+            bare["wallpaper"] = {}  # still wanted, but no windows while locked, sharing or in a game
         why = self.blocked()
         if why:
             return {**bare, "state": why}
@@ -116,8 +121,27 @@ class Bar:
             bare.update(h.banners.scene())
         if h.quick.available:
             bare["quick"] = h.quick.scene()
-        if not on:
-            return bare
+        label = False
+        if "wallpaper" in bare and bus.state != "booting":
+            from ..mac.wallpaper import scene
+
+            bare["wallpaper"] = scene(h)
+            label = bool(bare["wallpaper"]["visible"]) and wall.show_next and settings.get("wallpaper_private") is True
+        before = self._today
+        if on or label:
+            self.today()
+        if on:
+            bare.update(self.menu())
+        # The calendar can take time. A curtain that went up meanwhile wins.
+        if why := self.blocked(check_screen=before != self._today):
+            return {"on": bool(on), "state": why, "ring": "idle", **({"wallpaper": {}} if "wallpaper" in bare else {})}
+        remote = getattr(h.brain, "remote", None)
+        if label and self._next and not (remote and remote.at_it()):
+            bare["wallpaper"]["next"] = shown(self._next)
+        return known_as.shown(bare)
+
+    def menu(self):
+        h, bus = self.hud, self.hud.bus
         task, state = h.stage.task or {}, bus.state
         busy = state in ("routing", "thinking", "transcribing") or task.get("state") == "working"
         listening = state == "listening" or bus.mic.get("why") == "quick"
@@ -129,16 +153,11 @@ class Bar:
         word = {"voice": "Speaking", "listen": "Listening", "work": "Working" + (" on: " + line(title) if title else ""),
                 "idle": "Waiting for your answer" if asks else "Starting" if state == "booting" else "Microphone muted" if mic else
                 "Listening for his name" if bus.mic.get("mode") == "wake" or state == "standby" else "Ready"}[ring]
-        before = self._today
-        self.today()
         recent = [e for e in reversed(bus.log) if e["event"] == "reply" and e.get("text")][:3]
-        # The calendar can take time. A curtain that went up meanwhile wins.
-        if why := self.blocked(check_screen=before != self._today):
-            return {"on": bool(on), "state": why, "ring": "idle"}
-        return known_as.shown({**bare, "state": word, "ring": ring, "ask": asks, "mic": mic, "voice": bus.muted["voice"],
-                               "still": h.easy.now()["movement"] == "less", "next": self._next, "needs": self._needs,
-                               "answers": [line(e["text"]) for e in recent], "numbers": [e.get("reply_number", 0) for e in recent],
-                               "talk": h.can_call and not mic, "can": dict(h.can_mute), "menu": True})
+        return {"state": word, "ring": ring, "ask": asks, "mic": mic, "voice": bus.muted["voice"],
+                "still": h.easy.now()["movement"] == "less", "next": shown(self._next) or "Nothing else today", "needs": self._needs,
+                "answers": [line(e["text"]) for e in recent], "numbers": [e.get("reply_number", 0) for e in recent],
+                "talk": h.can_call and not mic, "can": dict(h.can_mute), "menu": True}
 
     def stream(self, out):
         bus = self.hud.bus

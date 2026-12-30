@@ -74,7 +74,7 @@ def _document(brain, name, picked):
     generic = not name or _THIS.fullmatch(name)
     if generic and "selected" not in name.lower():
         try:
-            return word.Window(brain.word_edit.front)
+            return word.Window(lambda: word_edit.com(brain))
         except ModuleNotFoundError:
             pass  # no Word control on this platform
         except ActionError as e:

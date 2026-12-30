@@ -71,6 +71,16 @@ on run argv
                             set ttl to t's title() as text
                             set addr to t's |URL|() as text
                             my checkError(browserProcess)
+                            if item 2 of argv is "focus" then
+                                set exactURL to current application's NSString's stringWithString:addr
+                                if not (exactURL's isEqualToString:(item 6 of argv)) then return "[]"
+                                if (w's mode() as text) is not "normal" or ((ts's objectAtIndex:(i - 1))'s |id|() as integer) is not tid then return "[]"
+                                w's setActiveTabIndex:i
+                                w's setIndex:1
+                                browserProcess's activate()
+                                my checkError(browserProcess)
+                                return "[true]"
+                            end if
                             if item 2 of argv is "close" then
                                 considering case
                                     if addr is not item 6 of argv or ttl is not item 7 of argv then return "[]"
@@ -214,6 +224,11 @@ class MacTabs:
         if (pid, tab.browser) in self._apps():
             rows = self._read(pid, tab.browser, str(tab.window), str(tid), str(tab.slot), checked=checked)
             return next((t for t in rows if (t.window, t.slot, t.identity) == (tab.window, tab.slot, tab.identity)), None)
+
+    def focus(self, tab, url):
+        pid, tid = tab.identity.split(".")
+        return tab.url == url and (int(pid), tab.browser) in self._apps() and self.run(
+            int(pid), "focus", str(tab.window), tid, str(tab.slot), url) == [True]
 
     def close(self, tab):
         pid, tid = tab.identity.split(".")

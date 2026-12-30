@@ -421,7 +421,7 @@ class Window:
                     if not doc.TrackRevisions:
                         raise ActionError(_RICH)
                     part = word_edit.Part(r.Start, r.End, item.words, 0)
-                    word_edit._apply(doc, word_edit.Edit("rewrite", "passage"), part, None, change.text)
+                    word_edit.put(doc, part, change.text)
                     # In a view showing deletions, the deleted text can still be present in Range.Text.
                     if doc.Revisions.Count <= revisions or doc.Content.Text not in (
                             before + change.text + after, before + item.words + change.text + after,

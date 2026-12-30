@@ -507,9 +507,11 @@ class Backups:
                 return
             wait, report = EVERY, self._report
             self._report = False
-            if not self.enabled:
-                continue
             try:
+                if getattr(self.brain, "self_backup", None):
+                    self.brain.self_backup.offer()
+                if not self.enabled:
+                    continue
                 if fs.saving_power():
                     wait = 6 * EVERY
                 out = self.run(asked=report)

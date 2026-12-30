@@ -657,6 +657,7 @@ addEventListener("keydown", (e) => {  // Esc stops him; anything else starts typ
 
 /* ---------------- start ---------------- */
 function start() {
+  if (WALL && Wall.mac) return;  // Jarvis.app gives this page a small picture only. No HUD events, log, lists or polling.
   tick(); renderStage(); renderMic(); requestAnimationFrame(draw);
   const often = (what, ms) => setInterval(() => { if (!WALL || !Wall.unseen) what(); }, ms);  // nothing at all for a wallpaper nobody can see
   often(tick, 1000); often(renderMic, 250);

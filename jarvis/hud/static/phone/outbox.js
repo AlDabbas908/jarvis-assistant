@@ -55,10 +55,10 @@ const outbox = {
       box.append(card);
     }
   },
-  keep(text, question = "") {
+  keep(text, question = "", choice = {}) {
     if (!this.prefix) return false;
     const id = hex(crypto.getRandomValues(new Uint8Array(16)));
-    const row = { id, made: Date.now(), text };
+    const row = { id, made: Date.now(), text, ...choice };
     try {
       localStorage.setItem(this.prefix + row.id, JSON.stringify(row));
     } catch { return false; }

@@ -81,7 +81,7 @@ class Printer:
         return self.jobs.get(receipt)
 
 
-def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, only="claude", mac_rewind=None, windows_box=False):
+def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *, mac_wallpaper=False, only="claude", mac_rewind=None, windows_box=False):
     """(brain, what was done). A model call fails the test."""
     def no_model(*a, **k):
         raise AssertionError("no model is needed")
@@ -90,6 +90,11 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     monkeypatch.setattr(Desktop, "windows", lambda self: [])  # what is open on the computer of whoever runs this is nobody's business
     monkeypatch.setattr(Desktop, "front", lambda self: 0)
     brain, _ = live_tasks.make(folder, only, ask=no_model)
+    if mac_wallpaper:
+        from jarvis.hud.wallpaper import Wallpaper
+
+        app = types.SimpleNamespace(app=lambda: Path("Jarvis.app"), by_app=True)
+        brain.stage.wallpaper = Wallpaper(EventBus(), folder / "wallpaper", mac=app)
     brain.settings.quick_open = lambda pin: True
     brain.settings.windows_box = windows_box
     brain.settings.mac_menu = not windows_box  # stand in for either host without opening a window
@@ -143,6 +148,8 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
 
     brain.wrong_keyboard = Keyboard(brain, Desk())
     monkeypatch.setattr("jarvis.online.verified", lambda: True)
+    hands.outlook.apple = types.SimpleNamespace(configured=True)  # enable Mail's phrases alongside every other feature
+    brain.self_backup.screen = lambda *args: None  # cancel the local file picker, never open a real window
     (folder / "ia").mkdir()
     test_ia.put(folder / "ia" / "pc", "Mhd - Econ IA V2.docx", 1)
     test_ia.put(folder / "ia" / "pc", "Mhd - Physics IA draft.docx", 3, text="The biggest weakness of the method was the ruler, read to 1 mm.")
@@ -374,8 +381,12 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     brain.share(Shared(folder / "shared.json", folder / "shared-memory", syncthing=Net().at("pc")), brain.headsup)
     from jarvis.other_computer import OtherComputer
 
+    from test_tab_cleaner import Browser, tab
+
+    brain.tab_cleaner.browser = Browser([tab(1, "Study", "study", front=True)])
     brain.use_other(OtherComputer(brain.shared))
     brain.apple_apps.mac = False  # the PC side, even on a Mac. No real Shortcuts, Notes, Finder or AirDrop.
+    brain.move_to_other.eyes.office = types.SimpleNamespace(open_now=list)
     import test_friend_talk
 
     brain.friend_talk = test_friend_talk.with_friends(hands, folder / "friends", "Mum", "Dad", now=TUESDAY)
@@ -524,6 +535,8 @@ def everything(folder: Path, monkeypatch, facts=("I play padel on Sundays",), *,
     brain.print_jobs.queue = Printer()
     brain.print_jobs.front = brain.file_jobs.in_front.look
     brain.print_jobs.read = lambda: None
+    from jarvis import screenshot_reader
+    monkeypatch.setattr(screenshot_reader, "locate", lambda *_: [])  # no local OCR or PowerShell, even with one file selected
     brain.on_watch = hands.on_watch = test_on_watch.Watch(folder)
     import test_file_moves
 
@@ -579,6 +592,25 @@ def after_a_sum(brain):
     assert brain.instant("What's 18 plus 24?").details["local"] == "instant_answer"
 
 
+# Phrases close to a preview still belong to their usual features with everything on.
+SHOW_FIRST = (
+    ("Show me first, open Word then open Edge", "show_first"),
+    ("Do 2 before 1", "show_first"),
+    ("Skip step 2", "show_first"),
+    ("What can you do?", "guide"),
+    ("Go", "show_first: There’s no plan"),
+    ("Show me how to turn on dark mode", "-> show_how"),
+    ("What would you do if you were me?", "->"),
+    ("Undo that", "deeds"),
+)
+
+
+def excel_in_front(brain, adapter):
+    """Exercise the real routing and confirmations, including a Mac using a fake osascript."""
+    brain.spreadsheet.excel = adapter
+    return brain.spreadsheet
+
+
 def owner(brain, text: str) -> str:
     """Who took it: a feature on this PC, or the route it goes to and why."""
     command = brain.command(text)
@@ -586,7 +618,8 @@ def owner(brain, text: str) -> str:
         return f"command: {command}"
     reply = brain.instant(text)
     if reply:
-        brain.memory.after({"text": text, "reply": reply.text, "local": reply.details.get("local")})  # as main does
+        from jarvis.black_out_words import for_log
+        brain.memory.after({"text": for_log(text), "reply": reply.text, "local": reply.details.get("local")})  # as main does
         steps = [s.get("tool", "") for s in reply.details.get("steps", [])]
         return f"{reply.details.get('local')}{' ' + '+'.join(steps) if steps else ''}: {reply.text}"
     d = brain.local_route(text)
@@ -888,3 +921,12 @@ def library_requests(brain):
         assert got.startswith(expected), (words, got)
         if brain.actions.awaiting():
             owner(brain, "no")
+
+
+
+def with_phone_buttons(brain, one=False):
+    """A paired page with no public listener or real phone."""
+    phone = brain.phone
+    phone.let_in(phone.new_code(), "iPhone")
+    if one:
+        brain.instant("Put 'lock my PC' on my phone")

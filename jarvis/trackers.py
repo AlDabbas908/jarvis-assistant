@@ -17,6 +17,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from .conversation import unkept_lists
 from . import corrections
 from .ia_plan import spread
 from .trips import _DAY, _day
@@ -194,12 +195,16 @@ class Trackers:
                 try:
                     if "|" not in key:
                         self.kept[key] = {"name": str(v["name"])[:LONGEST]}
+                        if v.get("restored") is True:
+                            self.kept[key]["restored"] = True
                         continue
                     due, done = str(v.get("due") or ""), str(v.get("done") or "")
                     for d in filter(None, (due, done)):
                         date.fromisoformat(d)
                     steps = [{"do": str(s["do"])[:LONGEST], "done": bool(s["done"])} for s in v.get("steps") or []][:MOST_STEPS]
                     self.kept[key] = {"list": str(v["list"])[:LONGEST], "name": str(v["name"])[:LONGEST], "due": due, "done": done, "status": str(v.get("status") or "")[:LONGEST], "steps": steps}
+                    if v.get("restored") is True:
+                        self.kept[key]["restored"] = True
                 except (KeyError, TypeError, ValueError):
                     continue
             if save:
@@ -263,6 +268,7 @@ class Trackers:
         return ""
 
     # ---------- what is said ----------
+    @unkept_lists("kept")
     def handle(self, text: str) -> str | None:
         """What to say if `text` is about something he tracks, or asks him to track something, else None."""
         self.card = None
@@ -332,6 +338,7 @@ class Trackers:
                 return self._show(key)
         return None
 
+    @unkept_lists("kept")
     def act(self, what: str, which: str = "", text: str = "", when: str = "") -> str:
         """The planner's `track` step. Raises ValueError for one that makes no sense."""
         self.card, what = None, what.strip().lower()
@@ -362,7 +369,7 @@ class Trackers:
     def about(self) -> str:
         """For the planner: what there is."""
         with self._lock:
-            return "; ".join(f"{self.kept[k]['name']}: {', '.join(self.kept[i]['name'] for i in self.things(k)[:12]) or 'empty'}" for k in self.lists()[:8]) or "nothing yet"
+            return "; ".join(f"{self.kept[k]['name']}: {', '.join(self.kept[i]['name'] for i in self.things(k)[:12] if not self.kept[i].get('restored')) or 'empty'}" for k in self.lists()[:8] if not self.kept[k].get("restored")) or "nothing yet"
 
     def _unknown(self, which: str) -> str:
         have = [self.kept[k]["name"] for k in self.lists()]

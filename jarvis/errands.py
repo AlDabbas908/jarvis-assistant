@@ -1156,6 +1156,7 @@ Reply with JSON only."""
                 item.pop("asked", None)
                 item["state"] = "sent" if went else "left"
                 self.wrote(job, f"{'Sent' if went else 'To be changed' if went is None else 'Not sent'}: the {'email' if item['whom']['kind'] == 'email' else 'WhatsApp'} to {item['whom']['name']}")
+                if job.get("reviewed"): job_hands.reviewed_job.settled(self, job, item, went)
                 self._next_at = time.monotonic()
                 self._save()
             try:
@@ -1346,6 +1347,8 @@ Reply with JSON only."""
             raise ActionError("There is no email or calendar set up on this computer.")
         if what not in self._tools(job).get("look", ("", {"properties": {"what": {"enum": []}}}))[1]["properties"]["what"]["enum"]:
             raise ActionError("That wasn't settled on for this job.")
+        if what.startswith("email_") and getattr(ol, "apple", None):
+            raise ActionError("Ask me directly about Mail. Its contents stay out of the job planner.")
         if what == "email_unread":
             said = ol.unread(10)
         elif what == "email_search":
@@ -1726,6 +1729,7 @@ What they asked for, word for word (a word may be misheard):
         for s in job["sent"]:
             if not s["got"]:
                 s["got"] = "unknown"
+        if job.get("reviewed"): return job_hands.reviewed_job.work(self, job)
         with Door(self._tools(job), lambda name, given: self._use(job, name, given)) as door:
             self._see_through(job, door)
 

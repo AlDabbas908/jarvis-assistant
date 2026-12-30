@@ -1,12 +1,11 @@
 """Excel through the running instance only. No COM objects live past the call or cross threads."""
 from __future__ import annotations
 
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 
 from .actions.pc import ActionError
-from .excel_table import CHANGED, LIMIT, SIMPLE, Table, summary
+from .excel_table import CHANGED, LIMIT, SIMPLE, Table, changed_rows, check_move, literal, summary, transaction
 
 OPEN = "Put the table in front of you in the Windows desktop version of Excel and select a cell in it."
 
@@ -27,7 +26,7 @@ def _matrix(area, field="Value2"):
 
 def _write(area, rows):
     # Even a literal '=...' or '+...' from an imported file stays text when put back.
-    area.Value2 = tuple(tuple("'" + v if isinstance(v, str) else v for v in row) for row in rows)
+    area.Value2 = literal(rows)
 
 
 def _region(sheet, active):
@@ -84,6 +83,8 @@ class Copy:
             t.verify("original" if original else self.op, _matrix(area), _matrix(area, "Formula"))
 
     def state(self, sheet, area):
+        if self.op == "bold":
+            return area.Font.Bold
         if self.op == "chart":
             return tuple((ch.Name, ch.Index) for ch in sheet.ChartObjects())
         if self.op == "filter":
@@ -98,19 +99,15 @@ class Copy:
         area = self.area(sheet)
         if area.MergeCells is not False or (sheet.ListObjects.Count and not self.table.structured) or sheet.PivotTables().Count:
             raise ActionError(SIMPLE + " Select just one table without a pivot table.")
-        if self.op in ("sort", "duplicates", "dates"):
-            if getattr(sheet, "FilterMode", False) or (getattr(sheet, "AutoFilterMode", False) and not self.table.structured):
-                raise ActionError("Clear the existing filter and show all rows first.")
-            if area.HasFormula is not False or area.Hyperlinks.Count or area.EntireRow.Hidden is not False:
-                raise ActionError("I can only move visible plain values, without formulas or links.")
-        if self.op in ("sort", "duplicates") and any(getattr(getattr(sheet, k, None), "Count", 0) for k in ("Comments", "CommentsThreaded")):
-            raise ActionError("There are comments on that sheet, and they'd end up beside the wrong rows. I left it alone.")
-        if self.op in ("sort", "duplicates") and (any(getattr(getattr(area, part, None), "Color", 0) is None for part in ("Interior", "Font"))
-                or getattr(getattr(area, "Interior", None), "ColorIndex", -4142) != -4142
-                or getattr(getattr(area, "Font", None), "ColorIndex", -4105) != -4105):
-            raise ActionError("Some of those rows are coloured by hand, and the colours wouldn't move with them. I left it alone.")
-        if self.op == "filter" and (sheet.AutoFilterMode or area.EntireRow.Hidden is not False):
-            raise ActionError("Clear the existing filter and show all rows first.")
+        if self.op == "bold" and area.Font.Bold is None:
+            raise ActionError("The headings have mixed bold styles. I left them alone.")
+        if self.op in ("sort", "duplicates", "dates", "filter"):
+            colours = (any(getattr(getattr(area, part, None), "Color", 0) is None for part in ("Interior", "Font"))
+                       or getattr(getattr(area, "Interior", None), "ColorIndex", -4142) != -4142
+                       or getattr(getattr(area, "Font", None), "ColorIndex", -4105) != -4105)
+            check_move(self.op, filtered=getattr(sheet, "FilterMode", False) or (getattr(sheet, "AutoFilterMode", False) and not self.table.structured),
+                       hidden=area.EntireRow.Hidden is not False, formulas=area.HasFormula is not False, links=area.Hyperlinks.Count,
+                       comments=any(getattr(getattr(sheet, k, None), "Count", 0) for k in ("Comments", "CommentsThreaded")), colours=colours)
         if self.op in ("column", "total") and (area.HasFormula is not False or any(v is not None for row in _matrix(area) for v in row)):
             raise ActionError("There's something where that would go. I won't write over it.")
         if self.op in ("format", "dates") and area.NumberFormat is None:
@@ -121,7 +118,9 @@ class Copy:
     def apply(self, sheet):
         area = self.area(sheet)
         p = self.plan
-        if self.op == "chart":
+        if self.op == "bold":
+            area.Font.Bold = True
+        elif self.op == "chart":
             chart = sheet.ChartObjects().Add(area.Left + area.Width + 15, area.Top, 420, 260)
             self.chart = chart.Name
             chart.Chart.ChartType = p[0]
@@ -137,11 +136,9 @@ class Copy:
             data = _range(sheet, self.table.first, self.table.left + p[0], len(self.table.data), 1)
             data.FormulaR1C1 = p[1]
         else:
-            rows = p[1]
+            rows = changed_rows(self.op, p)
             if self.op == "dates":
                 area.NumberFormat = "yyyy-mm-dd"
-            if self.op == "duplicates":
-                rows += ((None,) * len(rows[0]),) * p[0]
             _write(area, rows)
             if _matrix(area) != rows:
                 raise ActionError("Excel converted some of the values unexpectedly.")
@@ -149,7 +146,9 @@ class Copy:
 
     def restore(self, sheet):
         area = self.area(sheet)
-        if self.op == "chart":
+        if self.op == "bold":
+            area.Font.Bold = self.before
+        elif self.op == "chart":
             if self.chart:
                 sheet.ChartObjects(self.chart).Delete()
         elif self.op == "filter":
@@ -364,34 +363,7 @@ class Excel:
             return self._apply(book, [PictureCopy(data, "picture", tuple(formats))])
 
     def _apply(self, book, copies):
-        for c in copies:
-            c.check(book.Worksheets(c.table.sheet))
-        started = []
-        try:
-            for c in copies:
-                started.append(c)
-                c.apply(book.Worksheets(c.table.sheet))
-            for c in copies:
-                c.verify(book.Worksheets(c.table.sheet))
-        except Exception as e:
-            incomplete = False
-            for c in reversed(started):
-                try:
-                    c.restore(book.Worksheets(c.table.sheet))
-                except Exception:
-                    incomplete = True
-            for c in started:
-                try:
-                    c.verify(book.Worksheets(c.table.sheet), original=True)
-                except Exception:
-                    incomplete = True
-            if incomplete:
-                raise ActionError("Excel couldn't restore every sheet. Check the workbook before saving.") from e
-            why = str(e) if isinstance(e, ActionError) else "Excel couldn't do that."
-            raise ActionError(why + " I put the table back.") from e
-        ticket = uuid.uuid4().hex
-        self.copies[ticket] = copies
-        return ticket
+        return transaction(self.copies, copies, book.Worksheets)
 
     def undo(self, ticket):
         copies = self.copies[ticket]

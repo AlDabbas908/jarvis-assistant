@@ -15,7 +15,7 @@ from . import known_as, style
 from .actions.yes_no import confirm_reply
 from .codex_backend import CodexError
 from .config import Route
-from .own_character import ASKED_FOR, EFFECTS, FASTEST, HIGHEST, LOOKS, LOWEST, MANNER, OWN, SLOWEST, TRAIT, VOICES, Own, address_of, shape_of, tidy
+from .own_character import ASKED_FOR, EFFECTS, FASTEST, HIGHEST, LOOKS, LOWEST, MANNER, OWN, SLOWEST, TRAIT, VOICES, Own, active_design, address_of, shape_of, tidy
 from .personality import normalize
 
 ROUTE = "character"
@@ -368,7 +368,7 @@ class Maker:
         return said()
 
     def _tell(self) -> str:
-        d = self.own.design
+        d = active_design(self.own.design)
         voice = f"{VOICES[d['voice']]}'s voice" + (f", through {EFFECTS[d['effect']]}" if d["effect"] in ("radio", "hall") else ", made robotic" if d["effect"] == "robot" else "")
         colour = next((n for n, c in ((style.colour_name(d["colour"]), d["colour"]),) if n != "that colour"), "")
         return f"{d['name']} is the character you made, {self.user}: {d['trait'].rstrip('.') or 'one of a kind'}. {LOOKS[d['look']].capitalize()}{f' in {colour}' if colour else ''}, with {voice}. Say “hey {d['name']}” to have them here."
@@ -446,7 +446,7 @@ class Maker:
         if request is None:
             raise CodexError("nothing to make", "unusable")
         request = re.sub(r"\s+", " ", request.replace("«", '"').replace("»", '"'))[:1500]
-        old = self.own.design
+        old = active_design(self.own.design)
         given = "" if changing else self._name_in(request)
         more = f"Its name is {given}." if given else "" if changing else "If they give no name, find it a short one of two syllables or more that is easy to call out and isn't an everyday word."
         if not given and self.people():

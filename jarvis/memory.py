@@ -162,12 +162,16 @@ def to_you(text: str) -> str:
     return t[:1].upper() + t[1:]
 
 
+def fact_key(text: str) -> str:
+    return hashlib.sha1(normalize(text).encode()).hexdigest()[:16]
+
+
 @dataclass
 class Fact:
     text: str        # as the user would say it
     at: float        # when it was learned
     until: str = ""  # the last day it's true, if that's known (YYYY-MM-DD)
-    item: int = 0    # the request it came from
+    item: int = 0    # the request it came from. -1: from a backup, for local recall only
 
 
 def learn_prompt(waiting: list[dict], facts: list[Fact], noted: list[str], today: date) -> str:
@@ -315,7 +319,7 @@ class Memory:
         """Have a model pick the lasting facts out of what was said. Returns how many changed."""
         with self._lock:
             self._expire()
-            batch, known = list(self.waiting), list(self.facts)
+            batch, known = list(self.waiting), [f for f in self.facts if f.item != -1]
             if not batch or not self.ask:
                 return 0
             today = self._today().isoformat()
@@ -409,7 +413,7 @@ class Memory:
         """For a prompt: what is known about the user, the parts nearest this request first if there's too much."""
         with self._lock:
             self._expire()
-            facts = list(reversed(self.facts))  # newest first
+            facts = [f for f in reversed(self.facts) if f.item != -1]  # newest first
         lines = []
         if facts:
             if sum(len(f.text) + 3 for f in facts) > MAX_PROMPT:
@@ -498,9 +502,12 @@ class Memory:
 
     def _tell(self) -> str:
         self._expire()
+        from .conversation import unkept
+
         mine = [f.text for f in reversed(self.facts)]
         noted = [n for n in (self.notes.facts() if self.notes else []) if not any(_same(n, f) for f in mine)]
-        known = [to_you(f).rstrip(".") + "." for f in [*mine, *noted]]
+        imported = {f.text for f in self.facts if f.item == -1}
+        known = [unkept(to_you(f).rstrip(".") + ".") if f in imported else to_you(f).rstrip(".") + "." for f in [*mine, *noted]]
         people = len(self.notes.names()) if self.notes else 0
         also = f"your notes on {people} people and places" if people > 1 else ""
         if not known:
@@ -518,7 +525,7 @@ class Memory:
     # ---------- on two computers (shared.py) ----------
     def shareable(self) -> dict[str, dict]:
         with self._lock:
-            there = {hashlib.sha1(normalize(f.text).encode()).hexdigest()[:16]: {"text": f.text, "at": f.at, "until": f.until} for f in self.facts}
+            there = {fact_key(f.text): {"text": f.text, "at": f.at, "until": f.until, **({"restored": True} if f.item == -1 else {})} for f in self.facts}
             return {**there, "paused": {"paused": True}} if self.paused else there
 
     def settled(self) -> bool:
@@ -533,10 +540,10 @@ class Memory:
             if "paused" in changes:
                 self.paused = bool(changes.pop("paused"))
                 self.waiting = [] if self.paused else self.waiting
-            key = {id(f): hashlib.sha1(normalize(f.text).encode()).hexdigest()[:16] for f in self.facts}
+            key = {id(f): fact_key(f.text) for f in self.facts}
             gone = [f.text for f in self.facts if key[id(f)] in changes and changes[key[id(f)]] is None]
             self.facts = [f for f in self.facts if key[id(f)] not in changes]
-            self.facts += [Fact(str(d["text"]), float(d["at"]), str(d.get("until", ""))) for d in changes.values() if d]
+            self.facts += [Fact(str(d["text"]), float(d["at"]), str(d.get("until", "")), -1 if d.get("restored") else 0) for d in changes.values() if d]
             self.facts = sorted(self.facts, key=lambda f: f.at)[-MAX_FACTS:]
             concerns = self._concerning(gone)
             self.waiting = [w for w in self.waiting if not concerns(w["text"])]

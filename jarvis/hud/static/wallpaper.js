@@ -3,6 +3,45 @@
    Nothing here makes a sound or can be clicked. He is told when nobody can see him, and draws nothing until they can. */
 const Wall = {
   title: `Jarvis wallpaper ${WALL}`, unseen: false, resting: false, gone: 0,
+  mac: !!WALL && new URLSearchParams(location.search).has("mac"), timer: 0, frame: 0,
+
+  // Jarvis.app passes data as arguments, never as script. A covered page has no drawing timer or animation frame.
+  desktop(picture) {
+    if (!this.mac) return;
+    this.unseen = !picture;
+    const box = $("wall-next");
+    box.textContent = picture?.next || "";
+    box.hidden = !box.textContent;
+    if (picture) {
+      hud.state = picture.phase;
+      hud.mic.mode = hud.state === "listening" ? "open" : "off";
+      hud.stage.colour = picture.colour;
+      hud.stage.form = picture.form;
+      hud.stage.space = picture.space;
+      tint(picture.colour);
+      document.body.dataset.colour = picture.colour;
+      const movement = picture.still ? "less" : "auto";
+      if (Easy.now.movement !== movement) Easy.wear({ movement });
+    }
+    this.redraw();
+  },
+  redraw() {
+    clearTimeout(this.timer);
+    cancelAnimationFrame(this.frame);
+    this.timer = this.frame = 0;
+    if (!this.unseen && !document.hidden) {
+      core.last = 0;  // time asleep isn't time spent thinking
+      this.frame = requestAnimationFrame(draw);
+    }
+  },
+  later(gap) {
+    this.frame = 0;
+    if (still.matches || document.hidden) return;  // one still picture per change
+    this.timer = setTimeout(() => {
+      this.timer = 0;
+      this.frame = requestAnimationFrame(draw);
+    }, gap);
+  },
   told(ev) {
     if (String(ev.screen) !== WALL) return;
     this.unseen = !ev.draw;
@@ -32,6 +71,15 @@ if (WALL) {
   document.body.classList.add("wallpaper");
   const box = document.createElement("aside");
   box.id = "wall-next"; box.hidden = true; document.body.append(box);
-  if (new URLSearchParams(location.search).get("next") !== "0") setInterval(() => { if (!Wall.unseen) Wall.next(); }, 2000);
+  if (Wall.mac) {
+    Wall.unseen = true;
+    hud.sounds = false;
+    document.body.classList.add("mac-wallpaper");
+    const redraw = () => Wall.redraw();
+    document.addEventListener("visibilitychange", redraw);
+    addEventListener("resize", redraw);
+    canvas.addEventListener("webglcontextrestored", redraw);
+    Easy.onMotionChange(redraw);
+  } else if (new URLSearchParams(location.search).get("next") !== "0") setInterval(() => { if (!Wall.unseen) Wall.next(); }, 2000);
   else Wall.next = () => {};
 }

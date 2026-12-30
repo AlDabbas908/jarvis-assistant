@@ -72,6 +72,7 @@ def full(folder: Path, monkeypatch):
     day = (now - timedelta(hours=5)).date().isoformat()
     from jarvis.reusable_texts import key
     kept = {
+        "phone_buttons": {"buttons": [{"id": c * 32, "label": "zqphone_buttons " + c, "text": "Open " + c} for c in "ab"]},
         "last_place": {"word": "school", "at": secs, "marker": "zqlast_place"},
         "shortcuts": {str(n): f"zqshortcuts {n}" for n in (1, 2)},
         "reusable_texts": {key(n): dict(name=n, parts=[dict(text="Hello", bold=False, link="")]) for n in ("zqreusable_texts", "Second text")},
@@ -98,6 +99,7 @@ def full(folder: Path, monkeypatch):
         "game_server": {"eula": then, "version": "26.4.1", "me": {"name": "zqgame_server", "uuid": "ab" * 16}, "guests": [], "hosts": [{"who": "fone", "id": "cd" * 8, "v": "26.4.1", "state": "in", "secret": "ef" * 32, "name": "zqgame_server", "n": 1, "m": 1, "tell": "", "open": None, "yes": ""}]},
         "game_tuner": {"games": [{"id": str(n), "game": f"zqtuned_games {n}", "exe": "", "at": then, "state": "done", "changes": [], "before": None, "after": None} for n in (1, 2)]},
         "mods": {"mods": [{"id": str(n), "game": "zqgame", "key": "k", "kind": "bepinex", "root": "", "mod": f"zq{n}", "name": f"zqmods {n}", "version": "1.0.0", "at": then, "needed": False, "needs": [], "loader": False, "files": [], "dirs": []} for n in (1, 2)], "saves": []},
+        "move": {"day": now.date().isoformat(), "plan": {"items": [{"title": "zqmove"}]}},
         "tab_lists": [{"id": str(n), "at": then, "pages": [{"title": f"zqtab_lists {n}", "url": f"https://example.com/{n}", "group": "School"}]} for n in (1, 2)],
         "pc_changes": {"first": then, "at": then, "last": {}, "changes": [{"kind": "program", "what": "added", "name": f"zqpc_changes {n}", "at": then, "key": str(n)} for n in (1, 2)]},
         "had_open": {"since": secs - 90000, "things": [{"kind": "page", "key": f"https://a.example/{n}", "name": f"zqhad_open {n}", "title": f"zqhad_open {n}", "app": "Chrome", "site": "a.example", "exe": "chrome.exe", "secs": 60,
@@ -208,6 +210,7 @@ def full(folder: Path, monkeypatch):
             db.execute("INSERT INTO shots VALUES (?,?,?,?,?,?)", (str(n), str(picture), f"zqscreenshots {n}.png", secs, "Bus times",
                                                                   version_fs.identity(downloads_fs.stamp(picture))))
     record = {"rel": "a.docx", "size": 1, "mtime": 1, "hash": "a" * 64, "at": secs, "checked": secs, "older": []}
+    (w / ".jarvis_self_backup.json").write_text(json.dumps({"folder": str(folder / "zqself_backup"), "disk": [1, 2], "last": "", "copies": []}), encoding="utf-8")
     (w / ".jarvis_backups.json").write_text(json.dumps({"place": {"kind": "drive", "name": "the drive zqbackups", "root": str(folder / "stick"), "others": False, "folder": "PC", "id": "x"},
                                                         "chosen": {str(folder / "zqbackups essay.docx"): {"folder": False, "at": day}}, "of": "x",
                                                         "files": {str(folder / f"zqbackups {n}.docx"): record for n in ("essay", "IA")}}), encoding="utf-8")

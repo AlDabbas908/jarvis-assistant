@@ -101,7 +101,7 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
   stay unread.
 - **Privacy:** he looks only when you ask. ChatGPT or Claude gets those messages to write the replies, with no tools to act on
   them. They aren't kept in his log or his memory. Groups and muted chats are left out, and so is Discord.
-- On a Mac the email is read in Outlook on the web, where he goes by the start of each email that the list shows.
+- On a Mac he uses short previews in Apple Mail or the start of each email in Outlook on the web.
 - `replies:` in `config.yaml` sets how many days back, or switches it off.
 
 ## Finding a time that suits everyone
@@ -174,7 +174,7 @@ WhatsApp and Discord: writing, reading, and who is waiting for you.
 - **Privacy:** he looks only when you ask, and keeps none of it: not in his log, his memory or on the lock screen. ChatGPT or Claude gets that one
   chat (about 80 messages) and at most eight emails, with no tools to act on them. Your calendar, notes and reminders aren't sent for this. Each
   promise has to come from a message the right person wrote, or it is left out. He can still misread one, so check what matters.
-- Groups and Discord are left out. On a Mac he goes by the start of each email that Outlook's list shows. `people: enabled: false` switches it off.
+- Groups and Discord are left out. On a Mac he uses short email previews. `people: enabled: false` switches it off.
 
 ## WhatsApp heads-ups
 

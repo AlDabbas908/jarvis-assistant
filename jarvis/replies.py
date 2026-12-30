@@ -162,6 +162,11 @@ class Talk:
     written: bool = False    # there is a draft in Outlook already
     listed: bool = False     # one of several being gone through
 
+    @property
+    def spoken_name(self):
+        # The display name on a message is also text supplied by its sender.
+        return unkept(self.name) if self.mail.get("source") == "Mail" else self.name
+
     def lines(self) -> list[str]:
         if self.app == "email":
             return [f"Subject: {' '.join(self.mail['subject'].split())}", cut(" ".join(self.mail["body"].split()), WHOLE) or "(empty)"]
@@ -250,8 +255,16 @@ class Replies:
         """Who was waiting when he last looked and wasn't answered or skipped since, for the display: {who, asks, at, app}.
         Nothing is read for it. asks is marked `unkept` (conversation.py): shown() for a screen, hidden() for a log."""
         at, waiting = self._waiting
-        return [{"who": t.name, "asks": unkept(t.gist) if t.gist else "", "at": t.at, "app": "Outlook" if t.app == "email" else "WhatsApp"}
-                for t in waiting] if time.time() - at < STILL else []
+        if time.time() - at >= STILL:
+            return []
+        found = []
+        for t in waiting:
+            app = t.mail.get("source", "Outlook") if t.app == "email" else "WhatsApp"
+            item = {"who": t.spoken_name, "asks": unkept(t.gist) if t.gist else "", "at": t.at, "app": app}
+            if app == "Mail":
+                item["id"] = t.mail["id"]  # dismiss by message ID, never by sender-controlled text
+            found.append(item)
+        return found
 
     def _settled(self, t: Talk):
         self._waiting = (self._waiting[0], [w for w in self._waiting[1] if (w.app, w.name) != (t.app, t.name)])
@@ -352,7 +365,7 @@ class Replies:
             talks = [t for t in talks if not later.to(t.name)]
         got = self._json(owed_prompt(self.runner.user, talks), OWED) if talks else {"waiting": []}
         if got is None:
-            names = _and(list(dict.fromkeys(t.name for t in talks)))
+            names = _and(list(dict.fromkeys(t.spoken_name for t in talks)))
             return "data", f"I couldn't work out who needs one just now, but the last word was theirs with {names}. {wrong}".strip()
         for w in got.get("waiting") or []:
             n = w.get("n") if isinstance(w, dict) else None
@@ -372,26 +385,26 @@ class Replies:
         for t in q:
             t.listed = len(q) > 1
         if len(q) == 1:
-            said = f"{q[0].name} is waiting for a reply, {how(q[0])}: {gist(q[0])}"
-            wrote, ask = "I've written one." if all_ else "", "Shall I read it to you?" if all_ else f"Shall I start with {q[0].name}?"
+            said = f"{q[0].spoken_name} is waiting for a reply, {how(q[0])}: {gist(q[0])}"
+            wrote, ask = "I've written one." if all_ else "", "Shall I read it to you?" if all_ else f"Shall I start with {q[0].spoken_name}?"
         else:
-            said = f"{_n(len(q))} are waiting for a reply. " + " ".join(f"{t.name}, {how(t)}: {gist(t)}" for t in q[:ALOUD])
+            said = f"{_n(len(q))} are waiting for a reply. " + " ".join(f"{t.spoken_name}, {how(t)}: {gist(t)}" for t in q[:ALOUD])
             if len(q) > ALOUD:
                 said += f" And {len(q) - ALOUD} more{', on your display' if self.runner.display is not None else ''}."
-            wrote, ask = "I've written a reply for each." if all_ else "I've written what I could." if any(t.draft for t in q) else "", f"Shall I start with {q[0].name}?"
+            wrote, ask = "I've written a reply for each." if all_ else "I've written what I could." if any(t.draft for t in q) else "", f"Shall I start with {q[0].spoken_name}?"
         return "ask", self._offer(" ".join(x for x in (said, wrong, wrote) if x), ask)
 
     @staticmethod
     def _line(t: Talk) -> str:
         what = f"“{unkept(' '.join(t.draft.split()))}”" if t.draft else f"I need to know {unkept(t.need)}" if t.need else ""
-        return f"**{t.name}** ({'email' if t.app == 'email' else 'WhatsApp'}): {unkept(t.gist)}{'. ' + what if what else ''}"
+        return f"**{t.spoken_name}** ({'email' if t.app == 'email' else 'WhatsApp'}): {unkept(t.gist)}{'. ' + what if what else ''}"
 
     def _offer(self, said: str, ask: str = "") -> str:
         """`said`, and then the question whether to go on with the next. Not the draft at once: a yes said twice would send it unheard."""
         if not self._queue:
             return f"{said} That's everyone.".strip()
-        question = ask or f"Next is {self._queue[0].name}. Shall I read you that one?"
-        self.runner._ask(question, lambda: self._present(self._queue[0]), about="Going through who is waiting for a reply from the user.")
+        question = ask or f"Next is {self._queue[0].spoken_name}. Shall I read you that one?"
+        self.runner._ask(hidden(question), lambda: self._present(self._queue[0]), about="Going through who is waiting for a reply from the user.")
         self.runner.pending.answer = self._chosen
         return f"{said} {question}".strip()
 
@@ -418,13 +431,13 @@ class Replies:
         if t.draft:
             return self._read_back(t)
         need = f" I need to know {unkept(t.need.rstrip('.'))}." if t.need else ""
-        question = f"{t.name}{' ' + unkept(t.gist) if t.gist else ' is waiting'}. What should I say?"
+        question = f"{t.spoken_name}{' ' + unkept(t.gist) if t.gist else ' is waiting'}. What should I say?"
 
         def answer(said: str):
             if _SKIP.fullmatch(normalize(said)):
                 return lambda: self._offer("")
             return (lambda: self._again(t, said)) if confirm_reply(said) != "no" and not quick_actions(said) else None
-        self.runner._ask(hidden(question), None, about=f"A reply to {t.name}. You asked what to say.")
+        self.runner._ask(hidden(question), None, about=f"A reply to {hidden(t.spoken_name)}. You asked what to say.")
         self.runner.pending.answer, self.runner.pending.needs = answer, True
         return question + need
 
@@ -437,11 +450,17 @@ class Replies:
             run._new_draft, run.replied_to, run.emailed_at = not t.written, t.name, time.time()
             noted.write_down(run, Action("email_reply", t.name, text=body), "ask", said, {})
             t.written = True
-            run._wrote(f"A reply to the newest email matching: {t.name}\n\n{body}")
-            run.taste.wrote("email", t.name, body)
+            if t.mail.get("source") == "Mail":
+                # A suggested reply may quote the original. Keep it out of future plans.
+                run._wrote("A reply in Apple Mail")
+                run.replied_to = ""
+            else:
+                run._wrote(f"A reply to the newest email matching: {t.name}\n\n{body}")
+                run.taste.wrote("email", t.name, body)
             said = run._maybe_send(said)[1]
-            head, about, rest = said.partition(", about ")
-            said = f"{head}{about}{unkept(rest.removesuffix('Shall I send it?').strip())} Shall I send it?" if about and rest.endswith("Shall I send it?") else unkept(said)
+            if t.mail.get("source") != "Mail":  # Mail has already marked the entire readback private
+                head, about, rest = said.partition(", about ")
+                said = f"{head}{about}{unkept(rest.removesuffix('Shall I send it?').strip())} Shall I send it?" if about and rest.endswith("Shall I send it?") else unkept(said)
         else:
             person = run.messages.someone(t.name)
             said = run.messages._check(person, t.draft)[1].replace(run.messages.quoted(t.draft), f'"{unkept(t.draft)}"')
@@ -491,7 +510,7 @@ class Replies:
         draft, t.need = str(got.get("draft") or "").strip(), str(got.get("need") or "").strip()
         words = _worded(_SAYING.sub("", plain(how), count=1), how) if not draft and not t.need and (_TELLS.fullmatch(plain(how)) or not t.draft) else ""
         if draft or words:
-            if t.draft:
+            if t.draft and t.mail.get("source") != "Mail":
                 self.runner.taste.changed("email" if t.app == "email" else "message", t.name, t.draft, draft or words, how)
             t.draft = draft or words
             return self._read_back(t)
@@ -572,14 +591,14 @@ class Replies:
         if t.app == "whatsapp" and len(options) == 1 and not t.group:
             t.draft = options[0]
             return "ask", self._read_back(t)
-        self._show(f"What to say to {t.name}", [unkept(o) for o in options])
+        self._show("What to say" if t.mail.get("source") == "Mail" else f"What to say to {t.name}", [unkept(o) for o in options])
         told = " ".join(f'{"one: " if i == 0 and len(options) > 1 else ("", "Two: ", "Three: ")[i]}"{unkept(o)}"{"" if re.search(r"[.!?]$", o) else "."}' for i, o in enumerate(options))
         part = f" Going by the last of {t.unread} new messages, as I haven't opened the chat." if t.unread > 1 else ""
-        said = f"To {t.name} you could say, {told}{part}"
+        said = f"To {t.spoken_name} you could say, {told}{part}"
         if t.group:
             return "data", f"{said} I can't write to groups, so that one is yours to send."
         ask = "Which one?" if len(options) > 1 else "Shall I write that?"
-        self.runner._ask(ask, (lambda: self._use(t, options[0])) if len(options) == 1 else None, about=f"What to say back to {t.name}. You gave the user {len(options)} replies to pick from.")
+        self.runner._ask(ask, (lambda: self._use(t, options[0])) if len(options) == 1 else None, about=f"What to say back to {hidden(t.spoken_name)}. You gave the user {len(options)} replies to pick from.")
         self.runner.pending.answer, self.runner.pending.needs = lambda text: self._picked(t, options, text), len(options) > 1
         return "ask", f"{said} {ask}"
 
@@ -611,7 +630,7 @@ class Replies:
 
     def _which(self, t: Talk, options: list[str]) -> str:
         question = f"Which one? Say {_or(['one', 'two', 'three'][:len(options)])}."
-        self.runner._ask(question, None, about=f"What to say back to {t.name}. You asked which reply.")
+        self.runner._ask(question, None, about=f"What to say back to {hidden(t.spoken_name)}. You asked which reply.")
         self.runner.pending.answer, self.runner.pending.needs = lambda text: self._picked(t, options, text), True
         return question
 

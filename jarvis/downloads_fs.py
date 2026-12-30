@@ -120,13 +120,14 @@ def _handle(path: Path, folder=False, metadata=False):
         _kernel().CloseHandle(handle)
 
 
-def read_fd(path, flags, *, editing=False):
-    """Read only, without following a swapped link. Only a live document comparison shares with an editor."""
+def read_fd(path, flags, *, editing=False, in_use=False):
+    """Read only, without following a swapped link. A document still open in Office may have a writer (in_use), and only
+    a live comparison shares with an editor that replaces it (editing). Either must recheck the file's stamp after."""
     if sys.platform != "win32":
         return os.open(path, flags | os.O_NOFOLLOW)
     import msvcrt
 
-    handle = _open(path, 0x80000000, 7 if editing else 1)  # GENERIC_READ
+    handle = _open(path, 0x80000000, 7 if editing else 3 if in_use else 1)  # GENERIC_READ
     try:
         return msvcrt.open_osfhandle(handle.value, os.O_BINARY | os.O_RDONLY)
     except OSError:

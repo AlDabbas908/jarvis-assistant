@@ -988,3 +988,20 @@ def test_reconnection_waits_for_a_pdf_choice_and_ignores_its_yes(tmp_path, monke
     say(b, "no")
     later.step()
     assert done == ["Explain why the moon has phases"] and not b.file_jobs.made
+
+
+def test_moving_work_leaves_single_items_and_conversation_alone(tmp_path, monkeypatch):
+    brain, _ = everything(tmp_path, monkeypatch)
+    for request, wanted in (
+        ("move what I'm doing to my Mac", "move_to_other"),
+        ("carry on on my Mac", "move_to_other"),
+        ("bring back what I had open on the Mac", "move_to_other"),
+        ("send this file to my Mac", "other_computer"),
+        ("open this on my Mac", "other_computer"),
+        ("come to my iPad", "follow"),
+        ("continue our conversation on my Mac", "follow"),
+        ("come to my iPhone", "follow"),
+        ("note this down: move what I'm doing to my Mac", "my_note"),
+    ):
+        took = owner(brain, request)
+        assert took.startswith(wanted + ":"), (request, took)

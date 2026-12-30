@@ -61,7 +61,8 @@ class Post:
 
     def ways(self) -> list[str]:
         messages = getattr(self.runner, "messages", None)
-        return [k for k, there in (("email", hasattr(self.runner.outlook, "compose")), ("whatsapp", getattr(messages, "whatsapp", None))) if there]
+        email = hasattr(self.runner.outlook, "compose") and not getattr(self.runner.outlook, "apple", None)
+        return [k for k, there in (("email", email), ("whatsapp", getattr(messages, "whatsapp", None))) if there]
 
     def whom(self, kind: str, said: str) -> dict:
         """Who is meant: {"kind", "key" (what tells them from anyone else), "name", "to" (what it is sent with)}. Raises WhichOne or ActionError."""
@@ -75,6 +76,8 @@ class Post:
 
     def answered(self, query: str) -> tuple[dict, dict]:
         """(who wrote it, the email) for one to be answered."""
+        if getattr(self.runner.outlook, "apple", None):
+            raise ActionError("Ask me directly to reply in Mail.")
         mail = self.runner.outlook.newest_email(query)
         if not mail or not mail.get("address"):
             raise ActionError(f"There is no email that fits {query}.")
@@ -136,6 +139,8 @@ class Post:
         if p is None:
             raise ActionError("I couldn't get it ready.")
         p.plain = False  # it comes from the job, whatever the user is asking for just now (always_allow.py)
+        if "part" in item:  # on a reviewed list, even a usual recipient needs their own yes
+            p.allow = ""
         p.leaving = p.leaving or (lambda: Leaving(who["name"], item["subject"] or item["text"], APPS[who["kind"]]))
         refused = p.refused
 
@@ -146,9 +151,11 @@ class Post:
                 except ActionError as e:
                     if isinstance(e.__cause__, PartlyGone):  # it isn't offered again
                         item["partly"] = str(e.__cause__)
-                        then(True)
+                        then("part" not in item)  # a reviewed job must stop on a partial send
                     raise
                 if r.pending is not None and r.pending is not p and r.pending.run:  # nothing has gone: WhatsApp has to be linked first, and then it goes
+                    if "part" in item:
+                        r.pending.allow = ""
                     r.pending.run, r.pending.refused = sends(r.pending.run), no
                     return said
                 then(True)
