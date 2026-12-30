@@ -41,7 +41,12 @@ nav .get { color: var(--gold); }
 .hero > * { max-width: none; margin: 0; }
 .words { position: relative; z-index: 1; width: min(47%, 640px); margin-left: max(0px, (100% - 1240px) / 2); display: grid; gap: 26px; }
 .lead { font-size: clamp(18px, 1.5vw, 21px); max-width: 34em; }
-.do { display: flex; flex-wrap: wrap; gap: 14px; }
+.do { display: flex; flex-wrap: wrap; gap: 12px; }
+.do > * { padding-inline: clamp(12px, 1.3vw, 20px); }
+.star { border-color: var(--gold); font-weight: 500; }
+.star svg { width: 20px; }
+.star:hover, .star:focus-visible { background: #f7b54816; color: var(--gold); }
+.star:hover svg, .star:focus-visible svg { fill: var(--gold); }
 .terms { color: var(--soft); font-size: 16px; max-width: 34em; }
 .him { position: absolute; left: 74%; top: 47%; width: clamp(420px, 47vw, 700px); aspect-ratio: 1; translate: -50% -50%; }
 .him canvas, .him img, .orb canvas { position: absolute; left: 50%; top: 50%; width: 210%; max-width: none; aspect-ratio: 1; translate: -50% -50%; pointer-events: none; }  /* holo.js draws 2.1 times his size, so that his light ends before the edge */
