@@ -283,7 +283,7 @@ class Banners:
                 return no  # a yes is given where the whole question can be read
             if self._asking() and text.strip().lower() not in ("stop", "undo"):  # as the quick box has it
                 return self._open(self._asking(), "This comes first. Then tell me again.")
-            got = self.hud.quick.post({"do": "ask", "box": self.box, "id": uuid.uuid4().hex, "text": text[:4000]})
+            got = self.hud.quick.post({"do": "ask", "box": self.box, "id": uuid.uuid4().hex, "text": text[:20_000]})
             if not got[0]["ok"]:
                 return got
         self.touched()

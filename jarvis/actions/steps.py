@@ -23,7 +23,7 @@ _IN_FRONT = {"type_text", "press_keys", "close_window", "use_screen"}  # they ac
 _LOSES = {"close_app", "close_window", "email_delete", "recycle_bin"}  # after a step that failed, there may still be something in there
 # Seen or heard as they happen, so not worth a word beside something that is news.
 QUIET = _OPENS | {"volume", "media", "press_keys", "type_text", "show_desktop", "display", "show_card", "lock_pc"}
-MOST_FOUND = 3000  # characters of one result shown to the second plan
+MOST_FOUND = 12_000  # characters of one result shown to the second plan. One that is longer says that it was cut
 ROUNDS = 3         # plans for one request, the first included
 
 
@@ -117,14 +117,14 @@ def found(done: list, missed: list) -> str:
 
     lines = []
     for a, said in done:
-        from ..conversation import hidden
+        from ..conversation import cut, hidden
 
         if a.tool in PRIVATE:
             said = "(read out to the user; what it says isn't for you)"
         elif a.tool.startswith("email_"):
-            said = hidden(framed(said))[:MOST_FOUND]  # remove unkept Gmail text before a cut can lose its closing mark
+            said = cut(hidden(framed(said)), MOST_FOUND)  # remove unkept Gmail text before a cut can lose its closing mark
         else:
-            said = framed((hidden(said) if a.tool == "own_job" else said)[:MOST_FOUND])
+            said = framed(cut(hidden(said) if a.tool == "own_job" else said, MOST_FOUND))
         lines.append(f"- {describe(a)}: {said}")
     lines += [f"- {describe(m.a)}: NOT DONE. {m.why}".rstrip() for m in missed if m.a is not None]
     return "\n".join(lines)

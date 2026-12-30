@@ -74,7 +74,7 @@ _THE = rf"(?:the |a |my |our )?{_RADIO}"
 _TALK = [re.compile(p, re.I) for p in (
     rf"{_POLITE}(?:talk|speak) (?:to|with) {_WHO}{_J}(?P<radio>{_ON})?(?: (?:now|right now))?",
     rf"{_POLITE}(?:put|patch) me through to {_WHO}{_J}(?P<radio>{_ON})?",
-    rf"{_POLITE}(?P<radio>(?:use |open |start )?{_THE}) (?:to|with) {_WHO}{_J}", rf"{_POLITE}(?P<radio>walkie[ -]?talkie) {_WHO}")]
+    rf"{_POLITE}(?P<radio>(?:use |open |start )?{_THE}) (?:to|with) {_WHO}{_J}", rf"{_POLITE}(?P<radio>walkie[ -]?talkie) (?!(?:is |was |has |just |got )*(?:back|on|off|turned|switched)\b){_WHO}")]
 _BACK = re.compile(rf"{_POLITE}(?:talk|speak|answer|reply) back(?: (?:to|with) {_WHO})?", re.I)
 _SET = re.compile(rf"{_POLITE}(?:(?:set up|connect|turn on|switch on|allow) {_THE} (?:with|to|for|from) {_WHO}{_J}|(?:let|allow) (?P<who2>[\w][\w .'-]{{0,40}}?) (?:to )?(?:talk|speak) to me(?P<radio>{_ON})?(?: again)?|"
                   rf"ask (?P<who3>[\w][\w .'-]{{0,40}}?) (?:for|about|to (?:use|turn on|set up|allow)) {_THE})", re.I)

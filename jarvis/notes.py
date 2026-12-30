@@ -17,7 +17,9 @@ import shutil
 from difflib import SequenceMatcher
 from pathlib import Path
 
-MAX_NOTES_CHARS = 8000  # about two pages: room for a whole year group, still a small prompt
+from .conversation import cut
+
+MAX_NOTES_CHARS = 24_000  # about six pages: what is past it he doesn't know, so there is plenty of room
 MAX_HOTWORD_CHARS = 600  # Whisper's prompt window is small
 
 
@@ -53,11 +55,12 @@ class Notes:
 
     def text(self) -> str:
         self._refresh()
-        return self._text[:MAX_NOTES_CHARS]
+        return cut(self._text, MAX_NOTES_CHARS, "[the notes go on, but this is all you can see of them]")
 
     def signature(self) -> str:
         """The name to end emails with, from a line like "I sign my emails as Sam Smith." """
-        found = SIGNATURE.findall(self.text())
+        self._refresh()
+        found = SIGNATURE.findall(self._text)  # all of it, however far down that line is
         return found[-1].strip(" .\"'") if found else ""
 
     def set_signature(self, name: str):

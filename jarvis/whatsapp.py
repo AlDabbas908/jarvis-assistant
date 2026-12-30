@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -31,6 +32,7 @@ LOAD_SECONDS = 75   # the first time after linking, it fetches the chats
 GONE_SECONDS = 25   # for the message to leave the PC
 LAST_FEW = 5        # for just the latest message, in either direction
 READ_SECONDS = 25   # for going back through a chat
+UNFOLD = 6          # looks at a long message that shows no more of itself, before it is taken as it is
 FILE_SECONDS = 20   # for WhatsApp to show a file before it is sent
 FILE_GONE_SECONDS = 150  # and for that to be uploaded
 KEPT = "whatsapp"   # its page, left open in Jarvis's own Chrome
@@ -64,6 +66,15 @@ STATE = "(() => {" + _STATUS + r"""
 })()"""
 FOCUS = r"""(() => { const b = document.querySelector('#main footer [contenteditable="true"]') || document.querySelector('footer [contenteditable="true"]');
   if (b) b.focus(); return !!b; })()"""
+
+# Paste into the box, without the clipboard. False when the page has taken it, as an event that is dealt with says.
+PASTE = r"""(text => { const b = document.querySelector('#main footer [contenteditable="true"]') || document.querySelector('footer [contenteditable="true"]');
+  const d = new DataTransfer(); d.setData('text/plain', text);
+  return b.dispatchEvent(new ClipboardEvent('paste', {clipboardData: d, bubbles: true, cancelable: true})); })"""
+
+# All that is written in the box, selected.
+ALL_OF_IT = r"""(() => { const b = document.querySelector('#main footer [contenteditable="true"]'); if (!b) return false;
+  b.focus(); const r = document.createRange(), s = getSelection(); r.selectNodeContents(b); s.removeAllRanges(); s.addRange(r); return b.contains(document.activeElement); })()"""
 
 # The list on the left: its search box, and the people in it. Found by role and place, not by WhatsApp's class names.
 _LEFT = r"""
@@ -158,7 +169,7 @@ _CHAT = "((limit) => {" + _STATUS + VOICE + r"""
   return [...document.querySelectorAll('#main [data-id]')].filter(m => !quoted(m)).slice(-limit).map(m => {
     if (!m.innerText.trim() && !m.querySelector('[data-testid], [data-icon], svg, audio')) return [m.dataset.id, null];
     const more = m.querySelector('.read-more-button') || [...m.querySelectorAll('[role="button"], button')].find(e => /^read more$/i.test(e.textContent.trim()));
-    if (more) more.click();  // the rest of a long one, there the next time this is asked
+    if (more) more.click();  // more of a long one, there the next time this is asked: a very long one takes a few
     const label = [...m.querySelectorAll('[aria-label]')].filter(e => !quoted(e)).map(e => e.getAttribute('aria-label').trim()).find(s => /^[^:]{1,60}:$/.test(s));
     const pre = ownParts(m, '[data-pre-plain-text]')[0], sent = pre && pre.dataset.prePlainText.match(/^\[(.+?)\]\s*(.+?):\s*$/);
     const body = [...m.querySelectorAll('.selectable-text.copyable-text, [data-testid~="selectable-text"]')].filter(e => !quoted(e))
@@ -213,6 +224,14 @@ class NotThere(ChromeError):
     """Nobody, or more than one, by exactly that name."""
 
 
+class HalfWritten(ChromeError):
+    """Something is in the message box of that chat already. `words`: just as the page shows it."""
+
+    def __init__(self, name: str, words: str):
+        super().__init__(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
+        self.name, self.words = name, words
+
+
 def _flat(s: str) -> str:
     return "".join(s.replace("\u200b", "").replace("\ufeff", "").split())
 
@@ -220,6 +239,45 @@ def _flat(s: str) -> str:
 def _draft(s: str) -> list[str]:
     """Ignore browser spacing, but keep word boundaries when checking what Enter would send."""
     return s.replace("\u200b", "").replace("\ufeff", "").split()
+
+
+# What the box draws at the start of a line in place of "- ", "* " and "> " (seen on the real page, 2026-12-30). Numbers stay as they are.
+_BULLET, _QUOTE = re.compile(r"^\s*[-*\u2022]\s+"), re.compile(r"^[^\S\u3000]*[>\u3000]\s*")
+
+_ANY_MARKS = re.compile(r"^(?:\s*(?:[-*\u2022>\u3000]|\d{1,3}[.)])(?=\s|$))*\s*")
+
+
+def _lines(s: str) -> list[str]:
+    """The words of each line that has any, with the marks of lists and quotes the same however they are written."""
+    out = []
+    for line in s.replace("\u200b", "").replace("\ufeff", "").splitlines():
+        mark = "\u2022 " if _BULLET.match(line) else "> " if _QUOTE.match(line) else ""
+        if words := " ".join((_QUOTE if mark == "> " else _BULLET).sub("", line).split()) if mark else " ".join(line.split()):
+            out.append(mark + words)
+    return out
+
+
+def _no_bullets(s: str) -> str:
+    return _plain(s).replace("\u2022", "")
+
+
+def _his(box: str, text: str) -> bool:
+    """Whether all there is in the box comes from that text: as far as it got, whatever marks WhatsApp put in front of its lines, or in there twice."""
+    bare = lambda s: _flat("\n".join(_ANY_MARKS.sub("", line) for line in s.splitlines()))
+    box, text = bare(box), bare(text)
+    return bool(text) and (text + text).startswith(box)
+
+
+def _begins(s: str, letters: int | None = 300) -> set[str]:
+    """How a message begins in the chat, as _plain: with the marks of its lists, without the bullets, or without the numbers too, as it may only draw
+    those. Not the end: that of a long one is behind "Read more"."""
+    ways = [s, *("".join(re.sub(rf"^(?:{marks}) ", "", line) for line in _lines(s)) for marks in ("\u2022|>", r"\u2022|>|\d{1,3}[.)]"))]
+    return {_no_bullets(w)[:letters] for w in ways} - {""} or {""}
+
+
+def _in_box(box: str, text: str) -> bool:
+    """Whether the box holds that text and nothing else."""
+    return _draft(box) == _draft(text) or _lines(box) == _lines(text)
 
 
 def _plain(s: str) -> str:
@@ -254,6 +312,7 @@ class WhatsApp:
                  arrive_seconds: float = ARRIVE_SECONDS):
         self.chrome, self.site, self.sleep = chrome, site, sleep
         self.load_seconds, self.gone_seconds, self.arrive_seconds = load_seconds, gone_seconds, arrive_seconds
+        self._throw_away = "", "", 0.0     # what the user let him clear out of a chat's box, and when
         self._readying = threading.Lock()  # held while get_ready starts on the page
 
     def link(self):
@@ -442,32 +501,41 @@ class WhatsApp:
 
     def _tail(self, page, chat) -> list[dict]:
         """Wait for the newest bubbles, without filling gaps or scrolling up through older history."""
-        was = None
-        for _ in range(15):
+        was, seen, still = None, {}, 0
+        for _ in range(40):
             self.sleep(0.1)
             now = page.eval(TAIL)
-            if now and now == was and all(m and not m["long"] for _, m in now):
+            self._keep(seen, now)
+            now = [(k, seen.get(k)) for k, _ in now]  # one that unfolds pushes others off the screen, where they are emptied
+            still = still + 1 if now == was else 0
+            if still >= 14 or now and still and all(m and not m["long"] for _, m in now):
                 break
             was = now
             # An empty bubble at the bottom may be off screen, e.g. the chat opened at the unread marker.
-            if now and not now[-1][1]:
-                page.eval(f"{SHOW}({json.dumps(now[-1][0])})")
+            show = now and (now[-1][0] if not now[-1][1] else next((k for k, m in reversed(now) if m and m["long"]), None))
+            if show:
+                page.eval(f"{SHOW}({json.dumps(show)})")
         # Never present an older bubble as the last while a newer one is still missing.
         for i in range(len(now) - 1, -1, -1):
-            if not now[i][1] or now[i][1]["long"]:
+            if not now[i][1]:
                 now = now[i + 1:]
                 break
         return self._bubbles([k for k, _ in now], dict(now), chat)
 
+    @staticmethod
+    def _keep(seen: dict, now: list):
+        """What the page shows of each now, unless it is folded and more of it was seen before: one that left the screen is folded again."""
+        seen.update({k: m for k, m in now if m and not (k in seen and m.get("long") and len(seen[k]["text"]) > len(m["text"]))})
+
     def _history(self, page, chat, enough, collect):
-        seen, ids, there, oldest, still = {}, [], [], "", 0
+        seen, ids, there, filled, oldest, still, stuck = {}, [], [], set(), "", 0, set()
 
         def take():
             """Add what the page has now. It holds about 100 messages, and lets go of the newest as older ones come in."""
-            nonlocal there
+            nonlocal there, filled
             now = page.eval(CHAT)
-            seen.update({k: m for k, m in now if m and not (k in seen and len(seen[k]["text"]) > len(m["text"]))})
-            was, there = len(ids), [k for k, _ in now]
+            self._keep(seen, now)
+            was, there, filled = len(ids), [k for k, _ in now], {k for k, m in now if m}
             known = set(ids)
             at = next((ids.index(k) for k in there if k in known), 0)
             for k in there:
@@ -484,12 +552,27 @@ class WhatsApp:
             want = there
             oldest = want[0] if want else oldest
             for _ in range(3):
-                for k in reversed([k for k in want if k not in seen or seen[k]["long"]]):
-                    if time.time() > until + READ_SECONDS:
+                for k in reversed([k for k in want if k not in stuck and (k not in seen or seen[k]["long"])]):
+                    if not show(k):
                         return
-                    page.eval(f"{SHOW}({json.dumps(k)})")
-                    self.sleep(0.15)
-                    take()
+
+        def show(k) -> bool:
+            """Show that one, and stay with it until all of it is there: away from the screen it is folded again. False when the time is up."""
+            same, size, looks = 0, 0, 0
+            while time.time() < until + READ_SECONDS:
+                looks += 1
+                page.eval(f"{SHOW}({json.dumps(k)})")
+                self.sleep(0.15)
+                take()
+                m = seen.get(k)
+                if not m or not m["long"]:
+                    return True
+                if k in filled:  # while it is empty, there was nothing to press
+                    same, size = (0, len(m["text"])) if len(m["text"]) > size else (same + 1, size)
+                if same >= (UNFOLD if len(stuck) < 3 else 1) or looks >= 5 * UNFOLD:  # when the button does nothing any more, it does so for all of them
+                    stuck.add(k)
+                    return True
+            return False
 
         def full():
             return ids[ids.index(oldest):] if oldest else []  # showing the top one brings in more above it, still empty
@@ -506,6 +589,8 @@ class WhatsApp:
         missing = [k for k in ids if k not in seen]
         if missing:
             print(f"[whatsapp] {len(missing)} of {len(ids)} messages stayed empty{', the newest too' if ids[-1] in missing else ''}.")
+        if cut := sum(k in seen and seen[k]["long"] for k in ids):
+            print(f"[whatsapp] {cut} long message{'s' if cut > 1 else ''} wouldn't unfold.")
         return self._bubbles(ids, seen, chat)
 
     @staticmethod
@@ -521,7 +606,7 @@ class WhatsApp:
             else:
                 who = "You" if m["own"] or m.get("outgoing") else m["label"] or who
             note = {"voice": True, "seconds": m.get("seconds")} if m.get("voice") else {}
-            note.update({key: m[key] for key in ("file", "photo") if m.get(key)})
+            note.update({key: m[key] for key in ("file", "photo", "long") if m.get(key)})
             if "day_first" in m:
                 note["day_first"] = m["day_first"]
             out.append({"id": k, "mine": who == "You", "who": "" if who == "You" else who, "at": m["at"], "text": m["text"], "status": m["own"], **note})
@@ -556,15 +641,57 @@ class WhatsApp:
             with _timed("open"):
                 self._select(page, name, still, direct)
                 self._opened(page, name)
+            now = self._box_free(page, name, text)
+            mine = not now["flat"]  # the box was empty, so what is in it from here on is his own
+            try:
+                if mine:
+                    self._type(page, text)
+                before = self._ready(page, text)
+                if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
+                    raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
+                return self._enter(page, text, before, direct=direct, name=name, still=still)
+            except Exception:  # nothing was sent: _enter raises none once it has pressed Enter
+                if mine:
+                    self._take_back(page, name, text)
+                raise
+
+    def may_clear(self, left: HalfWritten | None):
+        """The user has agreed that these very words in that chat's box are thrown away, the next time something is sent there. None: no longer."""
+        self._throw_away = (left.name, left.words, time.monotonic()) if left else ("", "", 0.0)
+
+    def _box_free(self, page, name: str, text: str = "") -> dict:
+        """The page's STATE, with that chat's box empty or holding `text` already. Raises HalfWritten when something else is in it."""
+        now = page.eval(STATE)
+        if now["flat"] and (not text or not _in_box(now["box"], text)):
+            (who, words, at), self._throw_away = self._throw_away, ("", "", 0.0)
+            if (who, words) != (name, now["box"]) or time.monotonic() - at > 120 or not self._take_back(page, name, words):
+                raise HalfWritten(name, now["box"])
             now = page.eval(STATE)
-            if now["flat"] and _draft(now["box"]) != _draft(text):
-                raise ChromeError(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
-            if not now["flat"]:
-                self._type(page, text)
-            before = self._ready(page, text)
-            if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
-                raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
-            return self._enter(page, text, before, direct=direct, name=name, still=still)
+        return now
+
+    def _take_back(self, page, name: str, words: str) -> bool:
+        """Empty the message box of that chat, so that words which didn't go don't stand in the way of the next, or go with them. Whether it is empty.
+        Only while there is nothing in it but `words`: the user may have written there meanwhile."""
+        try:
+            for _ in range(4):
+                now = page.eval(f"{OPEN}({json.dumps(name)})")
+                if not now["right"] or now["group"]:
+                    break
+                box = page.eval(STATE)
+                if not box["flat"]:
+                    return True
+                if not _his(box["box"], words) or not page.eval(ALL_OF_IT):
+                    break
+                self.sleep(0.1)
+                self._key(page, "Backspace", 8)
+                self.sleep(0.3)
+            else:
+                if not page.eval(STATE)["flat"]:
+                    return True
+        except Exception as e:  # why it didn't go matters more
+            print(f"[whatsapp] {e.__class__.__name__}")
+        print("[whatsapp] What I had written is still in the box.")
+        return False
 
     def send_file(self, phone: str, file, *, recording: float = 0) -> str:
         """Send a video or another file to a number. The same answers as `send`."""
@@ -580,9 +707,7 @@ class WhatsApp:
             with _timed("open"):
                 self._select(page, name, still)
                 self._opened(page, name)
-            before = page.eval(STATE)
-            if before["flat"]:
-                raise ChromeError(f"There's a half-written message in your WhatsApp chat with {name}, so I've sent nothing.")
+            before = self._box_free(page, name)
             if not page.eval(f"{OPEN}({json.dumps(name)})")["right"]:
                 raise ChromeError(f"WhatsApp moved away from {name}'s chat, so nothing was sent.")
             return self._drop_in(page, file, before, name, recording=recording)
@@ -812,6 +937,9 @@ class WhatsApp:
         page.eval(FOCUS)
         if not page.eval(STATE)["focused"]:
             raise ChromeError("I couldn't get into WhatsApp's message box, so nothing was sent.")
+        # Typed line by line, a list gets each mark twice: WhatsApp adds the next "2." by itself. What is pasted it leaves alone.
+        if len(text.splitlines()) > 1 and not page.eval(f"{PASTE}({json.dumps(text)})"):
+            return self.sleep(0.3)
         for i, line in enumerate(text.splitlines()):
             if i:
                 self._key(page, "Enter", 13, text="\r", modifiers=8)  # with Shift: a new line, not send
@@ -835,7 +963,7 @@ class WhatsApp:
             before, was = page.eval(STATE), before
             if [m["id"] for m in before["messages"]] == [m["id"] for m in was["messages"]]:
                 break
-        if not before["focused"] or _draft(before["box"] or "") != _draft(text):
+        if not before["focused"] or not _in_box(before["box"] or "", text):
             raise (NotThere if direct else ChromeError)("The message in WhatsApp's box changed, so nothing was sent.")
         if direct:
             # The list can change while the chat opens or the draft is typed. Update the
@@ -846,7 +974,7 @@ class WhatsApp:
                     raise NotThere("The conversation changed. Nothing was sent.")
             head = page.eval(f"{OPEN}({json.dumps(name)})")
             peers = {m["id"].split("_")[1] for m in before["messages"] if m["id"].startswith(("true_", "false_"))}
-            if not head["exact"] or head["group"] or peers != {direct} or not before["focused"] or before["box"] != text:
+            if not head["exact"] or head["group"] or peers != {direct}:  # the words were looked at above
                 raise NotThere("The chat or the words changed. Nothing was sent.")
         else:
             self._same_chat(page, name)
@@ -871,7 +999,7 @@ class WhatsApp:
             unlinked = 0 if now["linked"] else unlinked + 1
             if unlinked >= 3:
                 raise NotLinked("WhatsApp isn't linked to me yet.")
-            if now["box"] is not None and now["flat"] == _flat(text):
+            if now["box"] is not None and (now["flat"] == _flat(text) or _lines(now["box"]) == _lines(text)):
                 return now
             wrong = wrong + 1 if now["flat"] else 0
             if wrong > 12:
@@ -881,7 +1009,7 @@ class WhatsApp:
     def _gone(self, page, text: str, before: dict, seconds: float = 0, *, direct: str = "") -> str:
         """Find the message in the chat and watch how far it gets. Closing sooner could lose it."""
         old, got = {m["id"] for m in before["messages"]}, ""
-        start = _plain(text)[:300]  # the end of a long one is behind "Read more"
+        starts = _begins(text)
         until = time.time() + (seconds or self.gone_seconds)
         while time.time() < until:
             self.sleep(0.3)
@@ -890,9 +1018,9 @@ class WhatsApp:
             last = max((i for i, m in enumerate(messages) if m["id"] in old), default=-1)
             if direct:
                 fresh = {m["id"] for m in messages[last + 1:] if last >= 0 and m["id"].startswith(f"true_{direct}_")}
-                now = next((m["own"] for k, m in reversed(page.eval(CHAT)) if k in fresh and m and m["own"] and m["text"] == text), got)
+                now = next((m["own"] for k, m in reversed(page.eval(CHAT)) if k in fresh and m and m["own"] and _no_bullets(m["text"]) in _begins(text, None)), got)
             else:
-                now = next((m["status"] for m in reversed(messages[last + 1:]) if m["status"] and start in _plain(m["text"])), got)
+                now = next((m["status"] for m in reversed(messages[last + 1:]) if m["status"] and any(s in _no_bullets(m["text"]) for s in starts)), got)
             if now == "sent" != got:
                 until = min(until, time.time() + self.arrive_seconds)
             got = now

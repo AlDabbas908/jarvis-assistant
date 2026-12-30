@@ -429,6 +429,35 @@ def test_a_long_chat_in_a_real_browser(tmp_path, site):  # noqa: F811
         assert page.kept and page.eval("document.visibilityState") == "visible"
 
 
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_every_long_message_is_read_to_its_end(tmp_path, site):  # noqa: F811
+    """Each press of "Read more" shows only some of it, and pushes others off the screen, where they are folded again."""
+    w = browser(tmp_path, f"{site[0]}/folded")
+    try:
+        got = w.read(w.look(["Abbas"], named)[1][0], lambda ids: len(ids) >= 20)
+    finally:
+        w.chrome.let_go()
+    long = {n: m for m in got if (n := m["text"].split()[1]) in ("39", "42", "45", "48", "51", "54", "57")}
+    assert len(long) == 7
+    assert all(m["text"].endswith("the end") and len(m["text"]) > 1900 and "long" not in m for m in long.values()), {k: len(m["text"]) for k, m in long.items()}
+
+
+@pytest.mark.skipif(not CHROME, reason="needs Chrome")
+def test_a_message_that_stays_folded_is_marked(tmp_path, site, capsys):  # noqa: F811
+    from jarvis import whatsapp
+    w = browser(tmp_path, f"{site[0]}/stays_folded")
+    try:
+        row = w.look(["Abbas"], named)[1][0]
+        got = w.read(row, lambda ids: len(ids) >= 20)
+        few = w.read(row, whatsapp.last_few)
+    finally:
+        w.chrome.let_go()
+    cut = [m for m in got if m["text"].startswith("Number 5") and m.get("long")]
+    assert [m["text"][:9] for m in cut] == ["Number 51", "Number 54", "Number 57"] and not next(m for m in got if m["text"] == "Number 58").get("long")
+    assert "wouldn't unfold" in capsys.readouterr().out
+    assert [m["text"][:9] for m in few] == [f"Number {n}" for n in range(55, 60)] and few[2]["long"]  # it is there, only not all of it
+
+
 def test_anybody_since_lunch_is_about_everyone():
     from jarvis.chats import asked
     a = asked("Has anybody written to me on WhatsApp since lunch?", reading="Omar Hijazi")

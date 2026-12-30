@@ -73,7 +73,7 @@ def test_no_old_yes_and_no_voice_or_broken_records(box):
     post, got, _ = box
     for word in ("yes", "no", "go ahead"):
         assert "repeat" in json.loads(post(text=word)[1])
-    for bad in ({"text": ""}, {"text": "a" * 4001}, {"photo": "x"}, {"sound": "x"}, {"id": "../file"}, {"made": None}):
+    for bad in ({"text": ""}, {"text": "a" * 20_001}, {"photo": "x"}, {"sound": "x"}, {"id": "../file"}, {"made": None}):
         assert post(**bad)[0] == 400
     assert not got
 

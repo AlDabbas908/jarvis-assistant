@@ -418,7 +418,7 @@ def test_text_limit_is_characters_and_an_oversize_body_never_runs_a_prefix(hud):
     body = {"box": token(), "id": token(), "text": "مرحبا " * 1000}
     assert post(hud, body)[0] == 200
     assert hud.requests.get_nowait().text == body["text"].strip()
-    for bad in ("a" * 6001, "a" * 100000, "hi\0yes", "\ud800"):
+    for bad in ("a" * 20_001, "a" * 100000, "hi\0yes", "\ud800"):
         assert post(hud, {**body, "id": token(), "text": bad})[0] in (400, 413)
     assert hud.requests.empty()
 

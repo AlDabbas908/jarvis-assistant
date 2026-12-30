@@ -129,6 +129,30 @@ def test_off_lasts_for_this_game_only(world):
     assert g.playing == "Valorant"
 
 
+def test_off_stays_off_when_they_leave_the_game_and_come_back(world):
+    g = world.mode()
+    start(world, g)
+    g.handle("game mode off")
+    g.check()
+    world.front, world.alive = None, False
+    g.check()
+    world.alive = True
+    start(world, g)
+    assert g.playing is None  # it used to turn itself back on
+    assert "Game mode on" in g.handle("turn game mode back on")
+    g.check()
+    assert g.playing
+
+
+def test_told_that_it_turned_itself_back_on(world):
+    g = world.mode()
+    start(world, g)
+    assert "turned it off" in g.handle("Game mode turned back on.")
+    g.check()
+    assert g.playing is None and "Game mode on" in g.handle("Game mode turned back on.")
+    assert g.handle("is game mode on?") and g.handle("it turned on") is None
+
+
 def test_on_by_voice_without_a_game_he_can_see(world):
     g = world.mode()
     assert "on" in g.handle("Game mode on.")

@@ -53,6 +53,18 @@ def about_others(texts) -> list[str]:
     return [OTHERS_WORDS] if any("«" in t for t in texts) else []
 
 
+CUT = "[cut short here: there is more of it]"
+
+
+def cut(text: str, most: int, note: str = CUT) -> str:
+    """At most about `most` characters of `text`, and where that isn't all of it, words that say so. Nobody, a model included, may take a part for the whole."""
+    if len(text) <= most:
+        return text
+    kept = text[:most]
+    kept = (kept.rsplit(None, 1)[0] if re.search(r"\s", kept[-200:]) else kept).rstrip()
+    return f"{kept}{_CLOSE if kept.rfind(_OPEN) > kept.rfind(_CLOSE) else ''} {note}"
+
+
 def unkept(text: str) -> str:
     return f"{_OPEN}{shown(text)}{_CLOSE}"
 

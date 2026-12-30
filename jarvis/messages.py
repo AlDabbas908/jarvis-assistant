@@ -22,6 +22,7 @@ from .actions.discord import Discord
 from .actions.pc import ActionError, NotSent, WhichOne
 from .actions.runner import Action, confirm_reply, normalize, plain, says_send
 from .commands import ANOTHER_STEP, ONE_MORE
+from .conversation import hidden, unkept
 from .conversation import shown as shown_text
 from .last_moment import Leaving
 from .mac import IS_MAC
@@ -32,7 +33,7 @@ from .notes import TITLES, _letters
 from .right_name import RightNames, check_names, named_instead, other_said, taught, taught_way, the_other
 from .own_chrome import ChromeError
 from .second_look import Going
-from .whatsapp import NotLinked, NotThere, WhatsApp
+from .whatsapp import HalfWritten, NotLinked, NotThere, WhatsApp
 
 SAME_AGAIN = 600    # seconds in which the very same words to the same person are said to have gone already
 LINK_SECONDS = 600  # how long a message waits while WhatsApp is being linked to his Chrome
@@ -427,6 +428,13 @@ def _edited(text: str, said: str) -> str | None:
             return None
         parts[at] = words
     return Several(parts) if len(parts) > 1 else parts[0]
+
+
+_OLD = r"(?:it|that|this|them|the (?:old|other|unsent|half written) (?:one|message|text)|the draft|the old draft)"
+_NEW = r"(?:it|mine|yours|my (?:message|one|text)|your (?:message|one)|the new one|the new message)"
+_THROW_IT = re.compile(rf"(?:(?:yes|yeah|yep|sure|ok|okay|please|just|go ahead and|you can) )*(?:(?:(?:throw|chuck|toss) {_OLD} (?:away|out)|(?:throw (?:away|out)|delete|discard|bin|scrap|clear|remove|erase|get rid of) {_OLD})"
+                       rf"(?: and(?: then)? send {_NEW})?|send (?!it){_NEW})(?: (?:please|now|then|instead|thanks|jarvis|sir))*")
+_THE_OLD_ONE = re.compile(r"\bsend (?:that|this|both|them|the (?:old|other|unsent|first) (?:one|message)|the draft)\b")
 
 
 def _whole(text: str) -> str:
@@ -1332,6 +1340,39 @@ class Messages:
         return self._ask(f"{why} I've opened its code on your screen. On your phone, go to Linked devices in WhatsApp and scan it. "
                          f"Once your chats show up, {then}.", run, about, answer=answer, seconds=LINK_SECONDS)
 
+    def _thrown_away(self, left: HalfWritten, shown: str, go, leaving, about: str) -> str:
+        """There is something unsent in that chat already. It may be the user's, so it goes only once they have heard it and said yes."""
+        def clear():
+            self.whatsapp.may_clear(left)
+            try:
+                return go()
+            finally:
+                self.whatsapp.may_clear(None)  # for this one message, not for the next that goes there
+
+        def again():
+            return self._thrown_away(left, shown, go, leaving, about)
+
+        def answer(said: str):
+            waiting, said_plainly = self.runner.pending, " ".join(normalize(said).replace(",", " ").split())
+            run = waiting.run  # with what a recording's own check has put around it
+            yes = lambda: run()
+            yes.sends = True  # so there are the usual seconds to stop it
+            if _THROW_IT.fullmatch(said_plainly):
+                return yes
+            if _THE_OLD_ONE.search(said_plainly):
+                return again  # "send that" may well mean what was just read out
+            return yes if confirm_reply(said, True) == "yes" and (not waiting.parked or says_send(said)) else None
+
+        words = left.words.split()
+        few = " ".join(words)
+        if len(few) > 200:
+            few = few[:200].rsplit(" ", 1)[0]
+            few += f"\u2026 and so on, {len(words)} words in all."
+        question = f"Something unsent is already in my WhatsApp window for {shown}: {unkept(chr(0x201c) + few + chr(0x201d))} Shall I throw that away and send yours?"
+        self._ask(hidden(question), clear, about + "\nSomething else, never sent, is in the way in that chat.", answer=answer, needs=True, leaving=leaving)
+        self.runner.pending.whole = question
+        return question
+
     def _check(self, person: Person, text: str, new: bool = False, near: str = "", requested: str = "", choice=None, *, recipient=None, source="") -> tuple[str, str]:
         check_names(ids(person))
         shown = person.name if person.phone or recipient else person.whatsapp
@@ -1383,6 +1424,12 @@ class Messages:
                     if person.chat_id or not any(p.whatsapp == shown for p in self.contacts.all()):
                         raise ActionError(before() + str(e)) from e
                     return before() + self._look(replace(person, whatsapp=""), text, _spoken(person.name))[1]  # saved under another name since
+                except HalfWritten as e:  # in his own WhatsApp window, which they don't see
+                    if self.bill_draft(person.name, text):
+                        raise ActionError(before() + str(e)) from e
+                    question = self._thrown_away(e, shown, go, leaving, about())
+                    self.runner.pending.whom, self.runner.pending.recipient = (shown, person.name), p.recipient
+                    return before() + question
                 except ChromeError as e:
                     raise ActionError(before() + str(e)) from e
                 said = str(left[0])

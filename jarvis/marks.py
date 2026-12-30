@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .actions.pc import ActionError
 from .actions.runner import Action, plain
-from .conversation import unkept
+from .conversation import cut, unkept
 from .hud.stage import MAX_CARD
 from .hand_in import FAR_AHEAD, _and, _endpoint, _named, fits
 from .own_chrome import ChromeError
@@ -272,7 +272,7 @@ class Marks:
         if wrote:
             said.append(self._gist(title, wrote))
         card = {"title": f"Feedback on {title}", "text": "\n".join([*(f"- **{_md(g)}**" for g in got), *([""] if got else []), *(_md(w) + "\n" for w in wrote)]).strip()}
-        card["text"] = unkept(card["text"][:MAX_CARD - 2])  # so that it stays off the lock screen, and out of what a model with tools reads
+        card["text"] = unkept(cut(card["text"], MAX_CARD - 100))  # so that it stays off the lock screen, and out of what a model with tools reads
         return " ".join(said), card
 
     # ---------- what a teacher wrote ----------

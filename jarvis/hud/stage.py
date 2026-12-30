@@ -21,7 +21,7 @@ import uuid
 from ..request_words import after_preface
 from .. import corrections
 from ..actions.power import DOES
-from ..conversation import hidden, shown
+from ..conversation import cut, hidden, shown
 from ..mac import IS_MAC
 from ..lyrics import EARLY, HIDE as HIDE_LYRICS, LATE, SHIFT, SHOW as SHOW_LYRICS
 from ..personality import normalize
@@ -88,7 +88,7 @@ FACULTY = {"open": "apps", "arrange_windows": "apps", "switch_to": "apps", "clos
 
 _CARD = re.compile(r"\[\[\s*screen\s*:?\s*([^\]\n]*)\]\]", re.IGNORECASE)
 _CODE = re.compile(r"```.*?```", re.DOTALL)
-MAX_CARD = 12_000
+MAX_CARD = 40_000  # letters: an extended essay fits. A longer one says that it was cut
 KEEP_CARDS = 12
 _TICK = re.compile(r"^(\s*(?:[-*•]|\d+[.)])\s+\[)([ xX])(\]\s)")
 
@@ -118,7 +118,7 @@ def split_card(text: str) -> tuple[str, dict | None]:
     if not body:
         return said, None
     title = m.group(1).strip() or "For you"
-    return said or f"It's on your display: {title}.", {"title": title[:80], "text": body[:MAX_CARD]}
+    return said or f"It's on your display: {title}.", {"title": title[:80], "text": cut(body, MAX_CARD)}
 
 
 def describe(a) -> str:
@@ -152,10 +152,10 @@ def describe(a) -> str:
         "briefing": "Look over the day", "orders": {"subscriptions": "Look at your subscriptions", "cost": "Look at your subscriptions", "look": "Look for parcels in your email"}.get(t, "Look at your parcels"), "trip": {"weather": "Check the weather for your trip", "cancel": "Drop the trip"}.get(t, "See to your trip"), "leave": f"Look at the traffic{f' to {who}' if who else ''}",
         "own_version": {"update": "Update myself", "back": "Go back a version", "new": "Look at what's new in me"}.get(t, "Check for an update"),
         "pc_health": "Check on this PC", "read_aloud": f"Read {t or 'this'} aloud",
-        "use_plugin": {"status": "See how the plugin is going", "cancel": "Stop the plugin", "list": "Look at your plugins"}.get(t, "Use one of your ChatGPT plugins"),
+        "use_plugin": {"status": "See how the plugin is going", "cancel": "Stop the plugin", "list": "Look at your plugins", "answer": "Pass on your answer to the plugin"}.get(t, "Use one of your ChatGPT plugins"),
         "document": {"status": "See how the new version is going", "cancel": "Stop the new version", "open": "Open the new version", "changes": "Show what changed"}.get(t, "Work on your document"),
-        "errand": {"status": "See how the job is going", "stop": "Stop the job", "pause": "Pause the job", "resume": "Carry on with the job", "add": "Add that to the job"}.get(t, "Plan the job"),
-        "use_skill": {"status": "See how the skill is going", "cancel": "Stop the skill", "list": "Look at your skills"}.get(t, "Run one of your Claude skills"),
+        "errand": {"status": "See how the job is going", "stop": "Stop the job", "pause": "Pause the job", "resume": "Carry on with the job", "add": "Add that to the job", "answer": "Pass on your answer to the job"}.get(t, "Plan the job"),
+        "use_skill": {"status": "See how the skill is going", "cancel": "Stop the skill", "list": "Look at your skills", "answer": "Pass on your answer to the skill"}.get(t, "Run one of your Claude skills"),
         "make_file": {"slides": "Make your slides", "sheet": "Make your spreadsheet"}.get(t, "Write your document"),
         "newspaper": {"print": "Print your newspaper", "away": "Put the paper away", "follow": f"Follow {a.text} in your paper", "unfollow": f"Drop {a.text} from your paper"}.get(t, "Get your newspaper"),
         "find_cheaper": {"discount": "Check whether the discount is real", "status": "See how the deal hunt is going", "cancel": "Stop the deal hunt", "open": "Open the deal"}.get(t, "Find it for less"),

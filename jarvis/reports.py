@@ -44,6 +44,7 @@ MOST_A_DAY = 3
 OFFER_GAP = 60               # minutes at least between two offers
 LONGEST = 2000               # of the address, with the whole report in it: Windows opens none much over that
 LONGEST_WHAT, LONGEST_TITLE = 700, 70
+DESCRIBE_SECONDS = 600                # how long he waits to be told what went wrong: it may be typed, and thought about
 LONGEST_LOG, MOST_SAID, REMEMBER = 4000, 6, 12  # of the conversation: letters, exchanges in a report, exchanges he can look back on
 STILL_ABOUT = 5 * 60         # seconds back that what they report is likely to be about, when no model says
 KEEP = 50                    # reports remembered
@@ -544,7 +545,7 @@ class Reports(Suggestions):
         return self._ready()
 
     def _what(self) -> str:
-        self.offer.expires, self.offer.asking = time.time() + OFFER_SECONDS, True
+        self.offer.expires, self.offer.asking = time.time() + DESCRIBE_SECONDS, True
         if self.offer.kind == "suggestion":
             return f"What's the idea, {self.user}?"
         return f"What went wrong, {self.user}? Roughly is fine, I'll work out the rest."

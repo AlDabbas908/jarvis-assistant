@@ -1,6 +1,6 @@
 <!doctype html><title>WhatsApp</title>
 <!-- A stand-in for WhatsApp Web: enough of its page for whatsapp.py. The number picks what happens,
-     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /clip (a file only goes in through the paperclip), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled), /sliding (as /news, and once a search is cleared the rows slide to their places from under one another, as on the real page on 2026-12-29).
+     or for the list of chats, the address: /old, /unlinked, /wrong, /draft, /lists, /swallows, /late, /onetick, /waiting, /lost, /failed, /nofiles (a dropped file does nothing), /clip (a file only goes in through the paperclip), /stuck (a chat can't be closed), /news (chats with new messages), /filed (a file that has no title in the list), /counted (only its title says so), /owed (chats with nothing new whose last word was theirs), /long (a chat that comes in as it is scrolled), /sliding (as /news, and once a search is cleared the rows slide to their places from under one another, as on the real page on 2026-12-29).
      Its rows, bubbles and ticks are drawn as on the real page on 2026-12-22. -->
 <body><div id="app">Loading</div>
 <script>
@@ -26,9 +26,10 @@ function chat(to, title, draft) {
     <footer><div contenteditable="true" id="box"></div></footer></div>`);
   if (kind === "news" || kind === "sliding") document.getElementById("chat").innerHTML = NEWS_CHAT;
   if (kind === "owed") document.getElementById("chat").innerHTML = `<div data-id="X${title}">${text_(title, "For " + title)}</div></div>`;
-  if (kind === "long") longChat(document.getElementById("chat"));
+  if (kind === "long" || kind === "folded" || kind === "stays_folded") longChat(document.getElementById("chat"));
   if (kind === "files") filesChat(document.getElementById("chat"));
   if (kind === "voices") voiceChat(document.getElementById("chat"), title);
+  if (kind === "lists" || kind === "swallows") listBox(document.getElementById("box"));
   document.querySelector("#main header span").innerHTML = title.replace("🎾", '<img alt="🎾">');
   const box = document.getElementById("box");
   box.innerText = draft;
@@ -190,12 +191,16 @@ const NEWS_CHAT = `<div data-id="A0">${text_("Abbas", "Old one")}</div></div><di
 
 // 60 messages, 12 at first and 12 more each time the top is reached. As on the real page, those far from the screen are
 // empty, a long one is cut short, only the first of a run says who wrote it, and it holds no more than 30 at a time: the
-// newest go when older ones come.
+// newest go when older ones come. /folded: with many long ones, as seen on 2026-12-30. Each press of "Read more" shows some
+// more of it and pushes what is below away, and one that is emptied as it is far from the screen is folded again.
+// /stays_folded: no press does anything.
 function longChat(box) {
   let from = 60, to = 60;
   box.innerHTML = ""; box.style = "height:400px;overflow-y:scroll";
   const inside = i => {
-    const who = i % 10 < 3 ? "You" : "Abbas", first = i % 10 === 0 || i % 10 === 3, long = i === 25 && !longChat.open;
+    const who = i % 10 < 3 ? "You" : "Abbas", first = i % 10 === 0 || i % 10 === 3, e = box.querySelector(`[data-id="${i}"]`), many = kind !== "long",
+      long = many ? i > 38 && i % 3 === 0 && (e.presses || 0) < 2 : i === 25 && !longChat.open;
+    if (many && i > 38 && i % 3 === 0) return `<div data-testid="msg-container">${first ? `<span aria-label="${who}:"></span>` : ""}<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i} ${"long ".repeat([20, 200, 400][e.presses || 0])}${long ? "…" : "the end"}</span>${long ? '<div role="button" tabindex="0" data-testid="caption-read-more-button">Read more</div>' : ""}</div></div>`;
     return `<div data-testid="msg-container">${first ? `<span aria-label="${who}:"></span>` : ""}` + (i === 34 ? '<div data-testid="audio-play"></div>5:44 PM' :
       i === 35 ? '<div data-testid="document-thumb"></div><div data-testid="document-thumb-details">W<br>Chem IA.docx<br>12 pages</div>' :
       `<div data-pre-plain-text="[5:44 PM, 12/21/2026] ${who}: "><span class="selectable-text copyable-text">Number ${i}${i === 25 ? " " + "long ".repeat(long ? 5 : 50) : ""}</span></div>`) +
@@ -203,12 +208,25 @@ function longChat(box) {
   };
   const fill = () => { const b = box.getBoundingClientRect();
     for (const e of box.children) { const r = e.getBoundingClientRect(), near = r.bottom > b.top - 100 && r.top < b.bottom + 100;
-      if (near && !e.innerHTML) { e.innerHTML = inside(+e.dataset.id); const m = e.querySelector(".read-more-button"); if (m) m.onclick = () => { longChat.open = true; e.innerHTML = inside(+e.dataset.id); }; }
-      if (!near) e.innerHTML = ""; } };
+      if (near && !e.innerHTML) { e.innerHTML = inside(+e.dataset.id); press(e); const m = e.querySelector(".read-more-button"); if (m) m.onclick = () => { longChat.open = true; e.innerHTML = inside(+e.dataset.id); }; }
+      if (!near) { e.innerHTML = ""; e.presses = 0; } } };
+  const press = e => { const m = e.querySelector('[data-testid="caption-read-more-button"]'); if (m && kind === "folded") m.onclick = () => setTimeout(() => {
+    e.presses = (e.presses || 0) + 1; e.innerHTML = inside(+e.dataset.id); e.style.height = e.presses * 300 + "px"; press(e); fill(); }, 30); };
   const add = first => { for (; from > first;) { from--; const e = document.createElement("div"); e.dataset.id = from; e.style.height = "60px"; box.prepend(e); } };
   add(48); box.scrollTop = 1e6; fill();
   box.addEventListener("scroll", () => { if (box.scrollTop === 0 && from > 0) setTimeout(() => { const h = box.scrollHeight; add(Math.max(0, from - 12)); box.scrollTop = box.scrollHeight - h;
       for (; to - from > 30; to--) box.lastElementChild.remove(); fill(); }, 200); fill(); });
+}
+
+// The box as on the real page (2026-12-30): each line a paragraph, "- " and "* " drawn as a bullet, "> " as a wide space, and a new line in a list
+// gets the next mark by itself, also when that is typed too. What is pasted gets no marks of its own. /swallows: it loses the last line.
+function listBox(box) {
+  const draw = lines => { box.innerHTML = lines.map(l => `<p>${l.replace(/^[-*] /, "\u2022 ").replace(/^> /, "\u3000 ") || "<br>"}</p>`).join("");
+    const r = document.createRange(); r.selectNodeContents(box); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); };
+  box.addEventListener("paste", e => { e.preventDefault(); const lines = e.clipboardData.getData("text/plain").split("\n"); draw(kind === "swallows" ? lines.slice(0, -1) : lines); });
+  box.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.shiftKey) return; e.preventDefault();
+    const lines = [...box.querySelectorAll("p")].map(p => p.textContent), last = lines.length ? lines.at(-1) : box.textContent, n = last.match(/^(\d+)\. /);
+    draw([...(lines.length ? lines : [last]), n ? `${+n[1] + 1}. ` : /^\u2022 /.test(last) ? "\u2022 " : ""]); });
 }
 
 function list() {
@@ -219,7 +237,7 @@ function list() {
     "Groups in common": [["Abbas padel"]], Messages: [["Abbas Hourani 🎾"], ["Omar Daoud"]],
   };
   if (kind === "filed") NEWS.splice(0, NEWS.length, ["Abbas", "5:44 PM", "Lab report 2.docx", 1]);
-  if (["news", "filed", "long", "arriving", "owed", "sliding"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
+  if (["news", "filed", "long", "folded", "stays_folded", "arriving", "owed", "sliding"].includes(kind)) { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = (kind === "owed" ? OWED : NEWS).map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   if (kind === "files") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = [["Omar", "", ["Omar", "5:44 PM", "Photo", 0]]]; }
   if (kind === "voices") { for (const k in PEOPLE) delete PEOPLE[k]; PEOPLE.Chats = VOICES.map(r => [r[0], isGroup(r[0]) ? "ic-group-filled" : "", r]); }
   const field = kind !== "old" ? '<input type="text" role="textbox" aria-label="Search or start a new chat">' : '<div contenteditable="true" role="textbox" data-tab="3"></div>';

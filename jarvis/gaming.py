@@ -18,13 +18,16 @@ from . import games, nowplaying
 from .personality import normalize
 
 LOOK_EVERY = 3.0   # seconds between looks at the window in front
+STAYS_OFF = 12 * 3600  # seconds that it stays off for a game they turned it off in, however often they leave it and come back
 AWAY = 180.0       # a game left in the background this long is taken to be over
 
 _NAME = r"(?:the |your )?(?:game|gaming) ?mode"
-_ON = re.compile(rf"(?:(?:turn|switch|put) on|start|enter|enable|activate|go into) {_NAME}|(?:turn|switch|put) {_NAME} on|"
+_ON = re.compile(rf"(?:(?:turn|switch|put) on|start|enter|enable|activate|go into) {_NAME}|(?:turn|switch|put) {_NAME} (?:back )?on|(?:turn|switch) back on {_NAME}|{_NAME} back on|"
                  rf"{_NAME}(?: on)?|(?:i'm|i am) (?:about to (?:start )?(?:game|gaming)|gaming(?: now)?)")
 _OFF = re.compile(rf"(?:(?:turn|switch) off|stop|exit|leave|end|disable|deactivate|get out of|come out of) {_NAME}|"
                   rf"(?:turn|switch) {_NAME} off|{_NAME} off|(?:i'm|i am) (?:done|finished) gaming(?: now)?")
+# Said as something that happened. With it on, they had turned it off and are complaining; without, they want it.
+_CAME_BACK = re.compile(rf"(?:{_NAME}|it)(?: (?:has|is|was|just|got|went|came|keeps?))* (?:turn(?:ed|ing|s)?|switch(?:ed|ing|es)?|com(?:es?|ing))?(?: itself)? ?(?:back )?on(?: again)?(?: by itself)?")
 _IS_ON = re.compile(rf"(?:am i|are you|are we) in {_NAME}|is {_NAME} on|what game am i (?:playing|in)(?: right)?(?: now)?")
 _MISSED = re.compile(r"(?:so )?what (?:did|have) i miss(?:ed)?(?: while i was (?:playing|gaming|in game))?|did i miss anything|"
                      r"(?:is there )?any(?:thing)? news for me|what's waiting for me")
@@ -58,6 +61,7 @@ class GameMode:
         self.captions = None             # his answers over the game (hud/captions.py); set by main
         self._forced: bool | None = None  # the user said on or off
         self._game: tuple[str, int] | None = None  # the game noticed, and its process
+        self._not: dict[str, float] = {}  # games they turned it off in, and until when that holds
         self._seen = 0.0                 # when it last filled the screen
         self._sightings = 0
         self._news: list[str] = []
@@ -90,6 +94,10 @@ class GameMode:
             self._game, self._sightings = None, 0
             self._forced = None  # on or off was for this game; the next one is noticed as usual
         noticed = self._game[0] if self._game and self._sightings >= 2 else None  # twice, so not a passing splash screen
+        if self._game and self._forced is False:
+            self._not[self._game[0]] = now + STAYS_OFF
+        elif noticed and self._forced is None and self._not.get(noticed, now) > now:
+            noticed = None
         if self._forced is not None:
             noticed = (self._game[0] if self._game else "your game") if self._forced else None
         self._set(noticed)
@@ -180,6 +188,10 @@ class GameMode:
         if _OFF.fullmatch(t):
             self._force(False)
             return f"Game mode off, {self.user}."
+        if _CAME_BACK.fullmatch(t) and re.search(_NAME, t):
+            on = not self.playing
+            self._force(on)
+            return f"Game mode on. I'll keep it brief, {self.user}." if on else f"I've turned it off, {self.user}, and it stays off for this game."
         if _IS_ON.fullmatch(t):
             if not self.playing:
                 return f"No game that I can see, {self.user}." if "what game" in t else f"Game mode is off, {self.user}."
@@ -193,6 +205,8 @@ class GameMode:
 
     def _force(self, on: bool):
         self._forced = on
+        if on:
+            self._not.clear()
         self._wake.set()  # the watching thread makes the change, so it is never made twice at once
 
 

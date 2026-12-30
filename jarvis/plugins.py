@@ -108,13 +108,13 @@ class Plugins(Skills):
         """Whether `text` is about something in a connected app, ChatGPT named or not: "check my Gmail". A plan can use the plugin."""
         return bool(self._app_in(text))
 
-    def handle(self, text: str, about=()) -> str | None:
+    def handle(self, text: str, about=(), may: bool | None = True) -> str | None:
         said = sk._tidy(text)
-        if self.asking_leave():
+        if may and self.asking_leave():
             if _NO_START.match(said) or self._yes(said):
                 self.card = None
                 return self.answer(text)
-        said = super().handle(text, about)
+        said = super().handle(text, about, may)
         if said is not None:
             return said
         service, rest = asked_for(text)
@@ -198,11 +198,11 @@ class Plugins(Skills):
     def answers(self, text: str) -> str | None:
         return None if self._permit() and re.match(r"(?:what|who|when|where|why|how|which|is|are|does|did)\b", sk._tidy(text), re.I) else super().answers(text)
 
-    def answer(self, text: str) -> str:
+    def answer(self, text: str, words: str = "") -> str:
         with self._lock:
             job = self._permit()
             if not job or self._waiting() is not job:  # a yes to another question lets nothing through
-                return super().answer(text)
+                return super().answer(text, words)
             said = sk._tidy(text)
             m = self.SAYS.ANSWER.fullmatch(said)
             said = m["answer"] if m else said
@@ -234,9 +234,9 @@ class Plugins(Skills):
     def brief(self) -> str:
         """For the planner: which there are, by name."""
         if not self._names:
-            return "The user has ChatGPT plugins, for apps connected to their ChatGPT and more."
+            return "The user has ChatGPT plugins, for apps connected to their ChatGPT and more." + self._question()
         own = [spoken(n) for n in self.own() if n not in self.apps()]
-        return f"The user's ChatGPT plugins, for apps connected to it: {', '.join(spoken(n) for n in self.apps())}." + (f" Their own ones: {', '.join(own)}." if own else "")
+        return f"The user's ChatGPT plugins, for apps connected to it: {', '.join(spoken(n) for n in self.apps())}." + (f" Their own ones: {', '.join(own)}." if own else "") + self._question()
 
 
 def needs_chatgpt(text: str) -> str:

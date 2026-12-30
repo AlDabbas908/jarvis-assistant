@@ -890,6 +890,7 @@ FEATURES = (
 
 # Everything else test_guide.py finds, and why the guide doesn't list it.
 NOT_SHOWN = {
+    "local:sorry": "what he says when they only swear at him after something failed",
     "local:needs_chatgpt": "only what he says where ChatGPT is missing",
     "local:left_out": "what he says about something they left out in the setup",
     "tool:own_feature": "how a plan reaches those that have no action of their own (abilities.py)",

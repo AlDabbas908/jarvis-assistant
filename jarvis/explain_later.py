@@ -23,7 +23,7 @@ from .actions.pc import ActionError
 ROUTE = "explain_later"
 AT_ONCE = 6          # things in one lesson, so that it stays short; the rest wait for the next
 MOST = 40            # things kept waiting; the oldest go first
-MAX_TEXT = 4000      # characters kept of one highlighted piece
+MAX_TEXT = 20_000      # characters kept of one highlighted piece
 JUST = 600           # seconds "that" still means the last answer
 ACK = ["Let me put that lesson together, {user}.", "Right, lesson time, {user}."]
 

@@ -24,7 +24,7 @@ from .actions.yes_no import half_heard
 from .busy_replies import automatic
 from .chats import LONGEST, _day, _dot, _quote
 from .codex_backend import CodexError
-from .conversation import hidden, unkept
+from .conversation import cut, hidden, unkept
 from .messages import _NTH, _SAYING, _or, _words, _worded, named, pick, pick_person
 from .own_chrome import ChromeError
 from .whatsapp import NotLinked
@@ -36,7 +36,7 @@ ALOUD = 5       # people said aloud; the rest are on the display
 CONTEXT = 12    # messages of a chat a reply is written from
 TALK = 300      # seconds "what should I say back?" is about what was just read out
 STILL = 6 * 3600  # seconds who was waiting is still shown
-WHOLE = 1500    # characters of an email a reply is written from
+WHOLE = 8000    # characters of an email a reply is written from
 
 # ---------- understanding ----------
 _WA = r"(?:what'?s ?app|what'?s up|whats ?up)"
@@ -164,8 +164,8 @@ class Talk:
 
     def lines(self) -> list[str]:
         if self.app == "email":
-            return [f"Subject: {' '.join(self.mail['subject'].split())}", " ".join(self.mail["body"].split())[:WHOLE] or "(empty)"]
-        out = [f"[{m['at']}] {'User' if m['mine'] else m['who'] or self.name}: {' '.join(m['text'].split())[:WHOLE]}" for m in self.said[-CONTEXT:]]
+            return [f"Subject: {' '.join(self.mail['subject'].split())}", cut(" ".join(self.mail["body"].split()), WHOLE) or "(empty)"]
+        out = [f"[{m['at']}] {'User' if m['mine'] else m['who'] or self.name}: {cut(' '.join(m['text'].split()), WHOLE)}" for m in self.said[-CONTEXT:]]
         return ([f"({self.unread} new messages. Only the last can be seen.)"] if self.unread > 1 else []) + out
 
     def about(self) -> str:

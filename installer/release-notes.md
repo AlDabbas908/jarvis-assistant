@@ -3,22 +3,18 @@ does it.
 
 ## New in this version
 
-- **Set out an essay:** "Set this out properly" gives a Word essay its headings, contents page and page numbers, without changing a word of it.
-- **Tables from pictures:** "Put this table in Excel", from a photo, a PDF or your screen. He marks the cells he isn't sure of.
-- **Print by voice:** "Print this twice, double-sided". He tells you the printer and the sheets first.
-- **Split a PDF:** "Split this PDF every 10 pages", "just pages 4 to 7", or put a password on a copy.
-- **Clean up a recording:** "Take the noise out of this" or "cut out the silences". You get a copy, and the original stays as it is.
-- **Wrong keyboard:** typed Arabic with the English keyboard, or the other way round? Highlight it and say "fix the keyboard".
-- **When the internet is gone:** ask "what still works?", or say "do it when the internet is back" and he keeps your request until then.
-- **On a Mac, present with him:** "Present with me" now runs PowerPoint and Keynote slides there too.
-- **On a Mac, record your screen:** "Record this window with my voice", with pause, stop and a sign that he is recording.
-- **On a Mac, find photos in Photos:** "Find the beach in my Photos app", once you allow it.
+- **Files on WhatsApp:** jobs that use your Claude skills now hand files and messages to Jarvis to send, several at once too. Before, WhatsApp could drop them.
+- **Long WhatsApp messages:** messages with lists go whole and in one piece, and he reads long ones to the end. If something unsent is in the way, he reads it to you and asks first.
+- **Your yes reaches the right job:** "yes", "done" or "it's in my Downloads" answers the job that asked, also some minutes later.
+- **Slow answers are fine:** if you say yes late, he asks once more instead of forgetting what it was for. You can also talk for up to two minutes at a time.
+- **Nothing cut without a word:** long notes, emails and answers have more room, and he says so if something was still too long.
+- **Game mode stays off:** turn it off in a game and it stays off for that game.
 
-+ **From 1.5.1, if you missed it:** WhatsApp opens the right person, and he can take documents out of a chat again.
-+ **Not working yet:** sending files on WhatsApp still fails for some, above all several at once. He tells you when nothing went, and a fix is being made.
++ **From 1.6.0, if you missed it:** set out an essay, put a table from a picture in Excel, print by voice, split a PDF, clean up a recording, fix text typed with the wrong keyboard, and ask what still works when the internet is gone.
++ **On a Mac since 1.6.0:** present with PowerPoint or Keynote, record your screen, and find pictures in Photos.
 
-Printing, Word and Excel, and everything for the Mac here passed their tests but haven't been tried on many real computers yet. Tell him
-"report a problem" if something goes wrong.
+The long talking and the answers to jobs passed their tests but haven't been tried by voice on a real computer yet. Tell him "report a
+problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

@@ -285,6 +285,7 @@ def send_with(whatsapp, phone: str, name: str, text: str, files, still=None) -> 
     except ChromeError as e:
         if not gone:
             raise
+        print(f"[whatsapp] the words after a file: {e}")
         raise PartlyGone(f"{' and '.join(gone)} went, but what you wrote with it didn't.") from e
     if gone and got in ("failed", ""):
         raise PartlyGone(f"{' and '.join(gone)} went, but {'WhatsApp could not send' if got else 'I cannot tell whether it sent'} what you wrote with it.")

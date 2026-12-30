@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import ask_to_allow, osa
 from ..actions.pc import ActionError
-from ..conversation import unkept
+from ..conversation import cut, unkept
 from ..later import Marks
 from ..secrets_out import without_secrets
 
@@ -108,7 +108,7 @@ class MacMessages:
                 body = "Open Messages to see this one."
             elif sensitive(body):
                 body = "I've left out a private text."
-            lines.append(f"From {who}: {body[:500]}")
+            lines.append(f"From {who}: {cut(body, 1500, '… That is only the start of it.')}")
         return unkept("\n".join(lines))
 
     def _last(self):

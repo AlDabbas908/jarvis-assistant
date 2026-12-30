@@ -715,7 +715,7 @@ class Hud:
             def do_POST(self):
                 # Read the body before any answer: closing with it unread makes Windows drop the
                 # connection, and the browser then sees an error instead of the 403.
-                most = {"/api/gadget": 100_000, "/api/helpers": 30_000, "/api/quick": 500_000}.get(self.path, 10_000)  # what is typed into a little tool is saved whole, and a right-click brings the whole text
+                most = {"/api/gadget": 100_000, "/api/helpers": 30_000, "/api/quick": 500_000, "/api/ask": 130_000}.get(self.path, 10_000)  # what is typed into a little tool is saved whole, and a right-click brings the whole text
                 try:
                     size = int(self.headers.get("Content-Length", 0))
                     if self.path == "/api/quick" and size > most:

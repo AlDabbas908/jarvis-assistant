@@ -22,6 +22,8 @@ SAMPLE_RATE = 16000
 FRAME = 1280  # 80 ms, the chunk size openWakeWord expects
 BEGAN_GAP = 3  # frames: a longer pause than this, and what came before it was something else
 NOISE_CAP = 600.0  # a noise floor above this is someone talking (or Jarvis), not the room
+LONGEST = 120.0  # seconds that someone who goes on talking to him is heard out
+FEW = 62         # frames, 5 s, by which it is told whether it is still them
 
 
 CALL_FRAMES = 20  # 1.6 s: all of "Hey Jarvis", which is only recognised once it has been said
@@ -297,9 +299,18 @@ def rms(frame: np.ndarray) -> float:
     return float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
 
 
+def _still_talking(levels: list[float], threshold: float) -> bool:
+    """Whether it is still the one who began: about as loud as they were, which a television across the room isn't, and with the gaps
+    between words that a fan or a vacuum cleaner hasn't."""
+    first, last = levels[3:FEW], levels[-FEW:]
+    was, now = ([x for x in part if x > threshold] for part in (first, last))
+    gaps = sum(x <= threshold for x in levels[-2 * FEW:])
+    return bool(was and now) and gaps >= 2 and np.percentile(now, 75) > 0.5 * np.percentile(was, 75)
+
+
 def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds: float = 20,
                      start_timeout: float = 6, prefix: list[np.ndarray] | None = None,
-                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0, discard=None, cut_off=None) -> np.ndarray | None:
+                     hold=None, keep: bool = False, stop=None, ends=None, slack: float = 0.0, discard=None, cut_off=None, longest: float = 0) -> np.ndarray | None:
     """Record from now until the speaker pauses. Returns float32 audio, or None if nobody spoke.
 
     prefix: audio already heard (the start of a barge-in). Recording then carries straight
@@ -323,6 +334,8 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
 
     cut_off: a function that is True once the user has clicked him to stop listening.
     That and muting the microphone end it at once, and what was said so far is thrown away.
+
+    longest: someone who is still talking after max_seconds isn't cut off in the middle, but heard out, for this many seconds at most.
     """
     if ends:
         ends.begin()
@@ -339,6 +352,7 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
         recent = mic.recent() if hasattr(mic, "recent") else []
         audio, started = recent[-3:], False  # lead-in; the next loud frame starts the recording
     quiet, waited = 0, 0
+    levels = [rms(f) for f in audio]
     for frame in mic.frames():
         if muted() or discard and discard() or cut_off and cut_off():
             return None
@@ -347,7 +361,8 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
         if hold and not started and hold():
             audio, waited = [], 0
             continue
-        loud = rms(frame) > threshold
+        level = rms(frame)
+        loud = level > threshold
         if not started:
             waited += 1
             if loud:
@@ -358,6 +373,7 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
                 audio = (audio + [frame])[-3:]  # keep a little lead-in
                 continue
         audio.append(frame)
+        levels.append(level)
         if loud and quiet and ends:
             ends.went_on()
         quiet = 0 if loud else quiet + 1
@@ -365,7 +381,7 @@ def record_utterance(mic: Microphone, silence_seconds: float = 1.2, max_seconds:
             pause = ends.wait(quiet, audio, len(audio) - quiet, silence_seconds, slack)
         else:
             pause = slack + (min(silence_seconds, 0.4) if keep and len(audio) > max_seconds * frames_per_sec / 2 else silence_seconds)
-        if quiet > pause * frames_per_sec or len(audio) > max_seconds * frames_per_sec:
+        if quiet > pause * frames_per_sec or len(audio) > max_seconds * frames_per_sec and not (len(audio) < longest * frames_per_sec and _still_talking(levels, threshold)):
             break
     return np.concatenate(audio).astype(np.float32) / 32768.0
 

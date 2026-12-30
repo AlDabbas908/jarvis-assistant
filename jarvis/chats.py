@@ -21,7 +21,7 @@ from .actions.pc import ActionError
 from .actions.runner import Action, normalize, plain
 from .aloud_text import no_emoji
 from .codex_backend import CodexError
-from .conversation import hidden, unkept
+from .conversation import cut, hidden, unkept
 from .messages import _LINKED, _fold, _or, _spoken, _words, app_named, named, pick_person
 from .own_chrome import ChromeError
 from .voice_messages import VoiceMessages, duration
@@ -396,7 +396,7 @@ class Chats:
             body = "\n".join(f"- {line}" for line in lines)
             if title != "WhatsApp":
                 body = f"{title}\n\n{body}"
-            self.runner.display.put_up("WhatsApp", unkept(body[:MAX_CARD - 2]))
+            self.runner.display.put_up("WhatsApp", unkept(cut(body, MAX_CARD - 100)))
 
     def _on(self, name: str, group: bool = False):
         """The talk is about this chat now."""

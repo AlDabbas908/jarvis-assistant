@@ -100,6 +100,8 @@ class Post:
             raise
         except Exception as e:  # it may have gone
             print(f"[errand] {e.__class__.__name__}: {e}")
+            if isinstance(e, PartlyGone):
+                item["partly"] = str(e)  # which of it went
             got = ""
         self.marks.put(id, "sent")
         got = "sent" if got in ("sent", "read", "delivered") else got
@@ -143,6 +145,7 @@ class Post:
                     said = run()
                 except ActionError as e:
                     if isinstance(e.__cause__, PartlyGone):  # it isn't offered again
+                        item["partly"] = str(e.__cause__)
                         then(True)
                     raise
                 if r.pending is not None and r.pending is not p and r.pending.run:  # nothing has gone: WhatsApp has to be linked first, and then it goes

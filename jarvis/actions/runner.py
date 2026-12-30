@@ -22,6 +22,7 @@ import time
 import traceback
 from contextlib import contextmanager
 from functools import partial
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
@@ -31,7 +32,7 @@ from .. import later as times  # read when it is used: that module needs this pa
 from ..abilities import INSTEAD
 from ..codex_backend import CodexError
 from ..commands import ANOTHER_STEP, THE_PC, without_here
-from ..conversation import about_others, earlier_lines, from_email, shown
+from ..conversation import about_others, earlier_lines, from_email, hidden, shown
 from ..taste import NoTaste
 from ..right_name import RightNames, check_names, named_instead, other_said, the_other
 from ..signing import Signer, fix_signoffs, sign  # noqa: F401 (used from here too)
@@ -130,11 +131,11 @@ TOOLS = {
     "make_vault": "Build the user a vault, linked notes on one subject made from files they give you, or add files to a vault you have made; it is done in the background and you tell them when it is ready. Only when they want a vault or a set of notes built from files, never to write one note down (my_note) or to answer from their notes. target: the subject, such as Biology. text: where the files are, as they said it: a folder's name such as 'my bio notes folder', a full path, or 'these files' for what they have selected; empty if they didn't say. Leave say empty, as it answers by itself.",
     "make_file": "Make the user a finished file, in the background, while they carry on: a Word document (a report, a comparison with a recommendation, a letter, a handout, a plan), PowerPoint slides with speaker's notes, an Excel spreadsheet (a budget, a tracker, a table filled in from a pile of files), or a PDF or Word form of theirs filled in (a form on a web page or on the screen is use_screen). It looks up what it needs on the web by itself, reads the user's files if they give any, and reads its work over; you tell them when it is ready. For when they want something to keep, print, send on or show. Never for an answer they only want to hear, for text to paste or type somewhere, for an email or a message, or for changing, joining or converting a file they have (file_job). One action does all of it, so don't add research or open_file. target: document, slides, sheet or form. text: what to make, with everything they said about it: what it is for, how long, what must be in it. to: the files to work from as they said it: a folder's name such as 'my invoices folder', a full path, for a form the form itself and then, after a semicolon, what has the answers, such as 'the visa form in my downloads; my CV', or 'these files' for what they have selected; empty if they gave none. Leave say empty, as it answers by itself.",
     "newspaper": "The user's own daily newspaper, one page that you make about their day and the news. Only for that, never for a school paper, an essay or an exam paper. target: show, print (only when they said print), away (close it), follow (a topic whose news it is to have from now on), unfollow or following (which topics it has). text: for follow and unfollow, the topic. It answers by itself, so leave say empty.",
-    "use_plugin": "Have ChatGPT use one of the user's ChatGPT plugins in the background: apps connected to their ChatGPT (listed below, such as Gmail, Google Drive or GitHub) and others they added. When they name a plugin, or want something found, read or done in an app from that list that you have no other tool for. Their mail and calendar are in Outlook unless they say Gmail or Google. You tell them when it is done, so no other step can use its result, and it asks them itself before it changes anything. target: the plugin's name from the list, empty if they left the choice open, or status, cancel or list. text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
+    "use_plugin": "Have ChatGPT use one of the user's ChatGPT plugins in the background: apps connected to their ChatGPT (listed below, such as Gmail, Google Drive or GitHub) and others they added. When they name a plugin, or want something found, read or done in an app from that list that you have no other tool for. Their mail and calendar are in Outlook unless they say Gmail or Google. You tell them when it is done, so no other step can use its result, and it asks them itself before it changes anything. target: the plugin's name from the list, empty if they left the choice open, or status, cancel, list or answer (to the question one of them is waiting with, only if one is named below). text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
     "when_happens": "Do something by yourself when something happens, not at a time: 'when Omar replies, open the physics notes', 'when my download finishes, open it', 'whenever I open Rocket League, mute Discord', 'shut down the PC once you are done with the research'. Never do the job itself in the same plan. target: what is waited for: message (someone writes on WhatsApp, or replies), email (someone emails), page (a web page: a price, tickets, stock, or new words on it), mark (a mark or feedback on Toddle), download (a file finishes downloading), opens or closes (a program, or a game), back (the user is back at the computer), job (you finish a longer job you are on now), screen (anything else that can be seen in a window, such as a render or an install finishing), list, or cancel. to: who or what, by name: the person, the program (\"a game\" for any), the piece of work, the page's thing (empty for the page in front), your job, or the window (screen for all of it). subject: for message and email, only if they said what it must be about, like \"saying he is coming\" or \"about the lab\"; for page, one of: below 50 USD, above 50 USD, cheaper, on sale, in stock, changes, or says and the words; for screen, what is to be seen, like \"the render is finished\"; else empty. text: what to do then, as a request to you that makes sense by itself, with every it, him and the doc filled in by name (for a file that isn't there yet, say my newest download); without \"and tell me\", as you always say what happened; empty if they only want to be told. If you can't tell which document or person is meant, ask in say, with no actions. count: 1 for whenever and every time, else 0. For cancel, to is a word or two of which one, or all. Only being told of a message, an email, a page or a mark has actions of its own. It answers by itself, so leave say empty.",
     "one_job": "See to what is set to be done one time, later (listed below). target: change (another time), stop, now (do it at once) or list. subject: for change, the new time, as YYYY-MM-DDTHH:MM. to: a word or two of which one, all, or empty for the one just talked about. Setting one is do_later. It answers by itself, so leave say empty.",
-    "errand": "A longer job that you see through by yourself in the background, start to end, while the user is away or does something else: it takes several steps that build on each other, such as finding things out, comparing them, working on files, web pages or email, making something and sending it. Whenever they say they will be away while you do it (while I eat, have it ready when I'm back, before I wake up), and whenever they ask you to write or perfect a whole IA, with its research and marking, unless one plain action from this list does all of it at once; and whenever it needs more than a minute or two of work of several kinds. It asks what it has to know by itself, checks its own work, and tells the user how it went. Not for one action or a few quick ones, not for only looking something up (research), and not for a skill they name (use_skill). Use it alone, once, with everything they asked for in it. target: start, cloud (instead of start, only when they say that it is to be done in the cloud or with this computer off), add (something more for a job you are on), change (something in a job you are on is to be done another way, such as with another file), status, stop, pause or resume. text: for start, cloud, add and change, all of it in the user's own words, with every detail, name and file; for the others the job's title, when you are on several and they say which. It answers by itself, so leave say empty.",
-    "use_skill": "Run one of the user's own Claude skills in the background, where Claude does the work with their files, tools and Chrome. Only when they name a skill, say to use a skill, or plainly want just what one of the skills listed below is for (slides in a teacher's style, calculator cards, rewording, improving or marking something they wrote), never for an ordinary question or a subject one is merely about. You tell them when it is done, so no other step can use its result. target: the skill's name from the list below, empty if they left the choice open, or status, cancel or list. text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
+    "errand": "A longer job that you see through by yourself in the background, start to end, while the user is away or does something else: it takes several steps that build on each other, such as finding things out, comparing them, working on files, web pages or email, making something and sending it. Whenever they say they will be away while you do it (while I eat, have it ready when I'm back, before I wake up), and whenever they ask you to write or perfect a whole IA, with its research and marking, unless one plain action from this list does all of it at once; and whenever it needs more than a minute or two of work of several kinds. It asks what it has to know by itself, checks its own work, and tells the user how it went. Not for one action or a few quick ones, not for only looking something up (research), and not for a skill they name (use_skill). Use it alone, once, with everything they asked for in it. target: start, cloud (instead of start, only when they say that it is to be done in the cloud or with this computer off), add (something more for a job you are on), change (something in a job you are on is to be done another way, such as with another file), answer (they answer what a job you are on has asked them, or say that they have done what it asked for), status, stop, pause or resume. text: for start, cloud, add, change and answer, all of it in the user's own words, with every detail, name and file; for the others the job's title, when you are on several and they say which. It answers by itself, so leave say empty.",
+    "use_skill": "Run one of the user's own Claude skills in the background, where Claude does the work with their files, tools and Chrome. Only when they name a skill, say to use a skill, or plainly want just what one of the skills listed below is for (slides in a teacher's style, calculator cards, rewording, improving or marking something they wrote), never for an ordinary question or a subject one is merely about. You tell them when it is done, so no other step can use its result. target: the skill's name from the list below, empty if they left the choice open, or status, cancel, list or answer (to the question one of them is waiting with, only if one is named below). text: the whole request in the user's own words, with what they meant by this or it filled in. Leave say empty, as it answers by itself.",
     "own_chrome": "Open your own Chrome, a browser separate from the user's, where they sign in to sites you read for them. It is yours, so it is always allowed, whatever is said about browser profiles. Only when they say your Chrome or your browser, or want to sign you in to a site; otherwise use open. target: the site, or empty for just the browser.",
     "project_ask": "Find out how one of the user's Claude projects is going, or anything its conversation says. target: the project's name, or all. text: the question.",
     "project_send": "Send a message to one of the user's Claude projects, where Claude does the work: a task, an answer or news. Asks the user first. target: the project's name. text: the message, in the user's own words.",
@@ -234,6 +235,8 @@ REDRAFT_SECONDS = 600  # how long after writing an email "change it" still means
 LONG_MESSAGE = 25      # words of a message to a project read out before asking; with more, the start will do
 UNDONE_SECONDS = 600   # how long "carry on" still means the steps left over from a request
 SAID_TWICE_SECONDS = 20
+LATE_SECONDS = 3600    # how long an answer to a question that no longer waits is still known for one. It only has him ask again
+A_RECORDING = "A private WhatsApp voice recording, waiting for the user."  # what voice_send.py asks about. It is deleted when its question lapses
 MISSED_SECONDS = 180  # how long "it's an app" is about what he couldn't open
 OPENS_WITHIN = 6       # seconds after which an app asked to open should be there
 MOST_ATTACHED = 20_000_000  # bytes: many mail servers turn away more
@@ -426,6 +429,10 @@ class Pending:
     lightly: str = ""       # whether leaving it to him ("can you just do it?") is a yes too: "any", or "yes" with a yes in front. Only for what they asked for and can easily undo
     plain: bool = False     # and whether it came straight out of the user's own words (Plan.plain)
     retry: bool = False     # another route needs the user's own answer here, also after choosing a name
+
+
+def _letters(text: str) -> str:
+    return " ".join(re.findall(r"\w+", shown(text).lower()))
 
 
 def _what(p: Pending) -> tuple:
@@ -881,13 +888,13 @@ def parse_plan(reply: str) -> Plan:
     except json.JSONDecodeError:
         return Plan(say="I didn't quite manage that. Could you say it another way?")
     actions = [a for a in (Action.from_dict(d) for d in data.get("actions") or [] if isinstance(d, dict)) if a]
-    actions = actions[:MAX_STEPS]
+    actions, over = actions[:MAX_STEPS], actions[MAX_STEPS:]  # those over it are told of, and done on "carry on"
     later = data.get("later") if isinstance(data.get("later"), dict) else {}
     tools = [t for t in later.get("tools") or [] if t in TOOLS] if isinstance(later.get("tools"), list) else []
     tied = data.get("tied") if isinstance(data.get("tied"), list) and len(actions) == len(data["actions"]) else []  # else the numbers are off
     return Plan(say=str(data.get("say") or "").strip(), actions=steps.with_files(actions), sign_as=str(data.get("sign_as") or "").strip(),
                 tied=[(actions[n - 1], actions[n - 2]) for n in tied if isinstance(n, int) and 1 < n <= len(actions)],
-                later=str(later.get("what") or "").strip(), later_tools=tools)
+                later=str(later.get("what") or "").strip(), later_tools=tools, missed=[steps.Missed(a, held=True) for a in over])
 
 
 def _and(names: list[str]) -> str:
@@ -1002,6 +1009,7 @@ class ActionRunner:
         self.confirm_seconds = confirm_seconds
         self.settle_seconds = settle_seconds  # wait after opening something before typing into it
         self.pending: Pending | None = None
+        self.late: tuple | None = None  # (the question that got no answer in time, the steps that waited behind it, whether it was about an email): see answer_late
         self.lapsed: tuple | None = None  # (when asked, drafted_at, the last email sent) of an email nobody said yes or no to
         self._undone: tuple[float, list[Action]] = (0.0, [])  # steps asked for that never got their turn
         # Set when the user answered "Shall I send it?" with a change ("yes, but make it shorter"):
@@ -1017,6 +1025,7 @@ class ActionRunner:
         self.misheard: list[str] = []  # names this request has just put right (heard_names.py), set by main
         self.came = 0.0  # when the request he is on was made, set by main.respond
         self._confirmed: tuple[float, str] = (0.0, "")  # the last yes, and when
+        self._questions: deque = deque(maxlen=8)  # when each question was put, and in which request
         self.last_draft = ""  # the email Jarvis last drafted, so a change request can redo it
         self.sound = None  # a Sound (sound.py), set by Brain
         self.own_sound = None  # an OwnSound (own_sound.py), set by Brain
@@ -1048,8 +1057,40 @@ class ActionRunner:
     def awaiting(self) -> bool:
         if self.pending and time.time() > self.pending.expires:
             self._lapse()
+            late = self.pending, self.pending.rest, self._ours(self.pending)  # before the draft is let go of
             self._drop_pending()
+            self.late = late
         return self.pending is not None
+
+    def answer_late(self, text: str, last: str) -> str | None:
+        """What to say to an answer that came after its question had stopped waiting. Left to a model, a "yes" on its own got "done" back with nothing done.
+        It is never taken for the yes itself: he asks once more. last: the last thing he said, as a "yes" is for that and nothing before it. None: it isn't one."""
+        if self.awaiting() or not self.late:
+            return None
+        (p, rest, an_email), self.late = self.late, None
+        if time.time() - p.asked > LATE_SECONDS or shown(text) != text or not any(q and _letters(q) in _letters(x) for q in (p.question, getattr(p, "whole", "")) for x in (last, hidden(last))):
+            return None
+        kind = confirm_reply(text, p.sending, p.question, p.lightly)
+        if kind == "no":
+            self.trace.append({"declined": p.question})
+            return f"Very well, {self.user}. I hadn't done it."
+        chosen = p.answer and kind is None and not p.adjust and p.answer(text)
+        if kind is None and not chosen:
+            return None
+        self.trace.append({"late": p.question})
+        if p.sending and an_email:  # it is still open, or in Drafts, and may have been changed since
+            found = self._send_open()
+            if found and found[0] == "ask" and self.pending:
+                self.pending.allow = ""
+            return found[1] if found and found[0] == "ask" else f"I'd stopped waiting for an answer to that, {self.user}, so the email hasn't gone."
+        if p.about == A_RECORDING or p.adjust or p.shared_check or p.quick_id or p.mac_question or p.unasked or p.message_source and p.message_source[0] != self.message_turn()[0]:
+            return f"I'd stopped waiting for an answer to that, {self.user}, so nothing was done. Ask me for it again and I'll do it."
+        p.allow = ""  # Always Allow would take this yes for the answer, and it is to be a new one
+        p.rest, p.parked, p.asked, p.expires = rest, False, time.time(), time.time() + self.confirm_seconds
+        self.pending, self._undone = p, (0.0, [])
+        if chosen or kind == "change" and p.sending:  # they said which one, or what should be different, and that is no bare yes
+            return self.answer_pending(text)
+        return f"I'd stopped waiting for an answer to that, {self.user}, so it isn't done yet. {p.question}"
 
     def _lapse(self):
         """Remember an email that is written and got no answer, for "what needs me?" (needs.py)."""
@@ -1632,11 +1673,34 @@ class ActionRunner:
         if self.pending:
             self._lapse()
         self._leave_rest(self.pending)  # a new question takes the old one's place
+        self.late = None
+        self._questions.append((time.monotonic(), self.deeds.group))
         self.pending = Pending(question, run, time.time() + self.confirm_seconds, about, sending, group=self.deeds.group, leaving=leaving, themselves=themselves,
                                allow=allow, detail=detail, plain=self._plain, concerns=concerns, lightly=lightly, shared_check=shared_check.get())
         if leaving:
             self.last_moment.get_ready()
         return question
+
+    def _answers_first(self, actions: list, tied=()) -> list:
+        """What the user answered a skill or plugin goes before any question of his own, as what comes after one waits, and their yes would be lost."""
+        def first(a) -> bool:
+            if a.tool == "errand":
+                return a.target.strip().lower() == "answer" and not any(a is t for t, _ in tied)
+            theirs = {"use_skill": self.skills, "use_plugin": self.plugins}.get(a.tool)
+            return bool(theirs and (a.target.strip().lower() == "answer" or theirs._unanswered()) and not any(a is t for t, _ in tied))
+        return sorted(actions, key=lambda a: not first(a))
+
+    def _asked_since(self, theirs) -> bool:
+        """Whether, before this request, a question of his own came after the one a skill or plugin had: then a yes may be to that."""
+        asked = theirs._heard_question() if theirs is self.errands else theirs._asked
+        at = asked[-1] if asked else 0.0
+        return any(when > at and group != self.deeds.group for when, group in list(self._questions))
+
+    def _to_a_job(self, theirs) -> str:
+        """What the user said themselves, if it can be the answer to the question a job of `theirs` had."""
+        if not self.brain or self._asked_since(theirs) or not self.brain._may_answer(theirs):
+            return ""
+        return (self.brain.always_allow.said()[-1:] or [""])[0]
 
     @property
     def display(self):
@@ -2111,7 +2175,7 @@ class ActionRunner:
         if self.bills and not start:
             plan.actions = self.bills.spelled_out(plan.actions)
         if plan.rethink and not start and not plan.later and not plan.or_nothing:  # planned by a model, not a routine of the user's with its own order
-            plan.actions = steps.asking_last(plan.actions, plan.tied)
+            plan.actions = self._answers_first(steps.asking_last(plan.actions, plan.tied), plan.tied)
         if plan.later and plan.rethink and not start:
             plan.actions, plan.held = steps.split(plan.actions)
         return self._go(plan, start)
@@ -2872,7 +2936,9 @@ class ActionRunner:
             if self.errands is None:
                 raise ActionError("Longer jobs need Claude or ChatGPT, signed in, and to be switched on (errands in config.yaml).")
             try:
-                kind, said = self.errands.act(a.target, a.text, list(self.brain.history) if self.brain else ())
+                if a.target.strip().lower() == "answer" and self.brain and self.brain.on_schedule:
+                    raise ActionError("What the job asked is for you to answer.")
+                kind, said = self.errands.act(a.target, a.text, list(self.brain.history) if self.brain else (), words=self._to_a_job(self.errands))
             except ValueError as e:
                 raise ActionError("I didn't catch what the job is.") from e
             if self.display is not None and self.errands.card:
@@ -2889,8 +2955,12 @@ class ActionRunner:
             theirs, one = (self.skills, "skill") if t == "use_skill" else (self.plugins, "plugin")
             if theirs is None:
                 raise ActionError("Your skills need Claude, and it isn't set up on this PC. " + INSTEAD["skills"] if one == "skill" else "Your plugins are switched off in my settings.")
+            by_itself = bool(self.brain and self.brain.on_schedule)
+            if by_itself and a.target.strip().lower() == "answer":
+                raise ActionError(f"What your {one} asked is for you to answer.")
+            words = self._to_a_job(theirs)
             try:
-                said = theirs.act(a.target, a.text)
+                said = theirs.act(a.target, a.text, words=words)
             except ValueError as e:
                 raise ActionError(f"I didn't catch what the {one} is for.") from e
             except CodexError as e:

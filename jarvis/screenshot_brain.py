@@ -15,7 +15,7 @@ from datetime import datetime
 from . import downloads_fs as fs, screenshot_reader as reader, screenshot_words as words, version_fs
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, plain
-from .conversation import unkept
+from .conversation import cut, unkept
 from .screenshot_store import IN_PLACE, Store
 
 ASK = "Shall I read each new screenshot on this computer, rename it and put it in a folder?"
@@ -572,7 +572,7 @@ class Screenshots:
             return self._ask(f"I found {len(batch)} older screenshot{'s' if len(batch) != 1 else ''}. Shall I sort them?", approve)
         if action == "read":
             rows = self.store.entries(self.last[0])
-            return unkept(rows[0]["text"][:1500]) if rows and rows[0]["text"] else "There's no text I can read from that one."
+            return unkept(cut(rows[0]["text"], 1500, "… That's only the start of it.")) if rows and rows[0]["text"] else "There's no text I can read from that one."
         if action in ("find", "found"):
             now = self.now()
             if action == "found":

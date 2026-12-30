@@ -25,6 +25,7 @@ from .commands import classify, means_jarvis
 from .config import Config, Route
 from .conversation import UNSEEN, Conversation, about_others, earlier_lines, framed, hidden, mentions_bill, shown, unkept
 from .errands import alone
+from .mood import only_cursing
 from .one_job import ANSWERING
 from .for_whom import ADDED, ASIDE, NOT_ME, to_someone_else
 from .halfway import changed_mind
@@ -344,6 +345,7 @@ class Brain:
         self._chess_said = ""  # what he last said in a game of chess
         self.added = ""  # what the user said after a pause, or in his thinking time, and is now part of the request (going_on.py), set by main
         self.said_aloud, self.heard_voice = False, None  # whether what is being answered was spoken at this computer, and in whose voice (my_voice.Heard), set by main
+        self._before_them = None    # the question of his own that the user had before them when they said this (a Pending): what is heard first may put it aside
         self.perhaps_not_me = False  # what is being answered was heard without his name, after an answer (for_whom.py), set by main
         if self.dictation:
             from .dictations import Dictations
@@ -525,6 +527,10 @@ class Brain:
         self.errands = make_errands(cfg, self.services, actions, getattr(getattr(actions, "pc", None), "_start", None)) if actions else None  # longer jobs, while the user is away
         if self.errands:
             actions.errands, self.errands.brain, self.errands.unplugged = self.errands, self, on_battery
+            if self.skills:
+                from .skill_post import SkillPost
+
+                self.skills.post = SkillPost(self.errands.post)  # what a skill has to send on WhatsApp goes the same way
             self.errands.about_user = self._what_i_know
             self.errands.files_named = self._files_named
             self.errands.places = self._their_places
@@ -4354,6 +4360,7 @@ class Brain:
         if self.maker_of_characters:
             self.maker_of_characters.heard(text)  # his question about it is over once they talk of something else
         with self.deeds.request(new=True), sentence(text):  # whatever this changes is one thing to take back
+            self._before_them = self.actions.pending if self.actions and self.actions.awaiting() and not self.actions.pending.parked else None
             self.spending.begin(text)
             self.match.begin(text)
             self.always_allow.begin(text)
@@ -4376,6 +4383,8 @@ class Brain:
             # Bill confirmations use the private bills reply. New bill requests already move on in _about_bills.
             if waiting and reply and reply.details.get("local") not in ("confirmation", "bills", "repeat", "follow", "display", "phone_remote", "house_party", "guard") and waiting.question not in reply.text:
                 self._talk_went_on(waiting)
+            if self.actions and not (reply and reply.details.get("local") == "repeat"):
+                self.actions.late = None  # what they say after this isn't about it any more
             if deletion:
                 self.diary.moved_on(deletion)
             if episode and reply:
@@ -5015,7 +5024,7 @@ class Brain:
                     w = self.weather.latest() if self.weather else None
                     said = instant_answer("what's the weather", user=self.cfg.raw.get("user_name", "sir"), weather=w) or said
                 return self._did(text, said, "arranged my display", "display")
-            said = self._answer_pending(text)
+            said = self._answer_pending(text) or self._answer_late(text)
             if said:
                 return self._did(text, said, "answered your question", "confirmation")
             if self._correction(text):
@@ -5122,13 +5131,17 @@ class Brain:
                     details["weather"] = {"place": "" if at_home else place, "day": days[weather_day(text, days) or 0].get("date", "") if days else ""}
                 return Reply(text=said, spoken=said, decision=Decision("instant", "answered on this PC"), model="instant",
                              details=details)
-        for theirs in self._theirs():  # straight after a skill's or plugin's question, and nothing else took it
-            said = theirs.answers(text)
+        for theirs in self._by_question():  # straight after a skill's or plugin's question, and nothing else took it
+            said = theirs.answers(text) if self._may_answer(theirs) else None
             if said:
                 return self._skill_reply(text, said, theirs)
-        said = self.errands.answers(text, on_phone=bool(self.away_speaker) and not getattr(self.away_speaker, "computer", False)) if self.errands else None
+        said = self.errands.answers(text, **self._how_heard()) if self.errands else None
         if said:
             return self._errand_reply(text, said)
+        if self.actions and not self.actions.awaiting() and self.actions.undone() and only_cursing(text):  # no request, so what failed isn't tried again
+            said = f"I'm sorry, {self.cfg.raw.get('user_name', 'sir')}. I couldn't do that, and I haven't tried it again. Tell me another way to do it, or say leave it."
+            self.history.append((text, said))
+            return Reply(text=said, spoken=said, decision=Decision("instant", "you're cross with me, rightly"), model="instant", details={"local": "sorry"})
         if not (self.dictation and self.dictation.on) and (reply := self._show_news(text, short=True)):  # game mode gets first say
             return reply
         agreed = self._only_agreed(text)
@@ -5248,7 +5261,7 @@ class Brain:
         if not any(getattr(p, "private_names", False) for p in (previous, getattr(self.actions, "pending", None))):
             return said
         for step in self.actions.trace:
-            for key in ("confirmed", "declined", "changing", "stopped", "error"):
+            for key in ("confirmed", "declined", "changing", "stopped", "error", "late"):
                 if key in step:
                     step[key] = "a recipient choice"
         return unkept(said) if said else said
@@ -5273,6 +5286,13 @@ class Brain:
         if self.pipelines:
             self.pipelines.settle(self.actions.trace, text, self.actions.pending.question if self.actions.awaiting() else None)
         return said
+
+    def _answer_late(self, text: str) -> str | None:
+        """The same for one that stopped waiting before they answered (runner.answer_late)."""
+        late = self.actions.late
+        if not late or not self.history or self.on_schedule or self.perhaps_not_me:
+            return None
+        return self._private_choice(self.actions.answer_late(self.cast.clean(text), self.history.last()), late[0])
 
     def _just_asked(self) -> bool:
         """Whether the last thing asked is a question the actions wait for a yes or no to."""
@@ -5407,6 +5427,40 @@ class Brain:
         """What runs the user's own ChatGPT plugins and Claude skills."""
         return [x for x in (self.plugins, self.skills) if x]
 
+    def _by_question(self) -> list:
+        """The same, the one that asked something last first."""
+        return sorted(self._theirs(), key=lambda x: -asked[1] if (asked := x._asked) and x._just_asked() else 0)
+
+    def _may_answer(self, theirs) -> bool | None:
+        """Whether what is being dealt with can be the answer to the question a skill or plugin has just asked. False: something else was asked
+        since, and is what a yes is about. None: it isn't surely the user who says it."""
+        if self.on_schedule or self.perhaps_not_me or self.actions and self.actions.last_moment.source == "computer":
+            return None
+        if theirs is self.errands:
+            if not (heard := theirs._heard_question()):
+                return False
+            question, at = heard[1]["q"], heard[2]
+        else:
+            if not (asked := theirs._asked):
+                return False
+            question, at = str(asked[0].get("question") or "?"), asked[1]
+        if (p := self._before_them) and p.group != self.deeds.group or any((o := x._asked) and x is not theirs and (x._just_asked() or x._asked_long_ago()) and o[1] > at for x in self._theirs()):
+            return False
+        put = getattr(self.errands, "_put", None)
+        if theirs is not self.errands and put and put[1].get("a") is None and put[2] > at:
+            return False
+        last = self.history.last().rstrip() if self.history and self.history.at > at else ""
+        return not last.endswith("?") or question[-60:].strip().lower() in last.lower()
+
+    def _how_heard(self) -> dict:
+        """What decides whether a job may take what is said now as its answer (errands.answers)."""
+        return {"on_phone": bool(self.away_speaker) and not getattr(self.away_speaker, "computer", False), "late": self._still_on_it(), "sure": bool(self._may_answer(self.errands))}
+
+    def _still_on_it(self) -> bool:
+        """Whether a job's question is the last thing the user heard from him, however long ago, and it is surely them who speaks now."""
+        heard = self.errands._heard_question()
+        return bool(heard and self._may_answer(self.errands) and (self.history.at <= heard[2] or self.history and heard[1]["q"][-60:].strip().lower() in self.history.last().lower()))
+
     def _about_teaching(self, text: str) -> Reply | None:
         """ "Let me teach you a skill", "when I say polish my essay, use my humanizer skill", and what follows (skill_maker.py)."""
         maker = self.skill_maker
@@ -5434,8 +5488,8 @@ class Brain:
             return None
         if self.actions and self.actions.awaiting() and not self.actions.pending.parked and self.confirms(text):
             return None  # "Shall I send it?" was asked too, and is what a yes is about
-        for theirs in sorted(self._theirs(), key=lambda x: not x._just_asked()):  # the one with a question first
-            asked = lambda: theirs.handle(text, list(self.history))
+        for theirs in self._by_question():
+            asked = lambda: theirs.handle(text, list(self.history), may=self._may_answer(theirs))
             said = self.one_jobs.follow("skills", text, asked) if self.one_jobs and theirs is self.skills else asked()
             if said:
                 return self._skill_reply(text, said, theirs)
@@ -6368,6 +6422,8 @@ class Brain:
             return Decision(self.actions_route, "changing what I was about to do")
         if self.actions.undone() and self._resumes(text):
             return Decision(self.actions_route, "finishing what you asked for")
+        if not self.quizzing() and (any(x.for_a_model(text) and self._may_answer(x) for x in self._theirs()) or self.errands and self.errands.for_a_model(text, **self._how_heard()) and self._may_answer(self.errands)):
+            return Decision(self.actions_route, "answering a job's question")
         if self.projects and self.projects.understand(text):
             return Decision(self.actions_route, "one of your Claude projects")
         if self._unlinked(text):
@@ -6458,6 +6514,8 @@ class Brain:
 
         p = self.actions.pending if self.actions and self.actions.awaiting() else None
         if any(it and it.answers(text) for it in (self.tab_cleaner, self.clean_slate, self.privacy, self.what_heard)) or self.wifi and self.wifi.answers(text):
+            return True
+        if any(x.for_me(text) and self._may_answer(x) for x in self._theirs()):
             return True
         if self.always_allow.answers(text) or self.friend_talk and self.friend_talk.answers(text) or self.other and self.other.answers(text) or self.room and self.room.answers(text):
             return True

@@ -14,18 +14,22 @@ from pathlib import Path
 from . import phone_files, which_file
 from .actions import noted
 from .actions.pc import ActionError
-from .actions.runner import Action, plain
+from .actions.runner import Action, confirm_reply, plain
 from .clips import _APP, _GROUP, _WHO, _Sender, app_named
 from .conversation import hidden, unkept
 from .phone_outbox import private_question
 from .downloads_fs import Stamp, downloads, stamp
 from .files import TYPES, WRITING, File, words_in
 from .messages import _or, pick
+from .skills import _parts, _said
 from .whatsapp_files import TOO_BIG, is_photo
 
 _THIS = r"this (?:photo|picture|image|pic|file|document|pdf)"
 _SEND = [re.compile(rf"send {form}{_APP}", re.I) for form in (
     rf"(?P<what>{_THIS}) to (?:my )?{_WHO}", rf"(?:my )?{_WHO} (?P<what>{_THIS})")]
+_IT = set(words_in("it that this them"))
+_VAGUE = _IT | set(words_in("the a my your file files document doc report one thing finished made you job"))
+_OFFERED = re.compile(r"\b(?:i'?ll|i will|i can|shall i|should i|want me to|let me)\b[^.?!]{0,40}\bsend\b", re.I)
 _OTHER = re.compile(r"\b(?:and|or|then|by|on|in|at|via|to|with|from|using|over|through|e-?mail|discord|jarvis|phone|iphone|mobile|ipad|mac|pc|computer|laptop|"
                     r"me|him|her|them|that|this|saying|message|text|what'?s ?app|tomorrow|tonight|later)\b", re.I)
 
@@ -103,12 +107,60 @@ def _send(runner, said: str, who: str) -> tuple[str, str]:
         return _this(runner, said.lower(), who, workspace)
     # The planner may have read a message or a page. Only the user can name the file.
     heard = (brain and brain.always_allow.standing_in) or runner.heard
-    if heard and (asked(heard) or not set(words_in(said)) <= set(words_in(heard))):
+    if heard and asked(heard):
         raise ActionError("Tell me the name of the file yourself, or select it and say “send this file”.")
+    theirs = not heard or set(words_in(said)) <= set(words_in(heard))
+    # What a page or a message had him do is refused, and with nobody there to be asked, so is all of it.
+    if not theirs and (not _wants_it_sent(brain, heard) or brain and (brain.always_allow.standing_in or brain.on_schedule)):
+        raise ActionError("Tell me the name of the file yourself, or select it and say “send this file”.")
+    vague, just = set(words_in(said)) <= _VAGUE, None
+    if theirs and vague and runner.files is not None and set(words_in(said)) <= _IT and not _offered(brain):
+        just = runner.files.just_found()  # "send it", of the file they have just opened or asked about
+    if (not theirs or vague) and not just and (made := _just_made(runner, said)):  # "well, send it!" after a job of theirs made it: he picked nothing
+        return _offer(runner, _file(made, workspace), who, _source(runner))
     f = which_file.one(said, runner.files, runner.ias)
+    if f is not None and not theirs:
+        return _sure(runner, _file(Path(f.path), workspace), who)
     if f is None:
         raise ActionError(f"I couldn't find {said} among your files, so I've sent nothing. What is the file called?")
     return _offer(runner, _file(Path(f.path), workspace), who)
+
+
+def _wants_it_sent(brain, heard: str) -> bool:
+    """Whether they asked for something to be sent just now, or said yes when he had offered it."""
+    said = re.sub(r"^(?:(?:can|could|will|would) you|i (?:want|need) you to|go on(?: then)?|yes|yeah) ", "", _said(heard).replace(",", ""), flags=re.I)
+    if any(re.match(r"(?:send|share|forward|whats ?app)\b", part, re.I) for _, part in _parts(said)):  # not "read what he sent"
+        return True
+    return _offered(brain) and confirm_reply(heard, True) == "yes"
+
+
+def _offered(brain) -> bool:
+    """Whether he has just offered to send something, in words of his own."""
+    return bool(brain and brain.history and _OFFERED.search(hidden(brain.history.last(), "").replace("’", "'")))
+
+
+def _just_made(runner, said: str) -> Path | None:
+    """The file a job of the user's made, if `said` is no more than "it" or "the report", or is part of that file's name, and it can be only one."""
+    jobs = runner.errands.just_made() if runner.errands else []
+    words = set(words_in(said)) - _VAGUE
+    for files in jobs:  # the newest first
+        fits = [f for f in files if words <= set(words_in(f.name))]
+        if fits:
+            return fits[0] if len(fits) == 1 else None
+        if not words:
+            return None
+    return None
+
+
+def _sure(runner, file: _File, who: str) -> tuple[str, str]:
+    """A file the user hasn't named, so it may have been chosen by something he read. They hear its name and whose it would be first, and
+    their yes only leads to the usual question."""
+    source = _source(runner)
+    question = f"Do you mean the file {unkept(file.path.name)}, for {who} on WhatsApp?"
+    runner._ask(hidden(question, ""), lambda: _offer(runner, file, who, source)[1], about="Which file to send on WhatsApp. Nothing has been sent, and a yes sends nothing yet.")
+    runner.pending.whole = question
+    private_question(runner.pending, question)
+    return "ask", question
 
 
 def _mark(path: Path, workspace: Path, *, inspect=True) -> Stamp | None:
@@ -170,7 +222,7 @@ def _this(runner, said: str, who: str, workspace: Path) -> tuple[str, str]:
             by_name = [i for i, n in enumerate(names) if wanted and wanted <= set(words_in(n))]
             i = by_name[0] if len(by_name) == 1 else pick(words, [f.path.stem for f in choices])
             return None if i is None else lambda: _offer(runner, choices[i], who, source)[1]
-        runner.pending.answer = answer
+        runner.pending.answer, runner.pending.whole = answer, question
     runner.pending.needs = True
     return "ask", question
 
@@ -179,7 +231,7 @@ def _offer(runner, file: _File, who: str, source: str | None = None) -> tuple[st
     def checked():
         if source is not None and _source(runner) != source:
             raise ActionError("Ask again from the same place. Nothing sent.")
-        if source is not None and file.path.suffix[1:].lower() in WRITING and runner.file_jobs.unsaved(str(file.path)):
+        if source is not None and file.path.suffix[1:].lower() in WRITING and runner.file_jobs and runner.file_jobs.unsaved(str(file.path)):
             raise ActionError("That document has unsaved changes. Save it, then ask me again.")
         os.fspath(file)  # after the user's yes and the time to undo, before opening the chat
         return file

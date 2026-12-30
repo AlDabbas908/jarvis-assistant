@@ -645,8 +645,8 @@ class Quick:
             if box in self.refused and "answer" not in data and words.strip().lower() not in ("stop", "cancel", "undo", "no"):
                 # "Explain this" would copy the same words after all, or look at the screen they are on. There are too many ways to them to stop one by one.
                 raise ValueError("I left that text alone, so I'm not looking at anything for this box. Close it and open it again to ask me something.")
-            if len(words) > 6000 or re.search(r"[\x00\ud800-\udfff]", words):
-                raise ValueError("Use up to 6,000 characters of plain text.")
+            if len(words) > 20_000 or re.search(r"[\x00\ud800-\udfff]", words):
+                raise ValueError("Use up to 20,000 characters of plain text.")
             # Reserve one place for Stop/Undo. Never evict an unanswered request to fit a burst.
             priority = words.strip().lower() in ("stop", "undo", "cancel", "no")
             if len(self.active) - bool(self.priority) >= 64 and (not priority or self.priority):

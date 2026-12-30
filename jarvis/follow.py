@@ -17,7 +17,8 @@ import re
 import threading
 import time
 
-from .conversation import hidden, shown
+from .conversation import cut, hidden, shown
+from .hud.stage import MAX_CARD
 from .other_computer import _MAC, _OWN_MAC, _OWN_PC, _PC, CantDo
 from .personality import normalize
 from .syncthing import NoSyncthing
@@ -195,7 +196,7 @@ class Follow:
             card = self.card()
             if card and (card.get("private") or card.get("kind") in NOT_ALONG or card.get("key") == "phone" or hidden(card["text"]) != card["text"]):
                 card = None
-            return self.other.come(talk, {"title": card["title"], "text": card["text"][:4000]} if card else None, self._over_there)
+            return self.other.come(talk, {"title": card["title"], "text": cut(card["text"], MAX_CARD)} if card else None, self._over_there)
         except (CantDo, NoSyncthing) as e:
             return str(e)
 
@@ -289,7 +290,7 @@ class Follow:
         """The user's other computer has sent him here, with what was said there."""
         if not isinstance(talk, list) or len(talk) > MOST_TALK or not all(isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) for x in talk):
             raise CantDo("that made no sense there")
-        card = {"title": str(card.get("title") or "")[:80], "text": shown(str(card["text"]))[:4000]} if isinstance(card, dict) and card.get("text") else None
+        card = {"title": str(card.get("title") or "")[:80], "text": shown(str(card["text"]))[:MAX_CARD + 100]} if isinstance(card, dict) and card.get("text") else None
         self.take_up([(shown(a)[:MOST_WORDS], shown(b)[:MOST_WORDS]) for a, b in talk], card)
         if not self.back() and self.bus:
             self.bus.publish("away", to="", came=True)  # he was here all along, and arrives all the same

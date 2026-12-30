@@ -332,3 +332,14 @@ class Moods:
 
 def make_moods(cfg, keep: bool = True) -> Moods:
     return Moods(cfg, cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_mood.json" if keep else None)
+
+
+_CURSES = re.compile(r"(?:fuck\w*|motherfuck\w*|shit\w*|bullshit|(?:god)?dam(?:n|mit|nit)|god(?:'?s)?|gosh|jesus|christ|omg|omfg|ffs|wtf|hell|heck|crap|argh+|ugh+|bruh|goodness)", re.I)
+_AROUND = set("oh my holy for what the a are you your you're youre is this that it so kidding joking me sake bloody actual actually literally seriously really man bro dude mate sir jarvis come on just why of piece useless stupid idiot dumb wow and pete's heaven's".split())
+
+
+def only_cursing(text: str) -> bool:
+    """ "Oh my god", "for fuck's sake, Jarvis": annoyed, and nothing asked for."""
+    said = re.findall(r"[a-z']+", text.lower().replace("\u2019", "'"))
+    curse = lambda w: _CURSES.fullmatch(w.removesuffix("'s"))
+    return 0 < len(said) <= 9 and any(map(curse, said)) and all(w in _AROUND or curse(w) for w in said)

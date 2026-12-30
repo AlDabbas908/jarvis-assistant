@@ -17,7 +17,8 @@ from dataclasses import replace
 from datetime import datetime
 
 from . import app_icon, certificates, corrections, own_chrome, own_hand, quick_ask, show, supervisor
-from .conversation import hidden, shown, unkept
+from .conversation import cut, hidden, shown, unkept
+from .hud.stage import MAX_CARD
 from .pdf_page_jobs import safe_request
 from .aloud import Narrator
 from .brain import Brain, Reply, clean_for_speech
@@ -2091,7 +2092,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
     """ears: what _load_ears gave, when that was done earlier. announce: says something by himself (see announcer)."""
     from .echo import make_canceller
     from .shush import only_a_shush
-    from .voice_in import BargeIn, Microphone, carried_on, is_echo, record_utterance
+    from .voice_in import LONGEST, BargeIn, Microphone, carried_on, is_echo, record_utterance
     from .voice_recording import WAITS
     from .walk_voice import Ear
 
@@ -2511,7 +2512,7 @@ def run_voice(brain: Brain, speaker, mode: str, bus=NullBus(), notes=None, ears=
                                      hold=lambda: walking and _busy.locked() or getattr(bus, "voice", False) and not bus.muted["voice"],
                                      keep=dictating and kept and prefix is None, stop=lambda: _dismissed.is_set() or _shutdown.is_set() or _interpreting(brain) or not dictating and not walking and _elsewhere(brain),
                                      discard=lambda: live_show and live_show.on or walk and walk.turn != walk_turn,
-                                     ends=finished, slack=slack, cut_off=bus.enough.is_set)
+                                     ends=finished, slack=slack, cut_off=bus.enough.is_set, longest=0 if dictating or in_lesson else LONGEST)
             kept = dictating
             if barge and barge.triggered.is_set():  # it noticed them a moment after he had finished: it is what was just recorded
                 barge.take()
@@ -3850,7 +3851,7 @@ def _computer_answers(brain, bus):
         out = {"said": heard.answers[-1] if heard.answers else voice.lines[-1] if voice.lines else ""}
         card = brain.stage.card if brain.stage else None
         if card and card is not before and card.get("kind") not in ("phone", "reading", "pictures", "video", "spending", "replay", "went_wrong") and card.get("key") != "remote":
-            out["card"] = {"title": card["title"], "text": card["text"][:4000], "private": bool(card.get("private"))}
+            out["card"] = {"title": card["title"], "text": cut(card["text"], MAX_CARD), "private": bool(card.get("private"))}
         a = brain.actions
         out["asking"] = bool((a and a.awaiting() and not a.pending.parked) or out["said"].rstrip().endswith("?") or _still_asking(brain))
         if a and a.awaiting() and a.pending.mac_question and not a.pending.parked:

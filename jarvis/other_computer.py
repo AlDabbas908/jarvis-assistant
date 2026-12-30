@@ -35,6 +35,7 @@ from .actions import power
 from .actions.pc import ActionError
 from .actions.runner import confirm_reply, revises, tidy
 from .files import OPENABLE, usual_folders
+from .hud.stage import MAX_CARD
 from .keep_awake import asked as awake_asked
 from .personality import normalize
 from .shared import ALIVE, about_memory
@@ -606,7 +607,7 @@ class OtherComputer:
         self._put("done", re=m["id"], **done)
 
     def _do_ask(self, m: dict) -> dict:
-        text = str(m.get("text", "")).strip()[:4000]
+        text = str(m.get("text", "")).strip()[:20_000]
         if not text:
             raise CantDo("there was nothing to do")
         return self.do(text)
@@ -987,7 +988,7 @@ class OtherComputer:
                 return f"That didn't work on {self.them}, {self.user}: {said}."
             card = done.get("card")
             if isinstance(card, dict) and card.get("text"):
-                self.card = {"title": str(card.get("title") or "")[:80], "text": str(card["text"])[:4000]}
+                self.card = {"title": str(card.get("title") or "")[:80], "text": str(card["text"])[:MAX_CARD + 100]}
                 if card.get("private"):  # as it was there: off the lock screen, and no model is told what it says
                     from .conversation import unkept
 

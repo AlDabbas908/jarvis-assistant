@@ -301,14 +301,16 @@ class ClaudeCode:
 
     def work(self, prompt: str, *, folder: Path, model: str, effort: str, timeout: float, schema: dict | None = None, connected: bool = False,
              session: str = "", carry_on: bool = False, on_message=None, on_start=None, servers: dict | None = None, may=None, without: tuple = (),
-             env: dict | None = None) -> dict | str:
+             env: dict | None = None, allowed: tuple = ()) -> dict | str:
         """A job for the user's own Claude Code, skills and all, starting in `folder`. connected: with their Chrome and connectors too.
         session: keep the conversation under this id; carry_on: the prompt is the next thing said in it.
         servers: tools of Jarvis's own, as MCP servers by name. may(tool, input) is asked before each use of those and of the user's
-        connectors, and gives "" to let it through, or why not. without: tools of Claude Code it doesn't get."""
+        connectors, and gives "" to let it through, or why not. without: tools of Claude Code it doesn't get.
+        allowed: tools it may use without its auto mode weighing it, for those that see to that themselves."""
         args = self._own_args(model, effort, connected, asks=may is not None)
         args += ("--mcp-config", json.dumps({"mcpServers": servers})) if servers else ()
         args += ("--disallowedTools", ",".join(without)) if without else ()
+        args += ("--allowedTools", ",".join(allowed)) if allowed else ()
         args += ("--json-schema", json.dumps(schema)) if schema else ()
         args += (("--resume" if carry_on else "--session-id"), session) if session else ("--no-session-persistence",)
         p = self._start(args, Path(folder), env)

@@ -13,10 +13,11 @@ from datetime import datetime
 from pathlib import Path
 
 from . import proof
-from .conversation import hidden, shown
+from .conversation import cut, hidden, shown
 
 KEY = "thread"
 DRAWN = 0.35  # seconds between two drawings, at the least
+MOST_TYPED = 6000  # letters of an answer, as the page allows
 STATES = {"waiting": "Waiting for its turn", "running": "Working", "asking": "Needs you", "paused": "Paused", "cloud": "In the cloud", "done": "Finished", "failed": "Not finished"}
 PUT_OFF = {"limit": "Waiting for your {} plan", "offline": "Waiting for the internet", "trouble": "Trying again soon"}
 
@@ -52,7 +53,7 @@ class ThreadPage:
         p = self.picture(job)
         text = [f"{p['status']}.", "Steps:", *(f"- [{s['state']}] {s['what']}{': ' + s['note'] if s['note'] else ''}" for s in p["steps"]), *(["Files: " + ", ".join(p["files"])] if p["files"] else [])]
         title = shown(job["title"])
-        return {"title": title[:1].upper() + title[1:], "text": "\n".join(text)[:8000], "thread": p}
+        return {"title": title[:1].upper() + title[1:], "text": cut("\n".join(text), 8000), "thread": p}
 
     def show(self, job: dict) -> str | None:
         """What to say with it up, or None without a display."""
@@ -118,7 +119,7 @@ class ThreadPage:
         if not job:
             return {"ok": False, "said": "That job isn't there any more."}
         if do == "say":
-            text = " ".join(str(sent.get("text") or "").split())[:1000]
+            text = " ".join(str(sent.get("text") or "").split())[:MOST_TYPED]
             if not text or job["state"] in ("done", "failed"):
                 return {"ok": False}
             with e._lock:

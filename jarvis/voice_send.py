@@ -7,13 +7,13 @@ import time
 
 from . import chat_files, group_question, whatsapp_files
 from .actions.pc import ActionError, WhichOne
-from .actions.runner import confirm_reply, plain
+from .actions.runner import A_RECORDING, confirm_reply, plain
 from .conversation import hidden, unkept
 from .last_moment import Leaving
 from .messages import _or, pick, spell_phone
 from .voice_requests import sending
 
-ABOUT = "A private WhatsApp voice recording, waiting for the user."
+ABOUT = A_RECORDING
 WHO = "Who should get your WhatsApp voice message?"
 UNSURE = "I'm not sure whether WhatsApp sent it. Check the chat. I won't try again."
 _CHANGE = re.compile(r"(?:send (?:it|that|the recording) to |to )([\w+][\w .'+&-]{0,48}?)(?: instead)?", re.I)

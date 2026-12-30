@@ -28,7 +28,7 @@ from .actions.pc import ActionError
 from .actions.runner import _WHOLE, Action, confirm_reply, normalize, plain, quick_actions, revises
 from .actions.yes_no import half_heard
 from .codex_backend import CodexError
-from .conversation import unkept
+from .conversation import cut, unkept
 from .last_moment import Leaving
 from .messages import _words
 from .second_look import Going, own_words
@@ -99,7 +99,7 @@ def sort_prompt(user: str, mails: list[dict]) -> str:
     for n, m in enumerate(mails, 1):
         notes = [f"{m['at']:%A %d %B, %H:%M}", *(["mailing list"] if m["bulk"] else []), *(["marked important"] if m["important"] else []),
                  *(["the user has answered it"] if m["answered"] else []), *(["not read yet"] if m["unread"] else [])]
-        out += [f"{n}. {', '.join(notes)}", "-----", f"From: {_line(m['sender'])} <{_line(m['address'])}>", f"Subject: {_line(m['subject'])}", _line(m["body"])[:START] or "(empty)", "-----"]
+        out += [f"{n}. {', '.join(notes)}", "-----", f"From: {_line(m['sender'])} <{_line(m['address'])}>", f"Subject: {_line(m['subject'])}", cut(_line(m["body"]), START) or "(empty)", "-----"]
     return "\n".join([
         _start(user), "Sort the emails in the user's inbox into three piles. Leave out each one that fits none, such as news that has been read or needs nothing. n is its number.",
         "- reply: someone wrote to the user and waits for an answer: they asked something, or silence would be rude. Not one the user has answered, nor a mailing list.",
