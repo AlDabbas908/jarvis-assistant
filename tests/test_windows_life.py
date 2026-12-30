@@ -158,6 +158,8 @@ class Local(live.Life):
                             pass
                     p.kill()
             p.wait(timeout=10)
+        # A launcher that was only showing its report has no worker to take this. The next one must not obey it.
+        (self.control / "exit").unlink(missing_ok=True)
         self.processes.clear()
 
 
