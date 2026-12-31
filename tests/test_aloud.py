@@ -12,6 +12,7 @@ from test_selection import FakeDesk
 
 from jarvis import main as jmain
 from jarvis.actions import ActionRunner
+from jarvis.personality import BACK_TO_IT
 from jarvis.actions.front_text import Found, file_text, local_file, role_of
 from jarvis.actions.pc import ActionError
 from jarvis.aloud import Aloud, Narrator
@@ -383,7 +384,7 @@ def test_a_question_in_the_middle_is_answered_and_then_he_reads_on(tmp_path):
     assert "Mitochondria release energy" in model.prompts[0] and "Cell biology" in model.prompts[0] and brain.aloud.on
     brain.narrator.run()
     at = v.said.index("It is what cells run on, sir.")
-    assert v.said[at + 1] in ("Back to it.", "Carrying on.", "Where were we.", "Now, as I was saying.") and v.said[at + 2].startswith("Mitochondria")
+    assert v.said[at + 1] in BACK_TO_IT and v.said[at + 2].startswith("Mitochondria")
     assert brain.aloud.book.done
 
 
