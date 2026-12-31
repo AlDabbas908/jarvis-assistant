@@ -42,13 +42,14 @@ from .downloads_fs import stamp
 from .closed_box import BIGGEST, BoxError
 from .codex_backend import CodexError
 from .conversation import cut, fit, hidden, unkept, whole
-from .hands_free_words import FIRST, FIRST_LONGEST, FIRST_PROMPT, KINDS, ON_IT, TALK, TALK_PROMPT, UNCALLED, WEB_PROMPT, by_machine, command, everyone, his_own, of_a_machine, quote, said_short, shown_log, tidy, to_him, told, typed
+from .hands_free_words import FIRST, FIRST_LONGEST, FIRST_PROMPT, HERE, KINDS, NO_THOUGHTS, ON_IT, SAID_YES, TALK, TALK_PROMPT, THEIRS_TO_SAY, UNCALLED, UNSURE, WEB_PROMPT, by_machine, command, everyone, his_own, of_a_machine, opener, quote, said_short, shown_log, tidy, to_him, told, typed
 from .hands_free_words import asked as asked_for
 from .last_moment import Leaving
 from .later import read_when, say
 from .making.sources import KINDS as FILES
 from .making.sources import WHY
 from .messages import _fold, _or, pick, same_contact
+from .personality import choose
 from .own_chrome import ChromeError
 from .reminders import _SPAN, span
 from .second_look import Going
@@ -691,7 +692,7 @@ class HandsFree:
         if not self._on(p) or self._stop.is_set():  # stopped meanwhile, or he is being closed and takes it up when he is back
             return
         if got is None:
-            return self._put(p, "I can't think straight just now. Give me a few minutes and ask me again.")
+            return self._put(p, choose(NO_THOUGHTS))
         if any(m.get("long") for m in new) and got.get("for_me") is not False and got.get("kind") in ("work", "ask"):  # nothing is done on a part of what they asked
             return self._put(p, "WhatsApp is only showing me part of your message, so I haven't started. Could you send it again in two or three shorter ones, or as a file?")
         self._do(p, got, " ".join(m["text"] for m in new if not (m.get("file") or m.get("photo"))) or new[-1]["text"], len(new))
@@ -786,13 +787,13 @@ class HandsFree:
             return self._web(p, cut(str(got.get("question") or theirs), 4000), unasked)
         if kind == "work":
             names = self._needed(p, got.get("files"), unasked)
-            return None if names is None else self._take_on(p, cut(str(got.get("task") or theirs), 20_000), names, unasked)
+            return None if names is None else self._take_on(p, cut(str(got.get("task") or theirs), 20_000), names, unasked, reply)
         if kind == "ask":
             return self._ask_user(p, got.get("ask") if isinstance(got.get("ask"), dict) else {}, theirs)
         if reply:
             self._put(p, reply, unasked=unasked)
         elif kind == "talk" and not unasked:
-            self._put(p, "I didn't quite follow that. Could you put it another way?")
+            self._put(p, choose(UNSURE))
 
     def _web(self, p: dict, question: str, unasked: str = ""):
         try:
@@ -894,8 +895,8 @@ class HandsFree:
             self.alerts._wake.set()
 
     # ---------- work ----------
-    def _take_on(self, p: dict, task: str, names, unasked: str = ""):
-        """unasked: as in _do. Then he says nothing of what he can't do, and the user has heard of the request anyway."""
+    def _take_on(self, p: dict, task: str, names, unasked: str = "", saying: str = ""):
+        """saying: what the model would say on starting. unasked: as in _do. Then he says nothing of what he can't do, and the user has heard of the request anyway."""
         with self._lock:
             wanted = {str(n).lower() for n in names or []} if isinstance(names, list) else set()
             available = {f["name"].lower(): f["path"] for f in p["files"] if f["name"].lower() in wanted and Path(f["path"]).is_file()}
@@ -904,7 +905,7 @@ class HandsFree:
                 return self._put(p, "I don't have that file any more. Could you send it here again?")
             job = {"id": secrets.token_hex(6), "task": task, "files": files, "state": "waiting", "at": _iso(self.now()), "made": [], "next": "", "followed": False}
             p["work"].append(job)
-            self._put(p, ON_IT[(len(p["work"]) - 1) % len(ON_IT)], unasked=unasked)
+            self._put(p, opener(saying, p["log"]) or choose(ON_IT), unasked=unasked)
         threading.Thread(target=self._work, args=(p, job), name="hands-free work", daemon=True).start()
 
     def _stopping(self, p: dict, job: dict) -> bool:
@@ -934,7 +935,7 @@ class HandsFree:
                 self._put(p, f"{tidy(why, p['as'], 2000) or 'That one is off.'} Ask me again if you'd like me to have another go.")
                 return self._news(p, f"I couldn't do what {p['name']} asked{files}.", soon=False)
             job["state"], job["made"], job["next"], job["done"] = "done", [str(f) for f in said.files], said.next, _iso(self.now())
-            self._put(p, tidy(f"{said.reply}{chr(10) * 2 + said.next if said.next else ''}", p["as"]) or "Here it is.")
+            self._put(p, tidy(f"{said.reply}{chr(10) * 2 + said.next if said.next else ''}", p["as"]) or choose(HERE))
             for f in said.files:
                 self._put(p, file=str(f))
             self._news(p, f"I did a job for {p['name']}{files}.", soon=False)
@@ -970,7 +971,7 @@ class HandsFree:
                     ask["state"] = "none"
                     self._news(p, f"{p['name']} asked for one of your files: {unkept(chr(34) + ask['quote'] + chr(34))}. I couldn't find it.", soon=True)
             p["asks"].append(ask)
-            self._put(p, f"That one is {self.called()}'s to decide, so I've asked. I'll tell you as soon as I hear.")
+            self._put(p, choose(THEIRS_TO_SAY).format(user=self.called()))
 
     def _lapsed(self, p: dict):
         with self._lock:
@@ -1091,7 +1092,7 @@ class HandsFree:
         if any(not mark or _file_mark(f) != mark for f, mark in files_seen):
             raise ActionError("A file changed or is missing, so I didn't start the job.")
         take()
-        self._put(p, f"{self.called()} said yes, so I'm on it. It can take a while.")
+        self._put(p, choose(SAID_YES).format(user=self.called()))
         threading.Thread(target=self._run_skill, args=(p, a, files_seen), name="hands-free skill", daemon=True).start()
         return "Very well. I'll tell you when it's done, and ask before anything goes to them."
 
@@ -1415,7 +1416,7 @@ class HandsFree:
     def _pick(self, who: str, until) -> tuple[str, str]:
         queries = self.chats._queries(who, strict=True)
         _, found, _ = self.chats.whatsapp.look(queries, same_contact)
-        found = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or found
+        found = self.chats.messages.just(who, found, queries[0])
         people = [r for r in found if not r["group"]]
         if not people:
             raise ActionError(f"{found[0]['name']} is a group, and I only do this with one person." if found else f"I can't find {who} in your WhatsApp.")
@@ -1430,6 +1431,7 @@ class HandsFree:
             question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
             self._question(question, None, f"Hands-free on WhatsApp. You asked which: {', '.join(names)}.")
             self.runner.pending.answer, self.runner.pending.needs = answer, True
+            self.runner.pending.choice = True
             return "ask", question
         return "ask", self._offer(people[0], until)
 

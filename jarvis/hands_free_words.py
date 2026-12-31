@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime
+from difflib import SequenceMatcher
 
 from .request_words import after_preface
 from .actions.runner import Action, plain
@@ -200,12 +201,32 @@ def said_short(text: str, most: int) -> str:
 
 
 # Said when he takes a job, one after the other.
-ON_IT = ("On it. This can take a few minutes, and I'll send it here.", "On it. A few minutes, which I believe is less than you had set aside.",
-         "Consider it begun. I'll send it here in a few minutes, tea not included.", "On it. I'll be a few minutes. Do try to look busy.")
+ON_IT = ["I've started. A few minutes, and I'll send it here.", "Working on it now. It should be here in a few minutes.", "Consider it begun. I'll send it here in a few minutes, tea not included.",
+         "Leave this one with me. It takes a few minutes.", "I'm on this now, and I'll send what comes of it in a few minutes.", "Taking it on. Give me a few minutes to do it properly.",
+         "Started. A few minutes, which I believe is less than you had set aside.", "I have it. Back in a few minutes with the result.", "Let me get to work. You'll have it here in a few minutes.",
+         "Sleeves rolled up, figuratively. This takes a few minutes.", "This one needs a few minutes. I'll send it the moment it's ready.", "Under way. A few minutes, assuming nothing in there surprises me.",
+         "At my desk and working on it. A few minutes.", "I'll see to that now. It comes here when it's done, in a few minutes.", "Good, something to do. I'll be back with it in a few minutes.",
+         "Beginning now. It takes me a few minutes, mostly because I read everything twice.", "Give me a few minutes with this, and it's yours.", "Right, to work. I'll send it over in a few minutes."]
+HERE = ["Here it is.", "Here you are.", "It's ready.", "All done, and here it is.", "That's finished. Here."]
+UNSURE = ["I didn't quite follow that. Could you put it another way?", "That one lost me. What would you like me to do?", "I'm not sure what you mean there. Could you say it differently?"]
+NO_THOUGHTS = ["I can't think straight just now. Give me a few minutes and ask me again.", "My head isn't cooperating at the moment. Try me again in a few minutes.", "I can't get an answer together right now. Ask me again in a few minutes."]
+THEIRS_TO_SAY = ["That one is {user}'s to decide, so I've asked. I'll tell you as soon as I hear.", "That needs {user}'s word. I've asked, and you'll hear from me when I know.",
+                 "I can't settle that without {user}, so the question is with them now. I'll let you know."]
+SAID_YES = ["{user} said yes, so I'm on it. It can take a while.", "{user} agrees, so I've started. This one can take a while.", "That's a yes from {user}. I'm working on it now, and it can take a while."]
+
+
+def opener(text: str, log: list[dict]) -> str:
+    """What the model says on taking a job, if it can be sent: one short line, no question, and nothing like what he wrote there lately. Else "", and one of ON_IT does."""
+    text = " ".join(text.split())
+    if not 8 <= len(text) <= 240 or "?" in text:
+        return ""
+    bare = lambda s: re.sub(r"[^\w ]", "", s.lower())  # noqa: E731
+    said = [bare(x["what"]) for x in [x for x in log if x["who"] == "jarvis"][-40:]]
+    return "" if any(bare(text)[:18] == s[:18] or SequenceMatcher(None, bare(text), s).ratio() > 0.75 for s in said if len(s) < 400) else text
 
 # ---------- what the models are asked ----------
 _DRY = """- DRY REMARKS: {user} likes them, so be good company. Work one into about every second answer, of a few words, as the butler of the films would: understated, straight-faced, about the task, the hour, the \
-file or yourself. The answer comes first and stays complete and right. Look at what you said before: never the same joke or turn twice, and none if your last answer had one. None when they are upset, worried, \
+file or yourself. The answer comes first and stays complete and right. Look at what you said before: never the same joke, turn or kind of joke twice, in whatever words, and none if your last answer had one. Begin differently from your last few messages too. None when they are upset, worried, \
 ill or in a rush over something serious, none about anyone's looks, family, faith, marks or how able they are, nothing about {user}'s life, and never explain it or mark it as a joke. A plain question of fact is a fine place for one. When an answer is bare without it and none of the reasons against holds, look for one a second time.
 """
 _S = {"type": "string"}
@@ -245,13 +266,15 @@ ANSWER
   talk: you can answer now, from what you know well. The answer goes in reply.
   web: it needs the web: news, prices, results, opening hours, anything recent or that you aren't sure of. question: the whole question, so that it makes sense by itself, with no names of people. reply: empty.
   work: a job that takes a few minutes: anything on a file they sent (marking, citing, summing up, explaining), or a document or PDF to make. task: what is wanted, whole, with all they said about it. files: the \
-names of the files it is about, exactly as in the list. If a file is meant that isn't in the list, use talk and ask them to send it here. reply: empty.
+names of the files it is about, exactly as in the list. If a file is meant that isn't in the list, use talk and ask them to send it here. reply: one short sentence that is sent at once, before you begin: that you're starting on this very \
+job, named in a few words, and that it takes a few minutes. Say it as a person would who has just looked at what was asked, in the language they write in, and unlike every line of yours above: other first words, no stock phrase such as "On it". \
+Say nothing of how it will turn out, promise nothing else, and ask nothing.
   ask: something of {user}'s that only {user} can allow. ask.kind: file (one of {user}'s own files; what: what it would be called), free (whether {user} is free at one time; start: that time as YYYY-MM-DDTHH:MM, \
 minutes), calendar (something to go in {user}'s calendar; what, start, minutes), reminder (something {user} is to be reminded of; what, start), or skill (a big job on their file that you can't do as work; what). \
 If the time or the thing isn't clear, use talk and ask for it. Say nothing of whether it exists or what the answer may be. reply: empty.
   nothing: it needs no answer, such as "ok" or "thanks" at the end of a talk.
 - reply: mostly one to three short sentences, as people text. Longer when what they ask for needs it, and then whole: never leave something out for its length. Plain text: no markdown, no emoji. Answer in the language they write in. If a next step would really help them, \
-end with it in one short sentence, but not each time. Never promise to do something later or say you have done something.
+end with it in one short sentence, but not each time. Except for work, as said above, never promise to do something later or say you have done something.
 - A message that ends with """ + CUT + """ is all that WhatsApp shows of it. Never say one was cut off unless it ends so. If one does and the rest may matter, say in reply that you only see part of it, and ask for the rest.
 - note: only if they want {user} to be told something: that, in their words, whole. Then say in reply that you'll pass it on.
 - remember: dates and plans of {friend}'s own that you could usefully come back to: a test, a deadline, "I'll finish it tomorrow". what: in a few words. when: YYYY-MM-DDTHH:MM or YYYY-MM-DD, or empty. Never anything \

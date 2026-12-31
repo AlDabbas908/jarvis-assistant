@@ -127,8 +127,8 @@ def test_a_broken_choice_cannot_block_forgetting_or_answer_a_question(tmp_path):
     assert not memory.forget("Omar")
 
 
-@pytest.mark.parametrize("changed", [K, K + H.replace("Omar", "Omer"), H + K + "- Omar: 079 555 0707\n"])
-def test_no_silent_switch_to_a_single_or_exact_match(tmp_path, changed):
+@pytest.mark.parametrize("changed", [K, K + H.replace("Omar", "Omer")])
+def test_no_silent_switch_to_a_single_match(tmp_path, changed):
     r = chosen(tmp_path)
     r.messages.contacts.path.write_text(changed)
     assert say(r, "whatsapp", "Omar").startswith("Which Omar")
@@ -579,10 +579,9 @@ def test_a_quoted_surname_cannot_correct_a_chosen_name(tmp_path):
     assert "To Omar Haddad" in say(r, "whatsapp", "Omar")
 
 
-def test_a_bare_name_in_contacts_does_not_make_a_first_choice_for_you(tmp_path):
+def test_somebody_called_exactly_that_comes_first_without_a_question(tmp_path):
     r = make(tmp_path, known=H.replace("Omar Haddad", "Omar") + K)
-    assert "Which Omar" in say(r, "whatsapp", "Omar")
-    assert "To Omar on WhatsApp" in r.answer_pending("just Omar")
+    assert "To Omar on WhatsApp" in say(r, "whatsapp", "Omar") and not r.pending.allow
     r.answer_pending("no")
     assert "To Omar Khalil" in say(r, "whatsapp", "Omar Khalil")
 

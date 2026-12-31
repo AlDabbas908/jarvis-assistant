@@ -177,6 +177,9 @@ class Mailboxes:
             names = " or ".join(name for name, _ in accounts)
             return self._choose(f"Which Gmail account, {names}?", accounts, lambda owner: self.act(a, owner))
         except WhichOne as choice:
+            i = r.right_names.told(choice.name, [name for _, name in choice.people], email=True)
+            if i is not None:
+                return self.act(replace(a, to=choice.people[i][0]), chosen or g.selected)
             people = [(address, address) for address, _ in choice.people[:3]]
             owner = chosen or g.selected
             return self._choose(str(choice), people, lambda to: self.act(replace(a, to=to), owner))

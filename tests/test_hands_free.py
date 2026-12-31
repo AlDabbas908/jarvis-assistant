@@ -1,12 +1,14 @@
 """Hands-free (hands_free.py): one person the user picked, only what is said to Jarvis, only into that chat, and nothing of the user's without their yes."""
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 from test_messages import FakeWhatsApp, chat, make
 
+from jarvis import hands_free_words as words
 from jarvis.actions.pc import ActionError
 from jarvis.actions.runner import Action, Plan, planner_prompt
 from jarvis.alerts import Alerts
@@ -376,7 +378,7 @@ def test_a_file_with_a_request_is_worked_on_though_nobody_says_his_name(tmp_path
     s = Setup(tmp_path)
     s.answers = [{"kind": "work", "task": "Fill it in", "files": ["Beam.docx"]}]
     lets_go(s, "a document: Beam.docx, fill in this template from the raw data please", file="Beam.docx")
-    assert len(s.jobs) == 1 and "NOBODY CALLED YOU" in s.prompts[0] and s.sent[0].startswith("Jarvis: On it") and "Marked.docx" in s.sent
+    assert len(s.jobs) == 1 and "NOBODY CALLED YOU" in s.prompts[0] and s.sent[0].removeprefix("Jarvis: ") in words.ON_IT and "Marked.docx" in s.sent
 
 
 def test_a_second_job_starts_beside_the_first(tmp_path):
@@ -652,7 +654,32 @@ def test_a_file_they_sent_is_worked_on_and_comes_back(tmp_path):
     s.writes("Jarvis, mark this")
     task, files, how = s.jobs[0]
     assert task == "Mark it" and [Path(f).name for f in files] == ["IA.docx"] and str(tmp_path / "hands_free") in files[0] and how["friend"] == "Omar"
-    assert s.sent == ["Jarvis: On it. This can take a few minutes, and I'll send it here.", "Jarvis: Here you are.", "Marked.docx"]
+    assert s.sent[0].removeprefix("Jarvis: ") in words.ON_IT and s.sent[1:] == ["Jarvis: Here you are.", "Marked.docx"]
+
+
+def test_he_starts_every_job_in_other_words(tmp_path):
+    s = Setup(tmp_path)
+    for i in range(210):  # more than are kept: from there on it was the same line each time
+        s.h.people[0]["work"].append({"id": str(i), "task": "x", "files": [], "state": "done", "at": s.h.now().isoformat(), "made": [], "next": "", "followed": False})
+    for i in range(8):
+        s.answers = [{"kind": "work", "task": f"Do {i}"}]
+        s.writes(f"Jarvis, do {i}")
+    begun = [x.removeprefix("Jarvis: ") for x in s.sent if x.removeprefix("Jarvis: ") in words.ON_IT]
+    assert len(begun) == len(set(begun)) == 8
+
+
+def test_on_starting_he_speaks_of_the_job_itself(tmp_path):
+    s = Setup(tmp_path)
+    line = "Your beam data first, then the error bars. A few minutes."
+    for _ in range(2):
+        s.answers = [{"kind": "work", "task": "Plot it", "reply": line}]
+        s.writes("Jarvis, plot it")
+    assert s.sent.count(f"Jarvis: {line}") == 1  # the second time it would be a repeat
+
+
+@pytest.mark.parametrize("line", ["", "Ok", "Shall I begin?", "x" * 300, "Your beam data first, and then a few minutes of sums."])
+def test_a_line_of_the_models_that_is_no_good_is_not_sent(line):
+    assert words.opener(line, [{"who": "jarvis", "what": "Your beam data first, then the error bars."}]) == ""
 
 
 def test_only_a_file_from_that_chat_can_be_worked_on(tmp_path):
@@ -702,7 +729,7 @@ def test_a_file_of_the_users_goes_only_after_their_yes_and_only_that_one(tmp_pat
     mine.write_text("x")
     s.found, s.answers = [mine], [ask("file", "physics IA")]
     s.writes("Jarvis, send me Mohammed's physics IA")
-    assert len(s.sent) == 1 and "Mohammed's to decide" in s.sent[0] and "Physics" not in s.sent[0]
+    assert len(s.sent) == 1 and s.sent[0].removeprefix("Jarvis: ") in [x.format(user="Mohammed") for x in words.THEIRS_TO_SAY] and "Physics" not in s.sent[0]
     said = s.bring()
     assert "Physics IA.docx" in said and '"Jarvis, send me' in said and said.endswith("Shall I send it?") and not s.r.pending.allow and s.r.pending.themselves
     s.say("yes")
@@ -714,7 +741,7 @@ def test_a_file_that_is_not_there_is_not_given_away(tmp_path):
     s = Setup(tmp_path)
     s.answers = [ask("file", "physics IA")]
     s.writes("Jarvis, send me Mohammed's physics IA")
-    assert "to decide" in s.sent[0] and s.bring() is None and "couldn't find it" in shown(s.h.due())
+    assert "Mohammed" in s.sent[0] and s.bring() is None and "couldn't find it" in shown(s.h.due())
 
 
 def test_a_no_and_a_standing_yes(tmp_path):
@@ -1734,3 +1761,34 @@ def test_a_pause_he_could_not_tell_of_loses_nothing_he_had_begun(tmp_path):
     s.go(45)
     s.go(45)
     assert any("At your service" in x for x in s.sent)
+
+
+# ---------- which of two people ----------
+def which_faris(tmp_path, shown="Faris Khalil", other="Abu Faris"):
+    s = Setup(tmp_path, on="")
+    s.app.chats = [chat(shown, "hi"), chat(other, "hi")]
+    s.r.run(Plan(say="", actions=[Action("hands_free", "on", to="Faris")]))
+    return s
+
+
+@pytest.mark.parametrize("shown", ["Faris", "Fāris", "Mr Faris"])
+def test_somebody_called_just_that_needs_no_question(tmp_path, shown):
+    s = which_faris(tmp_path, shown)
+    assert "Which" not in s.r.pending.question and shown in s.r.pending.question and not s.app.sent
+
+
+def test_which_one_is_still_answered_minutes_later(tmp_path, monkeypatch):
+    s = which_faris(tmp_path)
+    question = s.r.pending.question
+    assert question == "Which Faris: Faris Khalil or Abu Faris?"
+    s.r.pending.expires = time.time() - 60
+    said = s.r.answer_late("Faris Khalil. Just Faris Khalil.", question)
+    assert "Faris Khalil could then talk to me" in said and s.r.awaiting() and not s.app.sent and not any(p["since"] for p in s.h.people)
+
+
+@pytest.mark.parametrize("said", ["yes", "what's the weather"])
+def test_anything_else_minutes_later_picks_nobody(tmp_path, said):
+    s = which_faris(tmp_path)
+    question = s.r.pending.question
+    s.r.pending.expires = time.time() - 60
+    assert "could then talk" not in (s.r.answer_late(said, question) or "") and not s.app.sent

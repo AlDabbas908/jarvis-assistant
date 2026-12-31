@@ -13,7 +13,7 @@ from jarvis.actions import ActionRunner
 from jarvis.brain import Brain
 from jarvis.codex_backend import CodexError
 from jarvis.config import load_config
-from jarvis.quiz import Quiz, Record, how_many, key
+from jarvis.quiz import RIGHT, Quiz, Record, how_many, key
 from jarvis.revision_notes import RevisionNotes
 
 
@@ -103,7 +103,7 @@ def test_a_round_from_start_to_finish(tmp_path):
     said = say(brain, "Quiz me on chemistry")
     assert said == "Chemistry, 4 questions. First: Question 1?"
     assert "Chemistry" in brain.quiz.card["title"] and "Answer" not in brain.quiz.card["text"]
-    assert re.match(r"(Correct|Quite right|Exactly|That's it).*Question 2\?$", say(brain, "Um, I think it's answer 1."))
+    assert re.match(rf"({'|'.join(re.escape(r.split(',')[0].rstrip('.')) for r in RIGHT)}).*Question 2\?$", say(brain, "Um, I think it's answer 1."))
     assert len(model.prompts) == 1  # word for word right: marked on the PC
     assert say(brain, "the mitochondria").startswith("Not quite, it's answer two. ")
     assert "Last one: Question 4?" in say(brain, "Sort of")

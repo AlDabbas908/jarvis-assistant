@@ -21,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import platform
-import random
 import re
 import threading
 import time
@@ -36,6 +35,7 @@ from urllib.parse import quote_plus, urlencode
 from . import in_public, report_writer
 from .actions.runner import _LEAD, quick_actions
 from .conversation import unkept
+from .personality import choose
 from .github import DEVICE, JOIN, GitHub, GitHubError, make_github
 from .in_public import GONE
 from .suggestions import _AND_SAY, _CANT, _COMPLAINT, _CORRECTION, _FED_UP, _HUFF, _PREVIEW, _THEIR_REQUEST, FED_UP, LOOPING, OFFER_SECONDS, Suggestions, _words, alike
@@ -333,9 +333,9 @@ class Reports(Suggestions):
             self._offered.add(seen)
             self._save()
         if draft.kind == "suggestion":
-            offer = random.choice(IDEAS).format(user=self.user)
+            offer = choose(IDEAS).format(user=self.user)
         elif draft.why & {FED_UP, LOOPING} and offer != self.late.format(user=self.user):
-            offer = random.choice(SORRY).format(user=self.user)
+            offer = choose(SORRY).format(user=self.user)
         return f"{offer} {self._shown()}"
 
     def _shown(self) -> str:

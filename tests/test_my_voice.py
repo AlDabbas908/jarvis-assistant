@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from jarvis import main as jmain
-from jarvis import my_voice as mv
+from jarvis import my_voice as mv, personality
 from jarvis.config import load_config
 from jarvis.my_voice import MyVoice, features, speech
 
@@ -249,7 +249,7 @@ def test_a_friend_is_told_and_nothing_is_done(monkeypatch):
 
 def test_its_me_answers_the_request_after_all(monkeypatch):
     out, _, brain, _ = loop(monkeypatch, [Q, "it's me"], ["other", "short"], one_breath=[True])
-    assert out[1:] == ["My apologies, sir.", ANSWER] and brain.history[-1][0] == Q
+    assert out[1] in [x.format(user="sir") for x in personality.SORRY] and out[2:] == [ANSWER] and brain.history[-1][0] == Q
 
 
 def test_the_television_is_not_answered_in_a_conversation(monkeypatch):

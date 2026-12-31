@@ -31,7 +31,7 @@ from .mac.messages import MacMessages, NO_MAC
 from .secrets_out import without_secrets
 from .later import say, time_of, timed
 from .notes import TITLES, _letters
-from .right_name import RightNames, check_names, named_instead, other_said, taught, taught_way, the_other
+from .right_name import RightNames, check_names, exactly, named_instead, other_said, taught, taught_way, the_other
 from .own_chrome import ChromeError
 from .second_look import Going
 from .whatsapp import HalfWritten, NotLinked, NotThere, WhatsApp
@@ -295,6 +295,11 @@ def same_contact(shown: str, asked: str) -> bool:
     return set(want) <= set(_words(shown)) if want else bool(_fold(asked)) and _fold(asked) in _fold(shown)
 
 
+def called_just(found: list[dict], name: str) -> list[dict]:
+    """The chats called `name` and nothing more, or all of them. An accent or a sign in the name as it is shown is no other name."""
+    return [r for r in found if _fold(r["name"]) == _fold(name)] or [r for r in found if _words(name) and _words(r["name"]) == _words(name)] or found
+
+
 def named(shown: str, asked: str) -> bool:
     """Whether someone WhatsApp shows as `shown` fits the name asked for. Names in Arabic letters are compared whole."""
     want = _lookup(asked)
@@ -503,8 +508,42 @@ def unclear_choice(text: str) -> bool:
         bool(re.fullmatch(rf"(?:the )?({'|'.join(_NTH)})(?: one)? or (?:the )?({'|'.join(_NTH)})(?: one)?", t))
 
 
+_AROUND_A_NAME = set("just only plain simply yes yeah yep no nope i i'm im mean meant want said say it it's its is that that's thats the one called named to for with please thanks thank you jarvis sir".split())
+
+
+def one_name(text: str, names: list[str]) -> int | None:
+    """Which of `names` was said in full and nothing but it, also twice or with "just": "Faris. Just Faris." beside Abu Faris. None: none, or not for sure."""
+    said = re.findall(r"[^\W_]+(?:'[^\W_]+)*", unicodedata.normalize("NFKC", text).replace("\u2019", "'").lower())
+    for read in (_fold, lambda n: " ".join(_words(n))):  # as it is written, and then without its accents and "Mr"
+        full = [read(n).split() for n in names]
+        fits = set()
+        for i, name in enumerate(full):
+            if not name:
+                continue
+            others = sorted((n for j, n in enumerate(full) if j != i and n and n != name), key=len, reverse=True)
+            at, times = 0, 0
+            words = said if read is _fold else [w for s in said for w in (_words(s) or [s])]
+            while at < len(words):
+                if words[at:at + len(name)] == name:
+                    at, times = at + len(name), times + 1
+                elif words[at] == "not" and (no := next((n for n in others if words[at + 1:at + 1 + len(n)] == n), None)):  # "Faris, not Abu Faris"
+                    at += 1 + len(no)
+                elif words[at] in _AROUND_A_NAME:
+                    at += 1
+                else:
+                    times = 0
+                    break
+            if times:
+                fits.add(i)
+        if fits:
+            return fits.pop() if len(fits) == 1 else None
+    return None
+
+
 def pick(text: str, names: list[str]) -> int | None:
     """Which of `names` an answer to "Which one?" means, or None."""
+    if (exact := one_name(text, names)) is not None:
+        return exact
     said = _words(normalize(text))
     nth = next((n for w, n in _NTH.items() if re.search(rf"\b{w}\b", text.lower())), None)
     if nth is not None and nth < len(names) and len(said) <= 5:
@@ -526,6 +565,8 @@ def pick_person(text: str, names: list[str]) -> int | None:
     """An answer that will be remembered must be a choice in full, never just a word in another request."""
     if shown_text(text) != text:
         return None
+    if (one := one_name(text, names)) is not None:
+        return one
     if arabic_names.arabic(text):
         exact = [i for i, n in enumerate(names) if n.casefold() == text.strip().casefold()]
         if len(exact) == 1:
@@ -625,7 +666,7 @@ class Messages:
         self.runner, self.contacts, self.whatsapp, self.discord = runner, contacts, whatsapp, discord
         self.default, self.imessage = default, imessage
         self.apple_source = lambda: None if runner._locked() else "here"
-        self.right = getattr(runner, "right_names", None) or RightNames()
+        self.right: RightNames = getattr(runner, "right_names", None) or RightNames()
         self.chats = None  # reads WhatsApp when asked (chats.py)
         self.sent_to, self.sent_at = "", 0.0  # the last WhatsApp, for "did it arrive?"
         self.bill_draft = lambda name, text: False
@@ -741,15 +782,24 @@ class Messages:
             # A choice made just now identifies the recipient. A remembered choice still needs checking.
             result = picked(i) if asked and picked else go(i)
             return self._or_other(result, who, app, people, i, text, names=names, go=go, tentative=asked and search)
-        i = self.right.best(app, who, [ids(p) for p in people])
+        i = self._best(app, who, people)
         if i is not None:
             return on(i, False)
         return self._which(who, names or apart(people), lambda i: on(i, True), app, text,
                            correction=None if search else lambda i: on(i, False))
 
+    def _best(self, app: str, who: str, people: list[Person]) -> int | None:
+        i = self.right.best(app, who, [ids(p) for p in people])
+        return exactly(who, [p.name for p in people]) if i is None and not self.right.rule(who) else i
+
     def whom(self, who: str, people: list[Person]) -> int | None:
-        """Which of these on WhatsApp the user means by `who`, if they have said so before. For the features that find people themselves."""
-        return self.right.best("whatsapp", who, [ids(p) for p in people])
+        """Which of these on WhatsApp the user means by `who`: whom they said before, or the one called just that. For the features that find people themselves."""
+        return self._best("whatsapp", who, people)
+
+    def just(self, who: str, rows: list[dict], looked_for: str = "") -> list[dict]:
+        """The one of these chats that `who` means without a question, or all of them. looked_for: their name in full, as contacts.md may have it."""
+        i = self.right.settled("whatsapp", who, [r["name"] for r in rows]) if len(rows) > 1 else None
+        return [rows[i]] if i is not None else called_just(rows, looked_for) if looked_for and not self.right.rule(who) else rows
 
     def is_whom(self, who: str, people: list[Person], i: int):
         """They have just said that it is people[i]."""
@@ -909,6 +959,8 @@ class Messages:
         shown = self.chats.replying_to() if self.chats else ""
         if not shown or arabic_names.different(who, shown) or not (who == shown or named(shown, who)):
             return None
+        if (rule := self.right.rule(who)) and _fold(shown) in map(_fold, rule[1]):
+            return None  # "never Abu Faris"
         if who != shown and (known := self.contacts.find(who)):
             if len(known) != 1 or shown not in (known[0].whatsapp, known[0].name):
                 return None  # reading Lina Dar must not override an explicit address for Lina
@@ -1028,7 +1080,10 @@ class Messages:
             return {"name": name, "phone": numbers[0], "whatsapp": ""}
         known = self.contacts.find(name)
         if len(known) > 1:
-            raise WhichOne(name, [(p.name, p.name) for p in known])
+            i = self.right.settled("whatsapp", name, [p.name for p in known])
+            if i is None:
+                raise WhichOne(name, [(p.name, p.name) for p in known])
+            known = [known[i]]
         person = known[0] if known else Person(name)
         if person.unclear:
             raise WhichOne("number", _choices(_numbers(person.unclear, self.contacts.country)))
@@ -1045,6 +1100,8 @@ class Messages:
                 raise ActionError(f"I can't find {name} in your WhatsApp. What name are they saved under, or what's their number?")
             if len(set(found)) != len(found):
                 raise ActionError(f"There is more than one {name} on WhatsApp. Please give me their number.")
+            if len(found) > 1 and (i := self.right.settled("whatsapp", name, [str(n) for n in found])) is not None:
+                found = [found[i]]
             if len(found) > 1:
                 raise WhichOne(name, [(n, n) for n in found])
             person = replace(person, whatsapp=str(found[0]), chat_id=getattr(found[0], "chat_id", ""))
@@ -1276,8 +1333,13 @@ class Messages:
         if len({_fold(p.name) for p in found}) != len(found):
             return "data", "More than one contact has that name. Give each a different name in contacts first."
 
+        i = self.right.settled("whatsapp", who, [p.name for p in found]) if len(found) > 1 else None
+        if i is not None:
+            return self._apple(found[i], text, at)
+
         def choose(said):
-            matches = [p for p in found if _fold(p.name) == _fold(said)]
+            i = one_name(said, [p.name for p in found])
+            matches = [p for p in found if _fold(p.name) == _fold(said)] or ([] if i is None else [found[i]])
             if len(matches) == 1 and self.contacts.apple(who) == found:
                 return lambda: self._apple(matches[0], text, at)[1]
 
@@ -1421,6 +1483,8 @@ class Messages:
             near = f"I can't find {person.name} in your WhatsApp, but there's {shown}. " if tried else ""
             return self._check(who, text, near=near, requested=requested, verified=picked and arabic_names.different(requested, shown))
         names = list(dict.fromkeys(found))
+        if len(names) > 1 and tried and (i := self.right.settled("whatsapp", requested or person.name, [str(n) for n in names])) is not None:
+            return chosen(found.index(names[i]))
         if len(names) > 1 and tried:  # none of them has the name that was said, so nothing is learned about it
             return self._which(person.name, names, lambda i: chosen(found.index(names[i]), True), "whatsapp", text)
         if len(names) > 1 or self.right.has("whatsapp", person.name):

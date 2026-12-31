@@ -203,7 +203,8 @@ def test_dates_go_in_only_after_a_yes_and_come_off_together(him):
     got = him.send("Add these to my calendar", photo=picture())
     assert "Shall I add them to your calendar?" in words(got)[0] and "Biology exam" in next(e["card"]["text"] for e in got if "card" in e)
     assert not him.office.calendar
-    assert words(him.send("yes")) == ["Done, sir. 2 events added to your calendar."]
+    said, = words(him.send("yes"))
+    assert said.endswith(", sir. 2 events added to your calendar.")
     assert [e.Subject for e in him.office.calendar] == ["Physics exam", "Biology exam"]
     him.send("undo that")
     assert not him.office.calendar

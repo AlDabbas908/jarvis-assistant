@@ -1661,7 +1661,7 @@ class _Answer:
 
 
 # "Certainly, sir." at the start of an answer, straight after a "Right away, sir."
-_AGAIN = re.compile(r"^(?:(?:certainly|of course|right away|at once|very well|absolutely|will do|on it|understood|consider it done|sure|very good|as you wish)(?:,? (?:\w+))?[.,!]\s+)(?=\S)", re.I)
+_AGAIN = re.compile(r"^(?:(?:certainly|of course|right away|at once|very well|absolutely|will do|on it|understood|consider it done|sure|very good|as you wish|right you are|just as you say|as you prefer|so be it)(?:,? (?:\w+))?[.,!]\s+)(?=\S)", re.I)
 
 
 # "Hm." is thinking aloud, not a request: no model is asked what it means.

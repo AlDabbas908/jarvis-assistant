@@ -233,11 +233,12 @@ def test_ask_to_send_later_from_pc(world):
     assert world.mac.asked == ["text Dad that hello", "send it tomorrow at nine"]
 
 
-def test_short_name_cannot_hide_another_contact_or_lose_a_digit(mac):
+def test_a_short_name_is_that_contact_and_no_digit_is_lost(mac):
     book = mac.runner.messages.contacts.path
     book.write_text("- Luma: 079 555 0101\n- Luma Vale: 079 555 0102\n- Luma2: 079 555 0103\n")
-    assert "Which" in mac.tell("text Luma that hello")
-    assert "0102" in mac.tell("Luma Vale")
+    assert "0101" in mac.tell("text Luma that hello")
+    mac.tell("no")
+    assert "0102" in mac.tell("text Luma Vale that hello")
     mac.tell("yes")
     assert "0103" in mac.tell("text Luma2 that hello")
     mac.tell("yes")

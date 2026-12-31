@@ -1029,6 +1029,7 @@ BY_KEY = {k.key: k for k in KINDS}
 
 # Files in the workspace that say nothing about the user, or only how he is set.
 PLAIN = {
+    ".jarvis_lines.json": "which of my own ready-made lines I said last, so that I don't keep repeating myself. Nothing you said, and nothing about you",
     ".jarvis_whatsapp_drafts.json": "fingerprints of WhatsApp messages I am typing, until they have gone, so that I know my own words again if they get stuck",
     ".jarvis_text_attempts": "fingerprints of recent Messages attempts to prevent duplicate sends",
     # Jarvis.app also remembers the pinned quick box position in Mac preferences (QuickPosition).

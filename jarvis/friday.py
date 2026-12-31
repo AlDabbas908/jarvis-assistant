@@ -78,6 +78,13 @@ LINES = {
     "BACK_TO_IT": ["Okay, where were we?", "Back to it.", "Anyway, as I was saying."],
     "GOING_AHEAD": ["Doing it now.", "Okay, going ahead.", "On it."],
     "WAITS_FOR_YOU": ["Go ahead, I'll wait.", "All yours. I'll finish after."],
+    "UNDERSTOOD": ["Okay.", "Sure.", "Got it.", "All right.", "No problem.", "Fair enough.", "Sounds good."],
+    "ALL_DONE": ["Done.", "All done.", "That's done.", "Sorted.", "All set."],
+    "NOTED": ["Got it.", "Noted.", "I'll remember."],
+    "HERE_IT_IS": ["Here you go.", "Here it is.", "There you are."],
+    "HAS_STOPPED": ["Stopped.", "Okay, stopped.", "I've stopped."],
+    "LEFT_WITH_ME": ["Leave it with me.", "I'm on it, {friend}. Go do something fun.", "Okay, I'll get going on that.", "I've got this one."],
+    "SORRY": ["Sorry about that.", "Oops, sorry.", "My mistake, sorry."],
 }
 ACKS = ["On it.", "Sure.", "Yep, doing that now.", "Okay, one sec.", "You got it.", "No problem, {friend}.", "Got it. Give me a moment.", "Sure, let me sort that."]
 # In front of "Opened Spotify." now and then. They have to fit "Spotify isn't on this PC" as well.

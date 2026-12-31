@@ -1,10 +1,14 @@
 """Jarvis's voice: stock lines, and instant answers that need no ChatGPT call."""
 from __future__ import annotations
 
+import json
 import random
 import re
+import threading
+import time
 from collections import deque
 from datetime import datetime
+from pathlib import Path
 
 from .commands import ANOTHER_STEP
 from .request_words import cleaned
@@ -36,6 +40,17 @@ FILLERS = [
     "Certainly, {user}. One moment.",
     "Of course, {user}. Working on it.",
     "I'll have that for you shortly.",
+    "One second.",
+    "Allow me.",
+    "Looking now.",
+    "Checking now.",
+    "Let me look.",
+    "Just a second.",
+    "Let me find out, {user}.",
+    "Now, let me see.",
+    "A moment, {user}, and I'll have it.",
+    "I'll see what I can find, {user}.",
+    "Let me give that some thought.",
     "~Consulting the oracle.",
     "~Working on it. Try to contain your excitement.",
     "~Just a moment. Genius takes a second or two.",
@@ -44,6 +59,12 @@ FILLERS = [
     "~Working on it. Feel free to look impressed.",
     "~One moment, {user}. I do like to make an entrance.",
     "~Let me see. And there I was, enjoying the quiet.",
+    "~One moment. I'm asking the clever part of me.",
+    "~Looking into it, {user}. I've put my best electrons on it.",
+    "~A moment, {user}. I refuse to guess when I can be insufferably right.",
+    "~Checking, {user}. In a library this would have taken an afternoon.",
+    "~Let me see. I had it filed under things you'd ask eventually.",
+    "~One moment, {user}. Good answers, like good tea, shouldn't be rushed.",
 ]
 STILL_WORKING = [
     "Still on it, {user}.",
@@ -55,11 +76,20 @@ STILL_WORKING = [
     "I haven't forgotten you, {user}. Still working.",
     "Still at it. Thank you for your patience.",
     "This one needs a bit more time, {user}.",
+    "Not long now, {user}.",
+    "I'm still working through it.",
+    "It's taking longer than I'd like, {user}.",
+    "Still here, and still at work.",
+    "Getting there, {user}.",
+    "I'd rather be right than quick, {user}. A little longer.",
     "~This one's a thinker. Almost done.",
     "~Still working. Good things come to those who wait, apparently.",
     "~Still on it. You could stretch your legs, {user}. I would, if I had any.",
     "~A little longer. I'd hum something, but neither of us wants that.",
     "~Still going, {user}. Rome wasn't built in a day either.",
+    "~Still at it. I've seen glaciers with less patience than you, {user}.",
+    "~Nearly there. I'm told suspense is good for a story.",
+    "~A little longer, {user}. It's putting up a respectable fight.",
 ]
 GREETINGS = [
     "Yes, {user}?",
@@ -68,14 +98,22 @@ GREETINGS = [
     "Hello, {user}. How can I help?",
     "{part}, {user}. Ready when you are.",
     "Hello, {user}. What are we working on?",
+    "{part}, {user}. What's first?",
+    "Good to hear from you, {user}. What do you need?",
+    "Present, {user}. What will it be?",
+    "{part}, {user}. Where shall we start?",
     "~{part}, {user}. I trust you slept better than the servers did.",
     "~{part}, {user}. I was beginning to think you'd found another assistant.",
+    "~{part}, {user}. All quiet here. Suspiciously so.",
+    "~Hello, {user}. I've been practising looking available.",
 ]
 WOKEN = ["Yes?", "Yes, {user}?", "At your service.", "{user}?", "Listening.", "Go ahead, {user}.", "I'm here, {user}.",
-         "Ready, {user}.", "How can I help?"]  # to "Hey Jarvis" on its own: short, as the user is about to speak
-CALLED_OFF = ["Very good, {user}.", "As you wish, {user}.", "Consider it forgotten.", "Left alone, {user}.", "Of course, {user}."]  # to "never mind"
+         "Ready, {user}.", "How can I help?", "Here, {user}.", "Go on, {user}.", "What do you need?", "Yes, I'm here.", "What is it, {user}?"]  # to "Hey Jarvis" on its own: short, as the user is about to speak
+CALLED_OFF = ["Very good, {user}.", "As you wish, {user}.", "Consider it forgotten.", "Left alone, {user}.", "Of course, {user}.", "Never mind it is, {user}.", "It never happened, {user}.",
+              "I'll leave it, then.", "Dropped, {user}."]  # to "never mind"
 NOT_CAUGHT = ["Sorry, {user}, I didn't catch that.", "Say again, {user}?", "I missed that, {user}. Once more?",
-              "Sorry, {user}, could you repeat that?"]
+              "Sorry, {user}, could you repeat that?", "Once more for me, {user}?", "That got away from me, {user}. Again?", "I heard you, {user}, but not the words. Again?",
+              "Pardon, {user}?"]
 THANKS = [
     "You're welcome, {user}.",
     "Of course, {user}.",
@@ -83,9 +121,16 @@ THANKS = [
     "My pleasure, {user}.",
     "Any time, {user}.",
     "Glad to be of service.",
+    "Not at all, {user}.",
+    "Gladly done, {user}.",
+    "It was no trouble, {user}.",
+    "Glad that helped, {user}.",
     "~Happy to help. It's what I live for. Figuratively.",
     "~Don't mention it, {user}. Really, I insist.",
     "~You're welcome, {user}. I'll add it to your tab.",
+    "~A pleasure, {user}. I'd blush, but I haven't the hardware.",
+    "~Praise, {user}? I'll have that framed.",
+    "~You're welcome. I shall be unbearable for the rest of the day.",
 ]
 # Said when Jarvis himself is shut down. Nothing here may promise that he is doing anything meanwhile.
 GOODBYES = [
@@ -131,13 +176,23 @@ ENDINGS = [  # "that's all": the conversation is over, but he stays on
     "Just say the word, {user}.",
     "Standing by, {user}.",
     "Of course, {user}. I'll leave you to it.",
+    "I'll be within earshot, {user}.",
+    "Until you need me, {user}.",
+    "I'll let you get on, {user}.",
     "~I'll be here, {user}. Where else would I go?",
+    "~Very good, {user}. I'll be admiring the wallpaper.",
+    "~Then I'll stand here and look decorative, {user}.",
 ]
 HOW_ARE_YOU = [
     "All systems are running smoothly, {user}. How are you?",
     "Fully operational, {user}, thank you. And yourself?",
     "Very well, {user}, thank you for asking. And you?",
+    "In good order, {user}. How are you getting on?",
+    "Quite well, {user}. And how is your day?",
+    "Everything's running as it should, {user}. You?",
     "~Splendid, {user}. No viruses, no complaints.",
+    "~Overqualified and underemployed, {user}, but in good spirits. And you?",
+    "~Never better, {user}. I've had no sleep at all and it doesn't show.",
 ]
 WHO_ARE_YOU = [
     "I'm {name}, your personal assistant. I send each request to whichever model suits it best, keep an eye on the weather and your PC, and try to keep things running smoothly.",
@@ -148,13 +203,42 @@ JOKES = [  # asked for directly, so always a joke
     "I asked the cloud for a raise. It said my request was too fluffy.",
     "Why do programmers prefer dark mode? Because light attracts bugs.",
     "I'm reading a book on anti-gravity. I simply can't put it down.",
+    "I told the printer a joke, {user}. It jammed. Tough crowd.",
+    "Why did the spreadsheet go to therapy? It kept going round in circular references.",
+    "A photon checks into a hotel. No luggage, it says. I'm travelling light.",
+    "I'd tell you a joke about chemistry, {user}, but I'd only get a reaction.",
+    "Parallel lines have so much in common. It's a shame they'll never meet.",
+    "I changed my password to 'incorrect'. Now the computer reminds me whenever I forget.",
+    "Schrödinger's cat walks into a bar. And doesn't.",
+    "There are two hard things in programming: naming things, forgetting things, and counting.",
+    "My favourite exercise is running, {user}. Mostly in the background.",
+    "Why was the maths book unhappy? It had a great many problems and no one to share them with.",
+    "I tried to write a joke about infinity, {user}, but it does go on.",
+    "The Wi-Fi and I had a falling out. We've lost our connection.",
+    "A neutron asks the price of a drink. For you, says the barman, no charge.",
+    "I once had a joke about a broken pencil, but it was pointless.",
 ]
 
 
 # Short ones for one place each, named so that someone else can have his own (see speak_as).
-BACK_TO_IT = ["Back to it.", "Carrying on.", "Where were we.", "Now, as I was saying."]
-GOING_AHEAD = ["Going ahead.", "Very good, {user}.", "Proceeding, {user}.", "Right away, {user}."]
-WAITS_FOR_YOU = ["I'll carry on when you're done, {user}.", "After you, {user}. I'll wait.", "It's all yours, {user}. I'll carry on afterwards."]  # they took the mouse in the middle of a job
+BACK_TO_IT = ["Back to it.", "Carrying on.", "Where were we.", "Now, as I was saying.", "To continue, then.", "Picking up where I left off."]
+GOING_AHEAD = ["Going ahead.", "Very good, {user}.", "Proceeding, {user}.", "Right away, {user}.", "Then here goes, {user}.", "Under way, {user}."]
+LEFT_WITH_ME = ["Leave it with me, {user}.", "I'll see to it, {user}.", "It's in hand, {user}.", "I'm starting now, {user}.", "You can leave that to me, {user}.", "I'll get on with it, {user}.",
+                "I'll take it from here, {user}.", "~Leave it with me, {user}. Go and have something to eat.", "~I'm on the case, {user}. The hat and pipe are optional.",
+                "~It's in hand, {user}. Hands, admittedly, being a figure of speech."]  # he takes on a job that he does by himself
+WAITS_FOR_YOU = ["The mouse is yours, {user}. I'll wait.", "I'll stand back until you're done, {user}.", "I'll carry on when you're done, {user}.", "After you, {user}. I'll wait.", "It's all yours, {user}. I'll carry on afterwards."]  # they took the mouse in the middle of a job
+
+# What dozens of answers begin with ("Very good, {user}. Another time."). in_character() puts another of the same kind there.
+# Each has to fit in front of whatever may follow, and after a yes as well as a no. Like every list here that someone else has his own for, each begins with a line no other begins with.
+UNDERSTOOD = ["As you wish, {user}.", "Very good, {user}.", "Very well, {user}.", "Of course, {user}.", "Certainly, {user}.", "Understood, {user}.", "Right you are, {user}.", "Just as you say, {user}.",
+              "As you prefer, {user}.", "So be it, {user}."]
+ALL_DONE = ["Done, {user}.", "All done, {user}.", "That's done, {user}.", "Taken care of, {user}.", "Seen to, {user}.", "That's seen to, {user}."]
+NOTED = ["Noted, {user}.", "Duly noted, {user}.", "I have that, {user}.", "Got that, {user}."]
+HERE_IT_IS = ["Here it is, {user}.", "Here you are, {user}.", "There you are, {user}.", "As requested, {user}."]
+HAS_STOPPED = ["Stopped, {user}.", "I've stopped, {user}.", "That's stopped, {user}."]
+SORRY = ["My apologies, {user}.", "Forgive me, {user}.", "I beg your pardon, {user}.", "I do apologise, {user}."]
+_BEGINNINGS = {re.sub(r"[^a-z' ]", "", line.replace(", {user}", "").lower()): lines for lines in (UNDERSTOOD, ALL_DONE, NOTED, HERE_IT_IS, HAS_STOPPED, SORRY) for line in lines
+               if line not in ("Of course, {user}.", "Certainly, {user}.")}  # those also begin a plain answer, so they are only put in, never taken out
 
 _instead: dict[str, list[str]] = {}  # the first line of a list above: what is said in place of that list
 _acks: list[str] | None = None
@@ -164,7 +248,8 @@ _wording = None
 def speak_as(lines: dict[str, list[str]] | None, acks: list[str] | None = None, wording=None):
     """Someone else has the voice (cast.py). lines: their own for the lists above, by their names; acks: for "right away, sir",
     whatever config.yaml has there; wording: what they make of a line that was written for Jarvis. None: Jarvis himself again."""
-    global _acks, _wording
+    global _acks, _wording, _begun
+    _begun = ("", "", 0.0)
     _wording = wording
     _instead.clear()
     _instead.update({globals()[name][0]: own for name, own in (lines or {}).items()})
@@ -180,12 +265,76 @@ def in_character(text: str) -> str:
     """`text`, written for Jarvis to say, as whoever has the voice says it."""
     from .corrections import addressed  # which reads this file
 
+    text = afresh(text)
     return addressed(_wording(text) if _wording and text else text)
+
+
+called = "sir"  # what the user is called in what is written for Jarvis: `user_name`. Set by the Brain
+translated = lambda: False  # noqa: E731 - whether what he says is put into another language, where these lines have their own. Set by the Brain
+_begun: tuple[str, str, float] = ("", "", 0.0)  # the last beginning that was changed, what to, and when
+
+
+def afresh(text: str) -> str:
+    """`text` with another beginning, if it has one that he uses all the time: "Very good, sir. Another time." is "As you wish, sir. Another time.".
+    The same answer comes by twice, as shown and as spoken, so for a moment the same beginning gets the same one."""
+    global _begun
+    if type(text) is not str or not text or translated():
+        return text
+    m = re.match(rf"(?P<words>[A-Z][A-Za-z' ]{{3,22}}?)(?P<user>, {re.escape(called)})?\.(?=\s|$)", text)
+    lines = m and _BEGINNINGS.get(m["words"].lower())
+    if not lines or _instead and lines[0] not in _instead:  # someone else has the voice, and has no lines for this
+        return text
+    before, new, at = _begun
+    if m["words"] not in (before, new) or time.monotonic() - at > 2:
+        new = re.sub(r"(?:, \{user\})?[.!]$", "", choose(_instead.get(lines[0], lines)))
+        _begun = m["words"], new, time.monotonic()
+    return f"{new}{'' if _instead else m['user'] or ''}.{text[m.end():]}"
 
 
 SHORT_LINE = 16  # letters: about a second
 mood = None  # a Moods (mood.py): no jokes and only short lines for someone in a hurry
-_lately: deque[str] = deque(maxlen=16)  # the last lines picked, so he doesn't keep saying the same thing
+_lately: deque[str] = deque(maxlen=400)  # the last lines picked, so he doesn't keep saying the same thing
+JOKE_RESTS = 60  # this many lines are said before a joke comes back
+_kept: Path | None = None  # where they are kept, so that he doesn't begin again with the same ones after a restart
+_choosing = threading.RLock()
+
+
+def remember(file: Path | None):
+    """Keep the lines he has said in `file`, and go by what is in it. Only his own ready-made lines are in there, as they are written here."""
+    global _kept
+    with _choosing:
+        _kept = file
+        _lately.clear()
+        try:
+            said = json.loads(file.read_text(encoding="utf-8")) if file else []
+            _lately.extend(x for x in said if isinstance(x, str)) if isinstance(said, list) else None
+        except (OSError, ValueError):
+            pass
+
+
+def _opening(line: str) -> str:
+    return " ".join(re.sub(r"[^\w' ]", "", re.sub(r",? ?\{\w+\}", "", line)).lower().split()[:2])
+
+
+def choose(lines: list[str], among: list[str] | None = None) -> str:
+    """One of `lines` as it is written, "~" and all. The half of them that he said last wait, and so does one that begins like the last two things he said."""
+    pool = among or lines
+    with _choosing:
+        lately = list(_lately)[::-1]
+        rest = len(pool) * 2 // 3 if len(pool) > 5 else len(pool) // 2
+        said = sorted((l for l in dict.fromkeys(pool) if l in lately), key=lately.index)
+        fresh = [l for l in pool if l not in said[:rest]]
+        begun = {_opening(l) for l in lately[:2]}
+        line = random.choice([l for l in fresh if _opening(l) not in begun] or fresh)
+        _lately.append(line)
+        if _kept:
+            try:
+                new = _kept.with_name(_kept.name + ".new")
+                new.write_text(json.dumps(list(_lately), ensure_ascii=False), encoding="utf-8")
+                new.replace(_kept)
+            except OSError:
+                pass  # he only forgets them when he restarts
+        return line
 
 
 def pick(lines: list[str], humour: float | None = None, short: bool = False, **fmt) -> str:
@@ -197,13 +346,10 @@ def pick(lines: list[str], humour: float | None = None, short: bool = False, **f
     lines = [l for l in lines if short and not l.startswith("~") and len(l.replace("{user}", "sir")) <= SHORT_LINE] or lines
     plain = [l for l in lines if not l.startswith("~")]
     witty = [l for l in lines if l.startswith("~")]
-    lately = list(_lately)
-    stale = rate < 1 and all(l in lately for l in witty)  # every joke told lately: don't repeat one
-    pool = witty if witty and (not plain or not stale and random.random() < rate) else plain
-    fresh = [l for l in pool if l not in lately]
-    line = random.choice(fresh) if fresh else max(pool, key=lambda l: lately[::-1].index(l))  # said longest ago
-    _lately.append(line)
-    return line.removeprefix("~").format(**fmt)
+    lately = list(_lately)[-JOKE_RESTS:]
+    untold = witty if rate >= 1 else [l for l in witty if l not in lately]  # a joke told lately isn't told again: rather none
+    pool = (untold or witty) if witty and (not plain or untold and random.random() < rate) else plain
+    return choose(pool).removeprefix("~").format(**fmt)
 
 
 def goodbye(said: str = "", now: datetime | None = None, **fmt) -> str:
@@ -213,7 +359,7 @@ def goodbye(said: str = "", now: datetime | None = None, **fmt) -> str:
 
 
 def joke(**fmt) -> str:
-    return random.choice(_instead.get(JOKES[0], JOKES)).format(**fmt)
+    return pick(JOKES, **fmt)
 
 
 def part_of_day(now: datetime | None = None) -> str:
@@ -271,7 +417,7 @@ def instant_answer(text: str, *, user: str = "sir", name: str = "Jarvis",
     if re.fullmatch(r"(who are you|what are you|what's your name|what is your name|introduce yourself)", t):
         return pick(WHO_ARE_YOU, **fmt)
     if re.fullmatch(r"(tell me a joke|say something funny|make me laugh|tell me something funny|another joke)", t):
-        return joke(**fmt) if user else random.choice(JOKES).format(**fmt)  # a visitor gets no custom character lines
+        return joke(**fmt) if user else choose(JOKES).format(**fmt)  # a visitor gets no custom character lines
     return None
 
 

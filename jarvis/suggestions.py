@@ -14,7 +14,6 @@ That is for a copy linked to its own project. One without, as a friend's is, rep
 """
 from __future__ import annotations
 
-import random
 import re
 import time
 from collections import deque
@@ -23,6 +22,7 @@ from difflib import SequenceMatcher
 
 from .actions.pc import ActionError
 from .actions.runner import _LEAD, confirm_reply, quick_actions
+from .personality import choose
 
 WINDOW = 300            # seconds in which signs of trouble add up
 OFFER_SECONDS = 120     # how long a "yes" still answers the offer
@@ -187,7 +187,7 @@ class Suggestions:
         self._make(self._troubles[0].n, [t.what for t in self._troubles])
         self._offered.update(t.key for t in self._troubles if t.key)
         self._troubles, self._quiet_until = [], now + self.wait
-        said = random.choice(self.offers) if new else self.late
+        said = choose(self.offers) if new else self.late
         return said.format(project=self.project, user=self.user)
 
     def _signs(self, entry: dict, now: float) -> list[Trouble]:

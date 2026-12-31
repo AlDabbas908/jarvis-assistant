@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import random
 import re
 import threading
 import time
@@ -27,7 +26,7 @@ from . import unreadable
 from .actions.runner import _LEAD, confirm_reply
 from .meaning import about as _about, stem as _stem  # noqa: F401 (used from here too)
 from .notes import ABOUT_ME, add_note, parse_remember
-from .personality import normalize
+from .personality import normalize, pick
 
 QUIET_SECONDS = 90       # after the last request, before learning from the conversation
 RETRY_SECONDS = 1800
@@ -498,7 +497,7 @@ class Memory:
         if not self.notes.remember(f"remember that {what}"):
             self.notes.add(ABOUT_ME, None, what[:1].upper() + what[1:])
         self.noted()
-        return random.choice([f"I'll remember that, {self.user}.", f"Noted, {self.user}."])
+        return pick(["I'll remember that, {user}.", "Noted, {user}.", "I'll keep that in mind, {user}.", "That's worth knowing, {user}. I'll remember it."], user=self.user)
 
     def noted(self):
         """A line was just added to the notes, which "forget that" would take out again."""

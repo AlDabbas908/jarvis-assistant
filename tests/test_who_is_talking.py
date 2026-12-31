@@ -7,7 +7,7 @@ from test_arabic import Bus, Model
 from test_my_voice import loop
 from test_voice_loop import ANSWER
 
-from jarvis import main as jmain
+from jarvis import friday, main as jmain, personality
 from jarvis.brain import Brain
 
 ASKED = {"احكيلي عن روما": "Tell me about rome"}
@@ -37,7 +37,7 @@ def test_what_someone_else_says_in_arabic_goes_to_no_model(monkeypatch):
 @pytest.mark.parametrize("me", ["it's me", "أنا", "هذا أنا"])
 def test_it_was_me_in_arabic(monkeypatch, me):
     said, brain, model = talk(monkeypatch, ["احكيلي عن روما", me], ["other", "short"])
-    assert "My apologies" in said[1] and brain.history[0][0] == "Tell me about rome"
+    assert said[1].startswith(tuple(x.split(",")[0] for x in personality.SORRY)) and brain.history[0][0] == "Tell me about rome"
     assert any("احكيلي عن روما" in p for p in model.prompts)
 
 
@@ -69,7 +69,7 @@ def test_a_lesson_is_ended_in_arabic(monkeypatch, tmp_path):
 def test_friday_turns_strangers_away_without_a_sir(monkeypatch):
     said, brain, _ = talk(monkeypatch, ["Hey Friday", "what's the time?", "it's me"], ["me", "other", "short"])
     assert brain.cast.who == "friday"
-    assert "My apologies." in said and said[-1].startswith("It's ")  # nobody called him, so he said nothing, and "it's me" was enough
+    assert set(said) & set(friday.LINES["SORRY"]) and said[-1].startswith("It's ")  # nobody called him, so he said nothing, and "it's me" was enough
     assert not any(re.search(r"\bsir\b", s) for s in said[1:])  # the first is Jarvis, handing over
 
 

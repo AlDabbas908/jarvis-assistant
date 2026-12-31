@@ -605,6 +605,7 @@ pdf_text.py	_scan	save
 pdf_to_word.py	convert	save
 pdf_word_layout.py	_png	save
 pdf_work.py	save	file_io.staged open write
+personality.py	choose	replace write_text
 phone.py	Phone.let_in	write
 phone.py	Phone.listen.Handler._json	write
 phone.py	Phone.listen.Handler._pass_on	write

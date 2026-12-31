@@ -598,7 +598,9 @@ class Chess:
         return f"{DRAWN[self.ended]} {self._line('drawn')}"
 
     def _line(self, kind: str) -> str:
-        return self.rng.choice(LINES[self.who][kind]).replace("{user}", self.user)
+        lines = LINES[self.who][kind]
+        self._said_last = self.rng.choice([l for l in lines if l != getattr(self, "_said_last", "")] or lines)
+        return self._said_last.replace("{user}", self.user)
 
     # --- on the display ------------------------------------------------------
     def card(self) -> dict:

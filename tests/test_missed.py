@@ -359,7 +359,7 @@ def test_a_whole_talk_with_him(tmp_path, monkeypatch):
     monkeypatch.setattr(brain.log, "write", lambda event, **what: log.append(what))
     for text in ("what did he just say?", "play it again", "and before that?"):
         assert respond(brain, speaker, text)["local"] == "missed"
-    assert "bridge" in said[0] and said[1].startswith("Here it is") and isinstance(said[2], Heard) and "storm" in said[3]
+    assert "bridge" in said[0] and said[1].startswith(("Here ", "There ", "As requested")) and isinstance(said[2], Heard) and "storm" in said[3]
     assert "bridge" not in json.dumps(log) and "bridge" not in "".join(a for _, a in map(tuple, [(q, hidden(r)) for q, r in brain.history]))
     respond(brain, speaker, "what's the time?")
     assert (brain.instant("play it again") is None) or brain.instant("play it again").details["local"] != "missed"

@@ -156,6 +156,15 @@ routes:
       - "Of course, {user}."
       - "~On it. I live to click things."
       - "~Right away, {user}. My schedule was wide open."
+      - "Straight away, {user}."
+      - "I'll see to that, {user}."
+      - "Doing that now."
+      - "Consider it handled, {user}."
+      - "No sooner said, {user}."
+      - "I'm on it, {user}."
+      - "~At once, {user}. The mouse and I have an understanding."
+      - "~Seeing to it, {user}. Please hold your applause."
+      - "~Right away. It beats watching the clock, {user}."
   writing:
     description: Drafting or rewriting emails, messages, summaries, explanations or anything longer than a few sentences.
     model: gpt-6.3-astra
@@ -174,6 +183,9 @@ routes:
       - "I'll have a draft for you shortly."
       - "~Sharpening my pencil, {user}."
       - "~Drafting now. Shakespeare had more time, but I'll manage."
+      - "I'll put something together, {user}."
+      - "Let me set that down properly."
+      - "~Writing now, {user}. I'll keep the adjectives on a short lead."
   coding:
     description: Writing, fixing or explaining code, scripts, spreadsheet formulas or terminal commands.
     model: gpt-6.3-astra
@@ -192,6 +204,9 @@ routes:
       - "Getting to work on that, {user}."
       - "~Writing it now. Try not to look over my shoulder."
       - "~Working on it. If it compiles first time, act surprised."
+      - "I'll have something running shortly, {user}."
+      - "Let me build that, {user}."
+      - "~Coding now, {user}. Every semicolon accounted for."
   reasoning:
     description: Hard problems that need careful step-by-step thinking, maths, planning, tricky decisions, analysis.
     model: gpt-6.3-astra
@@ -210,6 +225,9 @@ routes:
       - "That needs some careful thought. One moment."
       - "~A proper challenge at last. Give me a moment, {user}."
       - "~Thinking hard. You may hear the fans."
+      - "Let me take this one step at a time, {user}."
+      - "I'd like to get this one right, {user}. Give me a moment."
+      - "~Bear with me, {user}. The easy questions never call."
 
 # Jarvis's hands: things it does on the PC and in Outlook (the pc route above).
 # Obvious commands ("open Spotify", "volume up", "check my email", "what's on my calendar")

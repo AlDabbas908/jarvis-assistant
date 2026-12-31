@@ -34,6 +34,7 @@ from .codex_backend import CodexError
 from .meaning import about as _about
 from .meaning import stem as _stem
 from .personality import normalize
+from .right_name import _key, always_means
 from .secrets_out import without_secrets
 
 MOST, MAX_PROMPT = 80, 3000   # corrections kept; characters of them sent with a request
@@ -98,13 +99,16 @@ SCHEMA = {
         "leave_out": {"type": "array", "items": {"type": "string"}},
         "quiet": {"type": "array", "items": {"type": "string", "enum": list(QUIET)}},
         "call_me": {"type": "string"},
+        "name_said": {"type": "string"},
+        "name_means": {"type": "string"},
+        "name_never": {"type": "array", "items": {"type": "string"}},
         "replaces": {"type": "array", "items": {"type": "string"}},
         "until": {"type": "string"},
         "again": {"type": "integer"},
         "draft": {"type": "boolean"},
         "ask": {"type": "string"},
     },
-    "required": ["lasting", "skips_a_yes", "will", "when", "leave_out", "quiet", "call_me", "replaces", "until", "again", "draft", "ask"],
+    "required": ["lasting", "skips_a_yes", "will", "when", "leave_out", "quiet", "call_me", "name_said", "name_means", "name_never", "replaces", "until", "again", "draft", "ask"],
     "additionalProperties": False,
 }
 
@@ -227,6 +231,7 @@ class Correction:
     quiet: list[str] = field(default_factory=list)      # keys of QUIET
     call_me: str | None = None   # what to call the user in place of `called`. "" is nothing at all
     called: str = ""
+    person: list[str] = field(default_factory=list)     # [Faris, Faris, Abu Faris]: a name they say, whom it always means and whom never (right_name.py)
     until: str = ""              # the last day it holds, if there is one
 
     @property
@@ -243,7 +248,7 @@ def _read(d) -> Correction:
     """From the file, or the user's other computer."""
     texts = lambda k: [str(x) for x in d.get(k) or []]
     return Correction(str(d["will"]), str(d["said"]), float(d["at"]), str(d["id"]), texts("when"), texts("leave_out"), [k for k in texts("quiet") if k in QUIET],
-                      None if d.get("call_me") is None else str(d["call_me"]), str(d.get("called") or ""), str(d.get("until") or ""))
+                      None if d.get("call_me") is None else str(d["call_me"]), str(d.get("called") or ""), texts("person"), str(d.get("until") or ""))
 
 
 def learn_prompt(text: str, talk: list[tuple[str, str]], display: str, kept: list[Correction], called: str, today: date, question: tuple[str, str] | None = None) -> str:
@@ -260,6 +265,8 @@ def learn_prompt(text: str, talk: list[tuple[str, str]], display: str, kept: lis
         "- quiet: which of these things the assistant does by itself are to stop, only if they mean just that. Usually empty:",
         *(f"    {k}: {v}" for k, v in QUIET.items()),
         f"- call_me: only if they say what to be called. The assistant calls them \"{called}\" now. The new name, or \"nothing\" if it is to stop calling them that. Else \"\".",
+        "- name_said, name_means, name_never: only if this is about which of several people a name of a contact stands for (\"always Omar, never Omar Khalil\", \"stop asking me which Omar\"): the name they say, the full name of the one it always means, and those it never means, "
+        "as they or the assistant said them. That is clear enough: don't ask, and it is no skips_a_yes. Else \"\" and empty.",
         "- replaces: the ids of earlier corrections that this one changes, contradicts or repeats. When one was only partly wrong, will holds what is still true of it too.",
         "- until: the last day it holds, as YYYY-MM-DD, only if they gave an end. Else \"\".",
         "- again: the number of the exchange whose request is to be done over now, because the assistant got it wrong and they are still waiting for it. 0 if not, if they only want it to be different next time, or if doing it twice would do harm (a message sent, something added).",
@@ -289,6 +296,7 @@ class Corrections:
         self.items: list[Correction] = []
         self.on_change = lambda: None  # called whenever they change
         self.on_kept = lambda c, gone: None  # called with a new one, and those it took the place of
+        self.known = lambda name: False  # whether that is somebody the user knows or was just asked about. Set by Brain
         self.on_dropped = lambda c: None  # and with one that was taken back
         self.told_elsewhere = lambda: []  # wishes that other parts of him keep, such as "keep my emails short". Set by Brain
         self.card: dict | None = None
@@ -334,6 +342,43 @@ class Corrections:
         with self._lock:
             return [c for c in self.items if not c.until or c.until >= today]
 
+    # ---------- which Faris ----------
+    def people(self) -> list[list[str]]:
+        """Whom names mean, as they have said for good: [the name said, whom, whom never...], the oldest first."""
+        return [c.person for c in self.now() if len(c.person) > 1]
+
+    def means(self, text: str) -> tuple[str, str, tuple[str, ...]] | None:
+        """What always_means finds in `text`, if it is about somebody they know."""
+        got = always_means(text) if len(text.split()) <= MAX_WORDS else None
+        return got if got and self.known(got[1]) else None
+
+    def take_person(self, who: str, means: str, never=(), said: str = "") -> str:
+        """Keep whom a name always means. What to say."""
+        own = lambda n: n if n != n.lower() else " ".join(w[:1].upper() + w[1:] for w in n.split())
+        who, means, never = own(who), own(means), [own(n) for n in never]
+        same = _key(who) == _key(means)
+        will = f"I'll take {who} to mean {'just ' if same else ''}{means}{f', never {_and(never)},' if never else ''} and I won't ask which {who} again"
+        self._question = None
+        self._keep(Correction(will, _clean(said, MAX_SAID), self.clock(), person=[who, means, *never]), [c for c in self.items if c.person and _key(c.person[0]) == _key(who)])
+        return f"Understood, {self.user}. {who} is {'just ' if same else ''}{means} from now on{f', never {_and(never)}' if never else ''}, and I won't ask which."
+
+    def forget_person(self, who: str) -> bool:
+        gone = [c for c in self.items if c.person and _key(c.person[0]) == _key(who)]
+        done = self.remove([c.id for c in gone])
+        for c in gone:
+            self.on_dropped(c)
+        return done
+
+    def _person(self, got: dict, said: str, talk) -> tuple[str, str, list[str]] | None:
+        """The same as a model understood it: only with names that they or his own question said."""
+        who, means = (_clean(got.get(k), 60).strip(" .,\"'") for k in ("name_said", "name_means"))
+        asked = " ".join(q for _, a in talk for q in re.findall(r"\bWhich [^?]*\?", a))
+        there = set(_key(f"{said} {asked}").split())
+        never = [n for x in (got.get("name_never") or [])[:5] if (n := _clean(x, 60)) and set(_key(n).split()) <= there and _key(n) != _key(means)]
+        if not who or not means or not set(_key(who).split()) <= set(_key(means).split()) <= there:
+            return None
+        return who, means, never
+
     # ---------- learning ----------
     def asking(self) -> bool:
         return bool(self._question and self.clock() < self._question[2] and self._turn <= self._question[3])
@@ -362,7 +407,7 @@ class Corrections:
         if no:
             return no
         talk = [(_FROM_OTHERS.sub("(someone else's words)", s)[:300], _FROM_OTHERS.sub("(someone else's words)", a)[:500]) for s, a in list(talk)[-5:]]
-        kept = self.now()
+        kept = [c for c in self.now() if not c.person]
         try:
             reply = self.ask(learn_prompt(without_secrets(text), talk, display, kept, self.user, datetime.fromtimestamp(self.clock()).date(), question), output_schema=SCHEMA)
             got = json.loads(re.search(r"\{.*\}", reply or "", re.DOTALL).group(0))
@@ -376,6 +421,8 @@ class Corrections:
             self._note("kept as said", error=f"{e.__class__.__name__}: {e}")
             self._keep(Correction(f"I'll go by what you said: {_clean(text, 300)}", _clean(said, MAX_SAID), self.clock()), [])
             return f"Noted, {self.user}. I'll go by that from now on."
+        if got.get("lasting") and (person := self._person(got, said, talk)):
+            return self.take_person(*person, said=said)
         if got.get("skips_a_yes"):
             return self.refuses("don't ask before sending")
         if not got.get("lasting"):
@@ -449,6 +496,8 @@ class Corrections:
         """For the front of every prompt. "" while there are none."""
         lines, room = [], MAX_PROMPT
         for c in reversed(self.now()):  # the newest count for most
+            if c.person:  # whom he knows is never put in a prompt: right_name.py keeps to it by itself
+                continue
             line = f"- {c.spoken} (They said: \"{c.said[:160]}\")"
             room -= len(line)
             if room < 0:

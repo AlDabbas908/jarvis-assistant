@@ -421,6 +421,7 @@ class Pending:
     recipient: object = None  # the WhatsApp addressee for this question, if the words change
     answer: object = None  # for a question that isn't yes or no: takes the reply, returns what to run or None
     needs: bool = False    # only such a reply will do ("Which Abbas?"), so a plain yes answers nothing
+    choice: bool = False   # it is only which person is meant: that may still be said late, as what he asks next needs a yes of its own
     group: str = ""        # the request it came from (deeds.py)
     offline: object = None  # original send and finished WhatsApp, for a live yes without internet
     keep: object = None    # for a message: takes a time, and has it sent then instead (later.py)
@@ -1109,7 +1110,8 @@ class ActionRunner:
         if kind == "no":
             self.trace.append({"declined": p.question})
             return f"Very well, {self.user}. I hadn't done it."
-        chosen = p.answer and kind is None and not p.adjust and p.answer(text)
+        choice = p.choice
+        chosen = p.answer and kind is None and (choice or not p.adjust) and p.answer(text)
         if kind is None and not chosen:
             return None
         self.trace.append({"late": p.question})
@@ -1118,7 +1120,7 @@ class ActionRunner:
             if found and found[0] == "ask" and self.pending:
                 self.pending.allow = ""
             return found[1] if found and found[0] == "ask" else f"I'd stopped waiting for an answer to that, {self.user}, so the email hasn't gone."
-        if p.about == A_RECORDING or p.adjust or p.shared_check or p.quick_id or p.mac_question or p.unasked or p.message_source and p.message_source[0] != self.message_turn()[0]:
+        if p.about == A_RECORDING or p.adjust and not choice or p.shared_check or p.quick_id or p.mac_question or p.unasked or p.message_source and p.message_source[0] != self.message_turn()[0]:
             return f"I'd stopped waiting for an answer to that, {self.user}, so nothing was done. Ask me for it again and I'll do it."
         p.allow = ""  # Always Allow would take this yes for the answer, and it is to be a new one
         p.rest, p.parked, p.asked, p.expires = rest, False, time.time(), time.time() + self.confirm_seconds
@@ -1738,6 +1740,7 @@ class ActionRunner:
         question = say_first(question, concerns)
         from ..given_files import shared_check, shared_file
 
+        self.right_names.asked(question)
         allow = "" if concerns or shared_file.get() else allow  # a share always waits for the user's own answer
         if self.pending:
             self._lapse()
@@ -2651,6 +2654,9 @@ class ActionRunner:
             mail = getattr(self.outlook, "apple_mail", None)
             if not mail or a.tool not in ("email_draft", "email_read", "email_reply", "email_save"):
                 raise
+            i = self.right_names.told(choice.name, [name for _, name in choice.people], email=True)
+            if i is not None and not re.search(r"[,;]| and ", a.to):
+                return self._do(replace(a, **{"to" if a.tool == "email_draft" else "target": choice.people[i][0]}), picked)
             return mail.ask_person(self, a, choice.people)
         if self.mailboxes and a.tool in ("email_unread", "email_read", "email_search", "email_draft", "email_reply") and self.mailboxes.gmail.set_up:
             self.mailboxes.gmail.forget_read()

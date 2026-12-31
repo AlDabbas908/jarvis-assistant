@@ -43,6 +43,7 @@ from .codex_backend import CodexError
 from .codex_worker import ChatGPTWorker
 from .config import Route
 from .conversation import cut, unkept
+from .personality import LEFT_WITH_ME, pick
 from .downloads_fs import downloads
 from .errand_door import Door, may
 from .errand_hands import FOUND, Hands
@@ -819,7 +820,7 @@ Reply with JSON only."""
             self._go()
         note = self._unfound(job)
         battery = " Do leave the computer plugged in: it's running on its battery." if self.unplugged() else ""
-        starts = f"I start {self._until(job)}, {self.user}.{self.for_later(job)}" if later else "I start once the job before it is done." if ahead else f"Leave it with me, {self.user}."
+        starts = f"I start {self._until(job)}, {self.user}.{self.for_later(job)}" if later else "I start once the job before it is done." if ahead else pick(LEFT_WITH_ME, user=self.user)
         return f"{starts}{note}{battery}"
 
     # ---------- two at a time ----------

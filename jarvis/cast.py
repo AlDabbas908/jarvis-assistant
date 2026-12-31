@@ -297,7 +297,7 @@ class Cast:
         return [line.replace("{friend}", self.friend) if self.friend else re.sub(r",? \{friend\}", "", line) for line in lines]
 
     def _say(self, lines: list[str]) -> str:
-        return random.choice(self._lines(lines)).format(user=self.user, name=self.name)
+        return personality.choose(self._lines(lines)).format(user=self.user, name=self.name)
 
     @property
     def voice(self):

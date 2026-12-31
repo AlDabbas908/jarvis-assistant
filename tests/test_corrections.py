@@ -202,7 +202,7 @@ def test_what_he_calls_them(tmp_path):
     assert in_character("Good morning, sir. Sir, it's raining.") == "Good morning. It's raining."
     assert in_character("Play the song Yes Sir") == "Play the song Yes Sir"
     c.learn("Call me boss from now on")
-    assert in_character("Very good, sir.") == "Very good, boss."
+    assert in_character("Sent, sir.") == "Sent, boss." and in_character("Very good, sir.").endswith(", boss.")
 
 
 def test_the_briefing_leaves_it_out_and_doesnt_say_there_is_nothing(tmp_path):

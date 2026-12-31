@@ -31,7 +31,7 @@ from .alerts import _NO_MESSAGE, _and, _each
 from .chats import LONGEST, _dot, _quote
 from .conversation import whole
 from .later import read_when, say
-from .messages import _fold, _or, pick, same_contact
+from .messages import _or, pick, same_contact
 from .own_chrome import ChromeError
 from .reminders import _SPAN, span
 from .whatsapp import NotThere
@@ -578,6 +578,7 @@ class BusyReplies:
                 question = f"Which {who}: {_or(names if len(names) <= 4 else [*names[:3], 'someone else'])}?"
                 self._question(question, None, f"Answering people on WhatsApp for the user while they're busy. You asked which: {', '.join(names)}.")
                 self.runner.pending.answer, self.runner.pending.needs = answer, True
+                self.runner.pending.choice = True
                 return "ask", question
             rows = [*rows, found[0]]
         rows = list({r["id"]: r for r in rows}.values())
@@ -588,7 +589,7 @@ class BusyReplies:
     def _find(self, who: str) -> list[dict]:
         queries = self.chats._queries(who, strict=True)
         _, found, _ = self.chats.whatsapp.look(queries, same_contact)
-        found = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or found
+        found = self.chats.messages.just(who, found, queries[0])
         people = [r for r in found if not r["group"]]
         if not people:
             raise ActionError(f"{found[0]['name']} is a group, and I only answer one person at a time." if found else f"I can't find {who} in your WhatsApp, so nobody was added.")

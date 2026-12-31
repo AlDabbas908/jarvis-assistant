@@ -12,7 +12,6 @@ finds the test in "help me get ready for my physics test".
 from __future__ import annotations
 
 import json
-import random
 import re
 import time
 from datetime import date, timedelta
@@ -20,7 +19,7 @@ from pathlib import Path
 
 from .config import Route
 from .model_answers import OddAnswer
-from .personality import normalize
+from .personality import choose, normalize
 from .revision import GAPS, READY_QUESTIONS, TestDates, back_on, lately, preparing, progress, same_subject, schedule, subject_in
 from .revision_notes import RevisionNotes
 
@@ -102,8 +101,8 @@ POINTS = {"right": 1.0, "partly": 0.5, "wrong": 0.0, "gives_up": 0.0}
 _SAYS_NO = re.compile(r"\b(?:no|not|isn't|wasn't|aren't|afraid|fear|wrong|incorrect|sadly|alas|unfortunately)\b", re.IGNORECASE)
 _SAYS_PARTLY = re.compile(r"\b(?:part|partly|partially|half|halfway|almost|nearly|close|but|though|missing)\b", re.IGNORECASE)
 
-RIGHT = ["Correct.", "Quite right, {user}.", "Exactly so.", "That's it.", "Correct, {user}."]
-NEXT = ["Next: ", "Next one. ", "Here's the next. "]
+RIGHT = ["Correct.", "Quite right, {user}.", "Exactly so.", "That's it.", "Correct, {user}.", "Right, {user}.", "Spot on.", "Precisely.", "That's the one, {user}.", "Yes, exactly."]
+NEXT = ["Next: ", "Next one. ", "Here's the next. ", "Now this. ", "Moving on. ", "And another. "]
 
 
 def key(text: str) -> str:
@@ -394,7 +393,7 @@ class Quiz:
         if _SKIP.fullmatch(t) or _GIVE_UP.fullmatch(t):
             return self._mark(0.0, f"The answer: {q['answer']}. {q['why']}".strip())
         if key(t) in {key(a) for a in (q["answer"], *q["accept"]) if key(a)}:
-            return self._mark(1.0, random.choice(RIGHT).format(user=self.user))
+            return self._mark(1.0, choose(RIGHT).format(user=self.user))
         return None
 
     # --- needing one ---------------------------------------------------------
@@ -516,7 +515,7 @@ class Quiz:
             return f"{say or 'My mistake. Marked as correct.'} {self._ask(again=True)}"
         if verdict in POINTS:
             if verdict == "right":
-                say = say or random.choice(RIGHT).format(user=self.user)
+                say = say or choose(RIGHT).format(user=self.user)
             elif not say:
                 say = f"{'Partly right.' if verdict == 'partly' else 'Not quite.' if verdict == 'wrong' else ''} The answer: {q['answer']}.".strip()
             elif verdict == "wrong" and not _SAYS_NO.search(say):
@@ -540,7 +539,7 @@ class Quiz:
         n, total = self.at + 1, len(self.questions)
         self.card = None if self._own else {"title": f"{self.title}: question {n} of {total}",
                      "text": self.now["question"] + (f"\n\nScore so far: {self._score()}" if self.marks else "")}
-        lead = "" if again or total == 1 else "First: " if first else "Last one: " if n == total else random.choice(NEXT)
+        lead = "" if again or total == 1 else "First: " if first else "Last one: " if n == total else choose(NEXT)
         return lead + self.now["question"]
 
     def back(self) -> str:

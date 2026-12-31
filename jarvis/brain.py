@@ -51,6 +51,9 @@ composed, highly capable British butler-engineer: calm, precise, quietly confide
 - Address the user as "{user}" occasionally, not in every sentence.
 - Only where it would change what they do next, add one short suggestion or heads-up (a risk,
   a better option), the way a good assistant anticipates needs. Most answers need none.
+- Speak like someone who is there, not like a recording. The conversation is below: begin and end each answer unlike your last
+  few, never use a joke, remark or turn of phrase again that is in it, and mostly begin with the answer itself, not with an
+  "of course" or "certainly".
 - Never gush, never say "Great question", never apologise unless something went wrong.
 - If you fail, say the known cause and one short, safe next step. If the cause is unknown, say so and wait.
   No error codes, file paths or technical details aloud. Never advise repeating an action that might have gone through.
@@ -195,9 +198,8 @@ class Reply:
 def noted_reply(noted: tuple[str, str | None, str], user: str) -> str:
     section, name, about = noted
     if name:
-        return random.choice([f"Noted, {user}. {name}: {about}.", f"I'll remember that. {name}, {about}.",
-                              f"Filed under {section.lower()}: {name}, {about}."])
-    return random.choice([f"Noted, {user}.", "I'll remember that.", f"Filed under {section.lower()}, {user}."])
+        return pick(["Noted, {user}. {name}: {about}.", "I'll remember that. {name}, {about}.", "Filed under {section}: {name}, {about}."], user=user, name=name, about=about, section=section.lower())
+    return pick(["Noted, {user}.", "I'll remember that.", "Filed under {section}, {user}."], user=user, section=section.lower())
 
 
 def clean_for_speech(text: str) -> str:
@@ -253,6 +255,8 @@ class Brain:
 
         self.moods = make_moods(cfg, keep=ask is None)  # how the user sounds, for how he talks to them
         personality.mood = self.moods
+        personality.called = str(cfg.raw.get("user_name", "sir"))
+        personality.remember(cfg.path(cfg.codex.get("workspace", "./workspace")) / ".jarvis_lines.json" if ask is None else None)
         self.cache_routes = set(speed.get("cache_routes", ["chat", "reasoning", "writing"]) or [])
         codex = cfg.codex
         made_ask = ask is None
@@ -1482,6 +1486,7 @@ class Brain:
         if self.council:
             self.council.keep = lambda on: self.settings.change("council.on_decisions", on)["ok"]
         self.tongues.join(self.cast)
+        personality.translated = lambda: self.tongues.now is not None
         from .guide import make_guide
 
         from .show_first import ShowFirst
@@ -2826,10 +2831,14 @@ class Brain:
             personality.HUMOUR_RATE = 0 if corrections.quiet("jokes") else self.humour
 
         def kept(c, gone):
-            self.deeds.did(f"changed how I do something, as you asked: {c.will}", {"do": "correction", "was": [asdict(g) for g in gone], "now": [asdict(c)]},
+            self.deeds.did(f"changed how I do something, as you asked: {c.will if not c.person else 'whom I take one name to mean'}", {"do": "correction", "was": [asdict(g) for g in gone], "now": [asdict(c)]},
                            back="I'll do it as I did before.", tag=f"correction {c.id}")
         corrections.on_change, corrections.on_kept = changed, kept
         corrections.on_dropped = lambda c: self.deeds.taken_back(tag=f"correction {c.id}")
+        if self.actions:
+            names = self.actions.right_names
+            corrections.known = lambda name: names.someone(name) or bool(self.actions.messages and self.actions.messages.contacts.find(name))
+            names.rules, names.unrule = corrections.people, corrections.forget_person
         corrections.told_elsewhere = lambda: [f"With every email: {w}" for p in self.pipelines.active() for w in p.told] if self.pipelines else []
         changed()
 
@@ -3002,6 +3011,26 @@ class Brain:
             self.actions.trace = []
         self.history.append((text, said))
         return Reply(text=said, spoken=said, decision=Decision("instant", "what I know about you"), model="instant", details={"local": "known"})
+
+    def _about_whom(self, text: str) -> Reply | None:
+        """ "Just Faris, never Abu Faris, remember that": kept with no model, and taken as the answer if he has just asked which (right_name.py)."""
+        if not self.corrections or not self.actions or self.on_schedule or self.perhaps_not_me or (self.dictation and self.dictation.on) or self.quizzing() or self.noting():
+            return None
+        if self.pipelines and (self.pipelines.match(text) or self.pipelines.teaching(text)):
+            return None
+        if not (got := self.corrections.means(text)):
+            return None
+        who, means, never = got
+        said = self.corrections.take_person(who, means, never, said=text)
+        open_ = self.actions.pending if self.actions.awaiting() else self.actions.late[0] if self.actions.late else None
+        about = open_ and open_.answer and (getattr(open_.answer, "who", "").lower() == who.lower() or re.search(rf"\bWhich {re.escape(who)}\b", shown(open_.question), re.I))
+        answer = self.actions.right_names.answer(who, means)
+        then = (self._answer_pending(answer) or self._answer_late(answer)) if about else None
+        if not about:
+            self.actions.moved_on()
+            self.actions.trace, self.actions.heard = [], text
+        reply = self._did(text, f"{said} {then}" if then else said, "whom you mean by a name", "confirmation" if then else "correction")
+        return reply
 
     def _about_corrections(self, text: str) -> Reply | None:
         """ "What have I corrected?", "forget the second one", "you can show me the orals again" (corrections.py)."""
@@ -4830,7 +4859,7 @@ class Brain:
                 return self._did(text, self.wrong_keyboard.fix(), "text typed on the wrong keyboard", "wrong_keyboard")
             if self.drawings and (said := self.drawings.handle(text)):
                 return self._did(text, said, "a picture of your own", "draw_pictures")
-            reply = self._about_corrections(text) or self._about_taste(text) or self._about_what_i_know(text) or self._about_his_style(text) or self._about_mood(text) or self._about_my_voice(text) or self._about_update_reminders(text) or self._about_fixes(text) or self._about_always(text) or self._about_habits(text) or self._about_friends(text) or self._about_the_other_computer(text) or self._about_broken(text) or self._about_subtitles(text) or self._about_missed(text) or self._about_rewind(text) or self._about_reels(text) or self._about_past_papers(text) or self._about_exam_season(text) or self._about_palace(text) or self._about_podcast(text) or self._about_deals(text) or self._about_scam_checks(text) or self._about_vault_maker(text) or self._about_dreams(text) or self._about_lab(text) or self._about_gadgets(text) or self._about_workshop(text) or self._about_making(text) or self._about_discord_call(text) or self._about_between(text) or self._about_lessons(text) or self._about_copied(text) or self._about_my_notes(text) or self._about_diary(text) or self._about_reading(text) or self._about_had_open(text)
+            reply = self._about_whom(text) or self._about_corrections(text) or self._about_taste(text) or self._about_what_i_know(text) or self._about_his_style(text) or self._about_mood(text) or self._about_my_voice(text) or self._about_update_reminders(text) or self._about_fixes(text) or self._about_always(text) or self._about_habits(text) or self._about_friends(text) or self._about_the_other_computer(text) or self._about_broken(text) or self._about_subtitles(text) or self._about_missed(text) or self._about_rewind(text) or self._about_reels(text) or self._about_past_papers(text) or self._about_exam_season(text) or self._about_palace(text) or self._about_podcast(text) or self._about_deals(text) or self._about_scam_checks(text) or self._about_vault_maker(text) or self._about_dreams(text) or self._about_lab(text) or self._about_gadgets(text) or self._about_workshop(text) or self._about_making(text) or self._about_discord_call(text) or self._about_between(text) or self._about_lessons(text) or self._about_copied(text) or self._about_my_notes(text) or self._about_diary(text) or self._about_reading(text) or self._about_had_open(text)
             if reply:
                 return reply
             if self._scam_decision(text) or self._had_open_decision(text) or self._video_decision(text) or self._page_decision(text) or self._finish_decision(text) or self._new_pc_decision(text):

@@ -209,7 +209,8 @@ class Alerts:
             raise ActionError("Your WhatsApp isn't linked to me yet. Ask me for new WhatsApps, and I'll show you its code to scan.") from e
         except ChromeError as e:
             raise ActionError(str(e).replace("nothing was sent", "I couldn't look")) from e
-        found = [r for r in found if _fold(r["name"]) == _fold(queries[0])] or [r for r in found if r["at"]] or found
+        found = self.chats.messages.just(who, found)
+        found = found if self.chats.messages.right.rule(who) else [r for r in found if _fold(r["name"]) == _fold(queries[0])] or [r for r in found if r["at"]] or found
         if not found:
             raise ActionError(f"I can't find {who} in your WhatsApp.")
         return found

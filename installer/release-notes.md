@@ -3,15 +3,14 @@ does it.
 
 ## New in this version
 
-- **WhatsApp messages told in time:** his heads-ups, such as "tell me when Omar messages me", could stop after 45 seconds and come up to half an hour late. Now he keeps watching.
-- **Slow internet:** he checks the connection before he blames it, and says it at most once every ten minutes. Otherwise he says "I'm still on it."
-- **Names in reminders:** "IA-2", "Al-Masri" and web addresses stay as you said them, and you can cancel a reminder by such a name.
+- **He repeats himself less:** many more ways to say "one moment", "done" and "very good, sir", and he remembers which ones he used last, also after a restart.
+- **One name, one person:** if someone is saved as just "Omar", he takes "Omar" to mean them and no longer asks whether you mean Omar Khalil. You still say yes before anything goes.
+- **Say it once:** "just Omar, never Omar Khalil, remember that" is kept for good, and answers him too if he has just asked which one. "Forget that" takes it back.
 
-+ **From 1.8.0, if you missed it:** off the record, guest mode, undoing several things at once, and "why didn't that work?"
-+ **For files since 1.8.0:** a PDF turned into Word, a stamp on a PDF, exact copies found, two folders compared, and letters for everyone in a list.
++ **From 1.8.1, if you missed it:** WhatsApp messages told in time, slow internet blamed only when it is slow, and names kept whole in reminders.
 
-This version only puts things right. The WhatsApp fix was tested on made-up chats. Look over a converted or stamped document before you send
-it. Tell him "report a problem" if something goes wrong.
+This version only puts things right. It was tested on made-up contacts and chats, not on a real WhatsApp, so look at the name he reads out before you say yes.
+With email he still asks which address you mean, until you have told him once. Tell him "report a problem" if something goes wrong.
 
 Already have him? Say "update yourself". What is yours stays.
 

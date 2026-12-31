@@ -176,6 +176,8 @@ class GroupQuestions:
             selected, candidates = [], []
             for name in names:
                 options = choices(self.messages, name)
+                i = self.messages.right.settled("whatsapp", name, [p.whatsapp for p in options]) if len(options) > 1 else None
+                options = options if i is None else (options[i],)
                 candidates.append(options)
                 agreed = next((p for p in picks if p.said == name), None)
                 if len(options) > 1 and agreed not in options:

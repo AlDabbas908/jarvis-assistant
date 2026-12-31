@@ -12,7 +12,7 @@ from jarvis.actions.discord import Discord, parse_person
 from jarvis.actions.runner import Action
 from jarvis.brain import Brain
 from jarvis.config import load_config
-from jarvis.messages import Contacts, Messages, Person, about_message, make_messages, phone_said, pick, spell_phone, understand
+from jarvis.messages import Contacts, Messages, Person, about_message, make_messages, phone_said, one_name, pick, pick_person, spell_phone, understand
 from jarvis.own_chrome import ChromeError, OwnChrome, _chrome
 from jarvis.whatsapp import NotLinked, NotThere, WhatsApp
 
@@ -496,7 +496,7 @@ def test_discord_checks_when_only_the_first_name_fits(tmp_path):
 
 
 def test_discord_with_many_of_one_name(tmp_path):
-    r = make(tmp_path, *[(f"Omar {x}", f"omar_{x.lower()}") for x in ("Aziz", "Badr", "Dahl", "Eid", "Fares")], ("omar", "o7"))
+    r = make(tmp_path, *[(f"Omar {x}", f"omar_{x.lower()}") for x in ("Aziz", "Badr", "Dahl", "Eid", "Fares")])
     assert say(r, "discord", "Omar").endswith("Omar Dahl, username omar_dahl or someone else?")
     assert "username omar_fares" in r.answer_pending("Omar Fares")
 
@@ -875,3 +875,17 @@ def test_whatsapp_saved_number_still_checks_the_heading_after_waiting(monkeypatc
     monkeypatch.setattr(app, "_page", lambda: nullcontext(page))
     with pytest.raises(ChromeError, match="chat changed"):
         app.send("962795550123", state["box"])
+
+
+@pytest.mark.parametrize("which", [pick, pick_person])
+@pytest.mark.parametrize("said,i", [
+    ("Faris", 0), ("faris.", 0), ("Faris. Just faris.", 0), ("Just Faris.", 0), ("Faris, Faris", 0), ("I mean Faris", 0), ("no, just Faris", 0), ("Faris, not Abu Faris", 0),
+    ("Abu Faris", 1), ("Abu Faris. Just Abu Faris.", 1), ("Not Faris, Abu Faris", 1), ("the first one", 0), ("not Faris", None), ("message Faris", None), ("yes", None), ("no", None),
+])
+def test_a_name_said_in_full_is_that_one_beside_a_longer_one(which, said, i):
+    assert which(said, ["Faris", "Abu Faris"]) == i
+
+
+def test_two_of_the_same_name_are_never_guessed_at():
+    assert one_name("Faris", ["Faris", "faris"]) is None and one_name("Faris", ["Faris Hourani", "Faris Khalil"]) is None
+    assert one_name("Faris", ["Fāris", "Abu Faris"]) == 0

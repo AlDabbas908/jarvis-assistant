@@ -198,15 +198,16 @@ def test_she_uses_the_first_name_or_none():
 
 
 def test_lines_written_for_jarvis_lose_the_sir():
-    assert personality.in_character("Done, sir.") == "Done, sir."
+    assert personality.in_character("Sent, sir.") == "Sent, sir."
     c = make("friday")
-    assert personality.in_character("Done, sir.") == "Done."
+    assert personality.in_character("Sent, sir.") == "Sent."
+    assert personality.in_character("Done, sir.") in friday.LINES["ALL_DONE"]
     assert personality.in_character("Sir, your timer is up.") == "Your timer is up."
     assert personality.in_character("It's 14 degrees, sir, and sunny.") == "It's 14 degrees, and sunny."
     assert personality.in_character('It says "Good morning, sir."') == 'It says "Good morning, sir."'
     assert personality.in_character("Sir Isaac Newton did.") == "Sir Isaac Newton did."
     c.handle("switch to Jarvis")
-    assert personality.in_character("Done, sir.") == "Done, sir."
+    assert personality.in_character("Sent, sir.") == "Sent, sir."
 
 
 def test_every_line_can_be_said_and_is_no_command():

@@ -27,7 +27,7 @@ from .scam_facts import (HOMES, MARKETS, MOST_LINKS, RELAYS, SHORTENERS, TALK, R
 MINUTES, LOOKUPS, PER_DAY = 5, 20, 12
 MOST_WORDS = 8000        # letters of an email or page that the model reads
 SAID = 3                 # reasons said aloud. The rest are on the card
-ACK = ["Let me have a look at it, {user}.", "Let me check, {user}.", "One moment, {user}, I'm checking it."]
+ACK = ["Let me have a look at it, {user}.", "Let me check, {user}.", "One moment, {user}, I'm checking it.", "Let me go over it carefully.", "I'll read the small print, {user}."]
 MAILBOXES = ("mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "outlook.cloud.microsoft", "mail.yahoo.com", "mail.proton.me", "icloud.com/mail")
 
 # ---------- what was asked ----------

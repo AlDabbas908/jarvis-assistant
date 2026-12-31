@@ -9,7 +9,7 @@ import pytest
 from test_phone import ask, jarvis, lines, words  # noqa: F401  (fixtures too)
 from test_photo import Model, picture
 
-from jarvis import past_papers as pp
+from jarvis import past_papers as pp, personality
 from jarvis.codex_backend import CodexError
 from jarvis.files import Files, Index
 from jarvis.quiz import OFFER
@@ -344,7 +344,7 @@ def test_no_starts_none(him):
     him.scheme()
     him.model.replies = [read(), marked(row(), row(**B))]
     him.send("Mark my past paper", picture())
-    assert words(him.send("no"))[-1] == "Very good, sir." and him.brain.quiz._waiting() == ""
+    assert words(him.send("no"))[-1] in [x.format(user="sir") for x in personality.UNDERSTOOD] and him.brain.quiz._waiting() == ""
 
 
 def test_another_day(him):

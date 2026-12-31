@@ -12,7 +12,6 @@ An Interpreter is one language: Arabic (arabic.py), and those in tongues/. Tongu
 from __future__ import annotations
 
 import json
-import random
 import re
 import threading
 from collections import OrderedDict
@@ -263,7 +262,7 @@ class Interpreter:
     def _stock(self, text: str) -> str | None:
         lines = self._ready_made.get(_shape(text))
         if lines:
-            return self._calling(random.choice(lines))
+            return self._calling(personality.choose(lines))
         m = _IS_TIME.fullmatch(text)
         return self._calling(self.the_time(int(m[1]) % 12 + 12 * (m[3] == "P"), int(m[2]))) if m else None
 

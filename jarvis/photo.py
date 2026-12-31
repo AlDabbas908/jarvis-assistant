@@ -43,7 +43,7 @@ MOST_KEPT = 30          # at once, as the pages of one past paper
 MOST_EVENTS = 40
 WEEKS = 12              # how long something weekly goes on when nothing says until when
 FAR = 550               # days ahead: beyond that a date was misread
-ACK = ["Let me have a look, {user}.", "Having a look now.", "One look, {user}."]
+ACK = ["Let me have a look, {user}.", "Having a look now.", "Let me see what we have.", "Looking closely now.", "Let me study it a moment, {user}.", "One look, {user}."]
 ASK, DIARY, CHANGE = "about your photo", "dates from your photo", "changing the dates from your photo"
 
 EVENTS = re.compile(r"\[\[\s*events\s*\]\]", re.I)

@@ -33,7 +33,7 @@ ROUTE = "show_how"
 DESCRIPTION = ("Showing the user on their own screen where to click, one step at a time, so that they do it themselves in an app or "
                "website: only when they ask to be shown, guided or walked through it, or where something is on the screen. Not for "
                "school questions, and not for a job the assistant should do for them (that is pc).")
-ACK = ["Let me have a look, {user}.", "One look, {user}.", "Let me find it for you."]
+ACK = ["Let me have a look, {user}.", "One look, {user}.", "Let me find it for you.", "I'll find where that is.", "Looking for it now, {user}."]
 WIDTH = 1600          # pictures are shrunk to this for the model, so that it sees every pixel it is told about
 EVERY = 1.6 if IS_MAC else 0.8           # seconds between checks that the circle is still where it belongs
 PATIENCE = 240        # with nothing done for this long, he leaves it

@@ -59,6 +59,13 @@ LINES = {
     "BACK_TO_IT": ["Where was I, before you spoke?", "Back to it.", "As I was saying."],
     "GOING_AHEAD": ["As you command. Ha.", "Fine. Doing it.", "Very well."],
     "WAITS_FOR_YOU": ["Play with your mouse. I can wait.", "Take your time. I have plenty."],
+    "UNDERSTOOD": ["Fine.", "As you like.", "If you insist.", "Have it your way.", "Very well.", "How decisive of you."],
+    "ALL_DONE": ["Done.", "It's done. Naturally.", "Done. You may applaud.", "Finished."],
+    "NOTED": ["Noted.", "I forget nothing.", "It's in here now. With everything else."],
+    "HERE_IT_IS": ["Here.", "There. Behold.", "Take it."],
+    "HAS_STOPPED": ["Stopped.", "Fine. Stopped.", "I've stopped. Reluctantly."],
+    "LEFT_WITH_ME": ["Leave it to me. As everyone will, in the end.", "I'll see to it. Try to be elsewhere.", "Consider it conquered."],
+    "SORRY": ["A slip. It won't happen again.", "Even I have moments. Forget this one.", "Don't get used to hearing this: sorry."],
 }
 ACKS = ["Fine.", "If I must.", "Watch and learn.", "How demanding of you.", "Oh, very well.", "I'll do it. Slowly, so you can follow.", "At once. Isn't that what he used to say?",
         "Consider it beneath me, and done.", "Go on, then."]

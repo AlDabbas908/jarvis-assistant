@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from test_actions import runner
 
+from jarvis import personality
 from jarvis.actions.pc import ActionError, NotSent, WhichOne
 from jarvis.claude_backend import ClaudeCode, ClaudeError
 from jarvis.errand_door import Door, looks_only, may
@@ -112,6 +113,11 @@ class Tools:
         return ("! " if got["isError"] else "") + got["content"][0]["text"]
 
 
+def taken_on(said: str) -> bool:
+    """Whether he says that he sees to it, in one of his ways."""
+    return any(line.removeprefix("~").format(user="sir") in said for line in personality.LEFT_WITH_ME)
+
+
 def ok(*parts, say="All good."):
     return {"parts": [{"part": n, "ok": True, "why": "looked"} for n in parts], "say": say}
 
@@ -169,7 +175,7 @@ def test_a_whole_job_with_one_yes_beforehand(tmp_path):
     kind, said = e.act("start", "find three rackets, make a table and email it to my dad")
     assert kind == "ask" and "compare the three best rackets" in said and "dad@home.example" in said and "without you seeing it first?" in said
     assert e.jobs[0]["state"] == "waiting" and not c.prompts  # nothing starts before he has answered
-    assert "Leave it with me" in e.runner.answer_pending("yes")
+    assert taken_on(e.runner.answer_pending("yes"))
     job = wait(e)
     sent = e.runner.outlook.sent
     assert len(sent) == 1 and sent[0]["to"] == ["dad@home.example", "Dad"] and [Path(f).name for f in sent[0]["files"]] == ["rackets.csv"] and "here it is" in sent[0]["body"]
@@ -300,7 +306,7 @@ def test_an_answer_beforehand_goes_with_the_job(tmp_path):
     c = Claude(all_done, ok(1, 2, 3))
     e = errands(tmp_path, c, {**RACKETS, "sends": [], "questions": ["For a left or right hand?"]})
     e.act("start", "rackets")
-    assert "Leave it with me" in e.runner.answer_pending("The left one")
+    assert taken_on(e.runner.answer_pending("The left one"))
     wait(e)
     assert "For a left or right hand? They said: The left one" in c.prompts[0]
 
@@ -329,7 +335,7 @@ def test_something_else_said_is_no_answer_and_no_is_one(tmp_path):
     assert e.runner.answer_pending("What time is it?") is None and e.jobs[0]["state"] == "waiting" and not e.claude.prompts
     e = errands(tmp_path / "b", Claude(all_done, ok(1, 2, 3)), {**RACKETS, "sends": [], "questions": ["Do you want it in colour?"]})
     e.act("start", "rackets")
-    assert "Leave it with me" in e.runner.answer_pending("No")
+    assert taken_on(e.runner.answer_pending("No"))
     assert wait(e)["answers"] == [["Do you want it in colour?", "No"]]
 
 
@@ -353,7 +359,7 @@ def test_one_that_is_changed_before_the_yes_takes_the_place_of_the_first(tmp_pat
     e.runner.redoing, e.runner.changing = True, None  # as the brain does before it plans again
     said = e.act("start", "rackets, with the weight of each")[1]
     assert len(e.jobs) == 1 and e.jobs[0]["request"].endswith("of each") and "before it" not in said
-    assert "Leave it with me" in e.runner.answer_pending("yes")
+    assert taken_on(e.runner.answer_pending("yes"))
     wait(e)
     assert len(e.jobs) == 1 and len(e.runner.outlook.sent) == 1
 
@@ -447,7 +453,7 @@ def test_one_for_later_does_not_hold_up_another_and_can_begin_now_or_be_called_o
     e = errands(tmp_path, Claude(all_done, ok(1, 2, 3), all_done, ok(1, 2, 3)), {**RACKETS, "sends": []}, clock)
     e.start("rackets", at=clock.t + timedelta(hours=4), by="a")
     e.start("shoes", at=clock.t + timedelta(hours=5), by="b")
-    assert "Leave it with me" in e.act("start", "bags")[1]
+    assert taken_on(e.act("start", "bags")[1])
     wait(e)  # only the one for now
     for _ in range(500):
         if any(j["state"] == "done" for j in e.jobs):
@@ -927,7 +933,7 @@ def test_a_job_leaves_new_messages_of_someone_it_does_not_name_unread(tmp_path):
     e = errands(tmp_path, Claude())
     from jarvis.chats import Chats
 
-    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner, right=e.runner.right_names)
     e.runner.messages.chats = Chats(e.runner.messages)
     job = {"request": "rackets", "parts": [], "uses": ["whatsapp"], "grants": [], "by": ""}
     assert "stays unopened" in e._chat(job, "Omar") and not app.opened
@@ -941,7 +947,7 @@ def test_a_job_opens_the_person_and_not_a_group_with_their_name_in_it(tmp_path):
     e = errands(tmp_path, Claude())
     from jarvis.chats import Chats
 
-    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+    e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner, right=e.runner.right_names)
     e.runner.messages.chats = Chats(e.runner.messages)
     job, birthday = {"request": "do what Omar asked for", "parts": []}, chat("Omar birthday", "cake?", 2, group=True)
     app.chats = [birthday, chat("Omar", "my essay", 3), chat("Abu Omar", "hi")]
@@ -973,7 +979,7 @@ def test_a_job_reads_whatsapp_only_when_that_was_settled_on(tmp_path):
         app = FakeWhatsApp()
         app.chats = [chat("Omar", "Lab report.docx", 2, at="12:01 PM"), chat("Zaid Ali"), chat("Zaid Omari")]
         app.messages = [{"id": "1", "mine": False, "who": "Omar", "at": "12:00 PM", "text": "Check my sources"}, {"id": "2", "mine": True, "who": "", "at": "12:01 PM", "text": "ok"}]
-        e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner)
+        e.runner.messages = SimpleNamespace(whatsapp=app, contacts=SimpleNamespace(find=lambda who: []), runner=e.runner, right=e.runner.right_names)
         chats = e.runner.messages.chats = Chats(e.runner.messages)
         e.act("start", "what Omar wrote")
         wait(e)

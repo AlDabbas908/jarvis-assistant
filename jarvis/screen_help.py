@@ -25,7 +25,7 @@ ROUTE = "screen"
 DESCRIPTION = ("A question about something the user can see on their screen right now (an error, a homework question, a "
                "graph, a page, \"this\"), answered by looking once. Choose this over pc unless something has to be "
                "clicked, typed, opened or changed.")
-ACK = ["Let me have a look, {user}.", "Having a look now.", "One look, {user}."]
+ACK = ["Let me have a look, {user}.", "Having a look now.", "Let me see what we have.", "Looking closely now.", "Let me study it a moment, {user}.", "One look, {user}."]
 MAX_WIDTH = 2560     # wide enough for small print to stay readable
 FOLLOW_SECONDS = 300  # how long "and the next one?" still means the screen
 PASSWORDS = {"1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "credentialuibroker"}

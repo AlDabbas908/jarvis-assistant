@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from test_errands import RACKETS, Claude, Clock, all_done, errands, ok, wait
 
+from jarvis import personality
 from jarvis.actions import power
 from jarvis.claude_backend import ClaudeCode, ClaudeError
 from jarvis.cloud import Cloud, _name, own_words, result, wanted
@@ -198,7 +199,8 @@ def test_called_off_before_it_goes(tmp_path):
 
 def test_what_can_only_be_done_here_is_done_here(tmp_path):
     e = at_desk(tmp_path, Desk(all_done, ok(1)), {**PADEL, "parts": [{"what": "Tidy the downloads", "check": "tidy", "where": "home"}]})
-    assert "Leave it with me" in e.act("cloud", "tidy my downloads folder")[1]
+    said = e.act("cloud", "tidy my downloads folder")[1]
+    assert any(line.removeprefix("~").format(user="sir") in said for line in personality.LEFT_WITH_ME)
     assert wait(e)["state"] == "done" and not e.claude.sent
 
 

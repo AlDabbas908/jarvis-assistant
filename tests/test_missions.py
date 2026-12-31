@@ -74,7 +74,8 @@ def test_it_is_planned_and_worked_through_on_the_board(tmp_path):
     seen = []
     plan = m.errands.plan
     m.errands.plan = lambda prompt, schema: seen.append((m.stage.card["mission"]["state"], schema)) or plan(prompt, schema)
-    assert m.act("start", "plan my Aqaba trip") == ("done", "Three days in Aqaba, by car. Leave it with me, sir.")
+    did, said = m.act("start", "plan my Aqaba trip")
+    assert did == "done" and said.startswith("Three days in Aqaba, by car. ") and said.count(".") >= 2
     assert seen[0][0] == "planning" and "mission" in seen[0][1]["required"]  # the board is up while he thinks
     test_errands.wait(m.errands)
     b = board(m)

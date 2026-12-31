@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .actions.pc import ActionError, NotSent
+from .actions.pc import ActionError, NotSent, WhichOne
 from .last_moment import Leaving
 from .later import Marks
 from .messages import Messages
@@ -75,7 +75,13 @@ class Post:
         if kind not in self.ways():
             raise ActionError(f"I can't send {'an email' if kind == 'email' else 'a WhatsApp'} from here.")
         if kind == "email":
-            address, name = self.runner.outlook.whose(said)
+            try:
+                address, name = self.runner.outlook.whose(said)
+            except WhichOne as e:
+                i = self.runner.right_names.told(said, [n for _, n in e.people], email=True)
+                if i is None:
+                    raise
+                address, name = e.people[i]
             return {"kind": kind, "key": address.lower(), "name": name, "to": [address, name]}
         person = self.runner.messages.whose(said)
         return {"kind": kind, "key": person["phone"] or f"@{person['whatsapp']}", "name": person["name"], "to": person}
