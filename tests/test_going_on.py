@@ -12,7 +12,7 @@ from jarvis.brain import Brain
 from jarvis.config import load_config
 from jarvis.going_on import BRIEF, OVER, GoingOn, WentOn, adds_nothing, called_off, joined, leaves
 from jarvis.notes import Notes
-from jarvis.personality import CALLED_OFF
+from jarvis.personality import CALLED_OFF, UNDERSTOOD
 from jarvis.voice_in import BargeIn
 
 from test_actions import runner
@@ -495,14 +495,14 @@ def test_an_abandoned_try_leaves_nothing_in_the_conversation():
 def test_never_mind_ends_it_without_an_answer(monkeypatch):
     said, brain, _, _ = conversation(monkeypatch, ["tell me about rome"], "Actually, never mind.")
     assert not any("village" in s for s in said) and not any("rome" in t for t, _ in brain.history)
-    assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF)
+    assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF + UNDERSTOOD)  # "Very good, sir." may come out as another of the second
 
 
 def test_so_does_stop_long_after_he_began_to_think(monkeypatch):
     monkeypatch.setattr("jarvis.going_on.BELONGS", -1.0)  # all of it is late
     said, brain, _, _ = conversation(monkeypatch, ["tell me about rome"], "Jarvis, stop.")
     assert not any("village" in s for s in said) and not any("rome" in t for t, _ in brain.history)
-    assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF)
+    assert any(line.format(user="sir") in s for s in said for line in CALLED_OFF + UNDERSTOOD)  # "Very good, sir." may come out as another of the second
 
 
 def test_and_nothing_else_does(monkeypatch):

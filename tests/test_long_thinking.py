@@ -14,7 +14,7 @@ from jarvis.brain import Brain
 from jarvis.codex_backend import CodexError
 from jarvis.config import load_config
 from jarvis.going_on import Alone, WentOn
-from jarvis.personality import CALLED_OFF
+from jarvis.personality import CALLED_OFF, UNDERSTOOD
 
 from test_actions import runner
 from test_convlog import Ask
@@ -107,7 +107,7 @@ def test_a_click_on_stop_ends_it_without_an_answer(source):
             assert jmain.handle_command("stop", "stop", it.brain, Voice(), it.bus, source="typed")
     brain, speaker, bus, entry = asked(While(stop), source)
     assert entry["left"] and not any("village" in s for s in speaker.said) and not brain.history
-    assert any(line.format(user="sir") in s for s in speaker.said for line in CALLED_OFF)
+    assert any(line.format(user="sir") in s for s in speaker.said for line in CALLED_OFF + UNDERSTOOD)  # "Very good, sir." may come out as another of the second
     assert bus.of("state")[-1]["state"] == "idle" and brain.asked_now is None and brain.rounds.now is None
 
 
